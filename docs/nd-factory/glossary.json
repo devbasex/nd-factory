@@ -1305,6 +1305,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "おまかせ",
+      "context": "local",
+      "meaning": "質問のカードのどの問いにも置く答え方。AI に決めさせ、決めたことを AI が決めたこととして示すよう頼む文で渡す。選んだ答えとも書いた答えとも一緒に送らない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "質問のカード",
       "context": "judgment",
       "meaning": "会話の中に出す質問。標準の質問（AskUserQuestion）では問いと選択肢と答えの欄を持ち、`ndf ask` の質問では、判断資料と「承認待ち・問い合わせ」へのリンクを持つ 1 行にする",

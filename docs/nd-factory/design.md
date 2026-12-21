@@ -341,7 +341,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った。SaaS オーナーと SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
-| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
+| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形、質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |

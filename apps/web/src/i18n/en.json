@@ -2592,7 +2592,12 @@
       "actionFailed": "Could not send",
       "ask": "Ask about it",
       "askDraft": "A question about \"{{question}}\": ",
-      "onTerminal": "Answer in the terminal on your machine"
+      "onTerminal": "Answer in the terminal on your machine",
+      "delegate": "Leave it to AI",
+      "delegated": "Leave it to AI (decide this yourself, and mark it as decided by AI)",
+      "step": "{{index}} / {{total}}",
+      "back": "Back one",
+      "next": "Next"
     },
     "safety": {
       "title": "Safety check result",
