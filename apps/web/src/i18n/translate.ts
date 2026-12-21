@@ -44,6 +44,13 @@ export function operationKey(operation: string): MessageKey {
   return `operations.${Object.hasOwn(ja.operations, name) ? name : "unknown"}` as MessageKey;
 }
 
+// 操作の入力欄の名前の文のキー。表に無い欄は null にし、欄の名前をそのまま出さない
+export function fieldLabelKey(operation: string, field: string): MessageKey | null {
+  const name = operation.replaceAll(".", "_");
+  const fields: Record<string, { label?: unknown }> | undefined = Object.hasOwn(ja.fields, name) ? (ja.fields as Record<string, Record<string, { label?: unknown }>>)[name] : undefined;
+  return fields !== undefined && Object.hasOwn(fields, field) && typeof fields[field]?.label === "string" ? (`fields.${name}.${field}.label` as MessageKey) : null;
+}
+
 // シークレットの登録で選ぶツールの、名前と案内の文のキー。一覧にあるツールの文がそろっていることは、テストが照らす
 export function secretToolKey(id: string, part: "name" | "how" | "scope" | "reason"): MessageKey {
   return `screens.secrets.tools.items.${id}.${part}` as MessageKey;
