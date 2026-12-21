@@ -118,7 +118,7 @@ const HEARD = ["README の手順どおりに", "エヌピーエム ラン チェ
 const REASON = {
   unsupported: "このブラウザーは音声入力に対応していません。Chrome か Safari で開くか、キーボードのマイクで話してください",
   denied: "マイクが許可されていません。ブラウザーのサイトの設定でマイクを許可してから、もう一度押してください",
-  offline: "オフラインのため音声入力は使えません。つながったら使えます",
+  offline: "オフラインのため音声入力は使えません。オンラインになると使えます",
 };
 
 const text = $("text"), mic = $("mic"), send = $("send"), line = $("line");
@@ -146,7 +146,7 @@ const draw = () => {
   }
   button(mic, "cancel", "取り消す");
   mic.removeAttribute("aria-disabled");
-  button(send, "done", "入れる");
+  button(send, "done", "入力する");
   send.removeAttribute("aria-disabled");
   text.readOnly = true;
   const seconds = Math.floor((Date.now() - recording.started) / 1000);
@@ -178,7 +178,7 @@ const finish = (keep) => {
   showLine("", "");
   if (keep) {
     text.value = before.slice(0, at) + heard + before.slice(at);
-    say(`${heard.length} 文字を入れました`);
+    say(`${heard.length} 文字を入力しました`);
   } else {
     text.value = before;
     say("取り消しました");

@@ -481,19 +481,39 @@ describe("セッションの承認", () => {
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
     });
 
-    it("計画を別のコンテナへ移した後は、同じ承認は移った先の依頼だけを答えられるとして出し、前の依頼は理由を出して答えを受けない", async () => {
+    it("計画を別のコンテナへ移した後は、同じ承認は移った先の依頼だけを出し、前の依頼は取り消して答えを受けない（#1714）", async () => {
       const { w, id } = await made();
       // 前のマシンはハートビートを送らなくなり、待ちの行が残ったまま
       w.session({ machine_id: MCH2, session_id: MOVED as never });
       w.now.ms += 60_000;
       expect(await w.requestApproval(merging({ container_id: MOVED }), MCH2)).toBe("recorded");
       const moved = (await listed(w)).find((row) => row["approval_id"] !== id)?.["approval_id"];
-      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false }), expect.objectContaining({ approval_id: moved, answerable: true })]);
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: moved, answerable: true })]);
       expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
-      expect(await detail(w, id)).toMatchObject({ answerable: false, can_answer: false, cannot_answer_reason: "replaced" });
+      expect(await detail(w, id)).toMatchObject({ state: "canceled", answerable: false, can_answer: false });
       expect(await detail(w, moved)).toMatchObject({ answerable: true, can_answer: true, cannot_answer_reason: null });
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
       expect(await answerTo(w, moved, { answer: "approved" })).toMatchObject({ ok: true });
+    });
+
+    it("待ちの行が無い依頼は、同じプロジェクトに次の依頼ができたときに取り消す（#1714）", async () => {
+      const { w, id } = await made();
+      await w.db.transactWrite([{ op: "delete", table: "decisions", key: { pk: `MACHINE#${MCH}`, sk: `OPEN#${SES}#${DIGEST}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" } as never]);
+      await w.waits([place([CHANGED])]);
+      expect(await w.requestApproval(merging({ digest: CHANGED, pr: 81, issue: 13 }))).toBe("recorded");
+      expect(await detail(w, id)).toMatchObject({ state: "canceled", can_answer: false });
+      expect((await listed(w)).map((row) => row["approval_id"])).not.toContain(id);
+    });
+
+    it("同じマシンで同じ承認を別の要約値で出し直すと、前の依頼を取り消し、前の要約値の資料を求め直さない（#1714）", async () => {
+      const { w, id } = await made();
+      // NDF が前の要約値を載せたまま、同じ PR の承認を出し直した
+      expect(await w.waits([place([DIGEST, CHANGED])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: CHANGED }] });
+      w.now.ms += 60_000;
+      expect(await w.requestApproval(merging({ digest: CHANGED }))).toBe("recorded");
+      expect(await detail(w, id)).toMatchObject({ state: "canceled", can_answer: false });
+      expect(await listed(w)).toEqual([expect.objectContaining({ answerable: true })]);
+      expect(await w.waits([place([DIGEST, CHANGED])])).toEqual({});
     });
 
     it("別の PR の承認は、出し直しとみなさない", async () => {

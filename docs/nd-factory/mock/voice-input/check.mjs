@@ -59,7 +59,7 @@ check("録音中だと分かる", (await line()).includes("録音中"), await li
 check("送り先を出す", (await line()).includes("ブラウザーの音声認識へ送られます"), await line());
 await page.waitForTimeout(2500);
 check("話しても送らない", (await sent()).length === 0);
-await button("入れる").click();
+await button("入力する").click();
 check("書きかけの後ろに入る", (await box()).startsWith("テストの名前は README"), await box());
 await page.locator("#text").press("End");
 await page.locator("#text").pressSequentially("。");

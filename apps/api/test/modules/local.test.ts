@@ -1577,6 +1577,16 @@ describe("手元の入力（local_inputs.*）", () => {
       expect(inputRow(dev, out.item.input_id)).not.toHaveProperty("command");
       expect(await sent(opened({ container_id: SES, commands }), "/compact", { origin: "ask_conversation" })).not.toHaveProperty("command");
     });
+
+    // NOTE: 現状固定（#1728 のリファクタリングの前に、問いへの答えに出所と命令の印を付けないことを今の出力で固定する）。根拠は仕様でなく今の出力
+    it("問いへの答えには、出所も命令の印も付けない（現状固定）", async () => {
+      const e = opened({ container_id: SES, commands });
+      const out = (await create(e, { ...sessionItem({ container_id: SES }), answers: ["/compact"], origin: "ask_conversation" })) as { item: { input_id: string } };
+      const row = inputRow(e, out.item.input_id);
+      expect(row).toMatchObject({ question_id: QUESTION, answers: ["/compact"] });
+      expect(row).not.toHaveProperty("origin");
+      expect(row).not.toHaveProperty("command");
+    });
   });
 
   it("渡す前なら取り下げられ、渡し始めた後は 409 already_delivered、終わった後は 409 input_closed", async () => {

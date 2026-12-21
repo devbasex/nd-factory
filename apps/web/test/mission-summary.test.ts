@@ -37,6 +37,11 @@ describe("キューの進み", () => {
     expect(progress).toMatchObject({ key: "mch_1/ses_1", steady: 2, movable: 2 });
   });
 
+  it("順番待ちに並ぶ確認の Issue のうち、人の確認を待つものは、順調にも進められるものにも数えない。終わっていない Issue には、行に出ない元の Issue も数える（#1659）", () => {
+    const progress = progressOf(rowOf([item("#20", "human_work", { verifies: [9] }), item("#9", "human_work"), item("#14", "queued", { verifies: [9] })]), false);
+    expect(progress).toMatchObject({ steady: 1, movable: 1, open: 3 });
+  });
+
   it("終わっていない Issue の数と、項目と実行が最後に動いた時刻を返す。時刻の分からない Issue があれば時刻は null", () => {
     const dated = rowOf([item("#1", "queued", { since: OLD }), item("#2", "blocked", { since: RECENT }), item("#3", "done", { since: "2026-01-02T23:29:30.000Z" })]);
     expect(progressOf(dated, false)).toMatchObject({ open: 2, movedAt: RECENT });
