@@ -58,6 +58,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 停止に失敗 | — | Claude セッションのコンテナを止める指示が失敗した状態。コンテナと中の計画・ndf run・バトラーが動いたままのことがあるので、停止中と分けて出し、もう一度止められるようにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 起動に失敗 | — | Claude セッションのコンテナを始めるか再開する指示が失敗した状態。停止中と分けて出し、失敗の理由と再開を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 過去のセッション | — | 停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除するページ。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| おまかせ | — | 質問のカードのどの問いにも置く答え方。AI に決めさせ、決めたことを AI が決めたこととして示すよう頼む文で渡す。選んだ答えとも書いた答えとも一緒に送らない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除するページ。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |

@@ -2751,7 +2751,12 @@
       "actionFailed": "送れませんでした",
       "ask": "質問する",
       "askDraft": "「{{question}}」について質問です。",
-      "onTerminal": "回答は PC のターミナルで行います"
+      "onTerminal": "回答は PC のターミナルで行います",
+      "delegate": "おまかせ",
+      "delegated": "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）",
+      "step": "{{index}} / {{total}}",
+      "back": "1 つ戻る",
+      "next": "次へ"
     },
     "safety": {
       "title": "守りの検査の結果",
