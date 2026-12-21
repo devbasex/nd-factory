@@ -347,7 +347,7 @@ Dockview（JS が gzip で約 96 KiB）は、1024 px 以上でだけ `ui/app-fra
 
 #### 初めの配置の描き方
 
-#1642 で、1024 px 以上に限り、今の左ペイン・会話・補助パネルを 3 つのパネルとして描いた。
+#1642 で、上の 3 つのパネルを 1024 px 以上に限って描いた。
 
 - 中身はパネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。幅を跨いでも作り直さない
 - 並べ方と幅は、子の Issue 2 まで今の枠の格子が決める。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。今の e2e が直さずに通る。ドラッグは止める
