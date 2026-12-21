@@ -141,7 +141,7 @@ describe("入力欄", () => {
     const { host } = render(<MessageComposer {...props({ send, recognizer: fake.make })} />);
     click(buttonNamed(host, "音声入力を始める"));
     fake.say(SPOKEN);
-    click(buttonNamed(host, "入れる"));
+    click(buttonNamed(host, "入力する"));
     const box = host.querySelector("textarea")!;
     expect([box.value, send.mock.calls.length]).toEqual([SPOKEN, 0]);
     click(buttonNamed(host, "送る"));

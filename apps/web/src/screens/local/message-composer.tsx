@@ -447,8 +447,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
                 <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
               </Button>
             ))}
+            {voice.said}
           </div>
-          {voice.said}
           {approvalPath === null ? null : (
             <p className="nd-visually-hidden" id={`${id}-note`}>
               {t("local.message.note")}

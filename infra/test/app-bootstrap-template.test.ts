@@ -302,7 +302,7 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     ["cognito-idp:UpdateIdentityProvider", USER_POOL],
     ["cognito-idp:DeleteIdentityProvider", USER_POOL],
     ["cognito-idp:UpdateUserPoolDomain", USER_POOL],
-    // 画面のアプリのクライアントの managed login のスタイル（AWS::Cognito::ManagedLoginBranding）の作成・更新・削除・読み取り
+    // フロントのアプリのクライアントの managed login のスタイル（AWS::Cognito::ManagedLoginBranding）の作成・更新・削除・読み取り
     ["cognito-idp:CreateManagedLoginBranding", USER_POOL],
     ["cognito-idp:UpdateManagedLoginBranding", USER_POOL],
     ["cognito-idp:DeleteManagedLoginBranding", USER_POOL],

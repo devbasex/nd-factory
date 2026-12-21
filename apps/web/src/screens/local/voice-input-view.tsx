@@ -32,7 +32,7 @@ export type Voice = {
   failure: ReactNode;
   /** マイクのボタン（録音中は「取り消す」） */
   mic: ReactNode;
-  /** 録音中に送るボタンの代わりに出す「入れる」。録音していなければ null */
+  /** 録音中に送るボタンの代わりに出す「入力する」。録音していなければ null */
   done: ReactNode;
   /** 始めた・入れた・取り消したを読み上げで伝える */
   said: ReactNode;

@@ -46,7 +46,7 @@ async function fakeSpeech(page: Page, kind: Fake): Promise<void> {
 
 const field = (page: Page) => page.locator(".nd-composer textarea");
 const mic = (page: Page) => page.getByRole("button", { name: "音声入力を始める" });
-const done = (page: Page) => page.getByRole("button", { name: "入れる" });
+const done = (page: Page) => page.getByRole("button", { name: "入力する" });
 const cancel = (page: Page) => page.getByRole("button", { name: "取り消す" });
 const say = (page: Page, ...parts: string[]) => page.evaluate((parts) => (window as unknown as { __say(...p: string[]): void }).__say(...parts), parts);
 const fail = (page: Page, error: string) => page.evaluate((error) => (window as unknown as { __fail(e: string): void }).__fail(error), error);
@@ -126,7 +126,7 @@ test("キーボードだけで始め、Enter で入れ、Esc で取り消せる�
   await page.keyboard.press("Tab");
   await expect(mic(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  // 始めると「入れる」へ移る
+  // 始めると「入力する」へ移る
   await expect(done(page)).toBeFocused();
   await expect(page.locator("[data-part=voice-said]")).toContainText("録音を始めました");
   await say(page, "こんにちは");
@@ -139,7 +139,7 @@ test("キーボードだけで始め、Enter で入れ、Esc で取り消せる�
   await say(page, "こんにちは");
   await page.keyboard.press("Enter");
   await expect(field(page)).toHaveValue("こんにちは");
-  await expect(page.locator("[data-part=voice-said]")).toHaveText("5 文字を入れました");
+  await expect(page.locator("[data-part=voice-said]")).toHaveText("5 文字を入力しました");
   await page.waitForTimeout(300);
   expect(sent(world)).toEqual([]);
 });
