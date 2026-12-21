@@ -348,7 +348,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | ビギナーモード（設計の承認を待つ） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を待つ） | [disk-space.md](disk-space.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測と段階はできた） | [disk-space.md](disk-space.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
