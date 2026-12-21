@@ -849,13 +849,13 @@
     {
       "term": "命令の候補",
       "context": "local",
-      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない（承認を待つ設計）",
+      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "許す命令",
       "context": "local",
-      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない（承認を待つ設計）",
+      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない。端末へ打ち込む道はまだ作っていない",
       "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
@@ -1123,6 +1123,13 @@
         "完了待ち"
       ],
       "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
+      "term": "CI・マージ待ち",
+      "identifier": "ci_merge",
+      "context": "execution",
+      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "マージ後の確認待ち",
@@ -1891,6 +1898,48 @@
       "context": "local",
       "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
       "source": "docs/nd-factory/voice-input.md"
+    },
+    {
+      "term": "オンボーディング",
+      "context": "project",
+      "meaning": "シナリオを選んで問いに答えると、リポジトリの作成・聞き取り・掘り下げ・要件の案・最初の Issue まで進み、開発が始まる流れ。ミッションのセッションの会話で行う。サインイン直後の「セットアップ」とは別のもの（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "シナリオ",
+      "context": "project",
+      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "掘り下げ",
+      "context": "project",
+      "meaning": "オンボーディングで、決まった問いの後に、AI が答えの全体を読み、足りない点・矛盾・作れる大きさかを見て問いを足すこと。数に上限があり、考えた過程は見せない（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "要件の案",
+      "context": "project",
+      "meaning": "オンボーディングの答えを AI が整理した下書き。作るもの・遊び方（使い方）・最初に作る範囲・後で足すものの 4 つの見出しと、AI が決めたことを持つ。本人がフロントで直して確定すると、最初の Issue になる（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "ビギナーモード",
+      "context": "platform",
+      "meaning": "13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のための案内の形。できることは通常モードと同じで、言葉・手順の案内・問いの形・失敗の説明を変え、学ぶ支援を足す。利用者ごとに選び、いつでも切り替えられる。GitHub のアカウントを持たない人向けのキッズモードとは別のもの（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "通常モード",
+      "context": "platform",
+      "meaning": "ビギナーモードを選んでいないときの案内の形。フロントの並べ方であるチャットモード・ミッションモードとは別の軸で、どちらとも組み合わせられる（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "学ぶ支援",
+      "context": "platform",
+      "meaning": "ビギナーモードで、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティの 5 つの観点を、作っているものを例に気づかせ、考えてもらうこと。1 つの段で多くて 1 つ出し、答えなくても開発は進む（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
     }
   ]
 }

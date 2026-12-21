@@ -2,7 +2,7 @@ import { contextUsage } from "@nd-factory/contracts/local-session-status";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { DockLine } from "./dock-line.tsx";
-import { queueView, type SessionQueue } from "./queue-view.ts";
+import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の量が NDF の運用上限に達したことの知らせ（docs/nd-factory/detail/local-conversation.md の「会話の量の上限」）
 
@@ -23,7 +23,7 @@ export function ContextLimitNotice({ session, queue, relayed }: ContextLimitNoti
   if (usage?.level !== "reached") return null;
   // 中継が待つのは、会話に残る裏の作業だけ。会話と分離して動く ndf run は待たない
   const background = session.state?.kind === "waiting" ? session.state.background : undefined;
-  const runs = queue === null ? [] : queueView(queue).groups.running.map(({ name }) => name);
+  const runs = queue === null ? [] : movingEntries(queueView(queue).groups).map(({ name }) => name);
   return (
     <DockLine
       part="context-limit"

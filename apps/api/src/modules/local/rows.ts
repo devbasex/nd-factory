@@ -149,6 +149,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
       ...(session.ndf_version === undefined ? {} : { ndf_version: session.ndf_version }),
       ...(session.container_name === undefined ? {} : { container_name: session.container_name }),
       ...(session.continues === undefined ? {} : { continues: session.continues }),
+      // 使える命令は、変わったときだけ届く。載せなければ前の値を残す
+      ...(session.commands === undefined ? {} : { commands: session.commands }),
     };
     if (row === null) {
       return putIfAbsent({

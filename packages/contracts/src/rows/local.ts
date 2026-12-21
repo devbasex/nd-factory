@@ -8,6 +8,7 @@ import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts"
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { secretDelivery, secretKind, secretName } from "./secrets.ts";
+import { sessionCommands } from "../session-commands.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -372,6 +373,8 @@ export const localSessionRow = overwriteRow(1, {
   state: z.object(localSessionStateShape).optional(),
   // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
   continues: wrapperId.optional(),
+  // 会話で使える命令（session-commands.ts）。nd ランタイムが変わったときだけ送り、最新の 1 つを残す。送らない版の nd ランタイムの会話には無い
+  commands: sessionCommands.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;

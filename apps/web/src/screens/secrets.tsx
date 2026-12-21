@@ -321,6 +321,20 @@ function NewSecret({ restore, onKeep, onCreate, onEdit, ...pane }: NewProps) {
   );
 }
 
+/** シークレットを渡すプロジェクトの候補を、選ぶチェックボックスで並べる */
+export function ProjectChoices({ frame, projects, chosen, onToggle }: { frame: FrameState; projects: readonly string[]; chosen: readonly string[]; onToggle: (id: string, on: boolean) => void }) {
+  return (
+    <>
+      {projects.map((id) => (
+        <label key={id}>
+          <input type="checkbox" checked={chosen.includes(id)} onChange={(event) => onToggle(id, event.target.checked)} />
+          <span>{projectNameOf(frame, id)}</span>
+        </label>
+      ))}
+    </>
+  );
+}
+
 type FormProps = PaneProps & {
   // 変更するシークレット。登録なら null
   secret: Secret | null;
@@ -463,12 +477,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
     <fieldset className="nd-choices" data-part="projects" aria-describedby={shared["project_ids"] === undefined ? undefined : `${groupId}-error`}>
       <legend>{t("fields.secrets_create.project_ids.label")}</legend>
       {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
-      {projects.map((id) => (
-        <label key={id}>
-          <input type="checkbox" checked={chosen.includes(id)} onChange={(event) => toggle(id, event.target.checked)} />
-          <span>{projectNameOf(frame, id)}</span>
-        </label>
-      ))}
+      <ProjectChoices frame={frame} projects={projects} chosen={chosen} onToggle={toggle} />
       <FieldError id={`${groupId}-error`} errorKey={shared["project_ids"]} />
     </fieldset>
   );
