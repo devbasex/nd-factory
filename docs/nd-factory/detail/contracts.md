@@ -40,6 +40,7 @@ covers:
   - "packages/contracts/src/client.ts"
   - "packages/contracts/src/settings.ts"
   - "packages/contracts/src/values.ts"
+  - "packages/contracts/src/wording.ts"
 ---
 # スキーマの正本（contracts）
 

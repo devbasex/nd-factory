@@ -14,6 +14,7 @@ import {
   type LocalInputRow,
   type LocalSessionRow,
   type MachineRow,
+  missionBranch,
   QUEUE_REASON_MAX,
   type QueueRun,
   type QueueRunTarget,
@@ -280,14 +281,17 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
   const shortId = nextSessionNumber(numbered);
   const now = ctx.clock.iso();
   const name = over.name ?? startedName(can.repository.github_repo, now, await timeZoneOfUser(ctx.db, machine.user_id));
+  const sessionId = newId("ses", ctx.clock);
   const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
     version: 1,
     machine_id: machine.machine_id,
-    session_id: newId("ses", ctx.clock),
+    session_id: sessionId,
     team_id: can.teamId,
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,
     ...over,
+    // ミッションのセッションは、セッションごとのブランチで進める（ほかのセッションと同時に既定のブランチへ進めても、互いを上書きしない）
+    ...(over.consultation?.mission === true ? { branch: missionBranch(sessionId) } : {}),
     name,
     short_id: shortId,
     state: "preparing",
@@ -429,12 +433,14 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   return accepted(row, [patched(row, { secret_ids: ids, secrets_revision: (row.secrets_revision ?? 0) + 1 }, ctx.clock.iso())]);
 };
 
-type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
+type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
 
 /** 相談の印から、選んだ材料を除いたもの */
 const withoutMaterials = ({ materials: _materials, ...rest }: Consultation): Consultation => rest;
 
-// テーマの相談を始める。どのマシンかにあれば、それを再開して返す。仕事のリポジトリでないプロジェクトは、無いときと同じに断る
+// テーマの相談を始める。どのマシンかにあれば、それを再開して返す。仕事のリポジトリでないプロジェクトは、無いときと同じに断る。
+// テーマを指さなければ、ミッションのセッションをいつも新しく始める（docs/nd-factory/mission-work.md の「セッションとしてのミッションモード」）。
+// ブランチは選ばせず、既定のブランチから mission/<セッションの ID> を起こす。ミッションのセッションを扱えない版のマシンでは始めない
 const consultHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
@@ -445,19 +451,23 @@ const consultHandler =
     if (machine === null || work?.row.project_id !== item.project_id) return NOT_FOUND;
     // 見えないプロジェクトは、あることを知らせないよう、無いときと同じに断る
     if (item.materials !== undefined && !(await materialsVisible(ctx.db, machine.user_id, item.project_id, item.materials))) return NOT_FOUND;
-    for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
-      const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === item.theme_id && r.project_id === item.project_id);
-      if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
-    }
+    const themeId = item.theme_id;
+    if (themeId !== undefined) {
+      for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
+        const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id);
+        if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
+      }
+    } else if (!supportsFeature(machine, "mission")) return refuse(409, "runtime_outdated");
     const primary = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.primary);
     if (primary === undefined) return refuse(409, "repo_not_in_project");
-    // 文書を読むブランチで相談する。決めていなければ、リポジトリの既定のブランチ
-    const branch = branchName.nullable().safeParse(primary.row.doc_branch ?? null);
+    // 文書を読むブランチで相談する。決めていなければ、リポジトリの既定のブランチ。ミッションのセッションは、始めるときにセッションのブランチに替える
+    const branch = branchName.nullable().safeParse(themeId === undefined ? null : (primary.row.doc_branch ?? null));
     if (!branch.success) return refuse(409, "version_not_found");
     const can = await startable(ctx, machine, item.project_id, primary.row.github_repo, work.row.version);
     if ("result" in can) return can;
     const materials = item.materials ?? [];
-    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
+    const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
+    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), consultation: { ...theme, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
@@ -537,9 +547,9 @@ const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = nu
   return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
 };
 
-// 待機中の並び順を変える指示を残す（#1580。session-queues.md の「待機中の並び順」）。セッションのコンテナの指示（instruction）は使わず、
+// 順番待ちの並び順を変える指示を残す（#1580。session-queues.md の「順番待ちの並び順」）。セッションのコンテナの指示（instruction）は使わず、
 // 行の queue_order に最新の 1 つを持ち、ハートビートの応答で nd ランタイムへ渡す。停止・再開などの指示と並んでも、どちらも止めない。
-// フロントが見せた待機中の項目と、最後に届いたキューのそのリポジトリの待機中の項目がそろわなければ、見せた後に変わったので断る
+// フロントが見せた順番待ちの項目と、最後に届いたキューのそのリポジトリの順番待ちの項目がそろわなければ、見せた後に変わったので断る
 const orderQueue: Change = async (row, ctx, machine, { repo, names }) => {
   if (row.consultation !== undefined || repo === undefined || names === undefined) return NOT_FOUND;
   if (row.state !== "running") return STATE_MISMATCH;
@@ -820,7 +830,7 @@ function triageMarks(container: SessionContainerRow, { marks, due }: Pick<AutoAs
   return Object.keys(patch).length === 0 ? [] : [patched(container, patch, now)];
 }
 
-// まだ結果を受けていない待機中の並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）
+// まだ結果を受けていない順番待ちの並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）
 export async function queueOrdersWanted(db: Db, machineId: string): Promise<QueueOrderWanted[]> {
   const rows = await readContainers(db, machineId);
   return rows.flatMap(({ session_id, state, queue_order: order }) => (state !== "running" || order?.state !== "pending" ? [] : [{ session_id: session_id as Id<"ses">, order_id: order.order_id, repo: order.repo, github: order.github, names: order.names }]));

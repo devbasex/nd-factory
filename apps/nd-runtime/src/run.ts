@@ -601,7 +601,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     },
     onProblem: (reason) => log("approval_answer_not_done", { reason }),
   });
-  /** フロントで決めた待機中の並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
+  /** フロントで決めた順番待ちの並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
   const queueOrders = createQueueOrderRunner({
     sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
     signal,

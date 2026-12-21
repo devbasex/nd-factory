@@ -221,7 +221,7 @@ export const inTeam = (rows: readonly ListedSession[], teamId: string | null): r
 export const byState = (rows: readonly ListedSession[]): readonly { state: ListState; sessions: readonly ListedSession[] }[] =>
   ORDER.map((state) => ({ state, sessions: rows.filter((row) => row.state === state) })).filter((group) => group.sessions.length > 0);
 
-/** 起動中（要対応・実行中・アイドル）の会話の状態。状態の届いていない会話と、失敗したセッションは数えない */
+/** 起動中（要対応・実行中・指示待ち）の会話の状態。状態の届いていない会話と、失敗したセッションは数えない */
 const ACTIVE_STATES: readonly ListState[] = ["attention", "running", "idle"];
 const activeCount = (rows: readonly ListedSession[]): number => rows.filter((row) => ACTIVE_STATES.includes(row.state)).length;
 

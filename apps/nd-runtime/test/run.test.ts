@@ -2050,7 +2050,7 @@ describe("runCommand: 会話の状態", () => {
     return { harness: h, relay: h.fake.relay };
   }
 
-  it("待機中・作業中・返事待ちを、変わったらすぐに知らせ、SessionEnd でファイルが消えると、終わったことを 1 度だけ知らせる", async () => {
+  it("指示待ち・作業中・返事待ちを、変わったらすぐに知らせ、SessionEnd でファイルが消えると、終わったことを 1 度だけ知らせる", async () => {
     const { harness, relay } = await started([CLAUDE]);
     await harness.runUntil(() => kind(harness) === "waiting");
     await writeFile(working(relay), "1");
@@ -2069,7 +2069,7 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
-  it("作業を始めた時刻と、待機中に残る裏の作業を状態に添え、変わったらすぐに知らせる（#762）", async () => {
+  it("作業を始めた時刻と、指示待ちに残る裏の作業を状態に添え、変わったらすぐに知らせる（#762）", async () => {
     const { harness, relay } = await started([CLAUDE]);
     await harness.runUntil(() => kind(harness) === "waiting");
     expect(statesOf(harness).at(-1)).not.toHaveProperty("background");
