@@ -23,6 +23,7 @@
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/session-images.md` |
 | セッションのエディター | — | セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターの中継 | — | セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない | — | — | `docs/nd-factory/detail/session-editor.md` |
+| エディターのファイルの操作 | — | エディターの中継に載せる、セッションのコンテナの中のファイルの一覧・読む・書く・名前の検索・中身の検索・ファイルが変わったことを伝える合図。nd ランタイムがエディターの接続ごとに docker exec を 1 本だけ打って運び、リポジトリの作業場所の外と `.git` の中は拒む。保存は読んだときの中身の要約値が合うときだけ書く | — | — | `docs/nd-factory/detail/session-editor-files.md` |
 | 接続チケット | — | セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのオリジン | — | セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのページ | — | エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない | — | — | `docs/nd-factory/detail/session-editor.md` |

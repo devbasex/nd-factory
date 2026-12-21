@@ -1,14 +1,17 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Duplex, PassThrough } from "node:stream";
+import { EDITOR_FILE_EVENT_CHANNEL } from "@nd-factory/core/editor-files";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, encodeHttp, RELAY_KINDS, RELAY_LIMITS, RELAY_MAX_FRAME_BYTES, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import type { CommandRunner } from "../src/command.ts";
-import { createEditorLinks, editorExecArgs, type EditorLinks, organizerStates, responseFits } from "../src/editor.ts";
+import { createEditorLinks, editorExecArgs, editorFilesArgs, type EditorLinkDeps, type EditorLinks, organizerStates, responseFits } from "../src/editor.ts";
+import { editorFilesCommand } from "../src/editor-files.ts";
 
 // nd ランタイムが中継へつなぎ、VS Code の接続と HTTP の要求を code-server へ運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」「AI が編集しているファイル」）。
 // 偽の code-server は UNIX ソケットで HTTP と WebSocket を受け、docker exec -i の代わりにそのソケットへつなぐ。
@@ -100,13 +103,15 @@ async function browserSide(): Promise<Browser> {
   return { endpoint, got, upgrade, frames, runtime };
 }
 
-function start(over: { docker?: CommandRunner; log?: (kind: string, fields?: Record<string, unknown>) => void } = {}): EditorLinks {
+function start(over: { docker?: CommandRunner; log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"] } = {}): EditorLinks {
   links = createEditorLinks({
-    exec: async (args) => {
-      const socket = connect(socketPath);
-      execs.push({ args, socket });
-      return { stream: socket, kill: () => socket.destroy() };
-    },
+    exec:
+      over.exec ??
+      (async (args) => {
+        const socket = connect(socketPath);
+        execs.push({ args, socket });
+        return { stream: socket, kill: () => socket.destroy() };
+      }),
     docker: over.docker ?? (async () => ({ code: 0, stdout: "", stderr: "" })),
     container: (sessionId) => `nd-${sessionId}`,
     log: over.log ?? (() => undefined),
@@ -317,5 +322,81 @@ describe("会話の状態に合わせた読むだけの切り替え", () => {
         { container_id: "abc123", role: "organizer", started_at: at("3"), state: { kind: "working" } },
       ]),
     ).toEqual(new Map([[SESSION, "working"]]));
+  });
+});
+
+describe("ファイルの操作", () => {
+  /** コンテナの中の editor-files を、docker exec -i の代わりにこの場で動かす。打った回数と引数を残す */
+  const inProcess = (workspace: string, calls: (readonly string[])[]): EditorLinkDeps["exec"] => async (args) => {
+    calls.push(args);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    void editorFilesCommand(workspace, input, output);
+    const stream = Duplex.from({ readable: output, writable: input });
+    return { stream, kill: () => void input.end() };
+  };
+
+  async function request(browser: Browser, channel: number, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    browser.endpoint.send({ channel, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(body)) });
+    await until(() => browser.got.some((item) => item.channel === channel && item.kind === RELAY_KINDS.files));
+    const item = browser.got.find((one) => one.channel === channel && one.kind === RELAY_KINDS.files);
+    return JSON.parse(new TextDecoder().decode(item?.data)) as Record<string, unknown>;
+  }
+
+  it("一覧・読む・書く・変わった知らせを docker exec の 1 本で運び、中継にもログにも中身を平文で出さない", async () => {
+    const workspace = join(root, "demo");
+    await mkdir(workspace);
+    await writeFile(join(workspace, "plan.md"), "plain-secret-content-1\n");
+    const calls: (readonly string[])[] = [];
+    const logged: string[] = [];
+    const browser = await linked({ exec: inProcess(workspace, calls), log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
+
+    expect(await request(browser, 1, { op: "list", path: "" })).toEqual({ ok: true, entries: [{ name: "plan.md", kind: "file" }] });
+    const read = await request(browser, 2, { op: "read", path: "plan.md" });
+    expect(read).toMatchObject({ ok: true, content: "plain-secret-content-1\n" });
+    expect(await request(browser, 3, { op: "watch", paths: ["plan.md"] })).toEqual({ ok: true });
+    expect(await request(browser, 4, { op: "write", path: "plan.md", content: "plain-secret-content-2\n", base: read["sha256"] })).toMatchObject({ ok: true });
+    expect(await readFile(join(workspace, "plan.md"), "utf8")).toBe("plain-secret-content-2\n");
+    await writeFile(join(workspace, "plan.md"), "plain-secret-content-3\n");
+    await until(() => browser.got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL && item.kind === RELAY_KINDS.files));
+
+    expect(calls).toEqual([editorFilesArgs(`nd-${SESSION}`, "acme/web")]);
+    const frames = browser.frames.join("\n");
+    for (const text of ["plain-secret-content", "plan.md", Buffer.from("plain-secret-content").toString("base64")]) {
+      expect(frames).not.toContain(text);
+      expect(logged.join("\n")).not.toContain(text);
+    }
+  }, 20_000);
+
+  it("形の違う要求は、コンテナの中のプログラムを打たずに invalid で答える", async () => {
+    const calls: (readonly string[])[] = [];
+    const browser = await linked({ exec: inProcess(root, calls) });
+    expect(await request(browser, 5, { op: "read", path: "../etc/passwd" })).toEqual({ ok: false, error: "invalid" });
+    expect(await request(browser, 6, { op: "write", path: "a.txt", content: "x" })).toEqual({ ok: false, error: "invalid" });
+    expect(calls).toEqual([]);
+  });
+
+  it("コンテナの中のプログラムが止まったら、待っている要求に failed を返し、次の要求で打ち直す", async () => {
+    const calls: (readonly string[])[] = [];
+    let stop: (() => void) | null = null;
+    const logged: string[] = [];
+    const browser = await linked({
+      log: (kind) => logged.push(kind),
+      exec: async (args) => {
+        calls.push(args);
+        const input = new PassThrough();
+        const output = new PassThrough();
+        stop = () => output.end();
+        return { stream: Duplex.from({ readable: output, writable: input }), kill: () => undefined };
+      },
+    });
+    browser.endpoint.send({ channel: 7, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
+    await until(() => stop !== null);
+    (stop as unknown as () => void)();
+    await until(() => browser.got.some((item) => item.channel === 7));
+    expect(JSON.parse(new TextDecoder().decode(browser.got.find((item) => item.channel === 7)?.data))).toEqual({ ok: false, error: "failed" });
+    expect(logged).toContain("editor_files_failed");
+    browser.endpoint.send({ channel: 8, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
+    await until(() => calls.length === 2);
   });
 });

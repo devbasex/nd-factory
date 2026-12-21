@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { EDITOR_FILE_LIMITS, editorFileRequest, isSecretFile } from "../src/editor-files.ts";
+
+// エディターのファイルの操作の要求の形（session-editor.md の「軽いエディターに替える」の「決めたこと」）
+
+const SHA = "a".repeat(64);
+
+describe("ファイルの操作の要求", () => {
+  it("6 つの操作の形を受ける。一覧の空の path は作業場所の根", () => {
+    const good = [
+      { op: "list", path: "" },
+      { op: "list", path: "src" },
+      { op: "read", path: "src/a.ts" },
+      { op: "write", path: "src/a.ts", content: "x", base: SHA },
+      { op: "write", path: "src/new.ts", content: "", base: null },
+      { op: "find", query: "lib" },
+      { op: "grep", query: "needle" },
+      { op: "watch", paths: ["src/a.ts", ".worktrees/run/1/src/a.ts"] },
+    ];
+    for (const value of good) expect(editorFileRequest(value), JSON.stringify(value)).toEqual(value);
+  });
+
+  it("作業場所の外を指す path・要約値の無い保存・空の検索・知らない操作は受けない", () => {
+    const bad = [
+      null,
+      { op: "read", path: "../etc/passwd" },
+      { op: "read", path: "/etc/passwd" },
+      { op: "read", path: "src/../../x" },
+      { op: "read", path: "-rf" },
+      { op: "list", path: "." },
+      { op: "write", path: "a.ts", content: "x" },
+      { op: "write", path: "a.ts", content: "x", base: "abc" },
+      { op: "write", path: "a.ts", content: 1, base: null },
+      { op: "find", query: "  " },
+      { op: "grep", query: "a\nb" },
+      { op: "grep", query: "x".repeat(EDITOR_FILE_LIMITS.maxQueryChars + 1) },
+      { op: "watch", paths: ["../x"] },
+      { op: "watch", paths: Array.from({ length: EDITOR_FILE_LIMITS.maxWatched + 1 }, (_, i) => `f${i}`) },
+      { op: "delete", path: "a.ts" },
+    ];
+    for (const value of bad) expect(editorFileRequest(value), JSON.stringify(value)).toBeNull();
+  });
+
+  it("秘密を含みうるファイルの名前を見分ける", () => {
+    for (const path of [".env", "app/.env.local", "certs/server.pem", "id_ed25519", ".npmrc"]) expect(isSecretFile(path), path).toBe(true);
+    for (const path of ["src/env.ts", "README.md", "keys.ts"]) expect(isSecretFile(path), path).toBe(false);
+  });
+});

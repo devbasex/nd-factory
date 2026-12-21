@@ -27,9 +27,10 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 /**
  * 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答・ファイルの行を開く。
  * ファイルの行を開く（openFile）は、フロントのファイルの名前から、開いている VS Code にその行を出させる。中身は EditorFileTarget の JSON で、
- * nd ランタイムは同じ番号の httpResponse で、開いた作業場所（EditorFilePlace）の JSON を返す
+ * nd ランタイムは同じ番号の httpResponse で、開いた作業場所（EditorFilePlace）の JSON を返す。
+ * ファイルの操作（files）は、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。中身と答えの形は editor-files.ts にある
  */
-export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6, openFile: 7 } as const;
+export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6, openFile: 7, files: 8 } as const;
 
 /**
  * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
@@ -42,12 +43,17 @@ export type EditorFilePlace = "worktree" | "main";
 const FILE_PATH_MAX = 1_024;
 const LINE_MAX = 9_999_999;
 
-/** 受けた値が、開いてよいファイルと行なら返す。上の階層・絶対の path・制御文字・`-` で始まる名前は受けない */
+/** 作業場所からの相対の path として受けてよいか。上の階層・絶対の path・制御文字・`-` で始まる名前は受けない */
+export function isWorkspacePath(path: unknown): path is string {
+  if (typeof path !== "string" || path.length === 0 || path.length > FILE_PATH_MAX || path.includes("\\") || [...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) return false;
+  return !path.split("/").some((part) => part === "" || part === "." || part === ".." || part.startsWith("-"));
+}
+
+/** 受けた値が、開いてよいファイルと行なら返す。path は isWorkspacePath で確かめる */
 export function editorFileTarget(value: unknown): EditorFileTarget | null {
   if (typeof value !== "object" || value === null) return null;
   const { path, line, issue } = value as Record<string, unknown>;
-  if (typeof path !== "string" || path.length === 0 || path.length > FILE_PATH_MAX || path.includes("\\") || [...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) return null;
-  if (path.split("/").some((part) => part === "" || part === "." || part === ".." || part.startsWith("-"))) return null;
+  if (!isWorkspacePath(path)) return null;
   if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > LINE_MAX) return null;
   if (issue !== null && (typeof issue !== "number" || !Number.isInteger(issue) || issue < 1 || issue > LINE_MAX)) return null;
   return { path, line, issue };

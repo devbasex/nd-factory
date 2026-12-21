@@ -1400,6 +1400,15 @@ editor)
   ' "$editor_socket"
   ;;
 
+# エディターのファイルの操作（docs/nd-factory/detail/session-editor.md の「軽いエディターに替える」）。nd ランタイムがエディターの接続ごとに
+# docker exec -i で 1 本だけ打ち、リポジトリ $2 の作業場所の一覧・読む・書く・検索・変わった知らせを、標準入出力の 1 行 1 つの JSON でやり取りする。
+# hook と同じ写しを先に使い、写しがまだ無ければ、イメージの版を使う
+editor-files)
+  runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
+  [ -f "$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
+  exec node "$runtime" editor-files "$(clone_dir "${2:?}")"
+  ;;
+
 # 開いている VS Code に、リポジトリ $2 の作業場所からの相対の path $3 の、行 $4 を出させる（code-server の --reuse-window）。
 # Issue の番号 $5 があり、その実行の作業場所（.worktrees/run/<番号>/）にファイルが残っていればそちらを開く。開いた作業場所を書く
 editor-open)
