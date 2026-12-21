@@ -568,7 +568,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   };
   const chatRoute = panels.chat?.route.id ?? route.id;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
-  const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} /> : screenOf(panels.settings, panels.settingsKept);
+  const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -653,6 +653,17 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     </AppFrame>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
+  );
+}
+
+// つながっていないと開けない設定の、設定のパネルの中身。ほかの設定と同じ見出しを置き、何の画面かを読み上げでも分かるようにする
+function SettingsOffline() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t("settings.title")} />
+      <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />
+    </>
   );
 }
 

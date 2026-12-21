@@ -102,6 +102,7 @@ test("つながらない間は、チームの項目を設定のパネルの中�
   await openFromAccount(page, '[data-account="team"]');
   await expect.poll(() => new URL(page.url()).pathname).toBe(TEAM_PATH);
   await expect(settings(page).locator('[data-state="offlineNotCached"]')).toHaveText(/オンラインになると表示できます/);
+  await expect(settings(page).getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
   await expect(settings(page).locator(".nd-settings")).toHaveCount(0);
   // 会話のタブは残り、選べば同じ会話を出す
   expect(await groups(page)).toEqual([["session"], ["chat", "settings"]]);
