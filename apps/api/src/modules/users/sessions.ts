@@ -38,8 +38,16 @@ export const sessionsCreateHandler =
         return { result: firstSignin, writes: [] };
       }
       const userId = newId("usr", deps.clock);
+      const nowIso = deps.clock.iso();
+      // その環境で最初に作られた利用者なら、同じトランザクションで最初の SaaS オーナーにする
+      const saas = (await deps.saasOwners?.first(ctx.db, userId, nowIso)) ?? { writes: [], changes: [] };
       deps.log?.info("サインインを処理した", { result: "first" });
-      return { result: succeeded(userId), writes: buildFirstSignin(login, userId, deps.clock.iso()), createdUserId: userId };
+      return {
+        result: succeeded(userId),
+        writes: [...buildFirstSignin(login, userId, nowIso), ...saas.writes],
+        createdUserId: userId,
+        ...(saas.changes.length === 0 ? {} : { auditSaas: saas.changes }),
+      };
     }
 
     const owner = subject.row.user_id as Id<"usr">;

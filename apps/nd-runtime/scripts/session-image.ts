@@ -49,11 +49,11 @@ echo "claude_sum $(sha256sum /usr/local/lib/claude/claude | cut -c1-64)"
 echo "kiro_entry_sum $(sha256sum /usr/local/bin/kiro-cli | cut -c1-64)"
 find / -xdev \( -type l -o -type f -perm /111 \) \( -iname 'kiro-cli*' -o -iname 'kirocli*' \) ! -path /usr/local/bin/kiro-cli -printf 'kiro_file %p\n'`;
 // セッションの利用者として、すぐ使えるはずの道具が起動することと、Kiro が初めて使うときに配布元から入って起動することを確かめる
-const USE_PROBE = "set -euo pipefail; claude --version; codex --version; ndf --version; /opt/code-server/bin/code-server --version; kiro-cli --version";
+const USE_PROBE = "set -euo pipefail; claude --version; codex --version; ndf --version; kiro-cli --version";
 
 /**
  * 置く前の検査（session-images.md の「置く前の検査」）。公開の置き場には再配布を許すものだけを置くので、Kiro の本体が入っておらず（入口だけ）、
- * Claude Code の本体が配布元の manifest の SHA-256 と一致し、Claude Code・Codex・NDF・code-server がすぐ使え、Kiro が初めて使うときに入ることを確かめる。外れれば投げる
+ * Claude Code の本体が配布元の manifest の SHA-256 と一致し、Claude Code・Codex・NDF がすぐ使え、Kiro が初めて使うときに入ることを確かめる。外れれば投げる
  */
 async function verifyPublished(files: SessionFiles, ref: string, arch: Arch, docker: DockerCli, fetch: FetchText = fetchText): Promise<void> {
   const out = must(docker, ["run", "--rm", "--network", "none", "--user", "0", ref, "bash", "-c", CONTENT_PROBE]);

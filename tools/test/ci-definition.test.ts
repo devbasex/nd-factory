@@ -22,6 +22,7 @@ export type Step = {
 
 /** ジョブの解いた値のうち、このテストが読む鍵 */
 export type Job = {
+  outputs?: Record<string, unknown> | null;
   name?: unknown;
   permissions?: unknown;
   strategy?: { matrix?: unknown; "fail-fast"?: unknown } | null;
@@ -188,10 +189,11 @@ function isReadOnly(value: unknown): boolean {
 
 /**
  * Pull Request で起動するワークフローにあっても、必須のチェックに数えないジョブの鍵。
- * leak-check-push は main への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
- * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）
+ * leak-check-push は main と develop への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
+ * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）。
+ * schedule-scope と schedule-notify は develop の定期の回だけで動く（#1824）
  */
-const NOT_REQUIRED_JOBS = ["leak-check-push", "e2e-scope"];
+const NOT_REQUIRED_JOBS = ["leak-check-push", "e2e-scope", "schedule-scope", "schedule-notify"];
 
 /** `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる */
 export function needsOf(job: Job | null | undefined): string[] {
@@ -217,10 +219,13 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
 
 /** e2e を打つかを決めるジョブの鍵と、文書だけの Pull Request でシャードとまとめのジョブを飛ばす条件（#1779） */
 const E2E_SCOPE_JOB = "e2e-scope";
-const E2E_SHARD_IF = "${{ needs.e2e-scope.outputs.e2e == 'true' }}";
-const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}";
+const E2E_SHARD_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}";
+const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 
-/** まとめのジョブに許す if。どれも取り消し・失敗では動き、文書だけの Pull Request のほかでは飛ばない */
+/**
+ * まとめのジョブに許す if。どれも取り消し・失敗では動き、e2e に関わらない変更だけの Pull Request と、
+ * 全体の回が既に成功したコミットの定期の回（e2e-scope が飛ばされた）のほかでは飛ばない
+ */
 const GATE_IFS = ["${{ always() }}", E2E_GATE_IF];
 
 /** シャードの結果を判定する手順の名前 */
@@ -304,7 +309,8 @@ function e2eScopeViolations(ci: LoadedWorkflow, shard: string): string[] {
   const checkout = steps.find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/checkout@"));
   if (
     !scope ||
-    scope.if !== undefined ||
+    scope.if !== FULL_IF ||
+    JSON.stringify(needsOf(scope)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) ||
     scope.outputs?.e2e !== "${{ steps.scope.outputs.e2e }}" ||
     (run as (Step & { id?: unknown }) | undefined)?.id !== "scope" ||
     run?.env?.PR_BASE_SHA !== "${{ github.event.pull_request.base.sha }}" ||
@@ -317,12 +323,127 @@ function e2eScopeViolations(ci: LoadedWorkflow, shard: string): string[] {
   return found;
 }
 
+/** 定期の回で、先頭のコミットで全体の回が既に成功したかを決めるジョブと、失敗を Issue で知らせるジョブ（#1824） */
+const SCHEDULE_SCOPE_JOB = "schedule-scope";
+const SCHEDULE_NOTIFY_JOB = "schedule-notify";
+
+/** 定期の回でだけ動くジョブの if */
+const SCHEDULE_ONLY_IF = "github.event_name == 'schedule'";
+
+/** 定期の回で全体の回が既に成功していれば飛ばし、それ以外（Pull Request・push・手動・schedule-scope の失敗）では動く if */
+const FULL_IF = "${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}";
+
+/** 定期の回でジョブが 1 つでも落ちたときだけ動く if */
+const NOTIFY_IF = "${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}";
+
+const SCHEDULE_SCOPE_RUN = 'node tools/checks/src/ci-schedule.ts scope "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"';
+const SCHEDULE_NOTIFY_RUN = 'node tools/checks/src/ci-schedule.ts notify "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL"';
+
+/** 定期の 2 つのジョブにだけ許す権限。`issues: write` は知らせるジョブにだけ与える */
+const SCHEDULE_PERMISSIONS: Record<string, Record<string, string>> = {
+  [SCHEDULE_SCOPE_JOB]: { actions: "read", contents: "read" },
+  [SCHEDULE_NOTIFY_JOB]: { actions: "read", contents: "read", issues: "write" },
+};
+
+/** 暗黙の success() を外す状態の関数。飛ばされた先祖があっても、if の残りで動くかを決める */
+const STATUS_FUNCTIONS = ["!cancelled()", "always()"];
+
+/** `needs` をたどって、ジョブの先祖（直に待つものも含む）の鍵を集める */
+export function ancestorsOf(jobs: Record<string, Job | null | undefined>, id: string): Set<string> {
+  const found = new Set<string>();
+  const queue = [...needsOf(jobs[id])];
+  for (let need = queue.shift(); need !== undefined; need = queue.shift()) {
+    if (found.has(need)) continue;
+    found.add(need);
+    queue.push(...needsOf(jobs[need]));
+  }
+  return found;
+}
+
+/** 定期の回の時刻（UTC の時）。1 日 3 回 */
+const SCHEDULE_HOURS = [0, 5, 10];
+
+/** `cron` の並びから、毎日動く時（UTC）と、毎時 0 分のものがあるかを読む。毎日でない書き方は読めないとして null */
+export function cronHours(crons: readonly string[]): { hours: number[]; onTheHour: boolean } | null {
+  const hours: number[] = [];
+  let onTheHour = false;
+  for (const cron of crons) {
+    const [minute, hour, ...rest] = cron.trim().split(/\s+/);
+    if (minute === undefined || hour === undefined || rest.join(" ") !== "* * *" || !/^\d+$/.test(minute) || !/^\d+(,\d+)*$/.test(hour)) return null;
+    if (Number(minute) === 0) onTheHour = true;
+    hours.push(...hour.split(",").map(Number));
+  }
+  return { hours: hours.sort((a, b) => a - b), onTheHour };
+}
+
+/** `ci.yml` の起動の値のうち、このテストが読む鍵 */
+type CiTriggers = { push?: { branches?: unknown } | null; schedule?: { cron?: unknown }[] | null };
+
+/**
+ * develop の全体の ci を定期と手動にまとめる形（#1824）を外れた所を `<場所>#<印>` で返す。
+ * push は main だけ、定期は UTC の 0・5・10 時台に 1 日 3 回（毎時 0 分を避ける）で、手動でも起動できる。
+ * ほかのジョブを待たないジョブ（PR だけの leak-check を除く）は schedule-scope を待ち、全体の回が成功したコミットの定期の回で飛ぶ。
+ * schedule-notify は定期の回で落ちたときだけ動き、全体の結果を待つ
+ */
+export function scheduleViolations(ci: LoadedWorkflow): string[] {
+  const found: string[] = [];
+  const on = (ci.doc.on ?? {}) as CiTriggers;
+  if (JSON.stringify(on.push?.branches) !== JSON.stringify(["main"])) found.push("on.push");
+  if (!triggerNames(ci.doc).includes("workflow_dispatch") || !triggersPullRequest(ci.doc)) found.push("on.triggers");
+  const crons = cronHours((on.schedule ?? []).map((entry) => String(entry.cron)));
+  if (!crons || JSON.stringify(crons.hours) !== JSON.stringify(SCHEDULE_HOURS) || crons.onTheHour) found.push("on.schedule");
+
+  const jobs = ci.doc.jobs ?? {};
+  const scope = jobs[SCHEDULE_SCOPE_JOB];
+  const scopeRun = (scope?.steps ?? []).find((step) => step.run === SCHEDULE_SCOPE_RUN) as (Step & { id?: unknown }) | undefined;
+  if (
+    scope?.if !== SCHEDULE_ONLY_IF ||
+    needsOf(scope).length > 0 ||
+    scope.outputs?.full !== "${{ steps.scope.outputs.full }}" ||
+    scopeRun?.id !== "scope" ||
+    scopeRun.env?.GH_TOKEN !== "${{ github.token }}"
+  ) {
+    found.push(`jobs.${SCHEDULE_SCOPE_JOB}#run`);
+  }
+
+  const shards = shardGroups(ci.doc);
+  const shardJobs = shards.map(({ shard }) => shard);
+  const shardInputs = shards.flatMap(({ shard }) => needsOf(jobs[shard]));
+  const roots = Object.entries(jobs).filter(
+    ([id, job]) => id !== SCHEDULE_SCOPE_JOB && job?.if !== "github.event_name == 'pull_request'" && needsOf(job).every((need) => need === SCHEDULE_SCOPE_JOB),
+  );
+  for (const [id, job] of roots) {
+    if (JSON.stringify(needsOf(job)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) || job?.if !== FULL_IF) found.push(`jobs.${id}#full`);
+  }
+  // schedule-scope は定期の回のほかでは飛ばされる。if に状態の関数が無いと暗黙の success() が先祖まで見て、子孫のジョブがいつも飛ぶ（PR #1837）
+  for (const [id, job] of Object.entries(jobs)) {
+    if (id === SCHEDULE_SCOPE_JOB || !ancestorsOf(jobs, id).has(SCHEDULE_SCOPE_JOB)) continue;
+    if (typeof job?.if !== "string" || !STATUS_FUNCTIONS.some((fn) => (job.if as string).includes(fn))) found.push(`jobs.${id}#status`);
+  }
+
+  const notify = jobs[SCHEDULE_NOTIFY_JOB];
+  const expected = Object.entries(jobs)
+    .filter(([id, job]) => id !== SCHEDULE_NOTIFY_JOB && job?.if !== "github.event_name == 'pull_request'" && !shardJobs.includes(id) && !shardInputs.includes(id))
+    .map(([id]) => id)
+    .sort();
+  if (JSON.stringify([...needsOf(notify)].sort()) !== JSON.stringify(expected) || notify?.if !== NOTIFY_IF) found.push(`jobs.${SCHEDULE_NOTIFY_JOB}#needs`);
+  const notifyRun = (notify?.steps ?? []).find((step) => step.run === SCHEDULE_NOTIFY_RUN);
+  if (!notifyRun || notifyRun.env?.GH_TOKEN !== "${{ github.token }}" || (notify?.steps ?? []).some((step) => hasConditions(step))) {
+    found.push(`jobs.${SCHEDULE_NOTIFY_JOB}#run`);
+  }
+
+  for (const [id, allowed] of Object.entries(SCHEDULE_PERMISSIONS)) {
+    if (JSON.stringify(jobs[id]?.permissions) !== JSON.stringify(allowed)) found.push(`jobs.${id}#permissions`);
+  }
+  return found;
+}
+
 /** 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す（`bash` を起動できなければ null） */
 export function judgeStatus(run: string, result: string): number | null {
   return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
 }
 
-/** Pull Request も main・develop への push も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
+/** Pull Request も main への push も develop の定期・手動の実行も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
 const CONCURRENCY_GROUP = "ci-${{ github.ref }}";
 
 /** 動いている実行を取り消すのは Pull Request だけ（main・develop の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
@@ -433,15 +554,15 @@ function gitleaksInstallViolations(scope: string, job: Job | null | undefined): 
 }
 
 /**
- * `ci.yml` の `leak-check` と `leak-check-push` の分け方（#96 #101 の決定 3・9）を外れた所を返す。
+ * `ci.yml` の `leak-check` と `leak-check-push.yml` の `leak-check-push` の分け方（#96 #101 の決定 3・9、#1824）を外れた所を返す。
  * `leak-check` は Pull Request だけで動き、環境と秘密と必須の変数を持たず、今の木と分岐点から head までを探す。
- * `leak-check-push` は main への push だけで動き、環境 `leak-scan` で秘密と必須の変数を受け、今の木と到達できるすべてのコミットを
+ * `leak-check-push` は main と develop への push ごとに動き、環境 `leak-scan` で秘密と必須の変数を受け、今の木と到達できるすべてのコミットを
  * 件数だけを出す指定で探す
  */
-export function leakJobViolations(ci: LoadedWorkflow): string[] {
+export function leakJobViolations(ci: LoadedWorkflow, pushWorkflow: LoadedWorkflow): string[] {
   const found: string[] = [];
   const pr = ci.doc.jobs?.["leak-check"];
-  const push = ci.doc.jobs?.["leak-check-push"];
+  const push = pushWorkflow.doc.jobs?.["leak-check-push"];
   found.push(...gitleaksInstallViolations("jobs.leak-check", pr), ...gitleaksInstallViolations("jobs.leak-check-push", push));
 
   if (pr?.if !== "github.event_name == 'pull_request'") found.push("jobs.leak-check#if");
@@ -892,6 +1013,7 @@ describe("permissionBlocks", () => {
 });
 
 const CI_PATH = join(".github", "workflows", "ci.yml");
+const LEAK_PUSH_PATH = join(".github", "workflows", "leak-check-push.yml");
 
 /** `base` の文字列を順に置き換えて読み直した作り物を返す。置き換える元が無ければ失敗する */
 function replacedWorkflow(base: LoadedWorkflow, ...replacements: [string | RegExp, string][]): LoadedWorkflow {
@@ -908,6 +1030,12 @@ function replacedWorkflow(base: LoadedWorkflow, ...replacements: [string | RegEx
 function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
   const text = readFileSync(join(ROOT, CI_PATH), "utf8");
   return replacedWorkflow({ path: CI_PATH, text, doc: {} as Workflow }, ...replacements);
+}
+
+/** 実際の `leak-check-push.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
+function pushWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
+  const text = readFileSync(join(ROOT, LEAK_PUSH_PATH), "utf8");
+  return replacedWorkflow({ path: LEAK_PUSH_PATH, text, doc: {} as Workflow }, ...replacements);
 }
 
 describe("triggerNames・triggerViolations", () => {
@@ -1099,8 +1227,12 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
       [[/ {10}LEAK_CHECK_REQUIRE_PATTERN: .*\n/, ""]],
       ["jobs.leak-check-push#require"],
     ],
-  ])("%s と当たる", (_label, replacements, expected) => {
-    expect(leakJobViolations(ciWith(...replacements))).toEqual(expected);
+  ])("%s と当たる", (label, replacements, expected) => {
+    // leak-check-push の作り物は leak-check-push.yml を、ほかは ci.yml を置き換える
+    const onPush = label.startsWith("leak-check-push");
+    const ci = onPush ? loadWorkflowFile(ROOT, CI_PATH) : ciWith(...replacements);
+    const push = onPush ? pushWith(...replacements) : loadWorkflowFile(ROOT, LEAK_PUSH_PATH);
+    expect(leakJobViolations(ci, push)).toEqual(expected);
   });
 
   it("leak-check で秘密を読むと、秘密を読むジョブに leak-check が加わる", () => {
@@ -1110,7 +1242,7 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
     ]);
     const others = loadWorkflows(ROOT).filter((workflow) => workflow.path !== CI_PATH);
     expect(patternSecretReaders([ci, ...others]).sort()).toEqual(
-      [`${CI_PATH}#jobs.leak-check`, `${CI_PATH}#jobs.leak-check-push`, ...patternSecretReaders(others)].sort(),
+      [`${CI_PATH}#jobs.leak-check`, ...patternSecretReaders(others)].sort(),
     );
   });
 
@@ -1134,8 +1266,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
   const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]\n";
   const GATE_NEEDS_LINE = "    needs: [e2e-scope, e2e-shard]\n";
-  const GATE_IF_LINE = "    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}\n";
-  const SHARD_IF_LINE = "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n";
+  const GATE_IF_LINE = "    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}\n";
+  const SHARD_IF_LINE = "    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n";
   const SHARD_MATRIX_WORKFLOW = [
     "on: pull_request",
     "jobs:",
@@ -1221,11 +1353,12 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],
     ["まとめのジョブの needs を外す", [[GATE_NEEDS_LINE, ""]], ["jobs.e2e#needs"]],
     ["シャードの if を消す（文書だけでも e2e を打つ）", [[SHARD_IF_LINE, ""]], ["jobs.e2e-shard#scope"]],
-    ["シャードを出力が false でないときに動かす", [[SHARD_IF_LINE, "    if: ${{ needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e-shard#scope"]],
+    ["シャードを出力が false でないときに動かす", [[SHARD_IF_LINE, "    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e-shard#scope"]],
     ["まとめのジョブを always() だけにする（文書だけでもシャードの飛ばしで落ちる）", [[GATE_IF_LINE, "    if: ${{ always() }}\n"]], ["jobs.e2e#scope"]],
     ["e2e を打つかを決める手順の基点を push の値にする", [["PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}", "PR_BASE_SHA: ${{ github.event.before }}"]], ["jobs.e2e-scope#run"]],
     ["e2e を打つかを決めるジョブの履歴を浅くする", [[/( {2}e2e-scope:\n(?:.*\n)*? {10})fetch-depth: 0\n/, "$1fetch-depth: 1\n"]], ["jobs.e2e-scope#run"]],
-    ["e2e を打つかを決める手順に条件を付ける", [["        id: scope\n", "        id: scope\n        if: github.event_name == 'pull_request'\n"]], ["jobs.e2e-scope#run"]],
+    ["e2e を打つかを決める手順に条件を付ける", [[/( {8}id: scope\n)( {8}env:\n {10}PR_BASE_SHA)/, "$1        if: github.event_name == 'pull_request'\n$2"]], ["jobs.e2e-scope#run"]],
+    ["まとめのジョブを e2e-scope が飛ばされても動かす（全体の回が成功したコミットの定期の回で落ちる）", [[GATE_IF_LINE, "    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e#scope"]],
   ])("%s と、その印だけが出る（e2e の組）", (_label, replacements, expected) => {
     expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
   });
@@ -1292,6 +1425,66 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: .*\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
   ])("%s と当たる", (_label, replacements, expected) => {
     expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
+  });
+});
+
+describe("scheduleViolations・cronHours（develop の定期の全体の実行。#1824）", () => {
+  const ci = () => loadWorkflowFile(ROOT, CI_PATH);
+  const CRON_LINE = '    - cron: "23 0,5,10 * * *"\n';
+
+  it("今の ci.yml で違反が無い", () => {
+    expect(scheduleViolations(ci())).toEqual([]);
+  });
+
+  it("ancestorsOf は needs をたどって先祖を集め、輪があっても止まる", () => {
+    const jobs = { a: {}, b: { needs: "a" }, c: { needs: ["b"] }, d: { needs: ["d", "c"] } } as Record<string, Job>;
+    expect([...ancestorsOf(jobs, "c")].sort()).toEqual(["a", "b"]);
+    expect([...ancestorsOf(jobs, "d")].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...ancestorsOf(jobs, "a")]).toEqual([]);
+    expect([...ancestorsOf(loadWorkflowFile(ROOT, CI_PATH).doc.jobs ?? {}, "e2e-shard")].sort()).toEqual(["e2e-scope", "schedule-scope"]);
+  });
+
+  it.each<[string, string[], ReturnType<typeof cronHours>]>([
+    ["1 行に 3 つの時", ["23 0,5,10 * * *"], { hours: [0, 5, 10], onTheHour: false }],
+    ["3 行", ["7 10 * * *", "7 0 * * *", "7 5 * * *"], { hours: [0, 5, 10], onTheHour: false }],
+    ["毎時 0 分", ["0 0,5,10 * * *"], { hours: [0, 5, 10], onTheHour: true }],
+    ["毎日でない", ["23 0 * * 1"], null],
+    ["分が範囲", ["*/5 0 * * *"], null],
+  ])("cronHours は %s を読む", (_label, crons, expected) => {
+    expect(cronHours(crons)).toEqual(expected);
+  });
+
+  it.each<[string, [string | RegExp, string][], string[]]>([
+    ["develop への push で全体を流す", [["    branches: [main]\n  pull_request:", "    branches: [main, develop]\n  pull_request:"]], ["on.push"]],
+    ["手動の起動を外す", [["  workflow_dispatch:\n", ""]], ["on.triggers"]],
+    ["定期を外す", [[/ {2}schedule:\n(?: {4}#.*\n)?.*cron.*\n/, ""]], ["on.schedule"]],
+    ["定期を 1 日 2 回にする", [[CRON_LINE, '    - cron: "23 0,10 * * *"\n']], ["on.schedule"]],
+    ["定期を毎時 0 分にする", [[CRON_LINE, '    - cron: "0 0,5,10 * * *"\n']], ["on.schedule"]],
+    ["schedule-scope を定期でないときも動かす", [["    if: github.event_name == 'schedule'\n", ""]], ["jobs.schedule-scope#run"]],
+    ["check を schedule-scope に待たせない", [[/( {2}check:\n) {4}needs: \[schedule-scope\]\n {4}if: .*\n/, "$1"]], ["jobs.check#full"]],
+    [
+      "synth を schedule-scope の失敗で飛ばす（流す側に倒れない）",
+      [[/( {2}synth:\n {4}needs: \[schedule-scope\]\n) {4}if: .*\n/, "$1    if: ${{ needs.schedule-scope.outputs.full == 'true' }}\n"]],
+      ["jobs.synth#full", "jobs.synth#status"],
+    ],
+    [
+      "schedule-notify が e2e-screens を待たない",
+      [["    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]\n", "    needs: [schedule-scope, check, synth, e2e, ref-check, workflow-audit]\n"]],
+      ["jobs.schedule-notify#needs"],
+    ],
+    [
+      "schedule-notify を Pull Request でも動かす",
+      [["github.event_name == 'schedule' && contains(needs.*.result, 'failure')", "contains(needs.*.result, 'failure')"]],
+      ["jobs.schedule-notify#needs"],
+    ],
+    ["シャードの if から !cancelled() を外す（schedule-scope が飛ばされた回でシャードがいつも飛ぶ。PR #1837）", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n"]], ["jobs.e2e-shard#status"]],
+    ["シャードの if を消す", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", ""]], ["jobs.e2e-shard#status"]],
+    ["まとめのジョブの if を success() にする", [["    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}\n", "    if: ${{ success() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e#status"]],
+    ["schedule-notify の手順を替える", [["ci-schedule.ts notify", "ci-schedule.ts other"]], ["jobs.schedule-notify#run"]],
+    ["schedule-scope に issues: write を足す", [["      actions: read\n      contents: read\n    outputs:", "      actions: read\n      contents: read\n      issues: write\n    outputs:"]], ["jobs.schedule-scope#permissions"]],
+    ["schedule-notify の issues: write を外す", [["      contents: read\n      issues: write\n", "      contents: read\n"]], ["jobs.schedule-notify#permissions"]],
+  ])("%s と、その印だけが出る", (_label, replacements, expected) => {
+    expect(scheduleViolations(ciWith(...replacements))).toEqual(expected);
   });
 });
 
@@ -1429,26 +1622,42 @@ describe("CI の定義", () => {
     expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
   });
 
-  it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main への push で環境 leak-scan の秘密を受けて探す", () => {
-    if (!ci) throw new Error("ci.yml を読めない");
-    expect(leakJobViolations(ci)).toEqual([]);
+  it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main と develop への push ごとに環境 leak-scan の秘密を受けて探す", () => {
+    const push = workflows.find((workflow) => workflow.path === LEAK_PUSH_PATH);
+    if (!ci || !push) throw new Error("ci.yml か leak-check-push.yml を読めない");
+    expect(leakJobViolations(ci, push)).toEqual([]);
   });
 
-  it("push で起動するワークフローは develop と main の両方で起動し、文書の公開だけは既定のブランチの develop で起動する", () => {
+  it("develop への push で全体の ci を流さず、1 日 3 回の定期と手動で流し、定期の回の失敗を Issue で知らせる", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    expect(scheduleViolations(ci)).toEqual([]);
+  });
+
+  it("issues: write を持つジョブは、定期の回の失敗を知らせる schedule-notify だけ", () => {
+    const writers = workflows.flatMap((workflow) =>
+      permissionBlocks(workflow.doc)
+        .filter((block) => JSON.stringify(block.value).includes('"issues":"write"'))
+        .map((block) => `${workflow.path}#${block.scope}`),
+    );
+    expect(writers).toEqual([`${CI_PATH}#jobs.${SCHEDULE_NOTIFY_JOB}`]);
+  });
+
+  it("push で起動するワークフローは、ci が main だけで、漏れの検査と NDF の契約の照合が develop と main の両方で、文書の公開が既定のブランチの develop で起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
     });
     expect(pushBranches.sort()).toEqual([
-      [join(".github", "workflows", "ci.yml"), ["main", "develop"]],
+      [join(".github", "workflows", "ci.yml"), ["main"]],
       [PAGES_WORKFLOW_PATH, ["develop"]],
+      [LEAK_PUSH_PATH, ["main", "develop"]],
       [join(".github", "workflows", "ndf-contract.yml"), ["main", "develop"]],
     ]);
   });
 
   it("秘密 LEAK_CHECK_PATTERN を読むジョブは leak-check-push と leak-check-secret だけ", () => {
     expect(patternSecretReaders(workflows).sort()).toEqual(
-      [`${CI_PATH}#jobs.leak-check-push`, `${SECRET_WORKFLOW_PATH}#jobs.leak-check-secret`].sort(),
+      [`${LEAK_PUSH_PATH}#jobs.leak-check-push`, `${SECRET_WORKFLOW_PATH}#jobs.leak-check-secret`].sort(),
     );
   });
 
@@ -1486,11 +1695,13 @@ describe("CI の定義", () => {
     expect(credentialWords(dispatcher.text)).toEqual([]);
   });
 
-  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブのほかは持たないか同じ", () => {
+  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブと定期の 2 つのジョブのほかは持たないか同じ", () => {
     const found = workflows.flatMap((workflow) =>
       permissionViolations(workflow.doc).map((scope) => `${workflow.path}#${scope}`),
     );
-    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
+    // 定期の 2 つのジョブの権限の値は scheduleViolations が固定する
+    const scheduleAllowed = Object.keys(SCHEDULE_PERMISSIONS).map((id) => `${CI_PATH}#jobs.${id}`);
+    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit) && !scheduleAllowed.includes(hit))).toEqual([]);
   });
 
   describe("文書を GitHub Pages へ出す docs-pages.yml", () => {

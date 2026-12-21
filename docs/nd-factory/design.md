@@ -311,44 +311,44 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 
 | 主題 | 文書 |
 | --- | --- |
-| ミッションのセッションの開始のページと考える材料（できた。ヘッダーで切り替える前の並べ方の設計は記録として残す） | [detail/mission-mode.md](detail/mission-mode.md)・[mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
-| ndf-home で構想を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| ndf-home とミッションのセッション・会話から行う設定（承認済み。「新しいセッション」からのミッションのセッションはできた。ほかはこれから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
-| 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
-| NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
-| フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
-| セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた。フロントのパネルと中継のファイルの操作はできた。code-server とエディターのオリジンを消すのはこれから） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
-| 何も流していない間に計画の見張りとバトラーを止める待機モード | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
+| NDF の認証を続けて許可する | [account-auth.md](account-auth.md)・[mock/](mock/account-auth/README.md) |
+| ビギナーモード | [beginner-mode.md](beginner-mode.md)・[mock/](mock/beginner-mode/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
-| サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
-| 実行の場所 | [detail/execution.md](detail/execution.md) |
-| `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
-| 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
-| ndf設定（NDF の設定を、スコープごとにフロントから変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
-| 手元のマシンと nd ランタイム（常駐と登録・全体で決めたこと） | [detail/machines.md](detail/machines.md) |
-| 会話が届くまで・フロントから会話へ届ける | [detail/machine-conversations.md](detail/machine-conversations.md)・[detail/machine-inputs.md](detail/machine-inputs.md) |
-| セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
-| 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
-| フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
-| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を受けた。同梱の Node.js で動く段はできた。コンテナへ移す段はこれから） | [runtime-split.md](runtime-split.md) |
-| セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
-| エディターのファイルの操作（中継に載せる nd ランタイムとコンテナの側） | [detail/session-editor-files.md](detail/session-editor-files.md) |
-| 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
-| 会話の文に画像を添える（できた。[実機の確かめ](detail/machine-inputs.md#画像で確かめていないこと) が残る） | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
-| 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
-| シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
-| PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
-| フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
-| 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
-| フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った。SaaS オーナーと SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
-| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形、質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
-| ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
-| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を受けた。PC のコマンドで休ませる・戻すを作った。フロントの操作と、終了する・切り離すはこれから作る） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
-| フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測・内訳・段階と、サービスと NDF への受け渡し・判断の要らない片付け・抑制と停止・予備タンクと Docker の起こし直しはできた） | [disk-space.md](disk-space.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
-| 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
+| 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
+| 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
+| 実行の場所 | [detail/execution.md](detail/execution.md) |
+| フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
+| 会話が届くまで・フロントから会話へ届ける | [detail/machine-conversations.md](detail/machine-conversations.md)・[detail/machine-inputs.md](detail/machine-inputs.md) |
+| 会話の文に画像を添える | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
+| 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
+| 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
+| 手元のマシンと nd ランタイム（常駐と登録・全体で決めたこと） | [detail/machines.md](detail/machines.md) |
+| ミッションのセッションの開始のページと考える材料 | [detail/mission-mode.md](detail/mission-mode.md)・[mission-mode.md](mission-mode.md)・[mock/](mock/mission/README.md) |
+| ndf設定（NDF の設定を、スコープごとにフロントから変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
+| サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
+| `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
+| シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
+| セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
+| エディターのファイルの操作（中継に載せる nd ランタイムとコンテナの側） | [detail/session-editor-files.md](detail/session-editor-files.md) |
+| セッションのエディターを軽いエディター（CodeMirror 6）に替える | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計)・[mock/](mock/editor/README.md) |
+| セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
+| 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
+| フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方)・[mock/](mock/README.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ | [disk-space.md](disk-space.md)・[detail/storage-cleanup.md](detail/storage-cleanup.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
+| フィーチャートグルと SaaS 管理ページ | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md)・[mock/](mock/feature-toggles/README.md) |
+| フロントのアクションと確認のダイアログを減らす | [fewer-actions.md](fewer-actions.md)・[mock/](mock/fewer-actions/README.md) |
+| ndf-home とミッションのセッション・会話から行う設定 | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ)・[mock/](mock/ndf-home/README.md) |
+| ndf-home で構想を進める場 | [mission-work.md](mission-work.md)・[detail/work-repository.md](detail/work-repository.md) |
+| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める） | [onboarding.md](onboarding.md)・[mock/](mock/onboarding/README.md) |
+| フロントのパネルの配置と、左端のアクティビティバーとサイドバー | [panel-layout.md](panel-layout.md)・[mock/](mock/panels/README.md) |
+| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い | [pc-stop.md](pc-stop.md)・[mock/](mock/pc-stop/README.md) |
+| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける | [runtime-split.md](runtime-split.md) |
+| PC の認証情報を転送する | [secret-transfer.md](secret-transfer.md) |
+| 共有文書 | [shared-documents.md](shared-documents.md)・[detail/documents.md](detail/documents.md#共有文書)・[detail/session-containers.md](detail/session-containers.md#共有文書を出す)・[mock/](mock/documents/README.md) |
+| 会話の入力欄の音声入力 | [voice-input.md](voice-input.md)・[mock/](mock/voice-input/README.md) |
 
 ### 機能一覧
 
@@ -398,6 +398,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 | F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。トグルで絞った機能と、値を変える SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |
+| F47 | SaaS 管理（フィーチャートグルの値を変える・SaaS オーナーを足す・外す・SaaS 管理の操作の記録を読む） | SaaS オーナー本人。読むだけなら、その委任も | — | API の操作ができた。最初の SaaS オーナーは、その環境で最初に作られた利用者に付く。SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md#saas-オーナー)） |
 
 F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

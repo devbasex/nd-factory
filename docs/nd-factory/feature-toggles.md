@@ -1,6 +1,6 @@
-# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った）
+# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーを作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。SaaS オーナー・SaaS 管理ページ・通知のトグル化・指針の更新は、まだ作っていない。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。SaaS 管理ページ・通知のトグル化・指針の更新は、まだ作っていない。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱う。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -185,13 +185,13 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 作るときの形
 
-次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台はできた。
+次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台と SaaS オーナーはできた。
 
 | Issue | 中身 | 置き場 |
 | --- | --- | --- |
 | 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
-| SaaS オーナー | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守り | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts` |
-| SaaS 管理ページ | R26 と 3 つの項目・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/` |
+| SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
+| SaaS 管理ページ | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/` |
 | 通知のトグル化 | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示・導入の時の移行 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 

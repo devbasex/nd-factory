@@ -1,0 +1,76 @@
+{
+  "operation": "saas_flags.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "name": "notice.web_push",
+          "kind": "ops",
+          "remove_by": null,
+          "global": {
+            "on": false,
+            "version": 2
+          },
+          "users": [
+            {
+              "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "display_name": "acme",
+              "on": true,
+              "version": 1
+            }
+          ]
+        },
+        {
+          "name": "notice.slack",
+          "kind": "ops",
+          "remove_by": null,
+          "global": null,
+          "users": []
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "name": "a.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b",
+          "kind": "ops",
+          "remove_by": null,
+          "global": null,
+          "users": []
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
