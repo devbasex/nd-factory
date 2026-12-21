@@ -133,6 +133,13 @@ async function execCollector(ctx: CollectorContext, request: CollectRequest): Pr
   return parsed.data;
 }
 
+/** 実行の会話の会話ログを、offset から 1 チャンク読ませる（#1458）。収集コンテナを使えないか読めなければ投げる */
+export async function readTalkOnce(ctx: CollectorContext, containerId: string, path: string, offset: number): Promise<{ body: Uint8Array; missing: "gone" | "outside" | null }> {
+  const response = await execCollector(ctx, { op: "talk", container_id: containerId, path, offset });
+  if (response.op !== "talk") throw new CollectorFailure("output");
+  return { body: new Uint8Array(Buffer.from(response.body, "base64")), missing: response.missing ?? null };
+}
+
 /**
  * 送る回ごとに 1 回呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回だけ打ち、すべてのコンテナのセッションファイルと、
  * `cursors` の会話ログの増えた分を受ける。`cursors` は呼ぶ側が最後に送った時刻の古い順に並べる。
@@ -479,6 +486,26 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
 }
 
 /**
+ * 実行の会話の会話ログを、offset から 1 チャンク読む（#1458）。パスはコンテナの会話ログの置き場（projects/ と NDF のアカウントごとの projects/）の下に限り、
+ * 実パスがその外か、リンクか、.jsonl でなければ outside、無ければ gone を返す。増えていないか行の途中なら、本文を空で返す
+ */
+async function readTalk(root: string, { container_id, path, offset }: Extract<CollectRequest, { op: "talk" }>, rootsOf: ProjectsRoots): Promise<Extract<CollectResponse, { op: "talk" }>> {
+  if (!(await containerDirs(root)).includes(container_id) || path.split("/").includes("..")) return { op: "talk", body: "", missing: "outside" };
+  const roots = await rootsOf(root, container_id);
+  let missing: "gone" | "outside" = "gone";
+  for (const base of roots) {
+    const check = await checkTranscriptPath(join(base, path), roots);
+    if (!check.ok) {
+      if (check.reason !== "missing") missing = "outside";
+      continue;
+    }
+    const chunk = await readChunk(check.path, offset);
+    return { op: "talk", body: chunk === null || "shrunk" in chunk ? "" : Buffer.from(chunk.bytes).toString("base64") };
+  }
+  return { op: "talk", body: "", missing };
+}
+
+/**
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
  * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "image"` なら文に添える画像を書き、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
@@ -500,6 +527,8 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
     response = { op: "message", state: known ? await placeMessage(root, request, rootsOf) : null };
   } else if (request.op === "image") {
     response = { op: "image", path: await placeImage(root, request) };
+  } else if (request.op === "talk") {
+    response = await readTalk(root, request, rootsOf);
   } else {
     const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
     for (const id of await containerDirs(root)) {
@@ -565,7 +594,8 @@ export const collectUserCommand = (root: string, stdin: Readable, stdout: Writab
  */
 export async function collectDevCommand(base: string, stdin: Readable, stdout: Writable, runAs: RunAsUser): Promise<number> {
   const request = await readRequest(stdin);
-  if (request === null || request.op === "sweep") return 2;
+  // 実行の会話はセッションのコンテナにだけあり、開発コンテナでは読まない
+  if (request === null || request.op === "sweep" || request.op === "talk") return 2;
   const responses: CollectResponse[] = [];
   for (const name of await readdir(base)) {
     const root = join(base, name);
@@ -579,7 +609,7 @@ export async function collectDevCommand(base: string, stdin: Readable, stdout: W
 }
 
 /** 利用者ごとの結果を 1 つにつなぐ */
-function joinResponses(request: Exclude<CollectRequest, { op: "sweep" }>, responses: readonly CollectResponse[]): CollectResponse {
+function joinResponses(request: Exclude<CollectRequest, { op: "sweep" | "talk" }>, responses: readonly CollectResponse[]): CollectResponse {
   if (request.op === "answer") return { op: "answer" };
   if (request.op === "image") return { op: "image", path: responses.flatMap((r) => (r.op === "image" && r.path !== null ? [r.path] : []))[0] ?? null };
   if (request.op === "message") {

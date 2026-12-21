@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -88,6 +88,8 @@ export type SendView = {
   settingResultsDue: boolean;
   /** 画面が ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
   settingsAsked: boolean;
+  /** 持ち主が進捗のパネルで開いている実行の会話があり、その会話ログを読み直す時刻が来ている。会話と同じく、会話を送らない設定の間は送らない */
+  runTalkDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -139,6 +141,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
 const BEFORE_CHUNKS: SendOrder = [
   ["resultsDue", "results"],
   ["inputsDue", "inputs"],
+  // フロントの人が、実行の会話の履歴を待っている
+  ["runTalkDue", "run_talk"],
 ];
 
 const openAt = (s: SendView, kind: RequestKind): number => s.backoffs.get(kind)?.untilMs ?? 0;
