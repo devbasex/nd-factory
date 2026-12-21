@@ -76,7 +76,7 @@
 
 ### 03 フロントの作り直し
 
-チャットモードのフロントを、Claude セッション中心に作り直す波である。2 つのモードの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、ページと Issue の対応は [モックの画面と操作](detail/web-routes.md#モックの画面と操作) にある。波の番号は 1 から数え直す。
+フロントを、Claude セッション中心に作り直す波である。会話と仕事の続きの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、ページと Issue の対応は [モックの画面と操作](detail/web-routes.md#モックの画面と操作) にある。波の番号は 1 から数え直す。
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -106,7 +106,7 @@
 
 ### ミッションモード
 
-長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) と [テーマの画面での相談](detail/work-repository.md#テーマのページでの相談) ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初のページ（[ミッションモードの最初のページと切り替え](detail/mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
+長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) とテーマの画面での相談ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初のページ（前の [ミッションモード](mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。[#1573](https://github.com/devbasex/nd-factory/issues/1573) の子の [#1596](https://github.com/devbasex/nd-factory/issues/1596) で、切り替えと最初のページと異常の行・テーマのページの相談の欄をやめ、ミッションのセッションへ移した（[ミッションのセッションの開始のページと考える材料](detail/mission-mode.md)）。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
 
 ### 共有文書
 
