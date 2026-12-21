@@ -155,7 +155,7 @@ sequenceDiagram
 
 | 段階 | すること | 失敗の種類 |
 | --- | --- | --- |
-| `image` | Docker の版を見てイメージを用意する。PC の [予備タンク](machines.md#予備タンクと-docker-の復旧) を確かめる前は、用意せずに断る | `docker_unavailable`・`docker_too_old`・`storage_reserving`・`image_failed` |
+| `image` | Docker の版を見てイメージを用意する。PC の [予備タンク](storage-reserve.md) を確かめる前は、用意せずに断る | `docker_unavailable`・`docker_too_old`・`storage_reserving`・`image_failed` |
 | `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、前のイメージのものは作り直す。再起動の設定は無し）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
 | `project_image` | [プロジェクトのイメージ](session-images.md#プロジェクトのイメージ) を用意する。相談は飛ばす | 失敗にせず共通のイメージで始める |
 | `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
@@ -181,7 +181,7 @@ sequenceDiagram
 
 - **コンテナの名前は `nd-<セッションの ID>` にし、ラベルにもセッションとマシンの ID を付ける**。同じ指示を 2 回受けても、Docker が同じ名前を拒むので 2 つできない。フロントの置き場の ID もセッションの ID にそろえる。nd ランタイムを起こし直した後も、ラベルで探せる。ラベルの無いコンテナと、別の登録が作ったコンテナには触れず、失敗にする
 - **ホスト名と `NDF_MACHINE` は、セッションの ID から決めた同じ値（`nd-` と ID の末尾 12 字）に固定する**。GitHub のラベルに入るので 50 字に収める。コンテナを作り直しても変えない。NDF は Issue のロックと、スーパーバイザーの記録を、この名前で見分ける。Docker の既定では作り直すたびに変わり、自分のロックが最長 2 時間（`run.lock`）解けず、止まったスーパーバイザーも動いていると誤って判定する。同じ名前でも、プロセスの開始時刻が違えば NDF は止まったと分かる。別のセッションには別の名前を付け、互いの Issue を取り合わせない
-- **コンテナには `NDF_ASK_SCREEN=1` も渡す**。中の会話が `ndf ask` で出した質問と検証依頼を、フロントが読んで回答を返す印である（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)・[検証依頼](decisions.md#検証依頼)）。相談には渡さない。質問の写しを、会話のほかに残さないためである。渡してよい環境変数は、`ND_RELAY_CONTAINER_NAME`（フロントに出すコンテナの名前）を加えた 3 つの決まった名前だけにする
+- **コンテナには `NDF_ASK_SCREEN=1` も渡す**。中の会話が `ndf ask` で出した質問と検証依頼を、フロントが読んで回答を返す印である（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)・[検証依頼](decisions.md#検証依頼)）。相談には渡さない。質問の写しを、会話のほかに残さないためである。渡してよい環境変数は、ほかに `ND_RELAY_CONTAINER_NAME`（フロントに出す名前）と `NDF_HOST_DISK_FILE`（PC 本体の空き）だけにする
 - **作業場所は clone で持ち、ホストのフォルダをマウントしない**。macOS のファイル共有の遅さを避け、コンテナからホストのファイルに届かせない。ブランチと `.worktrees/` も clone の中に残る
 
 | 置き場 | 中身 | 消えるとき |

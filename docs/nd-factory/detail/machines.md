@@ -21,8 +21,6 @@ covers:
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
   - "apps/nd-runtime/src/storage.ts"
-  - "apps/nd-runtime/src/storage-reserve.ts"
-  - "apps/nd-runtime/src/storage-recovery.ts"
   - "apps/nd-runtime/src/storage-cleanup.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
@@ -103,7 +101,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 | 項目 | 使うところ |
 | --- | --- |
-| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか・[予備タンク](#予備タンクと-docker-の復旧) を確かめたか・満杯で止まった Docker を起こせたか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
+| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか・[予備タンク](storage-reserve.md) を確かめたか・満杯で止まった Docker を起こせたか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
 | 空いているメモリ。nd ランタイムの動く OS の値で、Docker に割り当てた量ではない | 新しいセッションで、マシンを勧める順。目安に使うだけで、足りなくても断らない |
 
 承認の受け渡し・同時実行の上限・順番待ちの並び順については、ハートビートでほかに次をやりとりする。
@@ -115,6 +113,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `concurrency` | 持ち主が決めた [同時実行の上限](runner.md#同時実行の上限)（コンテナごと・マシン全体）。決めていない段は null。毎回載せ、nd ランタイムはこれを受けるまで割り振らない |
 | 応答 | `queue_orders_wanted` | 持ち主が進捗のパネルで決め、まだ結果の無い [順番待ちの並び順](session-queues.md#順番待ちの並び順)。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。一時停止の間は載せない |
 | 要求 | `queue_order_results` | 並び順を打った結果（NDF が受けたか・理由）。API が受けるまで送り直し、一時停止の間も載せる |
+| 要求 | `storage` | [PC 本体のストレージ](#pc-本体のストレージを測る) の最後に測った値（段階・注意に入った理由・空き・大きさ・測る場所の種類・仮想ディスクの使用量・停止の下限までの見込み・内訳の上位 5 つ・測った時刻）。まだ測っていなければ載せない。毎回載せ、一時停止の間も載せる。API はマシンの行に最新の値だけを残し、載せない前の版の nd ランタイムからは前の値を保つ。項目を知らない前の版の API は読み飛ばす（要求の形が知らない項目で断らない） |
 
 承認資料は、求められた分を 1 件ずつ `/v1/machine/approvals/create` で送る。分ける理由は [承認と通知](decisions.md#そのほかの決定) にある。API が拒んだ（4xx）資料は、手元で覚えて、資料が変わる（要約値が変わる）か待たなくなるまで送らず、後ろの資料を先に送る。同じ資料は何度送っても拒まれ、送り直し続けると、同じコンテナで後ろに待つ承認や質問の資料がいつまでも届かないためである。拒まれたことは `approval_rejected` としてログに残す。覚えるのはメモリの中だけで、nd ランタイムを起動し直せばもう一度送る。回答の渡し方（スーパーバイザーへの返事の文と対象）は答えるときに読み直すので、手元だけで使い、送る資料に入れない。API の資料の形はこれらの欄を受けない。
 
@@ -125,11 +124,23 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 nd ランタイムは、Docker のデータを置いた PC 本体のファイルシステムの空きを 5 分ごとに測り、状態のディレクトリの `storage/` に推移の記録（日ごとの JSON Lines。30 日で消す）を残して、[ストレージの段階](../disk-space.md#段階と動き) を決める。AI は使わない。測る場所の選び方・見込み時間・段階の決まりは [PC のストレージの見張りと片付け](../disk-space.md) にある。
 
 - 測るのは見回りのたびに 1 回まで・5 分ごとで、サーバーに届かない間も一時停止の間も続ける。Docker が応えないときは、前に決めた場所を測り続ける
-- 内訳は、1 時間ごとと、5 分の間に 2 GB 以上減ったときに、PC の Docker の `docker system df` の種類ごとの大きさを残す
+- 内訳は、1 時間ごとと、5 分の間に 2 GB 以上減ったときに、次を残す。どれも Docker と OS が数えた量で、ファイルの中身は読まない
+
+  | 名前 | 中身 | 測り方 |
+  | --- | --- | --- |
+  | `docker:<種類>` | PC の Docker のイメージ・コンテナ・ボリューム・ビルドキャッシュ | `docker system df` |
+  | `nd:images`・`nd:containers`・`nd:volumes` | そのうち nd-factory のラベルがあるもの。イメージはほかと共有しない層の分だけ。ビルドキャッシュはラベルを持たないので分けない | `docker system df --verbose` と、ラベルで絞った `docker image ls` |
+  | `session:<ID>:work`・`session:<ID>:docker`・`session:<ID>:layer` | セッションごとの作業場所（`/work` のボリューム）・Docker のサイドカーのデータのボリューム・コンテナの書き込みの層（`/tmp` とホームの書き込みを含む）。止まっているセッションも起こさずに数える | `docker system df --verbose` |
+  | `session:<ID>:tmp`・`session:<ID>:build_cache` | 動いているセッションの `/tmp` と、サイドカーのビルドキャッシュ。止まっているセッションは読まない | コンテナの中の `du -skx /tmp`（読めないファイルがあっても読めた分を残す）と、サイドカーの `docker system df` |
+  | `outside` | nd-factory の外。PC 本体の使用量から、仮想ディスクのファイルの使用量を引いた残り。仮想ディスクの無い環境と読めないときは PC の Docker の合計を引く | 上の値から出す |
+
+  `docker system df --verbose` を読めない（古い Docker で JSON に出せないなど）ときは、`docker:<種類>` と `outside` だけを残す
+- ハートビートの `storage` に、最後に測った段階・空き・内訳の上位 5 つを毎回載せる（[マシンが知らせること](#マシンが知らせること)）
+- **PC 本体の空きを NDF へ渡す**。測り直すたびに、動いているセッションのコンテナの、自分の分だけをマウントした共有ディレクトリ（`/nd-relay/<セッションの ID>/host-disk.json`）へ、空き（`free_bytes`）・測った時刻・測る場所の種類を書く。コンテナには作るときに環境変数 `NDF_HOST_DISK_FILE` でこのファイルを渡し、NDF はコンテナから見える空きとの少ない方で `worktree.disk.free_floor_gib` の下限を確かめる。最後に測ってから 15 分を過ぎたら消し、NDF はコンテナから見える空きだけで確かめる。書けなかったコンテナがあれば `host_disk_not_delivered` でログに残し、次に測り直したときにまた書く。この環境変数を持たない前に作ったコンテナでは、作り直すまで、NDF はコンテナから見える空きだけで確かめる
 - 満杯で記録を書けない間は、行をメモリに持ち、書けたときにまとめて書く
 - 起こし直した後も見込み時間を続けられるよう、直近の空きは推移の記録から読み直す。記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
 - 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、書けないときは `storage_history_write_failed` でログに残す
-- 決めた段階はまだ nd ランタイムの中だけにある。ハートビートで送ること・知らせ・NDF への受け渡しはまだ無い（[作る順](../disk-space.md#作る順)）
+- 知らせ・前回からの出来事（段階の変わり目など）をハートビートで送ること・フロントの表示はまだ無い（[作る順](../disk-space.md#作る順)）
 
 ### 判断の要らない片付けと抑制と停止
 
@@ -141,22 +152,6 @@ nd ランタイムは、決めた段階に応じて、判断の要らないも�
 - **`/tmp`**: 止まっていたセッションを [再開](session-containers.md#作る止める再開する削除する) するとき、`docker start` の直後、Claude Code とスーパーバイザーを起こす前に、セッションの利用者で中身を消す（[始め直すときに `/tmp` を空にする](../disk-space.md#始め直すときに-tmp-を空にする)）。消せなかったものは件数と量をログの `session_tmp_not_cleared` に残し、止めずに始める
 - **抑制と停止**: 抑制の間は、マシン全体の [同時実行の上限](runner.md#同時実行の上限) を半分（切り上げ）にする。停止の間は 0 を渡し、割り振りは動いている実行を止めないので、上限は今動いている数に固定され、新しい Issue の着手だけが止まる。停止の間は、新しいセッションと再開の [指示](session-containers.md#指示と知らせ) も、段階に進まず `storage_low` の失敗にする。空きが戻って段階が良くなれば、どちらも人の操作なしに元へ戻る
 - 片付けの結果は `storage_cleaned`、片付けられなかったものは `storage_cleanup_failed` でログに残す。量・名前・Issue の番号だけを書く
-
-### 予備タンクと Docker の復旧
-
-nd ランタイムは、測るファイルシステムの上に 5 GB の [予備タンク](../disk-space.md#予備タンク) を置き、使用量（`blocks × 512`）で確かめるまで通常のコンテナを起こさない。満杯で Docker が止まったときだけ予備タンクを消して Docker を起こす。どれもサーバーと AI に頼らない。
-
-- **置き場**: 状態のディレクトリの `storage/nd-reserve.bin`。測るファイルシステムと `stat` の `dev` が違えば、Docker のデータの置き場の隣か中の書ける所。置いた場所は `storage/reserve.json` に覚え、Docker が応えない間も見つけられるようにする。どこにも書けなければ作らず、ログに `storage_reserve_not_created`（`unplaceable`）を残す
-- **作り方**: 圧縮も重複の排除もできない中身（秘密でも ID でもないので乱数の生成器でなく、AES-CTR の鍵の流れ）を 16 MiB ずつ書いて `fsync` し、書き終えてから名前を替える。使用量が大きさに届かなければ（スパースファイルなど）消して `unverified` とし、作れたとしない
-- **作る条件**: 作った後の空きが停止の下限より 5 GB 以上多く残るとき。足りなければ判断の要らない片付けを 3 回まで行い、それでも足りなければログに `storage_reserve_short`（足りない量）を残して、1 分ごとに測り直す
-- **判定**: 「通常のコンテナを動かしてよいか」は、予備タンクを使用量で確かめた後だけ真になる。nd ランタイムがコンテナを起こす `docker` の引数（`run`・`start`・`restart`・`unpause` と `container` の形）は、セッションのコンテナ・収集コンテナ・ログイン・設定を読む一時のコンテナのどの実行器でもこの判定を通り、偽の間は打たない。始める・再開する指示は、イメージを用意する前に `storage_reserving` で断る。片付け（イメージの削除など）と読み取り・`docker exec` は通す
-- **今動いているコンテナ**: 判定は起こす入口に掛け、すでに動いているコンテナは止めない。満杯で Docker が止まったときは、すべてのコンテナが止まっているので、起こす入口を閉じれば足りる
-- **ハートビートの Docker の状態**: Docker は動いているが予備タンクを確かめる前は `storage_reserving`、満杯で止まった Docker を起こせずに止めたら `docker_not_restarted` を送る。フロントは新しいセッションでそのマシンを選べなくし、理由を出す。API は `ready` でないマシンへの新しいセッションを断る
-- **収集コンテナ**: 再起動の設定を持たせない（`--restart no`）。前の版が付けた `unless-stopped` は、Docker が動いている見回りのたびに `docker update --restart no` で外し、止まっていれば判定を通してから起こす
-- **Docker が止まったとき**: 1 分ごとに `docker info` を打ち、3 回続けて応えず、Docker Desktop のアプリのプロセス（macOS と Linux は `com.docker.backend`、WSL2 は `Docker Desktop`）が残り、PC 本体の空きが予備タンクより少なく、予備タンクを確かめてあるときだけ、予備タンクを消す。`docker desktop restart`（無ければ macOS は `open -a Docker`、WSL2 は `Docker Desktop.exe`、Linux は `systemctl --user restart docker-desktop`）で起こし、10 秒ごとに 5 分まで応えるのを待つ。3 回で応えなければ `docker_not_restarted` にし、利用者が Docker を起こすまで繰り返さない。Linux の Docker Engine とほか（OrbStack など）は起こさず、同じく `docker_not_restarted` にする
-- **起きた後**: 判断の要らない片付け（今は前の版のイメージの削除）を今の nd ランタイムが行い（[nd ランタイムのコンテナ](../runtime-split.md) が入れば、そちらへ移す）、測り直して予備タンクを作り直す。作り直せたことを使用量で確かめてから、通常のコンテナを許す
-- 段の移り変わりはログの `storage_reserve_phase`（`reserving`・`ready`・`recovering`・`docker_stopped`・`docker_not_restarted`）に残す
-- **まだ無いもの**: 止まる前に動いていたセッションを PC だけで再開する口（今はログに `storage_sessions_not_resumed` で数だけを残し、利用者がフロントから再開する）・[PC を休ませる・終了する](../pc-stop.md) 間に消さない見分け（操作がまだ無い）・Linux の Docker Engine のボリューム `nd-reserve` への置き場・Time Machine のスナップショットを減らすこと・判断の要らない片付けのうちビルドキャッシュとテスト用コンテナ（[作る順](../disk-space.md#作る順) の 2）
 
 ## 設定の値
 

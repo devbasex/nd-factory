@@ -159,6 +159,35 @@ export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
 export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
 export type UnusedAuth = z.infer<typeof unusedAuth>;
 
+// PC 本体のストレージ（docs/nd-factory/disk-space.md）。nd ランタイムが 5 分ごとに測った最新の値を、ハートビートで送る。
+// 段階は後ろほど悪い。理由は注意に入った条件（空き・見込み・内訳の急な増え方）。測る場所の種類は「測るファイルシステム」の表の行
+export const STORAGE_STAGES = ["normal", "attention", "throttle", "stop"] as const;
+export const storageStage = z.enum(STORAGE_STAGES);
+export type StorageStage = z.infer<typeof storageStage>;
+export const storageReason = z.enum(["free", "forecast", "growth"]);
+export const storageTargetKind = z.enum(["docker_desktop_mac", "docker_desktop_linux", "docker_desktop_wsl", "docker_engine_linux", "docker_engine_wsl", "other"]);
+// 内訳の上位の数と、内訳の名前の長さの上限（`session:<セッションの ID>:work` など）
+export const STORAGE_TOP_MAX = 5;
+export const storageItem = z.strictObject({ name: z.string().min(1).max(100), bytes: z.int().min(0) });
+export const machineStorage = z.strictObject({
+  stage: storageStage,
+  reasons: z.array(storageReason).max(storageReason.options.length),
+  kind: storageTargetKind,
+  // 推定（Docker のデータの置き場が分からず、利用者のホームを測った）・WSL2 で Windows のドライブを測れない
+  estimated: z.literal(true).optional(),
+  windows_drive_unreadable: z.literal(true).optional(),
+  free_bytes: z.int().min(0),
+  total_bytes: z.int().min(0),
+  // 仮想ディスクのファイルの実際の使用量。仮想ディスクの無い環境と、読めないときは無い
+  vdisk_bytes: z.int().min(0).optional(),
+  // 停止の下限に届くまでの見込み（秒）。減っていない・2 時間に満たないときは null
+  forecast_seconds: z.int().min(0).nullable(),
+  // 最後に測った内訳の、大きい順の上位。まだ測っていなければ空
+  top: z.array(storageItem).max(STORAGE_TOP_MAX),
+  measured_at: utcDateTime,
+});
+export type MachineStorage = z.infer<typeof machineStorage>;
+
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
@@ -195,6 +224,8 @@ export const machineRow = overwriteRow(1, {
   containers: containerHostState.optional(),
   // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
   free_memory_bytes: z.int().min(0).optional(),
+  // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
+  storage: machineStorage.optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う

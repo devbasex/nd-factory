@@ -20,9 +20,13 @@ const fits = (page: Page) => page.evaluate(() => document.documentElement.scroll
 
 // 左ペインが幅 width で出て、本文がその右端から画面の右端まで続く
 async function expectSide(page: Page, width: number): Promise<void> {
-  await expect.poll(async () => (await side(page).boundingBox())?.width ?? 0).toBe(width);
-  const body = await boxOf(page, ".nd-body");
-  expect([body.x, body.width]).toEqual([width, page.viewportSize()!.width - width]);
+  // パネルの配置は、左ペインの幅が変わった次の描画で本文を並べ直すので、左ペインと本文がそろうまで一緒に見直す
+  await expect
+    .poll(async () => {
+      const [pane, body] = [await side(page).boundingBox(), await page.locator(".nd-body").boundingBox()];
+      return [pane?.width, body?.x, body?.width];
+    })
+    .toEqual([width, width, page.viewportSize()!.width - width]);
 }
 
 async function openConversation(page: Page, search = ""): Promise<void> {
@@ -125,7 +129,7 @@ test.describe("PC の幅", () => {
   });
 });
 
-// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い（すぐ右はモードの切り替え）。
+// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い（すぐ右はチームの切り替え）。
 // チームの切り替えは、会話の本文より後にチームの一覧を読み終えてから出るので、並びはそれが出るまで見直す
 async function expectLogoFirst(page: Page): Promise<void> {
   await expect(async () => {
@@ -137,9 +141,8 @@ async function expectLogoFirst(page: Page): Promise<void> {
         .map(({ name }) => name),
     );
     expect(items[0]).toBe("home");
-    // ロゴの右はモードの切り替えで、その次がチームの切り替え（mission-mode.md の「切り替え」）
-    expect(items[1]).toBe("mode-mission");
-    expect(items.slice(1).filter((name) => !name.startsWith("mode-"))[0]).toContain("nd-teams");
+    // モードの切り替えはやめたので、ロゴのすぐ右がチームの切り替え（#1596）
+    expect(items[1]).toContain("nd-teams");
   }).toPass({ timeout: 5_000 });
   await expect(page.locator("header").getByRole("button", { name: /左ペインを/ })).toHaveCount(0);
 }
