@@ -191,6 +191,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
     return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
   });
+  // 一時停止の間は載らない（要求の形が断る）。止まったことを行に合わせた後に頼む
+  const resumes = await settle("セッションの再開を指示できない", { settled: [], started: false }, () => local.sessionsResume({ db: deps.db, clock: deps.clock }, auth, request.resume_sessions ?? []));
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
@@ -224,12 +226,13 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
       ...flagged("has_inputs", hasInputs),
       ...approvalsReply,
-      ...flagged("has_session_instructions", hasSessionInstructions),
+      ...flagged("has_session_instructions", hasSessionInstructions || resumes.started),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
       ...given("run_talk_viewed", talkViewed),
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
+      ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
       ...flagged("has_secret_transfers", hasSecretTransfers),

@@ -129,7 +129,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
 import { createReserve } from "./storage-reserve.ts";
-import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper } from "./storage-recovery.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, type ReserveKeeperDeps } from "./storage-recovery.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
@@ -234,7 +234,7 @@ export type RunDeps = KeyDeps & {
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
   secretShell?: ShellReader;
   /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */
-  reserveKeeper?: ReserveKeeper;
+  reserveKeeper?: ReserveKeeper | ((deps: ReserveKeeperDeps) => ReserveKeeper);
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -362,7 +362,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sleep,
   };
   /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
-  let reserveKeeper: ReserveKeeper | null = deps.reserveKeeper ?? null;
+  let reserveKeeper: ReserveKeeper | null = typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null;
   const containersAllowed = (): boolean => reserveKeeper?.allowed() === true;
   const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
   const collector = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed) };
@@ -751,7 +751,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     logger,
   });
   const dockerHost = createDockerHost(io.platform);
-  reserveKeeper ??= createReserveKeeper({
+  /** 満杯で Docker が止まる前に動いていたセッションの再開を、ハートビートで頼む */
+  const resumes = createSessionResumes();
+  const keeperDeps: ReserveKeeperDeps = {
     reserve: createReserve({ dir }),
     measure: storage.measureNow,
     dockerAlive: async () => (await rawSessionDocker(["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 }).catch(() => null))?.code === 0,
@@ -759,14 +761,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     restartDocker: dockerHost.restartDocker,
     cleanup: sessionContainers.cleanup,
     runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
-    // 止まる前に動いていたセッションを PC だけで再開する口は、まだ無い（disk-space.md の「Docker が止まったときの復旧」）。数だけを残し、利用者がフロントから再開する
-    resume: async (ids) => logger.warn("storage_sessions_not_resumed", { count: ids.length }),
+    // 予備タンクを確かめた後に呼ばれる。次の間隔を待たずにハートビートを送る
+    resume: async (ids) => {
+      logger.info("storage_sessions_resume_asked", { count: ids.length });
+      resumes.ask(ids);
+      waker.wake();
+    },
     // #1721 の「休ませる」「終了する」はまだ無い。できたら、止めている間を返す
     userStopped: () => false,
     now,
     wait: async (ms) => await sleep(ms, signal),
     logger,
-  });
+  };
+  reserveKeeper ??= typeof deps.reserveKeeper === "function" ? deps.reserveKeeper(keeperDeps) : createReserveKeeper(keeperDeps);
   const keeper = reserveKeeper;
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
@@ -1373,6 +1380,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
+      resumesDue: !paused && resumes.due(),
       settingChangesDue: !paused && settingChangesDue,
       settingResultsDue: !paused && settingResults() !== null,
       runTalkDue: !paused && !muted && runTalks.due(),
@@ -1793,6 +1801,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     runTalks.accept(response.run_talk_viewed);
     wantedApprovals = response.approvals_wanted ?? [];
     if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
+    resumes.settled(response.resumes_settled ?? []);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     featureFlags.accept(response.feature_flags);
     placeInSessions(response, sessions);
@@ -1805,11 +1814,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** ハートビートの要求。変わったものと、送っていない結果だけを足す */
-  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[]): HeartbeatRequest => ({
+  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], resuming: readonly string[]): HeartbeatRequest => ({
     ...base,
     ...(containers === undefined ? {} : { containers }),
     ...(queues.length === 0 ? {} : { queues }),
     ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }),
+    ...(resuming.length === 0 ? {} : { resume_sessions: [...resuming] }),
     ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}),
   });
 
@@ -1853,7 +1863,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const containers = await heartbeatContainers();
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults);
+    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, resumes.next(containers));
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();

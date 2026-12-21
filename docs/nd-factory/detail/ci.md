@@ -38,7 +38,7 @@ covers:
 
 必須の検査には、ほかに [漏れの検査](leak-check.md) の `leak-check` がある。NDF が変わって壊れたことは [NDF の契約の照合](ndf-contract.md) が見つける。
 
-手元では `npm run check` が、書き方・型・生成物・単体テストを確かめる。検査のコマンドは `package.json` にある。
+手元では `npm run check` が、書き方・型・生成物・単体テストを確かめる。検査のコマンドは `package.json` にある。型の検査は、前回の結果を各パッケージの `tsconfig.tsbuildinfo`（git に入れない）に残し、次の回は変わったファイルとその影響の先だけを調べる（`tsconfig.base.json` の `incremental`）。前回の誤りも残るので、判定は全部を調べたときと変わらない。
 
 `synth` と `e2e` は、履歴を浅く切ったクローンで組み立てる。履歴から決める [バージョン](repository.md#バージョン) は、配るものと違う値になりうるが、ここで作ったものは配らない。
 
