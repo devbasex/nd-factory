@@ -333,8 +333,17 @@ const authMounts = (auth: string, places: readonly AuthPlace[] = AUTH_MOUNTS.map
 /** 相談のコンテナに渡す認証情報。Claude のログインだけで、GitHub・Codex・Kiro のログインは渡さない（mission-work.md の I39） */
 const CONSULTATION_AUTH: readonly AuthPlace[] = ["claude-accounts", "claude-shared"];
 
+/** セッションの ID を持つラベル。コンテナとボリュームに付ける */
+export const SESSION_LABEL = `${LABEL}.session`;
+
+/**
+ * nd ランタイムが PC 本体の空きを書く、コンテナの中のファイル（disk-space.md の「NDF との受け渡し」）。自分の分だけをマウントした共有ディレクトリに置き、
+ * NDF は環境変数 `NDF_HOST_DISK_FILE` でこのファイルを知る（devbasex/ai-plugins#6751）
+ */
+export const hostDiskFile = (sessionId: string): string => `${RELAY_ROOT}/${sessionId}/host-disk.json`;
+
 /** コンテナに渡してよい環境変数。値はどれもセッションの ID とリポジトリの名前から決まるか、固定の印（NDF_ASK_SCREEN） */
-const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME", "NDF_ASK_SCREEN"]);
+const ENV_ALLOWED = new Set(["NDF_MACHINE", "ND_RELAY_CONTAINER_NAME", "NDF_ASK_SCREEN", "NDF_HOST_DISK_FILE"]);
 
 /**
  * コンテナを作る引数の最後の守り。渡してよい環境変数は決まった名前と値の組だけで、ホストのファイルとソケットをマウントせず、特権もポートの公開も使わない。
@@ -522,7 +531,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- ラベル（自分の作ったものだけに触れる） ----
 
-  const labels = (sessionId: string, role: string): string[] => ["--label", `${LABEL}.machine=${machineId}`, "--label", `${LABEL}.session=${sessionId}`, "--label", `${LABEL}.role=${role}`];
+  const labels = (sessionId: string, role: string): string[] => ["--label", `${LABEL}.machine=${machineId}`, "--label", `${SESSION_LABEL}=${sessionId}`, "--label", `${LABEL}.role=${role}`];
 
   const missing = (result: CommandResult): boolean => /no such (?:object|container|volume)/i.test(result.stderr);
 
@@ -1337,6 +1346,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       `NDF_MACHINE=${names.host}`,
       "--env",
       `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+      "--env",
+      `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
       // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
       // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
       ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),

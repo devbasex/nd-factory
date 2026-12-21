@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { reasonKey } from "../../i18n/translate.ts";
@@ -7,9 +7,11 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
+import { MissionStartPanel } from "../mission/mission-start.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { fillOf } from "../work/mission-start.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -42,6 +44,8 @@ type PrepareProps = { client: LocalClient; io: ScreenIo; machineId: string; sess
 export function SessionPreparing({ client, io, machineId, sessionId }: PrepareProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  // テーマから始めたときに会話の入力欄へ入れる文（screens/work/mission-start.tsx）。会話へ移るときも持っていく
+  const { state } = useLocation();
   const [row, setRow] = useState<ContainerRow | null | "loading">("loading");
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed" });
   const online = io.online();
@@ -55,7 +59,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     // 会話の置き場の ID は、セッションのコンテナの ID にそろえてある
     const sessions = firstItems<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
     const session = currentConversation(sessions ?? [], { machine_id: machineId, container_id: sessionId });
-    if (session !== null) void navigate(sessionPath(session), { replace: true });
+    if (session !== null) void navigate(sessionPath(session), { replace: true, state });
   }, POLL_MS);
 
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started"));
@@ -122,10 +126,19 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
 
 type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
 
-/** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める */
+/** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
+ * ミッションのセッションには、テーマの続きと新しく考えはじめる所を出す（screens/mission/mission-start.tsx） */
 export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fill = fillOf(location.state);
+  // テーマから始めたときの文を、1 回だけ入力欄へ入れる。入れたら履歴の値を消し、読み直しで入れ直さない
+  useEffect(() => {
+    if (fill === null) return;
+    onFill(fill);
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [fill, onFill, navigate, location.pathname, location.search]);
   const feed = useContext(SessionFeedContext);
   const self = feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId);
   const [openIssues, setOpenIssues] = useState<number | null>(null);
@@ -166,6 +179,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
   });
 
+  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} />;
   // 画面から始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
   if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
