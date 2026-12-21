@@ -29,7 +29,7 @@ sequenceDiagram
     participant S as nd-setup
     participant A as AWS
     U->>S: diff（設定のファイル・profile）
-    S->>S: 設定の形を確かめ、画面を作り、合成する
+    S->>S: 設定の形を確かめ、フロントを作り、合成する
     S->>A: 今の状態を読む
     S-->>U: 差分・確認の値・足りない設定
     U->>S: deploy --confirm 確認の値

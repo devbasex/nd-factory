@@ -294,7 +294,7 @@ describe("prepareBuildSpec", () => {
   const indexOf = (part: string) => commands.findIndex((c) => c.includes(part));
   const CONTRACT = "npm run ndf-contract -- --summary infra/approval/ndf-contract.md";
 
-  it("npm ci の後、画面のビルドと合成の前に、出力先を作ってから契約を照合する", () => {
+  it("npm ci の後、フロントのビルドと合成の前に、出力先を作ってから契約を照合する", () => {
     const check = commands.indexOf(CONTRACT);
     expect(check).toBeGreaterThan(indexOf("npm ci"));
     expect(indexOf("mkdir -p infra/approval")).toBeGreaterThanOrEqual(0);
