@@ -726,7 +726,8 @@ export class AppStack extends Stack {
       functionName: names.editorRelayFunction,
       entry: EDITOR_RELAY_ENTRY,
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
-      environment: { [API_ENV_NAMES.editorTable]: table.tableName },
+      // 中継は、ブラウザーの Origin がフロントのオリジンかを確かめる（エディターのパネルはフロントのオリジンから中継へつなぐ）
+      environment: { [API_ENV_NAMES.editorTable]: table.tableName, [API_ENV_NAMES.webOrigin]: props.webOrigin },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
     const integration = new WebSocketLambdaIntegration("EditorRelayIntegration", fn);
@@ -764,7 +765,6 @@ export class AppStack extends Stack {
       },
     });
     const editorOrigin = `https://${distribution.distributionDomainName}`;
-    fn.addEnvironment(API_ENV_NAMES.editorOrigin, editorOrigin);
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
       stage.grantManagementApiAccess(user);

@@ -1,0 +1,256 @@
+import type { Logger } from "@nd-factory/core/log";
+import type { CommandResult, CommandRunner } from "./command.ts";
+import { sessionNames } from "./session-containers.ts";
+import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
+import type { StorageStage } from "./storage.ts";
+
+// 判断の要らない片付けと、段階に応じた抑制と停止（#1761。設計は docs/nd-factory/disk-space.md の「溜まる元を絞る」「消し方」「段階と動き」）。
+// 消すのは、セッションの Docker のサイドカーの中のビルドキャッシュと、止まっていて Issue の閉じたテスト用コンテナ（NDF がラベル `ndf.issue` を付けたもの）だけである。
+// ボリューム・ラベルの無いコンテナ・自分のマシンのラベルの無いものには触れない。止まっているセッションは起こさず、データのボリュームだけを持つ一時のサイドカーで片付ける。
+// AI は使わず、サーバーにも頼らない
+
+const LABEL = "dev.nd-factory";
+const HOUR_MS = 60 * 60_000;
+/** 平常の片付けの間隔 */
+const CLEAN_EVERY_MS = HOUR_MS;
+/** 注意以上で、サイドカーのビルドキャッシュを減らす量（平常は上限の BUILD_CACHE_MAX まで） */
+const BUILD_CACHE_TIGHT = "2GB";
+/** NDF がテスト用コンテナに付けるラベル（ai-plugins#6751 の docker_shim）。Issue の番号と、記録の保存先（Issue のリポジトリの作業場所の中） */
+const ISSUE_LABEL = "ndf.issue";
+const RECORDS_LABEL = "ndf.records";
+/** サイドカーの Docker の口。動いているサイドカーは作業場所の中に置く（session-containers.ts の ensureSidecar） */
+const SIDECAR_SOCKET = "unix:///work/.nd/run/docker.sock";
+/** 一時のサイドカーの Docker の口。作業場所をマウントしないので、コンテナの中に置く */
+const CLEANUP_SOCKET = "unix:///tmp/nd-cleanup.sock";
+/** 一時のサイドカーのデータの置き場（本物のサイドカーと同じ） */
+const SIDECAR_DATA = "/home/rootless/.local/share/docker";
+const WORK = "/work";
+const GH_CONFIG = `${WORK}/.nd/home/.config/gh`;
+/** 一時のサイドカーの Docker が応えるまでに試す回数（1 秒おき） */
+const CLEANUP_TRIES = 60;
+const SHORT_MS = 60_000;
+const PRUNE_MS = 10 * 60_000;
+/** Issue の状態を読む。閉じていれば CLOSED を出す。読めなければ 0 でない終了コード */
+const ISSUE_STATE = 'cd "$1" && exec gh issue view "$2" --json state --jq .state';
+
+/** 一時のサイドカーの名前 */
+export const cleanupSidecarName = (sessionId: string, machineId: string): string => `${sessionNames(sessionId, machineId).sidecar}-cleanup`;
+
+/**
+ * 段階に応じたマシン全体の同時実行の上限（disk-space.md の「段階と動き」）。抑制は半分（切り上げ）、停止は 0。
+ * 0 を渡しても、割り振り（concurrency.ts の allot）は動いている実行を止めないので、上限は「今動いている数」に固定され、新しい着手だけが止まる
+ */
+export function storageCap(stage: StorageStage | null, machine: number): number {
+  if (stage === "throttle") return Math.ceil(machine / 2);
+  if (stage === "stop") return 0;
+  return machine;
+}
+
+/** 新しいセッションと再開を止める段階か */
+export const startsStopped = (stage: StorageStage | null): boolean => stage === "stop";
+
+const STAGE_RANK: Readonly<Record<StorageStage, number>> = { normal: 0, attention: 1, throttle: 2, stop: 3 };
+
+type SessionState = { readonly session_id: string; readonly state: "running" | "stopped" };
+
+export type StorageCleanerDeps = {
+  docker: CommandRunner;
+  machineId: string;
+  now: () => number;
+  /** このマシンのセッション（ラベルで探したもの）。止まっているものも含む */
+  sessions: () => Promise<readonly SessionState[]>;
+  /** 片付けの結果は info、片付けられないものは warn で残す。量・名前・Issue の番号だけを書く */
+  logger: Pick<Logger, "info" | "warn">;
+  /** 待ち（テストは差し替える） */
+  wait?: (ms: number) => Promise<void>;
+};
+
+export type StorageCleaner = {
+  /** 片付けの時刻が来ているか、段階が前の片付けより悪くなっていれば片付ける。前の回が終わっていなければ何もしない */
+  tick(stage: StorageStage | null): Promise<void>;
+  /** そのセッションの一時のサイドカーを止める。本物のサイドカーを起こす前に呼ぶ（同じボリュームを 2 つの Docker が使わないため） */
+  release(sessionId: string): Promise<void>;
+};
+
+type Inner = (args: readonly string[], timeoutMs?: number) => Promise<CommandResult>;
+
+/** 判断の要らない片付けを、平常は 1 時間ごとに、段階が悪くなればすぐに行う */
+export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
+  const { docker, machineId } = deps;
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let running = false;
+  let lastAtMs: number | null = null;
+  let lastRank = 0;
+  /** 一時のサイドカーを動かしているセッションと、片付けをやめる印 */
+  const borrowed = new Map<string, { released: boolean }>();
+
+  const run = async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | null> => await docker(args, { timeoutMs }).catch(() => null);
+
+  const runningOf = async (name: string): Promise<boolean | null> => {
+    const result = await run(["container", "inspect", "--format", "{{.State.Running}}", name]);
+    return result === null || result.code !== 0 ? null : result.stdout.trim() === "true";
+  };
+
+  /** Issue が閉じているか。セッションの作業場所を読むだけでマウントし、そのセッションの gh のログインで読む。読めなければ閉じていないとみなす */
+  const issueClosed = async (sessionId: string, records: string, issue: string): Promise<boolean> => {
+    const names = sessionNames(sessionId, machineId);
+    const image = await run(["container", "inspect", "--format", "{{.Image}}", names.container]);
+    if (image === null || image.code !== 0 || image.stdout.trim() === "") return false;
+    const result = await run([
+      "run",
+      "--rm",
+      "--label",
+      `${LABEL}.machine=${machineId}`,
+      "--label",
+      `${LABEL}.role=cleanup`,
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--mount",
+      `type=volume,src=${names.work},dst=${WORK},readonly`,
+      "--mount",
+      `type=volume,src=${names.auth},dst=${GH_CONFIG},volume-subpath=gh,readonly`,
+      "--env",
+      `HOME=${WORK}/.nd/home`,
+      "--env",
+      "GH_NO_UPDATE_NOTIFIER=1",
+      "--entrypoint",
+      "sh",
+      image.stdout.trim(),
+      "-c",
+      ISSUE_STATE,
+      "sh",
+      records,
+      issue,
+    ]);
+    return result?.code === 0 && result.stdout.trim() === "CLOSED";
+  };
+
+  /** 止まっていて、ラベルの Issue が閉じているテスト用コンテナを消す。`rm` に --force を付けないので、消す直前に動き出したものは Docker が断る */
+  const removeClosedTests = async (sessionId: string, inner: Inner): Promise<number> => {
+    const listed = await inner(["ps", "--all", "--filter", `label=${ISSUE_LABEL}`, ...["exited", "created", "dead"].flatMap((s) => ["--filter", `status=${s}`]), "--format", `{{.ID}}\t{{.Label "${ISSUE_LABEL}"}}\t{{.Label "${RECORDS_LABEL}"}}`]);
+    if (listed.code !== 0) return 0;
+    const byIssue = new Map<string, { records: string; issue: string; ids: string[] }>();
+    for (const line of listed.stdout.split("\n")) {
+      const [id = "", issue = "", records = ""] = line.trim().split("\t");
+      if (id === "" || !/^\d+$/.test(issue) || !records.startsWith("/")) continue;
+      const key = `${records}\t${issue}`;
+      byIssue.set(key, { records, issue, ids: [...(byIssue.get(key)?.ids ?? []), id] });
+    }
+    let removed = 0;
+    for (const { records, issue, ids } of byIssue.values()) {
+      if (!(await issueClosed(sessionId, records, issue))) continue;
+      for (const id of ids) if ((await inner(["rm", id])).code === 0) removed += 1;
+    }
+    return removed;
+  };
+
+  /** ビルドキャッシュを上限まで減らし、閉じた Issue のテスト用コンテナを消す */
+  const cleanInside = async (sessionId: string, inner: Inner, tight: boolean): Promise<void> => {
+    const pruned = await inner(["builder", "prune", "--force", "--max-used-space", tight ? BUILD_CACHE_TIGHT : BUILD_CACHE_MAX], PRUNE_MS);
+    if (pruned.code !== 0) deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "build_cache" });
+    const removed = await removeClosedTests(sessionId, inner);
+    deps.logger.info("storage_cleaned", { session_id: sessionId, test_containers: removed });
+  };
+
+  const innerOf =
+    (container: string, host: string): Inner =>
+    async (args, timeoutMs = SHORT_MS) =>
+      (await run(["exec", container, "docker", "--host", host, ...args], timeoutMs)) ?? { code: 1, stdout: "", stderr: "" };
+
+  /** 止まっているサイドカーのデータのボリュームだけを持つ、ネットワークの無い一時のサイドカーで片付ける。セッションは起こさない */
+  const cleanStopped = async (sessionId: string, tight: boolean): Promise<void> => {
+    const names = sessionNames(sessionId, machineId);
+    const name = cleanupSidecarName(sessionId, machineId);
+    const mark = { released: false };
+    borrowed.set(sessionId, mark);
+    try {
+      // 前の回に消し損ねたものがあれば消してから作る
+      await run(["rm", "--force", name]);
+      const started = await run(
+        [
+          "run",
+          "--detach",
+          "--rm",
+          "--name",
+          name,
+          "--label",
+          `${LABEL}.machine=${machineId}`,
+          "--label",
+          `${LABEL}.session=${sessionId}`,
+          "--label",
+          `${LABEL}.role=cleanup`,
+          "--network",
+          "none",
+          ...["seccomp", "apparmor", "systempaths"].flatMap((option) => ["--security-opt", `${option}=unconfined`]),
+          "--device",
+          "/dev/net/tun",
+          "--mount",
+          `type=volume,src=${names.images},dst=${SIDECAR_DATA}`,
+          SIDECAR_IMAGE,
+          "dockerd",
+          `--host=${CLEANUP_SOCKET}`,
+        ],
+        PRUNE_MS,
+      );
+      if (started === null || started.code !== 0) {
+        deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
+        return;
+      }
+      const inner = innerOf(name, CLEANUP_SOCKET);
+      for (let tries = 0; (await inner(["version"])).code !== 0; tries += 1) {
+        if (mark.released) return;
+        if (tries >= CLEANUP_TRIES) {
+          deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
+          return;
+        }
+        await wait(1_000);
+      }
+      if (!mark.released) await cleanInside(sessionId, inner, tight);
+    } finally {
+      if (borrowed.get(sessionId) === mark) borrowed.delete(sessionId);
+      if (!mark.released) await run(["rm", "--force", name]);
+    }
+  };
+
+  const cleanSession = async (session: SessionState, tight: boolean): Promise<void> => {
+    const { sidecar } = sessionNames(session.session_id, machineId);
+    const sidecarRunning = await runningOf(sidecar);
+    // Docker を使わないセッション（サイドカーが無い）は、片付けるものが無い
+    if (sidecarRunning === null) return;
+    if (sidecarRunning) await cleanInside(session.session_id, innerOf(sidecar, SIDECAR_SOCKET), tight);
+    // サイドカーが止まっていれば、そのデータは使われていない。セッションが動いていても止まっていても、一時のサイドカーで片付ける
+    else await cleanStopped(session.session_id, tight);
+  };
+
+  return {
+    tick: async (stage) => {
+      const nowMs = deps.now();
+      const rank = stage === null ? 0 : STAGE_RANK[stage];
+      const worse = rank > lastRank;
+      if (running || (!worse && lastAtMs !== null && nowMs - lastAtMs < CLEAN_EVERY_MS)) {
+        // 良くなった段階は覚え、また悪くなったときにすぐ片付ける
+        if (!running) lastRank = Math.min(lastRank, rank);
+        return;
+      }
+      running = true;
+      lastAtMs = nowMs;
+      lastRank = rank;
+      try {
+        for (const session of await deps.sessions()) await cleanSession(session, rank >= STAGE_RANK.attention);
+      } catch {
+        deps.logger.warn("storage_cleanup_failed", { target: "sessions" });
+      } finally {
+        running = false;
+      }
+    },
+    release: async (sessionId) => {
+      const mark = borrowed.get(sessionId);
+      if (mark === undefined) return;
+      mark.released = true;
+      borrowed.delete(sessionId);
+      await run(["rm", "--force", cleanupSidecarName(sessionId, machineId)]);
+    },
+  };
+}
