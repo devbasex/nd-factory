@@ -43,7 +43,8 @@ import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
-import { HeldListDialog } from "../screens/held-list.tsx";
+import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
+import { recheckHeld } from "../screens/shared/held-recheck.ts";
 import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
@@ -169,8 +170,9 @@ function AllowFailedBanner() {
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
-// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
-function Banner({ online }: { online: boolean }) {
+// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い。
+// 結果の分からない直の送信の記録は、ページを開いたとき・つながったとき・一覧を開いたときに確かめ直す（held-recheck.ts）
+function Banner({ online, io, send, places }: { online: boolean; io: ScreenIo; send: ApiSender; places: HeldPlaces }) {
   const view = useContext(DeviceContext);
   const problem = useContext(DeviceProblemContext);
   const signout = useContext(SignoutContext);
@@ -178,6 +180,21 @@ function Banner({ online }: { online: boolean }) {
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
   const { t } = useI18n();
+  const { pathname, search } = useLocation();
+  // このタブで確かめ直している間は、重ねて始めない
+  const checking = useRef<Promise<void> | null>(null);
+  const recheck = useCallback((): Promise<void> => {
+    if (view === undefined || io.device === null) return Promise.resolve();
+    checking.current ??= recheckHeld({ io, send, list: view.heldItems, locks: navigator.locks, blind: window.localStorage, returnTo: `${pathname}${search}` })
+      .catch(() => {})
+      .finally(() => {
+        checking.current = null;
+      });
+    return checking.current;
+  }, [view, io, send, pathname, search]);
+  useEffect(() => {
+    if (online) void recheck();
+  }, [online, recheck]);
   // 取り下げは拒まれると送る列から消え、保留の件にも残らないので、画面を離れていても分かるように帯に理由を出す
   const notices = (view === undefined ? [] : state.results)
     .filter((r) => r.kind === "rejected" && r.operation === WITHDRAW)
@@ -203,6 +220,8 @@ function Banner({ online }: { online: boolean }) {
           quarantined={state.quarantined}
           open={open}
           read={view.readHeld}
+          recheck={recheck}
+          places={places}
           authzMark={state.authzMark}
           onClose={() => setOpen(false)}
           onChanged={changed}
@@ -453,8 +472,10 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
+        // 承認の依頼の答えに出る名前は、表示名、無ければ利用者の ID（API の answered_by_name と同じ決め方）
+        selfName: () => (state.self.kind === "ok" ? state.self.user.display_name || state.self.user.id : null),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm, state.self],
   );
 }
 
@@ -559,6 +580,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
+  // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
+  const [bannerSend] = useState(() => deps.sender(state.api));
+  const heldPlaces = { projectNames: frame.projectNames, projectTeams: frame.projectTeams };
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
@@ -646,7 +670,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         <>
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
-          <Banner online={online} />
+          <Banner online={online} io={io} send={bannerSend} places={heldPlaces} />
         </>
       }
     >

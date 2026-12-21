@@ -30,6 +30,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
     dismiss: vi.fn(),
     heldStore: { list: async () => [], discard: async () => "kept" },
     readHeld: async () => [],
+    heldItems: async () => [],
     stale: vi.fn(),
     screen: {
       begin: async () => null,
