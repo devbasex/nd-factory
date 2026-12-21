@@ -15,6 +15,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 設定などのページのアクションを減らす直し方と、確認のダイアログの仕分け（承認待ちの設計） | [アクションを減らす](fewer-actions.md) |
 | フロントのすべてのパネルを VS Code のように配置できるようにする（承認待ちの設計） | [パネルの配置](panel-layout.md) |
 | 会話の入力欄で話し、文字にして入れる（承認待ちの設計） | [会話の入力欄の音声入力](voice-input.md) |
+| 機能を環境ごとに On/Off するフィーチャートグルと、SaaS オーナーだけが使う SaaS 管理ページ（承認待ちの設計） | [フィーチャートグルと SaaS 管理ページ](feature-toggles.md) |
 | シナリオを選んで問いに答えると、リポジトリ・要件・最初の Issue まで進む（承認待ちの設計） | [オンボーディング](onboarding.md) |
 | 開発の初心者が、案内と学ぶ支援を受けながら同じことをできるようにする（承認待ちの設計） | [ビギナーモード](beginner-mode.md) |
 | 所有PC の nd-factory を休ませる・終了する・切り離す、スリープや通信の切断で作業を壊さない（承認待ちの設計） | [PC を休ませる・終了する・切り離す](pc-stop.md) |
@@ -61,14 +62,14 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 32 | 検証環境の画面の確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
 | 33 | ミッションモードの最初の画面と切り替え | [detail/mission-mode.md](detail/mission-mode.md) |
 | 34 | 会話が届くまで | [detail/machine-conversations.md](detail/machine-conversations.md) |
-| 35 | 画面から会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
+| 35 | フロントから会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
 | 36 | セッションのコンテナ | [detail/session-containers.md](detail/session-containers.md) |
 | 37 | セッションのイメージ | [detail/session-images.md](detail/session-images.md) |
 | 38 | ndf run の進み具合とセッションのキュー | [detail/session-queues.md](detail/session-queues.md) |
 | 39 | 前のセッションから続ける | [detail/session-handoffs.md](detail/session-handoffs.md) |
 | 40 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
-| 41 | 画面からの認証 | [detail/machine-auth.md](detail/machine-auth.md) |
-| 42 | 画面からの更新 | [detail/runtime-update.md](detail/runtime-update.md) |
+| 41 | フロントからの認証 | [detail/machine-auth.md](detail/machine-auth.md) |
+| 42 | フロントからの更新 | [detail/runtime-update.md](detail/runtime-update.md) |
 | 43 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 44 | 再起動と止める前の支度 | [detail/session-restarts.md](detail/session-restarts.md) |
 

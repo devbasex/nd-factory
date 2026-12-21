@@ -1,6 +1,6 @@
 # パネルの配置
 
-nd-factory のフロントの並びを、VS Code のように動かせるパネルの配置に変える設計である（[#1589](https://github.com/devbasex/nd-factory/issues/1589)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロントの話で、オーナーの設計の承認を待っている。承認を受けるまでフロントのコードを変えない。** 作るのは、承認の後に [子の Issue](#子の-issue-の分け方) に分けて行う。
+nd-factory のフロントの並びを、VS Code のように動かせるパネルの配置に変える設計である（[#1589](https://github.com/devbasex/nd-factory/issues/1589)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロントの話で、オーナーの承認を受けた設計である（配置は [#1623](https://github.com/devbasex/nd-factory/pull/1623)、左端のアイコンの列とサイドバーは [#1684](https://github.com/devbasex/nd-factory/pull/1684)）。** 作りは [子の Issue](#子の-issue-の分け方) に分けて行う。
 
 押して動かせるモックは [mock/panels/](mock/README.md#パネルの配置のモックを見る) にある。左端のアイコンの列とサイドバー（[#1679](https://github.com/devbasex/nd-factory/issues/1679)）も、同じモックと [エディターのモック](mock/README.md#エディターのモックを見る) で押して試せる。
 
@@ -331,7 +331,7 @@ flowchart LR
 
 #### 入れた版と境目のキーボード
 
-[#1670](https://github.com/devbasex/nd-factory/issues/1670) で `apps/web` の依存に `dockview-react` を版 8.11.1 に固定して入れた（2026-12-20 の npm の最新版）。依存は同じ版の `dockview` と `dockview-core` だけで、3 つとも MIT である。保守の状況は上の表のとおり（2026-12-20 に push）で、版は Renovate が上げる。今のフロントはまだ Dockview を描かない。土台として置いたのは次の 3 つで、#1642 で今の左ペイン・会話・補助パネルを 3 つのパネルとして描くときに使う。
+[#1670](https://github.com/devbasex/nd-factory/issues/1670) で `apps/web` の依存に `dockview-react` を版 8.11.1 に固定して入れた（2026-12-20 の npm の最新版）。依存は同じ版の `dockview` と `dockview-core` だけで、3 つとも MIT である。保守の状況は上の表のとおり（2026-12-20 に push）で、版は Renovate が上げる。土台として置いたのは次の 3 つで、[#1642](https://github.com/devbasex/nd-factory/issues/1642) が[初めの配置](#初めの配置の描き方)を描くのに使う。
 
 | 置いたもの | 場所 | 中身 |
 | --- | --- | --- |
@@ -339,7 +339,15 @@ flowchart LR
 | 初めの配置 | 同じファイルの `INITIAL_LAYOUT` | Dockview の `addPanel` へ順に渡す定義。会話を置き、その左にセッション（左ペインの既定の幅 270 px）、右に補助パネル（`size.panel` の 360 px）を足す。単体テスト（`apps/web/test/panels.test.ts`）が本物の Dockview に置き、左から 3 つの組の並びを assert する |
 | 色の当て方 | `apps/web/src/ui/ui.css` の `.nd-panels` | Dockview の色の CSS の変数を今の色のトークン（`--color-*`）へ当てる（[色](#色)） |
 
-Dockview の CSS（`dockview.css`）は、まだフロントに読み込まない。読み込むのは枠を描く #1642 である。
+Dockview の CSS（`dockview.css`）は、配置を描く `screens/frame/panel-layout.tsx` が読み込む。
+
+#### 初めの配置の描き方
+
+#1642 で、1024 px 以上に限り、今の左ペイン・会話・補助パネルを 3 つのパネルとして描いた。
+
+- 中身はパネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。幅を跨いでも作り直さない
+- 並べ方と幅は、子の Issue 2 まで今の枠の格子が決める。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。今の e2e が直さずに通る。ドラッグは止める
+- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる
 
 **境目の矢印キーの操作は、無償の部分に無い**。版 8.11.1 の `dockview-core` を読み、jsdom に初めの配置を置いて確かめた。境目（`.dv-sash`）は `pointerdown` だけを受け、`tabindex`・`role`・`keydown` の処理を持たないので、フォーカスが届かず矢印キーで動かない。キーボードで受けるのはタブの列（`tablist`・`tab`・`tabpanel` の役と、矢印・Home・End での移動）だけだった。そこで境目には、今の分割線の部品（`ui/side-divider.tsx`）の矢印キー・Home・End の処理と `separator` の役を当て、動かす先は Dockview の API（組の大きさを変える）で決める。作るのは子の Issue 2（動かす・覚える）である。
 
@@ -416,7 +424,7 @@ flowchart LR
 | 10 | 作業場所と検索（#1679） | サイドバーの作業場所のツリーと検索。今見ている会話のセッションに合わせる。ファイルを押すとそのセッションのエディターのパネルでプレビューのタブで開く。エディターのパネルからツリーと検索の欄を外す。390 px の作業場所の 1 つずつの形 | エディターのパネル（7・[#1648](https://github.com/devbasex/nd-factory/issues/1648)）と、#1590 の作りの Issue の 1（中継にファイルの操作を載せる）の後に始める。e2e が、会話を替えるとツリーがそのセッションに替わる・会話が無いとき選ぶ文が出る・ファイルを押すとエディターのパネルでプレビューのタブで開き、次で入れ替わる・検索の結果の行でその行を開く・エディターの `Ctrl P` で検索の名前の欄にフォーカスが移る・エディターのパネルにツリーが無い・開けないセッションで理由が出るを assert |
 | 8 | 640〜1023 px と仕上げ | 640〜1023 px の 2 列の形。用語集で「左ペイン」「補助パネル」を廃止に。使わなくなった分割線と補助パネルのコードを消す。設計書を今の形に直す | e2e が、800 px で組が 2 つだけ・分ける項目を出さない・開いたパネルが右の組のタブになるを assert。knip と用語集の検査が通る |
 
-9 と 10 は、#1679 の設計の承認の後に #1592 の直下に起票し、上の図の矢印のとおり GitHub の依存関係（blocked by）を付ける。10 はエディターのパネル（7・#1648）の後にするので、#1590 の作りの Issue の 2（エディターのパネルを CodeMirror 6 に替える）は、ツリーと検索を持たない形で作る。
+9 と 10 は、#1679 の設計の承認（2026-12-21）を受けたので、[#1697](https://github.com/devbasex/nd-factory/issues/1697) で #1592 の直下に起票し、上の図の矢印のとおり GitHub の依存関係（blocked by）を付ける。10 はエディターのパネル（7・#1648）の後にするので、#1590 の作りの Issue の 2（エディターのパネルを CodeMirror 6 に替える）は、ツリーと検索を持たない形で作る。
 
 順は、[実装計画](plan.md#波の決まり) で #1505 の次、#1586 の前に置く（ndf supervisor の追記のオーナーの要望）。#1586 は 1 の後なら色のトークンが 1 か所に揃うので、1 を先に入れる。#1591（ターミナル）は 2 の後に始められる。
 

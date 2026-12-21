@@ -83,6 +83,33 @@ describe("5 つの並び", () => {
   });
 });
 
+describe("設計の承認のモック（#1698）", () => {
+  const PROJECT = "prj_01890a5d-ac96-774b-bcce-0000000000b1";
+  const DOC = "doc_01890a5d-ac96-774b-bcce-0000000000d1";
+  const relayOf = (over: object): Approval => ({ ...of("design"), relay: { ...of("ask", true).relay!, ...over } });
+
+  it("取り次ぎの資料のモックは、共有文書を開くリンクとして先頭に出す", () => {
+    const mock = { kind: "mock" as const, ref: `${PROJECT}/${DOC}`, title: "パネルのモック", command: null, note: "分ける所", url: null, excerpt: "", clipped: false, redacted: false };
+    const { documents } = outlineOf(relayOf({ evidence: [mock, ...of("ask", true).relay!.evidence] }), t);
+    expect(documents[0]).toMatchObject({ title: "パネルのモック", href: null, to: `/p/${PROJECT}/docs?doc=${DOC}` });
+    expect(documents).toHaveLength(3);
+  });
+
+  it("モックの無い設計は、無いことと理由を先頭に出す", () => {
+    expect(outlineOf(relayOf({ no_mock: "見た目を変えない設計" }), t).documents[0]).toEqual({ title: "モックはありません", note: "見た目を変えない設計", href: null, to: null });
+  });
+
+  it("取り次ぎの資料が無ければ、差分が変えたモックを、その Pull Request の版の文書ビューアで開くリンクを先頭に出す", () => {
+    const design = of("design");
+    const approval: Approval = { ...design, pull_request: { ...design.pull_request, url: "https://github.com/acme/web/pull/36" } as Approval["pull_request"], material: { ...design.material!, diff: "+++ b/docs/mock/panels/index.html\n+++ b/docs/design.md" } };
+    const { documents } = outlineOf(approval, t);
+    expect(documents[0]).toMatchObject({ title: "モック docs/mock/panels/index.html", href: null });
+    const to = new URL(documents[0]!.to!, "https://nd.example.com");
+    expect([to.pathname, Object.fromEntries(to.searchParams)]).toEqual([`/p/${approval.project_id}/docs`, { repo: "acme/web", ref: "pr:36", path: "docs/mock/panels/index.html" }]);
+    expect(documents[1]?.href).toBe("https://github.com/acme/web/pull/36");
+  });
+});
+
 describe("読む資料の抜粋", () => {
   it("初めの 6 行を先に出し、残りを続きにする。改行の無い長い文は字の数で分け、文字を落とさない（#1506）", () => {
     expect(splitExcerpt("1\n2")).toEqual({ head: "1\n2", rest: "" });

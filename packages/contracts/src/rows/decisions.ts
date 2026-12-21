@@ -254,8 +254,8 @@ export const RELAY_POINT_MAX = 150;
 export const RELAY_DESCRIPTION_MAX = 200;
 export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
-// 読む資料が指せるもの。どれも GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
-export const RELAY_DOCUMENT_KINDS = ["file", "issue", "commit"] as const;
+// 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
+export const RELAY_DOCUMENT_KINDS = ["mock", "file", "issue", "commit"] as const;
 // 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、画面のリンクで開いて読む
 export const RELAY_EXCERPT_LINES = 24;
 export const RELAY_EXCERPT_MAX = 1_500;
@@ -290,9 +290,9 @@ export const relayContent = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unavailable") }),
 ]);
 export type RelayContent = z.infer<typeof relayContent>;
-// 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットを足した。前の版が作った資料は題と中身を持たない
+// 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットとモックを足した。モックの ref は `<プロジェクトの ID>/<共有文書の ID>` で、url は持たない。前の版が作った資料は題と中身を持たない
 export const relayEvidence = askEvidence.extend({
-  kind: z.enum([...askEvidence.shape.kind.options, "commit"]),
+  kind: z.enum([...askEvidence.shape.kind.options, "commit", "mock"]),
   title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
   content: relayContent.optional(),
 });
@@ -307,7 +307,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
+// no_mock は、設計の承認にモックが無い理由（#1698）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
@@ -318,6 +318,7 @@ export const relayMaterial = z.strictObject({
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   free_text: z.boolean(),
   evidence: z.array(relayEvidence).max(20),
+  no_mock: z.string().min(1).max(RELAY_DOCUMENT_NOTE_MAX).optional(),
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;
 
