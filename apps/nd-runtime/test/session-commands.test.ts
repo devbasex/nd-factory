@@ -1,6 +1,6 @@
 import { SKILL_DESCRIPTION_MAX } from "@nd-factory/contracts/session-commands";
 import { describe, expect, it } from "vitest";
-import { commandsOf, skillsOfListing, skillsOfLog, skillsOfReads } from "../src/session-commands.ts";
+import { COMMAND_RESULT_WAIT_MS, commandStep, commandsOf, compactedOfReads, type CommandSituation, skillsOfListing, skillsOfLog, skillsOfReads } from "../src/session-commands.ts";
 
 // 会話で使える命令の一覧（docs/nd-factory/detail/machine-inputs.md の「一覧を送る」、#1492）
 
@@ -66,8 +66,8 @@ describe("skillsOfReads", () => {
 describe("commandsOf", () => {
   const skills = [{ name: "ndf:release", description: "Release." }];
 
-  it("セッションのコンテナの人が話す会話だけに Skill を載せ、組み込みの命令はまだ載せない", () => {
-    expect(commandsOf({ containerId: SES, role: "organizer" }, skills)).toEqual({ skills, builtins: [] });
+  it("セッションのコンテナの人が話す会話だけに、Skill と許す命令を載せる", () => {
+    expect(commandsOf({ containerId: SES, role: "organizer" }, skills)).toEqual({ skills, builtins: ["compact", "clear"] });
   });
 
   it.each([
@@ -77,5 +77,62 @@ describe("commandsOf", () => {
     ["まだ `skill_listing` の行を読んでいない会話", { containerId: SES, role: "organizer" }, undefined],
   ])("%s には送らない", (_name, conversation, known) => {
     expect(commandsOf(conversation, known)).toBeNull();
+  });
+});
+
+describe("compactedOfReads", () => {
+  /** Claude Code 2.1.353 の会話ログの要約の区切りの行と同じ形 */
+  const boundary = JSON.stringify({ parentUuid: null, isSidechain: false, type: "system", subtype: "compact_boundary", content: "Conversation compacted" });
+
+  it("要約の区切りの行が載った本体の会話だけを返し、利用者の文の同じ語やサブエージェントの会話ログでは返さない", () => {
+    const convs = [
+      { path: "/nd-relay/a/one.jsonl", containerId: SES, sessionId: "organizer-1" },
+      { path: "/nd-relay/a/two.jsonl", containerId: SES, sessionId: "organizer-2" },
+      { path: "/nd-relay/a/sub.jsonl", containerId: SES, sessionId: "organizer-1", sub: { agentId: "agent1" } },
+    ];
+    const reads = [
+      { path: "/nd-relay/a/one.jsonl", body: base64([userLine("続き"), boundary]) },
+      { path: "/nd-relay/a/two.jsonl", body: base64([userLine("compact_boundary を説明して")]) },
+      { path: "/nd-relay/a/sub.jsonl", body: base64([boundary]) },
+    ];
+    expect(compactedOfReads(reads, convs)).toEqual([{ containerId: SES, sessionId: "organizer-1" }]);
+  });
+});
+
+describe("commandStep（端末へ打ち込む決まり）", () => {
+  const at = 1_000_000;
+  const base: CommandSituation = { terminal: "ready", claimed: false, typed: undefined, compactedAt: undefined, clearedAt: undefined, now: at };
+
+  it("渡す前の命令は、打てる端末なら claimed を記し、選択肢を出している間・作業の途中などは待つ", () => {
+    expect(commandStep({ state: "pending" }, base)).toEqual({ kind: "report", result: { state: "claimed" } });
+    expect(commandStep({ state: "pending" }, { ...base, terminal: "wait" })).toEqual({ kind: "wait" });
+  });
+
+  it("端末に書きかけの文があるか、渡す先の会話が無ければ、打たずに届いていないと返す", () => {
+    for (const terminal of ["draft", "gone"] as const) expect(commandStep({ state: "pending" }, { ...base, terminal })).toEqual({ kind: "report", result: { state: "failed", failure: "not_delivered" } });
+  });
+
+  it("claimed を記した後に 1 度だけ打ち、打った後は打ち直さない", () => {
+    expect(commandStep({ state: "claimed" }, { ...base, claimed: true })).toEqual({ kind: "type" });
+    expect(commandStep({ state: "claimed" }, { ...base, claimed: true, typed: { command: "compact", at } })).toEqual({ kind: "wait" });
+  });
+
+  it("起こし直して、打ったかの分からない claimed の命令は、打たずに確かめられないと返す", () => {
+    expect(commandStep({ state: "claimed" }, base)).toEqual({ kind: "report", result: { state: "failed", failure: "unconfirmed" } });
+  });
+
+  it("`/compact` は打った後に要約の区切りが載ったら、`/clear` は同じコンテナで新しい会話が始まったら delivered", () => {
+    const compact = { ...base, typed: { command: "compact" as const, at } };
+    expect(commandStep({ state: "claimed" }, { ...compact, compactedAt: at - 1 })).toEqual({ kind: "wait" });
+    expect(commandStep({ state: "claimed" }, { ...compact, compactedAt: at + 5_000, clearedAt: at - 1 })).toEqual({ kind: "report", result: { state: "delivered" } });
+    const clear = { ...base, typed: { command: "clear" as const, at } };
+    expect(commandStep({ state: "claimed" }, { ...clear, compactedAt: at + 1 })).toEqual({ kind: "wait" });
+    expect(commandStep({ state: "claimed" }, { ...clear, clearedAt: at + 1 })).toEqual({ kind: "report", result: { state: "delivered" } });
+  });
+
+  it("打った後 10 分のうちに結果が見えなければ、確かめられないと返す", () => {
+    const typed = { command: "compact" as const, at };
+    expect(commandStep({ state: "claimed" }, { ...base, typed, now: at + COMMAND_RESULT_WAIT_MS - 1 })).toEqual({ kind: "wait" });
+    expect(commandStep({ state: "claimed" }, { ...base, typed, now: at + COMMAND_RESULT_WAIT_MS })).toEqual({ kind: "report", result: { state: "failed", failure: "unconfirmed" } });
   });
 });
