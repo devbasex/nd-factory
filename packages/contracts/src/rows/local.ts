@@ -102,7 +102,7 @@ export const MACHINE_CONCURRENCY_DEFAULT = 20;
 export const CONTAINER_CONCURRENCY_MAX = 64;
 export const MACHINE_CONCURRENCY_MAX = 64;
 
-// nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
 // fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
 export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
 export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
@@ -1254,7 +1254,7 @@ export const ndfPullRow = overwriteRow(1, {
 export type NdfPullRow = z.infer<typeof ndfPullRow>;
 export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
 
-// ---- NDF の認証（#626。machine-auth.md の「画面からの認証」） ----
+// ---- NDF の認証（#626。machine-auth.md の「フロントからの認証」） ----
 
 // 画面から暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];

@@ -1076,7 +1076,7 @@ textarea {
   background: var(--color-side);
   padding: var(--space-3);
 }
-[data-view="main"] > .nd-side {
+[data-view="main"] .nd-side {
   display: none;
 }
 .nd-sessions h2 {
@@ -1646,7 +1646,7 @@ main > [data-part="signout"] {
     padding-inline: var(--space-3);
   }
   .nd-side,
-  [data-view="main"] > .nd-side {
+  [data-view="main"] .nd-side {
     position: sticky;
     inset-block-start: var(--nd-top-space);
     align-self: start;
@@ -1656,7 +1656,7 @@ main > [data-part="signout"] {
     padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
   }
-  .nd-frame[data-side="closed"] > .nd-side {
+  .nd-frame[data-side="closed"] .nd-side {
     padding-inline: var(--space-1);
     border: 0;
     background: none;
@@ -1664,7 +1664,7 @@ main > [data-part="signout"] {
   .nd-frame[data-side="closed"] .nd-side-controls {
     flex-direction: column;
   }
-  .nd-frame[data-side="closed"] > .nd-side > :not(.nd-side-controls) {
+  .nd-frame[data-side="closed"] .nd-side > :not(.nd-side-controls) {
     display: none;
   }
   /* 細い列では、印の右上に件数を重ねる */
@@ -1685,7 +1685,7 @@ main > [data-part="signout"] {
     position: absolute;
   }
   /* 細い列が余白を兼ねるので、本文の側の余白を詰める */
-  .nd-frame[data-side="closed"] > .nd-body > main {
+  .nd-frame[data-side="closed"] .nd-body > main {
     padding-inline-start: var(--space-2);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
@@ -4027,7 +4027,7 @@ li[data-step-state="done"] .nd-setup-no {
   }
 }
 /* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
-   明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない。枠を描くのは #1642 から */
+   明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
 .nd-panels {
   --dv-group-view-background-color: var(--color-surface);
   --dv-tabs-and-actions-container-background-color: var(--color-side);
@@ -4050,6 +4050,28 @@ li[data-step-state="done"] .nd-setup-no {
   --dv-edge-dock-indicator-color: var(--color-focus);
   --dv-tabs-container-scrollbar-color: var(--color-muted);
   --dv-icon-hover-background-color: var(--color-hover);
+}
+/* パネルの中身の描き先（screens/frame/panel-hosts.tsx）は、並べ方に箱を足さない */
+.nd-slot {
+  display: contents;
+}
+/* 初めの配置（1024 px 以上。screens/frame/panel-layout.tsx）。動かせるようにするまで（子の Issue 2）は、並べ方と幅を今の枠の格子（--nd-side・--nd-panel-space）が決める。
+   描き先を囲む Dockview の箱は並べ方に箱を足さず、描き先は枠の格子へそのまま並ぶ。境目・タブの列・読み上げの欄など、ほかの箱は出さない */
+.nd-panels-root,
+.nd-panels-root :has(.nd-slot) {
+  display: contents !important;
+}
+.nd-panels-root :not(:has(.nd-slot), .nd-slot, .nd-slot *),
+.nd-panels-root :has(.nd-slot)::before,
+.nd-panels-root :has(.nd-slot)::after {
+  display: none !important;
+}
+/* パネルの間の線は、Dockview の境目の色で引く */
+.nd-panels .nd-side {
+  border-inline-end-color: var(--dv-separator-border);
+}
+.nd-panels .nd-panel {
+  border-inline-start-color: var(--dv-separator-border);
 }
 
 /* 会話の入力欄の命令の候補（local-conversation.md の「命令の候補」）。欄の上に開き、欄と送るボタンを隠さない。入りきらない分は一覧の中で送る */
