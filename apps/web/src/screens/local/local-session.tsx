@@ -58,6 +58,7 @@ import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { RunTalkBody } from "./run-talks.tsx";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
@@ -629,7 +630,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const refused = isInputRefused(machine, containerId);
   // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。画面から答えられない会話では読まない
   const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
-  const queueRow = useSessionQueue(client, machineId, containerId, requested === "run" ? openedRun(location.search) : null);
+  const queueRow = useSessionQueue(client, machineId, containerId, requested === "run" || requested === "talk" ? openedRun(location.search) : null);
   const isSession = SESSION_CONTAINER.test(containerId);
 
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
@@ -1168,6 +1169,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             />
           ) : panel === "editor" && container !== null ? (
             <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          ) : panel === "talk" ? (
+            // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
+            isSession ? <RunTalkBody key={new URLSearchParams(location.search).get("talk") ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={new URLSearchParams(location.search).get("talk")} search={location.search} halted={halted || beforeResume} nowMs={now} /> : null
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}

@@ -3133,7 +3133,8 @@
       "approval": "Approval material",
       "question": "Decision material",
       "verification": "Verification request",
-      "editor": "Editor"
+      "editor": "Editor",
+      "talk": "Run conversation"
     },
     "sidePanel": {
       "name": "Side panel",
@@ -3328,6 +3329,33 @@
         "sending": "Passing the order to NDF",
         "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
         "unknown": "No result came back from NDF"
+      },
+      "talk": {
+        "list": "AI conversations",
+        "judgeCard": "Planning conversations",
+        "judgeNote": "Conversations in which ndf supervisor judged the plan. There is one per repository, and it includes judgments for other issues",
+        "form": {
+          "resume": "Resumed conversation",
+          "secretary": "Resident conversation",
+          "other": "Conversation ({{form}})"
+        },
+        "steps": "Steps: {{steps}}",
+        "live": "Ongoing",
+        "ended": "Ended",
+        "open": "Read the conversation",
+        "fallback": "Why it switched to this form: {{reason}}",
+        "readOnly": "This conversation is read-only. Ask for changes in the session conversation",
+        "loading": "Loading the conversation",
+        "offline": "It loads when the machine connects",
+        "unsupported": "This version of NDF does not return conversation history. Update NDF to read it",
+        "fresh": "This step ran without keeping its conversation, so there is no history",
+        "freshSteps": "These steps ran without keeping their conversations, so there is no history: {{steps}}",
+        "gone": "The conversation record was removed at {{at}} (it is kept for 14 days after it ends)",
+        "goneNoTime": "The conversation record was removed (it is kept for 14 days after it ends)",
+        "outside": "The conversation record was not read because it is outside the allowed location",
+        "notFound": "This conversation is not in the current progress",
+        "back": "Back",
+        "flow": "Run conversation history"
       }
     },
     "ask": {
