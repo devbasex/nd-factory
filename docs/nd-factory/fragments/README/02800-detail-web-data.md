@@ -1,1 +1,1 @@
-| 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
+| フロントのオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
