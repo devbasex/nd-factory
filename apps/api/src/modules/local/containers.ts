@@ -707,6 +707,25 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
 }
 
 /**
+ * 休ませた PC を戻したとき（ハートビートの止めた印の写しが starting）、印の止めたセッションだけを再開する（pc-stop.md の「戻す」）。
+ * 起こすのは、止まっていて指示の無い行だけで、休ませる前から止まっていたもの（印に無い）・休ませる間に人が削除したか再開したものは起こさない。
+ * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。指示を書いたら真
+ */
+export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, sessionIds: readonly string[], nowMs: number): Promise<boolean> {
+  const now = new Date(nowMs).toISOString();
+  let instructed = false;
+  for (const sessionId of sessionIds) {
+    const row = await readContainer(db, machine.machine_id, sessionId);
+    if (row?.state !== "stopped" || row.instruction !== null || row.restart_at !== undefined) continue;
+    const allowed = await allowedRepository(db, machine, row.project_id, row.repository);
+    const patch = afterRestartStop(row, { state: "stopped" }, allowed, now) as Patch;
+    await write(db, patched(row, patch, now));
+    instructed ||= patch.instruction === "start";
+  }
+  return instructed;
+}
+
+/**
  * 指示の終わっている行を、マシンにある実際のコンテナに合わせる値。合わせなくてよければ null（session-containers.md の「指示と知らせ」）。
  * 失敗の行は、コンテナが動いていて今の会話も動いているときだけ動いている扱いに戻し、失敗の理由は知らせとして残す（#1602）。
  * 止まっているか消えたか、会話が起きていなければ、失敗のままにする

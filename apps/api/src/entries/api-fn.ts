@@ -42,7 +42,7 @@ import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
-import { createSaasHandlers, featureFlagsOf } from "../modules/saas/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerWrites, releaseSaasOwnerOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -331,7 +331,7 @@ export function createApiHandlers(
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
-    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf }),
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerWrites, release: releaseSaasOwnerOf } }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
@@ -354,12 +354,12 @@ export type ApiClients = {
   readonly secrets?: SecretsManagerClient;
 };
 
-// セッションのエディターの中継（チケットの表と接続の管理）。4 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
+// セッションのエディターの中継（チケットの表と接続の管理）。3 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
 export function editorAccessOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): { editors?: EditorAccess } {
   const value = (name: string): string => env[name] ?? "";
-  const [table, origin, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorOrigin), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
-  if (table === "" || origin === "" || relayUrl === "" || endpoint === "") return {};
-  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl, editorOrigin: origin } };
+  const [table, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
+  if (table === "" || relayUrl === "" || endpoint === "") return {};
+  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl } };
 }
 
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない

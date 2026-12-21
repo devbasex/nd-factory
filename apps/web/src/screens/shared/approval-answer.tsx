@@ -6,7 +6,7 @@ import { closeNotices } from "../../sw/close-notices.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
-import { DetailList } from "../../ui/detail-list.tsx";
+import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
@@ -42,6 +42,28 @@ const WORD_KEYS: Record<Word, MessageKey> = {
 
 /** 答えに添えた文の名前。回答は回答の文、検証依頼は答えごとの名前、ほかは理由 */
 const noteKeyOf = (word: Word): MessageKey => (word === "reply" ? "local.ask.note" : word === "as_expected" || word === "different" || word === "cannot" ? VERIFY_NOTE_KEYS[word] : "fields.approvals_answer.reason.label");
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/**
+ * 答えの中身（答えの語・選んだ選択肢・手順の番号・添えた文）を、項目の名前と値で並べる。内部の値（reply など）は出さない。
+ * 答え済みの依頼の表示と、保留の件の一覧（held-list.tsx）が使う。wordKey は答えの語の文言を差し替えるとき（起票の依頼）に渡す
+ */
+export function answerItems(
+  t: Translate,
+  answer: { word: string; option?: string | null | undefined; step?: number | null | undefined; reason?: string | null | undefined },
+  wordKey?: MessageKey,
+): DetailListProps["items"] {
+  const word = answer.word as Word;
+  const key = wordKey ?? (Object.hasOwn(WORD_KEYS, word) ? WORD_KEYS[word] : undefined);
+  return [
+    ...(key === undefined ? [] : [{ name: t("screens.decision.items.answer"), value: t(key) }]),
+    ...(answer.option == null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
+    // 前の版が端末に残した写しには step が無い
+    ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
+    ...(answer.reason == null ? [] : [{ name: t(noteKeyOf(word)), value: answer.reason }]),
+  ];
+}
 
 // 起票の依頼の 2 つの答えの語
 const ISSUE_WORD_KEYS: Partial<Record<Word, MessageKey>> = {
@@ -160,17 +182,15 @@ function Answered({ approval }: { approval: Approval }) {
   if (answer === null) return null;
   const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? WORD_KEYS[answer.word];
   const outcome = request?.outcome;
+  const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
     <section data-answered="">
       <DetailList
         items={[
-          { name: t("screens.decision.items.answer"), value: t(wordKey) },
+          word!,
           { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
-          ...(answer.option === null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
-          // 前の版が端末に残した写しには step が無い
-          ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
-          ...(answer.reason === null ? [] : [{ name: t(noteKeyOf(answer.word)), value: answer.reason }]),
+          ...rest,
         ]}
       />
       {outcome !== undefined && outcome !== null && outcome.reason !== null ? <p role="status">{t(OUTCOME_KEYS[outcome.reason])}</p> : null}

@@ -552,7 +552,7 @@ export const sessionInstruction = z.strictObject({ materials: z.array(consultati
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
-// repository は、code-server で開くセッションのリポジトリ
+// repository は、ファイルを開くセッションのリポジトリ
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
@@ -670,6 +670,21 @@ export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
+// 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
+// kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
+// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前
+export const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
+export const machineStopMark = z.strictObject({
+  kind: z.enum(["rest", "quit", "detach"]),
+  generation: z.int().min(1),
+  stopped_at: utcDateTime,
+  from: z.enum(["front", "pc", "os"]),
+  sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
+  phase: z.enum(["stopping", "stopped", "starting"]),
+  left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
+});
+export type MachineStopMark = z.infer<typeof machineStopMark>;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -695,6 +710,8 @@ export const heartbeatRequest = z
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
     // 開発コンテナの会話への画面からの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
     dev_container_input: z.boolean().optional(),
+    // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
+    stop: machineStopMark.optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -803,6 +820,9 @@ export const heartbeatResponse = z.object({
   // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
   // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
   session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // 受けた止めた印の世代。戻している途中（starting）の印は、Docker の状態を読めた回にだけ、止めたセッションの再開を書いてから載せる。
+  // nd ランタイムは、自分の印の世代と同じなら印を消す（違えば、受けた後に印を書き換えたので残す）
+  stop_seen: z.int().min(1).optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
   // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),

@@ -1,5 +1,6 @@
 import type { QueueOrderResult, QueueOrderWanted } from "@nd-factory/contracts/machine-endpoint";
 import { orderSupervisor } from "./ndf-runs.ts";
+import { createSerialResults, type SerialResults } from "./serial-results.ts";
 import { cloneFor, type SessionPlace } from "./session-approvals.ts";
 
 // フロントで決めた順番待ちの並び順を、セッションのコンテナの中の `ndf supervisor --order` へ渡す（#1580。docs/nd-factory/detail/session-queues.md の「順番待ちの並び順」）。
@@ -17,16 +18,8 @@ export type QueueOrderRunnerDeps = {
   onDone: () => void;
 };
 
-export type QueueOrderRunner = {
-  /** 受け取った指示を、裏で 1 つずつ順に打つ。打った指示と、打っている途中の指示は受けない */
-  accept(wanted: readonly QueueOrderWanted[]): void;
-  /** まだ送っていない結果 */
-  results(): readonly QueueOrderResult[];
-  /** 結果をサーバーが受けた */
-  sent(results: readonly QueueOrderResult[]): void;
-  /** 受け取った指示をすべて打ち終えるまで待つ */
-  idle(): Promise<void>;
-};
+/** 受け取った指示を、裏で 1 つずつ順に打つ。打った指示と、打っている途中の指示は受けない */
+export type QueueOrderRunner = SerialResults<QueueOrderWanted, QueueOrderResult>;
 
 const failed = (order: QueueOrderWanted, text: string): QueueOrderResult => ({ session_id: order.session_id, order_id: order.order_id, state: "failed", text });
 
@@ -44,33 +37,17 @@ async function applyQueueOrder(order: QueueOrderWanted, place: SessionPlace | nu
 export function createQueueOrderRunner(deps: QueueOrderRunnerDeps): QueueOrderRunner {
   const { signal } = deps;
   const done: string[] = [];
-  const working = new Set<string>();
-  let pending: QueueOrderResult[] = [];
-  let tail: Promise<void> = Promise.resolve();
-  return {
-    accept: (wanted) => {
-      for (const order of wanted) {
-        if (working.has(order.order_id) || done.includes(order.order_id)) continue;
-        working.add(order.order_id);
-        tail = tail
-          .then(async () => {
-            if (signal?.aborted === true) return;
-            pending.push(await applyQueueOrder(order, await deps.sessionPlace(order.session_id), signal));
-            done.push(order.order_id);
-            if (done.length > DONE_MAX) done.shift();
-          })
-          // 思わぬ失敗は打たなかったものとし、次に受け取ったときに打ち直す
-          .catch(() => undefined)
-          .finally(() => {
-            working.delete(order.order_id);
-            deps.onDone();
-          });
-      }
+  return createSerialResults<QueueOrderWanted, QueueOrderResult>({
+    idOf: (order) => order.order_id,
+    skip: (order) => done.includes(order.order_id),
+    run: async (order) => {
+      const result = await applyQueueOrder(order, await deps.sessionPlace(order.session_id), signal);
+      done.push(order.order_id);
+      if (done.length > DONE_MAX) done.shift();
+      return result;
     },
-    results: () => pending,
-    sent: (results) => {
-      pending = pending.filter((r) => !results.includes(r));
-    },
-    idle: () => tail,
-  };
+    signal,
+    // 思わぬ失敗は打たなかったものとし（onProblem を渡さない）、次に受け取ったときに打ち直す
+    onDone: deps.onDone,
+  });
 }

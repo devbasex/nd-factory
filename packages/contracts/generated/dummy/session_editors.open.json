@@ -7,7 +7,6 @@
         "editor_id": "edt_01935b4e-7c2a-7d10-8f3e-00000000ed01",
         "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
         "relay_url": "wss://relay.example.com/acme-dev-ws",
-        "editor_origin": "https://editor.example.com",
         "ticket": "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke",
         "ticket_expires_at": "2026-01-02T23:59:00.000Z"
       }

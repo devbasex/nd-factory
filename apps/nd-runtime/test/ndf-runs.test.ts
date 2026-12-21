@@ -170,7 +170,7 @@ describe("承認資料", () => {
     const read = async (...items: unknown[]) => await readSupervisorApprovals(returns(output(items)), repo);
     const [release, ...others] = (await read({ kind: "issue" }, { ...asking, repo: "/work/other" }, { ...asking, level_reason })) ?? [];
     expect(others).toEqual([]);
-    expect(release).toMatchObject({ issue: null, step: "release", what: "2.4.0 を出しますか", pr: null, reply: { approved: "MINOR で出す", rejected: "まだ出さない。理由: " }, material: { level_reason, included_pulls: { state: "known", items: asking.pulls } } });
+    expect(release).toMatchObject({ issue: null, step: "release", what: "2.4.0 を出しますか", pr: null, reply: { approved: "2.4.0 で出す", rejected: "2.4.0 はまだ出さない。理由: " }, material: { level_reason, included_pulls: { state: "known", items: asking.pulls } } });
     expect(release?.material).not.toHaveProperty("rollback");
     // 測った行の数だけが変わっても、同じ確認のまま。含む PR が増えたら別の確認になる
     expect((await read({ ...asking, level_reason, lines: 99 }))?.[0]?.digest).toBe(release?.digest);
@@ -178,6 +178,23 @@ describe("承認資料", () => {
     // 引数を知らない版は「無い」、時間切れは「読めない」
     expect(await readSupervisorApprovals(returns({ code: 2, stdout: TOO_OLD, stderr: "" }), repo)).toEqual([]);
     expect(await readSupervisorApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
+  });
+
+  it.each([
+    ["項目 version があれば、問いの文より先に使う", { version: "12.6.0" }, "12.6.0"],
+    ["version が無ければ、問いの文の出すバージョンを読み、前のバージョンと取り違えない", {}, "12.5.0"],
+    ["version が空なら、問いの文から読む", { version: "" }, "12.5.0"],
+  ])("リリースの確認への回答は、問いのバージョンを挙げる: %s（#1848）", async (_, over, version) => {
+    const reason = "minor でバージョン 12.5.0 を出すか（前のバージョン ndf--v12.4.49 から 120 行・PR 2 本 #7 #8）。ndf supervisor --ask でバージョンを挙げて回答する（例「12.5.0 で出す」「12.5.0 はまだ出さない」）";
+    const asking = { kind: "release", name: "minor", repo, result: "asking", reason, pulls: [], ...over };
+    const [release] = (await readSupervisorApprovals(returns(output([asking])), repo)) ?? [];
+    expect(release?.reply).toEqual({ approved: `${version} で出す`, rejected: `${version} はまだ出さない。理由: ` });
+  });
+
+  it("リリースの確認の項目 version も問いの文のバージョンも無ければ、今の文で回答する（#1848）", async () => {
+    const asking = { kind: "release", name: "minor", repo, result: "asking", reason: "前のバージョン ndf--v12.4.49 から出すか", pulls: [] };
+    const [release] = (await readSupervisorApprovals(returns(output([asking])), repo)) ?? [];
+    expect(release?.reply).toEqual({ approved: "MINOR で出す", rejected: "まだ出さない。理由: " });
   });
 
   it("形の版 2 の `ndf supervisor --status` からも、リリースの承認と Issue の承認を読む。知らない版は「無い」でなく「読めない」にする（#1608）", async () => {
