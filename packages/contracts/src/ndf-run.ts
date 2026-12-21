@@ -84,7 +84,7 @@ export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] =
   ...(answer.word === "approved" ? [`--approve=${answer.target}`, `--head=${answer.head}`] : [`--reject=${answer.target}`, `--head=${answer.head}`, `--reason=${answer.reason}`]),
 ];
 /**
- * 待機中の Issue の並び順を渡す引数（#1580。口は devbasex/ai-plugins#6624 が作る）。names は、打つ所のリポジトリの待機中の項目の名前（`#番号`）を、
+ * 順番待ちの Issue の並び順を渡す引数（#1580。口は devbasex/ai-plugins#6624 が作る）。names は、打つ所のリポジトリの順番待ちの項目の名前（`#番号`）を、
  * 先に流すものから並べたもの。NDF はその順で計画を並べ直し、`--status` に返す。受ける版かは `--status` に出ないので、`ndf --version` の版で見分ける。
  * 受けない前の版は、知らない引数として終了コード 2 を返す
  */
@@ -98,7 +98,7 @@ export function ndfVersionAtLeast(output: string, min: readonly [number, number,
 }
 /** `ndf supervisor --order` を受ける最初の版（devbasex/ai-plugins#6624）。`--status` は受けることを知らせないので、版の数字で見分ける */
 const ORDER_VERSION = [12, 4, 31] as const;
-/** `ndf supervisor` が待機中の並び順を受ける版か。`output` は `ndf --version` の出力 */
+/** `ndf supervisor` が順番待ちの並び順を受ける版か。`output` は `ndf --version` の出力 */
 export const ndfTakesOrder = (output: string): boolean => ndfVersionAtLeast(output, ORDER_VERSION);
 /** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
 export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });

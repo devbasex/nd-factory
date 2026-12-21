@@ -19,7 +19,7 @@ const { read: readQueue } = ownedBy("#625");
 const { human: humanRun } = ownedBy("#865");
 // F31: 実行の無い止まったキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す（#974）
 const { human: humanItem } = ownedBy("#974");
-// F31: 進捗のパネルで、待機中の Issue の並び順を変える（#1580）。順は NDF の計画が持ち、nd ランタイムを通して渡す
+// F31: 進捗のパネルで、順番待ちの Issue の並び順を変える（#1580）。順は NDF の計画が持ち、nd ランタイムを通して渡す
 const { human: humanOrder } = ownedBy("#1580");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
@@ -55,7 +55,7 @@ const sessionContainer = z.strictObject({
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX),
   // 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
-  // 最後に指示した待機中の並び順と、NDF へ渡せたか。指示していなければ無い
+  // 最後に指示した順番待ちの並び順と、NDF へ渡せたか。指示していなければ無い
   queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
@@ -260,7 +260,7 @@ const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: 
 const QUEUE_ITEM = z.strictObject({ ...TARGET, repo: dismissedItem.shape.repo, name: dismissedItem.shape.name, reason: dismissedItem.shape.reason });
 
 const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionContainerState }));
-// 待機中の並び順の指示。repo はキューの項目のリポジトリ、names はそのリポジトリの待機中の項目の名前を、先に流すものから並べたもの（全部を並べる）
+// 順番待ちの並び順の指示。repo はキューの項目のリポジトリ、names はそのリポジトリの順番待ちの項目の名前を、先に流すものから並べたもの（全部を並べる）
 const ORDER_ITEM = z.strictObject({ ...TARGET, repo: queueOrder.shape.repo, names: queueOrder.shape.names });
 const ordered = okItem(z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id }));
 // コンテナの NDF が並び順を受けない（前の NDF か、前の nd ランタイム）か、項目のリポジトリの GitHub の owner/name が分からない
@@ -406,8 +406,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     examples: { normal: [target(1, "running")], edge: [] },
   }),
-  // 待機中の並び順を変える。動いているセッションで、マシンがつながっていて、最後に届いたキューの NDF が並び順を受けるときだけ受ける。
-  // names が最後に届いたキューのそのリポジトリの待機中の項目とそろわなければ（フロントが見せた後に変わった）state_mismatch。結果は list の queue_order で知らせる
+  // 順番待ちの並び順を変える。動いているセッションで、マシンがつながっていて、最後に届いたキューの NDF が並び順を受けるときだけ受ける。
+  // names が最後に届いたキューのそのリポジトリの順番待ちの項目とそろわなければ（フロントが見せた後に変わった）state_mismatch。結果は list の queue_order で知らせる
   humanOrder("session_queue_order.update", ["F31"], "session_containers.list", {}, {
     item: ORDER_ITEM,
     sameTarget: ["session_id", "repo"],
@@ -418,9 +418,11 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
   // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）。
   // materials は「材料を足す」で選んだプロジェクト（#820）。今の自分に見えるプロジェクトだけを選べ、見えないものと仕事のリポジトリは、無いときと同じに 404 で断る。
-  // 止まった相談を再開するときは、選び直した値に置き換える（省くと前の値のまま）
+  // 止まった相談を再開するときは、選び直した値に置き換える（省くと前の値のまま）。
+  // theme_id を省くと、「新しいセッション」のミッションのセッションを、いつも新しく始める（1 人がいくつでも持てる。テーマの ID は新しく付ける）。
+  // name はセッションの名前で、新しく作るときだけ使う（決めなければ、リポジトリの名前と始めた時刻）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],

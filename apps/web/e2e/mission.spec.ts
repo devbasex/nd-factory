@@ -312,7 +312,7 @@ test.describe("異常と対策", () => {
   const failed = (page: Page) => anomalies(page).filter({ hasText: "請求の画面" });
   const unreachable = (page: Page) => anomalies(page).filter({ hasText: "acme-laptop と接続できません" });
 
-  // 1 台目の PC の実行が止まり、2 台目の PC（待機の Issue がある）から 10 分届いていない世界
+  // 1 台目の PC の実行が止まり、2 台目の PC（順番待ちの Issue がある）から 10 分届いていない世界
   function troubledWorld(): { world: LocalWorld; firstContainer: Row; runs: Row[] } {
     const runs = [stoppedRun()];
     const world = worldOf({ approvals: [], asking: false, firstItems: [], firstRuns: runs, laptopHeartbeat: new Date(Date.now() - 10 * 60_000).toISOString() });

@@ -1,6 +1,6 @@
 import type { consultationDiffsRequest } from "@nd-factory/contracts/machine-endpoint";
-import { consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
-import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { type ConsultationDiff, consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -26,7 +26,28 @@ export async function readDiff(db: Db, machineId: string, sessionId: string, now
 export const diffDelete = (machineId: string, sessionId: string): TransactItem => ({ table: "local", op: "delete", key: consultationDiffKey({ machine_id: machineId, session_id: sessionId }), condition: ANY, onConflict: "fail" });
 
 /**
- * セッション 1 つの差分を、送られた値にする。null なら消す。このマシンに無いセッション・相談でないセッション・削除の途中のセッションの差分は受けない（closed）
+ * ミッションのセッションの区切りのコミットを、人の確定を待たずに push してマージする指示（docs/nd-factory/mission-work.md の「ndf-home のマージ」）。
+ * 動いていて、ほかの指示を待っていないときだけ出す。同じコミットはもう一度出さない（ぶつかって止まったら、AI が既定のブランチを取り込んだ次のコミットで出す）。
+ * 読んだ版を条件にし、並んだ人の指示と片方だけが通る
+ */
+function missionPushWrites(session: SessionContainerRow, diff: ConsultationDiff, now: string): readonly TransactItem[] {
+  if (session.consultation?.mission !== true || session.state !== "running" || session.instruction !== null || session.push?.commit === diff.commit) return [];
+  const patch = { step: "push", instruction: "push", generation: session.generation + 1, problem: null, unsaved: null, confirmed: null, push: { commit: diff.commit, base: diff.base, state: "pushing", problem: null }, updated_at: now };
+  return [
+    {
+      table: "local",
+      op: "update",
+      key: sessionContainerKey(session),
+      update: [...Object.entries(patch).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.exists("pk"), cond.eq("version", session.version)),
+      onConflict: "state_mismatch",
+    },
+  ];
+}
+
+/**
+ * セッション 1 つの差分を、送られた値にする。null なら消す。このマシンに無いセッション・相談でないセッション・削除の途中のセッションの差分は受けない（closed）。
+ * ミッションのセッションなら、新しいコミットの push とマージを指示する。並んだ人の指示に外れたら、差分だけを書く（次に届いた差分でまた出す）
  */
 export async function consultationDiffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof consultationDiffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
   const session = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: request.session_id }), "local"))?.row;
@@ -35,8 +56,12 @@ export async function consultationDiffsCreate(db: Db, machineId: Id<"mch">, requ
     if (!(await writeAtomically(db, [diffDelete(machineId, session.session_id)])).ok) throw new Error("相談の差分の削除が外れた");
     return "recorded";
   }
-  const item = rowToCreate(consultationDiffCodec, { version: 1, machine_id: machineId, session_id: session.session_id, diff: request.diff, received_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + DIFF_RETENTION_SECONDS });
-  if (!(await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }])).ok) throw new Error("相談の差分の書き込みが外れた");
+  const now = new Date(nowMs).toISOString();
+  const item = rowToCreate(consultationDiffCodec, { version: 1, machine_id: machineId, session_id: session.session_id, diff: request.diff, received_at: now, expire_at: Math.floor(nowMs / 1000) + DIFF_RETENTION_SECONDS });
+  const write: TransactItem = { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY };
+  const pushes = missionPushWrites(session, request.diff, now);
+  if (pushes.length > 0 && (await writeAtomically(db, [write, ...pushes])).ok) return "recorded";
+  if (!(await writeAtomically(db, [write])).ok) throw new Error("相談の差分の書き込みが外れた");
   return "recorded";
 }
 

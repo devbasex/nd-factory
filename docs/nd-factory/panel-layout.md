@@ -1,6 +1,6 @@
 # パネルの配置
 
-nd-factory のフロントの並びを、VS Code のように動かせるパネルの配置に変える設計である（[#1589](https://github.com/devbasex/nd-factory/issues/1589)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロントの話で、オーナーの承認を受けた設計である（配置は [#1623](https://github.com/devbasex/nd-factory/pull/1623)、左端のアイコンの列とサイドバーは 2026-12-21 の [#1684](https://github.com/devbasex/nd-factory/pull/1684)）。** 作りは [子の Issue](#子の-issue-の分け方) に分けて行う。
+nd-factory のフロントの並びを、VS Code のように動かせるパネルの配置に変える設計である（[#1589](https://github.com/devbasex/nd-factory/issues/1589)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロントの話で、オーナーの承認を受けた設計である（配置は [#1623](https://github.com/devbasex/nd-factory/pull/1623)、左端のアイコンの列とサイドバーは [#1684](https://github.com/devbasex/nd-factory/pull/1684)）。** 作りは [子の Issue](#子の-issue-の分け方) に分けて行う。
 
 押して動かせるモックは [mock/panels/](mock/README.md#パネルの配置のモックを見る) にある。左端のアイコンの列とサイドバー（[#1679](https://github.com/devbasex/nd-factory/issues/1679)）も、同じモックと [エディターのモック](mock/README.md#エディターのモックを見る) で押して試せる。
 
@@ -89,7 +89,7 @@ VS Code にならう。どの操作も、ドラッグ・キーボード・「⋯
 - **一覧でセッションを選ぶと、開いていればそのタブへ移り、無ければフォーカスのある会話の組にタブを足す**
 - **足すタブはプレビューのタブにする**。題を斜体で出し、次に一覧で別のセッションを選ぶと入れ替わる。ダブルクリック・入力欄に文字を入れる・送る・ドラッグで動かすと固定する。一覧を順に見て回るとタブが溜まり、閉じる手間が増えるのを防ぐためである（Value 1）。使うかどうかはモックの「プレビューのタブ」で比べられる
 - **2 つ並べるときは、タブを右の端へドラッグするか、「右に分ける」を使う**。一覧の行を組の端へドラッグしても、そこへ分けて開く
-- **タブの題はセッションの名前で、前に状態の印（要対応・実行中・アイドル）を付ける**。見えていないセッションの要対応に気づけるようにする
+- **タブの題はセッションの名前で、前に状態の印（要対応・実行中・指示待ち）を付ける**。見えていないセッションの要対応に気づけるようにする
 - **入力欄の空のときの文を「（セッションの名前）へ送る」にする**。2 つ並べたときに、違うセッションへ指示を送る取り違えを防ぐ。答える操作は問い合わせのパネルに集め、行ごとにセッションの名前を出す
 - **開けるタブの数に上限を置かない**。見えないタブは描かず読み直しも止めるので（[見えないパネル](#見えないパネル)）、数で重くならない
 - 採らなかった案: セッションを 1 度に 1 つのまま、一覧で入れ替える（今の形）。2 つの開発を並べて見張るときに、一覧を行き来する手間が残る。プレビューを使わない形。一覧を順に見ると、見ただけのタブが溜まる
@@ -339,7 +339,7 @@ flowchart LR
 | 初めの配置 | 同じファイルの `INITIAL_LAYOUT` | Dockview の `addPanel` へ順に渡す定義。会話を置き、その左にセッション（左ペインの既定の幅 270 px）、右に補助パネル（`size.panel` の 360 px）を足す。単体テスト（`apps/web/test/panels.test.ts`）が本物の Dockview に置き、左から 3 つの組の並びを assert する |
 | 色の当て方 | `apps/web/src/ui/ui.css` の `.nd-panels` | Dockview の色の CSS の変数を今の色のトークン（`--color-*`）へ当てる（[色](#色)） |
 
-Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame/panel-layout.tsx`）が読み込む。
+Dockview の CSS（`dockview.css`）は、配置を描く `screens/frame/panel-layout.tsx` が読み込む。
 
 #### 初めの配置の描き方
 
@@ -347,7 +347,7 @@ Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame
 
 - 中身はパネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。幅を跨いでも作り直さない
 - 並べ方と幅は、子の Issue 2 まで今の枠の格子が決める。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。今の e2e が直さずに通る。ドラッグは止める
-- パネルの間の線は `--dv-separator-border` で引き、`.nd-panels` で `--color-border` へ当てる。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる。1024 px 未満は Dockview を描かない
+- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる。1024 px 未満は Dockview を描かない
 
 **境目の矢印キーの操作は、無償の部分に無い**。版 8.11.1 の `dockview-core` を読み、jsdom に初めの配置を置いて確かめた。境目（`.dv-sash`）は `pointerdown` だけを受け、`tabindex`・`role`・`keydown` の処理を持たないので、フォーカスが届かず矢印キーで動かない。キーボードで受けるのはタブの列（`tablist`・`tab`・`tabpanel` の役と、矢印・Home・End での移動）だけだった。そこで境目には、今の分割線の部品（`ui/side-divider.tsx`）の矢印キー・Home・End の処理と `separator` の役を当て、動かす先は Dockview の API（組の大きさを変える）で決める。作るのは子の Issue 2（動かす・覚える）である。
 
@@ -365,7 +365,7 @@ Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame
 | React Router 8 | 替えない | URL は「フォーカスのあるパネルの中身」を指すだけで、ルートの表とその読み方は今のまま使える。ルートの要素を描く代わりに、合うパネルを開いてフォーカスを移す 1 つの部品を足す |
 | 部品（`ui/`） | 替えない | ボタン・メニュー・ダイアログはパネルの中でも同じに使える。「⋯」のメニューも今の部品（`ui/menu.tsx`）を使う |
 | 状態の持ち方 | 新しいライブラリを足さない | 配置は Dockview の JSON が持ち、中身の値は今の取得と端末の保存（[フロントのオフラインとデータ](detail/web-data.md)）から読む。パネルの間で共有するのは「最後にフォーカスのあった会話」だけで、React の context で足りる |
-| @dnd-kit | 残す | 進捗の待機中の並び替えに使う。パネルのドラッグは Dockview が持つので、2 つを重ねない |
+| @dnd-kit | 残す | 進捗の順番待ちの並び替えに使う。パネルのドラッグは Dockview が持つので、2 つを重ねない |
 | 分割線（`ui/side-divider.tsx`） | 移し終えたら消す | 境目は Dockview が持つ。キーボードの処理を使い回すなら、その部分だけを残す |
 
 ### エディターのパネルの中身
