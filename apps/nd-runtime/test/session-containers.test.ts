@@ -1024,14 +1024,14 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
-    // 土台の 6 段と層の 8 段（code-server を入れる名前の付いた段は数えない）。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
+    // 土台の 6 段と層の 7 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
     expect(first).toEqual([
-      { step: 0, total: 14 },
-      { step: 1, total: 14 },
-      { step: 8, total: 14 },
+      { step: 0, total: 13 },
+      { step: 1, total: 13 },
+      { step: 8, total: 13 },
     ]);
     // 途中から待ったログインにも、今の段をすぐ渡す
-    expect(later).toEqual([{ step: 8, total: 14 }]);
+    expect(later).toEqual([{ step: 8, total: 13 }]);
     expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
   });
 
@@ -1121,12 +1121,12 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
     const m = manager(docker, { docker: withRegistry(docker, bad(1, "toomanyrequests")), published, onProblem: (reason: string) => problems.push(reason) });
     const seen: ImageProgress[] = [];
     expect(await m.authArgs(["status"], true, undefined, (p) => seen.push(p))).not.toBeNull();
-    // 取る間は段の数が分からない。組み立てに戻ってからは、取らないときと同じく土台の 6 段と層の 8 段を数える
+    // 取る間は段の数が分からない。組み立てに戻ってからは、取らないときと同じく土台の 6 段と層の 7 段を数える
     expect(seen).toEqual([
       { step: null, total: null },
-      { step: 0, total: 14 },
-      { step: 1, total: 14 },
-      { step: 8, total: 14 },
+      { step: 0, total: 13 },
+      { step: 1, total: 13 },
+      { step: 8, total: 13 },
     ]);
     expect(builds(docker).map((c) => c[c.indexOf("--tag") + 1])).toEqual([expect.stringMatching(/^nd-session-base:/), session]);
     expect(problems).toEqual(["session_image_pull_failed"]);

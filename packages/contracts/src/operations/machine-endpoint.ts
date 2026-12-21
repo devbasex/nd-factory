@@ -552,7 +552,7 @@ export const sessionInstruction = z.strictObject({ materials: z.array(consultati
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
-// repository は、code-server で開くセッションのリポジトリ
+// repository は、ファイルを開くセッションのリポジトリ
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;

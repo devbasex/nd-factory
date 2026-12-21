@@ -354,12 +354,12 @@ export type ApiClients = {
   readonly secrets?: SecretsManagerClient;
 };
 
-// セッションのエディターの中継（チケットの表と接続の管理）。4 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
+// セッションのエディターの中継（チケットの表と接続の管理）。3 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
 export function editorAccessOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): { editors?: EditorAccess } {
   const value = (name: string): string => env[name] ?? "";
-  const [table, origin, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorOrigin), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
-  if (table === "" || origin === "" || relayUrl === "" || endpoint === "") return {};
-  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl, editorOrigin: origin } };
+  const [table, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
+  if (table === "" || relayUrl === "" || endpoint === "") return {};
+  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl } };
 }
 
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
