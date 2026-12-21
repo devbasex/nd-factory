@@ -19,7 +19,7 @@ export type Restore = {
   readonly rows: readonly SecretsRow[];
   // 今のテーブルに残っている行。書くときも、このシークレットの行であることを条件にする
   readonly kept: readonly RowKey[];
-  // 外す「消した記録」。残すと、戻したシークレットを画面から削除できない（削除は、消した記録が無いことを条件にする）
+  // 外す「消した記録」。残すと、戻したシークレットをフロントから削除できない（削除は、消した記録が無いことを条件にする）
   readonly mark: SecretsRow | null;
 };
 

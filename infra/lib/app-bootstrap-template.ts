@@ -25,7 +25,7 @@ export type BootstrapInput = {
   partition: string;
   account: string;
   region: string;
-  // domain があれば、証明書と画面のドメイン名のレコードの権限を足す。無ければ方針は変わらない
+  // domain があれば、証明書とフロントのドメイン名のレコードの権限を足す。無ければ方針は変わらない
   settings: Pick<Settings, "prefix" | "environment" | "domain">;
   // 反映のプロジェクトのロールのほかに、反映と公開のロールを引き受けてよい主体
   directRoleArns: string[];
@@ -146,7 +146,7 @@ function untaggedKeyTagDeny(): Statement {
   return { Effect: "Deny", Action: "kms:TagResource", Resource: "*", Condition: { Null: { [`aws:ResourceTag/${prefixKey}`]: "true" } } };
 }
 
-// 設定の domain の証明書と画面のドメイン名のレコードの権限（#708）。ホストゾーンはこの設定のものだけにし、
+// 設定の domain の証明書とフロントのドメイン名のレコードの権限（#708）。ホストゾーンはこの設定のものだけにし、
 // レコードの種類と名前を条件で限る。CloudFront の証明書は us-east-1 にしか置けない
 function domainShapes(input: BootstrapInput, domain: NonNullable<Settings["domain"]>) {
   const { partition, account } = input;
@@ -182,7 +182,7 @@ function domainBoundaryStatements(input: BootstrapInput): Statement[] {
   ];
 }
 
-// 実行のロールが画面のドメイン名の A と AAAA を作り・消し、CloudFront に証明書を付けるのに使う操作。
+// 実行のロールがフロントのドメイン名の A と AAAA を作り・消し、CloudFront に証明書を付けるのに使う操作。
 // 名前は domain.name だけにする。読み取りの 2 つは条件のキーを持たないので、書き込みと文を分ける
 function domainExecutionStatements(input: BootstrapInput): Statement[] {
   const domain = input.settings.domain;
@@ -290,7 +290,7 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::RDS::DBClusterParameterGroup": RDS,
   "AWS::RDS::DBInstance": RDS,
   "AWS::RDS::DBSubnetGroup": RDS,
-  // 画面のドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
+  // フロントのドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
   "AWS::Route53::RecordSet": [],
   "AWS::S3::Bucket": [own("bucket", "s3")],
   "AWS::S3::BucketPolicy": [own("bucket", "s3")],
@@ -478,7 +478,7 @@ const APP_BOUNDARY: readonly Grant[] = [
   ),
   // 通知を送る関数: 通知の表のストリームの読み（#286）。一覧は資源を指定できない
   grant("any", "dynamodb", "ListStreams"),
-  // 画面の配置の関数: アセットを読み、画面のバケットへ書く
+  // フロントの配置の関数: アセットを読み、フロントのバケットへ書く
   grant("assetsBucket", "s3", "GetObject* GetBucket* List*"),
   grant("assets", "s3", "GetObject* GetBucket* List*"),
   grant(

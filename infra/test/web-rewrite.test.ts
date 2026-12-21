@@ -26,17 +26,17 @@ function rewrite(uri: string, querystring: Record<string, string> = {}): string 
 
 describe("WEB_REWRITE_CODE", () => {
   it.each(["/", "/me", "/signin", "/t/team_x/usage", "/p/prj_x/approvals/apr_y"])(
-    "画面のルート %s は /index.html になる（受け入れ条件 1）",
+    "フロントのルート %s は /index.html になる（受け入れ条件 1）",
     (uri) => {
       expect(rewrite(uri)).toBe("/index.html");
     },
   );
 
-  it.each(["/me/logins/return", "/signed-out"])("画面ではない戻り先 %s は /index.html になる（受け入れ条件 2）", (uri) => {
+  it.each(["/me/logins/return", "/signed-out"])("フロントのページではない戻り先 %s は /index.html になる（受け入れ条件 2）", (uri) => {
     expect(rewrite(uri)).toBe("/index.html");
   });
 
-  it("画面マップに無い /foo も /index.html になる（受け入れ条件 3）", () => {
+  it("フロントのルートの一覧に無い /foo も /index.html になる（受け入れ条件 3）", () => {
     expect(rewrite("/foo")).toBe("/index.html");
   });
 
@@ -75,7 +75,7 @@ function requestAt(host: string, uri: string, querystring: Request["querystring"
 describe("webMoveCode", () => {
   const OLD = "EXAMPLE1234.cloudfront.net";
 
-  it("古い名前で開くと、パスとクエリを保ち、移した印のクエリを付けて独自のドメインの同じ画面へ移す（#718）", () => {
+  it("古い名前で開くと、パスとクエリを保ち、移した印のクエリを付けて独自のドメインの同じページへ移す（#718）", () => {
     const got = moveHandler({ request: requestAt(OLD, "/p/prj_x/approvals", { tab: { value: "a%20b" }, ev: { value: "1" } }) }) as Moved;
     expect(got.statusCode).toBe(302);
     expect(got.headers.location.value).toBe("https://nd.example.com/p/prj_x/approvals?tab=a%20b&ev=1&moved=1");
