@@ -44275,10 +44275,6 @@
                     "type": "string",
                     "format": "uri"
                   },
-                  "editor_origin": {
-                    "type": "string",
-                    "format": "uri"
-                  },
                   "ticket": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{43}$"
@@ -44293,7 +44289,6 @@
                   "editor_id",
                   "session_id",
                   "relay_url",
-                  "editor_origin",
                   "ticket",
                   "ticket_expires_at"
                 ],

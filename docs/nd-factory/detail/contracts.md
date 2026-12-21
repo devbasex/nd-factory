@@ -13,6 +13,7 @@ covers:
   - "packages/contracts/src/local-question.ts"
   - "packages/contracts/src/local-session-status.ts"
   - "packages/contracts/src/tables.ts"
+  - "packages/contracts/src/web-config.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
   - "packages/contracts/src/operations/fields.ts"

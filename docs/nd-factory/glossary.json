@@ -583,6 +583,9 @@
       "term": "セッションのエディター",
       "context": "execution",
       "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
+      "deprecated": [
+        "エディターのページ"
+      ],
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -606,13 +609,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る",
-      "source": "docs/nd-factory/detail/session-editor.md"
-    },
-    {
-      "term": "エディターのページ",
-      "context": "execution",
-      "meaning": "エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない",
+      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。AWS の資源だけが、消すまで残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {

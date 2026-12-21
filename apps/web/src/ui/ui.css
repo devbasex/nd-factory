@@ -3339,7 +3339,7 @@ input.nd-head-name {
     margin-inline-end: var(--nd-panel-space);
   }
 }
-/* セッションのエディターのパネル。VS Code の枠を、見出しの下の高さいっぱいに広げる。
+/* セッションのエディターのパネル。本文を、見出しの下の高さいっぱいに広げる。
    「広げる」「戻す」は会話の横に並べられる幅（1024 px 以上）だけに出す。それより狭い幅では、初めから会話を覆う */
 .nd-panel[data-panel="editor"] {
   display: flex;

@@ -29,8 +29,6 @@ export type EditorAccess = {
   readonly relay: ConnectionApi;
   /** 中継の WebSocket の URL（wss://…/<ステージ>） */
   readonly relayUrl: string;
-  /** エディターのオリジン（https://<CloudFront の既定のドメイン>） */
-  readonly editorOrigin: string;
 };
 
 // 表 local の行は、結んだ接続の期限の後に消える。期限を延ばす操作（session_editors.extend）は、行の期限も同じだけ延ばす
@@ -139,7 +137,7 @@ function openHandler(deps: LocalDeps): Handler {
     ];
     const owner = machine.user_id as Id<"usr">;
     return {
-      result: { ok: true, item: { editor_id: editorId, session_id: row.session_id, relay_url: access.relayUrl, editor_origin: access.editorOrigin, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() } },
+      result: { ok: true, item: { editor_id: editorId, session_id: row.session_id, relay_url: access.relayUrl, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() } },
       writes,
       // nd ランタイムを起こし、指示を読ませる（受け取りのときに nd ランタイムのチケットを作る）
       afterCommit: async () => {

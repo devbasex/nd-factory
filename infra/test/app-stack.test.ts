@@ -171,7 +171,6 @@ describe("AppStack（client_id なし）", () => {
         "COGNITO_AUTHORIZE_URL",
         "COGNITO_TOKEN_URL",
         "COGNITO_USER_POOL_ID",
-        "EDITOR_ORIGIN",
         "EDITOR_RELAY_ENDPOINT",
         "EDITOR_RELAY_URL",
         "EDITOR_TABLE",
@@ -875,7 +874,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのページだけ）", () => {
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのオリジンだけ）", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
@@ -986,9 +985,9 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(JSON.stringify(variables["ND_SETUP_URL"])).toContain(`/downloads/nd-setup-${setupSha.slice(0, 12)}.sh`);
     const setupFile = join(out, readdirSync(out).find((d) => existsSync(join(out, d, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`)))!, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`);
     expect(readFileSync(setupFile)).toEqual(setup);
-    // フロント・nd ランタイムの配布物・エディターのページの 3 つ
+    // フロント・nd ランタイムの配布物の 2 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments).toHaveLength(3);
+    expect(deployments).toHaveLength(2);
     // 古い版のファイルを消さない
     expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
   });
@@ -1046,7 +1045,7 @@ describe("AppStack のセッションのエディターの中継", () => {
       const manage = statementsFor(built.template, fn, "execute-api:ManageConnections").filter((st) => JSON.stringify(st["Resource"]).includes(relayApi().id));
       expect([name, manage.length]).toEqual([name, 1]);
       const variables = variablesOf(fn);
-      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
+      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
       expect(variables["EDITOR_TABLE"]).toEqual({ Ref: tableId });
     }
   });
@@ -1099,31 +1098,10 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(code).toContain("https://open-vsx.org");
   });
 
-  it("エディターのページはフロントの置き場に載せず、エディターの置き場へ設定の値（フロントのオリジンと中継の URL）とともに載せる", () => {
+  it("エディターのオリジンの置き場には何も載せない", () => {
     const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    const editor = deployments.filter((r) => JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("EditorBucket"));
-    expect(editor).toHaveLength(1);
-    const props = editor[0]!.Properties!;
-    expect(JSON.stringify(props["DistributionId"])).toContain("EditorDistribution");
-    const markers = JSON.stringify(props["SourceMarkers"]);
-    expect(markers).toContain(webDistribution(built.template).id);
-    expect(markers).toContain(relayApi().id);
-    expect(props["SystemMetadata"]).toEqual({ "cache-control": "no-cache" });
-    expect(props["DistributionPaths"]).toEqual(["/*"]);
-    expect(props["WaitForDistributionInvalidation"]).toBe(false);
-  });
-
-  it("フロントのアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
-    // アセットの写しを見るので、写しを飛ばす newApp は使わない
-    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-    const out = app.synth().directory;
-    const assets = readdirSync(out).filter((d) => d.startsWith("asset.")).map((d) => join(out, d));
-    const web = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>test</title>"));
-    expect(web).toHaveLength(1);
-    expect(existsSync(join(web[0]!, "editor"))).toBe(false);
-    const editor = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>editor</title>"));
-    expect(editor).toHaveLength(1);
+    expect(deployments.length).toBeGreaterThan(0);
+    expect(deployments.filter((r) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {

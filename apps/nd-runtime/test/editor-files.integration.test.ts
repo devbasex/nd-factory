@@ -12,10 +12,9 @@ import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint, type RelayItem } 
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { createCommandRunner } from "../src/command.ts";
 import { createEditorLinks, type EditorExec, type EditorLinks } from "../src/editor.ts";
 
-// エディターのファイルの操作の通し（session-editor.md の「軽いエディターに替える」の子の Issue の 1。#1737）。
+// エディターのファイルの操作の通し（session-editor-files.md。#1737）。
 // 本物のコンテナ（ポートの公開なし・--cap-drop ALL・no-new-privileges）に、手元の session.sh と束ねた nd ランタイムを置き、
 // 本物の nd ランタイムのつなぎ（createEditorLinks）が docker exec -i を 1 本だけ打って、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。
 // 中継は、通の中身を開かずにブラウザーの側の片端へ渡す偽を置く。
@@ -93,7 +92,6 @@ describe("エディターのファイルの操作の通し", () => {
     const runtime = new Promise<[WebSocket, IncomingMessage]>((resolve) => relay.once("connection", (ws, req) => resolve([ws, req])));
     links = createEditorLinks({
       exec: execInContainer,
-      docker: createCommandRunner("docker"),
       container: () => CONTAINER,
       log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })),
     });
