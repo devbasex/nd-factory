@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { createStorageMonitor, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
+import type { SessionPlace } from "../src/session-approvals.ts";
+import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
 
 // PC 本体のストレージの見張り（#1715。docs/nd-factory/disk-space.md の「測るファイルシステム」「測る間隔と残すもの」「段階と動き」）
 
@@ -190,7 +191,8 @@ describe("計測と推移の記録", () => {
     await monitor.tick();
     const rows = await history();
     expect(rows.map((r) => r["type"])).toEqual(["sample", "breakdown", "stage", "sample", "breakdown", "sample", "sample", "breakdown", "stage"]);
-    expect(rows[1]).toMatchObject({ items: [{ name: "docker:Images", bytes: 12 * GB }, { name: "docker:Build Cache", bytes: 15_460_000_000 }] });
+    // nd-factory の外は、PC 本体の使用量（460 − 100 GB）から PC の Docker の合計を引いた残り
+    expect(rows[1]).toMatchObject({ items: [{ name: "docker:Images", bytes: 12 * GB }, { name: "docker:Build Cache", bytes: 15_460_000_000 }, { name: "outside", bytes: 360 * GB - 27_460_000_000 }] });
     expect(rows.at(-1)).toMatchObject({ from: "normal", to: "attention", reasons: ["free"], free_bytes: 55 * GB });
     expect(monitor.stage()).toBe("attention");
   });
@@ -239,5 +241,137 @@ describe("計測と推移の記録", () => {
     fake.free.set("/var/lib/docker", 10 * GB);
     await monitor.tick();
     expect(monitor.stage()).toBe("stop");
+  });
+});
+
+describe("内訳・ハートビート・NDF への受け渡し", () => {
+  const SES_A = "ses_0190a5d0-0000-7000-8000-00000000000a";
+  const SES_B = "ses_0190a5d0-0000-7000-8000-00000000000b";
+  const label = (session: string, role: string) => `dev.nd-factory.machine=mch_x,dev.nd-factory.session=${session},dev.nd-factory.role=${role}`;
+  // A は動いていて、B は止まっている。ラベルの無いボリュームとイメージは nd-factory の外の Docker のもの
+  const verbose = JSON.stringify({
+    Images: [
+      { ID: "aaaaaaaaaaaa", Repository: "nd-session", UniqueSize: "6GB", Size: "8GB" },
+      { ID: "bbbbbbbbbbbb", Repository: "postgres", UniqueSize: "1GB", Size: "1GB" },
+    ],
+    Containers: [
+      { Names: `nd-${SES_A}`, Labels: label(SES_A, "session"), State: "running", Size: "4GB (virtual 12GB)" },
+      { Names: `nd-${SES_A}-docker`, Labels: label(SES_A, "docker"), State: "running", Size: "10MB (virtual 1GB)" },
+      { Names: `nd-${SES_B}`, Labels: label(SES_B, "session"), State: "exited", Size: "3GB (virtual 11GB)" },
+      { Names: "other", Labels: "", State: "running", Size: "1GB" },
+    ],
+    Volumes: [
+      { Name: `nd-${SES_A}-work`, Labels: label(SES_A, "volume"), Size: "20GB" },
+      { Name: `nd-${SES_A}-docker`, Labels: label(SES_A, "volume"), Size: "30GB" },
+      { Name: `nd-${SES_B}-work`, Labels: label(SES_B, "volume"), Size: "5GB" },
+      { Name: "pgdata", Labels: "", Size: "2GB" },
+    ],
+    BuildCache: [],
+  });
+  const plain = [JSON.stringify({ Type: "Images", Size: "9GB" }), JSON.stringify({ Type: "Containers", Size: "8GB" }), JSON.stringify({ Type: "Local Volumes", Size: "57GB" }), JSON.stringify({ Type: "Build Cache", Size: "2GB" })].join("\n");
+  const calls: string[][] = [];
+  const docker: CommandRunner = async (args) => {
+    calls.push([...args]);
+    const text = args.join(" ");
+    if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" }), stderr: "" };
+    if (text.startsWith("system df --verbose")) return { code: 0, stdout: verbose, stderr: "" };
+    if (text.startsWith("system df")) return { code: 0, stdout: plain, stderr: "" };
+    if (text.startsWith("image ls")) return { code: 0, stdout: "aaaaaaaaaaaa\n", stderr: "" };
+    // 読めないファイルがあっても、読めた分の合計を出す
+    if (text === `exec nd-${SES_A} du -skx /tmp`) return { code: 1, stdout: "3906250\t/tmp\n", stderr: "du: cannot read" };
+    if (text.startsWith(`exec nd-${SES_A}-docker docker`)) return { code: 0, stdout: [JSON.stringify({ Type: "Images", Size: "3GB" }), JSON.stringify({ Type: "Build Cache", Size: "15.46GB" })].join("\n"), stderr: "" };
+    return { code: 1, stdout: "", stderr: "no" };
+  };
+  let now = T0;
+  const monitorOf = () =>
+    createStorageMonitor({
+      dir: root,
+      io: { platform: "linux", home: "/home/u", env: {}, exec: async () => ({ code: 1, output: "" }) },
+      docker,
+      now: () => now,
+      logger: { info: () => undefined, warn: () => undefined },
+      procVersion: async () => "Linux version 6.8.0-generic",
+      // Linux の Docker Desktop。仮想ディスクのファイルは無いので、nd-factory の外は PC の Docker の合計を引いて出す
+      statfs: async () => ({ bavail: (55 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 }),
+    });
+
+  beforeEach(() => {
+    calls.length = 0;
+    now = T0;
+  });
+
+  it("nd-factory のラベルの有無・セッションごとの作業場所・/tmp・ビルドキャッシュ・nd-factory の外を内訳に残し、止まっているセッションは起こさない", async () => {
+    const monitor = monitorOf();
+    await monitor.tick();
+    const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
+    const items = Object.fromEntries((rows.find((r) => r.type === "breakdown")?.items ?? []).map((item) => [item.name, item.bytes]));
+    expect(items).toEqual({
+      "docker:Images": 9 * GB,
+      "docker:Containers": 8 * GB,
+      "docker:Local Volumes": 57 * GB,
+      "docker:Build Cache": 2 * GB,
+      "nd:images": 6 * GB,
+      "nd:volumes": 55 * GB,
+      "nd:containers": 7_010_000_000,
+      [`session:${SES_A}:work`]: 20 * GB,
+      [`session:${SES_A}:docker`]: 30 * GB,
+      [`session:${SES_A}:layer`]: 4 * GB,
+      [`session:${SES_B}:work`]: 5 * GB,
+      [`session:${SES_B}:layer`]: 3 * GB,
+      [`session:${SES_A}:tmp`]: 3906250 * 1024,
+      [`session:${SES_A}:build_cache`]: 15_460_000_000,
+      outside: 405 * GB - 76 * GB,
+    });
+    expect(calls.some((c) => c.join(" ").includes(`nd-${SES_B}`))).toBe(false);
+  });
+
+  it("ハートビートには、段階・空き・見込み・内訳の上位を載せ、まだ測っていなければ載せない", async () => {
+    const monitor = monitorOf();
+    expect(monitor.report()).toBeNull();
+    await monitor.tick();
+    expect(monitor.report()).toEqual({
+      stage: "attention",
+      reasons: ["free"],
+      kind: "docker_desktop_linux",
+      free_bytes: 55 * GB,
+      total_bytes: 460 * GB,
+      forecast_seconds: null,
+      top: [
+        { name: "outside", bytes: 329 * GB },
+        { name: "docker:Local Volumes", bytes: 57 * GB },
+        { name: "nd:volumes", bytes: 55 * GB },
+        { name: `session:${SES_A}:docker`, bytes: 30 * GB },
+        { name: `session:${SES_A}:work`, bytes: 20 * GB },
+      ],
+      measured_at: new Date(T0).toISOString(),
+    });
+  });
+
+  it("NDF へ渡す PC 本体の空きは、測ってから 15 分の間だけ出す", async () => {
+    const monitor = monitorOf();
+    expect(monitor.hostDisk()).toBeNull();
+    await monitor.tick();
+    expect(monitor.hostDisk()).toEqual({ free_bytes: 55 * GB, measured_at: new Date(T0).toISOString(), kind: "docker_desktop_linux" });
+    now = T0 + 16 * MIN;
+    expect(monitor.hostDisk()).toBeNull();
+  });
+
+  it("動いているセッションの自分の分の共有ディレクトリへ、NDF が読む形（free_bytes）で書き、古くなったら消す", async () => {
+    const files = new Map<string, string>();
+    const placeOf = (id: string, broken = false): SessionPlace => ({
+      container_id: id as SessionPlace["container_id"],
+      run: (command) => async (args) => {
+        if (broken) return { code: 1, stdout: "", stderr: "" };
+        if (command === "sh") files.set(args[3] ?? "", args[4] ?? "");
+        if (command === "rm") files.delete(args[1] ?? "");
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    const disk = { free_bytes: 55 * GB, measured_at: new Date(T0).toISOString(), kind: "docker_engine_linux" as const };
+    expect(await deliverHostDisk([placeOf(SES_A), placeOf(SES_B, true)], disk)).toBe(1);
+    const path = `/nd-relay/${SES_A}/host-disk.json`;
+    expect(JSON.parse(files.get(path) ?? "null")).toMatchObject({ free_bytes: 55 * GB });
+    expect(await deliverHostDisk([placeOf(SES_A)], null)).toBe(0);
+    expect(files.has(path)).toBe(false);
   });
 });

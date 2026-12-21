@@ -13,8 +13,16 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/language-data": "6.5.2",
+    "@codemirror/merge": "6.13.0",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
     "@dnd-kit/dom": "0.5.4",
     "@dnd-kit/react": "0.5.4",
+    "@lezer/highlight": "1.2.5",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
     "buffer": "6.0.3",

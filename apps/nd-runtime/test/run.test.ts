@@ -2152,8 +2152,30 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("PC 本体のストレージの段階と空きをハートビートに載せ、動いているセッションの NDF へ空きのファイルを渡す（disk-space.md）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const written: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      // Docker のデータの置き場は、このテストの一時のディレクトリ（本物の statfs で測る）
+      if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Ubuntu 24.04 LTS", DockerRootDir: h!.dir }), stderr: "" };
+      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(args.at(-1) ?? "");
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fakeDocker(root).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => h!.server.heartbeats.some((beat) => beat.storage !== undefined) && written.length > 0);
+    const storage = h.server.heartbeats.find((beat) => beat.storage !== undefined)?.storage;
+    expect(storage).toMatchObject({ kind: "docker_engine_linux", stage: expect.any(String) });
+    expect(storage?.free_bytes).toBeGreaterThan(0);
+    expect(JSON.parse(written[0] ?? "null")).toEqual({ free_bytes: storage?.free_bytes, measured_at: storage?.measured_at, kind: "docker_engine_linux" });
+    expect(h.server.invalid).toBe(0);
+  });
+
   const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
-  const DIALOG = "メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
+  const DIALOG ="メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
   /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */
   const sessionHarness = async () => {
     h = await createHarness({ server: { interval: 60 } });
