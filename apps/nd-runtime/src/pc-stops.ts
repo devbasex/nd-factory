@@ -60,6 +60,8 @@ export type PcStopDeps = {
   /** 収集コンテナの名前 */
   collectorName: string;
   docker: CommandRunner;
+  /** 予備タンクを確かめてあるか。無い間は、戻すときに収集コンテナを起こさず、常駐が予備タンクを作ってから起こす（disk-space.md の「予備タンクが無い間」） */
+  reserveReady: () => Promise<boolean>;
   out: (line: string) => void;
   now: () => number;
   wait: (ms: number) => Promise<void>;
@@ -185,7 +187,9 @@ export async function startMachine(deps: PcStopDeps): Promise<number> {
     return 0;
   }
   const collector = await deps.docker(["container", "inspect", "--format", "{{.State.Running}}", deps.collectorName], { timeoutMs: DOCKER_SHORT_MS }).catch(() => null);
-  if (collector?.code === 0 && collector.stdout.trim() !== "true") {
+  if (collector?.code === 0 && collector.stdout.trim() !== "true" && !(await deps.reserveReady())) {
+    deps.out("PC のディスクの空き容量（予備タンク）を確保できていないため、確保が終わってからコンテナを起動します");
+  } else if (collector?.code === 0 && collector.stdout.trim() !== "true") {
     const started = await deps.docker(["start", deps.collectorName], { timeoutMs: DOCKER_STOP_MS }).catch(() => null);
     if (started?.code !== 0) {
       deps.out("収集コンテナを起動できませんでした。Docker が動いているかを確かめてから、もう一度 start を実行してください");

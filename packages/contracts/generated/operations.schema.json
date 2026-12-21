@@ -21737,6 +21737,7 @@
 
             "items": {
               "type": "array",
+
               "items": {
                 "type": "object",
                 "properties": {
@@ -21953,7 +21954,9 @@
                         "enum": [
                           "ready",
                           "docker_unavailable",
-                          "docker_too_old"
+                          "docker_too_old",
+                          "storage_reserving",
+                          "docker_not_restarted"
                         ]
                       },
                       {
@@ -23836,7 +23839,9 @@
                       "enum": [
                         "ready",
                         "docker_unavailable",
-                        "docker_too_old"
+                        "docker_too_old",
+                        "storage_reserving",
+                        "docker_not_restarted"
                       ]
                     },
                     {
@@ -27592,6 +27597,7 @@
                                               "hand_unknown",
                                               "resume_refused",
                                               "machine_stopped",
+                                              "storage_reserving",
                                               "storage_low"
                                             ]
                                           },
@@ -27699,6 +27705,7 @@
                                               "hand_unknown",
                                               "resume_refused",
                                               "machine_stopped",
+                                              "storage_reserving",
                                               "storage_low"
                                             ]
                                           },
@@ -27843,6 +27850,7 @@
                                       "hand_unknown",
                                       "resume_refused",
                                       "machine_stopped",
+                                      "storage_reserving",
                                       "storage_low"
                                     ]
                                   },
@@ -28150,6 +28158,7 @@
                               "hand_unknown",
                               "resume_refused",
                               "machine_stopped",
+                              "storage_reserving",
                               "storage_low"
                             ]
                           },

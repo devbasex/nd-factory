@@ -946,7 +946,10 @@ describe("ハートビート", () => {
       expect(bodyOf(first)["stop_seen"]).toBeUndefined();
       const second = await send(e, { body: heartbeatBody({ stop: stop("stopped"), containers: { state: "ready", sessions: [] } }), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
       expect(bodyOf(second)["stop_seen"]).toBeUndefined();
-      const third = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "ready", sessions: [] } }), token: bodyOf(second)["token"] as string, nonce: serverNonceOf(second) });
+      // 予備タンクを確かめる前に再開を指示すると断られて止まったままになるので、確かめ終わる回まで受けない
+      const reserving = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "storage_reserving", sessions: [] } }), token: bodyOf(second)["token"] as string, nonce: serverNonceOf(second) });
+      expect([reserving.statusCode, bodyOf(reserving)["stop_seen"]]).toEqual([200, undefined]);
+      const third = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "ready", sessions: [] } }), token: bodyOf(reserving)["token"] as string, nonce: serverNonceOf(reserving) });
       expect([third.statusCode, bodyOf(third)["stop_seen"]]).toEqual([200, 4]);
     });
   });

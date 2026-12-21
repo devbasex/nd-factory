@@ -89,6 +89,7 @@ function depsOf(docker: FakeDocker, over: Partial<PcStopDeps> = {}): PcStopDeps 
     machineId: MACHINE_ID,
     collectorName: COLLECTOR,
     docker: docker.runner,
+    reserveReady: async () => true,
     out: (line) => void lines.push(line),
     now: () => now,
     wait: async (ms) => {
@@ -219,6 +220,15 @@ describe("休ませた PC を戻す（start）", () => {
 
     // 常駐は、この印をハートビートの stop にそのまま載せる（契約の形で読める）
     expect(await readStopMark(dir)).toMatchObject({ kind: "rest", from: "pc", phase: "starting" });
+  });
+
+  it("予備タンクが無い間は、収集コンテナを起こさずに印だけを戻す（常駐が予備タンクを確かめてから起こす）", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+
+    expect(await startMachine(depsOf(docker, { reserveReady: async () => false }))).toBe(0);
+    expect(docker.calls.filter((c) => c[0] === "start")).toEqual([]);
+    expect(await isMachineStopped(dir)).toBe(false);
   });
 
   it("止めたセッションが無ければ、印をすぐ消す", async () => {

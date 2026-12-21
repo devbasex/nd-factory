@@ -24,6 +24,7 @@ import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
+import { createReserve } from "./storage-reserve.ts";
 import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -321,7 +322,7 @@ async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   }
   const clock = createClock();
   const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
-  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), out: io.out, now: clock.epochMs, wait: sleep };
+  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, out: io.out, now: clock.epochMs, wait: sleep };
 }
 
 /** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */

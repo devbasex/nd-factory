@@ -128,6 +128,8 @@ import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
+import { createReserve } from "./storage-reserve.ts";
+import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper } from "./storage-recovery.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
@@ -232,6 +234,8 @@ export type RunDeps = KeyDeps & {
   editorConnect?: EditorLinkDeps["connect"];
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
   secretShell?: ShellReader;
+  /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */
+  reserveKeeper?: ReserveKeeper;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -358,7 +362,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     nowMs: now,
     sleep,
   };
-  const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
+  let reserveKeeper: ReserveKeeper | null = deps.reserveKeeper ?? null;
+  const containersAllowed = (): boolean => reserveKeeper?.allowed() === true;
+  const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  const collector = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed) };
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -706,9 +714,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
-  const sessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker);
+  const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
+  const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: sessionDocker, now, logger });
+  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger });
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -717,6 +726,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     bundlePath: collector.bundlePath,
     signal,
     now,
+    containersAllowed,
     receiveSecrets: async (session) => (await secretReceiver.receive(session)).secrets,
     receiveGivenSecrets: secretReceiver.receive,
     receiveCloudTokens: cloudTokenKeeper.receive,
@@ -742,6 +752,23 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sessions: async () => (await sessionContainers.state()).sessions ?? [],
     logger,
   });
+  const dockerHost = createDockerHost(io.platform);
+  reserveKeeper ??= createReserveKeeper({
+    reserve: createReserve({ dir }),
+    measure: storage.measureNow,
+    dockerAlive: async () => (await rawSessionDocker(["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 }).catch(() => null))?.code === 0,
+    desktopRunning: dockerHost.desktopRunning,
+    restartDocker: dockerHost.restartDocker,
+    cleanup: sessionContainers.cleanup,
+    runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
+    // 止まる前に動いていたセッションを PC だけで再開する口は、まだ無い（disk-space.md の「Docker が止まったときの復旧」）。数だけを残し、利用者がフロントから再開する
+    resume: async (ids) => logger.warn("storage_sessions_not_resumed", { count: ids.length }),
+    userStopped: async () => await isMachineStopped(dir),
+    now,
+    wait: async (ms) => await sleep(ms, signal),
+    logger,
+  });
+  const keeper = reserveKeeper;
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const editorLinks = createEditorLinks({
@@ -753,7 +780,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   });
   const ndfAuths = createNdfAuthManager({
     docker: collector.docker,
-    stream: deps.dockerStream ?? createStreamRunner("docker"),
+    stream: guardStream(deps.dockerStream ?? createStreamRunner("docker"), containersAllowed),
     authArgs: (command, build, name, onImage) => sessionContainers.authArgs(command, build, name, onImage),
     authHoldArgs: (name, seconds, onImage) => sessionContainers.authHoldArgs(name, seconds, onImage),
     authExecArgs: (name, command) => sessionContainers.authExecArgs(name, command),
@@ -1798,9 +1825,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
   };
 
+  /** 収集コンテナを整えたときに、起こしてよかったか（予備タンクを確かめてあり、PC を休ませていない）。Docker が使えない間は null */
+  let collectorKeptFor: boolean | null = null;
   /** ハートビートで送るセッションのコンテナ。一時停止の間は読まない。読んだら、コンテナの中の hook・バトラー・待ちを整える */
   const heartbeatContainers = async (): Promise<HeartbeatContainers | undefined> => {
-    const containers = paused ? undefined : await sessionContainers.state();
+    const read = paused ? undefined : await sessionContainers.state();
+    // 収集コンテナの再起動の設定を外し、止まっていれば起こす（起こすのは予備タンクを確かめた後で、PC を休ませていない間だけ）。
+    // Docker が使えるようになった回と、判定が変わった回だけ打つ
+    const startable = keeper.allowed() && !(await isMachineStopped(dir));
+    if (read?.state !== "ready") collectorKeptFor = null;
+    else if (collectorKeptFor !== startable) {
+      collectorKeptFor = startable;
+      await sessionContainers.keepCollector();
+    }
+    const containers = read === undefined ? undefined : { ...read, state: keeper.hostState(read.state) };
     if (containers?.state === "ready") {
       ndfAuths.refresh();
       // 登録が済んで Docker を使えると分かったら、セッションと認証が待たずに済むよう、イメージを裏で用意する（#691）
@@ -2421,6 +2459,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
             if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
           })
           .then(async () => await storageCleaner.tick(storage.stage()));
+        void keeper.tick();
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
         pollTriages(now());
