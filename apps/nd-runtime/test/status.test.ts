@@ -143,6 +143,7 @@ describe("statusCommand", () => {
       "runtime",
       "send_declined",
       "paused",
+      "rest",
       "pause_log_unreadable",
       "outdated",
       "limited",

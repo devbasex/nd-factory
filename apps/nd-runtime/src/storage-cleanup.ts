@@ -2,7 +2,7 @@ import type { Logger } from "@nd-factory/core/log";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { sessionNames } from "./session-containers.ts";
 import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
-import type { StorageStage } from "./storage.ts";
+import type { StorageStage } from "@nd-factory/contracts/rows/local";
 
 // 判断の要らない片付けと、段階に応じた抑制と停止（#1761。設計は docs/nd-factory/disk-space.md の「溜まる元を絞る」「消し方」「段階と動き」）。
 // 消すのは、セッションの Docker のサイドカーの中のビルドキャッシュと、止まっていて Issue の閉じたテスト用コンテナ（NDF がラベル `ndf.issue` を付けたもの）だけである。

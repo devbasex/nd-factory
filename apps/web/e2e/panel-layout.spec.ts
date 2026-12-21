@@ -188,7 +188,8 @@ test.describe("パネルを動かす", () => {
     // 左ペインの組の「⋯」から、会話の組へ移す
     await menuOf(page, "session").focus();
     await page.keyboard.press("Enter");
-    const moveTo = group(page, "session").locator('[data-control="move-to"]', { hasText: "セッション" });
+    // 会話の組の名前は、チャットのタブの題（セッションの名前）。もう 1 つの行き先は補助パネルの組
+    const moveTo = group(page, "session").locator('[data-control="move-to"]', { hasNotText: "補助パネル" });
     await expect(moveTo).toBeVisible();
     await moveTo.focus();
     await page.keyboard.press("Enter");

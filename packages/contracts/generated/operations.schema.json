@@ -21766,6 +21766,7 @@
 
             "items": {
               "type": "array",
+
               "items": {
                 "type": "object",
                 "properties": {
@@ -21982,7 +21983,9 @@
                         "enum": [
                           "ready",
                           "docker_unavailable",
-                          "docker_too_old"
+                          "docker_too_old",
+                          "storage_reserving",
+                          "docker_not_restarted"
                         ]
                       },
                       {
@@ -23865,7 +23868,9 @@
                       "enum": [
                         "ready",
                         "docker_unavailable",
-                        "docker_too_old"
+                        "docker_too_old",
+                        "storage_reserving",
+                        "docker_not_restarted"
                       ]
                     },
                     {
@@ -27620,6 +27625,8 @@
                                               "hand_failed",
                                               "hand_unknown",
                                               "resume_refused",
+                                              "machine_stopped",
+                                              "storage_reserving",
                                               "storage_low"
                                             ]
                                           },
@@ -27726,6 +27733,8 @@
                                               "hand_failed",
                                               "hand_unknown",
                                               "resume_refused",
+                                              "machine_stopped",
+                                              "storage_reserving",
                                               "storage_low"
                                             ]
                                           },
@@ -27869,6 +27878,8 @@
                                       "hand_failed",
                                       "hand_unknown",
                                       "resume_refused",
+                                      "machine_stopped",
+                                      "storage_reserving",
                                       "storage_low"
                                     ]
                                   },
@@ -28044,6 +28055,12 @@
                     "const": true
                   },
 
+                  "standby_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+
                   "force": {
                     "type": "boolean",
                     "const": true
@@ -28169,6 +28186,8 @@
                               "hand_failed",
                               "hand_unknown",
                               "resume_refused",
+                              "machine_stopped",
+                              "storage_reserving",
                               "storage_low"
                             ]
                           },

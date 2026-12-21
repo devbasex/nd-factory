@@ -9,7 +9,7 @@ import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../screens/local/panel-width.ts";
-import type { PanelKindId } from "./panels.ts";
+import type { PanelKindId, SessionIds } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -35,6 +35,9 @@ export type AppFrameProps = {
   // スマートフォンの幅で、一覧へ戻るボタンの右に並べる「新しいセッション」。一覧へ戻るボタンを置くときだけ出す
   newSession: ReactNode;
   banner?: ReactNode;
+  // チャットのタブ（パネルの配置で描く幅だけで使う）。current は URL が指す会話で、会話のほかのルートでは null。
+  // render は 1 つの会話を描き、nameOf はタブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く。pageTitle は会話のほかのルートの題
+  sessions?: { current: SessionIds | null; render: (ids: SessionIds) => ReactNode; nameOf: (ids: SessionIds) => string | null; pageTitle: string };
   children: ReactNode;
 };
 
@@ -50,7 +53,7 @@ if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) 
 const PanelLayout = lazy(loadPanelLayout);
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, sessions, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -61,7 +64,7 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
   const [dock] = useState(createPanelDock);
   const [sideSlot] = useState(() => ({ host: hosts.side, open: dock.openSide, wide: dock.wideSide }));
   // パネルを閉じる。左ペインは今の閉じ方にし、フォーカスを細い列の開くボタンへ移す。補助パネルは URL から外す
-  const closePanel = (kind: PanelKindId) => {
+  const closePanel = (kind: Exclude<PanelKindId, "chat" | "page">) => {
     if (kind === "session") {
       sidePane.toggle();
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
@@ -78,6 +81,24 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
     </div>
   );
   const drawn = !paneled || placed;
+  // パネルの配置では、URL が指す会話はチャットのタブが描くので、ページに描かない
+  const tabbed = paneled && sessions !== undefined;
+  const onChat = tabbed && sessions.current !== null;
+  // ページの描き先が、パネルの配置に付いているか。会話を開いている間はページのタブを外すので、会話からほかのルートへ移るたびに、付け直すまで描かない
+  const [pagePlaced, setPagePlaced] = useState(false);
+  if (onChat && pagePlaced) setPagePlaced(false);
+  const pageBody = onChat || (paneled && !pagePlaced) ? null : body;
+  // チャットのタブの中身。補助パネルと、本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すチャットのタブだけが持つ
+  const chatBody = (ids: SessionIds, owner: boolean) => (
+    <SidePanelHostContext value={sideSlot}>
+      <div className="nd-body">
+        {owner ? banner : null}
+        <main id={owner ? "main" : undefined} tabIndex={-1}>
+          {sessions?.render(ids)}
+        </main>
+      </div>
+    </SidePanelHostContext>
+  );
   return (
     <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -126,15 +147,22 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                   sessionOpen={sidePane.open}
                   widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
                   onClose={closePanel}
+                  session={tabbed ? sessions.current : null}
+                  pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
+                  chatBody={chatBody}
+                  nameOf={sessions?.nameOf ?? (() => null)}
                   onSessionWidth={sidePane.setWidth}
-                  onPlaced={() => setPlaced(true)}
+                  onPlaced={(kind) => {
+                    setPlaced(true);
+                    if (kind === "page") setPagePlaced(true);
+                  }}
                 />
               </Suspense>
             </>
           ) : (
             <>
               <HostSlot host={hosts.session} />
-              <HostSlot host={hosts.chat} />
+              <HostSlot host={hosts.page} />
             </>
           )}
           {drawn
@@ -150,7 +178,7 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                 hosts.session,
               )
             : null}
-          {drawn ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+          {drawn ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{pageBody}</SidePanelHostContext>, hosts.page) : null}
         </>
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
