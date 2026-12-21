@@ -3,21 +3,30 @@ import { flushSync } from "react-dom";
 import { onTouched } from "../sw/kept-scroll.ts";
 import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
 import { Button } from "../ui/button.tsx";
+import { PANEL_BODY } from "../ui/panel-body.ts";
 
 // 会話の流れの入れ物。R17 が使う
 
 // 末尾から 48 px 以内なら、流れの末尾に付いているとみなす
 const FOLLOW_SLACK_PX = 48;
 
-type Scroller = { top(): number; height(): number; view(): number; to(top: number): void; self: boolean };
+// edge と bottom は、見えている所の上端と下端の、窓の上端からの位置
+type Scroller = { top(): number; height(): number; view(): number; to(top: number): void; edge(): number; bottom(): number; self: boolean };
 
-// 流れが自分でスクロールするときは流れの中を、ほかでは画面（ページ）をスクロールの対象にする
+// 流れが自分でスクロールするときは流れの中を、パネルの配置ではパネルの中の欄を、ほかではページをスクロールの対象にする。
+// パネルの中の欄は、ページと同じく下に固定した領域を中に持つので、ページと同じに扱う（self は偽）
 function scrollerOf(flow: HTMLElement): Scroller {
   if (getComputedStyle(flow).overflowY === "auto") {
-    return { self: true, top: () => flow.scrollTop, height: () => flow.scrollHeight, view: () => flow.clientHeight, to: (top) => void (flow.scrollTop = top) };
+    const edges = { edge: () => flow.getBoundingClientRect().top, bottom: () => flow.getBoundingClientRect().bottom };
+    return { self: true, top: () => flow.scrollTop, height: () => flow.scrollHeight, view: () => flow.clientHeight, to: (top) => void (flow.scrollTop = top), ...edges };
+  }
+  const box = flow.closest<HTMLElement>(PANEL_BODY);
+  if (box !== null) {
+    const edges = { edge: () => box.getBoundingClientRect().top, bottom: () => box.getBoundingClientRect().bottom };
+    return { self: false, top: () => box.scrollTop, height: () => box.scrollHeight, view: () => box.clientHeight, to: (top) => void (box.scrollTop = top), ...edges };
   }
   const root = document.scrollingElement ?? document.documentElement;
-  return { self: false, top: () => root.scrollTop, height: () => root.scrollHeight, view: () => window.innerHeight, to: (top) => window.scrollTo?.(0, top) };
+  return { self: false, top: () => root.scrollTop, height: () => root.scrollHeight, view: () => window.innerHeight, to: (top) => window.scrollTo?.(0, top), edge: () => 0, bottom: () => window.innerHeight };
 }
 
 // 描き直す直前の見え方を take で覚え、描き直した直後に、take の返した関数で戻す（関数の部品には、描き直す直前に測る口が無い）
@@ -91,11 +100,11 @@ const GLIDE_FRAMES = 60;
 const endOf = (flow: HTMLElement): Element | null | undefined => flow.parentElement?.querySelector(":scope > .nd-chat-end");
 
 // ページ全体のスクロールで、印を下に固定した領域のすぐ上に合わせるまでに、あと送る距離
-function gapToEnd(flow: HTMLElement): number {
+function gapToEnd(flow: HTMLElement, bottom: number): number {
   const end = endOf(flow);
   if (end === null || end === undefined) return 0;
   const margin = Number.parseFloat(getComputedStyle(end).scrollMarginBottom) || 0;
-  return end.getBoundingClientRect().bottom + margin - window.innerHeight;
+  return end.getBoundingClientRect().bottom + margin - bottom;
 }
 
 /** 末尾に付いているかを scroll の事象で保ち、付いていない間に増えた単位を数える */
@@ -126,18 +135,19 @@ function useFollowTail(
       if (dockHeight.current !== null && dockHeight.current !== dock.current?.offsetHeight) return;
       const scroller = scrollerOf(element);
       // ページ全体のスクロールでは、流れの下端が、下に固定した領域の上端から離れているかで見る
-      const edge = dock.current?.getBoundingClientRect().top ?? window.innerHeight;
+      const edge = dock.current?.getBoundingClientRect().top ?? scroller.bottom();
       const value = scroller.self
         ? scroller.height() - scroller.top() - scroller.view() <= FOLLOW_SLACK_PX
         : element.getBoundingClientRect().bottom - edge <= FOLLOW_SLACK_PX;
       atEndRef.current = value;
       setAtEnd(value);
     };
+    // パネルの中の欄の scroll は泡立たないので、ページの scroll と合わせて捕まえる側で受ける
     element.addEventListener("scroll", update);
-    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("scroll", update, { passive: true, capture: true });
     return () => {
       element.removeEventListener("scroll", update);
-      window.removeEventListener("scroll", update);
+      window.removeEventListener("scroll", update, { capture: true });
     };
   }, [flow, dock]);
 
@@ -164,7 +174,7 @@ function useFollowTail(
     const element = flow.current;
     if (element === null) return;
     const scroller = scrollerOf(element);
-    const left = () => (scroller.self ? scroller.height() - scroller.top() - scroller.view() : gapToEnd(element));
+    const left = () => (scroller.self ? scroller.height() - scroller.top() - scroller.view() : gapToEnd(element, scroller.bottom()));
     if (left() > scroller.view()) return jumpToEnd();
     gliding.current = true;
     run(
@@ -255,7 +265,7 @@ function useLoadAhead(flow: RefObject<HTMLElement | null>, firstKey: string | nu
     // 描かれていない（隠れている）流れは、上端までの距離を測れない
     if (box.height === 0) return;
     const scroller = scrollerOf(element);
-    const above = scroller.self ? scroller.top() : -box.top;
+    const above = scroller.self ? scroller.top() : scroller.edge() - box.top;
     if (above > scroller.view() * OLDER_AHEAD_SCREENS) return;
     asked.current = mark;
     run();
@@ -264,10 +274,10 @@ function useLoadAhead(flow: RefObject<HTMLElement | null>, firstKey: string | nu
     const element = flow.current;
     if (element === null) return;
     element.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("scroll", check, { passive: true, capture: true });
     return () => {
       element.removeEventListener("scroll", check);
-      window.removeEventListener("scroll", check);
+      window.removeEventListener("scroll", check, { capture: true });
     };
   }, [flow, check]);
   // 開いたときと、前か後ろに足されたとき。足した分の位置を戻した後に測る
@@ -281,16 +291,23 @@ type Anchor = { find(flow: HTMLElement): Element | undefined; offset: number };
 // 幅が変わると長い発言は途中で折り返しが変わるので、発言より細かい段落などで位置を覚える
 const PARTS = "p, li, pre, tr, h2, h3, h4, .nd-plain, .nd-tool-card";
 
+// 見えている所の上端。ページでは上に固定した見出しの下（ページの scroll-padding）、ほかではスクロールする欄の上端
+function viewTop(flow: HTMLElement): number {
+  const scroller = scrollerOf(flow);
+  return scroller.edge() === 0 ? Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0 : scroller.edge();
+}
+
 // 見えている範囲で始まる最初の部分。上に固定した見出しの下から探す
 function visiblePart(flow: HTMLElement): Element | undefined {
-  const top = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const top = viewTop(flow);
+  const bottom = scrollerOf(flow).bottom();
   const shown = [...flow.children].filter((child) => {
     const box = child.getBoundingClientRect();
-    return box.bottom > top && box.top < window.innerHeight;
+    return box.bottom > top && box.top < bottom;
   });
   const starts = (element: Element) => {
     const at = element.getBoundingClientRect();
-    return at.height > 0 && at.top >= top && at.top < window.innerHeight;
+    return at.height > 0 && at.top >= top && at.top < bottom;
   };
   return shown.flatMap((child) => [...child.querySelectorAll(PARTS)]).find(starts) ?? shown[0];
 }
@@ -315,11 +332,13 @@ function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<b
     () =>
       keepOnSwitch("conversation", (): KeptPlace | null => {
         const children = [...(flow.current?.children ?? [])];
-        const top = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const top = flow.current === null ? 0 : viewTop(flow.current);
         const index = children.findIndex((child) => child.getBoundingClientRect().bottom > top);
         const [child, item] = [children[index], latest.current[index]];
         if (atEndRef.current || child === undefined || item?.mark === undefined) return null;
-        return { mark: item.mark(), fromEnd: children.length - index, offset: child.getBoundingClientRect().top, open: toggles(child).map((button) => button.ariaExpanded === "true") };
+        // 位置は、スクロールする所の上端からの距離で覚える（settle と同じ）
+        const offset = child.getBoundingClientRect().top - scrollerOf(flow.current!).edge();
+        return { mark: item.mark(), fromEnd: children.length - index, offset, open: toggles(child).map((button) => button.ariaExpanded === "true") };
       }),
     [flow, atEndRef],
   );
@@ -378,7 +397,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     const element = flowRef.current;
     if (element === null) return;
     const scroller = scrollerOf(element);
-    const edge = () => (scroller.self ? element.getBoundingClientRect().top : 0);
+    const edge = () => scroller.edge();
     const child = saved.find(element);
     if (child === undefined) return;
     const correct = () => {
@@ -391,7 +410,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     const element = flowRef.current;
     if (!olderAsked.current || element === null) return () => {};
     olderAsked.current = false;
-    const edge = scrollerOf(element).self ? element.getBoundingClientRect().top : 0;
+    const edge = scrollerOf(element).edge();
     const children = [...element.children];
     const index = children.findIndex((child) => child.getBoundingClientRect().bottom > edge);
     const child = children[index];
@@ -406,7 +425,8 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     if (atEndRef.current) return jumpToEnd;
     const part = flowRef.current === null ? undefined : visiblePart(flowRef.current);
     if (part === undefined) return () => {};
-    const offset = part.getBoundingClientRect().top;
+    // settle と同じく、スクロールする所の上端からの距離で覚える
+    const offset = part.getBoundingClientRect().top - scrollerOf(flowRef.current!).edge();
     return () => settle({ find: () => part, offset });
   };
 

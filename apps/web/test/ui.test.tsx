@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} newSession={null} {...over}>
+    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {}, toggle: () => {} }} sideControls={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );

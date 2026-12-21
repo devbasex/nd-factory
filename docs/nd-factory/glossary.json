@@ -1348,6 +1348,12 @@
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
+      "term": "パネルの境目",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、隣り合うパネルの組の間の線。ドラッグか、フォーカスして矢印キー・Home・End で動かし、ダブルクリックで両隣を半分ずつにする",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
       "term": "初めの配置",
       "context": "platform",
       "meaning": "何も動かしていない人のパネルの配置。左にセッション、真ん中に会話、右に進捗の並びで、「初めの配置に戻す」でいつでもこの形に戻せる",
