@@ -1,7 +1,8 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { isEscalated, isGaveUpStop, isLoginStop, isStrayStop, itemOwner, type StopHolder, stopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
+import { failureStage, isEscalated, isGaveUpStop, isLoginStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { isOrderable } from "@nd-factory/contracts/queue-order";
+import type { FailureAsk } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { sameRepository } from "./session-place.ts";
@@ -41,7 +42,8 @@ export type StateLabel = { key: MessageKey } | { text: string };
 export type WaitLabel = { key: MessageKey; issues: string } | { text: string };
 
 /** 捌く者が失敗を人へ回したときに添えた、わけ（why）と人がすること（todo） */
-export type EscalatedNote = { why: string; todo: string };
+/** 人へ回した失敗の文。unhandled は、段を尽くしても捌かれなかったときの経過（頼んだ時刻と会話の役。#1656）。捌く者が回したものには無い */
+export type EscalatedNote = { why: string; todo: string; unhandled?: readonly FailureAsk[] };
 
 export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
@@ -74,8 +76,10 @@ export type QueueEntry = {
   owner: StopOwner | null;
   /** 失敗を今受け持っている者と期限。queueView が triage から決める。いれば、人が手を打てるものにせず、進捗のパネルで読めるようにだけする */
   holder: StopHolder | null;
-  /** 捌く者が人へ回したわけと、人がすること。回していなければ null */
+  /** 捌く者が人へ回したか、段を尽くしても捌かれなかった（#1656）わけと、人がすること。どちらでもなければ null */
   escalated: EscalatedNote | null;
+  /** 捌く会話が無い（コンテナが止まっているか、バトラーとオーガナイザーの会話が無い）ので、だれも受け持てない失敗か（#1656）。セッションごとに 1 行の再開の案内にまとめる */
+  orphan: boolean;
   /** 人がログインし直すまで進まない認証切れか。待たせずに「再ログイン」として出す */
   login: boolean;
   /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
@@ -189,6 +193,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     owner: itemOwner(item),
     holder: null,
     escalated: null,
+    orphan: false,
     login: isLoginStop(item),
     asking: known === ITEM_RESULTS["asking"],
     verifies: item.verifies ?? null,
@@ -222,6 +227,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     owner: isStrayStop(run) ? strayOwner(run, queue, nowMs) : null,
     holder: null,
     escalated: null,
+    orphan: false,
     login: false,
     asking: run.result === "waiting",
     verifies: null,
@@ -247,33 +253,42 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
 const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entry.group === "paused" && entry.interrupted !== null);
 
 /**
- * 失敗の捌きの今の様子（API が行に添える。#1084・#1507）。asked は会話へ自動で対処を頼んだ失敗、escalated は捌く者が人へ回した失敗（どちらも項目と理由で指し、理由が変われば別の失敗）、
+ * 失敗の捌きの今の様子（API が行に添える。#1084・#1507・#1656）。asked は会話へ自動で対処を頼んだ失敗と頼みの並び、escalated は人へ回した失敗（どちらも項目と理由で指し、理由が変われば別の失敗）、
  * triager は今捌ける会話の役（無ければ null。前の API は返さないので、オーガナイザーがいるものとする）。nowMs は期限と比べる今の時刻
  */
 export type FailureTriage = Pick<QueueRow, "asked" | "triager" | "escalated"> & { nowMs: number };
 
-/** 失敗を今受け持っている者（いなければ null で、人に出す）と、捌く者が人へ回したときの文。コンテナが止まっていれば、だれも捌けない */
-function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Pick<QueueEntry, "holder" | "escalated"> {
-  if (entry.owner === null) return { holder: null, escalated: null };
+type Held = Pick<QueueEntry, "holder" | "escalated" | "orphan">;
+
+/**
+ * 失敗の今の段（failureStage。API と同じ決め方）から、今受け持っている者と、人へ回した文と、捌く会話が無いかを決める。コンテナが止まっていれば、だれも捌けない。
+ * 人に出すのは人へ回した印のあるものだけで、期限を過ぎただけ・段を尽くした直後で印がまだ無いものは出さない
+ */
+function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Held {
+  if (entry.owner === null) return { holder: null, escalated: null, orphan: false };
   const isSame = (f: { repo: string; name: string; reason: string | null }): boolean => f.repo === entry.repo && f.name === entry.name && f.reason === entry.reason;
   const since = entry.planned || entry.run === null ? entry.since : straySince(entry.run);
   const note = (triage.escalated ?? []).find((f) => isSame(f) && isEscalated(since, f.at)) ?? null;
-  const escalated = note === null ? null : { why: note.why, todo: note.todo };
-  if (!live) return { holder: null, escalated };
+  const escalated = note === null ? null : { why: note.why, todo: note.todo, ...(note.kind === "unhandled" ? { unhandled: note.asks ?? [] } : {}) };
+  if (escalated !== null) return { holder: null, escalated, orphan: false };
+  if (!live) return { holder: null, escalated: null, orphan: true };
   const { triager = "organizer" } = triage;
-  return { escalated, holder: stopHolder({ owner: entry.owner, since, triager, asked: (triage.asked ?? []).find(isSame) ?? null, escalatedAt: note?.at ?? null }, triage.nowMs) };
+  const stage = failureStage({ owner: entry.owner, since, triager, asks: (triage.asked ?? []).find(isSame)?.asks ?? [], escalatedAt: null }, triage.nowMs);
+  return { holder: stage.kind === "held" ? stage.holder : null, escalated: null, orphan: stage.kind === "orphan" };
 }
 
 /**
  * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいる失敗（holder）は、失敗の組に残したまま、手を打てないものにする
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいるか、人へ回した印の無い失敗は、
+ * 失敗の組に残したまま、手を打てないものにする（#1656）
  */
 function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: boolean): QueueEntry {
   if (!isStop(entry)) return entry;
   const settled = entry.run?.settled === true;
   if (isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled })) {
-    const held = triage === null ? { holder: null, escalated: null } : heldBy(entry, triage, live);
-    return { ...entry, ...held, actionable: held.holder === null };
+    if (triage === null) return { ...entry, actionable: true };
+    const held = heldBy(entry, triage, live);
+    return { ...entry, ...held, actionable: entry.owner === null || held.escalated !== null };
   }
   if (entry.group !== "failed") return { ...entry, actionable: false };
   return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "other" };
@@ -341,9 +356,9 @@ export type QueueFailure = EntryOn & Pick<QueueEntry, "interrupted"> & {
   settled: boolean;
   /** リポジトリの GitHub の owner/name（nd ランタイムが送ったもの）。送られていなければ null。前の版が端末に残した写しには無い（#1307） */
   github?: string | null;
-  /** 失敗を今受け持っている者の期限（#1507）。過ぎるまで人に出さない。受け持つ者がいなければ null */
-  heldUntil?: string | null;
-} & Partial<Pick<QueueEntry, "escalated" | "login">>;
+  /** 人に出さない失敗か（#1656）。受け持つ者がいるか、人へ回した印がまだ無い。前の版が端末に残した写しには無い */
+  held?: boolean;
+} & Partial<Pick<QueueEntry, "escalated" | "login" | "orphan">>;
 
 /** EntryOn をキューの項目から作る */
 const entryOn = (machine_id: string, session_id: string, entry: QueueEntry): EntryOn => ({
@@ -374,8 +389,9 @@ export function failuresOf({ machine_id, session_id, queue, ...triage }: QueueRo
     waits: entry.waitKinds,
     settled: entry.run?.settled === true,
     github: entry.github,
-    heldUntil: entry.holder?.until ?? null,
+    held: entry.owner !== null && !entry.actionable && !entry.orphan,
     escalated: entry.escalated,
+    orphan: entry.orphan,
     login: entry.login,
   }));
 }

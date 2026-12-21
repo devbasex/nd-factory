@@ -169,7 +169,7 @@ describe("AppStack のログインの資源（client_id なし）", () => {
     });
   });
 
-  it("API の認可と画面の設定の値は利用者プールとクライアントを指す", () => {
+  it("API の認可とフロントの設定の値は利用者プールとクライアントを指す", () => {
     expectApiRefs(b);
     expect(b.stack.resolve(b.stack.webConfig)).toEqual({
       api_url: { "Fn::GetAtt": ["ApiF70053CD", "ApiEndpoint"] },
@@ -256,7 +256,7 @@ describe("AppStack のログインの資源（client_id あり）", () => {
     });
   });
 
-  it("API の認可と画面の設定の値は利用者プールとクライアントを指し、ログインの準備ができている", () => {
+  it("API の認可とフロントの設定の値は利用者プールとクライアントを指し、ログインの準備ができている", () => {
     expectApiRefs(b);
     expect(b.stack.resolve(b.stack.webConfig)).toEqual({
       api_url: { "Fn::GetAtt": ["ApiF70053CD", "ApiEndpoint"] },
@@ -335,7 +335,7 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
     b = build(withGithub(withClientId(BASE_SETTINGS), ONE_SLOT));
   });
 
-  it("画面の設定の idps と api-fn の ENABLED_IDPS は google と github を含む（login.github.client_id がある設置。#4 の受け入れ条件 2）", () => {
+  it("フロントの設定の idps と api-fn の ENABLED_IDPS は google と github を含む（login.github.client_id がある設置。#4 の受け入れ条件 2）", () => {
     expect(b.stack.resolve(b.stack.webConfig)).toMatchObject({ idps: ["google", "github"] });
     expect(apiFunctionVars(b).ENABLED_IDPS).toBe("google,github");
   });
@@ -473,7 +473,7 @@ describe("AppStack の GitHub の署名の鍵が 2 つの枠", () => {
     expect(signingKey(build(withGithub(BASE_SETTINGS, ONE_SLOT)), "a")[0]).toBe(signingKey(b, "a")[0]);
   });
 
-  it("Google の client_id が無ければ、アプリのクライアントが許すのは github だけで、画面はログインの準備ができている", () => {
+  it("Google の client_id が無ければ、アプリのクライアントが許すのは github だけで、フロントはログインの準備ができている", () => {
     expect(webClient(b)[1].Properties?.SupportedIdentityProviders).toEqual(["github"]);
     expect(b.stack.webConfig.login_ready).toBe(true);
   });
@@ -495,7 +495,7 @@ describe("AppStack の login.github があり client_id が無い設定", () => 
     expect(b.stack.webConfig.login_ready).toBe(false);
   });
 
-  it("client ID の無い設置では、画面の設定の idps と api-fn の ENABLED_IDPS に github を含めない（#4 の受け入れ条件 2）", () => {
+  it("client ID の無い設置では、フロントの設定の idps と api-fn の ENABLED_IDPS に github を含めない（#4 の受け入れ条件 2）", () => {
     expect(b.stack.webConfig.idps).toEqual(["google"]);
     expect(apiFunctionVars(b).ENABLED_IDPS).toBe("google");
   });

@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { handedToHuman } from "./support/handed.ts";
 import { closePanel } from "./support/panel.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
@@ -266,9 +267,9 @@ test("幅 390 px で、進行中と待機中のカードが 1 画面に収まる
   await info.attach("progress-panel-390", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("カードが枠と見出しの帯で区切られ、承認待ち・問い合わせの枠と強い色を持たず、手を打てる失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103・#1165・#1432・#1433）", async ({ page }, info) => {
+test("カードが枠と見出しの帯で区切られ、承認待ち・問い合わせの枠と強い色を持たず、人へ回した失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103・#1165・#1432・#1433・#1656）", async ({ page }, info) => {
   const world = await open(page, 2);
-  world.replies["session_queues.list"] = listOf([crowded()]);
+  world.replies["session_queues.list"] = listOf([handedToHuman(crowded())]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
   await expect(body.locator("section[data-card]")).toHaveCount(8);

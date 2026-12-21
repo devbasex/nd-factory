@@ -77,9 +77,9 @@ import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 import { editorHeadersCode } from "./editor-headers.ts";
 
-// アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
+// アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
-// 戻り先の URL が配信の名前を要り、画面の設定の値がすべてを要るため、1 つのスタックに置く。
+// 戻り先の URL が配信の名前を要り、フロントの設定の値がすべてを要るため、1 つのスタックに置く。
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
@@ -89,14 +89,14 @@ const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/githu
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
-// 画面のビルドの出力の中の、エディターのページの置き場（apps/web/scripts/build-editor.ts が作る）
+// フロントのビルドの出力の中の、エディターのページの置き場（apps/web/scripts/build-editor.ts が作る）
 const EDITOR_DIST_DIR = "editor";
-// 画面とエディターの配布（BucketDeployment）は、CloudFront のキャッシュの消去を頼むが、完了を待たない（#1333）。
+// フロントとエディターの配布（BucketDeployment）は、CloudFront のキャッシュの消去を頼むが、完了を待たない（#1333）。
 // 待つと、消去の確かめが CloudFront の側で遅れたとき（aws-cdk#15891）に配布が失敗し、戻しでも同じ配布が失敗して、
-// スタックが UPDATE_ROLLBACK_FAILED で止まる。待たなくてよい理由: 画面の /assets/ のファイルは名前に中身の要約値を持ち、
+// スタックが UPDATE_ROLLBACK_FAILED で止まる。待たなくてよい理由: フロントの /assets/ のファイルは名前に中身の要約値を持ち、
 // 消去が要らない。名前の変わらない index.html と config.json は、消去が失敗しても既定のキャッシュの方針（CachingOptimized）の
 // 既定の 24 時間で入れ替わる。エディターのページは no-cache で載せるので、消去にほぼ頼らない。消去の失敗には、反映の後の確かめ
-// （画面のバージョンが反映したコミットか）で気づく
+// （フロントのバージョンが反映したコミットか）で気づく
 const WAIT_FOR_INVALIDATION = false;
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
@@ -159,7 +159,7 @@ function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
 
 export type AppStackProps = StackProps & {
   settings: Settings;
-  // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す。下の editor/ はエディターのページで、画面の置き場には載せない
+  // フロントのビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す。下の editor/ はエディターのページで、フロントの置き場には載せない
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
@@ -202,13 +202,13 @@ export class AppStack extends Stack {
     const secrets = addSecretStore(this, s);
 
     const { webBucket, distribution } = this.addWeb(names, s.domain);
-    // 画面の出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
+    // フロントの出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
     const webOrigin = `https://${s.domain?.name ?? distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
     const { userPool, client, githubSecret } = this.addLogin(names, s.login, webOrigin);
 
-    // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める。画面の設定の値と api-fn の環境変数を同じ値から作る
+    // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める。フロントの設定の値と api-fn の環境変数を同じ値から作る
     const idps: WebConfig["idps"] = github?.client_id ? ["google", "github"] : ["google"];
 
     const fn = this.addApiFunction({
@@ -235,7 +235,7 @@ export class AppStack extends Stack {
         allowOrigins: [webOrigin],
         allowMethods: [CorsHttpMethod.POST],
         allowHeaders: ["authorization", "content-type"],
-        // 画面が API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
+        // フロントが API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
         exposeHeaders: ["date", "retry-after"],
         maxAge: Duration.hours(1),
       },
@@ -265,16 +265,16 @@ export class AppStack extends Stack {
       api_url: api.apiEndpoint,
       authority: loginDomainUrl(s, this.region),
       client_id: client.userPoolClientId,
-      // Google か GitHub のクライアントの ID が入るまでは、画面はログインへ送らずに設定の待ちを示す
+      // Google か GitHub のクライアントの ID が入るまでは、フロントはログインへ送らずに設定の待ちを示す
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
       idps,
       ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
-      // 独自のドメインへ移した設置は、サインインの画面で、サインインと通知の端末の追加をし直す案内を出す
+      // 独自のドメインへ移した設置は、サインインのページで、サインインと通知の端末の追加をし直す案内を出す
       ...(s.domain ? { origin_moved: true as const } : {}),
     };
 
     new BucketDeployment(this, "WebDeployment", {
-      // エディターのページ（editor/）は画面のオリジンで開けないよう、エディターの置き場だけに載せる
+      // エディターのページ（editor/）はフロントのオリジンで開けないよう、エディターの置き場だけに載せる
       sources: [Source.asset(props.webDistPath, { exclude: [`${EDITOR_DIST_DIR}/**`, EDITOR_DIST_DIR] }), Source.jsonData("config.json", this.webConfig)],
       destinationBucket: webBucket,
       distribution,
@@ -340,7 +340,7 @@ export class AppStack extends Stack {
         [env.authorizeUrl]: `${props.loginDomain}/oauth2/authorize`,
         [env.tokenUrl]: `${props.loginDomain}/oauth2/token`,
         [env.webOrigin]: props.webOrigin,
-        // 画面が渡す identity_provider と同じ値の出所
+        // フロントが渡す identity_provider と同じ値の出所
         [env.idpNames]: JSON.stringify(IDP_PROVIDER_NAMES),
         [env.enabledIdps]: props.idps.join(","),
       },
@@ -504,7 +504,7 @@ export class AppStack extends Stack {
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
-      // 画面の URL は、共有文書の置き場の応答に載せる
+      // フロントの URL は、共有文書の置き場の応答に載せる
       environment: { ...environment, ...endpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin },
       table: local,
       key,
@@ -516,8 +516,8 @@ export class AppStack extends Stack {
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
-    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
-    addResponseKeys(this, s, { machine: [apiFunction, intake], user: userFunction });
+    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない。切り替えの宣言は配信の置き場に置く
+    addResponseKeys(this, s, { machine: [apiFunction, intake], user: userFunction }, props.webBucket);
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
@@ -597,7 +597,7 @@ export class AppStack extends Stack {
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
   // 通知は行を足すだけ、チームは席を読むだけ、プロジェクトは割り当ての照らしだけ。
-  // sprints と events は使わなくなったが（#632）、権限の変更は画面と API の廃止と分けて反映するので、ここではまだ外さない
+  // sprints と events は使わなくなったが（#632）、権限の変更はフロントと API の廃止と分けて反映するので、ここではまだ外さない
   private grantShared(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
     grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
@@ -697,8 +697,8 @@ export class AppStack extends Stack {
 
   // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
   // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
-  // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
-  // 画面のオリジンで開けてしまう）。エディターのオリジンの応答には、CloudFront の関数が CSP（接続先は中継と Open VSX、枠は画面のオリジンだけ）を付ける
+  // チケットの表の読み書きだけを持つ。エディターのページはフロントの置き場と別の置き場に置く（フロントの配信から読めると、エディターのページが
+  // フロントのオリジンで開けてしまう）。エディターのオリジンの応答には、CloudFront の関数が CSP（接続先は中継と Open VSX、枠はフロントのオリジンだけ）を付ける
   // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
   private addEditorRelay(props: { names: AppResourceNames; webOrigin: string; editorDistPath: string }, users: readonly NodejsFunction[]): void {
     const { names } = props;
@@ -828,9 +828,9 @@ export class AppStack extends Stack {
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、
   // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
-  // 消したものが残らないようバージョニングは使わない。CORS は画面のオリジンからの POST（期限付きの送り先への送信）だけを許す。
+  // 消したものが残らないようバージョニングは使わない。CORS はフロントのオリジンからの POST（期限付きの送り先への送信）だけを許す。
   // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す
   private addInputImages(webOrigin: string): Bucket {
     return new Bucket(this, "InputImagesBucket", {
@@ -844,10 +844,10 @@ export class AppStack extends Stack {
     });
   }
 
-  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、
+  // フロントの配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、
   // 証明書・別名・ホストゾーンの A と AAAA も作り、関数は古い名前の要求を独自のドメインへ移す
   private addWeb(names: AppResourceNames, domain: Settings["domain"]) {
-    // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
+    // フロントの配信。置き場は公開せず、CloudFront だけが OAC で読む
     const webBucket = new Bucket(this, "WebBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       encryption: BucketEncryption.S3_MANAGED,
@@ -856,7 +856,7 @@ export class AppStack extends Stack {
     });
     const oac = new S3OriginAccessControl(this, "WebOriginAccess", { originAccessControlName: names.webOriginAccess });
     const webBucketOrigin = S3BucketOrigin.withOriginAccessControl(webBucket, { originAccessControl: oac });
-    // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
+    // フロントのルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
     const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
       functionName: names.webRewriteFunction,
       code: FunctionCode.fromInline(domain ? webMoveCode(domain.name) : WEB_REWRITE_CODE),
@@ -876,7 +876,7 @@ export class AppStack extends Stack {
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
       },
-      // 画面のビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
+      // フロントのビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
       additionalBehaviors: {
         "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
       },
@@ -886,7 +886,7 @@ export class AppStack extends Stack {
   }
 
   // 独自のドメインのホストゾーン。ゾーンの名前は資源に書かない（記録は末尾に . を付けた完全な名前で渡す）。
-  // CDK の証明書は、ゾーンの名前が証明書の名前を含むかを合成で照らすので、ゾーンの名前には画面のドメイン名を置く
+  // CDK の証明書は、ゾーンの名前が証明書の名前を含むかを合成で照らすので、ゾーンの名前にはフロントのドメイン名を置く
   private webHostedZone(domain: NonNullable<Settings["domain"]>): IHostedZone {
     return HostedZone.fromHostedZoneAttributes(this, "WebHostedZone", { hostedZoneId: domain.hosted_zone_id, zoneName: domain.name });
   }
@@ -904,7 +904,7 @@ export class AppStack extends Stack {
     });
   }
 
-  // 画面のドメイン名の A と AAAA のエイリアス。既にあるレコードは変えず、この名前のレコードだけを作る
+  // フロントのドメイン名の A と AAAA のエイリアス。既にあるレコードは変えず、この名前のレコードだけを作る
   private addWebRecords(domain: NonNullable<Settings["domain"]>, zone: IHostedZone, distribution: Distribution): void {
     const target = RecordTarget.fromAlias(new CloudFrontTarget(distribution));
     const recordName = `${domain.name}.`;
@@ -912,7 +912,7 @@ export class AppStack extends Stack {
     new AaaaRecord(this, "WebAliasAaaa", { zone, recordName, target });
   }
 
-  // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は
+  // Google と GitHub の secret の器・利用者プール・Google の IdP・フロントのクライアントを作る。GitHub の IdP は
   // 仲介の URL が API を要るため、addGithubIdp が API の後に作る
   private addLogin(names: AppResourceNames, login: Settings["login"], webOrigin: string) {
     const webRoot = `${webOrigin}/`;
@@ -973,7 +973,7 @@ export class AppStack extends Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [OAuthScope.OPENID, OAuthScope.EMAIL, OAuthScope.PROFILE],
-        // 通常のサインインの戻り（画面の根）と、サインインの手段をつなぐ戻り（login_links.create の redirect_uri。
+        // 通常のサインインの戻り（フロントの根）と、サインインの手段をつなぐ戻り（login_links.create の redirect_uri。
         // apps/api の users/link.ts の RETURN_PATH と同じ path）と、サインアウトの戻り（apps/web の signout.ts が
         // /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に渡す /signed-out）
         callbackUrls: [webRoot, `${webOrigin}/me/logins/return`, `${webOrigin}/signed-out`],
