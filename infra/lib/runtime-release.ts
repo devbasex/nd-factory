@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { GuardConfig } from "./assembly-check.ts";
 import { type AwsCli, awsCli, guardConfigFrom, required } from "./deploy-guard.ts";
-import { deployedState, distributionSigner, RELEASE_PARAMETER, type Signer } from "./response-key-chain.ts";
+import type { JsonWebKey } from "node:crypto";
+import { deployedState, distributionSigner, publicKey, RELEASE_PARAMETER, type Signer } from "./response-key-chain.ts";
 
 // 反映のステージが、応答キーの証明の後、cdk deploy の前に打つ（#700・#240）。起点のブランチの保護を確かめてから、nd ランタイムの版と
 // SHA-256 のマニフェストを KMS の配布キーで署名し、アプリのスタックのパラメーターへ渡す値（<版>,<マニフェスト>）を標準出力へ出す。
@@ -55,11 +56,15 @@ async function checkProtectedBranch(config: GuardConfig, io: ReleaseIo): Promise
   if (missing.length > 0) throw new Error(`起点のブランチの保護に ${missing.join("・")} が無い`);
 }
 
-// 前の反映が同じ中身に署名した値か。同じなら署名し直さない
-function signedFor(current: string, manifest: Manifest): boolean {
+// 前の反映が、同じ中身に今の配布キーで署名した値か。同じなら署名し直さない。配布キーを替えた後は、新しい鍵で署名し直す
+// （マシンは固定した配布キーでマニフェストを確かめる。machine-security.md の「配布キーを替える」）
+function signedFor(current: string, manifest: Manifest, key: JsonWebKey): boolean {
   try {
-    const claims = JSON.parse(Buffer.from(current.split(",")[1]?.split(".")[1] ?? "", "base64url").toString("utf8")) as Partial<Manifest>;
-    return claims.version === manifest.version && claims.sha256 === manifest.sha256;
+    const [header = "", payload = ""] = current.split(",")[1]?.split(".") ?? [];
+    const decode = (part: string): unknown => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    const claims = decode(payload) as Partial<Manifest>;
+    const { jwk } = decode(header) as { jwk?: JsonWebKey };
+    return claims.version === manifest.version && claims.sha256 === manifest.sha256 && jwk?.x === key.x && jwk?.y === key.y;
   } catch {
     return false;
   }
@@ -79,7 +84,7 @@ export async function runtimeRelease(config: GuardConfig, template: unknown, par
       io.log("nd ランタイムの配布: 配布キーがまだ無い。この反映で鍵を作り、次の反映から署名を始める");
       return "";
     }
-    if (signedFor(current, manifest)) {
+    if (signedFor(current, manifest, await publicKey(config, distributionKey, io.aws))) {
       io.log(`nd ランタイムの配布: 版 ${manifest.version} は署名済み`);
       return current;
     }

@@ -57,7 +57,8 @@
         "login": "Log in again",
         "permission": "Permission",
         "browser": "Browser approval",
-        "interrupted": "Interrupted"
+        "interrupted": "Interrupted",
+        "resume": "Resume"
       }
     },
     "account": {
@@ -508,7 +509,8 @@
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
         "login": "Log in again",
-        "interrupted": "Interrupted run"
+        "interrupted": "Interrupted run",
+        "resume": "No conversation to handle failures"
       },
       "blocks": {
         "design": "Work on this issue does not start until you answer",
@@ -525,7 +527,8 @@
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
         "loginExpired": "The plan does not start new work until you log in again",
-        "interrupted": "This issue does not continue until you act. The conversation can continue"
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "resume": "Failures in this session will not be handled until you resume it"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
@@ -577,7 +580,12 @@
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
         },
-        "askDraft": "Message to the conversation (you can edit it before sending)"
+        "askDraft": "Message to the conversation (you can edit it before sending)",
+        "resume": {
+          "why": "This session has no conversation that can handle failures",
+          "todo": "Resume the session, and the butler or organizer will handle the failures",
+          "count": "Unhandled failures: {{count}}"
+        }
       }
     },
     "decision": {
@@ -2059,7 +2067,8 @@
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
           "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
-          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
+          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects",
+          "resume": "Resume the session. The butler or organizer will handle the failures"
         },
         "unreachable": {
           "title": "Cannot reach {{machine}}",
@@ -3125,6 +3134,12 @@
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
+      },
+      "commands": {
+        "label": "Commands",
+        "compact": "Summarize the conversation to free up context",
+        "compactHint": "[instructions for the summary]",
+        "clear": "Start a new conversation without the current context"
       }
     },
     "panel": {
@@ -3133,7 +3148,8 @@
       "approval": "Approval material",
       "question": "Decision material",
       "verification": "Verification request",
-      "editor": "Editor"
+      "editor": "Editor",
+      "talk": "Run conversation"
     },
     "sidePanel": {
       "name": "Side panel",
@@ -3195,10 +3211,12 @@
         "waiting": "Waiting",
         "blocked": "Blocked",
         "other": "Other states",
-        "done": "Done"
+        "done": "Done",
+        "ci_merge": "Waiting for CI and merge"
       },
       "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed"
+        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed",
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
@@ -3260,7 +3278,11 @@
       },
       "escalated": {
         "todo": "What you need to do",
-        "why": "Why it was passed to you"
+        "why": "Why it was passed to you",
+        "unhandled": "Not handled",
+        "unhandledNote": "Asked the butler and organizer, but the failure was not handled",
+        "history": "History",
+        "asked": "Asked {{who}}"
       },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
@@ -3270,6 +3292,11 @@
         "conditions_other": "{{count}} things to check",
         "answer": "Answer",
         "handle": "Handle"
+      },
+      "label": {
+        "ciWait": "CI wait",
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "Show the status of {{name}} ({{label}})"
       },
       "run": {
         "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
@@ -3304,7 +3331,8 @@
       },
       "card": {
         "moving": "In progress",
-        "waiting": "Queued"
+        "waiting": "Queued",
+        "ci_merge": "Waiting for CI and merge"
       },
       "cardEmpty": {
         "moving": "Nothing is running",
@@ -3320,6 +3348,33 @@
         "sending": "Passing the order to NDF",
         "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
         "unknown": "No result came back from NDF"
+      },
+      "talk": {
+        "list": "AI conversations",
+        "judgeCard": "Planning conversations",
+        "judgeNote": "Conversations in which ndf supervisor judged the plan. There is one per repository, and it includes judgments for other issues",
+        "form": {
+          "resume": "Resumed conversation",
+          "secretary": "Resident conversation",
+          "other": "Conversation ({{form}})"
+        },
+        "steps": "Steps: {{steps}}",
+        "live": "Ongoing",
+        "ended": "Ended",
+        "open": "Read the conversation",
+        "fallback": "Why it switched to this form: {{reason}}",
+        "readOnly": "This conversation is read-only. Ask for changes in the session conversation",
+        "loading": "Loading the conversation",
+        "offline": "It loads when the machine connects",
+        "unsupported": "This version of NDF does not return conversation history. Update NDF to read it",
+        "fresh": "This step ran without keeping its conversation, so there is no history",
+        "freshSteps": "These steps ran without keeping their conversations, so there is no history: {{steps}}",
+        "gone": "The conversation record was removed at {{at}} (it is kept for 14 days after it ends)",
+        "goneNoTime": "The conversation record was removed (it is kept for 14 days after it ends)",
+        "outside": "The conversation record was not read because it is outside the allowed location",
+        "notFound": "This conversation is not in the current progress",
+        "back": "Back",
+        "flow": "Run conversation history"
       }
     },
     "ask": {

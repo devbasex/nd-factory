@@ -131,7 +131,7 @@ sequenceDiagram
 
 | 操作・経路 | 決まり |
 | --- | --- |
-| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。再開を受けた時刻を `resumed_at` に残して list で返し、フロントはこれより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレット（`secret_ids`）と [クラウドの 1 時間の証明](secrets.md#渡し方) のクラウド（`clouds`）を選び、行に残す（[始める画面](secrets.md#始める画面)）。`secret_ids` は、[後から渡した](secrets.md#動いているセッションへ後から渡す)分も含めて list で返す。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
+| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。再開を受けた時刻を `resumed_at` に残して list で返し、フロントはこれより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレット（`secret_ids`）と [クラウドの 1 時間の証明](secrets.md#渡し方) のクラウド（`clouds`）を選び、行に残す（[始める画面](secrets.md#始めるとき)）。`secret_ids` は、[後から渡した](secrets.md#動いているセッションへ後から渡す)分も含めて list で返す。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない。支度の途中の `force` と `resume` は [支度の進みと切り替え](session-restarts.md#支度の進みと切り替え) |
 | `session_containers.rename` | 名前を変える。名前は外せず、`null` と空の名前は形の誤りで断る（[名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)）。指示を残さず世代も進めないので、止めたセッションとマシンとつながっていないセッションも受ける。削除の途中は 409 `state_mismatch`。同じ名前の 2 回目は何も書かない |
 | `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。画面が見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。[この機能](runtime-update.md#使える機能の知らせ)を知らせない nd ランタイムには 409 `runtime_outdated`。相談のセッションでは 404。結果は `session_containers.list` の `continued_run` で返す。`continued_run` には、指示したときに止まっていた工程と理由（`run_step`・`run_reason`）も残し、画面は続きがまた止まったときに同じ所で止まったかを見分ける。始める途中で停止か削除を指示すると、続きは失敗として残る |
@@ -201,7 +201,7 @@ sequenceDiagram
 
 `session.sh` は、Claude Code を起動するときと再開するときに、`--append-system-prompt` で次の案内を足す。文の正本は `session.sh` の `guide` である。
 
-- 利用者はフロントから見ている。フロントの文は `!` や `/` で始まっていても実行されないので、`!` の入力を頼まない
+- 利用者はフロントから見ている。`!` の文は実行されない。`!` の入力を頼まない。`/` の文は会話の Skill なら起動する
 - ログインや権限の追加のコマンドは自分で起動し、開く URL とコードを会話に出す
 - 対話の入力が要って自分では進められないときだけ、「ターミナル」から接続して打つコマンドを示す
 - フロントの文は `Stop` か `SessionStart`（応答の途中は `PostToolBatch`、Esc で止めた後は `UserPromptSubmit`）の hook の知らせの形で届く。知らせの本文の頭に [フロントから送った印](machine-inputs.md#画面から会話へ文を送る)（前の印も含む）があれば、利用者の依頼として扱い、本人かを聞き直さない

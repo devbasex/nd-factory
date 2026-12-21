@@ -19,7 +19,7 @@ import { useRestartAsk } from "./shared/restart-ask.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
-import { StoppedWaiting } from "./waiting-run.tsx";
+import { ResumeWaiting, StoppedWaiting } from "./waiting-run.tsx";
 
 // 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
@@ -210,6 +210,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
           )}
         </>
       ) : null}
+      {about.type === "resume" ? <ResumeWaiting client={client} io={io} item={{ ...item, about }} /> : null}
       {about.type === "login" ? (
         <>
           <p>{t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired")}</p>

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// ワークスペースごとのテストを 1 回の `vitest run` で打つ。画面だけ DOM の環境で動かす。
+// ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
 export default defineConfig({
   test: {

@@ -1,11 +1,11 @@
 import { isAnswerable } from "./answerable.ts";
 import { NDF_UNFINISHED_RESULTS } from "./ndf-run.ts";
-import type { QueueItem, QueueRun, SessionQueue } from "./rows/local.ts";
+import type { FailureAsk, QueueItem, QueueRun, SessionQueue } from "./rows/local.ts";
 import { TRIAGE_WINDOW_MS } from "./triage-window.ts";
 
-// キューの失敗を、まずだれが受け持つかを決める（#1084・#1330・#1507。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
-// 失敗は種類によらず、初めは人に出さない。計画・レフェリー・会話（バトラーか、いなければオーガナイザー）が受け持ち、人へ回したもの・期限を過ぎたもの・
-// 捌く会話が無いものだけを人に出す。API が頼むかを決めるのと、画面が人に出すかを決めるのが、同じ見分け方と同じ文を使う
+// キューの失敗を、だれが受け持つかを決める（#1084・#1330・#1507・#1656。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
+// 失敗は種類によらず人に出さない。計画・レフェリー・会話（バトラーか、いなければオーガナイザー）が受け持ち、期限を過ぎたら次の段（頼み直す・オーガナイザーへ上げる）へ頼む。
+// 人に出すのは、捌く者が人へ回したものと、段を尽くしても捌かれなかったものだけ。API が頼むかを決めるのと、フロントが人に出すかを決めるのが、同じ見分け方と同じ文を使う
 
 /** レフェリーがオーガナイザーへ上げた項目の結果（`ndf supervisor --status`。devbasex/ai-plugins#6488） */
 const ESCALATED_RESULT = "escalated";
@@ -82,29 +82,73 @@ export function queueStops(queue: SessionQueue, nowMs: number): QueueStop[] {
 }
 
 /**
- * 会話へ対処を頼む失敗。会話が受け持つもののうち、Issue の止まりは、nd ランタイムが Issue と PR の状態を読めて、止まった実行が済んでいない（settled が false）と
- * 分かったものだけ。実行が届いていない・読む前（再起動の直後など）・状態を送らない前の nd ランタイムは、閉じた Issue の古い止まりかもしれないので頼まない（#1307）
+ * 会話へ対処を頼むことのある失敗。受け持つ者に依らず（計画とレフェリーの受け持ちも、期限を過ぎれば会話へ頼む。#1656）、頼むかと頼む先は failureStage で決める。
+ * Issue の止まりは、nd ランタイムが Issue と PR の状態を読めて、止まった実行が済んでいない（settled が false）と分かったものだけ。
+ * 実行が届いていない・読む前（再起動の直後など）・状態を送らない前の nd ランタイムは、閉じた Issue の古い止まりかもしれないので頼まない（#1307）
  */
 export const queueFailures = (queue: SessionQueue, nowMs: number): QueueStop[] =>
-  queueStops(queue, nowMs).filter(({ owner, name, run }) => owner === "conversation" && (run === null ? !name.startsWith("#") : NDF_UNFINISHED_RESULTS.has(run.result) && run.settled === false));
+  queueStops(queue, nowMs).filter(({ name, run }) => (run === null ? !name.startsWith("#") : NDF_UNFINISHED_RESULTS.has(run.result) && run.settled === false));
 
 /** 失敗を受け持っている者と、その期限 */
 export type StopHolder = { readonly by: "plan" | "referee" | Triager; readonly until: string };
 type Triager = keyof typeof TRIAGE_WINDOW_MS;
-/** 失敗の受け持ちを決めるのに要る値。triager は今捌ける会話の役（無ければ null）、asked は会話へ頼んだ時刻と役、escalatedAt は人へ回した時刻 */
-export type StopFacts = { readonly owner: StopOwner; readonly since: string | null; readonly triager: Triager | null; readonly asked: { readonly at: string; readonly by?: Triager | undefined } | null; readonly escalatedAt: string | null };
+/**
+ * 失敗の段を決めるのに要る値。triager は今捌ける会話の役（無ければ null）、organizer はオーガナイザーの会話があるか（分からなければ true とする）、
+ * asks は同じ失敗へ会話へ頼んだ時刻と役の並び（頼んだ順）、escalatedAt は人へ回した印の時刻
+ */
+export type StopFacts = {
+  readonly owner: StopOwner;
+  readonly since: string | null;
+  readonly triager: Triager | null;
+  readonly organizer?: boolean;
+  readonly asks: readonly FailureAsk[];
+  readonly escalatedAt: string | null;
+};
 
 /**
- * 失敗を今受け持っている者。いれば人に出さない。null は人に出すもので、捌く者が人へ回した・期限を過ぎた・捌く会話が無いのどれか。
- * 期限は、会話へ頼んだ時刻と、失敗が今の形で初めて届いた時刻の遅い方から数える。どちらも分からなければ、待たせずに出す
+ * 失敗の今の段（#1656。decisions.md の「期限を過ぎたとき」）。
+ * held は受け持つ者がいる（期限まで人に出さず、頼みもしない）。ask は今会話へ頼む（first は初めの頼み・again は同じ会話へ頼み直す・organizer はオーガナイザーへ上げる）。
+ * unhandled は段を尽くしても捌かれなかった（API が人へ回した印を書く）。escalated は人へ回した印がある。orphan は捌く会話が無い（セッションごとに再開を案内する）
  */
-export function stopHolder({ owner, since, triager, asked, escalatedAt }: StopFacts, nowMs: number): StopHolder | null {
-  if (isEscalated(since, escalatedAt) || (owner === "conversation" && triager === null)) return null;
-  const start = [since, asked?.at ?? null].reduce<string | null>((last, at) => (last === null || (at !== null && at > last) ? at : last), null);
-  if (start === null) return null;
-  const by = owner === "conversation" ? (asked?.by ?? triager ?? "organizer") : owner;
-  const untilMs = Date.parse(start) + (by === "butler" ? TRIAGE_WINDOW_MS.butler : TRIAGE_WINDOW_MS.organizer);
-  return nowMs < untilMs ? { by, until: new Date(untilMs).toISOString() } : null;
+export type FailureStage =
+  | { readonly kind: "held"; readonly holder: StopHolder }
+  | { readonly kind: "ask"; readonly to: "first" | "again" | "organizer" }
+  | { readonly kind: "unhandled" }
+  | { readonly kind: "escalated" }
+  | { readonly kind: "orphan" };
+
+const windowOf = (by: StopHolder["by"]): number => (by === "butler" ? TRIAGE_WINDOW_MS.butler : TRIAGE_WINDOW_MS.organizer);
+const laterOf = (a: string | null, b: string): string => (a === null || b > a ? b : a);
+
+/** 次に頼む段。頼みの数と、前に頼んだ会話の役で決める。尽くしたら unhandled */
+function nextStage(asks: readonly FailureAsk[], organizer: boolean): FailureStage {
+  if (asks.length === 0) return { kind: "ask", to: "first" };
+  if (asks.length === 1) return { kind: "ask", to: "again" };
+  const last = asks.at(-1)?.by ?? "organizer";
+  return asks.length === 2 && last === "butler" && organizer ? { kind: "ask", to: "organizer" } : { kind: "unhandled" };
+}
+
+/**
+ * 失敗の今の段。期限は、最後に頼んだ時刻と、失敗が今の形で初めて届いた時刻の遅い方から数える。計画とレフェリーの受け持ち（段 0）は、まだ頼んでいない間だけで、
+ * 期限はオーガナイザーと同じ長さ。期限を過ぎたら次の段へ頼み、捌く会話が無ければ orphan にする
+ */
+export function failureStage({ owner, since, triager, organizer = true, asks, escalatedAt }: StopFacts, nowMs: number): FailureStage {
+  if (isEscalated(since, escalatedAt)) return { kind: "escalated" };
+  const last = asks.at(-1);
+  const by: StopHolder["by"] | null = last !== undefined ? (last.by ?? "organizer") : owner === "conversation" ? null : owner;
+  const start = last === undefined ? since : laterOf(since, last.at);
+  if (by !== null && start !== null) {
+    const untilMs = Date.parse(start) + windowOf(by);
+    if (nowMs < untilMs && (triager !== null || by === "plan" || by === "referee")) return { kind: "held", holder: { by, until: new Date(untilMs).toISOString() } };
+  }
+  const next = nextStage(asks, organizer);
+  return next.kind === "ask" && triager === null ? { kind: "orphan" } : next;
+}
+
+/** 失敗を今受け持っている者。いなければ null（人へ回した・段を尽くした・次の段へ頼む・捌く会話が無い） */
+export function stopHolder(facts: StopFacts, nowMs: number): StopHolder | null {
+  const stage = failureStage(facts, nowMs);
+  return stage.kind === "held" ? stage.holder : null;
 }
 
 /** 人へ回した印が、今の失敗のものか。印の後に同じ理由でまた起きた失敗は、新しい失敗として捌き直す */
@@ -115,6 +159,8 @@ export const failureTitle = ({ repo, name, title }: Pick<QueueFailureFact, "repo
 
 /** 理由が届いていないときに、理由の代わりに書く文 */
 const NO_REASON = "失敗の理由は届いていません。実行の詳細を確認してください";
+/** 失敗の理由の文。届いていなければ、その旨の文 */
+export const failureReasonText = (reason: string | null): string => reason ?? NO_REASON;
 
 /**
  * 止まった実行の記録がある所（#1307）。GitHub の owner/name が分かればそれ、無ければディレクトリの名前。どちらも分からなければ null で、
@@ -129,7 +175,7 @@ const SESSION_REPOSITORY = "このセッションのリポジトリ";
  * 同じ失敗（実行と理由の組）に 1 回だけ頼むのを、会話に送った文が同じかで見分ける
  */
 export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "github" | "name" | "title" | "reason">): string =>
-  `「${failureTitle(fact)}」が止まっています。\n理由: ${fact.reason ?? NO_REASON}\n記録: ${failurePlace(fact) ?? SESSION_REPOSITORY} の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
+  `「${failureTitle(fact)}」が止まっています。\n理由: ${failureReasonText(fact.reason)}\n記録: ${failurePlace(fact) ?? SESSION_REPOSITORY} の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
 /**
  * API が自動で頼むときの文。対処の依頼の文の後ろに、人へ回すコマンドと期限を添える。digest は失敗の要約値、triager は頼む先の会話の役。
@@ -138,8 +184,34 @@ export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "github" | "nam
 export const autoAskFixText = (fact: Parameters<typeof askFixText>[0], digest: string, triager: Triager): string =>
   `${askFixText(fact)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。${String(TRIAGE_WINDOW_MS[triager] / 60_000)} 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
 
-/** 会話への文が、この失敗への対処の依頼か */
-export const isAskFixFor = (text: string, fact: Parameters<typeof askFixText>[0]): boolean => text === askFixText(fact) || text.startsWith(`${askFixText(fact)}\n`);
+/** 頼み直しの文（#1656）。前の頼みからの経過を 1 行目に足し、後ろは初めの自動の頼みの文と同じにする。minutes は前の頼みからの分 */
+export const againAskFixText = (fact: Parameters<typeof askFixText>[0], digest: string, triager: Triager, minutes: number): string =>
+  `${String(minutes)} 分前に頼みましたが、まだ直っていません。\n${autoAskFixText(fact, digest, triager)}`;
+
+const ROLE_NAMES: Readonly<Record<Triager, string>> = { butler: "バトラー", organizer: "オーガナイザー" };
+
+/** 経過の文。どの会話へいつ頼んだか（時刻は UTC の ISO 8601） */
+export const askHistoryText = (asks: readonly FailureAsk[]): string => asks.map(({ at, by }) => `${at} に${by === undefined ? "会話" : ROLE_NAMES[by]}へ`).join("、");
+
+/** オーガナイザーへ上げる文（#1656）。どの会話へいつ頼んだかを 1 行目に添え、後ろは自動の頼みの文と同じにする */
+export const raiseAskFixText = (fact: Parameters<typeof askFixText>[0], digest: string, asks: readonly FailureAsk[]): string =>
+  `${askHistoryText(asks)}頼みましたが、まだ直っていないので、オーガナイザーへ上げます。\n${autoAskFixText(fact, digest, "organizer")}`;
+
+/** オーガナイザーへ上げたときに、前に頼んだバトラーの会話へ送る、手を止める知らせ（#1656）。1 つの失敗を 2 つの会話が並んで直さないため */
+export const handOverText = (fact: Pick<QueueFailureFact, "repo" | "name" | "title">): string => `「${failureTitle(fact)}」の失敗はオーガナイザーへ移しました。手を止めてください。`;
+
+/** 段を尽くしても捌かれなかった失敗で、人がすること（#1656） */
+export const UNHANDLED_TODO = "失敗の理由と実行の詳細を読み、続きから実行するか、一覧から削除してください";
+
+/** 会話への文が、この失敗への対処の依頼か。頼み直しと上げる文は、1 行目の後ろに対処の依頼の文が続く */
+export function isAskFixFor(text: string, fact: Parameters<typeof askFixText>[0]): boolean {
+  const ask = askFixText(fact);
+  const body = text.startsWith(ask) ? text : text.slice(text.indexOf("\n") + 1);
+  return body === ask || body.startsWith(`${ask}\n`);
+}
 
 /** 会話への文が、同じ Issue か項目の、理由を問わない対処の依頼か。理由が変わった続きを、前に頼んだ会話へ頼むのに使う */
-export const isAskAbout = (text: string, { repo, name }: Pick<QueueFailureFact, "repo" | "name">): boolean => [`「${repo}${name}`, `「${name}`].some((head) => text.startsWith(`${head} `) || text.startsWith(`${head}」`)) && text.includes("」が止まっています。\n");
+export function isAskAbout(text: string, { repo, name }: Pick<QueueFailureFact, "repo" | "name">): boolean {
+  const heads = [`「${repo}${name}`, `「${name}`];
+  return [text, text.slice(text.indexOf("\n") + 1)].some((body) => heads.some((head) => body.startsWith(`${head} `) || body.startsWith(`${head}」`)) && body.includes("」が止まっています。\n"));
+}

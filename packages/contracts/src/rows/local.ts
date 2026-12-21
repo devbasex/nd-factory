@@ -8,6 +8,7 @@ import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts"
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { secretDelivery, secretKind, secretName } from "./secrets.ts";
+import { sessionCommands } from "../session-commands.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -372,6 +373,8 @@ export const localSessionRow = overwriteRow(1, {
   state: z.object(localSessionStateShape).optional(),
   // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
   continues: wrapperId.optional(),
+  // 会話で使える命令（session-commands.ts）。nd ランタイムが変わったときだけ送り、最新の 1 つを残す。送らない版の nd ランタイムの会話には無い
+  commands: sessionCommands.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
@@ -669,7 +672,12 @@ export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemNa
 // 捌く者が人へ回した失敗（#1507）。項目と理由で失敗を指し、why は人へ回すわけ、todo は人がすること、at は回した時刻
 export const FAILURE_TEXT_MAX = 1_000;
 export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
-export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
+// 失敗への対処の頼み 1 つ（#1656）。at は頼んだ時刻、by は頼んだ会話の役（会話の行がもう無ければ無い）。頼むのは段の数（多くて 3 回）だけ
+export const FAILURE_ASKS_MAX = 3;
+export const failureAsk = z.strictObject({ at: utcDateTime, by: z.enum(["butler", "organizer"]).optional() });
+export type FailureAsk = z.infer<typeof failureAsk>;
+// kind は、捌く者が回した（escalated。無ければこれ）か、段を尽くしても捌かれず API が書いた（unhandled）か。asks は unhandled の経過（頼んだ順）
+export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime, kind: z.enum(["escalated", "unhandled"]).optional(), asks: z.array(failureAsk).max(FAILURE_ASKS_MAX).optional() });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 // 最後に指示した、待機中の並び順（#1580。session-queues.md の「待機中の並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
 // names はそのリポジトリの待機中の項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
@@ -765,6 +773,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
+  // キューの失敗の段の期限のうち最も早いもの（#1656）。ハートビートのたびに今の時刻と比べ、過ぎたときだけキューを読んで次の段へ頼む。受け持たれている失敗が無ければ無い
+  failure_due: utcDateTime.nullable().optional(),
   // 最後に指示した待機中の並び順。指示していなければ無い
   queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
@@ -868,8 +878,12 @@ export const queueTalk = z.strictObject({
   keep_until: utcDateTime.nullable(),
   transcript: z.boolean(),
   fallback: queueWord.nullable(),
+  // 会話ログのパスが、そのコンテナの会話ログの置き場の外を指していた（nd ランタイムは読まない）。置き場の中なら付かない。前の nd ランタイムは送らない
+  outside: z.literal(true).optional(),
 });
 export type QueueTalk = z.infer<typeof queueTalk>;
+// 実行の会話の ID（NDF の `talks` の `session`。Claude Code の会話の ID）。行のキーに入れるので、区切りの # を含まない形に限る
+export const talkId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
 // title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
@@ -1111,6 +1125,31 @@ export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk
 export const queueViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), ...queueRunTarget.shape, viewed_at: utcDateTime, expire_at: expireAt });
 export type QueueViewRow = z.infer<typeof queueViewRow>;
 export const queueViewKey = (row: Pick<QueueViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "QUEUE_VIEW" });
+
+// 持ち主が進捗のパネルで開いている実行の会話と、最後に読んだ時刻の行（MACHINE#<マシン> / TALK_VIEW。#1458）。開いている間だけ、nd ランタイムにその会話ログを送るよう頼む
+export const talkViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), talk: talkId, viewed_at: utcDateTime, expire_at: expireAt });
+export type TalkViewRow = z.infer<typeof talkViewRow>;
+export const talkViewKey = (row: Pick<TalkViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "TALK_VIEW" });
+
+// 実行の会話ログの位置の桁（バイトの位置が入る）
+const TALK_OFFSET_DIGITS = 16;
+/** 実行の会話ログのチャンクの行のソートキーの頭（この後ろに位置が付く） */
+export const talkChunkPrefix = (sessionId: string, talk: string): string => `TALK#${sessionId}#${talk}#`;
+// 実行の会話ログのチャンク（MACHINE#<マシン> / TALK#<セッションの ID>#<会話の ID>#<位置>。#1458）。手元の会話の行とは別に置き、手元の会話を読む所は読まない。
+// 作った後に書き換えない。本文はバイト列のまま持つ（会話を加工しない）。次に受ける位置は、最後のチャンクの終わり
+export const talkChunkRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  talk: talkId,
+  offset: z.int().min(0),
+  length: z.int().min(1),
+  sha256: sha256Hex,
+  received_at: utcDateTime,
+  body: z.instanceof(Uint8Array),
+  expire_at: expireAt,
+});
+export type TalkChunkRow = z.infer<typeof talkChunkRow>;
+export const talkChunkKey = (row: Pick<TalkChunkRow, "machine_id" | "session_id" | "talk" | "offset">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${talkChunkPrefix(row.session_id, row.talk)}${String(row.offset).padStart(TALK_OFFSET_DIGITS, "0")}` });
 
 // PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
 // コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
@@ -1515,6 +1554,8 @@ export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValues
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
 export const queueViewCodec = rowCodec({ latest: { version: 1, schema: queueViewRow }, writeVersion: 1, keyOf: queueViewKey });
+export const talkViewCodec = rowCodec({ latest: { version: 1, schema: talkViewRow }, writeVersion: 1, keyOf: talkViewKey });
+export const talkChunkCodec = rowCodec({ latest: { version: 1, schema: talkChunkRow }, writeVersion: 1, keyOf: talkChunkKey });
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });

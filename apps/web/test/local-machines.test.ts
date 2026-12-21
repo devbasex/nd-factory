@@ -60,6 +60,7 @@ const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   state: null,
   continues: null,
   ndf_version: null,
+  commands: null,
   ...over,
 });
 

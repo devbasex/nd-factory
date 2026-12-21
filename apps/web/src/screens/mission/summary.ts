@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import { type BellItem, type BellKind } from "../frame/bell-items.ts";
 import { STATE_FRESH_MS } from "../local/group-sessions.ts";
-import { GROUPS, type QueueRow, queueView } from "../local/queue-view.ts";
+import { GROUPS, movingEntries, type QueueRow, queueView } from "../local/queue-view.ts";
 import { containerKey, type ListedSession } from "../local/session-list.ts";
 
 // ミッションモードの最初の画面の「動いているもの」の値（docs/nd-factory/mission-mode.md の「状態ごとの見せ方」と「急ぎの判断を見落とさない見せ方」）。
@@ -24,8 +24,8 @@ export function progressOf(row: QueueRow, halted: boolean): QueueProgress {
   const movedAt = open.some((entry) => entry.since === null) ? null : latest([...open.flatMap((entry) => entry.since ?? []), ...row.queue.runs.map((run) => run.updated_at)]);
   return {
     key: containerKey(row),
-    steady: groups.running.length + groups.waiting.length + groups.blocked.length + paused,
-    movable: groups.running.length + groups.waiting.length,
+    steady: movingEntries(groups).length + groups.waiting.length + groups.blocked.length + paused,
+    movable: movingEntries(groups).length + groups.waiting.length,
     open: open.length,
     movedAt,
   };
@@ -51,7 +51,7 @@ export function visibleQueues(
 }
 
 /** 異常に数える種類。失敗・中断と、PC でログインし直さないと始まらない準備の失敗 */
-const ABNORMAL: ReadonlySet<BellKind> = new Set(["failure", "interrupted", "login"]);
+const ABNORMAL: ReadonlySet<BellKind> = new Set(["failure", "interrupted", "login", "resume"]);
 const isAbnormal = (item: Pick<BellItem, "kind">): boolean => ABNORMAL.has(item.kind);
 
 /**

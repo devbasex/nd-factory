@@ -45,6 +45,7 @@ function view(over: Partial<SendView> = {}): SendView {
     runtimeUpdateDue: false,
     settingsDue: false,
     settingsAsked: false,
+    runTalkDue: false,
     settingChangesDue: false,
     settingResultsDue: false,
     intervalMs: sec(60),
