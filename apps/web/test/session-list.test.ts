@@ -21,7 +21,7 @@ const listed = (sessions: SessionRow[], over: Partial<ListSource> = {}) => listS
 const idsOf = (rows: readonly { row: SessionRow }[]) => rows.map((row) => row.row.session_id);
 
 describe("一覧の状態", () => {
-  it("会話の 4 つの状態を要対応・実行中・アイドル・停止中に分け、届いていないものは別にする", () => {
+  it("会話の 4 つの状態を要対応・実行中・指示待ち・停止中に分け、届いていないものは別にする", () => {
     const rows = listed([inState("ended"), session("none"), inState("waiting"), inState("working"), inState("asking")]);
     expect(byState(rows).map(({ state, sessions }) => [state, idsOf(sessions)])).toEqual([
       ["attention", ["asking"]],

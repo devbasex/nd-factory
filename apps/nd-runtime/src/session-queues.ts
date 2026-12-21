@@ -422,8 +422,8 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
 }
 
 /**
- * 待機中の並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
- * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす待機中の項目が無いときは打たない
+ * 順番待ちの並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
+ * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす順番待ちの項目が無いときは打たない
  */
 async function takesOrder(exec: Exec, command: NdfSupervisorName, planned: Plan["items"]): Promise<boolean> {
   if (command !== "supervisor" || !planned.some((item) => item.result === "queued")) return false;

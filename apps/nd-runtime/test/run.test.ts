@@ -2050,7 +2050,7 @@ describe("runCommand: 会話の状態", () => {
     return { harness: h, relay: h.fake.relay };
   }
 
-  it("待機中・作業中・返事待ちを、変わったらすぐに知らせ、SessionEnd でファイルが消えると、終わったことを 1 度だけ知らせる", async () => {
+  it("指示待ち・作業中・返事待ちを、変わったらすぐに知らせ、SessionEnd でファイルが消えると、終わったことを 1 度だけ知らせる", async () => {
     const { harness, relay } = await started([CLAUDE]);
     await harness.runUntil(() => kind(harness) === "waiting");
     await writeFile(working(relay), "1");
@@ -2069,7 +2069,7 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
-  it("作業を始めた時刻と、待機中に残る裏の作業を状態に添え、変わったらすぐに知らせる（#762）", async () => {
+  it("作業を始めた時刻と、指示待ちに残る裏の作業を状態に添え、変わったらすぐに知らせる（#762）", async () => {
     const { harness, relay } = await started([CLAUDE]);
     await harness.runUntil(() => kind(harness) === "waiting");
     expect(statesOf(harness).at(-1)).not.toHaveProperty("background");
@@ -2420,6 +2420,41 @@ describe("runCommand: 会話の状態", () => {
     expect(stops).toEqual([`nd-${id}`]);
     expect(h.server.inputs).toEqual([{ ...message, state: "claimed" }]);
     expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(true);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("許す命令は claimed を記してから端末へ 1 度だけ打ち、要約の区切りが載ったら delivered を返す。印があっても許す命令の形でない文は打たない（#1492）", async () => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    const transcript = await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    const RULE_LINE = "─".repeat(40);
+    const typed: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (args.includes("capture-pane")) return { code: 0, stdout: [RULE_LINE, "❯\u00a0", RULE_LINE].join("\n"), stderr: "" };
+      if (args.some((arg) => arg.includes("send-keys -t session -l"))) {
+        typed.push(String(args.at(-1)));
+        await appendFile(transcript, `${JSON.stringify({ type: "system", subtype: "compact_boundary", content: "Conversation compacted" })}\n`);
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const inputOf = (n: number, text: string) => ({ input_id: `inp_0190a0b0-0000-7000-8000-00000000000${n}`, container_id: id, session_id: "w-org", question_id: null, answers: [text], command: true as const, state: "pending" as const });
+    h.server.inputs = [inputOf(1, "/compact 決めたことを残す"), inputOf(2, "/permissions")];
+    await h.runUntil(() => h!.server.inputResults.some((r) => r.state === "delivered"));
+    expect(typed).toEqual(["/compact 決めたことを残す"]);
+    expect(h.server.inputResults).toEqual([
+      { input_id: inputOf(1, "").input_id, state: "claimed" },
+      { input_id: inputOf(2, "").input_id, state: "failed", failure: "not_delivered" },
+      { input_id: inputOf(1, "").input_id, state: "delivered" },
+    ]);
+    expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(false);
     expect(h.server.invalid).toBe(0);
   });
 
