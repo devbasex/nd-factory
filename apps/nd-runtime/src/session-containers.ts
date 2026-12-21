@@ -387,6 +387,9 @@ type ProjectChoice = { readonly image: string; readonly dockerfile: string; read
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
 const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
 
+/** ミッションのセッションのブランチ（mission/<セッションの ID>）。ミッションのセッションでなければ null */
+const missionBranchOf = (i: Pick<SessionInstruction, "consultation" | "branch">): string | null => (i.consultation?.mission === true ? i.branch : null);
+
 // consult-diff の出力。上限で切るのは diffOf
 const rawDiff = z
   .strictObject({
@@ -1189,10 +1192,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /** GitHub の今の先端を、相談の作業場所の origin へ取り込む。手元のコミットと書きかけは変えない */
+  /**
+   * GitHub の今の先端を、相談の作業場所の origin へ取り込む。手元のコミットと書きかけは変えない。
+   * ミッションのセッションは既定のブランチを取り込み、初めて取り込むときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）
+   */
   const refreshUpstream = async (github: ExchangeStep, workplace: ExchangeStep, i: SessionInstruction): Promise<void> => {
-    await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
-    await workplace(["consult-import", i.repository], "clone_failed");
+    const mission = missionBranchOf(i);
+    await github(["consult-fetch", i.repository, mission === null ? (i.branch ?? "") : ""], "clone_failed");
+    await workplace(["consult-import", i.repository, ...(mission === null ? [] : [mission])], "clone_failed");
   };
 
   /** 人が確かめたコミットだけを、新しい clone から push する */
@@ -1207,7 +1214,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       step("push");
       // 人が読んだ差分の元。GitHub の先端がこれと違えば、consult-push が止める
       const base = i.base === undefined ? "" : (i.base ?? "none");
-      const pushed = await github(["consult-push", i.repository, commit, i.branch ?? "", base], "push_failed").catch(async (error: unknown) => {
+      // ミッションのセッションは、セッションのブランチへ push し、Pull Request で既定のブランチへマージする
+      const mission = missionBranchOf(i);
+      const command = mission === null ? ["consult-push", i.repository, commit, i.branch ?? "", base] : ["mission-push", i.repository, commit, mission];
+      const pushed = await github(command, "push_failed").catch(async (error: unknown) => {
         // ほかの所で書かれていたら、自動では選ばない。GitHub の今の先端を作業場所へ取り込み、次の差分で取り込みを求める（作業場所の先頭は変えない）
         if (error instanceof SessionFailure && error.code === "push_conflict") await refreshUpstream(github, workplace, i).catch(() => deps.onProblem("consultation_upstream_not_read"));
         throw error;
@@ -1381,7 +1391,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に置く。置けなければ始めない
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
-    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...(folder === undefined ? [] : [folder])], START_MS), "claude_failed");
+    // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
+    const mission = missionBranchOf(i);
+    const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
+    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
     await refreshHook(i.session_id);
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };

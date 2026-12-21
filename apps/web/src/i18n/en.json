@@ -2866,6 +2866,11 @@
     "start": {
       "title": "New session",
       "project": "Project",
+      "mission": "Mission mode (work outside repositories)",
+      "missionNote": "Plan, record, and discuss settings in ndf-home. Each session works on its own branch and merges into ndf-home at each checkpoint. You can start as many as you like at the same time",
+      "missionNoHome": "Mission mode needs ndf-home (your own private repository). Create it on GitHub, then connect it under ndf-home in Account settings",
+      "missionConnect": "Connect ndf-home",
+      "missionReading": "Checking ndf-home",
       "repository": "Repository",
       "handoff": {
         "title": "Continue from a previous session",

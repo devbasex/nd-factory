@@ -2258,6 +2258,29 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", given]);
   });
 
+  it("ミッションのセッション（#1596）は、既定のブランチを取得してセッションのブランチを起こし、区切りのコミットをセッションのブランチから Pull Request でマージする", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const BRANCH = `mission/${SES}`;
+    const mission = (over: Partial<SessionInstruction> = {}) => consulting({ branch: BRANCH, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true }, ...over });
+    docker.scripts["mission-push"] = ok(`branch: ${BRANCH}\n`);
+    expect(await process(m, mission())).toEqual([{ ...DONE, kind: "running" }]);
+    // 取得するのは既定のブランチで、取り込むときにセッションのブランチを起こす
+    expect(docker.calls.find((c) => c.includes("consult-fetch"))?.slice(-2)).toEqual(["acme/notes", ""]);
+    expect(docker.calls.find((c) => c.includes("consult-import"))?.slice(-2)).toEqual(["acme/notes", BRANCH]);
+    const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
+    expect(inside.some((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2 no  ${BRANCH}`))).toBe(true);
+    expect(await process(m, mission({ kind: "push", generation: 2, commit: COMMIT, base: "b".repeat(40) }))).toEqual([{ ...DONE, generation: 2, kind: "pushed" }]);
+    expect(docker.calls.some((c) => c.includes("consult-push"))).toBe(false);
+    expect(docker.calls.find((c) => c.includes("mission-push"))?.slice(-3)).toEqual(["acme/notes", COMMIT, BRANCH]);
+    expect(docker.calls.find((c) => c.includes("consult-pushed"))?.slice(-3)).toEqual(["acme/notes", BRANCH, COMMIT]);
+    // マージがぶつかったら、既定のブランチを作業場所へ取り込み直す（セッションのブランチは進めない）
+    docker.scripts["mission-push"] = bad(19, "Pull request #1 is not mergeable");
+    const before = docker.calls.length;
+    expect(await process(m, mission({ kind: "push", generation: 3, commit: COMMIT }))).toMatchObject([{ kind: "failed", step: "push", problem: { code: "push_conflict" } }]);
+    expect(docker.calls.slice(before).filter((c) => c.includes("consult-import")).map((c) => c.slice(-2))).toEqual([["acme/notes", BRANCH]]);
+  });
+
   it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
