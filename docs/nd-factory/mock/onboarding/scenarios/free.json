@@ -1,0 +1,486 @@
+{
+  "id": "free",
+  "version": 1,
+  "name": {
+    "ja": "自由"
+  },
+  "summary": {
+    "ja": "Web のアプリ・道具・紹介のページなど、何でも"
+  },
+  "repository": {
+    "name": "my-app"
+  },
+  "questions": [
+    {
+      "id": "kind",
+      "topic": {
+        "ja": "種類"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "いちばん近いものはどれですか"
+        },
+        "beginner": {
+          "ja": "どんなものを作りたいですか"
+        }
+      },
+      "options": [
+        {
+          "id": "record",
+          "label": {
+            "ja": "記録して見返すもの"
+          },
+          "example": {
+            "ja": "読んだ本の一覧"
+          }
+        },
+        {
+          "id": "tool",
+          "label": {
+            "ja": "手間を減らす道具"
+          },
+          "example": {
+            "ja": "写真の大きさをまとめて変える"
+          }
+        },
+        {
+          "id": "page",
+          "label": {
+            "ja": "紹介のページ"
+          },
+          "example": {
+            "ja": "サークルの案内"
+          }
+        },
+        {
+          "id": "auto",
+          "label": {
+            "ja": "決まった時間に動くもの"
+          },
+          "example": {
+            "ja": "毎朝、予定を 1 通にまとめる"
+          }
+        }
+      ]
+    },
+    {
+      "id": "who",
+      "topic": {
+        "ja": "使う人"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "だれが使いますか"
+        },
+        "beginner": {
+          "ja": "だれが使いますか"
+        }
+      },
+      "options": [
+        {
+          "id": "self",
+          "label": {
+            "ja": "自分だけ"
+          },
+          "example": {
+            "ja": "自分の記録"
+          }
+        },
+        {
+          "id": "small",
+          "label": {
+            "ja": "知っている人だけ"
+          },
+          "example": {
+            "ja": "家族やチームの 10 人くらい"
+          }
+        },
+        {
+          "id": "anyone",
+          "label": {
+            "ja": "だれでも"
+          },
+          "example": {
+            "ja": "名前の分からない人も使う"
+          }
+        }
+      ]
+    },
+    {
+      "id": "action",
+      "topic": {
+        "ja": "よくする操作"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "いちばんよくする操作は何ですか"
+        },
+        "beginner": {
+          "ja": "いちばんよくすることは何ですか"
+        }
+      },
+      "options": [
+        {
+          "id": "add",
+          "label": {
+            "ja": "書き足す"
+          },
+          "example": {
+            "ja": "1 件を 10 秒で入れる"
+          }
+        },
+        {
+          "id": "find",
+          "label": {
+            "ja": "探して読む"
+          },
+          "example": {
+            "ja": "名前で探す"
+          }
+        },
+        {
+          "id": "convert",
+          "label": {
+            "ja": "渡して受け取る"
+          },
+          "example": {
+            "ja": "ファイルを入れると結果が出る"
+          }
+        }
+      ]
+    },
+    {
+      "id": "where",
+      "topic": {
+        "ja": "使う場所"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "どこで使いますか"
+        },
+        "beginner": {
+          "ja": "どこで使いますか"
+        }
+      },
+      "options": [
+        {
+          "id": "both",
+          "label": {
+            "ja": "PC とスマートフォンの両方"
+          },
+          "example": {
+            "ja": "外で入れて、家で見返す"
+          }
+        },
+        {
+          "id": "pc",
+          "label": {
+            "ja": "PC だけ"
+          },
+          "example": {
+            "ja": "広く見たい"
+          }
+        },
+        {
+          "id": "phone",
+          "label": {
+            "ja": "スマートフォンだけ"
+          },
+          "example": {
+            "ja": "歩きながら使う"
+          }
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "topic": {
+        "ja": "覚えておくもの"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "何を覚えておきますか"
+        }
+      },
+      "options": [
+        {
+          "id": "none",
+          "label": {
+            "ja": "何も覚えない"
+          },
+          "example": {
+            "ja": "その場で結果を出すだけ"
+          }
+        },
+        {
+          "id": "device",
+          "label": {
+            "ja": "その端末にだけ残す"
+          },
+          "example": {
+            "ja": "ログインが要らない"
+          }
+        },
+        {
+          "id": "server",
+          "label": {
+            "ja": "どの端末からも見られるようにする"
+          },
+          "example": {
+            "ja": "ログインとデータの置き場が要る"
+          }
+        }
+      ]
+    },
+    {
+      "id": "today",
+      "topic": {
+        "ja": "今のやり方"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "今はどうしていますか"
+        }
+      },
+      "options": [
+        {
+          "id": "paper",
+          "label": {
+            "ja": "紙やメモに書いている"
+          }
+        },
+        {
+          "id": "sheet",
+          "label": {
+            "ja": "表計算で管理している"
+          }
+        },
+        {
+          "id": "nothing",
+          "label": {
+            "ja": "まだ何もしていない"
+          }
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "empty",
+      "topic": {
+        "ja": "まちがえたとき"
+      },
+      "viewpoint": "failure",
+      "look_for": {
+        "ja": "何も無いとき・入力を誤ったとき・つながらないときの動きがあるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "入力をまちがえたら、どうしますか"
+          },
+          "beginner": {
+            "ja": "まちがえて入れたら、どうしますか"
+          }
+        },
+        "why": {
+          "ja": "まちがいの直し方がまだ決まっていません"
+        },
+        "options": [
+          {
+            "id": "edit",
+            "label": {
+              "ja": "後から直せて、消したものも戻せる"
+            }
+          },
+          {
+            "id": "delete",
+            "label": {
+              "ja": "消して入れ直す"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "size",
+      "topic": {
+        "ja": "最初の版"
+      },
+      "viewpoint": "size",
+      "look_for": {
+        "ja": "最初に作る範囲が、Issue 5 件までに収まるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "最初の版は、いちばんよくする操作だけに絞りますか"
+          },
+          "beginner": {
+            "ja": "最初は小さく作って、早く使えるようにしますか"
+          }
+        },
+        "why": {
+          "ja": "全部を一度に作ると、使えるまでが長くなります"
+        },
+        "options": [
+          {
+            "id": "core",
+            "label": {
+              "ja": "その操作だけにする"
+            }
+          },
+          {
+            "id": "more",
+            "label": {
+              "ja": "探す・並べ替えるも入れる"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private",
+      "topic": {
+        "ja": "人の情報"
+      },
+      "viewpoint": "security",
+      "look_for": {
+        "ja": "人の情報・秘密の値・見える人の範囲が決まっているか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "ほかの人の名前や連絡先を入れますか"
+          },
+          "beginner": {
+            "ja": "ほかの人の名前や連絡先を入れますか"
+          }
+        },
+        "why": {
+          "ja": "人の情報を持つと、守る仕組みが要ります"
+        },
+        "options": [
+          {
+            "id": "no",
+            "label": {
+              "ja": "入れない"
+            }
+          },
+          {
+            "id": "yes",
+            "label": {
+              "ja": "入れる。見える人を絞る"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "grow",
+      "topic": {
+        "ja": "増える量"
+      },
+      "viewpoint": "operation",
+      "look_for": {
+        "ja": "増え続けるデータと、毎月の費用の見込みがあるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "1 年でどれくらい増えますか"
+          },
+          "beginner": {
+            "ja": "1 年でどれくらいふえますか"
+          }
+        },
+        "why": {
+          "ja": "量で、置き場と費用が変わります"
+        },
+        "options": [
+          {
+            "id": "small",
+            "label": {
+              "ja": "数百件まで"
+            }
+          },
+          {
+            "id": "large",
+            "label": {
+              "ja": "1 万件より多い"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "device",
+      "topic": {
+        "ja": "端末を替えたとき"
+      },
+      "viewpoint": "conflict",
+      "look_for": {
+        "ja": "使う人・端末・データの置き場の答えが食い違わないか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "端末を替えても、同じ中身を見たいですか"
+          },
+          "beginner": {
+            "ja": "べつの端末でも、同じものを見たいですか"
+          }
+        },
+        "why": {
+          "ja": "端末にだけ残すと、ほかの端末では見られません"
+        },
+        "options": [
+          {
+            "id": "no",
+            "label": {
+              "ja": "1 台で使う"
+            }
+          },
+          {
+            "id": "yes",
+            "label": {
+              "ja": "どの端末でも見たい"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "what",
+      "heading": {
+        "ja": "作るもの"
+      }
+    },
+    {
+      "id": "usage",
+      "heading": {
+        "ja": "使い方"
+      }
+    },
+    {
+      "id": "first",
+      "heading": {
+        "ja": "最初に作る範囲"
+      }
+    },
+    {
+      "id": "later",
+      "heading": {
+        "ja": "後で足すもの"
+      }
+    }
+  ]
+}
