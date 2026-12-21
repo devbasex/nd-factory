@@ -213,9 +213,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
 // secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
 // session_dockerfile はリポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）。
+// mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
