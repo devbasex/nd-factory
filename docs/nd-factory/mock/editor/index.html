@@ -58,13 +58,17 @@ button.plain { border-color: transparent; background: transparent }
 .cell { display: flex; min-height: 0; min-width: 0; overflow: hidden }
 .sash { flex: 0 0 6px; background: var(--border) }
 .group { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--ground) }
-.group.focus > .tabs { box-shadow: inset 0 2px 0 var(--pri) }
-.tabs { display: flex; align-items: stretch; min-height: 36px; background: var(--side); border-bottom: 1px solid var(--border); flex: none }
+/* 選ばれているタブは上の角を丸め、上と左右に細い枠を付け、下は中身とつなげる。フォーカスのある組は、選ばれているタブの上端の線で示す（apps/web/src/ui/ui.css の「タブの形」と同じ） */
+.group.focus .tab.on { box-shadow: inset 0 2px 0 var(--focus), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tabs { display: flex; align-items: stretch; box-sizing: border-box; min-height: 36px; padding-top: 4px; background: var(--selected); flex: none }
 .tablist { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin }
-.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-right: 1px solid var(--border); color: var(--muted); white-space: nowrap }
-.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
+.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); white-space: nowrap }
+.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
 .tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis }
-.tab.on { background: var(--ground); color: var(--text) }
+.tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tab:not(.on):hover { background: var(--hover) }
+/* 隣り合う選ばれていないタブの間は細い区切りで分ける */
+.tab:not(.on) + .tab:not(.on) { box-shadow: inset 1px 0 0 var(--border) }
 .tab .x { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted) }
 .tab .x:hover { background: var(--hover) }
 .gmenu { flex: none; width: 36px; border: 0; border-radius: 0; background: transparent }

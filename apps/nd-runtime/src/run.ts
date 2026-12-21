@@ -57,6 +57,7 @@ import { commandLineOf, parseBuiltinCommand, type SessionCommands, type SessionS
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
+import { newId } from "@nd-factory/core/ids";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import type { z } from "zod";
 import {
@@ -128,6 +129,7 @@ import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
+import { createJudgeRunner, createStorageActions, createStorageAsks, readStorageAnswers, writeStorageOutcome } from "./storage-asks.ts";
 import { createReserve } from "./storage-reserve.ts";
 import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper } from "./storage-recovery.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
@@ -575,6 +577,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       for (const place of await sessionPlaces()) {
         found.push(...(await readTriages(place, signal)));
         if (secretPlans.add(await readSecretPlanRequests(place, signal))) planned = true;
+        // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
+        for (const answer of await readStorageAnswers(place, signal)) await writeStorageOutcome(place, answer.request_id, await storageAsks.receive(place.container_id, answer), signal);
       }
       if (triages.add(found) || planned) waker.wake();
     })()
@@ -751,6 +755,37 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     now,
     sessions: async () => (await sessionContainers.state()).sessions ?? [],
     logger,
+  });
+  /** 判断の要る片付け（disk-space.md の「判断する AI」）。動いているセッションのオーガナイザーに先に頼み、返事が無ければ片付けの判断のコンテナに回す */
+  const storageActions = createStorageActions({ docker: sessionDocker, machineId: initial.machine_id ?? "", runnerOf: (sessionId, command) => sessionContainers.runnerOf(sessionId, command) });
+  const storageAsks = createStorageAsks({
+    now,
+    logger,
+    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    facts: storageActions.facts,
+    execute: storageActions.execute,
+    // セッションのオーガナイザーの会話へ、フロントの文と同じ道で置く。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
+    send: async (sessionId, text) => {
+      const organizer = lastOrganizerOf(sessionId);
+      if (organizer === undefined) return false;
+      const inputId = newId("inp", clock);
+      const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
+      return state !== null && (state.message === inputId || state.handed === inputId);
+    },
+    // Claude Code の入ったイメージは、このマシンのセッションのコンテナのイメージを使う
+    judge: createJudgeRunner({
+      docker: sessionDocker,
+      machineId: initial.machine_id ?? "",
+      image: async () => {
+        for (const { session_id } of (await sessionContainers.state()).sessions ?? []) {
+          const found = await sessionDocker(["container", "inspect", "--format", "{{.Image}}", sessionNames(session_id, initial.machine_id ?? "").container], { timeoutMs: 30_000 }).catch(() => null);
+          if (found?.code === 0 && found.stdout.trim() !== "") return found.stdout.trim();
+        }
+        return null;
+      },
+    }),
+    record: async (line) => await storage.record(line),
+    causes: () => storage.causes(),
   });
   const dockerHost = createDockerHost(io.platform);
   reserveKeeper ??= createReserveKeeper({
@@ -2458,7 +2493,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           .catch(() => {
             if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
           })
-          .then(async () => await storageCleaner.tick(storage.stage()));
+          .then(async () => {
+            await storageCleaner.tick(storage.stage());
+            await storageAsks.tick(storage.stage());
+          });
         void keeper.tick();
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());

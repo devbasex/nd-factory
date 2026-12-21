@@ -337,7 +337,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 何も流していない間に計画の見張りとバトラーを止める待機モード | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方)・[mock/](mock/README.md) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ | [disk-space.md](disk-space.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ | [disk-space.md](disk-space.md)・[detail/storage-cleanup.md](detail/storage-cleanup.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
 | フィーチャートグルと SaaS 管理ページ | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md)・[mock/](mock/feature-toggles/README.md) |
 | フロントのアクションと確認のダイアログを減らす | [fewer-actions.md](fewer-actions.md)・[mock/](mock/fewer-actions/README.md) |
 | ndf-home とミッションのセッション・会話から行う設定 | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ)・[mock/](mock/ndf-home/README.md) |

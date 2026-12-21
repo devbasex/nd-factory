@@ -1099,8 +1099,8 @@ EOF
 # hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しがまだ無ければ、イメージの版を使う
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
-  # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）も、同じ場所に同じ形で置く
-  for name in nd-approvals nd-secret-transfer; do
+  # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）と `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）も、同じ場所に同じ形で置く
+  for name in nd-approvals nd-secret-transfer nd-storage; do
     entry=${approvals%/*}/$name
     cat > "$entry.new" << EOF
 #!/bin/sh
