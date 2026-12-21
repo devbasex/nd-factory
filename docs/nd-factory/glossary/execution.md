@@ -21,11 +21,11 @@
 | ndfコンテナ | — | フロントの表記。nd-factory で会話を読めて、フロントから送信と回答もできるコンテナで、「セッションのコンテナ」と、会話を表示し（フロントで「会話を表示する」を押したか、表示のラベルを付けた）、PC で送信と回答を許した（マシンの dev_container_input が true）「開発コンテナ」を合わせて指す。許すのをやめると「その他のコンテナ」へ戻る | — | — | `docs/nd-factory/detail/dev-containers.md` |
 | その他のコンテナ | — | フロントの表記。利用者が自分で作り、「ndfコンテナ」でない「開発コンテナ」。会話を表示していないものと、会話を表示しているが送信と回答を許していないもの（表示のみ）を含む。「会話を表示する」を押し、PC で送信と回答を許すと「ndfコンテナ」になり、「表示を終了する」を押すか許すのをやめると戻る | — | — | `docs/nd-factory/detail/dev-containers.md` |
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/session-images.md` |
-| セッションのエディター | — | セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く | — | — | `docs/nd-factory/detail/session-editor.md` |
+| セッションのエディター | — | セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターの中継 | — | セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのファイルの操作 | — | エディターの中継に載せる、セッションのコンテナの中のファイルの一覧・読む・書く・名前の検索・中身の検索・ファイルが変わったことを伝える合図。nd ランタイムがエディターの接続ごとに docker exec を 1 本だけ打って運び、リポジトリの作業場所の外と `.git` の中は拒む。保存は読んだときの中身の要約値が合うときだけ書く | — | — | `docs/nd-factory/detail/session-editor-files.md` |
 | 接続チケット | — | セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない | — | — | `docs/nd-factory/detail/session-editor.md` |
-| エディターのオリジン | — | セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ | — | — | `docs/nd-factory/detail/session-editor.md` |
+| エディターのオリジン | — | code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのページ | — | エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | 認証ボリューム | — | Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする | — | — | `docs/nd-factory/detail/machine-auth.md` |
 | シークレットの中継 | — | セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの | — | — | `docs/nd-factory/detail/secrets.md` |
@@ -39,7 +39,7 @@
 | Issue の実行 | — | スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
 | 順番待ち | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。フロントの状態も「順番待ち」と出す（英語は Queued）。先に終わるべき Issue を待つ「前工程待ち」とは分ける。「待機」は待機モードだけに使う | 待機中、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
-| CI・マージ待ち | — | `ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| CI・マージ待ち | — | `ndf run` がスロットを返し（NDF のスロットの状態が `freed` か `wanted`。状態を出さない前の NDF では工程 `merge` に入ったとき）、CI とマージ（とその後の工程）を待っている状態。工程 `merge` の中でも、衝突を解く間はスロットを取り直すので含めない。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | マージ後の確認待ち | — | キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗には組として出さず、確認の Issue は順番待ちに並べ、確認だけが残る元の Issue は行に出さない | 人の作業待ち | — | `docs/nd-factory/detail/local-conversation.md` |
 | 確認の Issue | — | マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では順番待ちにほかの Issue と同じ行で出し、「確認」の語と残る件数を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 版の確認の Issue | — | 版上げの PR に含まれる元の Issue の、残った確認（`check:`・`human:`）を、バージョンごとに 1 つにまとめた Issue。NDF が起票し、ラベル `ndf: release-checks` を付ける。確認の Issue の 1 種類 | — | — | `docs/nd-factory/detail/local-conversation.md` |

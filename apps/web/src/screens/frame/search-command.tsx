@@ -1,4 +1,4 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -9,6 +9,7 @@ import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
+import { PanelDockContext } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
 
@@ -31,6 +32,8 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   const { t } = useI18n();
   const navigate = useNavigate();
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
+  // パネルの配置を描いている間だけ「初めの配置に戻す」を出す
+  const dock = useContext(PanelDockContext);
   const close = () => setShown(null);
 
   const shortcut = useShortcut("k", () => setShown("search"));
@@ -42,6 +45,9 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
     } else if ("toggle" in go) {
       close();
       side?.toggle();
+    } else if ("layout" in go) {
+      close();
+      dock?.reset();
     } else if ("open" in go) setShown("newSession");
     else {
       close();
@@ -67,16 +73,16 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
         </Icon>
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
-      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} onPick={pick} onClose={close} /> : null}
+      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} layout={dock !== null} onPick={pick} onClose={close} /> : null}
       <NewSessionDialog open={shown === "newSession"} onClose={close} feed={feed} teamId={teamId} owned={owned} />
     </>
   );
 }
 
-type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { sideOpen: boolean | null; onPick: (candidate: Candidate) => void; onClose: () => void };
+type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { sideOpen: boolean | null; layout: boolean; onPick: (candidate: Candidate) => void; onClose: () => void };
 
 // フォーカスは入力欄に置いたまま、選んでいる行を aria-activedescendant で読み上げに伝える（ARIA の combobox の形）
-function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: DialogProps) {
+function SearchDialog({ feed, teamId, owned, sideOpen, layout, onPick, onClose }: DialogProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const search = withoutPanel(useLocation().search);
@@ -91,7 +97,7 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 
-  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, sideOpen, search }, i18n), [feed, teamId, owned, sideOpen, search, i18n]);
+  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, sideOpen, search, layout }, i18n), [feed, teamId, owned, sideOpen, search, layout, i18n]);
   const { groups, total, truncated } = useMemo(() => findCandidates(candidates, query), [candidates, query]);
   const items = groups.flatMap((group) => group.items);
   const at = Math.max(0, items.findIndex((item) => item.id === picked));

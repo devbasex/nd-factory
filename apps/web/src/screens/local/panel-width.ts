@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PANEL_WIDTH_DEFAULT } from "../../ui/panels.ts";
 import type { PanelKind } from "./side-panel.tsx";
 
 // 補助パネルの幅（docs/nd-factory/detail/web-screens.md の「補助パネル」）。進捗と実行の詳細は細く、承認資料と判断資料とエディターは広く使うので、2 つに分けて覚える。
@@ -25,6 +26,9 @@ function savedWidths(): Widths {
     return Object.fromEntries(GROUP_NAMES.map((group) => [group, null])) as Widths;
   }
 }
+
+/** 種類の覚えた幅（px）。覚えていなければ既定の幅。パネルの配置の初めの大きさに引き継ぐ */
+export const keptPanelWidth = (kind: WidthKind): number => savedWidths()[GROUPS[kind]] ?? PANEL_WIDTH_DEFAULT;
 
 export type PanelWidth = { saved: number | null; save: (width: number | null) => void };
 

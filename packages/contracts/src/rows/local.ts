@@ -570,6 +570,8 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
   "resume_refused",
+  // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
+  "storage_low",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -837,6 +839,10 @@ export const QUEUE_VERIFIES_MAX = 50;
 const queueWord = z.string().min(1).max(32);
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
 export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
+// 流している実行の、`ndf supervisor` のスロットの状態（slot。held 使っている・freed マージを待つ間返した・wanted 取り直しを待っている・no_slot 持たない）と、
+// マージの工程の中で何をしているか（merge_phase。resolving_conflict・fixing・waiting_slot・waiting_others・waiting_ci）。NDF の語を訳さずに通す。
+// 流していない項目と、返さない前の NDF（devbasex/ai-plugins#6766 より前）・前の nd ランタイムでは無い（#1734）
+const queueSlotShape = { slot: queueWord.optional(), merge_phase: queueWord.optional() };
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
 export const queueItem = z.strictObject({
   kind: queueWord,
@@ -858,6 +864,7 @@ export const queueItem = z.strictObject({
   // ほかのマシンが流している Issue（result が locked）の今の工程。工程が分からない（前のバージョンの NDF が掛けたロック）なら null。
   // ほかの項目と、返さない前の NDF・前の nd ランタイムでは無い（#1658）
   holder: z.strictObject({ step: z.string().min(1).max(64).nullable() }).optional(),
+  ...queueSlotShape,
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
@@ -929,6 +936,7 @@ export const queueRun = z.strictObject({
   settled: z.boolean().optional(),
   // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
   since: utcDateTime.optional(),
+  ...queueSlotShape,
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、

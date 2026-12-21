@@ -1,6 +1,7 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
+import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../screens/me-machines.tsx";
@@ -66,6 +67,7 @@ import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
+import { FeatureFlagsContext, useFeatureFlags } from "./feature-flags.ts";
 import { type ApiSource, type BootState, type IdpError, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
@@ -677,6 +679,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
+  const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
   const side = useSidePane();
   const modeChoice = useMode();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
@@ -734,7 +737,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                       <SessionCleanupProvider deps={deps} state={state}>
                         <ThemeSaver deps={deps} state={state}>
                           <SessionMarksContext value={marks}>
-                            <RouterProvider router={router} />
+                            <FeatureFlagsContext value={flags}>
+                              <RouterProvider router={router} />
+                            </FeatureFlagsContext>
                           </SessionMarksContext>
                         </ThemeSaver>
                       </SessionCleanupProvider>
@@ -994,10 +999,15 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
   useEffect(() => {
     if (ownLocale !== undefined) saveLocale?.(ownLocale);
   }, [ownLocale, saveLocale]);
+  // 対話の言語は音声入力の認識に使う。ダミーの利用者と読めていないときは、表示の言語にする
+  const [conversationLanguage, setConversationLanguage] = useState(() =>
+    deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? null : (state.self.user.conversation_language ?? null),
+  );
   const apply = useCallback(
-    ({ locale, timeZone }: DisplaySettings) => {
+    ({ locale, timeZone, conversationLanguage: language }: DisplaySettings) => {
       saveLocale?.(locale);
       setI18n((now) => withSettings(now, locale, timeZone));
+      if (language !== undefined) setConversationLanguage(language);
     },
     [saveLocale],
   );
@@ -1015,11 +1025,13 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
   }, [i18n.locale]);
   return (
     <I18nContext value={i18n}>
-      <SettingsContext value={apply}>
-        <StaleContext value={stale ? (appUpdate ?? null) : null}>
-          <Content deps={deps} state={state} />
-        </StaleContext>
-      </SettingsContext>
+      <ConversationLanguageContext value={conversationLanguage}>
+        <SettingsContext value={apply}>
+          <StaleContext value={stale ? (appUpdate ?? null) : null}>
+            <Content deps={deps} state={state} />
+          </StaleContext>
+        </SettingsContext>
+      </ConversationLanguageContext>
     </I18nContext>
   );
 }

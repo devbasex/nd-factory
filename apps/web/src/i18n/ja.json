@@ -33,6 +33,17 @@
       "resize": "左ペインの幅",
       "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す"
     },
+    "panels": {
+      "menuOf": "{{name}} のパネルの操作",
+      "splitRight": "右に分ける",
+      "splitDown": "下に分ける",
+      "moveTo": "{{name}} へ移動",
+      "maximize": "最大化する",
+      "restore": "元の大きさに戻す",
+      "close": "このパネルを閉じる",
+      "reset": "初めの配置に戻す",
+      "resize": "パネルの境目"
+    },
     "teams": {
       "label": "チーム",
       "all": "すべてのチーム",
@@ -403,6 +414,7 @@
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
     }
   },
@@ -3156,6 +3168,27 @@
         "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください",
         "asked": "質問への回答を待たずに渡します。1 分たっても渡らないときは、ターミナルで会話を確認してください"
       },
+      "voice": {
+        "start": "音声入力を始める",
+        "cancel": "取り消す",
+        "done": "入力する",
+        "recording": "録音中 {{elapsed}}",
+        "where": "音声はブラウザーの音声認識へ送られます",
+        "whereMore": "音声は nd-factory には送られず、残りません。ブラウザーが自分の会社の音声認識へ送ることがあります（Chrome は Google、Edge は Microsoft、Safari は Apple）。端末の中で認識するときは送られません。入力した文字は、送るまでどこにも送られません。",
+        "started": "録音を始めました。話し終えたら「入力する」を押してください。Esc で取り消します",
+        "inserted": "{{count}} 文字を入力しました",
+        "cancelled": "音声入力を取り消しました",
+        "failure": {
+          "unsupported": "このブラウザーは音声入力に対応していません。Chrome か Safari で開くか、キーボードのマイクで話してください",
+          "not-allowed": "マイクが許可されていません。ブラウザーのサイトの設定でマイクを許可してから、もう一度押してください",
+          "service-not-allowed": "この端末では音声認識が切られています。端末の設定で音声入力を有効にしてください",
+          "audio-capture": "マイクが見つかりません。マイクを接続してから、もう一度押してください",
+          "offline": "オフラインのため音声入力は使えません。オンラインになると使えます",
+          "no-speech": "声を認識できませんでした。もう一度押して話してください",
+          "language-not-supported": "このブラウザーは、選んだ対話の言語の音声入力に対応していません",
+          "failed": "音声入力を始められませんでした。もう一度押してください"
+        }
+      },
       "commands": {
         "label": "命令の候補",
         "compact": "会話を要約して、使っている文脈を減らします",
@@ -3181,7 +3214,7 @@
     "editor": {
       "readonly": "Claude が作業中です。終わると編集できます",
       "mainPlace": "実行の作業場所が残っていないので、メインの作業場所のファイルを開きました。差分のバージョンと違うことがあります",
-      "openFailed": "この行を開けませんでした。nd ランタイムを更新するか、エディターの中でファイルを開いてください",
+      "openFailed": "このファイルを開けませんでした。見つからないか、10 MB を超えるか、文字でないファイルか、作業場所の外にあります",
       "openHere": "エディターで開く",
       "github": "GitHub",
       "wide": "広げる",
@@ -3189,6 +3222,23 @@
       "machineSettings": "PC の設定",
       "openAnyway": "それでも開く",
       "reconnect": "接続し直す",
+      "empty": "会話や資料のファイルの名前を押すと、ここでその行を開きます",
+      "connecting": "エディターに接続しています",
+      "files": "開いているファイル",
+      "saved": "保存済み",
+      "unsaved": "保存していない変更",
+      "readOnlyState": "読むだけ",
+      "save": "保存",
+      "saveFailed": "保存できませんでした。接続を確認して、もう一度保存してください",
+      "conflict": "このファイルを AI が変更しました。あなたの保存していない変更があります",
+      "showDiff": "差分を見る",
+      "takeTheirs": "AI の変更を読む",
+      "overwrite": "自分の変更で上書き",
+      "diffNote": "左が AI の変更、右があなたの変更です。塊ごとに左から右へ採れます",
+      "takeTheirsDiff": "AI の方を採る",
+      "saveMine": "自分の方で保存",
+      "diffTheirs": "AI の変更（ファイル）",
+      "diffMine": "あなたの変更（保存前）",
       "blocks": {
         "stopped": "セッションが停止中なので、エディターを開けません。再開すると開きます",
         "disconnected": "PC と接続していません。PC と接続すると開けます",
@@ -3200,15 +3250,12 @@
       }
     },
     "approval": {
-      "card": "承認の依頼: {{title}}",
       "read": "承認資料を読む",
       "ask": "質問する",
       "askDraft": "「{{title}}」の承認資料について質問です。",
       "waiting": "承認待ち",
       "empty": "この会話で待っている承認はありません。",
-      "noRun": "この実行は見つかりません",
-      "openList": "一覧で回答する",
-      "settled": "もう回答を待っていません"
+      "noRun": "この実行は見つかりません"
     },
     "queue": {
       "band": {
@@ -3224,7 +3271,6 @@
         "approvalsUnreadable": "承認を読めません（更新が必要）"
       },
       "group": {
-        "human_work": "マージ後の確認待ち",
         "failed": "失敗",
         "running": "実行中",
         "elsewhere": "ほかの PC が実行中",
@@ -3236,7 +3282,6 @@
         "ci_merge": "CI・マージ待ち"
       },
       "groupNote": {
-        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません",
         "ci_merge": "スロットを返して CI とマージを待つ実行と、リリースです。同時実行の上限に数えません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
@@ -3308,14 +3353,20 @@
       "summary": {
         "stoppedAt": "{{step}} で停止",
         "blockedBy": "{{issues}} の完了を待っています",
-        "verifyQueued": "確認の Issue {{name}} が順番待ち",
-        "conditions_one": "確認すること {{count}} 件",
-        "conditions_other": "確認すること {{count}} 件",
+        "verifies_one": "確認 · {{count}} 件",
+        "verifies_other": "確認 · {{count}} 件",
         "answer": "回答する",
         "handle": "対処する"
       },
       "label": {
         "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "{{name}} の状況（{{label}}）を開く"
       },
@@ -3399,7 +3450,6 @@
       }
     },
     "ask": {
-      "card": "質問: {{title}}",
       "read": "判断資料を読む",
       "decide": "決めること",
       "blocked": "なぜ聞いているか",
@@ -3517,7 +3567,6 @@
       "timedOut": "オーガナイザーが期限までに捌かなかったため、出された形のまま出しています"
     },
     "verify": {
-      "card": "検証依頼: {{title}}",
       "read": "手順を読む",
       "target": "対象",
       "targetValue": "{{ref}} {{title}}（{{version}}）",

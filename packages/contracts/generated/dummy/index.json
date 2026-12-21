@@ -134,6 +134,7 @@
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
   "audit_records.list": "audit_records.list.json",
+  "feature_flags.get": "feature_flags.get.json",
   "organizers.list": "organizers.list.json",
   "organizers.get": "organizers.get.json",
   "organizers.create": "organizers.create.json",

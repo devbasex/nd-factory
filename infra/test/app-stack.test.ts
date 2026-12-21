@@ -9,7 +9,7 @@ import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
+import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, FEATURE_FLAG_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
 import { checkTemplateStage } from "../lib/assembly-check.ts";
 import { confirmationStage } from "../lib/confirmation-stage.ts";
@@ -191,6 +191,7 @@ describe("AppStack（client_id なし）", () => {
         "NOTICES_TABLE",
         "NOTIFY_SECRET_PREFIX",
         "PROJECTS_TABLE",
+        "SAAS_TABLE",
         "SECRETS_KEY_ID",
         "SECRETS_TABLE",
         "SPRINTS_TABLE",
@@ -255,7 +256,7 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets・editor-tickets の 12 で、db-teams などは残る", () => {
+  it("DynamoDB の表は db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets・db-saas・editor-tickets の 13 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-db-audit",
@@ -265,6 +266,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-local",
       "acme-test-db-notices",
       "acme-test-db-projects",
+      "acme-test-db-saas",
       "acme-test-db-secrets",
       "acme-test-db-sprints",
       "acme-test-db-teams",
@@ -359,13 +361,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しの POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8 + 1);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -702,6 +704,8 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
       expect(tableActions("acme-test-api-fn", table), table).toEqual(TABLE_ACTIONS);
     }
     expect(tableActions("acme-test-api-fn", "audit")).toEqual(["PutItem", "Query"]);
+    // フィーチャートグルの値は読むだけ（#1750）
+    expect(tableActions("acme-test-api-fn", "saas")).toEqual(["Query"]);
     const queries = JSON.stringify(statementsFor(built.template, functionNamed(built.template, "acme-test-api-fn"), "dynamodb:Query"));
     for (const table of ["teams", "projects", "sprints", "decisions", "local"]) {
       const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] }, "/index/*"]] };
@@ -1064,14 +1068,16 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
   });
 
-  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数がそのオリジンを受ける", () => {
+  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数はフロントのオリジンを受ける", () => {
     const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
     const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
     expect(config.Aliases).toBeUndefined();
     expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
     const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
     expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
-    expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
+    // エディターのパネルはフロントのオリジンから中継へつなぐ（session-editor.md の「決めたこと」のオリジン）
+    expect(variablesOf(relay())["WEB_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
+    expect(variablesOf(relay())["EDITOR_ORIGIN"]).toBeUndefined();
   });
 
   it("エディターのオリジンの応答には、viewer response の関数がフロントのオリジンと中継の URL を入れた CSP を付ける", () => {

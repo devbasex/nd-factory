@@ -6,6 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { globalFlagKey, globalFlagRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -221,6 +222,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: allowedDomainKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, domain: "*.example.com", created_at: AT },
+  },
+  global_flag: {
+    schema: globalFlagRow,
+    keyOf: globalFlagKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", on: true, updated_at: AT },
+  },
+  user_flag: {
+    schema: userFlagRow,
+    keyOf: userFlagKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: USR, on: false, updated_at: AT },
   },
   delegation_used: {
     schema: delegationUsedRow,

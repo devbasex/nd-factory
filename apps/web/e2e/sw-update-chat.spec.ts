@@ -142,7 +142,7 @@ test("切り替えの後も、同じ会話・同じパネル・同じ位置が�
   const top = () => reading.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   await expect
     .poll(async () => {
-      await reading.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 150));
+      await reading.evaluate((el) => (document.querySelector(".nd-panels .nd-body") ?? window).scrollBy(0, el.getBoundingClientRect().top - 150));
       await page.waitForTimeout(100);
       return Math.abs((await top()) - 150);
     })
@@ -170,7 +170,7 @@ for (const width of [360, 820, 1440]) {
       for (const to of [0, 1e7]) {
         // 画像や開閉で高さが変わることがあるので、落ち着くまで送り直す
         for (let i = 0; i < 4; i += 1) {
-          await page.evaluate((y) => window.scrollTo(0, y), to);
+          await page.evaluate((y) => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, y), to);
           await page.waitForTimeout(100);
         }
         const box = await page.evaluate(() => {
@@ -178,14 +178,25 @@ for (const width of [360, 820, 1440]) {
             const r = document.querySelector(selector)?.getBoundingClientRect();
             return r === undefined || r.height === 0 ? null : { top: Math.round(r.top), bottom: Math.round(r.bottom) };
           };
-          return { header: rect(".nd-header"), side: rect(".nd-side"), panel: rect(".nd-panel"), notice: rect(".nd-update"), wide: document.documentElement.scrollWidth - innerWidth };
+          // パネルの配置（1024 px 以上）では、どのパネルも組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
+          const strip = document.querySelector(".nd-panels .dv-tabs-and-actions-container")?.getBoundingClientRect();
+          return {
+            header: rect(".nd-header"),
+            side: rect(".nd-side"),
+            panel: rect(".nd-panel"),
+            notice: rect(".nd-update"),
+            strip: strip === undefined ? null : { top: Math.round(strip.top), bottom: Math.round(strip.bottom) },
+            wide: document.documentElement.scrollWidth - innerWidth,
+          };
         });
         const at = `${state} ${to}`;
         expect(box.header!.top, at).toBe(0);
-        if (box.panel !== null) expect(box.panel.top, at).toBe(box.header!.bottom);
-        if (box.notice !== null) expect(box.notice.top, at).toBe(box.header!.bottom);
+        if (box.strip !== null) expect(box.strip.top, at).toBe(box.header!.bottom);
+        const top = box.strip?.bottom ?? box.header!.bottom;
+        if (box.panel !== null) expect(box.panel.top, at).toBe(top);
+        if (box.notice !== null) expect(box.notice.top, at).toBe(top);
         // スマートフォンの幅では、左ペインを出さない
-        if (width >= 640) expect(box.side!.top, at).toBe(box.header!.bottom);
+        if (width >= 640) expect(box.side!.top, at).toBe(top);
         else expect(box.side, at).toBeNull();
         expect(box.wide, at).toBeLessThanOrEqual(0);
       }

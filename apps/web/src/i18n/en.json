@@ -33,6 +33,17 @@
       "resize": "Left pane width",
       "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
     },
+    "panels": {
+      "menuOf": "Panel actions for {{name}}",
+      "splitRight": "Split right",
+      "splitDown": "Split down",
+      "moveTo": "Move to {{name}}",
+      "maximize": "Maximize",
+      "restore": "Restore size",
+      "close": "Close this panel",
+      "reset": "Reset to the initial layout",
+      "resize": "Panel border"
+    },
     "teams": {
       "label": "Teams",
       "all": "All teams",
@@ -403,6 +414,7 @@
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
   },
@@ -3156,6 +3168,27 @@
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
       },
+      "voice": {
+        "start": "Start voice input",
+        "cancel": "Cancel",
+        "done": "Insert",
+        "recording": "Recording {{elapsed}}",
+        "where": "Audio is sent to the browser's speech recognition",
+        "whereMore": "Audio is not sent to or kept by nd-factory. The browser may send it to its vendor's speech recognition (Google for Chrome, Microsoft for Edge, Apple for Safari). Nothing is sent when recognition runs on the device. Inserted text is not sent anywhere until you send the message.",
+        "started": "Recording started. Press \"Insert\" when you finish speaking. Press Esc to cancel",
+        "inserted": "Inserted {{count}} characters",
+        "cancelled": "Voice input cancelled",
+        "failure": {
+          "unsupported": "This browser does not support voice input. Open it in Chrome or Safari, or use the microphone on your keyboard",
+          "not-allowed": "The microphone is not allowed. Allow it in the browser's site settings, then press again",
+          "service-not-allowed": "Speech recognition is turned off on this device. Turn on dictation in the device settings",
+          "audio-capture": "No microphone was found. Connect a microphone, then press again",
+          "offline": "Voice input is not available offline. It will work once you are connected",
+          "no-speech": "No speech was heard. Press again and speak",
+          "language-not-supported": "This browser does not support voice input in your conversation language",
+          "failed": "Voice input could not start. Press again"
+        }
+      },
       "commands": {
         "label": "Commands",
         "compact": "Summarize the conversation to free up context",
@@ -3181,7 +3214,7 @@
     "editor": {
       "readonly": "Claude is working. You can edit once it finishes",
       "mainPlace": "The run's working folder is gone, so the file in the main working folder was opened. It may differ from the version in the diff",
-      "openFailed": "Could not open this line. Update the nd runtime, or open the file inside the editor",
+      "openFailed": "Could not open this file. It was not found, is larger than 10 MB, is not text, or is outside the working folder",
       "openHere": "Open in the editor",
       "github": "GitHub",
       "wide": "Expand",
@@ -3189,6 +3222,23 @@
       "machineSettings": "Machine settings",
       "openAnyway": "Open anyway",
       "reconnect": "Reconnect",
+      "empty": "Select a file name in the conversation or a material to open that line here",
+      "connecting": "Connecting to the editor",
+      "files": "Open files",
+      "saved": "Saved",
+      "unsaved": "Unsaved changes",
+      "readOnlyState": "Read only",
+      "save": "Save",
+      "saveFailed": "Could not save. Check the connection and save again",
+      "conflict": "AI changed this file. You have unsaved changes",
+      "showDiff": "View diff",
+      "takeTheirs": "Load AI's changes",
+      "overwrite": "Overwrite with my changes",
+      "diffNote": "Left is AI's change, right is yours. You can take each block from left to right",
+      "takeTheirsDiff": "Take AI's version",
+      "saveMine": "Save mine",
+      "diffTheirs": "AI's change (file)",
+      "diffMine": "Your change (unsaved)",
       "blocks": {
         "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
         "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
@@ -3200,15 +3250,12 @@
       }
     },
     "approval": {
-      "card": "Approval request: {{title}}",
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
-      "noRun": "This run was not found",
-      "openList": "Answer in the list",
-      "settled": "No longer waiting for an answer"
+      "noRun": "This run was not found"
     },
     "queue": {
       "band": {
@@ -3224,7 +3271,6 @@
         "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
-        "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
         "elsewhere": "Running on another machine",
@@ -3236,7 +3282,6 @@
         "ci_merge": "Waiting for CI and merge"
       },
       "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed",
         "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
@@ -3308,14 +3353,20 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "verifyQueued": "Check {{name}} is queued",
-        "conditions_one": "{{count}} thing to check",
-        "conditions_other": "{{count}} things to check",
+        "verifies_one": "Check · {{count}} issue",
+        "verifies_other": "Check · {{count}} issues",
         "answer": "Answer",
         "handle": "Handle"
       },
       "label": {
         "ciWait": "CI wait",
+        "phase": {
+          "resolving_conflict": "Resolving conflict",
+          "fixing": "Fixing CI failure",
+          "waiting_slot": "Waiting to retake a slot",
+          "waiting_others": "Waiting for earlier merges",
+          "waiting_ci": "CI wait"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "Show the status of {{name}} ({{label}})"
       },
@@ -3399,7 +3450,6 @@
       }
     },
     "ask": {
-      "card": "Question: {{title}}",
       "read": "Read the decision material",
       "decide": "What to decide",
       "blocked": "Why this is asked",
@@ -3517,7 +3567,6 @@
       "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
     },
     "verify": {
-      "card": "Verification request: {{title}}",
       "read": "Read the steps",
       "target": "Target",
       "targetValue": "{{ref}} {{title}} ({{version}})",
