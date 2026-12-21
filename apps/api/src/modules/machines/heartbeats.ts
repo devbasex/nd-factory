@@ -191,6 +191,10 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
     return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
   });
+  // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
+  // 書けなければ受けたと返さず、nd ランタイムは印を残して次の回に送り直す
+  const stop = request.stop;
+  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop.sessions, nowMs)) : null;
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
@@ -224,7 +228,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
       ...flagged("has_inputs", hasInputs),
       ...approvalsReply,
-      ...flagged("has_session_instructions", hasSessionInstructions),
+      ...flagged("has_session_instructions", hasSessionInstructions || resumed === true),
+      ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),

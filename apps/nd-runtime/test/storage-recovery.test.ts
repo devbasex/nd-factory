@@ -71,7 +71,7 @@ function world(options: WorldOptions) {
       allowedAt["resume"] = keeper?.allowed() ?? false;
       events.push(`resume:${ids.join(",")}`);
     },
-    userStopped: () => options.userStopped === true,
+    userStopped: async () => options.userStopped === true,
     now: () => clock,
     wait: async (ms) => {
       clock += ms;

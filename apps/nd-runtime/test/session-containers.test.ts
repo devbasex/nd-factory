@@ -247,6 +247,22 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("PC を休ませている間は、再開・続きの実行の指示を行わずに machine_stopped で返し、止める指示は行う（#1721）", async () => {
+    const docker = fakeDocker();
+    let stopped = false;
+    const m = manager(docker, { machineStopped: async () => stopped });
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    stopped = true;
+    docker.calls.length = 0;
+
+    const refused = await process(m, instruction({ generation: 3 }), instruction({ kind: "run", generation: 4, issue: 7 }));
+
+    expect(refused.filter((r) => r.kind === "failed").map((r) => (r.kind === "failed" ? r.problem.code : null))).toEqual(["machine_stopped", "machine_stopped"]);
+    expect(docker.calls.filter((c) => c[0] === "start" || c[0] === "create" || c[0] === "run")).toEqual([]);
+    expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
+  });
+
   it("強制で止めると、session.sh の stop に force を渡し、区切れなくてもコンテナを止める（#1494）", async () => {
     const docker = fakeDocker();
     const problems: string[] = [];
@@ -719,6 +735,19 @@ describe("始める・停止・再開・削除", () => {
     await m.keepCollector();
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
     expect(docker.calls.filter((c) => c[0] === "update")).toHaveLength(1);
+  });
+
+  it("PC を休ませている間は、止めた収集コンテナを起こさない（#1721）", async () => {
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: [] });
+    const runner: CommandRunner = async (args, opts) => (args[0] === "container" && args.some((a) => a.includes("RestartPolicy")) ? ok(`${docker.containers.get("nd-relay-collector")?.running} no\n`) : await docker.runner(args, opts));
+    let stopped = true;
+    const m = manager(docker, { docker: runner, machineStopped: async () => stopped });
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    stopped = false;
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
   });
 
   it("新しい指示が来たら、始める途中の指示をやめる", async () => {
@@ -2322,6 +2351,23 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
     expect(server.heartbeats.at(-1)?.containers?.state).toBe("storage_reserving");
     expect(docker.calls.filter((c) => c[0] === "run" || c[0] === "start" || c[0] === "build")).toEqual([]);
+  });
+});
+
+describe("PC を休ませている間の常駐（#1721）", () => {
+  it("起動し直しても収集コンテナを起こさず、戻したら起こす", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, dir } = h;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: [] });
+    const runner: CommandRunner = async (args, opts) => (args[0] === "container" && args.some((a) => a.includes("RestartPolicy")) ? ok(`${docker.containers.get("nd-relay-collector")?.running} no\n`) : await docker.runner(args, opts));
+    const stopFile = join(dir, "stop.json");
+    await writeFile(stopFile, JSON.stringify({ kind: "rest", generation: 2, stopped_at: "2026-12-21T03:30:00.000Z", from: "pc", sessions: [], phase: "stopped", left: [] }));
+    h.start({ collector: createCollectorContext(runner, {}, join(dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.heartbeats.length >= 2);
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    await rm(stopFile);
+    await h.runUntil(() => docker.containers.get("nd-relay-collector")?.running === true);
   });
 });
 

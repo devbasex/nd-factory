@@ -169,6 +169,7 @@ import {
   type SnapshotContainer,
   type SnapshotSession,
 } from "./status.ts";
+import { isMachineStopped, settleStart, type StopMark, stopMarkCopy } from "./pc-stops.ts";
 import { watchFiles } from "./tail.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf, typeCommand } from "./terminal.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
@@ -732,6 +733,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     receiveHandoff: handoffReceiver.receive,
     forgetCloudTokens: cloudTokenKeeper.forget,
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
+    machineStopped: async () => await isMachineStopped(dir),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
     // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（session-images.md の「守り」）
@@ -761,8 +763,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
     // 止まる前に動いていたセッションを PC だけで再開する口は、まだ無い（disk-space.md の「Docker が止まったときの復旧」）。数だけを残し、利用者がフロントから再開する
     resume: async (ids) => logger.warn("storage_sessions_not_resumed", { count: ids.length }),
-    // #1721 の「休ませる」「終了する」はまだ無い。できたら、止めている間を返す
-    userStopped: () => false,
+    userStopped: async () => await isMachineStopped(dir),
     now,
     wait: async (ms) => await sleep(ms, signal),
     logger,
@@ -1805,8 +1806,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** ハートビートの要求。変わったものと、送っていない結果だけを足す */
-  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[]): HeartbeatRequest => ({
+  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], stop: StopMark | null): HeartbeatRequest => ({
     ...base,
+    ...(stop === null ? {} : { stop }),
     ...(containers === undefined ? {} : { containers }),
     ...(queues.length === 0 ? {} : { queues }),
     ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }),
@@ -1823,16 +1825,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
   };
 
-  /** 収集コンテナを整えたときの判定。Docker が使えない間は null */
+  /** 収集コンテナを整えたときに、起こしてよかったか（予備タンクを確かめてあり、PC を休ませていない）。Docker が使えない間は null */
   let collectorKeptFor: boolean | null = null;
   /** ハートビートで送るセッションのコンテナ。一時停止の間は読まない。読んだら、コンテナの中の hook・バトラー・待ちを整える */
   const heartbeatContainers = async (): Promise<HeartbeatContainers | undefined> => {
     const read = paused ? undefined : await sessionContainers.state();
-    // 収集コンテナの再起動の設定を外し、止まっていれば起こす（起こすのは予備タンクを確かめた後だけ）。
+    // 収集コンテナの再起動の設定を外し、止まっていれば起こす（起こすのは予備タンクを確かめた後で、PC を休ませていない間だけ）。
     // Docker が使えるようになった回と、判定が変わった回だけ打つ
+    const startable = keeper.allowed() && !(await isMachineStopped(dir));
     if (read?.state !== "ready") collectorKeptFor = null;
-    else if (collectorKeptFor !== keeper.allowed()) {
-      collectorKeptFor = keeper.allowed();
+    else if (collectorKeptFor !== startable) {
+      collectorKeptFor = startable;
       await sessionContainers.keepCollector();
     }
     const containers = read === undefined ? undefined : { ...read, state: keeper.hostState(read.state) };
@@ -1853,7 +1856,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const containers = await heartbeatContainers();
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults);
+    // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
+    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await stopMarkCopy(dir));
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
@@ -1869,6 +1873,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     rememberReported(body.sessions, containers);
     observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
+    // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
+    if (response?.stop_seen !== undefined) await settleStart(dir, response.stop_seen);
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
     markHeartbeatSent(body, orderResults);
     await persist();

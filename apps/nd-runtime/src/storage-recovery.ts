@@ -111,7 +111,7 @@ export type ReserveKeeperDeps = {
   /** 止まる前に動いていたセッションを再開する */
   resume(sessionIds: readonly string[]): Promise<void>;
   /** 利用者が「休ませる」「終了する」（#1721）で止めている間か。この間は予備タンクを消さない */
-  userStopped(): boolean;
+  userStopped(): Promise<boolean>;
   now(): number;
   wait(ms: number): Promise<void>;
   logger: Pick<Logger, "info" | "warn" | "error">;
@@ -203,7 +203,7 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
     const desktop = await deps.desktopRunning(kind);
     const full = reading !== null && reading.freeBytes < deps.reserve.sizeBytes;
     // 利用者が終えた Docker・空きのある停止・利用者が止めている間は、消さず起こさない。止まっていることだけを残す
-    if (desktop === false || !full || deps.userStopped() || !(await deps.reserve.verified())) {
+    if (desktop === false || !full || (await deps.userStopped()) || !(await deps.reserve.verified())) {
       enter("docker_stopped", { desktop: desktop === null ? "none" : String(desktop), full: String(full) });
       return;
     }
