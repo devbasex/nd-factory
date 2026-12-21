@@ -219,7 +219,7 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
 
 /** e2e を打つかを決めるジョブの鍵と、文書だけの Pull Request でシャードとまとめのジョブを飛ばす条件（#1779） */
 const E2E_SCOPE_JOB = "e2e-scope";
-const E2E_SHARD_IF = "${{ needs.e2e-scope.outputs.e2e == 'true' }}";
+const E2E_SHARD_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}";
 const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 
 /**
@@ -345,6 +345,21 @@ const SCHEDULE_PERMISSIONS: Record<string, Record<string, string>> = {
   [SCHEDULE_NOTIFY_JOB]: { actions: "read", contents: "read", issues: "write" },
 };
 
+/** 暗黙の success() を外す状態の関数。飛ばされた先祖があっても、if の残りで動くかを決める */
+const STATUS_FUNCTIONS = ["!cancelled()", "always()"];
+
+/** `needs` をたどって、ジョブの先祖（直に待つものも含む）の鍵を集める */
+export function ancestorsOf(jobs: Record<string, Job | null | undefined>, id: string): Set<string> {
+  const found = new Set<string>();
+  const queue = [...needsOf(jobs[id])];
+  for (let need = queue.shift(); need !== undefined; need = queue.shift()) {
+    if (found.has(need)) continue;
+    found.add(need);
+    queue.push(...needsOf(jobs[need]));
+  }
+  return found;
+}
+
 /** 定期の回の時刻（UTC の時）。1 日 3 回 */
 const SCHEDULE_HOURS = [0, 5, 10];
 
@@ -399,6 +414,11 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
   );
   for (const [id, job] of roots) {
     if (JSON.stringify(needsOf(job)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) || job?.if !== FULL_IF) found.push(`jobs.${id}#full`);
+  }
+  // schedule-scope は定期の回のほかでは飛ばされる。if に状態の関数が無いと暗黙の success() が先祖まで見て、子孫のジョブがいつも飛ぶ（PR #1837）
+  for (const [id, job] of Object.entries(jobs)) {
+    if (id === SCHEDULE_SCOPE_JOB || !ancestorsOf(jobs, id).has(SCHEDULE_SCOPE_JOB)) continue;
+    if (typeof job?.if !== "string" || !STATUS_FUNCTIONS.some((fn) => (job.if as string).includes(fn))) found.push(`jobs.${id}#status`);
   }
 
   const notify = jobs[SCHEDULE_NOTIFY_JOB];
@@ -1247,7 +1267,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]\n";
   const GATE_NEEDS_LINE = "    needs: [e2e-scope, e2e-shard]\n";
   const GATE_IF_LINE = "    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}\n";
-  const SHARD_IF_LINE = "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n";
+  const SHARD_IF_LINE = "    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n";
   const SHARD_MATRIX_WORKFLOW = [
     "on: pull_request",
     "jobs:",
@@ -1333,7 +1353,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],
     ["まとめのジョブの needs を外す", [[GATE_NEEDS_LINE, ""]], ["jobs.e2e#needs"]],
     ["シャードの if を消す（文書だけでも e2e を打つ）", [[SHARD_IF_LINE, ""]], ["jobs.e2e-shard#scope"]],
-    ["シャードを出力が false でないときに動かす", [[SHARD_IF_LINE, "    if: ${{ needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e-shard#scope"]],
+    ["シャードを出力が false でないときに動かす", [[SHARD_IF_LINE, "    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e-shard#scope"]],
     ["まとめのジョブを always() だけにする（文書だけでもシャードの飛ばしで落ちる）", [[GATE_IF_LINE, "    if: ${{ always() }}\n"]], ["jobs.e2e#scope"]],
     ["e2e を打つかを決める手順の基点を push の値にする", [["PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}", "PR_BASE_SHA: ${{ github.event.before }}"]], ["jobs.e2e-scope#run"]],
     ["e2e を打つかを決めるジョブの履歴を浅くする", [[/( {2}e2e-scope:\n(?:.*\n)*? {10})fetch-depth: 0\n/, "$1fetch-depth: 1\n"]], ["jobs.e2e-scope#run"]],
@@ -1416,6 +1436,14 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
     expect(scheduleViolations(ci())).toEqual([]);
   });
 
+  it("ancestorsOf は needs をたどって先祖を集め、輪があっても止まる", () => {
+    const jobs = { a: {}, b: { needs: "a" }, c: { needs: ["b"] }, d: { needs: ["d", "c"] } } as Record<string, Job>;
+    expect([...ancestorsOf(jobs, "c")].sort()).toEqual(["a", "b"]);
+    expect([...ancestorsOf(jobs, "d")].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...ancestorsOf(jobs, "a")]).toEqual([]);
+    expect([...ancestorsOf(loadWorkflowFile(ROOT, CI_PATH).doc.jobs ?? {}, "e2e-shard")].sort()).toEqual(["e2e-scope", "schedule-scope"]);
+  });
+
   it.each<[string, string[], ReturnType<typeof cronHours>]>([
     ["1 行に 3 つの時", ["23 0,5,10 * * *"], { hours: [0, 5, 10], onTheHour: false }],
     ["3 行", ["7 10 * * *", "7 0 * * *", "7 5 * * *"], { hours: [0, 5, 10], onTheHour: false }],
@@ -1437,7 +1465,7 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
     [
       "synth を schedule-scope の失敗で飛ばす（流す側に倒れない）",
       [[/( {2}synth:\n {4}needs: \[schedule-scope\]\n) {4}if: .*\n/, "$1    if: ${{ needs.schedule-scope.outputs.full == 'true' }}\n"]],
-      ["jobs.synth#full"],
+      ["jobs.synth#full", "jobs.synth#status"],
     ],
     [
       "schedule-notify が e2e-screens を待たない",
@@ -1449,6 +1477,9 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
       [["github.event_name == 'schedule' && contains(needs.*.result, 'failure')", "contains(needs.*.result, 'failure')"]],
       ["jobs.schedule-notify#needs"],
     ],
+    ["シャードの if から !cancelled() を外す（schedule-scope が飛ばされた回でシャードがいつも飛ぶ。PR #1837）", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n"]], ["jobs.e2e-shard#status"]],
+    ["シャードの if を消す", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", ""]], ["jobs.e2e-shard#status"]],
+    ["まとめのジョブの if を success() にする", [["    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}\n", "    if: ${{ success() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e#status"]],
     ["schedule-notify の手順を替える", [["ci-schedule.ts notify", "ci-schedule.ts other"]], ["jobs.schedule-notify#run"]],
     ["schedule-scope に issues: write を足す", [["      actions: read\n      contents: read\n    outputs:", "      actions: read\n      contents: read\n      issues: write\n    outputs:"]], ["jobs.schedule-scope#permissions"]],
     ["schedule-notify の issues: write を外す", [["      contents: read\n      issues: write\n", "      contents: read\n"]], ["jobs.schedule-notify#permissions"]],

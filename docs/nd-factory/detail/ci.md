@@ -51,9 +51,7 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 
 ### e2e に関わらない Pull Request
 
-変えたファイルがすべて e2e の読まない置き場にある Pull Request では、分けた e2e とまとめのジョブ `e2e` を飛ばす。e2e の読まない置き場は、`tools/checks/src/e2e-scope.ts` の `OUTSIDE_E2E` の表と `.md` のファイルである。文書（`docs/`）・CDK のスタック（`infra/`）・各置き場の単体テスト（`apps/*/test/`・`packages/*/test/`）・検査のスクリプトとテスト（`tools/`。Playwright の設定が読む `tools/test/support/` を除く）・e2e を打たないワークフローと CI の設定（`.github/` の `ci.yml` のほか）・NDF と AI の設定（`.ndf/`・`.claude/`）・手元と静的の検査の設定がそれに当たる。
-
-e2e が読むのは、`apps/web` と、それが import する `packages/*` の `src` と生成物・e2e がパスで読む `apps/api/src`（手元の会話の API）と `apps/nd-runtime/src`（nd ランタイム）・ロックファイルと根の設定（`package.json`・`package-lock.json`・`.node-version`・`tsconfig.base.json`）・`ci.yml` である。表に無い置き場は、e2e が読むか決められないので打つ側に倒す。置き場を足したときに e2e が読まないと分かれば、表に足す。
+変えたファイルがすべて e2e の読まない置き場にある Pull Request では、分けた e2e とまとめのジョブ `e2e` を飛ばす。e2e の読まない置き場は、`tools/checks/src/e2e-scope.ts` の `OUTSIDE_E2E` の表と `.md` のファイルである。e2e が読むのは、`apps/web` とそれが import する `packages/*`・e2e がパスで読む `apps/api/src` と `apps/nd-runtime/src`・ロックファイルと根の設定・`ci.yml` で、これらは表に入れない。表に無い置き場は、e2e が読むか決められないので打つ側に倒す。
 
 - 小さいジョブ `e2e-scope` が、基点と先端の分岐点からの差を `tools/checks/src/e2e-scope.ts` で読み、打つか（`e2e=true`・`e2e=false`）を出す。差が 0 件のときと、`main` への push・`develop` の定期と手動の実行では、いつも打つ
 - 飛ばしたジョブは GitHub も NDF も成功と数えるので、必須のチェック `e2e` は通る
@@ -65,6 +63,7 @@ e2e が読むのは、`apps/web` と、それが import する `packages/*` の 
 `develop` の全体の `ci` は、`schedule` で 1 日 3 回（UTC の 0・5・10 時台。GitHub の定期の起動が混む毎時 0 分は避ける）と、`workflow_dispatch`（手動）で流す。既定のブランチが `develop` なので、定期の回は `develop` の先頭のコミットで動く。
 
 - 最初のジョブ `schedule-scope` は定期の回だけで動き、先頭のコミットで定期か手動の全体の回が既に成功していれば `full=false` を出す（`tools/checks/src/ci-schedule.ts scope`）。ほかのジョブは `schedule-scope` を待ち、`full=false` のときだけ飛ぶので、マージの無かった間の定期の回は最初のジョブだけで終わる。Pull Request・push・手動では `schedule-scope` が飛ばされて出力が空になり、ほかのジョブは動く。`schedule-scope` が落ちたときも出力が空になり、流す側に倒れる
+- `schedule-scope` を先祖に持つジョブ（`e2e-shard` のように間に別のジョブを挟むものも）の `if` には `!cancelled()` か `always()` を付ける。状態の関数が無いと GitHub が暗黙の `success()` を掛けて先祖まで見るので、`schedule-scope` が飛ばされた回でいつも飛ぶ。外れると CI の定義のテストが落ちる
 - 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる（`tools/checks/src/ci-schedule.ts notify`）。落ちたジョブ・実行の URL・前に成功した全体の回からのコミットの範囲を書く。同じ題の開いた Issue があれば、コメントを足す。`issues: write` はこのジョブにだけ与える
 - 題は、NDF の `ndf supervisor` が既定のブランチの定期実行で落ちたチェックに使う題（`デフォルトブランチ develop の必須でないチェックが落ちている`）と同じにする。`ndf supervisor` は同じ題の Issue を使い回し、`## 落ちたチェック` の章を今の失敗に置き換えるので、同じ失敗で Issue が 2 件にならない。使い回すのは、持ち主・メンバー・共同作業者か GitHub Actions が作った Issue だけにする（外の人が同じ題で作った Issue に書かない）
 - 定期の回の失敗は、NDF がマージを止めない失敗として扱う（定期実行で動いたチェックは、マージを止める落ちたチェックに数えない）
