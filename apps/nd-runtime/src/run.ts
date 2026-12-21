@@ -140,7 +140,7 @@ import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type 
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
-import { createEditorLinks, type EditorLinkDeps, organizerStates } from "./editor.ts";
+import { createEditorLinks, type EditorLinkDeps } from "./editor.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
@@ -809,7 +809,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const editorLinks = createEditorLinks({
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
-    docker: sessionDocker,
     container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
     log: (kind, fields) => log(kind, fields),
   });
@@ -1893,8 +1892,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const orderResults = [...queueOrders.results()];
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
     const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await stopMarkCopy(dir));
-    // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
-    editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";

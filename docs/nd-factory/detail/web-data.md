@@ -240,7 +240,6 @@ TanStack Query と SWR は、どちらも広く使われ保守も活発だが、
 | `app/compose.ts` | 大域の `fetch`。取り出して各部品へ渡す。API が出した期限付きの送り先へファイルを直に送る口（`postForm`）もここで作る |
 | `sw/service-worker.ts` | 大域の `fetch`。フロントの殻と設定の値だけを読む |
 | `offline/api-transport.ts`・`app/boot.ts` | 渡された関数 |
-| `editor-page/loader.ts`・`editor-page/service-worker.ts` | 大域の `fetch`。[エディターのページ](session-editor.md#エディターのページ) の設定の値（同じオリジンの `config.json`）だけを読む |
 
 検査は型でなく構文で行う。`{ fetch }` の形で受けると、型からは大域のものと見分けられない。除外の注釈で通さない。実行のときに名前を組む書き方は検査で見えないので、レビューで見る。
 
