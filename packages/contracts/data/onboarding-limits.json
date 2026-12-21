@@ -1,0 +1,6 @@
+{
+  "questions": { "standard": 6, "beginner": 4 },
+  "probes": { "standard": 5, "beginner": 3 },
+  "options": { "min": 2, "max": 4 },
+  "first_scope": 5
+}

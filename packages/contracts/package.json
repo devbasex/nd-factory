@@ -49,7 +49,8 @@
     "./version": "./src/version.ts",
     "./git-version": "./scripts/git-version.ts",
     "./wording": "./src/wording.ts",
-    "./document-outline": "./src/document-outline.ts"
+    "./document-outline": "./src/document-outline.ts",
+    "./onboarding": "./src/onboarding.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

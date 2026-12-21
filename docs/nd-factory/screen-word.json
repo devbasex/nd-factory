@@ -637,7 +637,7 @@
       ]
     },
     "apps/web/e2e/mission.spec.ts": {
-      "lines": 12,
+      "lines": 11,
       "reasons": [
         "pending"
       ]
@@ -2403,7 +2403,7 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 7,
+      "lines": 4,
       "reasons": [
         "pending"
       ]
@@ -2422,12 +2422,6 @@
         "physical"
       ]
     },
-    "docs/nd-factory/detail/api.md": {
-      "lines": 21,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/ci.md": {
       "lines": 6,
       "reasons": [
@@ -2442,46 +2436,16 @@
         "pending"
       ]
     },
-    "docs/nd-factory/detail/core.md": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/cost.md": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/database.md": {
-      "lines": 8,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/decisions.md": {
       "lines": 87,
       "reasons": [
         "pending"
       ]
     },
-    "docs/nd-factory/detail/dev-containers.md": {
-      "lines": 17,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/documents.md": {
-      "lines": 25,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/leak-check.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/local-conversation.md": {
@@ -2515,38 +2479,19 @@
     "docs/nd-factory/detail/machines.md": {
       "lines": 9,
       "reasons": [
-        "physical",
-        "pending"
+        "physical"
       ]
     },
-    "docs/nd-factory/detail/mission-mode.md": {
-      "lines": 11,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/mock-viewer.md": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/ndf-contract.md": {
+    "docs/nd-factory/detail/organizer.md": {
       "lines": 1,
       "reasons": [
         "pending"
       ]
     },
-    "docs/nd-factory/detail/organizer.md": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/runner.md": {
-      "lines": 15,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/secrets.md": {
@@ -2577,7 +2522,7 @@
       ]
     },
     "docs/nd-factory/detail/signin.md": {
-      "lines": 26,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2590,9 +2535,9 @@
       ]
     },
     "docs/nd-factory/detail/verify-browser.md": {
-      "lines": 9,
+      "lines": 3,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/web-data.md": {
@@ -2602,7 +2547,7 @@
       ]
     },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 82,
+      "lines": 78,
       "reasons": [
         "pending"
       ]
@@ -2614,7 +2559,7 @@
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 53,
+      "lines": 52,
       "reasons": [
         "pending"
       ]
@@ -3052,7 +2997,7 @@
       ]
     },
     "docs/nd-factory/verification-browser.md": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "other_product",
         "pending"

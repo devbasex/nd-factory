@@ -97,8 +97,8 @@ const EXPECTED: Record<string, FunctionShape> = {
   // PC から転送の値を受ける関数（#1505）。マシンの要求の照合と登録に要るものだけを受ける
   SecretIntakeFunctionBA56D1DA: expected("acme-test-secret-intake", 10, [...TABLES, ...LIMITS, "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE", "API_URL", "SECRETS_KEY_ID", "WEB_ORIGIN"]),
   MachineSocketFunction115FE0ED: expected("acme-test-machine-socket", 10, [...TABLES, ...LIMITS, "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
-  // セッションのエディターの中継（#681）。チケットの表とエディターのオリジンだけを受ける
-  EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_ORIGIN", "EDITOR_TABLE"]),
+  // セッションのエディターの中継（#681）。チケットの表とフロントのオリジンだけを受ける
+  EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_TABLE", "WEB_ORIGIN"]),
   LocalPurgeFunction959F0E6D: expected("acme-test-local-purge", 300, [...TABLES, ...LIMITS, "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE", "MACHINE_SOCKET_ENDPOINT", "EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]),
   // 行の版を上げるときの表の移しと版の数え（#88）。表の名前だけを受ける
   MigrateFunction86058513: expected("acme-test-row-migrate", 900, [...TABLES, "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
