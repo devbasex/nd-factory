@@ -8,7 +8,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
@@ -233,6 +233,7 @@ export const TABLES = defineTables([
       { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
+      { name: "github_request", skPattern: new RegExp(`^GITHUB#${ID}#${ID}$`), codec: githubRequestCodec, writes: "overwrite" },
       { name: "secret_scan", skPattern: new RegExp(`^SECRET_SCAN#${ID}$`), codec: secretScanCodec, writes: "overwrite" },
       { name: "secret_transfer", skPattern: new RegExp(`^SECRET_TRANSFER#${ID}$`), codec: secretTransferCodec, writes: "overwrite" },
       { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },

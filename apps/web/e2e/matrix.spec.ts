@@ -157,7 +157,8 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
   await expect(page.getByRole("heading", { level: 1 }), url).toBeVisible();
   // 確定待ちの数を見てから、画面の表示を見る
   await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
-  if (expected.loadingFirst) await expect(page.locator('main [data-state="loading"]'), `読み込み中 ${url}`).toBeVisible();
+  // 文書の一覧（R22）は、共有文書とリポジトリの文書の節がそれぞれ読み込み中を出す。最初の 1 つで見る
+  if (expected.loadingFirst) await expect(page.locator('main [data-state="loading"]').first(), `読み込み中 ${url}`).toBeVisible();
   if (expected.loadingFirst) await releaseSlow(page, `読み込み中を終える ${url}`);
   await settled(page, url);
   const target = viewLocator(page, expected.view);

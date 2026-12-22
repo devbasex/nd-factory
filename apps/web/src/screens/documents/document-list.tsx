@@ -1,8 +1,8 @@
-import { Link, useNavigate } from "react-router";
+import type { ReactNode } from "react";
+import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
-import { documentsPath, routePath } from "../../routes/route-table.ts";
+import { routePath } from "../../routes/route-table.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { DocumentRef } from "./document-ref.tsx";
 import { DocumentSearch, type SearchProps } from "./document-search.tsx";
@@ -14,7 +14,6 @@ export type DocumentRow = Extract<Entry, { kind: "document" }>;
 export const documentsOf = (set: DocumentSet): DocumentRow[] => set.documents.filter((entry) => entry.kind === "document");
 
 type Props = Pick<SearchProps, "client" | "io"> & {
-  projectId: string;
   repositories: readonly string[];
   repository: string;
   onRepository: (repository: string) => void;
@@ -51,28 +50,33 @@ function Rows({ entries, current, documentTo }: { entries: readonly Entry[] } & 
   );
 }
 
-/** 左の列の上に置く、セッションへ戻る道と、共有文書とリポジトリの文書の切り替え */
-export function ListHead({ projectId, shared }: { projectId: string; shared: boolean }) {
+/**
+ * 文書の一覧。共有文書とリポジトリの文書を節に分けて 1 つに並べる。枠の左の列（1024 px 未満）と、文書のパネルの先頭のタブに出す。
+ * back は、一覧の上にセッションへ戻る道を置くか（左の列では、セッションの一覧の代わりに出すため）
+ */
+export function DocumentIndex({ back = false, shared, repository }: { back?: boolean; shared: ReactNode; repository: ReactNode }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
   return (
-    <>
-      <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
-        {t("screens.documents.list.back")}
-      </Link>
-      <div className="nd-modes" role="group" aria-label={t("screens.documents.sources.label")}>
-        {[true, false].map((value) => (
-          <button key={String(value)} type="button" aria-pressed={value === shared} onClick={() => void navigate(documentsPath(projectId, value ? { repo: SHARED_DOCUMENTS } : {}))}>
-            {t(value ? "screens.documents.sources.shared" : "screens.documents.sources.repository")}
-          </button>
-        ))}
-      </div>
-    </>
+    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
+      {back ? (
+        <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
+          {t("screens.documents.list.back")}
+        </Link>
+      ) : null}
+      <section data-section="shared">
+        <h2>{t("screens.documents.sources.shared")}</h2>
+        {shared}
+      </section>
+      <section data-section="repository">
+        <h2>{t("screens.documents.sources.repository")}</h2>
+        {repository}
+      </section>
+    </nav>
   );
 }
 
-// 枠の左の列に出す、文書の一覧
-export function DocumentList({ client, io, projectId, repositories, repository, onRepository, documentRef, onRef, set, current, documentTo }: Props) {
+/** 一覧の「リポジトリの文書」の節の中身 */
+export function RepositoryList({ client, io, repositories, repository, onRepository, documentRef, onRef, set, current, documentTo }: Props) {
   const { t } = useI18n();
   const listed = set?.documents.filter((entry) => entry.kind !== "document" || entry.listed) ?? [];
   const rest = set === null ? [] : documentsOf(set).filter((entry) => !entry.listed);
@@ -83,8 +87,7 @@ export function DocumentList({ client, io, projectId, repositories, repository, 
     ...(set.untitled > 0 ? [t("screens.documents.list.untitled", { count: set.untitled })] : []),
   ];
   return (
-    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
-      <ListHead projectId={projectId} shared={false} />
+    <>
       {repositories.length < 2 ? null : (
         <SelectField label={t("screens.documents.list.repository")} value={repository} options={repositories.map((name) => ({ value: name, label: name }))} onChange={onRepository} />
       )}
@@ -98,10 +101,10 @@ export function DocumentList({ client, io, projectId, repositories, repository, 
       <Rows entries={listed} current={current} documentTo={documentTo} />
       {rest.length === 0 ? null : (
         <>
-          <h2>{t("screens.documents.list.unlisted")}</h2>
+          <h3>{t("screens.documents.list.unlisted")}</h3>
           <Rows entries={rest} current={current} documentTo={documentTo} />
         </>
       )}
-    </nav>
+    </>
   );
 }

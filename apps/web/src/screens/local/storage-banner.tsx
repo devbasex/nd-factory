@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { freeText, hoursOf, type StorageNotice, storageNoticeOf } from "./storage-notice.ts";
 
 // 所有PC のストレージの通知の帯（docs/nd-factory/disk-space.md の「フロント」）。どのページでも本文の上に、知らせのある自分の PC ごとに 1 行を出す。
@@ -88,6 +88,7 @@ export function StorageBanner({ machines, client, targets, io, reload }: Storage
         </span>
       ) : null}
       <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
     </div>
   );
 }

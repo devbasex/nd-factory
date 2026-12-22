@@ -92,12 +92,17 @@ import {
   wrapperId,
   SECRET_TRANSFER_ENTRIES_MAX,
   secretTransferPlanEntry,
+  githubPublication,
+  githubRepositoryId,
+  githubRequestRow,
+  githubSendProblem,
   secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -124,6 +129,7 @@ const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
 const { self: selfTalk } = ownedBy("#1458");
+const { self: selfGithub } = ownedBy("#1597");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -165,6 +171,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
   // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
   selfTalk("machine", "machine.run_talk_messages.create", "write"),
+  // GitHub の仲立ちが、本人への依頼・公開の文の結果・扱った書き込みを送り、許可と出してよい文を受け取る。宛先の名前と文は記録に残さない
+  selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -556,7 +564,7 @@ export const sessionInstruction = z.strictObject({ materials: z.array(consultati
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
-// repository は、code-server で開くセッションのリポジトリ
+// repository は、ファイルを開くセッションのリポジトリ
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
@@ -716,6 +724,9 @@ export const heartbeatRequest = z
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
+    // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
+    // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
+    resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
     // 開発コンテナの会話への画面からの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
@@ -733,8 +744,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.dev_containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と dev_containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.resume_sessions !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と resume_sessions と dev_containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -815,12 +826,16 @@ export const heartbeatResponse = z.object({
   // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
+  resumes_settled: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
   // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
   has_secret_scans: z.literal(true).optional(),
+  // まだマシンへ渡していない、GitHub への書き込みの依頼への答えがある。nd ランタイムは machine.github_requests.update を呼ぶ
+  has_github_requests: z.literal(true).optional(),
   // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
   has_secret_transfers: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
@@ -931,6 +946,33 @@ export const secretScanResultsRequest = z
 export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
 // closed は、期限を過ぎたか、もう候補を受けた依頼
 export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- GitHub の仲立ち（#1597。docs/nd-factory/detail/work-repository.md の「GitHub の仲立ち」） ----
+
+export const GITHUB_ASK_BATCH_MAX = 8;
+export const GITHUB_WRITE_BATCH_MAX = 40;
+const githubTarget = githubRequestRow.pick({ session_id: true, request_id: true, repository: true, repository_id: true, visibility: true });
+/** 本人への依頼 1 件。publication が null なら書き込み先の許可 */
+export const githubAsk = z.strictObject({ ...githubTarget.shape, publication: githubPublication.nullable() });
+export type GithubAsk = z.infer<typeof githubAsk>;
+/** 出した公開の文の結果。problem が null なら出した */
+export const githubSendResult = z.strictObject({ session_id: idOf("ses"), request_id: uuid, url: issueUrl.nullable(), problem: githubSendProblem.nullable() });
+export type GithubSendResult = z.infer<typeof githubSendResult>;
+/** 仲立ちが扱った書き込み 1 件。操作の記録に 1 行ずつ残す */
+export const githubWrite = z.strictObject({ session_id: idOf("ses"), ...auditGithub.shape });
+export type GithubWrite = z.infer<typeof githubWrite>;
+export const githubRequestsRequest = z.strictObject({ asks: z.array(githubAsk).max(GITHUB_ASK_BATCH_MAX), results: z.array(githubSendResult).max(GITHUB_ASK_BATCH_MAX), writes: z.array(githubWrite).max(GITHUB_WRITE_BATCH_MAX) });
+export type GithubRequestsRequest = z.infer<typeof githubRequestsRequest>;
+/** 本人が読んで確定した文。1 回だけ渡し、応答が届かなくても渡し直さない（二重に出さない） */
+export const githubSend = z.strictObject({ ...githubTarget.shape, publication: githubPublication });
+export type GithubSend = z.infer<typeof githubSend>;
+export const githubRequestsResponse = z.strictObject({
+  // このマシンで今効いている、書き込み先の許可の全部。nd ランタイムは持っている許可をこれに置き換える
+  grants: z.array(z.strictObject({ session_id: idOf("ses"), repository_id: githubRepositoryId })),
+  publications: z.array(githubSend).max(GITHUB_ASK_BATCH_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type GithubRequestsResponse = z.infer<typeof githubRequestsResponse>;
 
 // ---- PC の認証情報の転送の確定と値（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」） ----
 

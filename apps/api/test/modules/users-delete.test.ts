@@ -226,6 +226,25 @@ describe("users.delete（退会。#131）", () => {
     expect((await call(table, noCalls())).result).toEqual({ ok: false, status: 409, reason: "too_many_teams" });
   });
 
+  // 現状固定（#1884 のリファクタリングの前に、今の振る舞いを記録する）
+  it("現状固定: IdP の主体の行がほかの利用者のもので、Cognito の対応の行が無いログインは、その行を消さず Cognito も呼ばない", async () => {
+    const table = fakeTable();
+    seedUser(table);
+    table.remove("users", { pk: `COGNITO#${COGNITO_SUB}`, sk: "COGNITO" });
+    table.seed("users", writeRow(loginSubjectCodec, { ...meta, version: 1, user_id: OTHER, idp: "google", subject: SUBJECT, cognito_sub: COGNITO_SUB, bound_auth_time: AT }));
+    const calls = noCalls();
+    const out = await call(table, calls);
+    expect(out.result).toEqual({ ok: true, item: { user_id: USER } });
+    expect(calls).toEqual({ deleted: [], signedOut: [] });
+    expect(out.writes.map((w) => `${w.table} ${w.op} ${JSON.stringify(w.key ?? null)}`)).toEqual([
+      `users delete ${JSON.stringify({ pk: `USER#${USER}`, sk: "USER" })}`,
+      `users delete ${JSON.stringify({ pk: `USER#${USER}`, sk: `LOGIN#google#${SUBJECT}` })}`,
+      `local put ${JSON.stringify({ pk: `USER#${USER}`, sk: "PURGE_USER" })}`,
+    ]);
+    expect(await commit(table, out.writes)).toEqual({ ok: true });
+    expect(table.row("users", { pk: `LOGIN#google#${SUBJECT}`, sk: "LOGIN" })).toMatchObject({ user_id: OTHER });
+  });
+
   it("要求元の照合が外れたら、Cognito を呼ばずに 409 state_mismatch", async () => {
     const table = fakeTable();
     seedUser(table);

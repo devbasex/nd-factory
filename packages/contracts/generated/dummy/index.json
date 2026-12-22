@@ -106,6 +106,8 @@
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
   "session_editors.extend": "session_editors.extend.json",
+  "github_requests.list": "github_requests.list.json",
+  "github_requests.answer": "github_requests.answer.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auths.update": "ndf_auths.update.json",
@@ -180,5 +182,6 @@
   "machine.secret_transfers.deliver": null,
   "machine.secret_transfer_plans.create": null,
   "machine.run_talk_messages.create": null,
+  "machine.github_requests.update": null,
   "machine.organizer_wipes.create": null
 }

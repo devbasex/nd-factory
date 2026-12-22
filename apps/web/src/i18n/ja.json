@@ -405,12 +405,13 @@
       "diff_behind": "GitHub の文書が差分の元より先へ進んでいます。相談で変更を取り込み、再作成した差分を読んでから、もう一度押してください",
       "diff_incomplete": "差分の全部を出せていないため、書けません。相談で変更を分けてもらってください",
       "read_changed": "読んだ後に、文・送信先・公開の範囲のどれかが変わりました。読み直して、もう一度印を付けてください",
+      "publication_blocked": "ndf-home のリポジトリの名前か URL か、秘密の形をした文字があるため、出せません。消してから、もう一度印を付けてください",
       "visibility_changed": "送信先の公開の範囲が、読んだときと変わったため、Issue を作成しませんでした。読める人を確認し直してから、やり直してください",
       "handover_blocked": "ndf-home のリポジトリの名前・URL・テーマの ID・パスか、秘密の形をした文字があるため、渡せません。消してから、やり直してください",
       "mvv_prerequisite_missing": "方針の見直しを頼むときは、ほかの Issue に前提の行が必要です。ページを開き直してから、やり直してください",
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
-      "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "resume_refused": "セッションが止まった後、自動で再開できませんでした。「再開」を押すと、断った理由を確認できます",
       "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
@@ -1514,7 +1515,6 @@
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       },
       "sources": {
-        "label": "読む文書の種類",
         "shared": "共有文書",
         "repository": "リポジトリの文書"
       },
@@ -2618,6 +2618,48 @@
       "back": "1 つ戻る",
       "next": "次へ"
     },
+    "github": {
+      "origin": "GitHub への書き込み",
+      "grantTitle": "{{repository}} に書いてよいですか",
+      "grantNote": "このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。既定のブランチへの push とマージはしません",
+      "allow": "許可する",
+      "allowLabel": "許可する: {{repository}}",
+      "deny": "許可しない",
+      "revoke": "取り消す",
+      "revokeLabel": "許可を取り消す: {{repository}}",
+      "publicTitle": "公開のリポジトリ {{repository}} へ出す文",
+      "publicNote": "だれでも読めます。この文のまま 1 文字も変更せずに出します",
+      "internalTitle": "組織内に公開のリポジトリ {{repository}} へ出す文",
+      "internalNote": "組織の人が全員読めます。この文のまま 1 文字も変更せずに出します",
+      "asIssue": "新しい Issue として出します",
+      "asComment": "#{{number}} へのコメントとして出します",
+      "title": "タイトル",
+      "body": "本文",
+      "read": "人に見せてはいけないことが無いか、読みました",
+      "publish": "この文で出す",
+      "discard": "出さない",
+      "settled": "回答した GitHub への書き込み（{{count}} 件）",
+      "grantRow": "{{repository}} への書き込み",
+      "publicationRow": "{{repository}} へ出す文",
+      "open": "GitHub で開く",
+      "failed": "回答を送れませんでした。もう一度押してください",
+      "allowedNote": "許可しました",
+      "deniedNote": "断りました",
+      "publishNote": "PC へ送りました。PC が GitHub へ出します",
+      "states": {
+        "asked": "回答待ち",
+        "allowed": "許可済み",
+        "denied": "断りました",
+        "sending": "送信中",
+        "sent": "出しました",
+        "failed": "出せませんでした"
+      },
+      "problems": {
+        "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。もう一度 AI に頼んでください",
+        "failed": "GitHub が受け付けませんでした。PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
+        "unknown": "出せたかを確認できませんでした。二重に出さないよう、自動ではやり直しません。GitHub で確認してください"
+      }
+    },
     "safety": {
       "title": "守りの検査の結果",
       "stopped": "この作り方は止めました。別の道を選ぶと、同じ所から続けます",
@@ -2818,6 +2860,7 @@
           "project_image": "プロジェクトのイメージを用意",
           "container": "コンテナを作成",
           "repository": "リポジトリをクローン",
+          "sidecar": "Docker のサイドカーを起動",
           "handoff": "引継ぎ文書を置く",
           "secrets": "シークレットを受け取り",
           "claude": "Claude を起動",

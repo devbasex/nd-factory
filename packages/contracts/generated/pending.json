@@ -120,6 +120,10 @@
     "owner": "#1458"
   },
   {
+    "operation": "machine.github_requests.update",
+    "owner": "#1597"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

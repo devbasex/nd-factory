@@ -3,8 +3,8 @@
  *
  *     node tools/checks/src/staged-covers.ts
  *
- * フックの起点（.githooks/pre-commit）が git commit のたびに起動する。ステージした詳細設計書（docs/nd-factory/detail/*.md）を
- * index の内容のまま読み、`covers:` に受け持たないもの（テスト・README・文書など）のパスがあれば、消す行を出して止める。
+ * フックの起点（.githooks/pre-commit）が git commit のたびに起動する。ステージした詳細設計書（docs/nd-factory/detail/*.md）と、
+ * 断片に分けた詳細設計書の断片（docs/nd-factory/fragments/detail/<文書>/*.md。covers は先頭の断片にある。#1838）を index の内容のまま読み、`covers:` に受け持たないもの（テスト・README・文書など）のパスがあれば、消す行を出して止める。
  * 受け持たないものの判定は、文書の検査（tools/test/nd-factory-docs.test.ts）と同じ `NOT_COVERED` を使う。
  *
  * 終了コード: 0 書いてはいけないパスが無い（commit を続ける）、1 ある・ステージした内容を読めない（commit を止める）
@@ -20,8 +20,8 @@ export const NOT_COVERED = /(^|\/)(test|e2e)\/|\.test\.tsx?$|(^|\/)README\.md$|^
 /** `covers:` に受け持たないもののパスを書いたときの、決まりと直し方 */
 export const NOT_COVERED_FIX = "テスト・README・文書は covers に書かない（受け持ちの検査の対象の外）。この行を消す";
 
-/** 詳細設計書の置き場（リポジトリの根からの相対） */
-const DETAIL_DIR = "docs/nd-factory/detail";
+/** 詳細設計書と、その断片の置き場（リポジトリの根からの相対） */
+const DETAIL_GLOBS = ["docs/nd-factory/detail/*.md", "docs/nd-factory/fragments/detail/*/*.md"];
 
 /**
  * 詳細設計書の先頭の `covers:` の並び。先頭の設定が無い・並びでないときは空。
@@ -58,7 +58,7 @@ function git(args: readonly string[]): string | null {
 
 function main(): number {
   // 追加・変更・型の変更の詳細設計書（削除は見ない）
-  const listed = git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", "--", `:(glob)${DETAIL_DIR}/*.md`]);
+  const listed = git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", "--", ...DETAIL_GLOBS.map((glob) => `:(glob)${glob}`)]);
   if (listed === null) {
     console.error("staged-covers: ステージした変更を読めない");
     return 1;

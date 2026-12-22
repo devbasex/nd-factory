@@ -2,7 +2,7 @@
 
 会話の入力欄にマイクのボタンを置き、話した内容を文字にして欄へ入れる設計である。[音声の送り先](#音声の扱い) と [費用](#費用) について、オーナーの承認を受けて（2026-12-20、[#1624](https://github.com/devbasex/nd-factory/pull/1624)）作った。決まりは [手元の会話の音声入力](detail/local-conversation.md#音声入力) へ移した。この文書は、比べた案と選んだ理由を残す。
 
-nd-factory が回す開発のための機能で、フロントの会話（[手元の会話](detail/local-conversation.md)）の入力欄だけを変える。見た目は [モック](mock/README.md#音声入力のモックを見る) にある。Issue は [#1605](https://github.com/devbasex/nd-factory/issues/1605)、まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592) である。
+nd-factory が回す開発のための機能で、フロントの会話（[手元の会話](detail/local-conversation.md)）の入力欄だけを変える。見た目は [モック](mock/voice-input/README.md) にある。Issue は [#1605](https://github.com/devbasex/nd-factory/issues/1605)、まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592) である。
 
 ## オーナーの要望
 

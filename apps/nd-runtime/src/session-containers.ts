@@ -8,6 +8,7 @@ import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
+import type { GateSession } from "./github-gate.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
@@ -81,12 +82,14 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** 前の版を片付けるイメージの名前 */
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
+/** セッションの利用者（イメージの USER）。作業場所の持ち主 */
+const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
 export const REPOSITORY_LABEL = `${LABEL}.repository`;
-/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話とエディターの道具が起動する */
-const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V && /opt/code-server/bin/code-server --version';
+/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
+const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
 /** session.sh の project-dockerfile の答え */
@@ -205,6 +208,10 @@ export type SessionManager = {
    * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
    */
   consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
+  /** 動いているミッションのセッションと、その ndf-home のリポジトリ。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
+  missions(): Promise<readonly GateSession[]>;
+  /** マシンの GitHub のログイン。仲立ちだけが使い、記録にもログにも書かない。無いか読めなければ null */
+  githubToken(): Promise<string | null>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
@@ -974,11 +981,17 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- 短いセッション ID の一覧 ----
 
-  /** root で、コンテナの中の読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
-  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => {
+  /**
+   * `user` で、コンテナの中のファイルを `text` にする。空の文字列なら消す。置けたら真。
+   * セッションのコンテナは `--cap-drop ALL` で動くので、0 番でも能力が無く、root の持つ場所にしか書けない。セッションの利用者の持つ場所（作業場所）は、その利用者で書く（#1886）
+   */
+  const writeFileAs = async (user: string, container: string, path: string, text: string): Promise<CommandResult | null> => {
     const command = text === "" ? ["rm", "-f", path] : ["sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))];
-    return await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    return await docker(["exec", "--interactive", "--user", user, container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   };
+
+  /** root で、コンテナの中の読むだけのファイル（root の持つ場所にあるもの）を `text` にする。空の文字列なら消す。置けたら真 */
+  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => (await writeFileAs("0", container, path, text))?.code === 0;
 
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
@@ -1225,7 +1238,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
     if (found?.running !== true) {
       // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
-      if (!(await writeRootFile(names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG))) throw new SessionFailure("container_failed", "");
+      // 置き場（/work/.nd/run）はセッションの利用者のものなので、その利用者で置く
+      const placed = await writeFileAs(SESSION_USER, names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
+      if (placed?.code !== 0) throw new SessionFailure("container_failed", placed === null ? "" : textOf(placed));
       await deps.beforeSidecar?.(sessionId);
       await must("container_failed", ["start", names.sidecar]);
       // 強制終了の数は、起動のたびに 0 から始まる
@@ -1606,6 +1621,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
     const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
     if (cloned.includes("docker: yes")) {
+      step("sidecar");
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
     }
@@ -1801,8 +1817,29 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result?.code === 0 ? diffOf(result.stdout) : undefined;
   };
 
+  const missions = async (): Promise<GateSession[]> => {
+    const format = `{{.Label "${LABEL}.session"}} {{.Label "${CONSULT_REPO_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
+    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
+    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
+      const [sessionId = "", home = "", branch = ""] = line.trim().split(" ");
+      return branch === `mission/${sessionId}` && home !== "" ? [{ sessionId, home }] : [];
+    });
+  };
+
+  const githubToken = async (): Promise<string | null> => {
+    const prepared = await prepareAuth(false).catch(() => null);
+    if (prepared === null) return null;
+    const args = oneOff(prepared.tag, ["--cap-drop", "ALL", "--network", "none", ...authMounts(prepared.auth, ["gh"])], ["github-token"]);
+    refuseUnsafeArgs(args);
+    const result = await docker(args, { timeoutMs: SHORT_MS }).catch(() => null);
+    const token = result?.code === 0 ? result.stdout.trim() : "";
+    return /^\S+$/.test(token) ? token : null;
+  };
+
   return {
     consultationDiff,
+    missions,
+    githubToken,
     runnerOf: (sessionId, command) => (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);

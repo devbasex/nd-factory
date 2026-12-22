@@ -91,6 +91,38 @@ export function createDockerHost(platform: NodeJS.Platform, run: HostRun = hostR
   };
 }
 
+/** 止まる前に動いていたセッションの再開の依頼（docs/nd-factory/detail/storage-reserve.md の「止まる前のセッションの再開」）。ハートビートでサーバーに頼み、済んだと返るまで持つ */
+export type SessionResumes = {
+  ask(sessionIds: readonly string[]): void;
+  /** 頼んだ後、まだハートビートを送っていないか */
+  due(): boolean;
+  /** 次のハートビートに載せるもの。止まっているコンテナの分だけで、もう動いているか消えたものは忘れる。Docker を使えない回は載せない */
+  next(containers: HeartbeatContainers | undefined): string[];
+  settled(sessionIds: readonly string[]): void;
+};
+
+export function createSessionResumes(): SessionResumes {
+  const wanted = new Set<string>();
+  let asked = false;
+  return {
+    ask: (sessionIds) => {
+      for (const id of sessionIds) wanted.add(id);
+      asked = wanted.size > 0;
+    },
+    due: () => asked,
+    next: (containers) => {
+      asked = false;
+      if (containers?.state !== "ready" || containers.sessions === undefined) return [];
+      const stopped = new Set<string>(containers.sessions.filter((s) => s.state === "stopped").map((s) => s.session_id));
+      for (const id of wanted) if (!stopped.has(id)) wanted.delete(id);
+      return [...wanted];
+    },
+    settled: (sessionIds) => {
+      for (const id of sessionIds) wanted.delete(id);
+    },
+  };
+}
+
 /** 見張りの今の段。ready は通常のコンテナを起こしてよい */
 type Phase = "checking" | "ready" | "reserving" | "recovering" | "docker_stopped" | "docker_not_restarted";
 

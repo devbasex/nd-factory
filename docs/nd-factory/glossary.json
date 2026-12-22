@@ -583,6 +583,9 @@
       "term": "セッションのエディター",
       "context": "execution",
       "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
+      "deprecated": [
+        "エディターのページ"
+      ],
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -606,13 +609,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る",
-      "source": "docs/nd-factory/detail/session-editor.md"
-    },
-    {
-      "term": "エディターのページ",
-      "context": "execution",
-      "meaning": "エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない",
+      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。AWS の資源だけが、消すまで残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -1332,7 +1329,7 @@
     {
       "term": "左ペイン",
       "context": "platform",
-      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
+      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（1024 px 未満の文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
@@ -1905,13 +1902,13 @@
     {
       "term": "GitHub の仲立ち",
       "context": "local",
-      "meaning": "ミッションのセッションのコンテナの git と gh の要求を受け、PC の gh のログインで GitHub を呼ぶ nd ランタイムの機能。コンテナに GitHub のログインを置かず、書き込み先の許可と公開の範囲の規則で通すかを決める（承認済み・これから作る。#1573）",
+      "meaning": "ミッションのセッションのコンテナの git と gh の要求を受け、PC の gh のログインで GitHub を呼ぶ nd ランタイムの機能。コンテナに GitHub のログインを置かず、書き込み先の許可と公開の範囲の規則で通すかを決める",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
       "term": "書き込み先の許可",
       "context": "local",
-      "meaning": "ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない（承認済み・これから作る。#1573）",
+      "meaning": "ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
@@ -2040,7 +2037,7 @@
     {
       "term": "推移の記録",
       "context": "local",
-      "meaning": "nd ランタイムが状態のディレクトリの storage/ に残す、PC 本体の空き・内訳・ストレージの段階の変わり目の追記だけの記録。日ごとの JSON Lines で、30 日で消す。満杯の後でも、直前に何が増えたかを追うために使う（#1715）",
+      "meaning": "nd ランタイムが状態のディレクトリの storage/ に残す、PC 本体の空き・内訳・ストレージの段階の変わり目と、片付けの判断（増えた原因・消したもの・残したものと理由）の追記だけの記録。日ごとの JSON Lines で、30 日で消す。満杯の後でも、直前に何が増えたかを追うために使う（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
@@ -2058,28 +2055,7 @@
     {
       "term": "片付けの判断のコンテナ",
       "context": "local",
-      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが実行する（設計の承認を待つ。#1715）",
-      "source": "docs/nd-factory/disk-space.md"
-    },
-    {
-      "term": "ストレージの通知",
-      "identifier": "storage",
-      "context": "local",
-      "meaning": "所有PC のストレージの段階が注意以上になった・予備タンクが無い・注意以上のまま連絡が途絶えたことを、フロントの帯・Web Push・Slack・PC の OS の通知で持ち主へ届けるもの。注意は 1 回、抑制は 3 時間ごと、停止と予備タンクが無いは 30 分ごとに、確認されるまで繰り返す（作った。#1763）",
-      "source": "docs/nd-factory/disk-space.md"
-    },
-    {
-      "term": "連絡の途絶え",
-      "identifier": "storage_silence",
-      "context": "local",
-      "meaning": "ストレージの通知が注意以上の手元のマシンから、止まる理由が届かないまま 15 分ハートビートが届かないこと。サーバーは原因を言い切らずに 1 回通知し、つながり直した後に、届いた推移の記録から理由（ストレージ不足・スリープ・通信の切断）を直す（作った。#1763）",
-      "source": "docs/nd-factory/disk-space.md"
-    },
-    {
-      "term": "止まる理由",
-      "identifier": "offline_reason",
-      "context": "local",
-      "meaning": "手元のマシンの nd ランタイムが、連絡が途絶える前にハートビートで送る理由。利用者が止めた（user_stopped）・スリープ（sleep）・シャットダウン（shutdown）の 3 つで、送ったマシンには連絡の途絶えの通知を出さない（作った。#1763）",
+      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが検査してから実行する（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
