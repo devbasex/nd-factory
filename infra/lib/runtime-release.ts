@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import type { GuardConfig } from "./assembly-check.ts";
 import { type AwsCli, awsCli, guardConfigFrom, required } from "./deploy-guard.ts";
 import type { JsonWebKey } from "node:crypto";
@@ -14,7 +15,7 @@ import { deployedState, distributionSigner, publicKey, RELEASE_PARAMETER, type S
 // テンプレートの Metadata のうち、配る nd ランタイムの版と SHA-256 を持つキー（app-stack.ts が書く）
 export const RELEASE_METADATA = "NdRuntime";
 
-type Manifest = { version: string; sha256: string };
+type Manifest = { version: string; sha256: string; container?: { version: string; sha256: string; protocol: number } };
 export type ManifestParts = {
   signRuntimeManifest: (signer: Signer, manifest: Manifest) => Promise<string>;
   derToRaw: (der: Uint8Array) => Uint8Array;
@@ -64,7 +65,7 @@ function signedFor(current: string, manifest: Manifest, key: JsonWebKey): boolea
     const decode = (part: string): unknown => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
     const claims = decode(payload) as Partial<Manifest>;
     const { jwk } = decode(header) as { jwk?: JsonWebKey };
-    return claims.version === manifest.version && claims.sha256 === manifest.sha256 && jwk?.x === key.x && jwk?.y === key.y;
+    return claims.version === manifest.version && claims.sha256 === manifest.sha256 && isDeepStrictEqual(claims.container, manifest.container) && jwk?.x === key.x && jwk?.y === key.y;
   } catch {
     return false;
   }

@@ -310,6 +310,9 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, { ...paused, places: [place("c1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, sessions: [session("dev-0", "h1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, statuses: [status()] })).toBe(false);
+    const resume_sessions = ["ses_01890a5d-ac96-774b-bcce-0000000000a1"];
+    expect(ok(heartbeatRequest, heartbeat({ resume_sessions }))).toBe(true);
+    expect(ok(heartbeatRequest, { ...paused, resume_sessions })).toBe(false);
   });
 
   it("places は 32 個ちょうどで通り、33 個・host・形の外の container_id は落ちる。statuses の 17 個も落ちる", () => {

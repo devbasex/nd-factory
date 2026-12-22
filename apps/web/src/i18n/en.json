@@ -220,6 +220,9 @@
     },
     "pastSessions": {
       "title": "Past sessions"
+    },
+    "admin": {
+      "title": "SaaS admin"
     }
   },
   "state": {
@@ -405,15 +408,18 @@
       "diff_behind": "The documents on GitHub have moved past the base of the diff. Bring the changes in through the talk and read the new diff before writing",
       "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes",
       "read_changed": "The text, destination, or visibility changed after you read it. Read it again and mark it again",
+      "publication_blocked": "It cannot be posted because it contains the name or URL of the ndf-home repository, or characters that look like a secret. Remove them and mark it again",
       "visibility_changed": "The destination's visibility changed since you read it, so no issue was created. Check who can read it and try again",
       "handover_blocked": "The text contains the ndf-home repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
-      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
+      "repository_broken": "Did not resume automatically, because the following Git repositories may have been damaged when the PC stopped. Press \"Resume\" to continue as is",
       "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
-      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose",
+      "already_saas_owner": "This person is already a SaaS Owner"
     }
   },
   "held": {
@@ -470,7 +476,8 @@
     "projects_archive": "Archive a project permanently",
     "unknown": "Operation",
     "users_delete": "Delete account",
-    "teams_delete": "Delete a team"
+    "teams_delete": "Delete a team",
+    "machine_storage_alerts_acknowledge": "Acknowledge a storage notice"
   },
   "result": {
     "confirmed": "Confirmed",
@@ -1011,6 +1018,7 @@
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
+        "macosPermission": "On a Mac with Docker Desktop, a prompt may appear after registration asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly, so click \"Allow\". If you do not allow it, the default location is measured.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",
@@ -1513,7 +1521,6 @@
         "unsearched_other": "The full text of {{count}} documents was not searched"
       },
       "sources": {
-        "label": "Type of documents to read",
         "shared": "Shared documents",
         "repository": "Repository documents"
       },
@@ -2617,6 +2624,48 @@
       "back": "Back one",
       "next": "Next"
     },
+    "github": {
+      "origin": "Writing to GitHub",
+      "grantTitle": "Allow writing to {{repository}}?",
+      "grantNote": "Only during this session, it can write branches, pull requests, and issues. It never pushes to the default branch or merges",
+      "allow": "Allow",
+      "allowLabel": "Allow: {{repository}}",
+      "deny": "Don't allow",
+      "revoke": "Revoke",
+      "revokeLabel": "Revoke permission: {{repository}}",
+      "publicTitle": "Text to post to the public repository {{repository}}",
+      "publicNote": "Anyone can read it. It is posted exactly as is, without changing a single character",
+      "internalTitle": "Text to post to the internal repository {{repository}}",
+      "internalNote": "Everyone in the organization can read it. It is posted exactly as is, without changing a single character",
+      "asIssue": "Posted as a new issue",
+      "asComment": "Posted as a comment on #{{number}}",
+      "title": "Title",
+      "body": "Body",
+      "read": "I read it to check that nothing must be kept private",
+      "publish": "Post this text",
+      "discard": "Don't post",
+      "settled": "Answered GitHub writes ({{count}})",
+      "grantRow": "Writing to {{repository}}",
+      "publicationRow": "Text for {{repository}}",
+      "open": "Open on GitHub",
+      "failed": "Could not send the answer. Try again",
+      "allowedNote": "Allowed",
+      "deniedNote": "Declined",
+      "publishNote": "Sent to the PC. The PC posts it to GitHub",
+      "states": {
+        "asked": "Waiting for your answer",
+        "allowed": "Allowed",
+        "denied": "Declined",
+        "sending": "Sending",
+        "sent": "Posted",
+        "failed": "Could not post"
+      },
+      "problems": {
+        "repository_changed": "Not posted, because the repository or its visibility changed after you read it. Ask the AI again",
+        "failed": "GitHub did not accept it. Check the permissions of the GitHub account on the PC, then ask the AI again",
+        "unknown": "Could not confirm whether it was posted. To avoid posting twice, it is not retried automatically. Check on GitHub"
+      }
+    },
     "safety": {
       "title": "Safety check result",
       "stopped": "This way of building was stopped. Choose another path to continue from the same point",
@@ -2682,8 +2731,10 @@
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
-      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable)",
+      "dockerUnavailable": "Docker is stopped. Start Docker on the PC to continue",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
+      "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
+      "dockerSettingsBlocked": "Click \"Allow\" on {{name}}. The Mac is asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly. If you do not allow it, the default location is measured. If you closed the prompt or clicked \"Don't Allow\", turn on \"node\" in System Settings > Privacy & Security > Full Disk Access on the Mac, then run `launchctl kickstart -k gui/$(id -u)/nd-factory.nd-runtime` in Terminal",
       "updateSteps": "How to update"
     },
     "runtimeUpdate": {
@@ -2817,6 +2868,7 @@
           "project_image": "Prepare the project image",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "sidecar": "Start the Docker sidecar",
           "handoff": "Place the handoff document",
           "secrets": "Receive secrets",
           "claude": "Start Claude",
@@ -3657,7 +3709,8 @@
       "me": "Account",
       "machines": "Your machines",
       "team": "Team",
-      "ndf": "NDF settings"
+      "ndf": "NDF settings",
+      "saas": "SaaS admin"
     },
     "states": {
       "done": "Set",
@@ -4199,6 +4252,67 @@
       "addLeftNotConnected": "{{machine}}: not connected",
       "addLeftSkipped": "{{machine}}: not approved yet",
       "addAnother": "Add another"
+    },
+    "saas": {
+      "environment": {
+        "development": "This environment: development",
+        "production": "This environment: production",
+        "unknown": "This environment: kind not set"
+      },
+      "items": {
+        "label": "Items",
+        "flags": "Feature toggles",
+        "owners": "SaaS Owners",
+        "history": "Audit log"
+      },
+      "failed": "Could not save. Try again",
+      "who": "User ID or email address",
+      "notFound": "Not found. Enter a user ID or a verified email address.",
+      "flags": {
+        "empty": "There are no feature toggles",
+        "kind": {
+          "release": "Release",
+          "ops": "Ops"
+        },
+        "usersCount": "{{count}} per-user settings",
+        "removeBy": "Remove by {{date}}",
+        "globalOf": "{{name}} (everyone)",
+        "opsWarning": "Notifications sent while this is On cannot be recalled.",
+        "users": "Per-user settings",
+        "usersClose": "Close per-user settings",
+        "usersEmpty": "None. The value for everyone applies.",
+        "userValue": "{{name}}: {{value}}",
+        "unset": "Delete",
+        "unsetOf": "Delete the setting for {{name}}",
+        "value": "Value",
+        "add": "Add",
+        "switched": "Turned {{name}} {{value}} for everyone.",
+        "added": "Added {{value}} for {{name}}.",
+        "removed": "Deleted the per-user setting. The value for everyone applies."
+      },
+      "owners": {
+        "empty": "There are no SaaS Owners",
+        "you": "You",
+        "remove": "Delete",
+        "removeOf": "Remove {{name}} from SaaS Owners",
+        "add": "Make SaaS Owner",
+        "added": "Made {{name}} a SaaS Owner.",
+        "already": "{{name}} is already a SaaS Owner.",
+        "removed": "Removed {{name}} from SaaS Owners."
+      },
+      "history": {
+        "empty": "No records",
+        "more": "Load more",
+        "global": "{{flag}}: everyone {{before}} → {{after}}",
+        "user": "{{flag}}: user {{name}} {{before}} → {{after}}",
+        "ownerAdd": "Made {{name}} a SaaS Owner",
+        "ownerRemove": "Removed {{name}} from SaaS Owners",
+        "unset": "Not set",
+        "when": "{{who}} · {{at}}",
+        "migration": "Automatic first setup",
+        "system": "System",
+        "delegation": "{{name}} (Personal Access Token)"
+      }
     }
   },
   "copy": {
@@ -4219,5 +4333,77 @@
       "discards_one": "Signing in again removes {{count}} unsent operation on this device",
       "discards_other": "Signing in again removes {{count}} unsent operations on this device"
     }
+  },
+  "storage": {
+    "failed": "The acknowledgement could not be sent. Press it again",
+    "levels": {
+      "attention": "Free space on {{name}} is getting low. Unused data is being cleaned up automatically",
+      "throttle": "Free space on {{name}} is low, so the concurrency limit was halved",
+      "stop": "Almost no free space is left on {{name}}, so new and resumed sessions are on hold. Running work continues",
+      "reserve_missing": "Containers cannot start on {{name}} because enough free space could not be secured"
+    },
+    "recovered": "Free space on {{name}} has recovered ({{free}} GB free)",
+    "silent": "{{name}} cannot be reached. {{last}}The connection may have dropped, or the PC may have run out of storage",
+    "lastFree": "The last known free space was {{free}} GB. ",
+    "explained": {
+      "storage": "While {{name}} could not be reached, it was stopped by a lack of storage",
+      "sleep": "{{name}} was asleep. There is no storage problem",
+      "connection": "{{name}} is connected again. The connection had dropped",
+      "unknown": "{{name}} is connected again"
+    },
+    "free": "{{free}} GB free",
+    "because": "Reason: {{reasons}}",
+    "and": ", ",
+    "join": ". ",
+    "reasons": {
+      "free": "little free space",
+      "forecast": "space is expected to run out",
+      "growth": "usage grew quickly"
+    },
+    "forecast": "New work is expected to stop within about {{hours}} hours",
+    "acknowledgedMark": "Acknowledged",
+    "actions": {
+      "start_docker": "Start Docker",
+      "clean_outside": "Clean up files or containers outside nd-factory",
+      "delete_sessions": "Delete sessions you no longer need",
+      "clean_docker": "Clean up unused Docker images and containers",
+      "check_pc": "Check the power, the network, and the free space of the PC",
+      "allow_access": "Click \"Allow\" in the prompt shown on the PC"
+    },
+    "acknowledge": "Acknowledge",
+    "acknowledgedDone": "Acknowledged. This level will not be repeated",
+    "details": "See breakdown",
+    "noTargets": "Add a notification destination to get these even when this page is closed.",
+    "addTarget": "Add a destination",
+    "title": "Storage",
+    "stages": {
+      "normal": "Normal",
+      "attention": "Attention",
+      "throttle": "Throttled",
+      "stop": "Stopped"
+    },
+    "stageLine": "Level: {{stage}}",
+    "freeOf": "{{free}} GB free of {{total}} GB",
+    "measuredAt": "Measured at {{time}}",
+    "top": "Largest",
+    "item": "{{name}}: {{size}} GB",
+    "items": {
+      "outside": "Outside nd-factory",
+      "docker_images": "Docker images",
+      "docker_containers": "Docker containers",
+      "docker_volumes": "Docker volumes",
+      "docker_build_cache": "Docker build cache",
+      "nd_images": "nd-factory images",
+      "nd_volumes": "nd-factory volumes",
+      "nd_containers": "nd-factory containers",
+      "session": "Session data"
+    },
+    "reserveMissing": "The reserve file could not be created. Containers cannot start",
+    "notice": "Notice: {{text}}",
+    "unmeasured": "Not measured yet"
+  },
+  "feature_flag": {
+    "notice_web_push": "Send Web Push notifications",
+    "notice_slack": "Send Slack notifications"
   }
 }

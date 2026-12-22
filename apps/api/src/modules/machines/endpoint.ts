@@ -1,5 +1,6 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -53,6 +54,7 @@ const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
 const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
 const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
+const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
@@ -201,7 +203,7 @@ type Exchange = {
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> } };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -440,6 +442,22 @@ async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpRespon
   });
 }
 
+// GitHub の仲立ちの依頼・結果・扱った書き込みの受け取りと、本人の答えの受け渡し（detail/work-repository.md の「GitHub の仲立ち」）。扱った書き込みは、
+// 要求の照合と一緒に 1 件ずつ操作の記録に残す。残すのは宛先のリポジトリの ID・種類・結果だけで、名前と文はログにも記録にも出さない
+async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = githubRequestsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { asks, results, writes } = request.data;
+  const audits = writes.map(({ session_id, ...github }, itemIndex) => auditOf({ targetIds: { session_id }, itemIndex, github }));
+  const notice = { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf(), ...audits], async () => {
+    const handed = await local.githubRequestsUpdate(deps.db, auth.row, request.data, nowMs, notice);
+    log.info("GitHub の仲立ちの知らせを受けた", { machine_id: auth.machineId, asks: asks.length, results: results.length, writes: writes.length, publications: handed.publications.length });
+    return handed;
+  });
+}
+
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
@@ -504,7 +522,7 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
     if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
     const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps.release, nowMs);
     const { release, downloads } = deps;
-    return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted };
+    return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };
   return commitAndReply(exchange, [auditOf()], bodyOf, { last_heartbeat_at: nowIso, ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
 }
@@ -537,6 +555,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
   [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
+  [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
 ]);
 

@@ -1,4 +1,5 @@
 import { APPROVAL_CATEGORIES } from "@nd-factory/contracts/rows/decisions";
+import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 
 // 通知の文（docs/nd-factory/detail/decisions.md の「通知先」）。1 行目は、何を決めるか・課題の番号・今できるかで、どの通知先でも同じにする。
@@ -17,6 +18,8 @@ export type Message = {
   readonly approval?: NoticeRow["approval"];
   // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、詳しい内容を出す通知先でだけ載せる
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined };
+  // 所有PC のストレージの通知の、文の材料（storage だけが持つ）
+  readonly storage?: NoticeRow["storage"];
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };
@@ -78,6 +81,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
     sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
     cap_reached: () => "月の上限額に達しました",
+    storage: (_issues, m, plain) => (m.storage === undefined ? "" : plain(storageNoticeText(m.storage, "ja").body)),
     test: () => "テスト通知です",
     digest: (_issues, m) => `まとめて答えればよいものが ${String(m.count ?? 0)} 件あります`,
   },
@@ -88,6 +92,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
     sprint_finished: (issues) => `The sprint has finished${issues}`,
     sprint_stopped: (issues) => `Work has stopped${issues}. Check it before you resume`,
     cap_reached: () => "The monthly spend cap has been reached",
+    storage: (_issues, m, plain) => (m.storage === undefined ? "" : plain(storageNoticeText(m.storage, "en").body)),
     test: () => "This is a test notification",
     digest: (_issues, m) => `${String(m.count ?? 0)} ${m.count === 1 ? "item is" : "items are"} waiting for your reply`,
   },
@@ -127,10 +132,11 @@ const SUBJECT_HEAD: Record<Language, { readonly approval: string; readonly quest
 
 /**
  * Web Push の通知の題。依頼の通知は「承認: 依頼の題」の形にし、依頼の題は詳しい内容を出す通知先だけに載せる（ほかは何を承認するか）。
- * 依頼でない通知（試し・まとめた 1 通）はサービスの名前にする
+ * ストレージの通知の題は PC の名前で、Slack にも付ける。依頼でない通知（試し・まとめた 1 通）はサービスの名前にする
  */
 export function pushTitle(message: Message, language: Language, to: Pick<DestinationRow, "show_details">): string {
   const { kind, approval } = message;
+  if (message.storage !== undefined) return storageNoticeText(message.storage, language).title;
   if (kind !== "approval" && kind !== "question" && kind !== "verification") return "nd-factory";
   const heads = SUBJECT_HEAD[language];
   const head = kind === "approval" && approval !== undefined && APPROVAL_CATEGORIES[approval.gate] === null ? heads.question : heads[kind];

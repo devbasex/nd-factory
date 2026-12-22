@@ -51,7 +51,7 @@ async function fakeNodeArchive(version: string, platform: string): Promise<{ pat
   return { path, sha256: createHash("sha256").update(await readFile(path)).digest("hex") };
 }
 
-const distWith = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 } });
+const distWith = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 }, image: "" });
 
 describe("同梱の Node.js を置く", () => {
   it("OS と CPU から公式の配布物の名前を選び、対応しない組は null", () => {

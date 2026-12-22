@@ -36,10 +36,9 @@ case "$*" in
   "relay handoff session --wait "*) echo '{"items":[{"name":"session","done":true,"handoff":"/work/web/.ndf/handoff/web.md"}]}' ;;
   "relay handoff butler --wait "*) cat "${root}/butler.json" ;;
   "relay handoff --all --wait "*) cat "${root}/handoff.json" ;;
-  "relay context resolve") echo '{"metrics":{"limit":100000}}' ;;
   "relay account list") echo '{"items":[{}]}' ;;
   "relay spawn --name session "*) touch "${root}/relay/${SES}/sessions/1.json" ;;
-  "supervisor --detach") [ ! -e "${root}/detach-fails" ] || { echo "計画を起こせない" >&2; exit 1; } ;;
+  "supervisor --detach") printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/supervisor-limit"; [ ! -e "${root}/detach-fails" ] || { echo "計画を起こせない" >&2; exit 1; } ;;
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
@@ -195,6 +194,8 @@ describe("待機モードから戻す（#1568）", () => {
     const butler = calls.findIndex((l) => l.startsWith("relay spawn --name butler"));
     expect(butler).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("supervisor --detach")).toBeGreaterThan(butler);
+    // 計画が流す工程の AI の運用上限も、オーガナイザーと同じ（#1900）
+    expect(await readFile(join(root, "supervisor-limit"), "utf8")).toBe("350000");
     // 人が中断していなかったので、中断を書かない
     expect(calls).not.toContain("supervisor --pause");
   });

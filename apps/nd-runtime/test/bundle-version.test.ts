@@ -61,4 +61,8 @@ it("束ねた中身の変わらない変更ではバージョンが変わらず�
   expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
   await change("apps/web.ts", () => "画面の直し");
   expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
+  // コンテナの部分だけの変更では、本体の版は変わらず、コンテナの部分の版だけが変わる（#1765）
+  await change("apps/nd-runtime/src/container-main.ts", (text) => text.replace('"知らない頼みです"', '"知らない頼み"'));
+  expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
+  expect(await runtimeVersion(repo, "container")).toBe("2026.1216.1900");
 });

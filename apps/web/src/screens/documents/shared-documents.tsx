@@ -1,9 +1,9 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
-import { useCallback, useContext, useMemo } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -15,9 +15,10 @@ import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TimeNote, TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
-import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { type DocumentRow, type DocumentSet, documentsOf, ListHead } from "./document-list.tsx";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
+import { DocumentIndex, type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
 import { DocumentSearch } from "./document-search.tsx";
+import { DocumentTabContext, useDocumentLocation } from "./document-url.ts";
 import { type DocumentTo, DocumentView, unread, ViewSwitch } from "./document-view.tsx";
 import { githubFileUrl } from "./links.ts";
 import { DocumentSideContext } from "./side-slot.ts";
@@ -70,8 +71,8 @@ type PaneProps = Reading & { id: string; commit: string | null; paths: ReadonlyS
 function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const source = params.get("view") === "source";
+  const tab = useContext(DocumentTabContext);
+  const source = new URLSearchParams(useDocumentLocation().search).get("view") === "source";
   const version = useMemo(() => (commit === null ? {} : { ref: `commit:${commit}` }), [commit]);
   // 同じ文書の中の行き先は開いている版のまま、ほかの文書は最新の版で開く
   const documentTo = useCallback<DocumentTo>(
@@ -105,6 +106,14 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
   const historyRead = useScreenRead(historySpec, client, io);
   const body = valueOf(read);
   const history = valueOf(historyRead);
+  const name = body === null ? null : (body.title ?? id);
+  useEffect(() => {
+    if (name !== null) tab?.named(name);
+  }, [name]);
+  const gone = read.kind === "notFound" || (read.kind === "error" && read.reason === "document_not_found");
+  useEffect(() => {
+    if (gone) tab?.gone();
+  }, [gone]);
   const open = useMemo(() => (body === null ? null : { repository: body.repository, commit: body.commit, path: body.path, paths }), [body, paths]);
   const choose = (next: string | null) => void navigate(documentsPath(projectId, { doc: id, ...(next === null ? {} : { ref: `commit:${next}` }) }));
   const versions =
@@ -120,8 +129,8 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
       </section>
     );
   }
-  if (body === null || open === null) return unread(read) ?? <Loading />;
-  const title = body.title ?? id;
+  if (body === null || open === null || name === null) return unread(read) ?? <Loading />;
+  const title = name;
   return (
     <>
       <h2 className="nd-docs-title">{title}</h2>
@@ -162,10 +171,54 @@ function Rows({ documents, current, documentTo }: { documents: readonly Document
   );
 }
 
-type ListProps = Reading & { set: DocumentSet; current: string | null; documentTo: DocumentTo };
+type SharedSet = { read: ScreenReadView<DocumentSet | null>; set: DocumentSet | null; unset: boolean; empty: boolean };
 
-function SharedList({ client, io, set, current, documentTo }: ListProps) {
+function useSharedSet({ client, io, projectId }: Reading, id: string | null): SharedSet {
+  const spec = useMemo(
+    (): ReadSpec<"R22", DocumentSet | null> => ({
+      reads: [{ op: "documents.list", item: { project_id: projectId, repository: SHARED_DOCUMENTS } }],
+      projectId,
+      offline: "unreadable",
+      returnTo: documentsPath(projectId, id === null ? { repo: SHARED_DOCUMENTS } : { doc: id }),
+      select: (parts) => rowsOf<DocumentSet>(parts["documents.list"])[0] ?? null,
+    }),
+    [projectId, id],
+  );
+  const read = useScreenRead(spec, client, io);
+  const set = valueOf(read);
+  return {
+    read,
+    set,
+    unset: read.kind === "error" && read.reason === "shared_document_place_unset",
+    // コミットが 1 つも無い置き場は、一覧の行を返さない
+    empty: read.kind === "empty" || (set !== null && documentsOf(set).length === 0),
+  };
+}
+
+type StateProps = { shared: SharedSet; projectId: string; teamId: string | null };
+
+// 並べる共有文書が無いときの表示。あれば null
+function SharedState({ shared: { read, unset, empty }, projectId, teamId }: StateProps) {
+  const { t } = useI18n();
+  if (unset) {
+    return (
+      <div className="nd-docs-note" data-state="unset">
+        <strong>{t("errors.reason.shared_document_place_unset")}</strong>
+        <p>{t("screens.documents.shared.unsetHelp")}</p>
+        {teamId === null ? null : <Link to={projectSettingsPath(teamId, projectId)}>{t("screens.documents.shared.settings")}</Link>}
+      </div>
+    );
+  }
+  return empty ? <p data-state="empty">{t("screens.documents.shared.empty")}</p> : unread(read);
+}
+
+type ListProps = Reading & { shared: SharedSet; current: string | null };
+
+// 一覧の「共有文書」の節の中身
+function SharedList({ client, io, projectId, shared: { set }, current }: ListProps) {
   const { t, now } = useI18n();
+  const documentTo = useCallback<DocumentTo>((path) => documentsPath(projectId, path === "" ? { repo: SHARED_DOCUMENTS } : { doc: sharedDocumentIdOf(path)! }), [projectId]);
+  if (set === null) return null;
   const documents = documentsOf(set);
   const isOld = ({ updated_at }: DocumentRow) => updated_at !== undefined && Date.parse(updated_at) < now() - OLD_MS;
   const old = documents.filter(isOld);
@@ -185,46 +238,47 @@ function SharedList({ client, io, set, current, documentTo }: ListProps) {
   );
 }
 
-type Props = Reading & { teamId: string | null; id: string | null };
+type SectionProps = Reading & { teamId: string | null; current: string | null };
 
-export function SharedDocuments({ client, io, projectId, teamId, id }: Props) {
+/** 一覧の「共有文書」の節。共有文書の本文を開いていない所で、一覧を自分で読む */
+export function SharedSection({ teamId, current, ...reading }: SectionProps) {
+  const shared = useSharedSet(reading, current);
+  return (
+    <>
+      <SharedState shared={shared} projectId={reading.projectId} teamId={teamId} />
+      <SharedList {...reading} shared={shared} current={current} />
+    </>
+  );
+}
+
+type Props = Reading & { teamId: string | null; id: string | null; repositorySection: ReactNode };
+
+/** 共有文書の本文。枠の左の列があれば（1024 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
+export function SharedDocuments({ client, io, projectId, teamId, id, repositorySection }: Props) {
   const { t } = useI18n();
-  const [params] = useSearchParams();
+  const params = new URLSearchParams(useDocumentLocation().search);
   const side = useContext(DocumentSideContext);
   // 版は commit:<SHA> だけ。ほかの書き方は API に送り、形の誤りとして断らせる
   const commit = params.get("ref")?.replace(/^commit:/, "") ?? null;
-  const listPath = documentsPath(projectId, { repo: SHARED_DOCUMENTS });
-  const spec = useMemo(
-    (): ReadSpec<"R22", DocumentSet | null> => ({
-      reads: [{ op: "documents.list", item: { project_id: projectId, repository: SHARED_DOCUMENTS } }],
-      projectId,
-      offline: "unreadable",
-      returnTo: documentsPath(projectId, id === null ? { repo: SHARED_DOCUMENTS } : { doc: id }),
-      select: (parts) => rowsOf<DocumentSet>(parts["documents.list"])[0] ?? null,
-    }),
-    [projectId, id],
-  );
-  const read = useScreenRead(spec, client, io);
-  const set = valueOf(read);
+  const shared = useSharedSet({ client, io, projectId }, id);
+  const { set, unset } = shared;
   const paths = useMemo(() => new Set(set === null ? [] : documentsOf(set).map(({ path }) => path)), [set]);
-  const documentTo = useCallback<DocumentTo>((path) => documentsPath(projectId, path === "" ? { repo: SHARED_DOCUMENTS } : { doc: sharedDocumentIdOf(path)! }), [projectId]);
-  const unset = read.kind === "error" && read.reason === "shared_document_place_unset";
-  // コミットが 1 つも無い置き場は、一覧の行を返さない
-  const empty = read.kind === "empty" || (set !== null && paths.size === 0);
-  const list = (
-    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
-      <ListHead projectId={projectId} shared />
-      {set === null ? (id === null || unset || empty ? null : unread(read)) : <SharedList client={client} io={io} projectId={projectId} set={set} current={id} documentTo={documentTo} />}
-    </nav>
+  const state = <SharedState shared={shared} projectId={projectId} teamId={teamId} />;
+  // 本文の側に同じ理由を出しているときは、一覧に重ねて出さない
+  const section = (
+    <>
+      {id === null || unset ? null : state}
+      <SharedList client={client} io={io} projectId={projectId} shared={shared} current={id} />
+    </>
   );
   return (
     <>
       <TopBar title={t("screens.documents.sources.shared")} />
-      {side === null ? null : createPortal(list, side)}
+      {side === null ? null : createPortal(<DocumentIndex back shared={section} repository={repositorySection} />, side)}
       <div className="nd-docs" data-chosen data-document={id}>
         {id === null ? null : (
           <p className="nd-docs-back">
-            <Link to={listPath}>{t("screens.documents.list.title")}</Link>
+            <Link to={documentsPath(projectId, { repo: SHARED_DOCUMENTS })}>{t("screens.documents.list.title")}</Link>
           </p>
         )}
         {set?.private === false ? (
@@ -234,18 +288,10 @@ export function SharedDocuments({ client, io, projectId, teamId, id }: Props) {
             <External href={`https://github.com/${set.repository}/settings`}>{t("screens.documents.shared.exposedOpen")}</External>
           </section>
         ) : null}
-        {unset ? (
-          <section className="nd-docs-note" data-state="unset">
-            <h2>{t("errors.reason.shared_document_place_unset")}</h2>
-            <p>{t("screens.documents.shared.unsetHelp")}</p>
-            {teamId === null ? null : <Link to={projectSettingsPath(teamId, projectId)}>{t("screens.documents.shared.settings")}</Link>}
-          </section>
-        ) : id !== null ? (
+        {id !== null && !unset ? (
           <SharedDocument key={`${id} ${commit}`} client={client} io={io} projectId={projectId} id={id} commit={commit} paths={paths} />
-        ) : empty ? (
-          <p data-state="empty">{t("screens.documents.shared.empty")}</p>
-        ) : set === null ? (
-          unread(read)
+        ) : set === null || paths.size === 0 ? (
+          state
         ) : (
           <p>{t("screens.documents.shared.choose")}</p>
         )}

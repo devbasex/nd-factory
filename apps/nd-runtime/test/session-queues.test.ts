@@ -416,6 +416,34 @@ describe("readSessionQueue", () => {
     expect(asked).toHaveLength(5);
   });
 
+  it("計画が待たせている Issue（ラベル ndf: waiting か ndf: watch）の止まった実行に held を付け、会話へ頼む失敗にしない（#1864）", async () => {
+    const at = "2026-12-14T09:30:00+00:00";
+    const items = [1, 2, 3].map((issue) => ({ kind: "issue", name: `#${issue}`, result: "stopped", step: "check", reason: "検査が落ちた", pr: null, usd: 1, started_at: null, updated_at: at }));
+    // gh が Issue のラベルを照らして出す行。待たせるラベルがあれば状態の後ろに印が付く
+    const lines: Record<string, string> = { 1: "OPEN held\n", 2: "OPEN held\n", 3: "OPEN\n" };
+    const scripts: string[] = [];
+    const { docker } = fakeDocker((_c, command) => {
+      if (isQueue(command)) return ok(OLD_QUEUE);
+      const script = command.find((part) => part.includes("--json state,labels"));
+      if (script !== undefined) {
+        scripts.push(script);
+        return { code: 0, stdout: lines[String(command.at(-2))] ?? "", stderr: "" };
+      }
+      if (titleOf(command) !== null) return { code: 1, stdout: "", stderr: "" };
+      return ok({ items });
+    });
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue!.runs.map((r) => [r.issue, r.settled, r.held])).toEqual([
+      [1, false, true],
+      [2, false, true],
+      [3, false, undefined],
+    ]);
+    // 照らすのは、条件待ちと切り出した Issue の 2 つのラベル
+    expect(scripts.every((script) => script.includes('["ndf: waiting","ndf: watch"]'))).toBe(true);
+    // 期限を過ぎても、待たせていない #3 だけを会話へ頼む
+    expect(queueFailures({ ...queue!, state: null }, NOW + 3_600_000).map(({ name }) => name)).toEqual(["#3"]);
+  });
+
   it("再起動した直後は、Issue と PR の状態を読めた実行だけに settled を付け、読めていない実行は会話へ頼む失敗にしない（#1307）", async () => {
     const at = "2026-12-14T09:30:00+00:00";
     // 7 件の止まった実行。1 回に読む上限（5 件）を超えた 2 件は次の回に回り、#3 は gh が失敗する。どの Issue も閉じている
