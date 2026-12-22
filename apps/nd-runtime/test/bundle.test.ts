@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { bundle, nodeDistOf } from "../scripts/bundle.ts";
 import { NODE_PLATFORMS } from "../src/bundled-node.ts";
+import { readAreaNames } from "../src/run/area-files.ts";
 import { FAKE_NODE_DIST } from "./support.ts";
 
 // 束ねるときは、本体とコンテナの部分のそれぞれで、束ねた中身が最後に変わったコミットを探すので時間がかかる
@@ -37,6 +38,13 @@ it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻の�
   expect(text).toContain("SecureEnclave.P256.Signing.PrivateKey");
   // 束ねた後は相対の import を持たない（1 ファイルで動く）
   expect(text).not.toMatch(/from\s+["']\.\.?\//);
+});
+
+it("bundle は、run/areas/ に置いた領域のファイルを、一覧に書かなくてもすべて入れる（#1915）", async () => {
+  const names = await readAreaNames(join(import.meta.dirname, "..", "src"));
+  expect(names).toContain("secret-scans");
+  for (const name of names) expect(text).toContain(`"src/run/areas/${name}.ts"`);
+  expect(text).not.toContain("typeof __ND_RUN_AREAS__");
 });
 
 it("bundle は、同梱の Node.js の版と SHA-256 を nd-runtime.mjs に入れ、その隣に、値を埋めた nd-setup.sh を書く（#1718）", async () => {

@@ -9,6 +9,7 @@ import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { commitVersions } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
 import { NODE_DIST_ORIGIN, NODE_PLATFORMS, type NodeDist, nodeArchiveName } from "../src/bundled-node.ts";
+import { readAreaNames } from "../src/run/area-files.ts";
 import { contentTag, parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
 // `src/main.ts` を Node.js 24 の ESM の 1 ファイル（`dist/nd-runtime.mjs`）に束ねる。
@@ -115,6 +116,8 @@ async function render(repo: string, part: Part, version: string, node: NodeDist,
       __ND_SE_HELPER_SOURCE__: JSON.stringify(await readFile(join(root, "helpers", "se-helper.swift"), "utf8")),
       // セッションのコンテナのイメージを、利用者の Docker が組み立てるためのファイル
       __ND_SESSION_FILES__: JSON.stringify(await readSessionFiles(root)),
+      // `run` の領域のファイル。置き場にあるものをすべて束ねる（src/run/area-files.ts）
+      __ND_RUN_AREAS__: JSON.stringify(await readAreaNames(join(root, "src"))),
       // 反映のパイプラインが置いたセッションのイメージ。PC はこれを取り、組み立てない
       __ND_SESSION_IMAGE__: JSON.stringify(image),
       // 同梱の Node.js。常駐は、この SHA-256 で取った Node.js だけを置く
