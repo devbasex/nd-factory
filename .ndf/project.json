@@ -3,7 +3,7 @@
   "version": 1,
   "phase": "initial",
   "workflow": {
-    "assembled_docs": "release",
+    "assembled_docs": "untracked",
     "regenerate": [
       {
         "paths": ["package-lock.json"],

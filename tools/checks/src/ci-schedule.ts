@@ -1,5 +1,5 @@
 /**
- * develop の定期の全体の `ci` の 2 つの手順（#1824。設計は docs/nd-factory/detail/ci.md の「develop の定期の全体の実行」）。
+ * main の定期の全体の `ci` の 2 つの手順（#1824。設計は docs/nd-factory/detail/ci.md の「main の定期の全体の実行」）。
  *
  *     node tools/checks/src/ci-schedule.ts scope <所有者/名前> <コミット>
  *     node tools/checks/src/ci-schedule.ts notify <所有者/名前> <実行の ID> <コミット> <ブランチ> <GitHub の URL>

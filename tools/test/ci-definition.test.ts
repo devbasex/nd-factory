@@ -189,9 +189,9 @@ function isReadOnly(value: unknown): boolean {
 
 /**
  * Pull Request で起動するワークフローにあっても、必須のチェックに数えないジョブの鍵。
- * leak-check-push は main と develop への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
+ * leak-check-push は main への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
  * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）。
- * schedule-scope と schedule-notify は develop の定期の回だけで動く（#1824）
+ * schedule-scope と schedule-notify は main の定期の回だけで動く（#1824）
  */
 const NOT_REQUIRED_JOBS = ["leak-check-push", "e2e-scope", "schedule-scope", "schedule-notify"];
 
@@ -219,14 +219,8 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
 
 /** e2e を打つかを決めるジョブの鍵と、文書だけの Pull Request でシャードとまとめのジョブを飛ばす条件（#1779） */
 const E2E_SCOPE_JOB = "e2e-scope";
-/**
- * main を develop へ戻す Pull Request（宛て先が develop、元の枝がこのリポジトリ自身の main）。中身は main 宛ての Pull Request で確かめ済みなので、
- * e2e の 3 つのジョブを動かさない。フォークの main という名前の枝からの Pull Request は外さない（#1841）
- */
-const SYNC_PULL =
-  "github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository";
-/** e2e-scope は、全体の回が成功したコミットの定期の回と、main を develop へ戻す Pull Request で飛ぶ */
-const E2E_SCOPE_IF = `\${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' && !(${SYNC_PULL}) }}`;
+/** e2e-scope は、全体の回が成功したコミットの定期の回で飛ぶ */
+const E2E_SCOPE_IF = "${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}";
 /** スクリーンショットの比べは e2e-scope が飛ばされた回だけ飛び、e2e-scope の出力（文書だけの Pull Request）では飛ばない */
 const E2E_SCREENS_JOB = "e2e-screens";
 const E2E_SCREENS_IF = "${{ !cancelled() && needs.e2e-scope.result != 'skipped' }}";
@@ -393,7 +387,7 @@ export function cronHours(crons: readonly string[]): { hours: number[]; onTheHou
 type CiTriggers = { schedule?: { cron?: unknown }[] | null };
 
 /**
- * develop の全体の ci を定期と手動にまとめる形（#1824）を外れた所を `<場所>#<印>` で返す。
+ * main の全体の ci を定期と手動にまとめる形（#1824）を外れた所を `<場所>#<印>` で返す。
  * push では起動せず（main へ入る中身は main 宛ての Pull Request で確かめ済み。#1841）、定期は UTC の 0・5・10 時台に 1 日 3 回（毎時 0 分を避ける）で、手動でも起動できる。
  * ほかのジョブを待たないジョブ（PR だけの leak-check を除く）は schedule-scope を待ち、全体の回が成功したコミットの定期の回で飛ぶ。
  * schedule-notify は定期の回で落ちたときだけ動き、全体の結果を待つ
@@ -504,14 +498,14 @@ export function simulateRun(doc: Workflow, github: Record<string, unknown>, outp
   return Object.fromEntries(Object.entries(done).map(([id, { result }]) => [id, result]));
 }
 
-/** Pull Request も develop の定期・手動の実行も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
+/** Pull Request も main の定期・手動の実行も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
 const CONCURRENCY_GROUP = "ci-${{ github.ref }}";
 
-/** 動いている実行を取り消すのは Pull Request だけ（develop の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
+/** 動いている実行を取り消すのは Pull Request だけ（main の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
 const CONCURRENCY_CANCEL = "${{ github.event_name == 'pull_request' }}";
 
 /**
- * Pull Request は新しい push で古い実行を取り消し、develop の定期・手動の実行は動いている実行を取り消さず、
+ * Pull Request は新しい push で古い実行を取り消し、main の定期・手動の実行は動いている実行を取り消さず、
  * まだ始まっていない古い実行だけを列から除く形（#1779）かを確認し、外れた所を `concurrency#<印>` で返す
  */
 export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
@@ -617,7 +611,7 @@ function gitleaksInstallViolations(scope: string, job: Job | null | undefined): 
 /**
  * `ci.yml` の `leak-check` と `leak-check-push.yml` の `leak-check-push` の分け方（#96 #101 の決定 3・9、#1824）を外れた所を返す。
  * `leak-check` は Pull Request だけで動き、環境と秘密と必須の変数を持たず、今の木と分岐点から head までを探す。
- * `leak-check-push` は main と develop への push ごとに動き、環境 `leak-scan` で秘密と必須の変数を受け、今の木と到達できるすべてのコミットを
+ * `leak-check-push` は main への push ごとに動き、環境 `leak-scan` で秘密と必須の変数を受け、今の木と到達できるすべてのコミットを
  * 件数だけを出す指定で探す
  */
 export function leakJobViolations(ci: LoadedWorkflow, pushWorkflow: LoadedWorkflow): string[] {
@@ -1476,7 +1470,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["cancel-in-progress を消す", [[/ {2}cancel-in-progress: .*\n/, ""]], ["concurrency#cancel"]],
-    ["cancel-in-progress を true にする（develop の動いている実行も取り消す）", [[/ {2}cancel-in-progress: .*\n/, "  cancel-in-progress: true\n"]], ["concurrency#cancel"]],
+    ["cancel-in-progress を true にする（main の動いている実行も取り消す）", [[/ {2}cancel-in-progress: .*\n/, "  cancel-in-progress: true\n"]], ["concurrency#cancel"]],
     ["グループを実行ごとにする（Pull Request でも取り消さない）", [[/group: .*\n/, "group: ci-${{ github.ref }}-${{ github.run_id }}\n"]], ["concurrency#group"]],
     [
       "push のグループをコミットごとにする（続けてマージすると古い push の実行が列に残る）",
@@ -1489,7 +1483,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   });
 });
 
-describe("scheduleViolations・cronHours（develop の定期の全体の実行。#1824）", () => {
+describe("scheduleViolations・cronHours（main の定期の全体の実行。#1824）", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
   const CRON_LINE = '    - cron: "23 0,5,10 * * *"\n';
 
@@ -1517,7 +1511,7 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["main への push で全体を流す", [["on:\n  pull_request:", "on:\n  push:\n    branches: [main]\n  pull_request:"]], ["on.push"]],
-    ["develop への push で全体を流す", [["on:\n  pull_request:", "on:\n  push:\n    branches: [develop]\n  pull_request:"]], ["on.push"]],
+    ["main への push で全体を流す", [["on:\n  pull_request:", "on:\n  push:\n    branches: [main]\n  pull_request:"]], ["on.push"]],
     ["手動の起動を外す", [["  workflow_dispatch:\n", ""]], ["on.triggers"]],
     ["定期を外す", [[/ {2}schedule:\n(?: {4}#.*\n)?.*cron.*\n/, ""]], ["on.schedule"]],
     ["定期を 1 日 2 回にする", [[CRON_LINE, '    - cron: "23 0,10 * * *"\n']], ["on.schedule"]],
@@ -1550,7 +1544,7 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
   });
 });
 
-describe("evaluateIf・simulateRun（main を develop へ戻す Pull Request と push で e2e を流さない。#1841）", () => {
+describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、どのジョブが動くか。#1841）", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
   const REPO = "example-owner/example-repo";
   const E2E_JOBS = ["e2e-shard", "e2e", "e2e-screens"];
@@ -1574,25 +1568,19 @@ describe("evaluateIf・simulateRun（main を develop へ戻す Pull Request と
     expect(evaluateIf(undefined, {}, { a: { result: "success", outputs: {} } })).toBe(true);
   });
 
-  it("main を develop へ戻す Pull Request では e2e の 3 つのジョブが動かず、ほかの短い検査は動き、必須のチェックに失敗が無い", () => {
-    const results = simulateRun(ci().doc, pull("develop", "main"), { "e2e-scope": { e2e: "true" } });
-    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual(all([E2E_SCOPE_JOB, ...E2E_JOBS], "skipped"));
-    expect(resultsOf(results, SHORT_JOBS)).toEqual(all(SHORT_JOBS, "success"));
-    expect(requiredResults(results).every((result) => result === "success" || result === "skipped")).toBe(true);
-  });
-
   it.each([
-    ["フォークの main という名前の枝から develop へ", pull("develop", "main", "someone/example-repo")],
-    ["このリポジトリのほかの枝から develop へ", pull("develop", "feature")],
-    ["develop から main へ（リリース）", pull("main", "develop")],
-  ])("%s の Pull Request では、これまでどおり e2e を打つかを決め、e2e に関わる変更なら 3 つとも動く", (_label, github) => {
+    ["このリポジトリの枝から main へ", pull("main", "feature")],
+    ["フォークの枝から main へ", pull("main", "main", "someone/example-repo")],
+  ])("%s の Pull Request では、e2e に関わる変更なら e2e の 3 つのジョブがどれも動く", (_label, github) => {
     const results = simulateRun(ci().doc, github, { "e2e-scope": { e2e: "true" } });
     expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual(all([E2E_SCOPE_JOB, ...E2E_JOBS], "success"));
   });
 
-  it("フォークの main から develop への Pull Request でも、e2e に関わらない変更だけならシャードとまとめのジョブを飛ばし、スクリーンショットの比べは動く", () => {
-    const results = simulateRun(ci().doc, pull("develop", "main", "someone/example-repo"), { "e2e-scope": { e2e: "false" } });
+  it("e2e に関わらない変更だけの Pull Request では、シャードとまとめのジョブを飛ばし、スクリーンショットの比べとほかの短い検査は動き、必須のチェックに失敗が無い", () => {
+    const results = simulateRun(ci().doc, pull("main", "feature"), { "e2e-scope": { e2e: "false" } });
     expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual({ [E2E_SCOPE_JOB]: "success", "e2e-shard": "skipped", e2e: "skipped", "e2e-screens": "success" });
+    expect(resultsOf(results, SHORT_JOBS)).toEqual(all(SHORT_JOBS, "success"));
+    expect(requiredResults(results).every((result) => result === "success" || result === "skipped")).toBe(true);
   });
 
   it("定期の回で全体の回が既に成功したコミットなら、schedule-scope のほかは動かない", () => {
@@ -1608,15 +1596,9 @@ describe("evaluateIf・simulateRun（main を develop へ戻す Pull Request と
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
-    ["元のリポジトリの条件を外す（フォークの main からの Pull Request も外れる）", [[" && github.event.pull_request.head.repo.full_name == github.repository", ""]], ["jobs.e2e-scope#run"]],
-    ["スクリーンショットの比べを e2e-scope に待たせない（戻す Pull Request でも動く）", [[/( {2}e2e-screens:\n) {4}needs: \[e2e-scope\]\n {4}if: .*\n/, "$1    needs: [schedule-scope]\n    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}\n"]], ["jobs.e2e-screens#scope"]],
+    ["スクリーンショットの比べを e2e-scope に待たせない", [[/( {2}e2e-screens:\n) {4}needs: \[e2e-scope\]\n {4}if: .*\n/, "$1    needs: [schedule-scope]\n    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}\n"]], ["jobs.e2e-screens#scope"]],
   ])("%s と、その印が出る", (_label, replacements, expected) => {
     expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
-  });
-
-  it("元のリポジトリの条件を外した作り物は、フォークの main からの Pull Request で e2e を動かさず、模擬の結果で違いが見える", () => {
-    const changed = ciWith([" && github.event.pull_request.head.repo.full_name == github.repository", ""]);
-    expect(simulateRun(changed.doc, pull("develop", "main", "someone/example-repo"), { "e2e-scope": { e2e: "true" } })["e2e-shard"]).toBe("skipped");
   });
 });
 
@@ -1754,13 +1736,13 @@ describe("CI の定義", () => {
     expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
   });
 
-  it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main と develop への push ごとに環境 leak-scan の秘密を受けて探す", () => {
+  it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main への push ごとに環境 leak-scan の秘密を受けて探す", () => {
     const push = workflows.find((workflow) => workflow.path === LEAK_PUSH_PATH);
     if (!ci || !push) throw new Error("ci.yml か leak-check-push.yml を読めない");
     expect(leakJobViolations(ci, push)).toEqual([]);
   });
 
-  it("develop への push で全体の ci を流さず、1 日 3 回の定期と手動で流し、定期の回の失敗を Issue で知らせる", () => {
+  it("main への push で全体の ci を流さず、1 日 3 回の定期と手動で流し、定期の回の失敗を Issue で知らせる", () => {
     if (!ci) throw new Error("ci.yml を読めない");
     expect(scheduleViolations(ci)).toEqual([]);
   });
@@ -1774,15 +1756,15 @@ describe("CI の定義", () => {
     expect(writers).toEqual([`${CI_PATH}#jobs.${SCHEDULE_NOTIFY_JOB}`]);
   });
 
-  it("push で起動するワークフローは、ci が無く、漏れの検査と NDF の契約の照合が develop と main の両方で、文書の公開が既定のブランチの develop で起動する", () => {
+  it("push で起動するワークフローは、ci が無く、漏れの検査・NDF の契約の照合・文書の公開が main だけで起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
     });
     expect(pushBranches.sort()).toEqual([
-      [PAGES_WORKFLOW_PATH, ["develop"]],
-      [LEAK_PUSH_PATH, ["main", "develop"]],
-      [join(".github", "workflows", "ndf-contract.yml"), ["main", "develop"]],
+      [PAGES_WORKFLOW_PATH, ["main"]],
+      [LEAK_PUSH_PATH, ["main"]],
+      [join(".github", "workflows", "ndf-contract.yml"), ["main"]],
     ]);
   });
 
@@ -1860,7 +1842,7 @@ describe("CI の定義", () => {
       expect(needsOf(pages.doc.jobs?.[PAGES_DEPLOY_JOB])).toEqual(["docs-build"]);
     });
 
-    it("HTML にする前に、まとめの文書を断片と用語集のもとのデータから組み立てる（develop のまとめの文書は古いことがある。#1838）", () => {
+    it("HTML にする前に、まとめの文書を断片と用語集のもとのデータから組み立てる（まとめの文書は Git で追わない。#1914）", () => {
       const runs = runsOf(pages.doc.jobs?.["docs-build"]);
       const at = (pattern: RegExp) => runs.findIndex((run) => pattern.test(run));
       const html = at(/ndf records docs html /);
