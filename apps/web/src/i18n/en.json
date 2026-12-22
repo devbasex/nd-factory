@@ -346,6 +346,7 @@
       "document_not_found": "This document was not found. It may have been moved or deleted",
       "document_too_large": "This document is too large to open here",
       "document_not_text": "This document cannot be read as text",
+      "feature_disabled": "This notification is turned off in this environment",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
@@ -879,6 +880,7 @@
           "invalid": "Stopped",
           "failed": "Delivery failed"
         },
+        "stoppedHere": "Turned off in this environment",
         "here": "This device",
         "fixPush": "The subscription has expired. Remove it, then add it again on that device",
         "fixSlack": "Slack rejected the destination. To change the URL, remove it and add it again",

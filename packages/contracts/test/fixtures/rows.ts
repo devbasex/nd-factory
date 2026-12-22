@@ -6,7 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
-import { globalFlagKey, globalFlagRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
+import { globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -239,6 +239,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: userFlagKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: USR, on: false, updated_at: AT },
+  },
+  notice_flag_mark: {
+    schema: noticeFlagMarkRow,
+    keyOf: noticeFlagMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, introduced_at: AT },
   },
   saas_owner_mark: {
     schema: saasOwnerMarkRow,

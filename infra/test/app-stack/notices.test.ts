@@ -49,6 +49,21 @@ describe("AppStack の通知（#286）", () => {
       expect(text).not.toMatch(/dynamodb:(UpdateItem|DeleteItem|BatchWriteItem)/);
     }
     expect(JSON.stringify(statementsOf(roleOf(digestId!)))).toContain("/index/digest-pending");
+    // 受け取る人の通知のトグルを読むだけで、値は変えられない（#1753）
+    const saasId = tableNamed(built.template, "acme-test-db-saas").id;
+    for (const id of [notifyFunction(built).id, digestId!]) {
+      expect(statementsOf(roleOf(id)).filter((s) => JSON.stringify(s.Resource).includes(saasId)).map((s) => s.Action)).toEqual(["dynamodb:Query"]);
+    }
+  });
+
+  it("運用の知らせのメールは、設定に書いた宛先のまま SNS が直に送り、通知のトグルを読む関数を通らない（#1753）", () => {
+    const full = build({ ...BASE_SETTINGS, ops: { notify_emails: ["ops@example.com", "ops-2@example.com"] } });
+    const subscriptions = Object.values(resources(full.template)).filter((r) => r.Type === "AWS::SNS::Subscription");
+    expect(subscriptions.map((r) => [r.Properties?.["Protocol"], r.Properties?.["Endpoint"]])).toEqual([["email", "ops@example.com"], ["email", "ops-2@example.com"]]);
+    for (const name of ["acme-test-notify-fn", "acme-test-notify-digest"]) {
+      const fn = soleResource(full.template, name, (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === name);
+      expect(JSON.stringify(fn.props)).not.toContain("ops@example.com");
+    }
   });
 
   it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数とフロントの設定へ渡す", () => {

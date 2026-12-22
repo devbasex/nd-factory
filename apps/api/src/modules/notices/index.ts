@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import { DIGEST_HOURS_DEFAULT, digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -7,7 +8,7 @@ import { newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
-import { destinationsOf, languageOf, stateAfter, userPk } from "./deliver.ts";
+import { destinationsOf, languageOf, type NoticeFlags, noticeOn, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { Sender } from "./send.ts";
 
@@ -16,6 +17,7 @@ import type { Sender } from "./send.ts";
 export type NoticeModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & {
   readonly webOrigin: string;
   readonly send: Sender;
+  readonly flags: NoticeFlags;
   readonly secrets: SecretStore;
   // 通知先の秘密の名前の頭
   readonly secretPrefix: string;
@@ -130,7 +132,7 @@ const updateHandler: Handler = async (raw, ctx) => {
   return read === null ? NOT_FOUND : withSettings(read, { ...settings, ...(digest_hours === undefined ? {} : { digest_hours: digestHoursOf(digest_hours) }) });
 };
 
-// 止まった通知先にも送る。届けば送れる状態へ戻す
+// 止まった通知先にも送る。届けば送れる状態へ戻す。本人にトグルが Off なら、送らずに 404 feature_disabled で断る
 const testHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -138,6 +140,7 @@ const testHandler =
     const user = personOf(ctx);
     const read = await loadDestination(ctx.db, user, destination_id);
     if (read === null) return NOT_FOUND;
+    if (!(await noticeOn(deps.flags, read.row))) return { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
     const language = await languageOf(ctx.db, user);
     if (!(await ctx.checkRequester())) return { result: failed(409, "state_mismatch"), writes: [] };
     const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);

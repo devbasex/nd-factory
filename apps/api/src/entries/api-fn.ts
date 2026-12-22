@@ -327,7 +327,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
-  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+  notices: Pick<NoticeModuleDeps, "send" | "flags" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
   environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
@@ -458,7 +458,9 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
   const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
+  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
   const notices = {
+    flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
     secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
@@ -496,7 +498,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ),
     ...createMachineHandlers(endpoint),
     ...createLocalHandlers(localDeps),
-    ...createSaasHandlers(endpoint.featureFlags ?? featureFlagsOf(db, clock, log)),
+    ...createSaasHandlers(flags),
   };
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),
