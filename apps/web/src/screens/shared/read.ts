@@ -731,11 +731,13 @@ async function run<R extends RouteId, T>(
   for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
   const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
   const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
+  // 主でない読み出しだけが失敗したときも、その部分は前の値のままなので「読み直せませんでした」を出す
+  const failedAt = [...fetched.values()].some((f) => f.verdict.kind === "error") ? io.clock.epochMs() : null;
   const next = (gen: number): Inner => ({
     state:
       main.verdict.kind === "empty"
         ? { kind: "empty", value, generation: gen }
-        : { kind: "rows", value, stale: false, failedAt: null, generation: gen },
+        : { kind: "rows", value, stale: false, failedAt, generation: gen },
     projects,
     cursors,
   });
