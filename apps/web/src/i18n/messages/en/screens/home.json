@@ -1,0 +1,10 @@
+{
+  "screens": {
+    "home": {
+      "choose": "Choose a session from the list",
+      "start": "No sessions yet. Start Claude Code on a registered machine and it appears here",
+      "register": "No machines yet. Register a machine to see its Claude Code conversations here",
+      "openMachines": "Register a machine"
+    }
+  }
+}

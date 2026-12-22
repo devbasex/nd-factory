@@ -1,0 +1,83 @@
+{
+  "screens": {
+    "setup": {
+      "welcome": "Welcome to nd-factory",
+      "joinedTitle": "You joined {{team}}",
+      "doneTitle": "Setup is complete",
+      "lead_one": "{{count}} step left before you can start developing. You can close this page and pick up where you left off.",
+      "lead_other": "{{count}} steps left before you can start developing. You can close this page and pick up where you left off.",
+      "doneLead": "Start developing at any time from \"New session\" on the left.",
+      "progress": "{{done}} of {{total}} steps done",
+      "blocked": "Available after \"{{step}}\"",
+      "separator": ", ",
+      "states": {
+        "done": "Done",
+        "open": "Ready",
+        "blocked": "Waiting"
+      },
+      "steps": {
+        "team": {
+          "title": "Create a team",
+          "lead": "Projects, members and spending are managed per team. Create one even if you work alone.",
+          "invited": "If you were invited, do not create a team. Open the invitation link you received from the owner."
+        },
+        "join": {
+          "title": "Join a team",
+          "value": "Teams you joined: {{teams}}"
+        },
+        "home": {
+          "title": "Create ndf-home",
+          "lead": "Your own private repository for ideas, records, and a copy of your settings. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation.",
+          "later": "Create later",
+          "laterNote": "You can create it any time from ndf-home in the Account settings."
+        },
+        "github": {
+          "title": "Connect GitHub",
+          "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait."
+        },
+        "machine": {
+          "title": "Register a machine",
+          "lead": "Claude sessions run in containers on your machine. Register one computer or a server you can reach over SSH.",
+          "terminal": "This is the only time you use a terminal: you run one command.",
+          "fix": "Fix the environment"
+        },
+        "auth": {
+          "title": "Set up NDF authentication",
+          "lead": "NDF needs these to run on your machine. GitHub and a Claude account are required, and you only approve them in the browser.",
+          "action": "Set up authentication"
+        },
+        "session": {
+          "title": "Start your first session",
+          "lead": "Start a session as follows. After it starts, it suggests what to do first based on the repository.",
+          "action": "Start a session",
+          "createAction": "Create the project and start a session",
+          "createPlan": "Creates the project \"{{project}}\" (main repository {{repository}}) and starts on {{machine}}.",
+          "startPlan": "Starts the project \"{{project}}\" (main repository {{repository}}) on {{machine}}.",
+          "repository": "Main repository",
+          "change": "Change",
+          "noMachine": "no machine available",
+          "noProject": "Your team has no project yet. Once a team owner creates one, you can start here.",
+          "noRepository": "No repository is chosen in the GitHub connection. Choose repositories in \"GitHub connection\" in the settings."
+        }
+      },
+      "later": {
+        "title": "You can set these up later",
+        "open": "Settings",
+        "notifications": "Get notifications",
+        "notificationsLead": "Be notified of approval requests, failures and completions",
+        "members": "Invite members",
+        "membersLead": "Create an invitation link and share it",
+        "spendCap": "Set a monthly cap",
+        "spendCapLead": "New runs stop when the cap is reached",
+        "logins": "Add a sign-in method",
+        "loginsLead": "Sign in with either Google or GitHub"
+      },
+      "entry": {
+        "title": "Setup",
+        "left_one": "{{count}} step left",
+        "left_other": "{{count}} steps left"
+      }
+    }
+  }
+}

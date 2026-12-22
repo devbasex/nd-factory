@@ -50,11 +50,12 @@ describe("buildMessages（#1915）", () => {
   it.each([
     ["ja", ja],
     ["en", en],
-  ])("%s の理由のコードの文・操作の名前・入力欄の名前を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942）", async (locale, current) => {
+  ])("%s の理由のコードの文・操作の名前・入力欄の名前・screens の文を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942・#1943）", async (locale, current) => {
     const added = {
       errors: { reason: { sample_refused: "見本の失敗" } },
       operations: { samples_create: "見本を作成する" },
       fields: { samples_create: { name: { label: "見本の名前" } } },
+      screens: { sample: { title: "見本の一覧" } },
     };
     const work = await place({ [`messages/${locale}/sample/sample.json`]: added });
     await cp(fileURLToPath(new URL("../src/i18n", import.meta.url)), work, { recursive: true });
@@ -65,6 +66,7 @@ describe("buildMessages（#1915）", () => {
       errors: { ...current.errors, reason: { ...current.errors.reason, ...added.errors.reason } },
       operations: { ...current.operations, ...added.operations },
       fields: { ...current.fields, ...added.fields },
+      screens: { ...current.screens, ...added.screens },
     });
   });
 

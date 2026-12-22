@@ -1,0 +1,97 @@
+{
+  "screens": {
+    "team": {
+      "sections": {
+        "name": "Name",
+        "seats": "Seats",
+        "invitations": "Invitations",
+        "projects": "Projects",
+        "transfers": "Assignments waiting for acceptance",
+        "create": "Create a team"
+      },
+      "items": {
+        "noName": "No display name (ID ending in {{id}})",
+        "you": "You",
+        "addedAt": "Added",
+        "expires": "Expires",
+        "from": "From: {{team}}",
+        "unread": "Could not read"
+      },
+      "roles": {
+        "owner": "Owner",
+        "member": "Member"
+      },
+      "invitationStates": {
+        "pending": "Waiting for acceptance",
+        "accepted": "Accepted",
+        "withdrawn": "Withdrawn",
+        "expired": "Expired"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance"
+      },
+      "empty": {
+        "invitations": "No invitations",
+        "projects": "This team has no projects",
+        "transfers": "No assignments are waiting for acceptance"
+      },
+      "actions": {
+        "rename": "Rename",
+        "inviteAndCopy": "Invite and copy link",
+        "toOwner": "Make owner",
+        "toMember": "Make member",
+        "remove": "Remove",
+        "withdraw": "Withdraw",
+        "accept": "Accept",
+        "createTeam": "Create a team",
+        "create": "Create",
+        "createProject": "Create a project",
+        "acceptInvitation": "Accept the invitation",
+        "copyLink": "Copy link"
+      },
+      "remove": {
+        "title": "Remove this seat?",
+        "body": "{{name}} will no longer see this team's projects",
+        "givenSecrets": "These secrets were passed to this member's sessions. Passed values cannot be taken back, so replace them with new values in the original service. Running sessions will stop"
+      },
+      "withdraw": {
+        "note": "A withdrawn invitation link can no longer be used. You can invite again"
+      },
+      "invite": {
+        "body": "The invited person joins this team from the invitation link"
+      },
+      "accept": {
+        "title": "Accept this assignment?",
+        "body": "\"{{project}}\" from {{team}} becomes a project of this team"
+      },
+      "create": {
+        "title": "Create a team",
+        "body": "You become the owner of the team you create"
+      },
+      "invitation": {
+        "title": "Team invitation",
+        "body": "Accept the invitation to join this team",
+        "unusable": "This invitation cannot be used"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "roleChanged": "Changed the role",
+        "removed": "Removed the seat",
+        "invited": "Invited",
+        "invitedCopied": "Invited. The link was copied, so send it to the person",
+        "invitedNotCopied": "Invited. The link could not be copied, so press “Copy link” in the invitation row",
+        "withdrawn": "Withdrew the invitation",
+        "accepted": "Accepted the assignment",
+        "created": "Created the team",
+        "joined": "Joined the team",
+        "linkCopied": "Link copied",
+        "failed": "Could not process",
+        "deleted": "The team was deleted"
+      },
+      "defaults": {
+        "name": "My team"
+      }
+    }
+  }
+}

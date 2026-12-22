@@ -1,0 +1,127 @@
+{
+  "screens": {
+    "approvalDetail": {
+      "items": {
+        "repository": "Repository",
+        "issues": "Issues",
+        "material": "Approval material",
+        "diff": "{{files}} files and {{lines}} lines changed.",
+        "digest": "Digest {{digest}}",
+        "destination": "Destination",
+        "visibility": "Visibility",
+        "comparedVisibility": "Compared visibility",
+        "issueTitle": "Title",
+        "issueBody": "Body",
+        "labels": "Labels",
+        "summary": "Design summary",
+        "designReview": "Design review",
+        "reviewSkipped": "The review was skipped: {{reason}}",
+        "reviewed": "Rounds of review: {{rounds}}. Open findings: {{count}}",
+        "documentDiff": "Design document diff",
+        "pulls": "Pull requests included",
+        "intoBranch": "Into {{branch}}",
+        "version": "Version",
+        "onGithub": "What to do on GitHub",
+        "deploysChecked": "Staging results",
+        "risks": "Unverified risks",
+        "sameRisks": "{{text}} ({{count}} items)",
+        "recommendation": "Recommendation",
+        "confirmations": "Confirmations left",
+        "reask": "Why approval was requested again",
+        "noPullRequest": "None",
+        "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
+        "unknownFields": "Fields this screen does not know: {{names}}",
+        "truncated": "Fields cut because they are long: {{names}}",
+        "ownerOnly": "Only the person who registered the machine running this can answer.",
+        "notWaiting": "The run that made this request is no longer waiting. Its container stopped or the plan moved elsewhere, so an answer from here would not reach it.",
+        "replaced": "Another run asked for the same approval again. Open the newer request to answer.",
+        "decide": "What to decide",
+        "behaviorChange": "Behavior change",
+        "before": "Before",
+        "after": "After",
+        "impact": "Affected areas",
+        "unverified": "Not verified",
+        "unverifiedImpact": "If it goes wrong: {{impact}}",
+        "rollback": "How to roll back",
+        "rollbackMinutes": "Takes about {{minutes}} min.",
+        "dataChanged": "Data is changed.",
+        "dataUnchanged": "No data is changed.",
+        "related": "Related material",
+        "userImpact": "Impact on users",
+        "features": "New features",
+        "fixes": "Fixes",
+        "compatibility": "Compatibility",
+        "levelReason": "Reason for the version",
+        "changeSize": "{{files}} files, +{{additions}} −{{deletions}} lines",
+        "codeDiff": "Open the code diff on GitHub",
+        "criteria": "Acceptance criteria",
+        "met": "Met",
+        "unmet": "Not met",
+        "ci": "CI",
+        "ciAt": "When approval was requested ({{head}}), {{passed}} passed.",
+        "ciFailed": "Failed: {{names}}",
+        "ciRunning": "Running: {{names}}",
+        "githubNow": "GitHub now:",
+        "review": "Review findings",
+        "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
+        "readDocuments": "Read the documents in this pull request",
+        "category": "Approval category"
+      },
+      "words": {
+        "approved": "Approve",
+        "request_changes": "Reject",
+        "drop": "Drop this issue",
+        "rejected": "Reject",
+        "reply": "Reply",
+        "as_expected": "As expected",
+        "different": "Not as expected",
+        "cannot": "Can't do / later"
+      },
+      "actions": {
+        "confirmRequestChanges": "Confirm rejection",
+        "createIssue": "Create the issue",
+        "skipIssue": "Do not create the issue"
+      },
+      "effects": {
+        "mergeRequestChanges": "If you request changes to a production merge, this issue stops there."
+      },
+      "ci": {
+        "success": "CI passed.",
+        "failure": "CI failed.",
+        "pending": "CI is running.",
+        "none": "There is no CI result."
+      },
+      "outcomes": {
+        "destination_unregistered": "The issue was not created. The destination is not registered in the project",
+        "visibility_widened": "The issue was not created. The destination became more visible"
+      },
+      "delivery": {
+        "failed": "The answer did not reach NDF. The issue moved on, or was canceled",
+        "answer_unavailable": "The answer was not handed over because NDF on the machine is too old or its version could not be read. With an older version, a restart could approve the next step too. Update NDF to 12.2.4 or later and answer again, or in a terminal on the machine, move to the repository and run this",
+        "approval_changed": "The answer was not handed over because the request changed after you read it",
+        "launch_failed": "The answer could not be handed over on the machine. You can answer again"
+      },
+      "tabs": {
+        "label": "Sections of the approval material",
+        "overview": "Overview",
+        "diff": "Diff",
+        "checks": "Checks",
+        "pulls": "Included PRs"
+      },
+      "told": {
+        "none": "None: {{detail}}",
+        "unavailable": "Could not be obtained: {{reason}}",
+        "unsupported": "This NDF does not report it",
+        "noneShort": "None"
+      },
+      "impact": {
+        "api": "API",
+        "data": "Data",
+        "config": "Configuration",
+        "changed": "Changes",
+        "unchanged": "No change",
+        "unchecked": "Not checked"
+      }
+    }
+  }
+}
