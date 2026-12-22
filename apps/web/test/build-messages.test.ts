@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildMessages } from "../scripts/build-messages.ts";
-import { ja as current } from "../src/i18n/messages.generated.ts";
+import { en, ja } from "../src/i18n/messages.generated.ts";
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -47,17 +47,20 @@ describe("buildMessages（#1915）", () => {
     expect(en).toEqual({ app: { name: "Sample" }, settings: { team: { title: "Team" } } });
   });
 
-  it("理由のコードの文・操作の名前・入力欄の名前を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941）", async () => {
+  it.each([
+    ["ja", ja],
+    ["en", en],
+  ])("%s の理由のコードの文・操作の名前・入力欄の名前を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942）", async (locale, current) => {
     const added = {
       errors: { reason: { sample_refused: "見本の失敗" } },
       operations: { samples_create: "見本を作成する" },
       fields: { samples_create: { name: { label: "見本の名前" } } },
     };
-    const work = await place({ "messages/ja/sample/sample.json": added });
-    await cp(fileURLToPath(new URL("../src/i18n/messages/ja", import.meta.url)), join(work, "messages/ja"), { recursive: true });
+    const work = await place({ [`messages/${locale}/sample/sample.json`]: added });
+    await cp(fileURLToPath(new URL("../src/i18n", import.meta.url)), work, { recursive: true });
     await buildMessages("write", work);
-    const { ja } = (await import(/* @vite-ignore */ pathToFileURL(generated(work)).href)) as { ja: typeof current };
-    expect(ja).toEqual({
+    const merged = (await import(/* @vite-ignore */ pathToFileURL(generated(work)).href)) as Record<string, unknown>;
+    expect(merged[locale]).toEqual({
       ...current,
       errors: { ...current.errors, reason: { ...current.errors.reason, ...added.errors.reason } },
       operations: { ...current.operations, ...added.operations },
