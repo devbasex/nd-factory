@@ -1,0 +1,84 @@
+{
+  "errors": {
+    "reason": {
+      "machine_offline": "The local machine is offline",
+      "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
+      "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
+      "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
+      "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
+      "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
+      "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
+      "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
+      "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
+      "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
+      "auth_name_required": "Enter a Claude account name.",
+      "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
+      "login_closed": "This sign-in has already ended.",
+      "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
+      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
+      "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again"
+    }
+  },
+  "fields": {
+    "machines_delete": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "machine_teams_update": {
+      "use": {
+        "label": "Running sessions",
+        "required": "Choose what to do with running sessions",
+        "invalid": "Choose again what to do with running sessions"
+      }
+    },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "Per container",
+        "required": "Enter the limit per container",
+        "invalid": "Enter a whole number from 1 to 64"
+      },
+      "machine": {
+        "label": "Whole machine",
+        "invalid": "Enter a whole number from 1 to 64, or leave it empty"
+      }
+    },
+    "machine_auto_update_update": {
+      "enabled": {
+        "label": "Update nd runtime automatically",
+        "required": "Choose whether to update automatically",
+        "invalid": "Choose again whether to update automatically"
+      }
+    },
+    "dev_containers_update": {
+      "show": {
+        "label": "Show conversations",
+        "required": "Choose whether to show conversations",
+        "invalid": "Choose again whether to show conversations"
+      }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "Fingerprint",
+        "required": "Enter the fingerprint",
+        "tooLong": "The fingerprint is too long",
+        "invalid": "Enter the fingerprint again"
+      },
+      "name": {
+        "label": "Machine name",
+        "required": "Enter a machine name",
+        "tooLong": "The machine name is too long",
+        "invalid": "Enter the machine name again"
+      }
+    }
+  }
+}

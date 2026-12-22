@@ -1,0 +1,104 @@
+{
+  "app": {
+    "name": "nd-factory",
+    "skipToMain": "Skip to content"
+  },
+  "common": {
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "back": "Back",
+    "loading": "Loading",
+    "needsConnection": "Available when you are online",
+    "close": "Close",
+    "working": {
+      "steps": "Step {{step}} of {{total}}",
+      "elapsed": "{{minutes}} min {{seconds}} s elapsed"
+    }
+  },
+  "boot": {
+    "configUnavailable": "Could not load the app configuration",
+    "loginWaiting": "Waiting for sign-in to be configured",
+    "returning": "Completing the redirect",
+    "failed": "Could not start the app"
+  },
+  "me": {
+    "userId": "User ID",
+    "since": "Member since"
+  },
+  "state": {
+    "empty": "Nothing here yet",
+    "emptyNext": "Go to the session list",
+    "notFound": "Not found, or you do not have access",
+    "notFoundNext": "Go to the session list",
+    "offlineNotCached": "Available when you are online",
+    "offlineNotCachedNext": "Go to the session list"
+  },
+  "update": {
+    "stale": "This screen is an old version, so some actions do not work",
+    "apply": "Switch to the new version",
+    "switching": "Switching. The screen reopens automatically when it is done",
+    "stuck": "The switch did not complete, probably because the old version is still finishing its work. Close every nd-factory tab, then open it again",
+    "writing": "Not switched because there is unsaved input, an action being sent, or an open dialog. Finish it or leave that screen in every tab, and it switches automatically"
+  },
+  "offline": {
+    "banner": "You are offline",
+    "lastReceived": "Last received {{time}}",
+    "pending_one": "{{count}} operation waiting to be confirmed",
+    "pending_other": "{{count}} operations waiting to be confirmed",
+    "held_one": "{{count}} operation could not be sent",
+    "held_other": "{{count}} operations could not be sent",
+    "reloadFailed": "Could not refresh ({{time}})",
+    "showHeld": "Review",
+    "rejected": "\"{{operation}}\" was not accepted: {{reason}}"
+  },
+  "pending": {
+    "waiting": "Confirms when online",
+    "unknown": "Result unconfirmed",
+    "deadline": "Due {{time}}",
+    "withdraw": "Withdraw"
+  },
+  "money": {
+    "noCurrency": "Cannot show an amount without a currency"
+  },
+  "result": {
+    "confirmed": "Confirmed",
+    "rejected": "Not confirmed because the state differs",
+    "unknown": "The result could not be confirmed",
+    "expired": "Not sent because it expired",
+    "saveFailed": "Could not save",
+    "checkMissing": "Not saved because the details read with the item are incomplete. Reopen the item and try again"
+  },
+  "externalLink": {
+    "title": "Open an external site",
+    "body": "This opens the following URL in a new tab.",
+    "open": "Open",
+    "always": "Always open {{domain}} without asking",
+    "notAllowed": "Couldn't add {{domain}} to your allowed domains ({{reason}}). You'll be asked again next time"
+  },
+  "plans": {
+    "unlimited": "Unlimited"
+  },
+  "copy": {
+    "action": "Copy",
+    "done": "Copied",
+    "failed": "Could not copy",
+    "message": "Copy message",
+    "code": "Copy code",
+    "command": "Copy command",
+    "deviceCode": "Copy code",
+    "url": "Copy URL",
+    "document": "Copy text"
+  },
+  "device": {
+    "owner": {
+      "banner": "The data saved on this device belongs to a different sign-in. Sign in again to save on this device",
+      "action": "Sign in again",
+      "discards_one": "Signing in again removes {{count}} unsent operation on this device",
+      "discards_other": "Signing in again removes {{count}} unsent operations on this device"
+    }
+  },
+  "feature_flag": {
+    "notice_web_push": "Send Web Push notifications",
+    "notice_slack": "Send Slack notifications"
+  }
+}
