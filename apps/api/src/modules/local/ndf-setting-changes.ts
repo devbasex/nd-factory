@@ -1,3 +1,4 @@
+import type { EvaluatedFlag } from "@nd-factory/contracts/feature-flags";
 import { type MachineNdfChange, NDF_CHANGE_BATCH_MAX, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
 import {
   type MachineRow,
@@ -23,6 +24,7 @@ import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
+import { userNdfFlags, withNdfFlags } from "../saas/ndf-flags.ts";
 import { hiddenContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
@@ -266,10 +268,16 @@ export async function hasNdfSettingChanges(db: Db, machine: Owned, nowMs: number
   }
 }
 
-// ユーザーの設定の全体と、渡す変更。渡した変更は handed にして、取り下げを止める。並んだ取り下げに負けた変更は渡さない。
+// マシンの持ち主のユーザーのスコープに書く NDF のフラグ（ハートビートの応答の ndf_features）。読めなければ投げ、呼び手が項目ごと載せない
+export async function ndfFlagsForMachine(db: Db, machine: Pick<Owned, "user_id">): Promise<EvaluatedFlag[]> {
+  return userNdfFlags(db, machine.user_id, (await readUserSettings(db, machine.user_id))?.values ?? []);
+}
+
+// ユーザーの設定の全体（NDF のフラグは、管理で決めた値と合わせたもの）と、渡す変更。渡した変更は handed にして、取り下げを止める。並んだ取り下げに負けた変更は渡さない。
 // 廃止したコンテナのスコープの変更は取り消す。所有PC へは移さない
 export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: number): Promise<Pick<NdfSettingsResponse, "user" | "changes" | "repositories">> {
   const settings = await readUserSettings(db, machine.user_id);
+  const user = settings === null ? null : { version: settings.version, values: withNdfFlags(settings.values, await userNdfFlags(db, machine.user_id, settings.values)) };
   const changes: MachineNdfChange[] = [];
   for (const { row, gone } of (await dueChanges(db, nowMs, machine.machine_id)).slice(0, NDF_CHANGE_BATCH_MAX)) {
     if (gone) {
@@ -281,7 +289,7 @@ export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: numbe
     changes.push({ change_id, key, value, expected });
   }
   const repositories = await pullsForMachine(db, machine, nowMs);
-  return { user: settings === null ? null : { version: settings.version, values: settings.values }, changes, ...(repositories === null ? {} : { repositories }) };
+  return { user, changes, ...(repositories === null ? {} : { repositories }) };
 }
 
 // 変更の結果と、ユーザーの設定を受け取った結果を残す。渡していないか、もう結果を受けた変更は closed

@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { commitVersions } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
 import { NODE_DIST_ORIGIN, NODE_PLATFORMS, type NodeDist, nodeArchiveName } from "../src/bundled-node.ts";
@@ -41,7 +42,22 @@ export async function nodeDistOf(version: string, doFetch: typeof fetch = fetch)
     if (sum === undefined) throw new Error(`Node.js ${version} の ${platform} の SHA-256 が SHASUMS256.txt に無い`);
     return [platform, sum];
   })) as NodeDist["sha256"];
-  return { version, sha256 };
+  return { version, sha256, image: await nodeImageOf(version, doFetch) };
+}
+
+/** 同じ版の公式のイメージ（nd ランタイムのコンテナ）を、Docker Hub が返す要約値で固定した名前。読めなければ、配れない配布物を作らないよう止める */
+async function nodeImageOf(version: string, doFetch: typeof fetch): Promise<string> {
+  const tag = `${version}-alpine`;
+  const signal = AbortSignal.timeout(60_000);
+  const granted = await doFetch("https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull", { signal });
+  if (!granted.ok) throw new Error(`Docker Hub の読み取りの token を受けられない（${granted.status}）`);
+  const { token } = (await granted.json()) as { token: string };
+  // OS と CPU ごとのイメージをまとめた一覧の要約値を読む
+  const accept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
+  const found = await doFetch(`https://registry-1.docker.io/v2/library/node/manifests/${tag}`, { method: "HEAD", headers: { authorization: `Bearer ${token}`, accept }, signal });
+  const digest = found.headers.get("docker-content-digest") ?? "";
+  if (!found.ok || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error(`node:${tag} の要約値を読めない（${found.status}）`);
+  return `node:${tag}@${digest}`;
 }
 
 /** 登録のコマンドが取るスクリプト。ひな形に、同梱の Node.js の版と SHA-256 と、nd-runtime.mjs の SHA-256 を入れる */
@@ -66,13 +82,22 @@ export function publishedImage(value: string | undefined, files: SessionFiles): 
   return value;
 }
 
+/** 束ねる 2 つの部分（runtime-split.md の「片方だけが古いとき」）。host は本体（nd-runtime.mjs）、container は nd ランタイムのコンテナの部分 */
+type Part = "host" | "container";
+const ENTRIES: Record<Part, string> = {
+  host: 'import { main } from "./src/main.ts";\nprocess.exitCode = await main(process.argv.slice(2), process.env);\n',
+  container: 'import { containerMain } from "./src/container-main.ts";\nprocess.exitCode = await containerMain(process.argv.slice(2), { stdin: process.stdin, stdout: process.stdout, scriptPath: process.argv[1] ?? "" });\n',
+};
+/** 1 行目のコメント。合成（infra/lib/app-stack.ts）が、署名する値として読む */
+const firstLine = (part: Part, version: string): string => (part === "host" ? `// nd-runtime ${version}` : `// nd-runtime-container ${version} protocol ${CHANNEL_PROTOCOL}`);
+
 /** `image` は、反映のパイプラインが置いたセッションのイメージ（空なら PC で組み立てる）。`node` は同梱の Node.js の版と SHA-256 */
-async function render(repo: string, version: string, node: NodeDist, image = ""): Promise<{ text: string; inputs: string[] }> {
+async function render(repo: string, part: Part, version: string, node: NodeDist, image = ""): Promise<{ text: string; inputs: string[] }> {
   const root = join(repo, PACKAGE);
   const result = await build({
     // 入口は main を呼ぶだけの短い文にする（main.ts を読み込むだけでは何も動かさず、テストで安全に読める）
     stdin: {
-      contents: 'import { main } from "./src/main.ts";\nprocess.exitCode = await main(process.argv.slice(2), process.env);\n',
+      contents: ENTRIES[part],
       resolveDir: root,
       sourcefile: "entry.ts",
       loader: "ts",
@@ -96,7 +121,7 @@ async function render(repo: string, version: string, node: NodeDist, image = "")
       __ND_NODE_DIST__: JSON.stringify(node),
     },
     // CommonJS の部品（`ws`）が Node.js の組み込みを `require` で読むため、ESM の出力に `require` を用意する
-    banner: { js: `// nd-runtime ${version}\nimport { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);` },
+    banner: { js: `${firstLine(part, version)}\nimport { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);` },
     legalComments: "none",
     logLevel: "silent",
   });
@@ -110,7 +135,7 @@ const packageOf = (input: string): string | null => /(?:(?:apps|packages)\/[^/]+
  * コミットの木から束ねた中身。バージョンの値を除いて比べられる形にし、依存のバージョンと束ね方（この scripts）を添える。
  * 依存の中身は今の node_modules から読むので、変わったかは lock で見分ける
  */
-async function contentAt(repo: string, commit: string): Promise<string> {
+async function contentAt(repo: string, part: Part, commit: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "nd-runtime-source-"));
   try {
     const tar = execFileSync("git", ["archive", commit, "--", ...SOURCES], { cwd: repo, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
@@ -125,7 +150,7 @@ async function contentAt(repo: string, commit: string): Promise<string> {
       if (existsSync(own)) await symlink(own, join(dir, place, "node_modules"));
     }
     // SHA-256 は版から決まるので、比べるときは版だけを入れ、取得の元を読まない
-    const { text, inputs } = await render(dir, "", { version: await nodeVersionAt(dir).catch(() => ""), sha256: Object.fromEntries(NODE_PLATFORMS.map((p) => [p, ""])) as NodeDist["sha256"] });
+    const { text, inputs } = await render(dir, part, "", { image: "", version: await nodeVersionAt(dir).catch(() => ""), sha256: Object.fromEntries(NODE_PLATFORMS.map((p) => [p, ""])) as NodeDist["sha256"] });
     const { packages } = JSON.parse(await readFile(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, { version?: string }> };
     const used = [...new Set(["node_modules/esbuild", ...inputs.map(packageOf).filter((name) => name !== null)])].sort();
     return JSON.stringify([text, used.map((name) => [name, packages[name]?.version]), await readFile(join(dir, PACKAGE, "scripts", "bundle.ts"), "utf8")]);
@@ -135,29 +160,33 @@ async function contentAt(repo: string, commit: string): Promise<string> {
 }
 
 /** 束ねた中身が最後に変わったコミットのバージョン。前のコミットを束ねられなければ、そこで変わったとみなす */
-export async function runtimeVersion(repo: string): Promise<string> {
+export async function runtimeVersion(repo: string, part: Part = "host"): Promise<string> {
   const commits = commitVersions(repo, SOURCES);
   const [newest] = commits;
   if (newest === undefined) throw new Error("nd ランタイムのコミットが無いので、バージョンを決められない");
-  const now = await contentAt(repo, newest.commit);
+  // 最新のコミットで束ねられない（まだ無い部分を足しているところ）なら、そこで変わったとみなす
+  const now = await contentAt(repo, part, newest.commit).catch(() => null);
+  if (now === null) return newest.version;
   for (const { commit, version } of commits) {
-    if ((await contentAt(repo, `${commit}^`).catch(() => null)) !== now) return version;
+    if ((await contentAt(repo, part, `${commit}^`).catch(() => null)) !== now) return version;
   }
   throw new Error("nd ランタイムの最初のコミットに届かない");
 }
 
 /**
- * `nd-runtime.mjs` と、その隣に登録のコマンドが取る `nd-setup.sh` を書く。
+ * `nd-runtime.mjs` と、その隣に nd ランタイムのコンテナの部分 `nd-runtime-container.mjs` と、登録のコマンドが取る `nd-setup.sh` を書く。
  * `nodeDist` は同梱の Node.js の版と SHA-256 で、省くと `.node-version` の版を公式の SHASUMS256.txt から読む（テストは作り物を渡す）
  */
 export async function bundle(opts: { outfile?: string; nodeDist?: NodeDist } = {}): Promise<string> {
   const outfile = opts.outfile ?? join(REPO, PACKAGE, "dist", "nd-runtime.mjs");
-  const version = await runtimeVersion(REPO);
+  const [version, containerVersion] = await Promise.all([runtimeVersion(REPO), runtimeVersion(REPO, "container")]);
   const image = publishedImage(process.env["ND_SESSION_IMAGE"], await readSessionFiles(join(REPO, PACKAGE)));
   const node = opts.nodeDist ?? (await nodeDistOf(await nodeVersionAt(REPO)));
-  const { text } = await render(REPO, version, node, image);
+  const { text } = await render(REPO, "host", version, node, image);
   await mkdir(dirname(outfile), { recursive: true });
   await writeFile(outfile, text);
+  const containerPart = await render(REPO, "container", containerVersion, node);
+  await writeFile(join(dirname(outfile), "nd-runtime-container.mjs"), containerPart.text);
   const template = await readFile(join(REPO, PACKAGE, SETUP_TEMPLATE), "utf8");
   await writeFile(join(dirname(outfile), "nd-setup.sh"), setupScript(template, node, createHash("sha256").update(text).digest("hex")));
   return version;

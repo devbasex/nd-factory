@@ -83,6 +83,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "machine_stopped"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "repo_not_in_project"
     },
     {

@@ -416,6 +416,7 @@
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "restart_cancelled": "The restart was canceled and the session stopped, so it will not start by itself. Select Resume to start it",
       "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
+      "repository_broken": "Did not resume automatically, because the following Git repositories may have been damaged when the PC stopped. Press \"Resume\" to continue as is",
       "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose",
@@ -1018,6 +1019,7 @@
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
+        "macosPermission": "On a Mac with Docker Desktop, a prompt may appear after registration asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly, so click \"Allow\". If you do not allow it, the default location is measured.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",
@@ -1960,7 +1962,12 @@
         "openTheme": "Open theme",
         "dismiss": "Not now"
       },
-      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together"
+      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together",
+      "makeTitle": "Make something new",
+      "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
+      "wish": "What you want to make (optional)",
+      "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
+      "wishLine": "What I want to make: {{text}}"
     }
   },
   "fields": {
@@ -2730,9 +2737,10 @@
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
-      "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable)",
+      "dockerUnavailable": "Docker is stopped. Start Docker on the PC to continue",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
+      "dockerSettingsBlocked": "Click \"Allow\" on {{name}}. The Mac is asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly. If you do not allow it, the default location is measured. If you closed the prompt or clicked \"Don't Allow\", turn on \"node\" in System Settings > Privacy & Security > Full Disk Access on the Mac, then run `launchctl kickstart -k gui/$(id -u)/nd-factory.nd-runtime` in Terminal",
       "updateSteps": "How to update"
     },
     "runtimeUpdate": {
@@ -4275,7 +4283,8 @@
         "empty": "There are no feature toggles",
         "kind": {
           "release": "Release",
-          "ops": "Ops"
+          "ops": "Ops",
+          "ndf": "NDF"
         },
         "usersCount": "{{count}} per-user settings",
         "removeBy": "Remove by {{date}}",
@@ -4291,7 +4300,14 @@
         "add": "Add",
         "switched": "Turned {{name}} {{value}} for everyone.",
         "added": "Added {{value}} for {{name}}.",
-        "removed": "Deleted the per-user setting. The value for everyone applies."
+        "removed": "Deleted the per-user setting. The value for everyone applies.",
+        "ndf": {
+          "unset": "Not set (NDF default or another scope)",
+          "unsetDone": "Cleared the value for everyone of {{name}}.",
+          "locked": "No NDF on your PCs defines this flag, so it can only be cleared.",
+          "reading": "{{machine}}: now {{value}} (decided by {{scope}})",
+          "unused": "{{scope}} {{value}}: {{reason}}"
+        }
       },
       "owners": {
         "empty": "There are no SaaS Owners",
@@ -4370,7 +4386,8 @@
       "clean_outside": "Clean up files or containers outside nd-factory",
       "delete_sessions": "Delete sessions you no longer need",
       "clean_docker": "Clean up unused Docker images and containers",
-      "check_pc": "Check the power, the network, and the free space of the PC"
+      "check_pc": "Check the power, the network, and the free space of the PC",
+      "allow_access": "Click \"Allow\" in the prompt shown on the PC"
     },
     "acknowledge": "Acknowledge",
     "acknowledgedDone": "Acknowledged. This level will not be repeated",

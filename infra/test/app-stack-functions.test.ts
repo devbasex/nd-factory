@@ -47,12 +47,12 @@ const DOWNLOAD = ["ND_RUNTIME_DOWNLOAD_URL", "ND_RUNTIME_SHA256", "ND_SETUP_URL"
 // どの関数も人の確定の段階を受ける（app-stack.ts の setConfirmationStage）
 const STAGE = "ND_CONFIRMATION_STAGE";
 
-const expected = (name: string, timeout: number, env: string[]): FunctionShape => ({
+const expected = (name: string, timeout: number, env: string[], memory = 256): FunctionShape => ({
   name,
   handler: "index.handler",
   runtime: "nodejs24.x",
   architectures: ["arm64"],
-  memory: 256,
+  memory,
   timeout,
   env: [...new Set([...env, STAGE])].sort(),
 });
@@ -87,7 +87,7 @@ const EXPECTED: Record<string, FunctionShape> = {
     "VAPID_PRIVATE_KEY_ID",
     "VAPID_PUBLIC_KEY",
     "WEB_ORIGIN",
-  ]),
+  ], 512),
   NotifyFunction0D8C391B: expected("acme-test-notify-fn", 60, ["DECISIONS_TABLE", "LOCAL_TABLE", "NOTICES_TABLE", "PROJECTS_TABLE", "TEAMS_TABLE", "USERS_TABLE", "VAPID_PRIVATE_KEY_ID", "VAPID_PUBLIC_KEY", "WEB_ORIGIN"]),
   NotifyDigestFunction34A5ACB7: expected("acme-test-notify-digest", 240, ["DECISIONS_TABLE", "LOCAL_TABLE", "NOTICES_TABLE", "PROJECTS_TABLE", "TEAMS_TABLE", "USERS_TABLE", "VAPID_PRIVATE_KEY_ID", "VAPID_PUBLIC_KEY", "WEB_ORIGIN"]),
   GithubIdpFunctionD4C889E3: expected("acme-test-github-idp", 35, ["GITHUB_ACTIVE_SIGNING_KEY", "GITHUB_CLIENT_ID", "GITHUB_IDP_ISSUER", "GITHUB_IDP_REDIRECT_URI", "GITHUB_SIGNING_KEYS", "USERS_TABLE"]),

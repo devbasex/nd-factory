@@ -209,8 +209,9 @@ export type StorageSilence = z.infer<typeof storageSilence>;
 // どれも量・時刻・決まった語だけを持つ
 const logAt = { at: utcDateTime };
 export const STORAGE_LOG_MAX = 300;
-// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う
-export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped"]);
+// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う。
+// docker_settings_blocked は、macOS が Docker Desktop の設定を読む許可を利用者に求めている（#1907）
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped", "docker_settings_blocked"]);
 export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
 // PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
 export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
@@ -229,6 +230,45 @@ export type StorageLogLine = z.infer<typeof storageLogLine>;
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
+
+// 1 台のマシンに作れるセッションのコンテナの数の上限
+export const SESSION_CONTAINERS_MAX = 64;
+// 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
+// kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
+// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前。
+// 操作せずに止まった（突然の停止・Docker の終了・OS の終了）後の再開も、from が os の starting で頼む。broken は、起こす前の確かめで壊れたリポジトリが見つかり、起こさないセッション（写しだけが持つ）
+const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
+/** 壊れたリポジトリの一覧の上限と、作業場所からの相対の場所の長さの上限 */
+export const BROKEN_REPOSITORIES_MAX = 16;
+export const BROKEN_REPOSITORY_NAME_MAX = 200;
+const brokenSession = z.strictObject({ session_id: idOf("ses"), repositories: z.array(z.string().min(1).max(BROKEN_REPOSITORY_NAME_MAX)).min(1).max(BROKEN_REPOSITORIES_MAX) });
+export const machineStopMark = z.strictObject({
+  kind: z.enum(["rest", "quit", "detach"]),
+  generation: z.int().min(1),
+  stopped_at: utcDateTime,
+  from: z.enum(["front", "pc", "os"]),
+  sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
+  phase: z.enum(["stopping", "stopped", "starting"]),
+  left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
+  broken: z.array(brokenSession).max(SESSION_CONTAINERS_MAX).optional(),
+});
+export type MachineStopMark = z.infer<typeof machineStopMark>;
+// 止める途中の進み（pc-stop.md の「安全に止める順」）。step は支度の段階、git は終わるのを待っている Git のコマンド（引数は秘密を含みうるので、サブコマンドまで）、
+// commits は止め始めに数えた push していないコミットの数（まだか、数えられなければ null）。failed は、最後に受けた操作を終えられなかった（Docker を呼べないなど）
+export const machineStopStep = z.enum(["settle", "handoff", "push", "stop"]);
+export const machineStopProgress = z.strictObject({
+  sessions: z
+    .array(z.strictObject({ session_id: idOf("ses"), step: machineStopStep, git: z.string().regex(/^git( [a-z][a-z0-9-]{0,39})?$/).nullable(), commits: z.int().min(0).nullable() }))
+    .max(SESSION_CONTAINERS_MAX),
+  failed: z.boolean(),
+});
+export type MachineStopProgress = z.infer<typeof machineStopProgress>;
+// フロントから受けた操作。rest は休ませる（force は今すぐ止める）、start は戻す。start は、押したときに見えていた印の世代（generation）を持ち、PC の印と同じときだけ行う
+export const machineStopOrder = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("rest"), order_id: uuid, force: z.boolean() }),
+  z.strictObject({ kind: z.literal("start"), order_id: uuid, generation: z.int().min(1) }),
+]);
+export type MachineStopOrder = z.infer<typeof machineStopOrder>;
 
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
@@ -275,6 +315,8 @@ export const machineRow = overwriteRow(1, {
   storage_watched: z.boolean().optional(),
   // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていない（#1902）。知らせない前の版では偽
   storage_unmeasured: z.boolean().optional(),
+  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）。まだ知らせていなければ無い
+  docker_settings_blocked: z.boolean().optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
@@ -290,6 +332,10 @@ export const machineRow = overwriteRow(1, {
   runtime_auto_update: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）
   runtime_update: runtimeUpdate.optional(),
+  // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す
+  stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻
+  stop_wanted: z.strictObject({ order: machineStopOrder, at: utcDateTime }).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -474,7 +520,7 @@ export function currentConversationOf<T extends ConversationFacts>(rows: readonl
     candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
   return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
 }
-export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
+export const localSessionKey = (row: Pick<LocalSessionRow, "machine_id" | "container_id" | "session_id" | "agent_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
 export const CHUNK_SEQ_DIGITS = 16;
@@ -604,9 +650,7 @@ export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inp
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 
-// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。
-// 1 台のマシンに作れる数の上限
-export const SESSION_CONTAINERS_MAX = 64;
+// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
 // failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
@@ -655,6 +699,8 @@ export const sessionProblemCode = z.enum([
   "resume_refused",
   // 再起動の途中に利用者が「停止」を押したので、止まった後に再開しない。止める途中から停止中まで残し、次の指示で消す
   "restart_cancelled",
+  // PC が止まった後の確かめで、壊れた Git のリポジトリが見つかったので再開しなかった（pc-stop.md の「操作せずに止まるとき」）。text は壊れたリポジトリ
+  "repository_broken",
   // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
   "machine_stopped",
   // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）

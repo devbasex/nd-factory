@@ -70,6 +70,21 @@ describe("枠", () => {
     expect(header.querySelector('[data-nav="list"]')?.getAttribute("href")).toBe("/");
     expect(render(frame({ newSession: <button type="button">新しいセッション</button> })).host.querySelector(".nd-header")?.textContent).not.toContain("新しいセッション");
   });
+
+  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）
+  it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
+    const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
+    const drawn = (focus: "talk" | "settings") => {
+      const { host } = render(frame({ banner: <p>知らせ</p>, sideControls: <p>開閉</p>, settings: settings(focus) }));
+      return {
+        side: host.querySelector("#side")?.textContent,
+        divider: host.querySelector("#side [role=separator]")?.getAttribute("aria-valuenow"),
+        bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
+      };
+    };
+    expect(drawn("talk")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
+    expect(drawn("settings")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
+  });
 });
 
 describe("押すと開く面", () => {

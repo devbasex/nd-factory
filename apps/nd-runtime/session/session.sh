@@ -247,6 +247,7 @@ EOF
 - Issue の作成・開発の工程・ndf supervisor は使わない。
 EOF
   fi
+  if [ -s "$mission" ] && [ -s "$onboarding" ]; then onboarding_guide; fi
   if [ -n "${3-}" ]; then
     local file="$3/theme.md"
     [ "$3" != . ] || file=theme.md
@@ -260,6 +261,21 @@ EOF
   else
     echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
   fi
+}
+# オンボーディングのシナリオの定義と上限（docs/nd-factory/onboarding.md の「NDF との分担」）。nd ランタイムがミッションのセッションにだけ root で置き、中の利用者は読むだけ
+onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
+# オンボーディングの進め方の案内。NDF の Skill theme に、決まった問いの並びと掘り下げの上限を受ける形ができるまで、ここに書く
+onboarding_guide() {
+  cat << EOF
+- 利用者の文が「シナリオ「<名前>」（<ID>）で始める」の形なら、オンボーディングである。シナリオの定義と上限は $onboarding にあり、読むだけにする。オンボーディングでは、次の決まりを Skill theme の決まりより先に使う。
+- requirements.md の読み書きは node /opt/nd-session/nd-runtime.mjs onboarding（以下 onboarding）だけで行い、手で先頭の YAML を書かない。onboarding start <テーマのフォルダ> <ID> で作り（theme.md も同じフォルダに置く）、onboarding answer <ファイル> に標準入力の JSON で答えを渡す。どれも次に問うものを JSON で出し、onboarding next <ファイル> でも出る。
+- 文に「作りたいもの」があれば、そこに答えのある定義の問いは問わず、その答えを先に {"answers": {"<問いの ID>": {"text": "<答え>", "ai": false}}} で渡す。
+- 定義の問いは、next が出した順と文のまま、まとめて 1 回の標準の質問（AskUserQuestion）に渡す。選択肢は label、説明は example にする。選んだ理由は聞かない。答えは {"answers": {"<問いの ID>": {"text": "<答え>", "option": "<選択肢の ID>", "ai": false}}} で渡す。「おまかせ」と答えた問いは AI が推す案で決め、ai を true にする。
+- 定義の問いが済む（next が probe を出す）と掘り下げる。答えの全体を読み、決まらないと作るものが変わる点を 1 つ選んで、標準の質問で 1 つだけ問う。会話の文に書くのは問いと「なぜ聞くか」の 1 行だけにし、考えた過程は書かない。答えは {"probe": {"viewpoint": "<観点>", "question": "<問い>", "text": "<答え>", "ai": false}} で渡す。
+- 掘り下げは 3 つのときだけ終える。聞くことが無い（onboarding finish <ファイル> none）、上限に達した（next が review を出す。finish limit）、利用者が「ここまででまとめる」と言った（finish user）。上限か「ここまででまとめる」で残った点と答えの無い問いは、AI が推す案で決め、{"decided": {"answers": {...}, "probes": [{"viewpoint", "question", "text"}]}} で渡す。AI が決めたこととして残る。
+- onboarding が秘密の形の文字で断ったら、その答えを書かず、会話で利用者に知らせ、秘密の値を除いた答えを聞き直す。
+- 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。
+EOF
 }
 # ミッションのセッションの git と gh を、コンテナの中の仲立ちの受け口（github-links.ts の GATE_PORT と GATE_SOCKET）へ向ける。GitHub のログインは置かない。
 # gh は宛先のホストに token が無いと動かないので、GitHub では使えない印を渡す。渡す環境変数を 1 行に 1 つ出す

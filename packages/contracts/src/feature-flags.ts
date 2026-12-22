@@ -25,11 +25,18 @@ export type FlagDefinition =
 export const FLAG_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/;
 export const flagName = z.string().max(64).regex(FLAG_NAME);
 
+// NDF のフラグの名前の頭。NDF の設定のキーと同じ名前で db-saas に置く。どのフラグがあるかはここに写さず、マシンから届いた `ndf settings schema` の定義から読む。
+// FEATURE_FLAGS の名前には、この頭を使わない
+export const NDF_FLAG_PREFIX = "features.";
+export const isNdfFlagName = (name: string): boolean => name.startsWith(NDF_FLAG_PREFIX) && flagName.safeParse(name).success;
+
 export const FEATURE_FLAGS = {
   // Web Push の通知。送る関数での評価は通知のトグル化の Issue で足す
   "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
   // Slack の通知。送る関数での評価は通知のトグル化の Issue で足す
   "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
+  // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
+  onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
@@ -43,6 +50,9 @@ export function isFeatureFlagName(name: string): name is FeatureFlagName {
 // 評価した結果の 1 件（名前と真偽だけ）。feature_flags.get の応答とハートビートの応答が同じ形で渡す
 export const evaluatedFlag = z.strictObject({ name: flagName, on: z.boolean() });
 export type EvaluatedFlag = z.infer<typeof evaluatedFlag>;
+
+// 利用者のユーザーのスコープに書く NDF のフラグの 1 件（#1701）
+export const ndfFlag = evaluatedFlag.refine(({ name }) => isNdfFlagName(name), { message: "NDF のフラグの名前でない" });
 
 // 1 回の応答に載せるフラグの数の上限
 export const FEATURE_FLAGS_MAX = 200;

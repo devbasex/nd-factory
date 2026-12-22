@@ -2679,6 +2679,34 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.slice(before).filter((c) => c.includes("consult-import")).map((c) => c.slice(-2))).toEqual([["acme/notes", BRANCH]]);
   });
 
+  it("ミッションのセッションにだけ、シナリオの定義を Claude Code の起動の前に root で読むだけで置き、ほかの相談では消す（#1813）", async () => {
+    const FILE = "/opt/nd-session/onboarding.json";
+    const claudeAt = (docker: FakeDocker) => docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+    const docker = fakeDocker();
+    const mission = consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    expect((await process(manager(docker), mission))[0]?.kind).toBe("running");
+    const at = docker.calls.findIndex((c) => c.includes(FILE));
+    expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+    expect(docker.calls[at]?.join(" ")).toContain("644");
+    const placed = JSON.parse(docker.inputs.find((c) => c.args.includes(FILE))?.input ?? "") as { scenarios: { id: string }[] };
+    expect(placed.scenarios.map((s) => s.id)).toEqual(["browser-game", "phone-game", "free"]);
+    expect(at).toBeLessThan(claudeAt(docker));
+
+    const other = fakeDocker();
+    expect((await process(manager(other), consulting()))[0]?.kind).toBe("running");
+    expect(other.calls.filter((c) => c.includes(FILE))).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", FILE]]);
+  });
+
+  it("シナリオの定義を置けなければ記録に残し、ミッションのセッションは始める", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("/opt/nd-session/onboarding.json") ? bad(1, "") : await docker.runner(args, opts));
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const mission = consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    expect((await process(m, mission))[0]?.kind).toBe("running");
+    expect(problems).toContain("onboarding_not_placed");
+  });
+
   it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);

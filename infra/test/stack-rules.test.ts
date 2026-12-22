@@ -12,7 +12,7 @@ import { BASE_SETTINGS, TEST_ENV, type StackRule, hourlyCostResources, newApp, s
 
 // スタックの決まりの検査と Aurora の許し。今の AppStack に違反を 1 つだけ足した合成の出力で、その 1 件だけが当たることを照らす
 
-// Lambda の束ねは app-stack.test.ts が確かめる。ここでは資源の形だけを見るため束ねを飛ばす
+// Lambda の束ねは app-stack/ のテストが確かめる。ここでは資源の形だけを見るため束ねを飛ばす
 function newStack(): AppStack {
   return new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
 }

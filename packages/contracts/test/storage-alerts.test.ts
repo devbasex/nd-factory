@@ -87,6 +87,15 @@ describe("storageNoticeText", () => {
     );
   });
 
+  it("許可を求める知らせは、押すボタンと PC の名前を題にし、何のためか・許可しないとどうなるかを書き、空きは書かない（#1907）", () => {
+    const { title, body } = storageNoticeText({ ...facts, notice: "docker_settings_blocked" }, "ja");
+    expect(title).toBe("acme-pc で「許可」を押してください");
+    expect(body).toContain("Docker Desktop のデータの保存場所を調べ");
+    expect(body).toContain("許可しない場合は、既定の保存場所の空きを測ります");
+    expect(body).not.toContain("GB");
+    expect(storageNoticeText({ ...facts, notice: "docker_settings_blocked" }, "en").title).toBe('Click "Allow" on acme-pc');
+  });
+
   it("途絶えの知らせは原因を言い切らず、最後に受けた空きだけを書く", () => {
     const body = storageNoticeText({ ...facts, notice: "silent" }, "ja").body;
     expect(body).toBe("PC と連絡が取れません。最後の空きは 3.4 GB でした。通信の切断か、ストレージ不足で止まったおそれがあります。PC の電源と通信と、ディスクの空きを確認してください。");

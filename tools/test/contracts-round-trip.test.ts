@@ -1685,6 +1685,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
     writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
+    writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
     writeFileSync(join(webDist, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);

@@ -29,7 +29,7 @@ const report = (stage: MachineStorage["stage"]): MachineStorage => ({
   top: [{ name: "docker:Images", bytes: 40_000_000_000 }],
   measured_at: new Date(T0).toISOString(),
 });
-const facts = (stage: MachineStorage["stage"] | null, over: Partial<StorageFacts> = {}): StorageFacts => ({ stage, reserveMissing: false, dockerStopped: false, report: stage === null ? null : report(stage), ...over });
+const facts = (stage: MachineStorage["stage"] | null, over: Partial<StorageFacts> = {}): StorageFacts => ({ stage, reserveMissing: false, dockerStopped: false, dockerSettingsBlocked: false, report: stage === null ? null : report(stage), ...over });
 
 function setup(result: OsNoticeResult | null = "shown") {
   let clock = T0;
@@ -68,6 +68,17 @@ describe("PC の OS の通知", () => {
       { type: "os_notice", at: new Date(T0 + 11 * MIN).toISOString(), notice: "stop", result: "shown" },
       { type: "os_notice", at: new Date(T0 + 41 * MIN).toISOString(), notice: "stop", result: "shown" },
     ]);
+  });
+
+  it("macOS の許可の待ちは、起き直しても 1 回だけ出し、許可された後にまた待てば出す（#1907）", async () => {
+    const s = setup();
+    await s.make().tick(facts("normal", { dockerSettingsBlocked: true }));
+    const restarted = s.make();
+    // 起き直した直後は、まだ分からない
+    for (const dockerSettingsBlocked of [null, true]) await restarted.tick(facts("normal", { dockerSettingsBlocked }));
+    expect(s.shown).toEqual([{ title: "acme-host で「許可」を押してください", body: expect.stringContaining("ほかのアプリのデータ") }]);
+    for (const dockerSettingsBlocked of [false, true]) await restarted.tick(facts("normal", { dockerSettingsBlocked }));
+    expect(s.shown).toHaveLength(2);
   });
 
   it("持ち主がサービスで確認したら繰り返さず、段階が上がればまた出す", async () => {

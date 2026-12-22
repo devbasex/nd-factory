@@ -63,12 +63,13 @@ const ITEM_KINDS: Readonly<Record<string, StorageItemKind>> = {
 export const storageItemKind = (name: string): StorageItemKind => ITEM_KINDS[name] ?? "session";
 
 /** 利用者にできること 1 つ */
-export type StorageAction = "start_docker" | "clean_outside" | "delete_sessions" | "clean_docker" | "check_pc";
+export type StorageAction = "start_docker" | "clean_outside" | "delete_sessions" | "clean_docker" | "check_pc" | "allow_access";
 
 /** 段階と内訳から、利用者にできることを 1 つ選ぶ。nd-factory の外がいちばん多ければ、そちらを先にする */
 export function storageActionOf(notice: StorageNoticeKind, top: readonly { readonly name: string }[]): StorageAction {
   if (notice === "docker_stopped") return "start_docker";
   if (notice === "silent") return "check_pc";
+  if (notice === "docker_settings_blocked") return "allow_access";
   const kinds = top.map((item) => storageItemKind(item.name));
   if (kinds.length === 0 || kinds[0] === "outside") return "clean_outside";
   return kinds.some((kind) => kind === "session" || kind.startsWith("nd_")) ? "delete_sessions" : "clean_docker";
@@ -84,6 +85,8 @@ export const forecastHours = (seconds: number): number => Math.max(1, Math.ceil(
 
 type Words = {
   readonly title: (name: string) => string;
+  /** 許可を求める知らせの題。押すボタンを先に見せる */
+  readonly allowTitle: (name: string) => string;
   readonly head: Readonly<Record<StorageNoticeKind, string>>;
   /** 途絶えの知らせは、空きを最後に受けた値として書く */
   readonly silent: (free: string | null) => string;
@@ -98,6 +101,7 @@ type Words = {
 const WORDS: Readonly<Record<Language, Words>> = {
   ja: {
     title: (name) => `${name} のストレージ`,
+    allowTitle: (name) => `${name} で「許可」を押してください`,
     head: {
       attention: "空きが少なくなっています。使わないデータを自動で片付けています",
       throttle: "空きが少なくなったため、片付けに加えて同時実行の上限を半分にしました",
@@ -106,6 +110,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
       silent: "PC と連絡が取れません",
       was_full: "連絡が取れなかった間、ストレージ不足で止まっていました",
       docker_stopped: "Docker が止まっています。セッションは動きません",
+      docker_settings_blocked: "Mac に、「node」がほかのアプリのデータへのアクセスを求める窓が出ています。Docker Desktop のデータの保存場所を調べ、ディスクの空きを正しく測るために使います。許可しない場合は、既定の保存場所の空きを測ります",
     },
     silent: (free) => `${free === null ? "" : `最後の空きは ${free} GB でした。`}通信の切断か、ストレージ不足で止まったおそれがあります`,
     free: (free) => `空き ${free} GB`,
@@ -128,11 +133,13 @@ const WORDS: Readonly<Record<Language, Words>> = {
       delete_sessions: "使い終わったセッションを削除してください",
       clean_docker: "使わない Docker のイメージとコンテナを片付けてください",
       check_pc: "PC の電源と通信と、ディスクの空きを確認してください",
+      allow_access: "窓を閉じた場合の手順は、フロントの設定の「所有PC」にあります",
     },
     end: "。",
   },
   en: {
     title: (name) => `Storage on ${name}`,
+    allowTitle: (name) => `Click "Allow" on ${name}`,
     head: {
       attention: "Free space is getting low. Unused data is being cleaned up automatically",
       throttle: "Free space is low, so the concurrency limit was halved in addition to the cleanup",
@@ -141,6 +148,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
       silent: "This PC cannot be reached",
       was_full: "While the PC could not be reached, it was stopped by a lack of storage",
       docker_stopped: "Docker is stopped. Sessions cannot run",
+      docker_settings_blocked: "The Mac is asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly. If you do not allow it, the default location is measured",
     },
     silent: (free) => `${free === null ? "" : `The last known free space was ${free} GB. `}The connection may have dropped, or the PC may have run out of storage`,
     free: (free) => `${free} GB free`,
@@ -163,6 +171,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
       delete_sessions: "Delete sessions you no longer need",
       clean_docker: "Clean up unused Docker images and containers",
       check_pc: "Check the power, the network, and the free space of the PC",
+      allow_access: "If you closed the prompt, see your machines in the nd-factory settings for the steps",
     },
     end: ". ",
   },
@@ -173,7 +182,8 @@ export function storageNoticeText(facts: StorageNoticeFacts, language: Language)
   const words = WORDS[language];
   const free = facts.free_bytes === null ? null : storageGigabytes(facts.free_bytes);
   const items = facts.top.map((item) => `${words.item[storageItemKind(item.name)]} ${storageGigabytes(item.bytes)} GB`);
-  const measured = facts.notice !== "docker_stopped" && facts.notice !== "silent";
+  const blocked = facts.notice === "docker_settings_blocked";
+  const measured = !blocked && facts.notice !== "docker_stopped" && facts.notice !== "silent";
   const parts = [
     words.head[facts.notice],
     ...(facts.notice === "silent" ? [words.silent(free)] : []),
@@ -182,5 +192,5 @@ export function storageNoticeText(facts: StorageNoticeFacts, language: Language)
     ...(measured && items.length > 0 ? [words.top(items)] : []),
     words.action[storageActionOf(facts.notice, facts.top)],
   ];
-  return { title: words.title(facts.machine_name), body: parts.map((part) => `${part}${words.end}`).join("").trim() };
+  return { title: (blocked ? words.allowTitle : words.title)(facts.machine_name), body: parts.map((part) => `${part}${words.end}`).join("").trim() };
 }

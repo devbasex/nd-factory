@@ -1,0 +1,184 @@
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
+import type { Settings } from "@nd-factory/contracts/settings";
+import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
+import { beforeAll, describe, expect, it } from "vitest";
+import { checkTemplateStage } from "../../lib/assembly-check.ts";
+import { SIGNIN_TEAM_OPERATIONS } from "../../lib/api-operations.ts";
+import { confirmationStage } from "../../lib/confirmation-stage.ts";
+import { BASE_SETTINGS, resources } from "../support.ts";
+import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, apiFunction, apiStatements, build, expectedFiles, onlyResource, secretNamed, secretReads, soleResource, tableNamed, webDistribution } from "./support.ts";
+
+// API の関数（api-fn）と、人が呼ぶ経路
+
+let built: Built;
+beforeAll(() => {
+  built = build(BASE_SETTINGS);
+});
+
+// 表の名前のほかに api-fn が受ける環境変数。領域ごとのファイルを集める
+const API_FN_ENV = expectedFiles<string[]>("api-fn-env").flat();
+
+describe("AppStack の API の関数", () => {
+  it("API の関数は api-fn の 1 つで、骨組みの users-api が無い（#4 の受け入れ条件 43）", () => {
+    const names = Object.values(resources(built.template))
+      .filter((r) => r.Type === "AWS::Lambda::Function")
+      .map((r) => r.Properties?.FunctionName)
+      .filter((name) => typeof name === "string");
+    expect(names).toContain("acme-test-api-fn");
+    expect(names).not.toContain("acme-test-users-api");
+    expect(JSON.stringify(built.template.toJSON())).not.toContain("UsersFunction");
+  });
+
+  it("api-fn は表の名前と Cognito・フロントの値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
+    const fn = apiFunction(built.template);
+    const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(Object.keys(vars).sort()).toEqual([...API_FN_ENV, ...EXPECTED_TABLES.map((t) => t.apiFnEnv)].sort());
+    for (const { table, apiFnEnv } of EXPECTED_TABLES) expect(vars[apiFnEnv], apiFnEnv).toEqual({ Ref: tableNamed(built.template, table).id });
+    expect(vars.COGNITO_USER_POOL_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPool").id });
+    expect(vars.COGNITO_APP_CLIENT_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPoolClient").id });
+    expect(vars.COGNITO_AUTHORIZE_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/authorize`);
+    expect(vars.COGNITO_TOKEN_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/token`);
+    expect(vars.WEB_ORIGIN).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
+    expect(JSON.parse(String(vars.IDP_NAMES))).toEqual({ google: "Google", github: "github" });
+    // GitHub の client ID の無い設置は Google だけ。フロントの設定の idps と同じ値から作る
+    expect(vars.ENABLED_IDPS).toBe("google");
+    expect(built.stack.webConfig.idps).toEqual(["google"]);
+  });
+
+  it("api-fn のタイムアウトは API_FUNCTION_TIMING.functionTimeoutSeconds（10 秒。#106 の受け入れ条件 5・不変条件 L4）", () => {
+    const fn = apiFunction(built.template);
+    expect(API_FUNCTION_TIMING.functionTimeoutSeconds).toBe(10);
+    expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
+  });
+
+  it("api-fn の権限は 9 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+    const statements = apiStatements(built.template);
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-notices", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+      (name) => tableNamed(built.template, name).id,
+    );
+    const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));
+    for (const id of tableIds) expect(dynamo, id).toContain(`"${id}"`);
+    const cognito = statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("cognito-idp:")));
+    expect(cognito).toHaveLength(1);
+    expect([cognito[0]!.Action].flat().sort()).toEqual(["cognito-idp:AdminDeleteUser", "cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut"]);
+    expect(cognito[0]!.Resource).toEqual({ "Fn::GetAtt": [onlyResource(built.template, "AWS::Cognito::UserPool").id, "Arn"] });
+  });
+});
+
+// 経路をまだつながない操作。受ける処理の無い操作と、処理だけがある操作の記録の読み出し（apps/api/test/api-fn.test.ts が同じ 1 つを照らす）。
+// 期待の経路はほかのすべての操作から作るので、操作を足す Pull Request はこのファイルを変えない
+const NOT_ROUTED: ReadonlySet<string> = new Set([...UNSERVED_OPERATIONS, "audit_records.list"]);
+
+describe("AppStack の人が呼ぶ経路", () => {
+  it("人が呼ぶ経路は、受ける処理のある操作とちょうど同じ POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+    const routes = Object.values(resources(built.template)).filter(
+      // エンドポイント machine の経路と WebSocket の経路は machines.test.ts が照らす
+      (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
+    );
+    const expected = routesData.filter((r) => r.endpoint === "user" && !NOT_ROUTED.has(r.operation)).map((r) => `POST ${r.path}`);
+    expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual(expected.sort());
+    const fnId = apiFunction(built.template).id;
+    for (const route of routes) {
+      expect(route.Properties?.AuthorizationType).toBe("NONE");
+      expect(route.Properties?.AuthorizerId).toBeUndefined();
+      const integrationId = JSON.stringify(route.Properties?.Target).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(fnId);
+    }
+    built.template.resourceCountIs("AWS::ApiGatewayV2::Authorizer", 0);
+    // 呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する（関数のリソースベースポリシーの上限）
+    const permissions = Object.values(resources(built.template)).filter(
+      (r) => r.Type === "AWS::Lambda::Permission" && JSON.stringify(r.Properties?.FunctionName).includes(fnId),
+    );
+    expect(permissions).toHaveLength(1);
+  });
+
+  it("CORS は配信の頁の元だけで、POST を許す", () => {
+    const api = soleResource(built.template, "HTTP API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "HTTP");
+    const cors = api.props.CorsConfiguration as { AllowOrigins: unknown[]; AllowMethods: string[]; ExposeHeaders: string[] };
+    expect(cors.AllowOrigins).toHaveLength(1);
+    expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
+    expect(cors.AllowMethods).toEqual(["POST"]);
+    // フロントが API の時刻と、呼びすぎのときに待つ長さを読む
+    expect(cors.ExposeHeaders).toEqual(["date", "retry-after"]);
+  });
+});
+
+// NOTE: 現状固定。#1092 で、利用者とチームの操作の一覧を手で書く形から、形の正本の操作の表（#4 が持つ操作）から引く形へ寄せる前の一覧を固定する
+describe("SIGNIN_TEAM_OPERATIONS", () => {
+  it("利用者とログインの 8 つと、チーム・席・招待の 13 の操作である", () => {
+    expect([...SIGNIN_TEAM_OPERATIONS].sort()).toEqual(
+      [
+        "sessions.create",
+        "sessions.delete",
+        "users.get",
+        "users.update",
+        "login_links.create",
+        "logins.create",
+        "logins.delete",
+        "users.delete",
+        "teams.list",
+        "teams.get",
+        "teams.create",
+        "teams.update",
+        "seats.list",
+        "seats.update",
+        "seats.delete",
+        "seats.leave",
+        "teams.delete",
+        "invitations.list",
+        "invitations.create",
+        "invitations.accept",
+        "invitations.delete",
+      ].sort(),
+    );
+  });
+});
+
+describe("AppStack のリポジトリの GitHub App（#259）", () => {
+  const SECRETS = ["acme/test/github-app-client-secret", "acme/test/github-app-private-key"];
+  const variables = (b: Built) => (apiFunction(b.template).props.Environment as { Variables: Record<string, unknown> }).Variables;
+
+  it("github_app: {} では秘密の器だけを作り、api-fn に値も読み取りの権限も渡さない", () => {
+    const b = build({ ...BASE_SETTINGS, github_app: {} });
+    for (const name of SECRETS) secretNamed(b.template, name);
+    expect(Object.keys(variables(b)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
+    expect(secretReads(b)).toEqual([]);
+  });
+
+  it("github_app.app を書くと、api-fn が App の値と器の ARN を受け、2 つの器だけを読める", () => {
+    const b = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
+    const [clientSecret, privateKey] = SECRETS.map((name) => ({ Ref: secretNamed(b.template, name).id }));
+    expect(variables(b)).toMatchObject({
+      GITHUB_APP_ID: "1234",
+      GITHUB_APP_CLIENT_ID: "example-app-client",
+      GITHUB_APP_SLUG: "acme-app",
+      GITHUB_APP_CLIENT_SECRET_ID: clientSecret,
+      GITHUB_APP_PRIVATE_KEY_ID: privateKey,
+    });
+    expect(secretReads(b)).toEqual([clientSecret, privateKey]);
+  });
+});
+
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）。合成は設定から段階を決めて関数の環境変数へ入れ、
+// 反映の直前の検査が設定から決め直した段階と照らして通る
+describe("AppStack の人の確定の段階", () => {
+  it.each([
+    ["2 つのキーが無い", BASE_SETTINGS, "human"],
+    ["開発", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "development" }, "ai"],
+    ["宣言していない本番", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "production" }, "ai"],
+    ["商用利用を宣言した本番", { ...BASE_SETTINGS, launch_declared: true, environment_kind: "production" }, "human"],
+  ] as Array<[string, Settings, "ai" | "human"]>)("%sの設定は、API の関数に段階 %s を入れ、反映の側の照合を通る", (_name, settings, stage) => {
+    const template = build(settings).template.toJSON();
+    expect(confirmationStage(settings)).toBe(stage);
+    const api = Object.values(template.Resources as Record<string, { Type: string; Properties: Record<string, unknown> }>).find(
+      (r) => r.Type === "AWS::Lambda::Function" && r.Properties["FunctionName"] === "acme-test-api-fn",
+    );
+    expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_CONFIRMATION_STAGE"]).toBe(stage);
+    // SaaS 管理ページに出す環境の種類は、設定に書いた設置だけが持つ（#1752）
+    expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_ENVIRONMENT_KIND"]).toBe(settings.environment_kind);
+    expect(checkTemplateStage(template, confirmationStage(settings))).toEqual([]);
+    // 違う段階を期待すると止まる
+    expect(checkTemplateStage(template, stage === "ai" ? "human" : "ai")).not.toEqual([]);
+  });
+});

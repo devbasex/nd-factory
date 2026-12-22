@@ -1772,7 +1772,7 @@
       ]
     },
     "apps/web/src/ui/app-frame.tsx": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -2229,7 +2229,7 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 4,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2256,14 +2256,13 @@
       ]
     },
     "docs/nd-factory/detail/contracts.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "old_mark",
-        "pending"
+        "old_mark"
       ]
     },
     "docs/nd-factory/detail/decisions.md": {
-      "lines": 87,
+      "lines": 84,
       "reasons": [
         "pending"
       ]
@@ -2353,10 +2352,9 @@
       ]
     },
     "docs/nd-factory/detail/users-and-teams.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "physical",
-        "pending"
+        "physical"
       ]
     },
     "docs/nd-factory/detail/verify-browser.md": {
@@ -2365,16 +2363,11 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/web-data.md": {
-      "lines": 46,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 77,
+      "lines": 13,
       "reasons": [
-        "pending"
+        "pending",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/web-routes.md": {
@@ -2384,9 +2377,10 @@
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 50,
+      "lines": 6,
       "reasons": [
-        "pending"
+        "pending",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/work-repository.md": {

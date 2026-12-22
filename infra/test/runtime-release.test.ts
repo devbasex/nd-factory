@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, sign as signData } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as signData } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import type { AwsCli } from "../lib/deploy-guard.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { type ManifestParts, runtimeRelease } from "../lib/runtime-release.ts";
 import { GUARD } from "./guard-support.ts";
-import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, ND_RUNTIME_CONTAINER_CONTENT, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 const FAKE_ACCOUNT = "123456789012";
 
@@ -104,6 +104,13 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
   });
 
   it("同じ中身に署名済みなら、その値を保つ。中身が変われば署名し直す", async () => {
+    const withContainer = { ...MANIFEST, container: { version: "0.5.1", sha256: "ef".repeat(32), protocol: 1 } };
+    const { value: signed } = await run({ template: { ...TEMPLATE, Metadata: { NdRuntime: withContainer } } });
+    expect(await core.verifyRuntimeManifest(signed.split(",")[1]!, await core.fingerprintOf(key.publicKey.export({ format: "jwk" })))).toEqual(withContainer);
+    // コンテナの部分だけが変わっても署名し直す
+    const moved = await run({ current: signed, template: { ...TEMPLATE, Metadata: { NdRuntime: { ...withContainer, container: { ...withContainer.container, sha256: "aa".repeat(32) } } } } });
+    expect(moved.calls).toContain("sign");
+
     const { value: current } = await run();
     expect(await run({ current, status: [403] })).toMatchObject({ value: current, requests: [] });
     const changed = await run({ current, template: { ...TEMPLATE, Metadata: { NdRuntime: { ...MANIFEST, sha256: "cd".repeat(32) } } } });
@@ -149,7 +156,8 @@ describe("アプリのスタック", () => {
     const template = build(PIPELINE_SETTINGS);
     const machine = envOf(template, "acme-test-machine-api");
     const { Metadata: metadata, Parameters: parameters } = template.toJSON();
-    expect(metadata.NdRuntime).toEqual({ version: ND_RUNTIME_BUNDLE_VERSION, sha256: machine["ND_RUNTIME_SHA256"] });
+    // コンテナの部分の版と SHA-256 と取り決めの版も、束ねたファイルの 1 行目から読んで載せる（#1765）
+    expect(metadata.NdRuntime).toEqual({ version: ND_RUNTIME_BUNDLE_VERSION, sha256: machine["ND_RUNTIME_SHA256"], container: { version: "2026.1216.2231", sha256: createHash("sha256").update(ND_RUNTIME_CONTAINER_CONTENT).digest("hex"), protocol: 1 } });
     expect(parameters.RuntimeRelease).toMatchObject({ Type: "String", Default: "" });
     expect(machine["ND_RUNTIME_RELEASE"]).toEqual({ Ref: "RuntimeRelease" });
     expect(envOf(template, "acme-test-api-fn")["ND_RUNTIME_RELEASE"]).toEqual({ "Fn::Select": [0, { "Fn::Split": [",", { Ref: "RuntimeRelease" }] }] });

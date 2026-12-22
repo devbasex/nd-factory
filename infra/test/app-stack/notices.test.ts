@@ -1,0 +1,66 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { BASE_SETTINGS, resources } from "../support.ts";
+import { type Built, type PolicyStatementJson, apiFunction, build, onlyResource, secretNamed, secretReads, soleResource, tableNamed } from "./support.ts";
+
+describe("AppStack の通知（#286）", () => {
+  const PRIVATE_KEY = "acme/test/web-push-private-key";
+  const PUBLIC_KEY = `B${"a".repeat(86)}`;
+  const notifyFunction = (b: Built) => soleResource(b.template, "NotifyFunction", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-notify-fn");
+  let built: Built;
+  beforeAll(() => {
+    built = build(BASE_SETTINGS);
+  });
+  const variablesOf = (props: Record<string, unknown>) => (props["Environment"] as { Variables: Record<string, unknown> }).Variables;
+
+  it("通知の表のストリームが、通知の行ができたときだけ送る関数を呼ぶ", () => {
+    const table = tableNamed(built.template, "acme-test-db-notices");
+    expect(table.resource.Properties?.StreamSpecification).toEqual({ StreamViewType: "KEYS_ONLY" });
+    const mapping = onlyResource(built.template, "AWS::Lambda::EventSourceMapping").props;
+    expect(mapping).toMatchObject({ FunctionName: { Ref: notifyFunction(built).id }, EventSourceArn: { "Fn::GetAtt": [table.id, "StreamArn"] }, MaximumRetryAttempts: 3, MaximumRecordAgeInSeconds: 3600 });
+    expect(JSON.parse((mapping["FilterCriteria"] as { Filters: { Pattern: string }[] }).Filters[0]!.Pattern)).toEqual({ eventName: ["INSERT"], dynamodb: { Keys: { sk: { S: [{ prefix: "NOTICE#" }] } } } });
+  });
+
+  it("api-fn は通知先の値の器を作り・読み・消せるが、名前の頭がこの設置の notify の器だけで、送る関数は読むだけ", () => {
+    const ofNotify = (s: PolicyStatementJson) => JSON.stringify(s.Resource ?? "").includes("secret:acme/test/notify/*");
+    const policies = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::IAM::Policy").flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+    expect(policies.filter(ofNotify).map((s) => [s.Action].flat().sort()).sort((a, b) => b.length - a.length)).toEqual([
+      ["secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+      ["secretsmanager:GetSecretValue"],
+      ["secretsmanager:GetSecretValue"],
+    ]);
+  });
+
+  it("まとめて受け取る通知先へ送る関数を 5 分ごとに呼び、送る 2 つの関数は承認の依頼とセッションのキューを 1 行ずつ読める（#814）", () => {
+    const all = resources(built.template);
+    const [digestId] = Object.entries(all).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.["FunctionName"] === "acme-test-notify-digest") ?? [];
+    expect(digestId).toBeDefined();
+    const schedule = Object.values(all).find((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] === "acme-test-notify-digest")?.Properties ?? {};
+    expect(schedule["ScheduleExpression"]).toBe("rate(5 minutes)");
+    expect((schedule["Target"] as { Arn: { "Fn::GetAtt": [string, string] } }).Arn["Fn::GetAtt"][0]).toBe(digestId);
+    const roleOf = (id: string) => ((all[id]?.Properties?.["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0]);
+    const statementsOf = (role: string) =>
+      Object.values(all)
+        .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.["Roles"]).includes(role))
+        .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+    for (const id of [notifyFunction(built).id, digestId!]) {
+      const text = JSON.stringify(statementsOf(roleOf(id)));
+      for (const table of ["DbDecisions", "DbLocal"]) expect(text).toContain(table);
+      expect(text).toContain("kms:Decrypt");
+      expect(text).not.toMatch(/dynamodb:(UpdateItem|DeleteItem|BatchWriteItem)/);
+    }
+    expect(JSON.stringify(statementsOf(roleOf(digestId!)))).toContain("/index/digest-pending");
+  });
+
+  it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数とフロントの設定へ渡す", () => {
+    const empty = build({ ...BASE_SETTINGS, web_push: {} });
+    secretNamed(empty.template, PRIVATE_KEY);
+    expect(variablesOf(notifyFunction(empty).props)).not.toHaveProperty("VAPID_PUBLIC_KEY");
+    expect(empty.stack.webConfig).not.toHaveProperty("web_push_public_key");
+    const full = build({ ...BASE_SETTINGS, web_push: { public_key: PUBLIC_KEY } });
+    const vapid = { VAPID_PUBLIC_KEY: PUBLIC_KEY, VAPID_PRIVATE_KEY_ID: { Ref: secretNamed(full.template, PRIVATE_KEY).id } };
+    expect(variablesOf(notifyFunction(full).props)).toMatchObject(vapid);
+    expect(variablesOf(apiFunction(full.template).props)).toMatchObject(vapid);
+    expect(full.stack.webConfig.web_push_public_key).toBe(PUBLIC_KEY);
+    expect(secretReads(full)).toEqual([vapid.VAPID_PRIVATE_KEY_ID]);
+  });
+});

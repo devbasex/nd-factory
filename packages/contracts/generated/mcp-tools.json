@@ -12862,6 +12862,10 @@
                       "type": "boolean"
                     },
 
+                    "docker_settings_blocked": {
+                      "type": "boolean"
+                    },
+
                     "container_concurrency": {
                       "anyOf": [
                         {
@@ -13037,6 +13041,7 @@
                     "storage_alert",
                     "storage_silence",
                     "storage_unmeasured",
+                    "docker_settings_blocked",
                     "container_concurrency",
                     "machine_concurrency",
                     "dev_container_input",
@@ -15247,6 +15252,7 @@
                                                 "hand_unknown",
                                                 "resume_refused",
                                                 "restart_cancelled",
+                                                "repository_broken",
                                                 "machine_stopped",
                                                 "storage_reserving",
                                                 "storage_low"
@@ -15356,6 +15362,7 @@
                                                 "hand_unknown",
                                                 "resume_refused",
                                                 "restart_cancelled",
+                                                "repository_broken",
                                                 "machine_stopped",
                                                 "storage_reserving",
                                                 "storage_low"
@@ -15502,6 +15509,7 @@
                                         "hand_unknown",
                                         "resume_refused",
                                         "restart_cancelled",
+                                        "repository_broken",
                                         "machine_stopped",
                                         "storage_reserving",
                                         "storage_low"
@@ -15812,6 +15820,7 @@
                                 "hand_unknown",
                                 "resume_refused",
                                 "restart_cancelled",
+                                "repository_broken",
                                 "machine_stopped",
                                 "storage_reserving",
                                 "storage_low"
@@ -23249,7 +23258,9 @@
 
   {
     "name": "saas_flags.list",
+
     "description": "list saas_flags",
+
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -23268,8 +23279,10 @@
         "items"
       ]
     },
+
     "outputSchema": {
       "type": "array",
+
       "items": {
         "oneOf": [
           {
@@ -23293,7 +23306,8 @@
                       "type": "string",
                       "enum": [
                         "release",
-                        "ops"
+                        "ops",
+                        "ndf"
                       ]
                     },
                     "remove_by": {
@@ -23364,6 +23378,231 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "ndf": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "description_en": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "editable": {
+                          "type": "boolean"
+                        },
+                        "readings": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "machine_id": {
+                                "type": "string",
+                                "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              },
+                              "machine_name": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "setting": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "scope": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                  },
+                                  "value": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 4000
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "omitted": {
+                                    "type": "string",
+                                    "enum": [
+                                      "command",
+                                      "too_large"
+                                    ]
+                                  },
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 300
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "merged": {
+                                    "maxItems": 16,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                    }
+                                  },
+                                  "unused": {
+                                    "maxItems": 16,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "scope": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                        },
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 4000
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "omitted": {
+                                          "type": "string",
+                                          "enum": [
+                                            "command",
+                                            "too_large"
+                                          ]
+                                        },
+                                        "path": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 300
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "reason": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                        }
+                                      },
+                                      "required": [
+                                        "scope",
+                                        "value",
+                                        "path",
+                                        "reason"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "after_removal": {
+                                    "maxItems": 16,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "scope": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                        },
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 4000
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "omitted": {
+                                          "type": "string",
+                                          "enum": [
+                                            "command",
+                                            "too_large"
+                                          ]
+                                        },
+                                        "path": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 300
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "removed": {
+                                          "type": "string",
+                                          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                                        }
+                                      },
+                                      "required": [
+                                        "scope",
+                                        "value",
+                                        "path",
+                                        "removed"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "scope",
+                                  "value",
+                                  "path",
+                                  "merged",
+                                  "unused"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "machine_id",
+                              "machine_name",
+                              "setting"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "description_en",
+                        "editable",
+                        "readings"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -23390,6 +23629,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -23484,6 +23724,7 @@
         ]
       }
     },
+
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": false,

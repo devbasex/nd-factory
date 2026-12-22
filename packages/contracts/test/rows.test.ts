@@ -428,7 +428,7 @@ describe("TABLES", () => {
     expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
-  it("9 つの索引の鍵と写す列が詳細設計と一致する", () => {
+  it("10 の索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
       { table: "users", name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] },
@@ -440,6 +440,7 @@ describe("TABLES", () => {
       { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] },
       { table: "notices", name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] },
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
+      { table: "local", name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
     ]);
   });
 
@@ -448,9 +449,14 @@ describe("TABLES", () => {
       for (const index of spec.indexes) {
         const columns = spec.rows.flatMap((r) => Object.keys((ROW_CASES[r.name]?.schema as z.ZodObject).shape));
         // 表の鍵の列（pk・sk）は行の形に持たない（行の種類ごとの keyOf が組む）
-        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) if (column !== "sk") expect(columns).toContain(column);
+        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) if (column !== "sk" && column !== "pk") expect(columns).toContain(column);
       }
     }
+  });
+
+  it("db-local で started_at の列を持つのは手元の会話の行だけ（索引 local-sessions にチャンクの行が載らない）", () => {
+    const holders = TABLES.local.rows.filter((r) => "started_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name);
+    expect(holders).toEqual(["local_session"]);
   });
 
   it("db-teams で user_id の列を持つのは席の行だけ", () => {
