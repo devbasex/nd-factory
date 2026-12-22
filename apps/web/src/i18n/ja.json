@@ -37,7 +37,14 @@
       "restore": "元の大きさに戻す",
       "close": "このパネルを閉じる",
       "reset": "初めの配置に戻す",
-      "resize": "パネルの境目"
+      "resize": "パネルの境目",
+      "waiting": "問い合わせ",
+      "progress": {
+        "open": "進捗のパネルを開く",
+        "following": "今見ている会話: {{name}}",
+        "pinned": "固定中: {{name}}",
+        "pin": "このセッションに固定"
+      }
     },
     "teams": {
       "label": "チーム",
@@ -346,6 +353,7 @@
       "document_not_found": "この文書は見つかりません。移動したか、削除された可能性があります",
       "document_too_large": "この文書は大きすぎるため、ここでは開けません",
       "document_not_text": "この文書は文字として読めないため、ここでは開けません",
+      "feature_disabled": "この環境では、この通知を止めています",
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
@@ -880,6 +888,7 @@
           "invalid": "止まっています",
           "failed": "送れませんでした"
         },
+        "stoppedHere": "この環境では止めています",
         "here": "この端末",
         "fixPush": "購読が切れています。削除してから、その端末で追加し直してください",
         "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、削除してから追加し直してください",

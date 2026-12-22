@@ -11,6 +11,10 @@
       "entry": ["docs/nd-factory/mock/*/*.mjs"]
     },
     "packages/*": {},
+    "apps/nd-runtime": {
+      // `run` の領域のファイル。src/run/area-files.ts が置き場にあるものを名前で読むので、import では辿れない
+      "entry": ["src/run/areas/*.ts"]
+    },
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）

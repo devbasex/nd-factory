@@ -156,7 +156,7 @@ function grantTables(fn: NodejsFunction, tables: readonly ServiceTable[]): void 
   fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources }));
 }
 
-// フィーチャートグルの値を読む許可（apps/api/src/modules/saas の readFlagTable。区切り FLAGS を 1 回の強整合の読みで引くだけ）。マシンの API の関数が使う
+// フィーチャートグルの値を読む許可（apps/api/src/modules/saas の readFlagTable。区切り FLAGS を 1 回の強整合の読みで引くだけ）。マシンの API の関数と、通知を送る 2 つの関数が使う
 function grantFlagReads(fn: NodejsFunction, saas: ServiceTable): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [saas.table.tableArn] }));
 }
@@ -241,6 +241,11 @@ export class AppStack extends Stack {
     grantTables(fn, [saas]);
     this.addGithubApp(names, s.github_app, fn);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
+    // 受け取る人に通知のトグルが On かを読む（#1753）
+    for (const sender of senders) {
+      sender.addEnvironment(saas.envName, saas.table.tableName);
+      grantFlagReads(sender, saas);
+    }
     this.addNotificationTargets(names, fn, senders);
     this.addWebPush(names, s.web_push, [fn, ...senders]);
 
@@ -588,7 +593,7 @@ export class AppStack extends Stack {
     const arnsOf = (list: readonly ServiceTable[]) => list.map((t) => t.table.tableArn);
     // 記録の表は追記だけなので、移しも書き直さない（migrate.ts が append_only で拒む）
     const rewritable = tables.filter((t) => t.spec.purpose !== "audit");
-    // 記録の表へは、導入の時の移行（最初の SaaS オーナー）の記録を、無いことを条件に 1 行足すだけ（migrateSaas）
+    // 記録の表へは、導入の時の移行（最初の SaaS オーナーと通知のトグル）の記録を、無いことを条件に足すだけ（migrateSaas）
     const audit = tables.filter((t) => t.spec.purpose === "audit");
     const functions = [
       // 移しは、強整合で読み、読んだ時のままであることを条件に行全体を書き直す

@@ -319,7 +319,11 @@ test("書きかけの文は、承認待ち・問い合わせへ移って戻っ�
   await field(page).fill("書きかけの文");
   await page.locator('[data-nav="waiting"]').filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/approvals/);
-  await expect(field(page)).toHaveCount(0);
+  // 1024 px 以上では、問い合わせのパネルを会話の横に開くので、会話の入力欄は書きかけのまま見えている。狭い幅では会話を離れる
+  if (page.viewportSize()!.width >= 1024) {
+    await expect(page.locator('[data-panel-host="waiting"]').getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
+    await expect(field(page)).toHaveValue("書きかけの文");
+  } else await expect(field(page)).toHaveCount(0);
   await page.goBack();
   await expect(field(page)).toHaveValue("書きかけの文");
 });

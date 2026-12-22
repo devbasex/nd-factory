@@ -70,7 +70,7 @@ test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の�
   await expect.poll(() => sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
 });
 
-test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。ブラウザーの「戻る」でも閉じる", async ({ page }) => {
+test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。1 つずつ開く幅では、ブラウザーの「戻る」でも閉じる", async ({ page }) => {
   await openChat(page, 20);
   // 途中まで戻って読む。長い応答の 2 つ目の段落を、読んでいる所にする
   const reading = flow(page).locator("article", { hasText: "応答 10 の段落です" }).locator(".nd-document > p").nth(1);
@@ -119,7 +119,9 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   });
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/panel=/);
+  // パネルの配置では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは閉じない（panel-layout.md の「URL と戻る」）
+  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);
 });

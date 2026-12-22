@@ -1,3 +1,4 @@
+import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
@@ -6,6 +7,7 @@ import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { loadApproval } from "../decisions/waiting.ts";
 import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
+import type { FeatureFlags } from "../saas/flags.ts";
 import { canSee } from "./create.ts";
 import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
 import type { Message } from "./text.ts";
@@ -13,7 +15,9 @@ import { isUrgent } from "./urgency.ts";
 
 // 通知の行 1 つを、受け取る人の通知先へ送り、送達の状態を行に残す
 
-export type DeliverDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly webOrigin: string };
+export type NoticeFlags = Pick<FeatureFlags, "isOn">;
+
+export type DeliverDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly flags: NoticeFlags; readonly webOrigin: string };
 
 const ATTEMPTS = 3;
 
@@ -46,8 +50,13 @@ export async function recordDeliveries(deps: Pick<DeliverDeps, "db" | "log">, ke
   deps.log.warn("送達の状態を書けない", {});
 }
 
-/** 送った結果を通知先の状態に書き、送達の状態を返す。並んだ試し・外すに外れたら、そちらの書いた状態を残す */
+// 受け取る人に、その種類の通知のトグルが On か
+export const noticeOn = (flags: NoticeFlags, to: Pick<DestinationRow, "kind" | "user_id">): Promise<boolean> => flags.isOn(NOTICE_FLAGS[to.kind], to.user_id);
+
+/** 送った結果を通知先の状態に書き、送達の状態を返す。並んだ試し・外すに外れたら、そちらの書いた状態を残す。
+ * 受け取る人にトグルが Off なら送らず、通知先の状態も変えない */
 export async function sendTo(deps: DeliverDeps, read: Loaded<DestinationRow>, message: Message, language: string | undefined): Promise<NoticeRow["deliveries"][string]> {
+  if (!(await noticeOn(deps.flags, read.row))) return { state: "disabled", attempts: 0 };
   const result = await deps.send(read.row, message, language);
   const state = stateAfter(read.row.state, result);
   if (state !== read.row.state) {
@@ -97,7 +106,8 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   const sent = await Promise.all(
     destinations.map(async (read): Promise<[string, NoticeRow["deliveries"][string]]> => {
       if (expired) return [read.row.destination_id, { state: "skipped", attempts: 0 }];
-      if (deferred && read.row.digest === true) return [read.row.destination_id, { state: "pending", attempts: 0 }];
+      // トグルが Off なら待たせず、sendTo が disabled にする
+      if (deferred && read.row.digest === true && (await noticeOn(deps.flags, read.row))) return [read.row.destination_id, { state: "pending", attempts: 0 }];
       return [read.row.destination_id, await sendTo(deps, read, message, language)];
     }),
   );

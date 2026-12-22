@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { createPath, type Location, matchPath, type Params, useLocation, useNavigate } from "react-router";
 import { type RouteDef, routePath } from "../../routes/route-table.ts";
-import { SETTINGS_ROUTES, type TalkTarget } from "../../ui/panels.ts";
+import { SETTINGS_ROUTES, TAB_ROUTES, type TalkTarget } from "../../ui/panels.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 
 // 会話の組と設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
 // URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを会話の組のタブで開き、
-// 会話の組と文書のパネルは前に開いていた中身の URL のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
+// 会話の組と文書のパネルと横のパネルは前に開いていた中身のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
 
 /** パネルに描く中身。開いたルートと URL と、URL から引いたルートの値 */
 export type Shown = { route: RouteDef; location: Location; params: Params };
@@ -52,14 +52,11 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
   if (inSettings && closing !== here.key && settings?.location !== here) setSettings(shownOf(route, here));
   // 残した中身の URL へ、履歴を積まずに移る
   const focusOn = (shown: Shown) => void navigate(createPath(shown.location), { replace: true, state: shown.location.state });
-  // 会話の組か文書のパネルのタブの URL へ、履歴を積まずに移る。残した中身と同じタブなら、開いたときの URL（?panel= など）へ戻す
+  // 会話の組か文書のパネルのタブ（ほかのパネルなら、その場所）の URL へ、履歴を積まずに移る。横のパネルの場所は dock-places.ts が覚えるので、会話はそのパスだけで開く
   const focusTalk = (target: TalkTarget) => {
     if (target !== "page" && "to" in target) void navigate(target.to, { replace: true, state: target.state });
-    else if (target !== "page") {
-      const path = sessionPath(target);
-      if (chat?.location.pathname === path) focusOn(chat);
-      else void navigate(path, { replace: true });
-    } else if (chat !== null && chat.route.id !== "R17" && chat.route.id !== "R22") focusOn(chat);
+    else if (target !== "page") void navigate(sessionPath(target), { replace: true });
+    else if (chat !== null && !TAB_ROUTES.has(chat.route.id)) focusOn(chat);
     // 残した中身が無ければ、最初のページ（最後に開いた会話）へ移る。残した会話か文書のタブを閉じた後なら、それを開き直さず一覧の案内を出す
     else void navigate(routePath("R2"), { replace: true, state: chat === null ? null : { showList: true } });
   };

@@ -1,0 +1,54 @@
+import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import { createIsolatedDockerExec } from "../../docker-config.ts";
+import { createEditorLinks } from "../../editor.ts";
+import type { RunArea } from "../area.ts";
+import type { RunContext } from "../context.ts";
+import { isSettled, isUnanswered, type Step } from "../link.ts";
+
+/** セッションのコンテナの指示と知らせ、セッションのエディター */
+export function createArea({ base: { deps, dir, io, log }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions } }: RunContext): RunArea {
+  const sessionContainers = sessions.manager;
+  let sessionInstructionsDue = false;
+  /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
+  const editorLinks = createEditorLinks({
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
+    container: (sessionId) => sessions.containerOf(sessionId),
+    log,
+  });
+
+  /** セッションのコンテナの指示を受け取り、裏で処理を始める */
+  const doSessionInstructions = async (): Promise<Step> => {
+    sessionInstructionsDue = false;
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
+    if (failed !== null) {
+      sessionInstructionsDue = isUnanswered(failed);
+      return handleFailure(failed);
+    }
+    interruptions.instructed(data.instructions);
+    sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
+    editorLinks.accept(data.editors ?? []);
+    for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) queues.restarted(session_id);
+    return await finish(null);
+  };
+
+  /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
+  const doSessionReports = async (): Promise<Step> => {
+    const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
+    const { failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
+    if (isSettled(failed)) sessionContainers.sent(reports);
+    return await finish(failed);
+  };
+  return {
+    steps: { session_instructions: doSessionInstructions, session_reports: doSessionReports },
+    due: () => ({ sessionInstructionsDue, sessionReportsDue: sessionContainers.reports().length > 0 }),
+    heard: (response) => {
+      if (response.has_session_instructions === true) sessionInstructionsDue = true;
+    },
+    woken: (type) => {
+      if (type === "session") sessionInstructionsDue = true;
+    },
+    close: () => editorLinks.closeAll(),
+  };
+}

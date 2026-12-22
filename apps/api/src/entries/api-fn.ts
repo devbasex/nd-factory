@@ -24,6 +24,7 @@ import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
 import { createImageStore } from "../modules/local/input-images.ts";
+import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.ts";
@@ -326,7 +327,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
-  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+  notices: Pick<NoticeModuleDeps, "send" | "flags" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
   environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
@@ -452,8 +453,14 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const encrypt = createSecretEncryptor(secretsKeyId);
   // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
   const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
-  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred };
+  // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
+  const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
+  // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
+  const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
+  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
+  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
   const notices = {
+    flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
     secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
@@ -473,33 +480,33 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         log,
       }),
   };
+  const handlers: Readonly<Record<string, Handler>> = {
+    ...createApiHandlers(
+      {
+        cognito: cognitoAdmin,
+        clock,
+        config: settings?.config ?? CLOSED_CONFIG,
+        link,
+        log,
+        closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
+      },
+      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
+      notices,
+      { encrypt, isPrivateRepository },
+      // 書いていないか形が違えば null（種類が分からないことをページに出す）
+      environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
+    ),
+    ...createMachineHandlers(endpoint),
+    ...createLocalHandlers(localDeps),
+    ...createSaasHandlers(flags),
+  };
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),
     operations: OPERATIONS,
-    handlers: {
-      ...createApiHandlers(
-        {
-          cognito: cognitoAdmin,
-          clock,
-          config: settings?.config ?? CLOSED_CONFIG,
-          link,
-          log,
-          closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
-        },
-        { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
-        notices,
-        { encrypt, isPrivateRepository },
-        // 書いていないか形が違えば null（種類が分からないことをページに出す）
-        environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
-      ),
-      ...createMachineHandlers(endpoint),
-      ...createLocalHandlers(localDeps),
-      ...createSaasHandlers(endpoint.featureFlags ?? featureFlagsOf(db, clock, log)),
-    },
+    handlers,
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
-    // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
-    confirmationStage: confirmationStageOf(env[API_ENV.confirmationStage]),
+    confirmationStage,
     auth,
     db,
     clock,

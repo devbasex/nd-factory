@@ -1,0 +1,36 @@
+import { consultationDiffsResponse } from "@nd-factory/contracts/machine-endpoint";
+import { createDiffSender } from "../../consultation-diffs.ts";
+import type { RunArea } from "../area.ts";
+import type { RunContext } from "../context.ts";
+import { isSettled, type Step } from "../link.ts";
+
+/** 相談の、push していない差分の送り（consultation-diffs.ts） */
+export function createArea({ link: { exchange, finish }, sessions: { manager: sessionContainers } }: RunContext): RunArea {
+  const diffSender = createDiffSender();
+
+  /** 動いている相談の、push していない差分を読む。相談でないセッションと、読めなかった相談は前の値のまま */
+  const readDiffs = async (): Promise<boolean> => {
+    const sessions = (await sessionContainers.state()).sessions ?? [];
+    diffSender.keep(new Set(sessions.map((s) => s.session_id)));
+    let changed = false;
+    for (const { session_id } of sessions.filter((s) => s.state === "running")) {
+      const diff = await sessionContainers.consultationDiff(session_id);
+      if (diff !== undefined && diffSender.update(session_id, diff)) changed = true;
+    }
+    return changed;
+  };
+
+  /** 変わった相談の差分を、相談 1 つ分送る。閉じたと返った差分（もう無いセッション）も、送り終えたものにする */
+  const doConsultationDiffs = async (): Promise<Step> => {
+    const request = diffSender.next();
+    if (request === null) return {};
+    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse);
+    if (isSettled(failed)) diffSender.sent(request);
+    return await finish(failed);
+  };
+  return {
+    steps: { consultation_diffs: doConsultationDiffs },
+    due: () => ({ consultationDiffsDue: diffSender.next() !== null }),
+    readSessions: readDiffs,
+  };
+}

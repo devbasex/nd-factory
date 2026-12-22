@@ -29,6 +29,7 @@ function readConfig(): KnipConfig {
 const WORKSPACES: { dir: string; manifest: Record<string, unknown> }[] = [
   { dir: "packages/contracts", manifest: { exports: { "./schema": "./src/schema.ts" } } },
   { dir: "apps/api", manifest: { dependencies: { "@nd-factory/contracts": "*" } } },
+  { dir: "apps/nd-runtime", manifest: {} },
   { dir: "apps/web", manifest: { exports: { "./main": "./src/main.ts" } } },
   { dir: "infra", manifest: {} },
   { dir: "tools", manifest: {} },
@@ -64,9 +65,9 @@ afterEach(() => {
   for (const t of trees.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
-/** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない */
+/** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない。`*` は、当たる名前の 1 つに替える */
 function entryPath(entry: string): string {
-  return entry.replace(/!$/, "");
+  return entry.replace(/!$/, "").replaceAll("*", "acme");
 }
 
 /** ワークスペース 1 件の設定を差し替えた設定を返す（元の設定は変えない） */
@@ -98,7 +99,7 @@ function buildTree({ config, manifest = (_d, m) => m, files = {} }: Tree): strin
     const usesContracts = "@nd-factory/contracts" in ((ws.manifest.dependencies as Record<string, string> | undefined) ?? {});
     for (const entry of wsConfig.entry ?? []) {
       const path = entryPath(entry);
-      if (/[*?{}[\]!]/.test(path)) throw new Error(`入口の glob はこのテストの木に置けない: ${ws.dir} の ${entry}`);
+      if (/[?{}[\]!]/.test(path)) throw new Error(`アスタリスクの外の入口の glob はこのテストの木に置けない: ${ws.dir} の ${entry}`);
       // 入口は起点で、書き出しを持たない（includeEntryExports で入口の書き出しも照らすため、書き出すと当たる）。
       // 宣言した依存だけを読む（宣言の無い依存を読むと knip が未宣言の依存として当て、宣言して読まないと使われない依存として当てる）
       write(root, join(ws.dir, path), usesContracts ? 'import { schema } from "@nd-factory/contracts/schema";\nconsole.log(schema);\n' : 'console.log("entry");\n');

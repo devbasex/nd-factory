@@ -1,0 +1,127 @@
+import type { HeartbeatContainers, HeartbeatQueue, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionQueue } from "@nd-factory/contracts/rows/local";
+import type { CommandRunner } from "../command.ts";
+import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "../concurrency.ts";
+import { createQueueOrderRunner } from "../queue-orders.ts";
+import { type IssueFacts, newIssueFacts, readSessionQueue } from "../session-queues.ts";
+import { createStandby } from "../session-standby.ts";
+import { storageCap } from "../storage-cleanup.ts";
+import type { Storage } from "./storage.ts";
+import type { RunArea } from "./area.ts";
+import type { RunBase } from "./base.ts";
+import type { Notices } from "./notices.ts";
+import type { Sessions } from "./sessions.ts";
+
+// セッションのキュー（NDF のスーパーバイザーの計画）の読み取りと、同時実行の上限・並び順・待機モード
+
+export type Queues = ReturnType<typeof createQueues>;
+
+export type QueuesDeps = {
+  readonly docker: CommandRunner;
+  readonly sessions: Sessions;
+  readonly notices: Notices;
+  readonly storage: Storage;
+  /** 次の間隔を待たずに、コンテナの中の `ndf` の様子を読む */
+  readonly readSoon: () => void;
+};
+
+export function createQueues({ log, now, signal, status }: RunBase, { docker, sessions, notices, storage, readSoon }: QueuesDeps) {
+  const sessionContainers = sessions.manager;
+  /** フロントで決めた順番待ちの並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
+  const queueOrders = createQueueOrderRunner({
+    sessionPlace: async (containerId) => (await sessions.places()).find((place) => place.container_id === containerId) ?? null,
+    signal,
+    onDone: readSoon,
+  });
+  /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
+  const sessionQueues = new Map<string, SessionQueue>();
+  const sentQueues = new Map<string, string>();
+  /** GitHub から読めた、Issue の題と、止まった実行が済んだか。前の回に読めなかった理由も持つ（セッションの ID ごと） */
+  const issueFacts = new Map<string, IssueFacts>();
+  /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
+  let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
+  /** 待機モード（session-restarts.md の「待機モード」）。一時停止の間は測らない */
+  const standby = createStandby(sessionContainers);
+  const observeStandby = (containers: HeartbeatContainers | undefined): void => {
+    if (status.paused || containers?.sessions === undefined) return;
+    standby.observe(containers.sessions, sessionQueues, notices.reported().map(({ session }) => session), now());
+  };
+  const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
+  /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
+  let concurrencySettings: ConcurrencySettings | null = null;
+  /** 各コンテナのスーパーバイザーに伝えた上限と、最後にスロットを渡したコンテナ（メモリ。読めなかったコンテナの数え方にだけ使う） */
+  const appliedLimits = new Map<string, number>();
+  let lastAllotted: string | null = null;
+  /** 動いているセッションのコンテナのキューを、1 つずつ読む。読めなかったコンテナは前の値のまま */
+  const readQueues = async (at: number): Promise<boolean> => {
+    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
+    let changed = false;
+    const read = new Map<string, SessionQueue | null>();
+    for (const { session_id } of running) {
+      const known = issueFacts.get(session_id) ?? newIssueFacts();
+      issueFacts.set(session_id, known);
+      const mask = await sessionContainers.maskOf(session_id);
+      const viewed = queueViewed?.session_id === session_id ? queueViewed : null;
+      const queue = mask === null ? null : await readSessionQueue(docker, sessions.containerOf(session_id), at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal, viewed);
+      read.set(session_id, queue);
+      if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
+      sessionQueues.set(session_id, queue);
+      changed = true;
+    }
+    for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    for (const session_id of issueFacts.keys()) if (!read.has(session_id)) issueFacts.delete(session_id);
+    for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
+    await balanceQueues(read);
+    return changed;
+  };
+  /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
+  const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
+    if (concurrencySettings === null || read.size === 0) return;
+    const chosen = limitsOf(concurrencySettings, await readDockerMemory(docker, signal));
+    // ストレージの抑制は半分、停止は今動いている数に固定する（disk-space.md の「段階と動き」）
+    const limits = { ...chosen, machine: storageCap(storage.stage(), chosen.machine) };
+    // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
+    const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
+    const allotted = allot(loads, limits, appliedLimits, lastAllotted);
+    lastAllotted = allotted.last;
+    for (const load of loads) {
+      const limit = allotted.limits.get(load.id);
+      if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
+      const applied = await applyLimit(docker, sessions.containerOf(load.id), limit, read.get(load.id)?.command ?? "supervisor", signal);
+      if (applied === "applied") appliedLimits.set(load.id, limit);
+      else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
+    }
+  };
+
+  return {
+    issueFacts,
+    /** キューを読む。変わったものがあれば真 */
+    read: readQueues,
+    observeStandby,
+    touched: standby.touched,
+    /** 再開した後に読んだ値は、止まる前と同じでも送る。フロントは、再開の後に届くまで中断のまま出す */
+    restarted: (sessionId: string): void => {
+      sessionQueues.delete(sessionId);
+      sentQueues.delete(sessionId);
+    },
+    area: {
+      unreported: () => !status.paused && changedQueues().length > 0,
+      heartbeat: () => {
+        const queues = status.paused ? [] : changedQueues();
+        const orderResults = [...queueOrders.results()];
+        return { ...(queues.length === 0 ? {} : { queues }), ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }) };
+      },
+      reported: (body) => {
+        for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+        queueOrders.sent(body.queue_order_results ?? []);
+      },
+      heard: (response) => {
+        // 開いた実行が替わったら、画面の人が待っているので、次の間隔を待たずに読む
+        if (response.queue_run_viewed !== undefined && JSON.stringify(response.queue_run_viewed) !== JSON.stringify(queueViewed)) readSoon();
+        queueViewed = response.queue_run_viewed;
+        if (!status.paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
+        if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+      },
+    } satisfies RunArea as RunArea,
+  };
+}
