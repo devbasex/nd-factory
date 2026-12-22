@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createMigrateHandler, migrateSaas } from "../../src/entries/migrate.ts";
-import { createSaasHandlers, featureFlagsOf, firstSaasOwnerWrites, releaseSaasOwnerOf } from "../../src/modules/saas/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf } from "../../src/modules/saas/index.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
 
@@ -68,7 +68,7 @@ function world() {
     config: {} as UserModuleDeps["config"],
     link: {} as UserModuleDeps["link"],
     releaseSeats: releaseSeatsOf,
-    saasOwners: { first: firstSaasOwnerWrites, release: releaseSaasOwnerOf },
+    saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf },
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
@@ -170,6 +170,19 @@ describe("導入の時の移行", () => {
     await migrate(w);
     expect(w.ownerIds()).toEqual([A]);
     expect(w.saasRecords()).toEqual([]);
+  });
+
+  it("利用者の居る環境で移行より先に初めてサインインした人は SaaS オーナーにならず、後の移行が最も早い利用者に付ける", async () => {
+    const w = world();
+    w.user(A, "2026-11-03T00:00:00.000Z");
+    w.user(B, "2026-11-01T00:00:00.000Z");
+    const early = await w.call(newcomer(1), "sessions.create", { start_new: true });
+    expect(early.ok).toBe(true);
+    expect(w.ownerIds()).toEqual([]);
+    expect(w.markOwners()).toBeUndefined();
+    expect(w.saasRecords()).toEqual([]);
+    await migrate(w);
+    expect(w.ownerIds()).toEqual([B]);
   });
 
   it("利用者の居ない環境では何も書かず、後の初めてのサインインが最初の SaaS オーナーになる", async () => {

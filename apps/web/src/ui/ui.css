@@ -138,6 +138,11 @@ textarea {
   align-items: center;
   gap: var(--space-4);
 }
+/* URL が指していないパネルの題は h2 にするが、見た目は h1 とそろえる（ui/top-bar.tsx） */
+.nd-top h2 {
+  font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
+}
 .nd-badge {
   display: inline-flex;
   gap: var(--space-1);
@@ -702,6 +707,14 @@ textarea {
   border-block-start: 1px solid var(--color-border);
   margin-block-start: var(--space-2);
   padding-block-start: var(--space-2);
+}
+/* GitHub への書き込みの依頼のカード */
+.nd-github-request {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
 }
 .nd-image-button {
   padding: 0;
@@ -3777,9 +3790,12 @@ li[data-step-state="done"] .nd-setup-no {
 }
 
 /* 文書ビューア（R22。documents.md）。左の列に文書の一覧、残りの幅に本文を出す */
-.nd-docs-list h2 {
+.nd-docs-list :is(h2, h3) {
   font-size: var(--font-size-body);
   margin-block: var(--space-4) var(--space-1);
+}
+.nd-docs-list > section:first-child > h2 {
+  margin-block-start: 0;
 }
 .nd-docs-list ul,
 .nd-docs-contents ul {
@@ -4021,21 +4037,20 @@ li[data-step-state="done"] .nd-setup-no {
     max-inline-size: none;
   }
 }
-@media (min-width: 1440px) {
-  .nd-docs-columns:has(> .nd-docs-contents) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 16rem;
-    gap: var(--space-6);
-  }
-  .nd-docs-contents {
-    grid-column: 2;
-    grid-row: 1;
-    position: sticky;
-    inset-block-start: calc(var(--nd-column-top) + var(--space-3));
-    align-self: start;
-    max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
-    overflow-y: auto;
-  }
+/* 本文の欄が広ければ、目次を本文の右に並べる（幅は documents/document-view.tsx が測る） */
+.nd-docs-columns[data-wide="true"]:has(> .nd-docs-contents) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: var(--space-6);
+}
+.nd-docs-columns[data-wide="true"] > .nd-docs-contents {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  inset-block-start: calc(var(--nd-column-top) + var(--space-3));
+  align-self: start;
+  max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
+  overflow-y: auto;
 }
 /* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
 .nd-panel-tabs {

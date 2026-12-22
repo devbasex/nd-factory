@@ -8,6 +8,7 @@ import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
+import type { GateSession } from "./github-gate.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
@@ -205,6 +206,10 @@ export type SessionManager = {
    * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
    */
   consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
+  /** 動いているミッションのセッションと、その ndf-home のリポジトリ。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
+  missions(): Promise<readonly GateSession[]>;
+  /** マシンの GitHub のログイン。仲立ちだけが使い、記録にもログにも書かない。無いか読めなければ null */
+  githubToken(): Promise<string | null>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
@@ -1801,8 +1806,29 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result?.code === 0 ? diffOf(result.stdout) : undefined;
   };
 
+  const missions = async (): Promise<GateSession[]> => {
+    const format = `{{.Label "${LABEL}.session"}} {{.Label "${CONSULT_REPO_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
+    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
+    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
+      const [sessionId = "", home = "", branch = ""] = line.trim().split(" ");
+      return branch === `mission/${sessionId}` && home !== "" ? [{ sessionId, home }] : [];
+    });
+  };
+
+  const githubToken = async (): Promise<string | null> => {
+    const prepared = await prepareAuth(false).catch(() => null);
+    if (prepared === null) return null;
+    const args = oneOff(prepared.tag, ["--cap-drop", "ALL", "--network", "none", ...authMounts(prepared.auth, ["gh"])], ["github-token"]);
+    refuseUnsafeArgs(args);
+    const result = await docker(args, { timeoutMs: SHORT_MS }).catch(() => null);
+    const token = result?.code === 0 ? result.stdout.trim() : "";
+    return /^\S+$/.test(token) ? token : null;
+  };
+
   return {
     consultationDiff,
+    missions,
+    githubToken,
     runnerOf: (sessionId, command) => (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
