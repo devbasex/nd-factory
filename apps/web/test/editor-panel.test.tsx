@@ -8,7 +8,7 @@ import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。開けないときの理由と次の操作・
 // 作業中の知らせ・接続チケットの渡し方を、開く操作と中継の WebSocket を差し替えて確かめる。ファイルを開いて書く流れは e2e（editor-panel.spec.ts）が見る。
-// 文言は i18n/ja.json の local.editor にある
+// 文言は i18n/messages/ja/local/editor.json の local.editor にある
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;

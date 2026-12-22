@@ -1,0 +1,19 @@
+{
+  "local": {
+    "panel": {
+      "queue": "進捗",
+      "run": "実行の詳細",
+      "approval": "承認資料",
+      "question": "判断資料",
+      "verification": "検証依頼",
+      "editor": "エディター",
+      "talk": "実行の会話"
+    },
+    "sidePanel": {
+      "name": "補助パネル",
+      "open": "補助パネルを開く",
+      "close": "補助パネルを閉じる",
+      "resize": "補助パネルの幅"
+    }
+  }
+}

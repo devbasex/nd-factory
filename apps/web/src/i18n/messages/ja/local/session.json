@@ -1,0 +1,46 @@
+{
+  "local": {
+    "session": {
+      "flow": "セッション",
+      "roleConductor": "Issue の実行",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "最終受信",
+      "lastRead": "最終読み込み",
+      "readOnly": "Issue の実行の会話は閲覧のみできます",
+      "devContainerReadOnly": "このコンテナの会話は表示のみです。フロントから送信と回答もするには、PC（{{machine}}）のターミナルで次のコマンドを 1 回実行してください",
+      "empty": "まだ発言がありません",
+      "older": "以前のメッセージを読み込む",
+      "olderFailed": "以前のメッセージを読み込めませんでした",
+      "olderOffline": "これより前は、オンラインになると表示できます",
+      "olderExpired": "これより前の会話は、保存期間（30 日）を過ぎたため表示できません",
+      "newer": "新しいメッセージを読み込む",
+      "latest": "最新へ戻る",
+      "unseen": "新しい発言 {{count}} 件",
+      "reloading": "読み込んでいます",
+      "unit": {
+        "human": "人の発言",
+        "agent": "nd-factory からの依頼",
+        "assistant": "AI の応答",
+        "tool": "ツールの結果",
+        "system": "システム",
+        "other": "そのほか"
+      },
+      "unitAria": "{{kind}} {{at}}",
+      "stateAsOf": "状態を確認した時刻",
+      "toEnd": "最新の発言へ",
+      "showDetail": "内部の行と思考を表示",
+      "terminal": "ターミナルに接続",
+      "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します",
+      "terminalShell": "F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで {{command}} を実行します。Ctrl+B の後に D を押すと、接続を切ります",
+      "terminalSelect": "文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします",
+      "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。PC のターミナルで動いている間は、実行せずにそのターミナルを使ってください",
+      "terminalChoose": "PC のターミナルで、次のどちらかのコマンドを実行します",
+      "terminalOpenShell": "シェルを開く",
+      "terminalOpenShellNote": "会話とは別に、会話の作業フォルダーで bash が開きます。渡したシークレットを使え、exit しても会話は動き続けます。パスワードのように会話に残したくないものは、ここで入力します",
+      "terminalEnter": "会話に入る",
+      "copyShell": "シェルを開くコマンドをコピー",
+      "copyAttach": "会話に入るコマンドをコピー",
+      "stopped": "停止中"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "local": {
+    "list": {
+      "title": "セッション",
+      "state": {
+        "attention": "要対応",
+        "stopFailed": "停止に失敗",
+        "startFailed": "起動に失敗",
+        "running": "実行中",
+        "idle": "指示待ち",
+        "unknown": "状態が分からない",
+        "stopped": "停止中"
+      },
+      "mode": {
+        "label": "一覧の並べ方",
+        "state": "状態別",
+        "machine": "PC 別"
+      },
+      "new": {
+        "action": "新しいセッション"
+      },
+      "empty": "セッションがありません",
+      "emptyTeam": "このチームのセッションはありません",
+      "failed": "セッションの一覧を読み込めませんでした",
+      "stopped_one": "停止中 {{count}} 件",
+      "stopped_other": "停止中 {{count}} 件",
+      "activeOf": "起動中 {{active}} / 全体 {{total}}",
+      "containerStopped": "コンテナが停止中",
+      "ended": "会話は終了",
+      "readableUntil": "（{{date}} まで読めます）",
+      "unknownNote": "nd ランタイムが状態を知らせていません。更新してから次の指示を送ると、状態が分かるようになります",
+      "otherAttention_one": "ほかに要対応のセッションが {{count}} 件あります",
+      "otherAttention_other": "ほかに要対応のセッションが {{count}} 件あります",
+      "unassigned_one": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で表示します",
+      "unassigned_other": "チームの分からないセッション {{count}} 件は、「すべてのチーム」で表示します",
+      "showAll": "すべてのチームを表示",
+      "past": "{{title}}（{{count}} 件）",
+      "unsaved_one": "未保存の変更あり {{count}} 件",
+      "unsaved_other": "未保存の変更あり {{count}} 件",
+      "pin": "左ペインに固定",
+      "unpin": "固定を解除",
+      "pinned": "固定",
+      "remove": "左ペインに表示しない"
+    },
+    "past": {
+      "note": "停止中か、始める・止めるのに失敗して、コンテナが残っているセッションを 1 つ 1 行で表示します。選んでまとめて削除できます。終わった会話を探すときは、ヘッダーの検索を使うか、会話の中で AI に頼んでください。",
+      "search": "名前・PC・ブランチなどで検索",
+      "filter": {
+        "label": "絞り込み",
+        "all": "すべて（{{count}} 件）",
+        "unsaved": "未保存の変更があるもの（{{count}} 件）"
+      },
+      "noMatch": "当てはまるセッションがありません",
+      "unreachable": "PC {{name}} に接続できません（{{count}} 件）。接続できると、ここに表示して削除できます。",
+      "select": "{{name}} を選ぶ",
+      "selectAll": "表示中のものをすべて選ぶ（{{count}} 件）",
+      "delete": "選んだセッションを削除（{{count}} 件）",
+      "sending": "削除を指示しています",
+      "sent": "{{count}} 件の削除を指示しました。未保存の変更が見つかったセッションは、削除せずに印を付けて残します。",
+      "notSent": "{{count}} 件は指示できませんでした。もう一度削除してください。",
+      "confirm": {
+        "title": "{{count}} 件のセッションを削除しますか",
+        "body": "コンテナと、その中の作業内容を削除します。元に戻せません。ここに示した数と違う未保存の変更があれば、削除せずに残します。",
+        "unsaved": "未保存の変更がある {{count}} 件も削除します。次の変更は失われます。"
+      }
+    }
+  }
+}
