@@ -48,45 +48,36 @@ covers:
 
 Pull Request を出すと、必須の検査が並列に動く。全部が通るまでマージできない。`e2e` は、分けたジョブの結果と、動いたテストの組を突き合わせてから通す。
 
-全体の `ci` が動くのは、Pull Request と `develop` の定期と手動の実行である。`develop` と `main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push` だけを push ごとに流す（[develop の定期の全体の実行](#develop-の定期の全体の実行)・[main を develop へ戻す Pull Request と main への push](#main-を-develop-へ戻す-pull-request-と-main-への-push)）。
+全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push` だけを push ごとに流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
 
 ### e2e に関わらない Pull Request
 
 変えたファイルがすべて e2e の読まない置き場にある Pull Request では、分けた e2e とまとめのジョブ `e2e` を飛ばす。e2e の読まない置き場は、`tools/checks/src/e2e-scope.ts` の `OUTSIDE_E2E` の表と `.md` のファイルである。e2e が読むのは、`apps/web` とそれが import する `packages/*`・e2e がパスで読む `apps/api/src` と `apps/nd-runtime/src`・ロックファイルと根の設定・`ci.yml` で、これらは表に入れない。表に無い置き場は、e2e が読むか決められないので打つ側に倒す。
 
-- 小さいジョブ `e2e-scope` が、基点と先端の分岐点からの差を `tools/checks/src/e2e-scope.ts` で読み、打つか（`e2e=true`・`e2e=false`）を出す。差が 0 件のときと、`develop` の定期と手動の実行では、いつも打つ
+- 小さいジョブ `e2e-scope` が、基点と先端の分岐点からの差を `tools/checks/src/e2e-scope.ts` で読み、打つか（`e2e=true`・`e2e=false`）を出す。差が 0 件のときと、`main` の定期と手動の実行では、いつも打つ
 - 飛ばしたジョブは GitHub も NDF も成功と数えるので、必須のチェック `e2e` は通る
 - `e2e-scope` が落ちて出力が空のときは、分けた e2e が飛ばされ、まとめのジョブが動いて失敗にする。`e2e-scope` は必須のチェックにしない（落ちたことは `e2e` に出る）
-- `e2e-screens` は 1 ジョブで短いので、e2e に関わらない変更でも動かす。`e2e-scope` を待ち、`e2e-scope` が飛ばされた回（全体の回が成功したコミットの定期の回と、[main を develop へ戻す Pull Request](#main-を-develop-へ戻す-pull-request-と-main-への-push)）でだけ飛ぶ。`e2e-scope` が落ちても動く
+- `e2e-screens` は 1 ジョブで短いので、e2e に関わらない変更でも動かす。`e2e-scope` を待ち、`e2e-scope` が飛ばされた回（全体の回が成功したコミットの定期の回）でだけ飛ぶ。`e2e-scope` が落ちても動く
 
-### main を develop へ戻す Pull Request と main への push
+### main の定期の全体の実行
 
-リリースの後、`main` を `develop` へ戻す Pull Request（`ndf run --release` が作る）では、e2e の 3 つのジョブ（`e2e-shard`・`e2e`・`e2e-screens`）を動かさない。`check`・`synth`・`ref-check`・`workflow-audit`・`leak-check` などのほかの短い検査は動かす。`main` への push では全体の `ci` を起動せず、`leak-check-push` だけを push ごとに流す。
-
-- 戻す Pull Request かは、宛て先が `develop`、元の枝が `main`、元のリポジトリがこのリポジトリ自身、の 3 つがそろうことで決める。`e2e-scope` の `if` がこの 3 つで飛び、`e2e-shard` と `e2e` と `e2e-screens` は `e2e-scope` が飛ばされたことで飛ぶ。飛ばしたジョブは GitHub も NDF も成功と数えるので、必須のチェックは通る
-- フォークの `main` という名前の枝からの Pull Request は、元のリポジトリが違うので外さず、ほかの Pull Request と同じく [e2e に関わらない Pull Request](#e2e-に関わらない-pull-request) の決まりで打つかを決める
-- `main` への push の `ci` の結果を読むものは無い。反映のパイプラインは CodePipeline の Source が push を直に受けて起動し、GitHub Actions の結果を読まない。`ndf run --release` は、版上げの Pull Request とその後の戻す Pull Request の必須のチェックを待ち、`main` への push で待つのは `.ndf/project.json` の `release.cd` とデプロイの行の結果の読み方だけで、どちらも持たない（`cd` は null、デプロイの行に `result` が無い）。`ndf supervisor` が読む定期の回と落ちたチェックは既定のブランチ `develop` のものである
-- 外れると、CI の定義のテスト（`tools/test/ci-definition.test.ts` の `simulateRun`）が落ちる。ジョブの `if` を評価して、戻す Pull Request・フォークの `main` からの Pull Request・ほかの `develop` 宛ての Pull Request・リリースの Pull Request で、どのジョブが動くかを確かめる
-
-### develop の定期の全体の実行
-
-`develop` の全体の `ci` は、`schedule` で 1 日 3 回（UTC の 0・5・10 時台。GitHub の定期の起動が混む毎時 0 分は避ける）と、`workflow_dispatch`（手動）で流す。既定のブランチが `develop` なので、定期の回は `develop` の先頭のコミットで動く。
+`main` の全体の `ci` は、`schedule` で 1 日 3 回（UTC の 0・5・10 時台。GitHub の定期の起動が混む毎時 0 分は避ける）と、`workflow_dispatch`（手動）で流す。既定のブランチが `main` なので、定期の回は `main` の先頭のコミットで動く。`main` への push の `ci` の結果を読むものは無い。反映のパイプラインは push を直に受けて起動し、GitHub Actions の結果を読まない。リリースの前には、出すコミットの全体の `ci` の成功を見る（[リリースの承認と作り方](../../operations/pipeline-approval.md#リリースの承認と作り方)）。
 
 - 最初のジョブ `schedule-scope` は定期の回だけで動き、先頭のコミットで定期か手動の全体の回が既に成功していれば `full=false` を出す（`tools/checks/src/ci-schedule.ts scope`）。ほかのジョブは `schedule-scope` を待ち、`full=false` のときだけ飛ぶので、マージの無かった間の定期の回は最初のジョブだけで終わる。Pull Request・push・手動では `schedule-scope` が飛ばされて出力が空になり、ほかのジョブは動く。`schedule-scope` が落ちたときも出力が空になり、流す側に倒れる
 - `schedule-scope` を先祖に持つジョブ（`e2e-shard` のように間に別のジョブを挟むものも）の `if` には `!cancelled()` か `always()` を付ける。状態の関数が無いと GitHub が暗黙の `success()` を掛けて先祖まで見るので、`schedule-scope` が飛ばされた回でいつも飛ぶ。外れると CI の定義のテストが落ちる
 - 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる（`tools/checks/src/ci-schedule.ts notify`）。落ちたジョブ・実行の URL・前に成功した全体の回からのコミットの範囲を書く。同じ題の開いた Issue があれば、コメントを足す。`issues: write` はこのジョブにだけ与える
-- 題は、NDF の `ndf supervisor` が既定のブランチの定期実行で落ちたチェックに使う題（`デフォルトブランチ develop の必須でないチェックが落ちている`）と同じにする。`ndf supervisor` は同じ題の Issue を使い回し、`## 落ちたチェック` の章を今の失敗に置き換えるので、同じ失敗で Issue が 2 件にならない。使い回すのは、持ち主・メンバー・共同作業者か GitHub Actions が作った Issue だけにする（外の人が同じ題で作った Issue に書かない）
+- 題は、NDF の `ndf supervisor` が既定のブランチの定期実行で落ちたチェックに使う題（`デフォルトブランチ main の必須でないチェックが落ちている`）と同じにする。`ndf supervisor` は同じ題の Issue を使い回し、`## 落ちたチェック` の章を今の失敗に置き換えるので、同じ失敗で Issue が 2 件にならない。使い回すのは、持ち主・メンバー・共同作業者か GitHub Actions が作った Issue だけにする（外の人が同じ題で作った Issue に書かない）
 - 定期の回の失敗は、NDF がマージを止めない失敗として扱う（定期実行で動いたチェックは、マージを止める落ちたチェックに数えない）
 
-### develop の定期の実行の並び
+### main の定期の実行の並び
 
-`develop` の定期・手動の `ci` は、枝ごとに 1 つの `concurrency` のグループ（`ci-<ref>`）に入れ、`cancel-in-progress` は Pull Request でだけ真にする。動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（GitHub の `concurrency` の決まり）。並びに残るのは、動いている 1 本と最も新しい 1 本である。取り消された実行は結論が `cancelled` でジョブを動かさないので、失敗に見えない。`leak-check-push` は `leak-check-push.yml` の枝ごとのグループで同じく並ぶ。
+`main` の定期・手動の `ci` は、枝ごとに 1 つの `concurrency` のグループ（`ci-<ref>`）に入れ、`cancel-in-progress` は Pull Request でだけ真にする。動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（GitHub の `concurrency` の決まり）。並びに残るのは、動いている 1 本と最も新しい 1 本である。取り消された実行は結論が `cancelled` でジョブを動かさないので、失敗に見えない。`leak-check-push` は `leak-check-push.yml` の枝ごとのグループで同じく並ぶ。
 
-### develop の失敗を起こしたマージを探す
+### main の失敗を起こしたマージを探す
 
 定期の回は前の回からのマージをまとめて確かめるので、落ちた回が受け持つのは、前に成功した全体の回のコミット `<前>` から、落ちた回のコミット `<落ちた>` までのマージのすべてである。知らせの Issue に、その範囲が書かれる。
 
-1. `gh run list --workflow ci --branch develop --event schedule --limit 20 --json databaseId,headSha,status,conclusion`（手動の回は `--event workflow_dispatch`）で、`<落ちた>` と `<前>` を読む。`cancelled` の実行は除く。`<前>` も落ちていたら、通った実行まで遡る
+1. `gh run list --workflow ci --branch main --event schedule --limit 20 --json databaseId,headSha,status,conclusion`（手動の回は `--event workflow_dispatch`）で、`<落ちた>` と `<前>` を読む。`cancelled` の実行は除く。`<前>` も落ちていたら、通った実行まで遡る
 2. `git log --first-parent --oneline <前>..<落ちた>` でマージを並べる。1 件なら、それが起こした
 3. 2 件以上なら、どれも Pull Request では通っているので、マージの重なりで落ちている。`git bisect start --first-parent <落ちた> <前>` と `git bisect run <落ちた検査のコマンド>`（`npm run check`、または `npm run e2e -w apps/web -- <spec>`）で絞る
 
@@ -130,7 +121,7 @@ e2e は、幅を変えるだけの 3 つの枠（`phone` 360 px・`tablet`・`de
 
 文字の描き方は OS とフォントで変わるので、スクリーンショットの比べは、`ci.yml` の `e2e-screens` の `container` にある Playwright のイメージ（要約値で固定）の中でだけ打つ。`npm run e2e` には入らない。イメージの版は `apps/web/package.json` の `@playwright/test` と同じにし、ずれると CI の定義のテストが落ちる。Renovate が、イメージと `@playwright/test` を 1 つの Pull Request で上げる（[道具とイメージの版](#道具とイメージの版)）。イメージの中の利用者は checkout した置き場の持ち主と違い、git が履歴を読むのを断る（組み立てはバージョンを git の履歴から決める）ので、打つ前に置き場を `safe.directory` に登録する。
 
-フロントの見た目を意図して変えたときと、`@playwright/test` の版が上がったとき（Renovate の Pull Request で `e2e-screens` が落ちたときを含む）と、`develop` を取り込んでフロントが変わったときは、スクリーンショットを撮り直して同じ Pull Request に入れる。
+フロントの見た目を意図して変えたときと、`@playwright/test` の版が上がったとき（Renovate の Pull Request で `e2e-screens` が落ちたときを含む）と、`main` を取り込んでフロントが変わったときは、スクリーンショットを撮り直して同じ Pull Request に入れる。
 
 1. Linux（x64）の手元で、`npm ci` を済ませた作業ディレクトリの根から、同じイメージで打つ。`<イメージ>` には `ci.yml` の `e2e-screens` の `container.image` をそのまま入れる。git の worktree で打つときは、`git rev-parse --git-common-dir` の置き場も同じパスで `-v` に足す
 
@@ -150,7 +141,7 @@ macOS のように、手元の `node_modules` が Linux 向けでないときは
 
 ### 文書の公開
 
-`develop` へのマージのたびに、`docs/nd-factory/` の Markdown を、目次と図つきの HTML にして GitHub Pages へ出す。ブラウザーだけで、目次と図を見ながら読めるようにするためである。Pull Request では動かず、マージを止めない。
+`main` へのマージのたびに、`docs/nd-factory/` の Markdown を、目次と図つきの HTML にして GitHub Pages へ出す。ブラウザーだけで、目次と図を見ながら読めるようにするためである。Pull Request では動かず、マージを止めない。
 
 ```mermaid
 flowchart LR
@@ -159,7 +150,7 @@ flowchart LR
   B -->|成果物| P["docs-deploy: GitHub Pages へ出す"]
 ```
 
-[まとめの文書](repository.md#まとめの文書と断片) は版上げの Pull Request だけが入れるので、`develop` では断片より古い。公開の前に、`ndf records docs build` と `ndf records glossary render` で断片と用語集のもとのデータから組み立て、最新の姿を出す。組み立てた文書はコミットしない。
+[まとめの文書](repository.md#まとめの文書と断片) は Git に置かない。公開の前に、`ndf records docs build` と `ndf records glossary render` で断片と用語集のもとのデータから組み立て、最新の姿を出す。組み立てた文書はコミットしない。
 
 HTML は NDF の `ndf records docs html` が作り、mermaid の図は `tools/docs-pages/` の lockfile が固定する mermaid-cli が描く。Markdown でないファイル（モックの HTML など）へのリンクは、GitHub の同じコミットのファイルを指す。初めの 1 度だけ要る設定と、公開のやめ方は [運用の手順](../../operations/ci-checks.md#文書を公開する-github-pages-の設定) にある。
 
@@ -167,7 +158,7 @@ HTML は NDF の `ndf records docs html` が作り、mermaid の図は `tools/do
 
 CI と開発の道具とイメージは、常に最新を使う。セッションのコンテナが使うものは [セッションのイメージ](session-images.md) が受け持つ。npm のライブラリ（`package-lock.json`）は、下の Playwright のほかは扱わない。
 
-固定の値は残し、Renovate（`.github/renovate.json`）が新しい版を見つけたら、既定のブランチ（`develop`）へ値を上げる Pull Request を出す。必須の検査がすべて通れば、Renovate が自分でマージする。人は値を書き換えない。
+固定の値は残し、Renovate（`.github/renovate.json`）が新しい版を見つけたら、既定のブランチ（`main`）へ値を上げる Pull Request を出す。必須の検査がすべて通れば、Renovate が自分でマージする。人は値を書き換えない。
 
 | 対象 | 固定の値の場所 | 何に合わせた最新か |
 | --- | --- | --- |
@@ -250,13 +241,24 @@ flowchart LR
 | 秘密 | Secrets Manager。値は人か API が入れる |
 | フロントの文言 | 言語ごとの翻訳のファイル |
 
+## リリースをまたぐ変更
+
+本番と、自分で設置した環境は、Release を古い順に 1 つずつ入れる。数えるのはマージでなく Release である。検証環境では、分けた変更を続けてマージしてよい。
+
+| 決まり | 中身 | 理由 |
+| --- | --- | --- |
+| DB の変更は、足す・使う・消すを別々の Release に分ける | 1 つ目で新しい列・表・行の版を足し、読めるようにする。2 つ目で書き始め、前からある行を移す。3 つ目で、古い形の行が 0 件と数えてから古い形を消す。同じ Release に 2 つを入れない | 反映の間は新旧のコードが同じ表を読む。どの Release でも、1 つ前のコードが動く |
+| 本番の API は、1 つ前の Release の nd ランタイムとも動く | 要求と応答の項目を足すのはいつでもよい。消す・必須にする・意味を変えるのは、前の Release の nd ランタイムがもう使っていないときだけにする。`ND_RUNTIME_MIN_VERSION` を、前の Release の nd ランタイムより新しい値にしない | PC の更新は反映より後になる。更新の途中や、電源の入っていない PC がある |
+
+行の版の細かい手順は [行の版を上げる](database.md#行の版を上げる) にある。
+
 ## 異常系
 
 | 起きたこと | 扱い |
 | --- | --- |
 | 分けた e2e の 1 つが取り消された・飛ばされた | まとめのジョブが失敗にする。GitHub は、飛ばしたジョブを成功と数える |
 | e2e を打つかを決められない（`e2e-scope` が落ちた・git が差を読めない） | 分けた e2e が飛ばされ、まとめのジョブが失敗にする |
-| `develop` へ続けてマージした | 全体の `ci` は流さず、次の定期の回がまとめて確かめる。`leak-check-push` は、まだ始まっていない古い実行を新しい実行が取り消し、動いている実行は最後まで動かす。定期の回が落ちたときは [develop の失敗を起こしたマージを探す](#develop-の失敗を起こしたマージを探す) で絞る |
+| `main` へ続けてマージした | 全体の `ci` は流さず、次の定期の回がまとめて確かめる。`leak-check-push` は、まだ始まっていない古い実行を新しい実行が取り消し、動いている実行は最後まで動かす。定期の回が落ちたときは [main の失敗を起こしたマージを探す](#main-の失敗を起こしたマージを探す) で絞る |
 | 定期の回で全体の回が成功したかを読めない（`schedule-scope` が落ちた） | 出力が空になり、ほかのジョブは動く。`schedule-scope` の失敗も `schedule-notify` が知らせる |
 | 定期の回の失敗を知らせられない（`schedule-notify` が落ちた） | その実行が失敗のまま残る。`ndf supervisor` が既定のブランチの落ちたチェックとして同じ題で起票する |
 | ランナーに元からある、使わない apt の置き場が応答しない | 分けた e2e は、ブラウザーを入れる前に Microsoft の置き場を外す。Ubuntu の置き場の失敗は、そのまま失敗にする |
@@ -268,7 +270,7 @@ flowchart LR
 | 文書を HTML にできない・図を 1 枚でも描けない | `docs-build` が失敗し、公開しない。Pages には前に公開した HTML が残る |
 | 「画面」を書いた行が、`screen-word.json` に無いファイルにある・上限の行数より増えた | 単体テストが落ち、ファイルと今の行数・上限を並べる。UI を指すなら「フロント」か「ページ」に直す。物の画面やほかの製品の画面なら、一覧に理由を添えて足す |
 | ステージした詳細設計書の `covers:` にテスト・README・文書のパスがある | commit を止め、消す行（ファイル・行の番号・行の文）と「この行を消す」を出す。単体テストも同じ文で落ちる。`node` が `PATH` に無いときも、検査できないので commit を止める |
-| ふだんの Pull Request がまとめの文書を直に変えた・`glossary.json` へ新しい語を足した | `check` が落ち、変えたものごとに、代わりに書く場所を出す。まとめの文書には、分岐点の中身へ戻すコマンドも出す。`glossary.json` へ足した語は、今ある語の直しを消さないように、手で消す |
+| Pull Request がまとめの文書を Git に足した・`glossary.json` へ新しい語を足した | `check` が落ち、変えたものごとに、代わりに書く場所を出す。まとめの文書には、分岐点の中身へ戻すコマンドも出す。`glossary.json` へ足した語は、今ある語の直しを消さないように、手で消す |
 | 索引の表に進み具合を書いた・順が違う・文書の行が無い | 単体テストが落ち、断片の名前と直し方を並べる |
 | ファイルの受け持ちが無い・重なる、`covers` や一式の中のリンクの先が無い | 単体テストが落ち、当たったパスを並べる。受け持ちの決まりは [文書の入口](../README.md#機能の一覧) にある |
 
@@ -295,9 +297,8 @@ flowchart LR
 - **[エディターのファイルの操作](session-editor-files.md) の通しの結合テスト（`apps/nd-runtime/test/` の `*.integration.test.ts`）は、どの CI にも載せない**。nd ランタイムの配布物を束ね、本物のコンテナを起こして確かめるので Docker が要る。単体の実行からは外し、`npm run test:integration` で手で打つ。CI の定義のテストが CI に載ることを求めるのは、`tools/test/` の結合テストだけである
 - **テストの一時ファイルは、1 回の実行ごとに 1 つの置き場へ集め、途中で止められた実行の残りを次の実行が消す**。SIGKILL で止まると後始末が動かないので、終わりに消すだけでは溜まり続ける。置き場の名前に持ち主の PID と起動の時刻を入れ、持ち主が動いていない置き場だけを消すので、並行するほかの実行の物は消さない。vitest と e2e の共通の準備（`tools/test/support/temp-root.ts`）が行い、メモリの上（`/dev/shm`）の置き場も同じに扱う
 - **`infra/` のテストの一時ファイルは、さらにテストのファイルごとに 1 つの置き場へ集めて消す**。CDK は、出力先を渡さない合成の結果を OS の一時ディレクトリに残す。大きいので、実行の終わりまで待たない。テストごとの後片付けは書き忘れるので、共通の準備（`infra/test/temp-dir.setup.ts`）が消す。合成のたびに約 22 MB を使うアセットの写しは、その中身を見るテストだけが作る
-- **`develop` への push では全体の `ci` を流さず、1 日 3 回の定期と手動で流す**。測った 1 日では、`develop`・`main` への push の `ci` が 84 回・ジョブの時間の約 30% を占め、組織の同時に動けるジョブの上限（20）で Pull Request の `ci` を待たせていた。費用は掛からないが、待ちがマージを遅らせる。引き換えに、Pull Request どうしの組み合わせで壊れたことに気づくのが、最長で次の定期の回まで遅れる。リリースの Pull Request（`develop` から `main`）では全体の `ci` が流れるので、`main` へ入る前には必ず見つかる。漏れの検査は遅らせないよう、`leak-check-push` を `leak-check-push.yml` へ分けて push ごとに流す。先頭のコミットで全体の回が既に成功していれば、定期の回は最初のジョブだけで終える。採らなかった案: 定期の回をワークフローごと分ける案は、同じジョブを 2 か所に書くことになり、必須のチェックの名前の照合も 2 つのワークフローに割れる。失敗の知らせを NDF の `ndf supervisor` だけに任せる案は、`ndf supervisor` が動いていない間の失敗に気づけない。題を同じにして、どちらが先に起票しても 1 件にする
-- **動いている実行を取り消すのは Pull Request だけにし、develop の定期・手動の実行は、まだ始まっていない古い実行だけを取り消す**。動いている定期・手動の実行を取り消すと、分けた e2e が取り消されてまとめのジョブが失敗にし、問題が無くてもデフォルトブランチの検査が落ちたと見える。一方、実行をコミットごとに全部流すと、1 本で約 21 ジョブの `ci` が組織の同時に動けるジョブの上限（20）に溜まり、Pull Request と版上げの `ci` が長く待つ。最も新しいコミットの検査はいつも動くので、落ちたことは見逃さない。どのマージが起こしたかは [develop の失敗を起こしたマージを探す](#develop-の失敗を起こしたマージを探す) で絞る。Pull Request は最新のコミットの結果だけが要るので、動いている古い実行も取り消す。採らなかった案: develop の push で、Pull Request で通した検査を省く案は、マージの重なりで壊れたことを見逃す。形が外れると、CI の定義のテストが落ちる
-- **`main` を `develop` へ戻す Pull Request と `main` への push では、e2e を流さない**。`main` 宛ての Pull Request は最新の `main` に対して全体の `ci` が通らないとマージできない（`strict`）。戻す Pull Request が運ぶのはそこで確かめ済みの中身なので、もう一度流しても新しく分かることが無い。それでも同じコミットで `ci` が 2 回流れ、どちらかの e2e が揺れて落ちるか順番待ちになると、必須のチェック `e2e` が通らず、戻す Pull Request をマージできずに版上げが止まっていた。短い検査は、揺れが少なく戻す間の `develop` の進みとの組み合わせを安く確かめるので残す。引き換えに、戻す間に `develop` が進んで組み合わせで e2e が壊れたときは、`develop` の 1 日 3 回の定期の回で見つかる。ほかの Pull Request どうしの組み合わせと同じ扱いである。元のリポジトリを条件に入れるのは、フォークの `main` という名前の枝からの Pull Request で e2e を飛ばさないためである。採らなかった案: 戻す Pull Request の e2e を必須のチェックから外す案は、必須のチェックの集合が Pull Request ごとに変わり、NDF の宣言と照合できない。`main` への push だけ止めて戻す Pull Request では流す案は、PR の側の揺れで版上げが止まることが残る
+- **`main` への push では全体の `ci` を流さず、1 日 3 回の定期と手動で流す**。測った 1 日（ブランチが `develop` と `main` の 2 本だったとき）では、push の `ci` が 84 回・ジョブの時間の約 30% を占め、組織の同時に動けるジョブの上限（20）で Pull Request の `ci` を待たせていた。費用は掛からないが、待ちがマージを遅らせる。引き換えに、Pull Request どうしの組み合わせで壊れたことに気づくのが、最長で次の定期の回まで遅れる。リリースの前に、出すコミットで全体の `ci` の成功を見るので、リリースへ出る前には必ず見つかる。漏れの検査は遅らせないよう、`leak-check-push` を `leak-check-push.yml` へ分けて push ごとに流す。先頭のコミットで全体の回が既に成功していれば、定期の回は最初のジョブだけで終える。採らなかった案: 定期の回をワークフローごと分ける案は、同じジョブを 2 か所に書くことになり、必須のチェックの名前の照合も 2 つのワークフローに割れる。失敗の知らせを NDF の `ndf supervisor` だけに任せる案は、`ndf supervisor` が動いていない間の失敗に気づけない。題を同じにして、どちらが先に起票しても 1 件にする
+- **動いている実行を取り消すのは Pull Request だけにし、main の定期・手動の実行は、まだ始まっていない古い実行だけを取り消す**。動いている定期・手動の実行を取り消すと、分けた e2e が取り消されてまとめのジョブが失敗にし、問題が無くてもデフォルトブランチの検査が落ちたと見える。一方、実行をコミットごとに全部流すと、1 本で約 21 ジョブの `ci` が組織の同時に動けるジョブの上限（20）に溜まり、Pull Request の `ci` が長く待つ。最も新しいコミットの検査はいつも動くので、落ちたことは見逃さない。どのマージが起こしたかは [main の失敗を起こしたマージを探す](#main-の失敗を起こしたマージを探す) で絞る。Pull Request は最新のコミットの結果だけが要るので、動いている古い実行も取り消す。採らなかった案: main の push で、Pull Request で通した検査を省く案は、マージの重なりで壊れたことを見逃す。形が外れると、CI の定義のテストが落ちる
 - **e2e に関わらない変更だけの Pull Request では分けた e2e を動かさない**。e2e が読まないファイルだけなら、打っても結果は変わらず、同時に動けるジョブを 14 ふさぐだけである。e2e の外は `OUTSIDE_E2E` の表に挙げた置き場と `.md` だけにし、表に無い置き場のファイルが 1 つでもあれば打つ（決められない置き場は打つ側に倒す）。`apps/nd-runtime` は e2e が `src/main.ts` をパスで読むので、`src` などテストの外は e2e の外にしない。文書から作る生成物（ルートごとの操作の一覧など）は `apps/web/` の下にあるので、文書の表を変えれば e2e は動く。決められないときは、打たなくてよいかが分からないまま `e2e` を通さないよう失敗にする。採らなかった案: まとめのジョブを動かして判定の手順だけで通す形は、後の手順に条件が要り、「まとめのジョブの手順に条件を付けない」を崩す。変えたファイルで絞る外の Action（paths-filter など）は、git の差を読むだけで足りるので、依存を増やさないよう使わない
 - **必須の検査がそろうまでを 5 分に保つ**。待ちが長いと、次の作業を始めてしまい、直しに戻る手間が増える
 - **e2e を 14 に分ける**。少ないと、テストとスマートフォンの機種の枠が増えるたびに 1 つが時間切れ（15 分）に近づき、遅いランナーで取り消される。分けたジョブは件数でそろうが、所要はそろわない。遅い desktop の spec（同じテストが phone の 1.4 倍ほどかかる）が集まった 1 つが長くなるので、数を足しても最も遅いジョブは段々にしか縮まない。実行の記録からの見積もりでは、14 で最も遅いジョブが 7 分ほどになり、時間切れの半分ほどに収まる。16 では縮まない。1 つが時間切れの 3 分の 2 ほどを超えたら、数を足す。採らなかった案: 所要の記録で分ける作り（Playwright の `PWTEST_SHARD_WEIGHTS`）は公開の設定でない。1 つのジョブのワーカーを増やすと、手数の目標の待ち時間の測り方に負荷が混ざる。時間切れを延ばすと、遅くなったことに気づけない。表示の速さの e2e は 3 件なので、受け持たないジョブが出るが、Playwright は分ける前の件数で 0 件を判じるので落ちない。`check` は `e2e` より短いので分けない

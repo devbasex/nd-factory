@@ -14,9 +14,19 @@ AWS へ設置するときは、設置のコマンド `npm run nd-setup` を使�
 | 要るもの | 中身 |
 | --- | --- |
 | Node | 24（`.node-version`）。最上位で `npm ci` を打っておく。リポジトリは、履歴の全部を持つ `git clone` で取る（[バージョン](../nd-factory/detail/repository.md#バージョン) をコミットの時刻から決めるため） |
+| リポジトリのバージョン | 最新の Release のタグ（下のコマンド）。`main` の先頭は検証環境で確かめる前なので、勧めない |
 | AWS の profile | 反映する先のアカウントへ入れる profile。アカウントは profile の主体（`sts get-caller-identity`）から、リージョンは profile の `region` から読む。資格情報は profile だけから受け、環境変数の資格情報を混ぜない。環境変数 `AWS_REGION` を置いているとそちらのリージョンが先になるため、外して打つ |
 | 設定のファイル | リポジトリの外に置く JSON。キーと置き場は [settings.md](settings.md) にある |
 | CDK の bootstrap | 反映する先のアカウントとリージョンに、既定の qualifier（`hnb659fds`）の bootstrap があり、その版が合成の結果の求める版以上であること |
+
+最新の Release のタグは次で取る。
+
+```bash
+git clone https://github.com/devbasex/nd-factory.git && cd nd-factory
+git checkout "$(curl -fsSL https://api.github.com/repos/devbasex/nd-factory/releases/latest | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).tag_name')"
+```
+
+更新では `git fetch --tags` の後に新しいタグへ切り替え、`diff` から打つ。**Release を飛ばさず、古い順に 1 つずつ入れる。** 飛ばすと、データの移行をしないまま、古い形を消す Release が入る（[リリースをまたぐ変更](../nd-factory/detail/ci.md#リリースをまたぐ変更)）。
 
 bootstrap が無いか版が足りないと、コマンドは求める版と今の版を示して終了コード 5 で止まる。コマンドは bootstrap を自分では打たない。
 
@@ -147,7 +157,7 @@ npm run nd-setup -- deploy --profile <profile> --assembly <合成の結果の置
 
 ### 運用する環境
 
-- 設置のコマンドで反映するのはパイプラインのスタックだけにする。`diff` に `--stack pipeline` を渡す。アプリのスタックは反映のパイプラインが、人の承認を待たずに反映する（[pipeline-approval.md](pipeline-approval.md)）。承認を待たないのは起点のブランチへのマージの後のパイプラインの個々の実行である。本番のリリースに当たる `main` へのマージは、その前にリリース承認ゲートで持ち主の承認を受ける（[決定 142・158](../nd-factory/detail/pipeline.md#決めたことと理由)、[main へのマージの前の確認](pipeline-approval.md#main-へのマージの前の確認)）
+- 設置のコマンドで反映するのはパイプラインのスタックだけにする。`diff` に `--stack pipeline` を渡す。アプリのスタックは反映のパイプラインが、人の承認を待たずに反映する（[pipeline-approval.md](pipeline-approval.md)）。承認を待たないのは起点のブランチへのマージの後のパイプラインの個々の実行である。本番のリリースである GitHub Release とタグを作ることは、その前にリリース承認ゲートで持ち主の承認を受ける（[決定 142・158](../nd-factory/detail/pipeline.md#決めたことと理由)、[リリースの前の確認](pipeline-approval.md#リリースの前の確認)）
 - パイプラインのスタックの `diff` の差分をリリース承認ゲートで承認した後にだけ `deploy` を打つ（自動の承認では通さない）。`deploy` に渡した確認の値は、承認の記録と一緒に控えておく。アプリのスタックはパイプラインのスタックと同じアカウントとリージョンに反映されるため、アプリのスタックを消して作り直すときの接続先の出所になる。設定を変えるときも同じ（[settings.md](settings.md) の「運用する環境で設定を変える」）
 - パイプラインのスタックを反映する前に、次の 3 つを確認する。このリポジトリの検証環境では、[pipeline-approval.md の「このリポジトリの検証環境で外す条件」](pipeline-approval.md#このリポジトリの検証環境で外す条件)を当てて読み替える。確認が済んだらスタックを反映し、初めての設置ではその後で GitHub との接続を有効にする。確認の方法と順序は [pipeline-approval.md の「順序のまとめ」](pipeline-approval.md#順序のまとめ) にある
   - 起点のブランチの保護と、その保護を編集できる主体
