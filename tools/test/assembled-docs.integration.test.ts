@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { assembledFindings } from "../checks/src/assembled-docs.ts";
-import { fragmentsOf } from "./support/docs-index.ts";
+import { fragmentsOf } from "@nd-factory/contracts/docs-fragments";
 import { requireBinary } from "./support/require-binary.ts";
 import { useTempTree, write } from "./support/temp-tree.ts";
 

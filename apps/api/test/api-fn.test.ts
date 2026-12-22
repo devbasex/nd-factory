@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
@@ -16,7 +17,6 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
-import { documentOf } from "../../../tools/test/support/docs-index.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
 import { FakeStore } from "./fake-store.ts";
 

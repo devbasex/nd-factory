@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { documentOf } from "../../../tools/test/support/docs-index.ts";
+import { documentOf } from "@nd-factory/contracts/docs-fragments";
 
 // 画面の文書の「画面一覧」の表から、ルートごとの操作の名前の生成物を作る（正本は表の 1 か所）。
 // まとめの文書は次の版上げまで古いので、断片から読む（docs/nd-factory/detail/repository.md の「まとめの文書と断片」）

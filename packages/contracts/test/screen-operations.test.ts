@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { documentOf } from "../../../tools/test/support/docs-index.ts";
+import { documentOf } from "../scripts/docs-fragments.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 
 // 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
