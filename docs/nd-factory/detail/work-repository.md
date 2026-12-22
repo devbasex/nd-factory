@@ -120,7 +120,7 @@ sequenceDiagram
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)）。ミッションのセッションから公開と `internal` のリポジトリへは、本人が読んで確定した文だけを、API が照らしてから nd ランタイムへ 1 回だけ渡す（[GitHub の仲立ち](#github-の仲立ち)） | `handovers.test.ts`・`consultation-issue.test.ts`・`github-requests.test.ts`・`github-gate.test.ts` |
 | I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
 | I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
-| I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定は [設定の案](api.md#設定の案) を作るときに守る | `github-requests.test.ts` |
+| I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
 
 ## theme.md
 

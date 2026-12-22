@@ -1,0 +1,8 @@
+{
+  "reason": "設定の案の読み出し・確定・元に戻す。API だけを先に作り、呼ぶカードは #1934〜#1936 が会話のページ（R17）に足す。足したら外す",
+  "operations": [
+    "setting_plans.list",
+    "setting_plans.apply",
+    "setting_plans.revert"
+  ]
+}

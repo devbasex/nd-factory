@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "setting_plans.list": {},
+    "setting_plans.apply": { "sameTarget": ["plan_id", "index"] },
+    "setting_plans.revert": { "sameTarget": ["plan_id"] }
+  }
+}
