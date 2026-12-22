@@ -21,7 +21,7 @@ import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
-import { EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
+import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
@@ -243,8 +243,7 @@ const COMMANDS = new Map<string, Command>([
     "run",
     noArgs(async (io) => {
       const code = await withStopSignal((signal) => runCommand(stateDirOf(io), io, { version: ND_RUNTIME_VERSION, signal }));
-      // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
-      if (code === EXIT_RESTART) process.exit(code);
+      if (code === EXIT_RESTART) endForRestart();
       return code;
     }),
   ],

@@ -1,8 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CommandRunner } from "../src/command.ts";
+import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
 
@@ -263,6 +264,82 @@ describe("計測と推移の記録", () => {
     fake.free.set("/var/lib/docker", 10 * GB);
     await monitor.tick();
     expect(monitor.stage()).toBe("stop");
+  });
+
+  describe("macOS の Docker Desktop の設定", () => {
+    const macDesktop = JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" });
+    const settings = () => join(root, "Library/Group Containers/group.com.docker/settings-store.json");
+    const macOf = async (fake: Fake) => {
+      await mkdir(dirname(settings()), { recursive: true });
+      const reads: string[] = [];
+      const real = createCommandRunner("cat");
+      const made = monitorOf(fake, {
+        io: { platform: "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
+        // 本物の cat。待つ上限だけを短くする
+        cat: async (args, opts) => {
+          reads.push(...args);
+          return await real(args, { ...opts, timeoutMs: Math.min(opts?.timeoutMs ?? Infinity, 300) });
+        },
+      });
+      return { ...made, reads };
+    };
+
+    it("設定にあるデータの置き場を測る", async () => {
+      const { monitor } = await macOf({ now: T0, free: new Map([["/Volumes/ext/docker", 70 * GB]]), info: macDesktop, df });
+      await writeFile(settings(), JSON.stringify({ DataFolder: "/Volumes/ext/docker" }));
+      await monitor.tick();
+      expect((await history())[0]).toMatchObject({ kind: "docker_desktop_mac", free_bytes: 70 * GB });
+    });
+
+    it("設定を開く所で許可を待って止まっても、既定の置き場を測って記録し続け、開き直さない（#1902）", async () => {
+      const data = join(root, "Library/Containers/com.docker.docker/Data/vms/0/data");
+      const fake: Fake = { now: T0, free: new Map([[data, 90 * GB]]), info: macDesktop, df };
+      const { monitor, warns, reads } = await macOf(fake);
+      // 書き手のいない FIFO を開くと、許可を待つときと同じく open() が戻らない
+      expect(spawnSync("mkfifo", [settings()]).status).toBe(0);
+      await monitor.tick();
+      fake.now = T0 + 5 * MIN;
+      await monitor.tick();
+      expect((await history()).filter((r) => r["type"] === "sample")).toMatchObject([{ free_bytes: 90 * GB }, { free_bytes: 90 * GB }]);
+      expect(reads).toEqual([settings()]);
+      expect(warns.filter((msg) => msg === "storage_docker_settings_blocked")).toHaveLength(1);
+      expect(monitor.unmeasured()).toBe(false);
+    });
+  });
+
+  it("15 分を過ぎても測り終えられなければ、測れていないとして 1 回だけログに出し、測れたら戻す（#1902）", async () => {
+    let release = (): void => undefined;
+    const blocked = new Promise<void>((resolve) => (release = resolve));
+    const fake: Fake = { now: T0, free: new Map(), info: linuxEngine, df };
+    const { monitor, warns } = monitorOf(fake, {
+      statfs: async () => {
+        await blocked;
+        return { bavail: (100 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 };
+      },
+    });
+    const first = monitor.tick();
+    fake.now = T0 + 15 * MIN;
+    await monitor.tick();
+    expect(monitor.unmeasured()).toBe(false);
+    expect(warns).toEqual([]);
+    fake.now = T0 + 16 * MIN;
+    await monitor.tick();
+    await monitor.tick();
+    expect(monitor.unmeasured()).toBe(true);
+    expect(warns).toEqual(["storage_unmeasured"]);
+    release();
+    await first;
+    expect(monitor.unmeasured()).toBe(false);
+  });
+
+  it("PC のスリープなどで計測の間が空いただけでは、測れていないとしない", async () => {
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: linuxEngine, df };
+    const { monitor, warns } = monitorOf(fake);
+    await monitor.tick();
+    fake.now = T0 + 8 * HOUR;
+    expect(monitor.unmeasured()).toBe(false);
+    await monitor.tick();
+    expect(warns).toEqual([]);
   });
 });
 

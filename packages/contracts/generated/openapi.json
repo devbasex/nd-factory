@@ -32716,6 +32716,9 @@
                         }
                       ]
                     },
+                    "storage_unmeasured": {
+                      "type": "boolean"
+                    },
                     "container_concurrency": {
                       "anyOf": [
                         {
@@ -32880,6 +32883,7 @@
                     "enabled_team_ids",
                     "containers",
                     "free_memory_bytes",
+                    "storage_unmeasured",
                     "container_concurrency",
                     "machine_concurrency",
                     "dev_container_input",
