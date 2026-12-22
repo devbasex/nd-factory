@@ -91,6 +91,7 @@ const SHAPED: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_storage_alerts.acknowledge",
   "machine_registrations.get",
   "machine_registrations.create",
   "machine_registrations.confirm_code",
@@ -234,12 +235,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 154 と自分向けの 31 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(154);
+  it("利用者向けの 155 と自分向けの 31 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(155);
     expect(SELF_ROUTES).toHaveLength(31);
-    expect(userOps).toHaveLength(154);
+    expect(userOps).toHaveLength(155);
     expect(selfOps).toHaveLength(31);
-    expect(OPERATIONS).toHaveLength(185);
+    expect(OPERATIONS).toHaveLength(186);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -409,6 +410,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machine_concurrency.update": ["machine_id"],
   "machine_runtime.update": ["machine_id"],
   "machine_auto_update.update": ["machine_id"],
+  "machine_storage_alerts.acknowledge": ["machine_id"],
   "dev_containers.update": ["machine_id", "docker_container_id"],
   "session_containers.create": "item",
   "machine_registrations.create": "item",
@@ -508,9 +510,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 94 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 95 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(94);
+    expect(shapedWrites).toHaveLength(95);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

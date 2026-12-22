@@ -519,6 +519,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_storage_alerts/acknowledge",
+    "operation": "machine_storage_alerts.acknowledge",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"

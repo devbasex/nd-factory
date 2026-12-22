@@ -1,0 +1,7 @@
+{
+  "term": "ストレージの通知",
+  "identifier": "storage",
+  "context": "local",
+  "meaning": "所有PC のストレージの段階が注意以上になった・予備タンクが無い・注意以上のまま連絡が途絶えたことを、フロントの帯・Web Push・Slack・PC の OS の通知で持ち主へ届けるもの。注意は 1 回、抑制は 3 時間ごと、停止と予備タンクが無いは 30 分ごとに、確認されるまで繰り返す（作った。#1763）",
+  "source": "docs/nd-factory/disk-space.md"
+}

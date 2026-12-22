@@ -49,6 +49,10 @@ import {
   localSessionStateShape,
   machineOs,
   machineStorage,
+  offlineReason,
+  STORAGE_LOG_MAX,
+  storageAlertLevel,
+  storageLogLine,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
   placeState,
@@ -707,6 +711,15 @@ export const heartbeatRequest = z
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
     // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
     storage: machineStorage.optional(),
+    // 予備タンクを作れていない（disk-space.md の「予備タンクが無い間」）。起動の直後の、まだ確かめていない間は載せない。storage の中に足すと、
+    // 前の版の API が要求ごと断る（machineStorage は知らない項目を断る）ので、外に置く
+    reserve_missing: z.literal(true).optional(),
+    // これから連絡が途絶える理由（休ませている・スリープ・シャットダウン）。次のハートビートに無ければ消える
+    offline_reason: offlineReason.optional(),
+    // 推移の記録のうち、サーバーに届かない間の空きと、出来事。応答の storage_log_seen を受けるまで送り直す
+    storage_log: z.array(storageLogLine).min(1).max(STORAGE_LOG_MAX).optional(),
+    // PC の OS の通知の文に使う、持ち主の言語とマシンの名前を求める
+    owner_wanted: z.literal(true).optional(),
     // PC 本体のストレージの空きを、決めた時間を過ぎても測れていない間だけ載せる（#1902）。一時停止の間も載せる
     storage_unmeasured: z.literal(true).optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
@@ -780,6 +793,12 @@ export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
   owner_name: z.string().min(1).max(64).optional(),
+  // 要求の storage_log を記録した
+  storage_log_seen: z.literal(true).optional(),
+  // 持ち主が確認した、今のストレージの通知の段階。nd ランタイムは、その段階までの OS の通知の繰り返しを止める
+  storage_acknowledged: storageAlertLevel.optional(),
+  // 要求の owner_wanted への答え。持ち主のフロントの言語と、マシンの名前
+  owner: z.object({ language: z.enum(["ja", "en"]), machine_name: z.string().min(1).max(64) }).optional(),
   // WebSocket API の URL
   socket_url: z.string().min(1).optional(),
   // 差し替えた token（送った未使用の値。登録の token と同じ形）。ハートビートの 2xx にだけ載せる。nd ランタイムは次の要求から使う

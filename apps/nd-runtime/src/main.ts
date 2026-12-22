@@ -27,6 +27,10 @@ import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
+import { pcOsOf } from "./storage.ts";
+import { createOsNotifier } from "./os-notice.ts";
+import { startPowerWatch } from "./power-watch.ts";
+import { createCommandRunner, createStreamRunner } from "./command.ts";
 import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -242,7 +246,16 @@ const COMMANDS = new Map<string, Command>([
   [
     "run",
     noArgs(async (io) => {
-      const code = await withStopSignal((signal) => runCommand(stateDirOf(io), io, { version: ND_RUNTIME_VERSION, signal }));
+      const os = await pcOsOf(io.platform);
+      const code = await withStopSignal((signal) =>
+        runCommand(stateDirOf(io), io, {
+          version: ND_RUNTIME_VERSION,
+          signal,
+          // PC の OS の通知と、スリープ・シャットダウンの見張り（disk-space.md の「PC の OS の通知」「連絡が途絶えたとき」）
+          osNotice: createOsNotifier(os, (command) => createCommandRunner(command)),
+          powerWatch: (watch) => startPowerWatch({ ...watch, os, streamOf: createStreamRunner, now: createClock().epochMs }),
+        }),
+      );
       if (code === EXIT_RESTART) endForRestart();
       return code;
     }),

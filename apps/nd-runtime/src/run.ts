@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { imageLineOf } from "@nd-factory/contracts/image-lines";
@@ -131,6 +132,10 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
 import { createJudgeRunner, createStorageActions, createStorageAsks, readStorageAnswers, writeStorageOutcome } from "./storage-asks.ts";
+import { createStorageLogSender } from "./storage-log.ts";
+import { createStorageNotifier } from "./storage-notices.ts";
+import type { OsNotifier } from "./os-notice.ts";
+import type { PowerEvent, PowerWatchDeps } from "./power-watch.ts";
 import { createReserve } from "./storage-reserve.ts";
 import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, type ReserveKeeperDeps } from "./storage-recovery.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
@@ -203,6 +208,12 @@ const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
 const SNAPSHOT_SESSIONS_MAX = 200;
+/** 最後に届いたハートビートからこれを過ぎたら、サーバーに届かない間とみる。その間に測った空きは、つながり直した後に送る */
+const OFFLINE_AFTER_MS = 3 * 60_000;
+/** 止まる理由（スリープ・シャットダウン）を送るのは、受けてからこの間だけ。送れずに過ぎたら、ふつうの途絶えとして扱う */
+const OFFLINE_REASON_MS = 60_000;
+/** 止める合図の後の、最後のハートビートを待つ長さ */
+const GOODBYE_WAIT_MS = 5_000;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 
@@ -243,6 +254,13 @@ export type RunDeps = KeyDeps & {
   secretShell?: ShellReader;
   /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */
   reserveKeeper?: ReserveKeeper | ((deps: ReserveKeeperDeps) => ReserveKeeper);
+  /** PC の OS の通知を出す（disk-space.md の「PC の OS の通知」。`main` が OS の標準のコマンドで出すものを渡す）。無ければ出さず、出せなかったと残す */
+  osNotice?: OsNotifier;
+  /**
+   * スリープとシャットダウンの見張りを始め、止める関数を返す（disk-space.md の「連絡が途絶えたとき」。`main` が OS の標準の仕組みで受けるものを渡す）。
+   * 渡したときは、止める合図の後にも、シャットダウンを理由にした最後のハートビートを 1 回送る
+   */
+  powerWatch?: (watch: Pick<PowerWatchDeps, "onEvent" | "onSlept" | "logger">) => () => void;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -734,7 +752,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger });
+  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger, offline: () => lastHeartbeatAtMs === null || now() - lastHeartbeatAtMs > OFFLINE_AFTER_MS });
+  /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
+  const storageLog = createStorageLogSender({ dir, now });
+  /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
+  const storageNotifier = createStorageNotifier({ dir, now, show: deps.osNotice ?? null, note: storage.note, hostname: () => hostname(), logger });
+  /** これから止まる理由（スリープ・シャットダウン）。送り終えたら解く */
+  let goingOffline: { readonly reason: PowerEvent; readonly atMs: number; readonly sent: () => void } | null = null;
+  /** 止まる理由の待ちを解く（送れた・次の知らせが来た・止める） */
+  const releaseOffline = (): void => {
+    goingOffline?.sent();
+    goingOffline = null;
+  };
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -768,6 +797,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     now,
     sessions: async () => (await sessionContainers.state()).sessions ?? [],
     logger,
+    onCleaned: (summary) => void storage.note({ type: "cleaned", at: new Date(now()).toISOString(), ...summary }),
   });
   /** 判断の要る片付け（disk-space.md の「判断する AI」）。動いているセッションのオーガナイザーに先に頼み、返事が無ければ片付けの判断のコンテナに回す */
   const storageActions = createStorageActions({ docker: sessionDocker, machineId: initial.machine_id ?? "", runnerOf: (sessionId, command) => sessionContainers.runnerOf(sessionId, command) });
@@ -881,6 +911,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let hostDiskDelivered: string | null = null;
   const tickStorage = async (): Promise<void> => {
     await storage.tick();
+    // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
+    const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
+    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
     if (key === hostDiskDelivered) return;
@@ -1410,6 +1443,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devContainersDue() ||
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
+      goingOffline !== null ||
       endedSessions().length > 0 ||
       reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId));
     return {
@@ -1932,6 +1966,25 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return containers;
   };
 
+  /** ハートビートに足す、ストレージの通知の欄（disk-space.md の「サービスの側」）。止まる理由は、休ませた印・スリープ・シャットダウンの順に見る */
+  const storageFields = (stopMark: StopMark | null, lines: HeartbeatRequest["storage_log"] & object): Partial<HeartbeatRequest> => {
+    const soon = goingOffline !== null && now() - goingOffline.atMs < OFFLINE_REASON_MS ? goingOffline.reason : null;
+    const reason = stopMark !== null && stopMark.phase !== "starting" ? "user_stopped" : soon;
+    return {
+      ...(reason === null ? {} : { offline_reason: reason }),
+      ...(keeper.reserveMissing() ? { reserve_missing: true as const } : {}),
+      ...(lines.length === 0 ? {} : { storage_log: lines }),
+      ...(storageNotifier.wantsOwner() ? { owner_wanted: true as const } : {}),
+    };
+  };
+  /** サーバーが受けたハートビートの、ストレージの通知の欄の後始末 */
+  const storageReplied = async (body: HeartbeatRequest, response: HeartbeatResponse | undefined, cursor: Parameters<typeof storageLog.seen>[0] | null): Promise<void> => {
+    if (goingOffline !== null && body.offline_reason === goingOffline.reason) releaseOffline();
+    if (response?.storage_log_seen === true && cursor !== null) await storageLog.seen(cursor);
+    if (response?.storage_acknowledged !== undefined) await storageNotifier.acknowledged(response.storage_acknowledged);
+    if (response?.owner !== undefined) await storageNotifier.owner(response.owner);
+  };
+
   const doHeartbeat = async (): Promise<Step> => {
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
@@ -1939,7 +1992,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, resumes.next(containers), await stopMarkCopy(dir));
+    const stopMark = await stopMarkCopy(dir);
+    const logBatch = await storageLog.next().catch(() => null);
+    const body = { ...heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, resumes.next(containers), stopMark), ...storageFields(stopMark, logBatch?.lines ?? []) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1956,6 +2011,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
     if (response?.stop_seen !== undefined) await settleStart(dir, response.stop_seen);
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
+    await storageReplied(body, response, logBatch?.cursor ?? null);
     markHeartbeatSent(body, orderResults);
     await persist();
     await afterOk();
@@ -2540,6 +2596,30 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 止める合図の後に、止まる理由を載せた最後のハートビートを 1 回送る（disk-space.md の「連絡が途絶えたとき」）。送れなくても待ちすぎない */
+  const sayGoodbye = async (): Promise<void> => {
+    try {
+      const stopMark = await stopMarkCopy(dir);
+      const body: HeartbeatRequest = { ...heartbeatBody(undefined, false), offline_reason: stopMark !== null && stopMark.phase !== "starting" ? "user_stopped" : "shutdown" };
+      const sent = await Promise.race([sendSigned("heartbeats/create", body, ctx).then((result) => result.kind), new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), GOODBYE_WAIT_MS).unref())]);
+      if (sent !== "ok") log("goodbye_not_sent", { reason: sent });
+    } catch {
+      log("goodbye_not_sent", { reason: "error" });
+    }
+  };
+  /** スリープ・シャットダウンの見張り。受けたら、理由を載せたハートビートをすぐ送り、送り終えるまで待つ */
+  const stopPowerWatch =
+    deps.powerWatch?.({
+      onEvent: async (event) =>
+        await new Promise<void>((resolve) => {
+          releaseOffline();
+          goingOffline = { reason: event, atMs: now(), sent: resolve };
+          waker.wake();
+        }),
+      onSlept: (fromMs, atMs) => void storage.note({ type: "asleep", from: new Date(fromMs).toISOString(), at: new Date(atMs).toISOString() }),
+      logger,
+    }) ?? null;
+
   // ---- 繰り返し ----
   let exitCode = 0;
   try {
@@ -2617,6 +2697,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     editorLinks.closeAll();
     githubLinks.follow([]);
     stopWatching();
+    stopPowerWatch?.();
+    releaseOffline();
+    if (stopPowerWatch !== null && signal?.aborted === true) await sayGoodbye();
     await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
     logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
   }

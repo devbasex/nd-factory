@@ -19,6 +19,7 @@ nd ランタイムは、測るファイルシステムの上に 5 GB の [予備
 - **収集コンテナ**: 再起動の設定を持たせない（`--restart no`）。前の版が付けた `unless-stopped` は、Docker が動いている見回りのたびに `docker update --restart no` で外し、止まっていれば判定を通してから起こす。[PC を休ませている](../pc-stop.md#止めた印) 間は起こさない
 - **Docker が止まったとき**: 1 分ごとに `docker info` を打ち、3 回続けて応えず、Docker Desktop のアプリのプロセス（macOS と Linux は `com.docker.backend`、WSL2 は `Docker Desktop`）が残り、PC 本体の空きが予備タンクより少なく、予備タンクを確かめてあり、利用者が PC を休ませていないときだけ、予備タンクを消す。`docker desktop restart`（無ければ macOS は `open -a Docker`、WSL2 は `Docker Desktop.exe`、Linux は `systemctl --user restart docker-desktop`）で起こし、10 秒ごとに 5 分まで応えるのを待つ。3 回で応えなければ `docker_not_restarted` にし、利用者が Docker を起こすまで繰り返さない。Linux の Docker Engine とほか（OrbStack など）は起こさず、同じく `docker_not_restarted` にする
 - **起きた後**: 判断の要らない片付け（今は前の版のイメージの削除）を今の nd ランタイムが行い（[nd ランタイムのコンテナ](../runtime-split.md) が入れば、そちらへ移す）、測り直して予備タンクを作り直す。作り直せたことを使用量で確かめてから、通常のコンテナを許す
+- **知らせへの受け渡し**: 予備タンクを作れずに諦めたか、満杯で止まった Docker を起こせなかった間は「予備タンクが無い」とみなし、ハートビートの `reserve_missing` と PC の OS の通知に渡す。起動の直後のまだ確かめている間は含めない。Docker が止まっていて nd-factory が起こさない（利用者が終えた・空きのある停止）ことも渡し、知らせの「Docker を起こす」に使う（[PC のストレージの通知](storage-notices.md)）
 - **止まる前に動いていたセッション**: 予備タンクを確かめた後に、サーバーを通して再開する（[止まる前のセッションの再開](#止まる前のセッションの再開)）
 - 段の移り変わりはログの `storage_reserve_phase`（`reserving`・`ready`・`recovering`・`docker_stopped`・`docker_not_restarted`）に残す
 - **まだ無いもの**: 復旧の途中で nd ランタイムが起き直したときに、再開するセッションを覚えておくこと（今はメモリだけに持つので、利用者がフロントから再開する）・Linux の Docker Engine のボリューム `nd-reserve` への置き場・Time Machine のスナップショットを減らすこと・判断の要らない片付けのうちビルドキャッシュとテスト用コンテナ（[作る順](../disk-space.md#作る順) の 2）

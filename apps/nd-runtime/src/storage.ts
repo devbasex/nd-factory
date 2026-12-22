@@ -1,6 +1,6 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type storageReason, type StorageStage, type storageTargetKind } from "@nd-factory/contracts/rows/local";
+import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type StorageLogLine, type storageReason, type StorageStage, type storageTargetKind } from "@nd-factory/contracts/rows/local";
 import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
@@ -263,11 +263,14 @@ const duBytes = (stdout: string): number | null => {
   return kib === undefined ? null : Number(kib) * 1024;
 };
 
-/** 推移の記録の 1 行。量・名前・時刻だけを持つ */
+/** 推移の記録の 1 行。量・名前・時刻だけを持つ。stage は測った後の段階、offline はサーバーに届かない間に測った値（つながり直した後に送る）。
+ * 出来事（片付け・OS の通知・スリープ）は、ハートビートで送る行の形（storageLogLine）のまま書く */
 type HistoryLine =
   | {
       readonly type: "sample";
       readonly at: string;
+      readonly stage: StorageStage;
+      readonly offline?: true;
       readonly kind: TargetKind;
       readonly free_bytes: number;
       readonly total_bytes: number;
@@ -277,11 +280,12 @@ type HistoryLine =
     }
   | { readonly type: "breakdown"; readonly at: string; readonly items: readonly BreakdownItem[] }
   | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number }
+  | Extract<StorageLogLine, { type: "cleaned" | "os_notice" | "asleep" }>
   | StorageDecisionLine;
 
-const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+export const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const historyDir = (dir: string): string => join(dir, HISTORY_DIR);
-const historyFile = (dir: string, date: string): string => join(historyDir(dir), `storage-${date}.jsonl`);
+export const historyFile = (dir: string, date: string): string => join(historyDir(dir), `storage-${date}.jsonl`);
 
 /** 推移の記録から、指定の時刻より後の空きの値を読む（起こし直した後も見込みを続けるため） */
 async function readSamples(dir: string, sinceMs: number, nowMs: number): Promise<Sample[]> {
@@ -338,6 +342,8 @@ export type StorageMonitorDeps = {
   statfs?: StatFs;
   /** WSL2 かを見るファイルの中身（既定は /proc/version を読む） */
   procVersion?: () => Promise<string>;
+  /** サーバーに届かない間か。真の間に測った値は、つながり直した後に送る（既定は偽） */
+  offline?: () => boolean;
   /** Docker Desktop の設定のファイルを読む `cat`（既定は本物） */
   cat?: CommandRunner;
 };
@@ -360,6 +366,8 @@ export type StorageMonitor = {
   report(): MachineStorage | null;
   /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
   hostDisk(): HostDisk | null;
+  /** 出来事（片付け・OS の通知・スリープ）を推移の記録に書く。満杯で書けなければ、書けるまでメモリに持つ */
+  note(line: Extract<HistoryLine, { type: "cleaned" | "os_notice" | "asleep" }>): Promise<void>;
   /** 測り始めてから 15 分を過ぎても、測って記録し終えられていない */
   unmeasured(): boolean;
 };
@@ -391,12 +399,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   /** WSL2 の Windows のドライブは変わらないので、1 度だけ読む */
   let wslDrives: Promise<{ docker: string | null; distro: string | null }> | null = null;
 
-  const osOf = async (): Promise<TargetFacts["os"] | null> => {
-    if (deps.io.platform === "darwin") return "darwin";
-    if (deps.io.platform !== "linux") return null;
-    const version = await (deps.procVersion ?? (async () => await readFile("/proc/version", "utf8")))().catch(() => "");
-    return /microsoft/i.test(version) ? "wsl" : "linux";
-  };
+  const osOf = async (): Promise<TargetFacts["os"] | null> => await pcOsOf(deps.io.platform, deps.procVersion);
 
   /** Windows のパス（`C:\Users\...`）から、WSL2 で見えるドライブ（`/mnt/c`） */
   const driveOf = (path: string): string | null => {
@@ -599,18 +602,18 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     samples = [...samples.filter((s) => s.atMs >= nowMs - FORECAST_WINDOW_MS), { atMs: nowMs, freeBytes: smallest.free }];
     const at = new Date(nowMs).toISOString();
     const vdisk = await vdiskBytes(target.vdisk);
-    const lines: HistoryLine[] = [
-      {
-        type: "sample",
+    const lines: HistoryLine[] = [];
+    const sample = {
+        type: "sample" as const,
         at,
+        ...(deps.offline?.() === true ? { offline: true as const } : {}),
         kind: target.kind,
         free_bytes: smallest.free,
         total_bytes: smallest.total,
         ...(target.estimated ? { estimated: true as const } : {}),
         ...(target.windowsDriveUnreadable ? { windows_drive_unreadable: true as const } : {}),
         ...(vdisk === null ? {} : { vdisk_bytes: vdisk }),
-      },
-    ];
+      };
     const dropped = previous !== undefined && previous.freeBytes - smallest.free >= BREAKDOWN_DROP_BYTES;
     if (lastBreakdownAtMs === null || nowMs - lastBreakdownAtMs >= BREAKDOWN_EVERY_MS || dropped) {
       lastBreakdownAtMs = nowMs;
@@ -626,6 +629,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       lines.push({ type: "stage", at, from: memory.stage, to: next.stage, reasons: next.reasons, free_bytes: smallest.free });
       deps.logger[next.stage === "normal" ? "info" : "warn"]("storage_stage_changed", { from: memory.stage, to: next.stage, reasons: next.reasons.join(","), free_bytes: smallest.free, kind: target.kind });
     }
+    lines.unshift({ ...sample, stage: next.stage });
     memory = next;
     measured = true;
     latest = { atMs: nowMs, target, free: smallest.free, total: smallest.total, vdisk, forecast };
@@ -700,9 +704,18 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       });
       return parsed.success ? parsed.data : null;
     },
+    note: async (line) => await write([line], deps.now()),
     hostDisk: () => (latest === null || deps.now() - latest.atMs > HOST_DISK_FRESH_MS ? null : { free_bytes: latest.free, measured_at: new Date(latest.atMs).toISOString(), kind: latest.target.kind }),
     unmeasured,
   };
+}
+
+/** PC の OS。darwin・linux・wsl（WSL2 の中の Linux）。ほかは null */
+export async function pcOsOf(platform: NodeJS.Platform, procVersion?: () => Promise<string>): Promise<"darwin" | "linux" | "wsl" | null> {
+  if (platform === "darwin") return "darwin";
+  if (platform !== "linux") return null;
+  const version = await (procVersion ?? (async () => await readFile("/proc/version", "utf8")))().catch(() => "");
+  return /microsoft/i.test(version) ? "wsl" : "linux";
 }
 
 /** NDF へ渡す PC 本体の空き（devbasex/ai-plugins#6751 の `NDF_HOST_DISK_FILE` のファイルの中身）。PC のパスと名前は入れない */

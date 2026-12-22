@@ -30,7 +30,7 @@ describe("matchReturn", () => {
 
 describe("画面マップの表", () => {
   it("15 本（SaaS 管理の R26 を足した後。R3〜R5・R7・R8・R10〜R13・R15・R21 は欠番）を、画面の文書の path で持つ", async () => {
-    const doc = await readScreensDoc();
+    const doc = readScreensDoc();
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
     expect(documented).toHaveLength(15);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
@@ -150,7 +150,7 @@ const rows = (drop?: string) =>
 
 describe("ルートと操作の対応の生成", () => {
   it("実の画面の文書から 15 本を読み、コミットした生成物と一致する", async () => {
-    const map = parseScreensTable(await readScreensDoc());
+    const map = parseScreensTable(readScreensDoc());
     expect([...map.keys()]).toHaveLength(15);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
