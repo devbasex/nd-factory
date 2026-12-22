@@ -1057,6 +1057,15 @@ describe("ハートビート", () => {
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
   });
 
+  it("PC 本体のストレージの空きを測れていないことを machines.list に出し、測れるようになって載らなくなったら消す（#1902）", async () => {
+    const e = await newEnv();
+    const shown = () => machineView(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#")) as never, localLimitsOf({}), T0).storage_unmeasured;
+    const first = await send(e, { body: heartbeatBody({ paused: true, storage_unmeasured: true }, e.key) });
+    expect([first.statusCode, shown()]).toEqual([200, true]);
+    const next = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect([next.statusCode, shown()]).toEqual([200, false]);
+  });
+
   it("PC 本体のストレージの段階と空きを、一時停止の間も受けてマシンの行に残し、載せない前の版の nd ランタイムからは前の値を保つ（disk-space.md）", async () => {
     const e = await newEnv();
     const storage = { stage: "attention", reasons: ["free"], kind: "docker_desktop_mac", free_bytes: 55_000_000_000, total_bytes: 460_000_000_000, vdisk_bytes: 200_000_000_000, forecast_seconds: null, top: [{ name: "docker:Build Cache", bytes: 15_460_000_000 }], measured_at: "2026-12-21T00:00:00.000Z" };

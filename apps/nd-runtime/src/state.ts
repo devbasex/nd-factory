@@ -292,7 +292,7 @@ export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolea
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */
-function isProcessAlive(text: string): boolean {
+export function isProcessAlive(text: string): boolean {
   if (!/^\d+$/.test(text)) return false;
   const pid = Number(text);
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;

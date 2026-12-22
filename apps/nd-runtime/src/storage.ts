@@ -4,9 +4,10 @@ import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, t
 import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
-import type { CommandRunner } from "./command.ts";
+import { type CommandRunner, createCommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
+import { isErrno } from "./state.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
 import type { Cause, StorageDecisionLine } from "./storage-asks.ts";
@@ -49,6 +50,11 @@ const SMALL_DISK_BYTES = 256 * GB;
 
 /** NDF へ渡す PC 本体の空きを、測った時刻からこれだけの間だけ渡す。古くなったら消し、NDF はコンテナから見える空きだけで確かめる */
 const HOST_DISK_FRESH_MS = 15 * MINUTE_MS;
+
+/** 測り始めてからこれだけ測り終えられなければ、測れていないとログとフロントに出す */
+const UNMEASURED_AFTER_MS = 15 * MINUTE_MS;
+/** Docker Desktop の設定を読む子プロセスを待つ上限。macOS が利用者に許可を確かめている間は、開く所で止まる */
+const DOCKER_SETTINGS_TIMEOUT_MS = 10_000;
 
 /** ストレージの段階の並び（後ろほど悪い） */
 const rank = (stage: StorageStage): number => STORAGE_STAGES.indexOf(stage);
@@ -332,6 +338,8 @@ export type StorageMonitorDeps = {
   statfs?: StatFs;
   /** WSL2 かを見るファイルの中身（既定は /proc/version を読む） */
   procVersion?: () => Promise<string>;
+  /** Docker Desktop の設定のファイルを読む `cat`（既定は本物） */
+  cat?: CommandRunner;
 };
 
 /** 最後に測った値 */
@@ -352,6 +360,8 @@ export type StorageMonitor = {
   report(): MachineStorage | null;
   /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
   hostDisk(): HostDisk | null;
+  /** 測り始めてから 15 分を過ぎても、測って記録し終えられていない */
+  unmeasured(): boolean;
 };
 
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
@@ -372,6 +382,12 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   let pending: HistoryLine[] = [];
   let writeFailed = false;
   let lastPruneDate: string | null = null;
+  /** まだ測り終えていない計測を始めた時刻。測り終えたら null（失敗をくり返す間は、最初の回の時刻のまま） */
+  let attemptingSinceMs: number | null = null;
+  let unmeasuredLogged = false;
+  const cat = deps.cat ?? createCommandRunner("cat");
+  let macDataFolder: string | null = null;
+  let macSettingsBlocked = false;
   /** WSL2 の Windows のドライブは変わらないので、1 度だけ読む */
   let wslDrives: Promise<{ docker: string | null; distro: string | null }> | null = null;
 
@@ -411,16 +427,28 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     return { docker: local === null ? null : driveOf(local), distro: base === undefined ? null : driveOf(base) };
   };
 
+  /**
+   * Docker Desktop の設定にあるデータの置き場。macOS はほかのアプリのデータを開くプロセスを、利用者が許可に答えるまで止める。
+   * nd ランタイムの中で開くと作業スレッドが止まったまま残るので、子プロセスで読み、時間を過ぎたら待つのをやめる。
+   * 読むたびに許可を求めないよう、起き直すまでは読み直さず、前に読めた置き場（無ければ既定の置き場）にする
+   */
   const readMacDataFolder = async (): Promise<string | null> => {
+    if (macSettingsBlocked) return macDataFolder;
     const group = join(deps.io.home, "Library/Group Containers/group.com.docker");
     for (const [file, key] of [
       ["settings-store.json", "DataFolder"],
       ["settings.json", "dataFolder"],
     ] as const) {
       try {
-        const value = (JSON.parse(await readFile(join(group, file), "utf8")) as Record<string, unknown>)[key];
-        if (typeof value === "string" && value !== "") return value;
-      } catch {
+        const { stdout } = await cat([join(group, file)], { timeoutMs: DOCKER_SETTINGS_TIMEOUT_MS });
+        const value = (JSON.parse(stdout) as Record<string, unknown>)[key];
+        if (typeof value === "string" && value !== "") return (macDataFolder = value);
+      } catch (error) {
+        if (isErrno(error, "ETIMEDOUT")) {
+          macSettingsBlocked = true;
+          deps.logger.warn("storage_docker_settings_blocked", { reason: "timeout" });
+          return macDataFolder;
+        }
         // 版でキーと場所が変わる。読めなければ次を見て、どれも読めなければ既定の置き場にする
       }
     }
@@ -602,10 +630,16 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     measured = true;
     latest = { atMs: nowMs, target, free: smallest.free, total: smallest.total, vdisk, forecast };
     await write(lines, nowMs);
+    attemptingSinceMs = null;
+    if (unmeasuredLogged) deps.logger.info("storage_measured");
+    unmeasuredLogged = false;
   };
+
+  const unmeasured = (): boolean => attemptingSinceMs !== null && deps.now() - attemptingSinceMs > UNMEASURED_AFTER_MS;
 
   const measureOnce = async (nowMs: number): Promise<void> => {
     lastSampleAtMs = nowMs;
+    attemptingSinceMs ??= nowMs;
     try {
       await measure(nowMs);
     } catch (error) {
@@ -623,6 +657,10 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   return {
     tick: async () => {
       const nowMs = deps.now();
+      if (!unmeasuredLogged && unmeasured()) {
+        unmeasuredLogged = true;
+        deps.logger.warn("storage_unmeasured", { reason: "timeout" });
+      }
       if (running !== null || (lastSampleAtMs !== null && nowMs - lastSampleAtMs < SAMPLE_EVERY_MS)) return;
       await start(nowMs);
     },
@@ -663,6 +701,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       return parsed.success ? parsed.data : null;
     },
     hostDisk: () => (latest === null || deps.now() - latest.atMs > HOST_DISK_FRESH_MS ? null : { free_bytes: latest.free, measured_at: new Date(latest.atMs).toISOString(), kind: latest.target.kind }),
+    unmeasured,
   };
 }
 

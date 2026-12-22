@@ -77,6 +77,7 @@ export function machineRow(over: Row = {}): Row {
     enabled_team_ids: null,
     containers: "ready",
     free_memory_bytes: null,
+    storage_unmeasured: false,
     container_concurrency: null,
     machine_concurrency: null,
     dev_container_input: true,

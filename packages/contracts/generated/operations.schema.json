@@ -21769,6 +21769,7 @@
 
               "items": {
                 "type": "object",
+
                 "properties": {
                   "machine_id": {
                     "type": "string",
@@ -22005,6 +22006,9 @@
                       }
                     ]
                   },
+                  "storage_unmeasured": {
+                    "type": "boolean"
+                  },
                   "container_concurrency": {
                     "anyOf": [
                       {
@@ -22146,6 +22150,7 @@
                     "additionalProperties": false
                   }
                 },
+
                 "required": [
                   "machine_id",
                   "name",
@@ -22168,6 +22173,7 @@
                   "enabled_team_ids",
                   "containers",
                   "free_memory_bytes",
+                  "storage_unmeasured",
                   "container_concurrency",
                   "machine_concurrency",
                   "dev_container_input",
@@ -22175,6 +22181,7 @@
                   "response_unverified_at",
                   "runtime_update"
                 ],
+
                 "additionalProperties": false
               }
             },

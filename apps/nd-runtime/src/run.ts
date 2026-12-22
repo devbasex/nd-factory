@@ -1615,6 +1615,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       ...(unverified ? { reports: ["response_unverified"] } : {}),
       // PC 本体のストレージは、一時停止の間も載せる（disk-space.md の「サービスの側」）
       ...(storageReport === null ? {} : { storage: storageReport }),
+      ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
     });
   };
 

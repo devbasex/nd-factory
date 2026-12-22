@@ -64,6 +64,8 @@ const machineRow = z.strictObject({
   containers: containerHostState.nullable(),
   // 最後のハートビートで測った、空いているメモリ（バイト）。まだ知らせていなければ null。新しいセッションのマシンを勧める順に使う
   free_memory_bytes: z.int().min(0).nullable(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていないか（#1902）
+  storage_unmeasured: z.boolean(),
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
@@ -115,6 +117,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 8_589_934_592,
+  storage_unmeasured: false,
   container_concurrency: null,
   machine_concurrency: null,
   dev_container_input: false,

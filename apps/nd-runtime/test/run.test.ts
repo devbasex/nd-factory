@@ -2175,6 +2175,16 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("PC 本体のストレージの空きを 15 分を過ぎても測れなければ、ハートビートで知らせる（#1902）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    // Docker が応えないので、測る場所が決まらない
+    h.start({ sessionDocker: async () => ({ code: 1, stdout: "", stderr: "" }) });
+    await h.runFor(10 * 60_000);
+    expect(h.server.heartbeats.some((beat) => beat.storage_unmeasured !== undefined)).toBe(false);
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.storage_unmeasured === true);
+    expect(h.server.invalid).toBe(0);
+  });
+
   const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
   const DIALOG ="メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
   /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */
