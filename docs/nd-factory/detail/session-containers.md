@@ -141,7 +141,7 @@ sequenceDiagram
 | `session_containers.list` | 自分のマシンの分だけを返す。[短いセッション ID](#短いセッション-id) の番号を `short_id` で返し、無ければ null にする。範囲を選んだ委任も読める（[ndf-home の分](work-repository.md#会話を残す長さ) を除く）。本人が読んだとき、残して 10 秒以内の指示があれば、そのマシンへ知らせる（[理由](machine-inputs.md#手元の会話へ送る操作)） |
 | `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。`editors` を付けた nd ランタイムには、開いたセッションのエディターの nd ランタイム用の接続チケットを 1 回だけ添える。持ち主が席を持つ、使用するチームの一覧も添える。[ndf-home のリポジトリの相談](work-repository.md#相談のコンテナ)・実行の続きを始める指示・[既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`（渡す文を添えて 1 回だけ）は、扱えると答えた nd ランタイムにだけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添え、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すと決めたものには、受け取れると答えた nd ランタイムにだけ印を付ける。相談を始める指示には、写しを作れると答えた nd ランタイムにだけ、選んだ [材料](work-repository.md#材料を足す) のうち持ち主に今も見えるものを添える |
 | `/v1/machine/session_secrets/list` | 始める途中か [後から足した組を待つ](secrets.md#届ける道) セッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) の今の組を、要求の公開鍵で包み、版を添えて返す。渡せなければ、理由を付けずに `sealed` を null で返す |
-| `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ。nd ランタイムは始めるときと、動いている間は期限の前に呼ぶ |
+| `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
 
 - 始める・停止・再開・[再起動](session-restarts.md#再起動)・削除と、止まった実行の続き・一覧から外すことは、持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
@@ -159,11 +159,12 @@ sequenceDiagram
 | `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、前のイメージのものは作り直す。再起動の設定は無し）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
 | `project_image` | [プロジェクトのイメージ](session-images.md#プロジェクトのイメージ) を用意する。相談は飛ばす | 失敗にせず共通のイメージで始める |
 | `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
-| `repository` | clone し、`docker` を使うリポジトリなら [作業場所の権限](session-images.md#中の利用者の番号) を付けてサイドカーを起こす | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
+| `repository` | clone する | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
+| `sidecar` | `docker` を使うリポジトリだけ、[作業場所の権限](session-images.md#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed` |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
 
-相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
+相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
 使用するチームの写しに無い指示は、段階に進まず `team_not_enabled` の失敗にする。
 
@@ -365,10 +366,9 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 | --- | --- |
 | 始める | 初回はイメージの組み立てに、macOS で約 2 分、Linux で 78 秒。2 回目からは、始めてから Claude Code が起動するまで 10〜30 秒。イメージは展開して 1.7 GB、そのうち土台が 0.9 GB |
 | `docker compose` を使うテスト | 両方で、`/work` のマウント・`localhost` のポート・`compose run` が動いた。Linux では、2 つのセッションが同じポートを同時に使えた |
-| 停止して再開 | 両方で、前の発言を持ったまま会話が続き、スーパーバイザーも同じホスト名で起動し直した |
-| 落ちた後（`docker kill`）の再開 | Linux で、会話・スーパーバイザー・サイドカーの Docker が続いた |
+| 停止して再開 | 両方で、前の発言を持ったまま会話が続き、スーパーバイザーも同じホスト名で起動し直した。Linux では `docker kill` の後も同じで、サイドカーも続いた |
 | 未保存の変更がある削除 | macOS で、数を返して消さず、同じ数を確かめた後だけ消した |
 | サイドカーからの脱出 | Linux で、`--privileged` のコンテナは起動できず、`/` のマウントに見えるのはサイドカーの中だけだった |
 | メモリ | Linux で何も流していないとき、セッションのコンテナが約 155 MB、サイドカーが 40〜98 MB |
 
-Ubuntu の検証機は、利用者の名前空間を AppArmor で止めない設定だった。止める設定のままの Ubuntu では確かめていない。
+利用者の名前空間を AppArmor で止める設定のままの Ubuntu では、確かめていない。

@@ -38,6 +38,7 @@ function view(over: Partial<SendView> = {}): SendView {
     consultationDiffsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
+    githubRequestsDue: false,
     secretScansDue: false,
     secretScanResultsDue: false,
     secretTransfersDue: false,
@@ -65,6 +66,12 @@ describe("nextSend", () => {
     expect(nextSend(view(busy), T0 + sec(1)).kind).toBe("wait");
     expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
+  });
+
+  it("GitHub の仲立ちの依頼と答えは、会話のチャンクより先に送り、ハートビートの期限を過ぎたら後にする（#1597）", () => {
+    const busy = { githubRequestsDue: true, hasPending: true, wakePending: true };
+    expect(nextSend(view(busy), T0 + sec(2)).kind).toBe("github_requests");
+    expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
   });
 
   it("ndf設定は、会話を送らない間も会話より先に送る。画面が場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {

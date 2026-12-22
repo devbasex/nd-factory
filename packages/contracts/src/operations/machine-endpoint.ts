@@ -91,12 +91,17 @@ import {
   sessionSettingChange,
   SETTING_PLAN_CHANGES_MAX,
   settingPlanChange,
+  githubPublication,
+  githubRepositoryId,
+  githubRequestRow,
+  githubSendProblem,
   secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -124,6 +129,7 @@ const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
 const { self: selfSetting } = ownedBy("#1598");
 const { self: selfTalk } = ownedBy("#1458");
+const { self: selfGithub } = ownedBy("#1597");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -167,6 +173,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfSetting("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
   // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
   selfTalk("machine", "machine.run_talk_messages.create", "write"),
+  // GitHub の仲立ちが、本人への依頼・公開の文の結果・扱った書き込みを送り、許可と出してよい文を受け取る。宛先の名前と文は記録に残さない
+  selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -813,6 +821,8 @@ export const heartbeatResponse = z.object({
   has_ndf_setting_changes: z.literal(true).optional(),
   // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
   has_secret_scans: z.literal(true).optional(),
+  // まだマシンへ渡していない、GitHub への書き込みの依頼への答えがある。nd ランタイムは machine.github_requests.update を呼ぶ
+  has_github_requests: z.literal(true).optional(),
   // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
   has_secret_transfers: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
@@ -923,6 +933,33 @@ export const secretScanResultsRequest = z
 export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
 // closed は、期限を過ぎたか、もう候補を受けた依頼
 export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- GitHub の仲立ち（#1597。docs/nd-factory/detail/work-repository.md の「GitHub の仲立ち」） ----
+
+export const GITHUB_ASK_BATCH_MAX = 8;
+export const GITHUB_WRITE_BATCH_MAX = 40;
+const githubTarget = githubRequestRow.pick({ session_id: true, request_id: true, repository: true, repository_id: true, visibility: true });
+/** 本人への依頼 1 件。publication が null なら書き込み先の許可 */
+export const githubAsk = z.strictObject({ ...githubTarget.shape, publication: githubPublication.nullable() });
+export type GithubAsk = z.infer<typeof githubAsk>;
+/** 出した公開の文の結果。problem が null なら出した */
+export const githubSendResult = z.strictObject({ session_id: idOf("ses"), request_id: uuid, url: issueUrl.nullable(), problem: githubSendProblem.nullable() });
+export type GithubSendResult = z.infer<typeof githubSendResult>;
+/** 仲立ちが扱った書き込み 1 件。操作の記録に 1 行ずつ残す */
+export const githubWrite = z.strictObject({ session_id: idOf("ses"), ...auditGithub.shape });
+export type GithubWrite = z.infer<typeof githubWrite>;
+export const githubRequestsRequest = z.strictObject({ asks: z.array(githubAsk).max(GITHUB_ASK_BATCH_MAX), results: z.array(githubSendResult).max(GITHUB_ASK_BATCH_MAX), writes: z.array(githubWrite).max(GITHUB_WRITE_BATCH_MAX) });
+export type GithubRequestsRequest = z.infer<typeof githubRequestsRequest>;
+/** 本人が読んで確定した文。1 回だけ渡し、応答が届かなくても渡し直さない（二重に出さない） */
+export const githubSend = z.strictObject({ ...githubTarget.shape, publication: githubPublication });
+export type GithubSend = z.infer<typeof githubSend>;
+export const githubRequestsResponse = z.strictObject({
+  // このマシンで今効いている、書き込み先の許可の全部。nd ランタイムは持っている許可をこれに置き換える
+  grants: z.array(z.strictObject({ session_id: idOf("ses"), repository_id: githubRepositoryId })),
+  publications: z.array(githubSend).max(GITHUB_ASK_BATCH_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type GithubRequestsResponse = z.infer<typeof githubRequestsResponse>;
 
 // ---- PC の認証情報の転送の確定と値（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」） ----
 

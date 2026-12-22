@@ -526,11 +526,13 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
+  // 設定の案でアカウントの言語などが変わったら、URL の会話（SessionBody）と同じくフロント全体へ反映する
+  const onSettings = useContext(SettingsContext);
   const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
   const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onSettings={onSettings} />}
     </GuardedScreen>
   );
 }

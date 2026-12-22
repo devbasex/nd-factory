@@ -73,6 +73,11 @@ function fakeDocker() {
     inputs: [] as { args: string[]; input: string }[],
     /** コンテナに、後から渡した値を読む読み込みのスクリプトがあるか。無いものは、この仕組みの前のコンテナとみなす */
     loader: false,
+    /**
+     * 作業場所（/work。持ち主はセッションの利用者 node、755）へ書けない利用者。セッションのコンテナは `--cap-drop ALL` で動くので、
+     * 0 番でも CAP_DAC_OVERRIDE が無く、他人のディレクトリには書けない（#1886）
+     */
+    workDenied: new Set(["0"]),
     /** 止まっていたコンテナを始め直すときの `/tmp` の片付け（sh -c の手順を受け、残った数と量を返す） */
     clearTmp: (_script: string): CommandResult => ok("0 4\n"),
     scripts: { clone: ok("docker: no\n"), "project-dockerfile": ok(`${JSON.stringify({ commit: COMMIT, dockerfile: null })}\n`), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
@@ -87,6 +92,7 @@ function fakeDocker() {
         const result = fake.scripts[args[script + 1] ?? ""] ?? ok();
         return typeof result === "function" ? result() : result;
       }
+      if (first === "exec" && args.includes("sh") && String(args.at(-2)).startsWith("/work/") && fake.workDenied.has(option("--user")[0] ?? "node")) return bad(2, `sh: 1: cannot create ${String(args.at(-2))}.1: Permission denied`);
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
       if (first === "exec" && args[2] === "sh" && args[3] === "-c" && String(args[4]).includes("find /tmp")) return fake.clearTmp(String(args[4]));
@@ -816,9 +822,36 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     expect(args).toContain("--config-file=/work/.nd/run/docker-daemon.json");
     const placed = docker.inputs.find((i) => i.args.includes("/work/.nd/run/docker-daemon.json"));
     expect(JSON.parse(placed?.input ?? "{}")).toEqual({ builder: { gc: { enabled: true, defaultMaxUsedSpace: "10GB" } } });
-    expect(placed?.args).toEqual(expect.arrayContaining(["--user", "0", NAMES.container]));
+    // 置き場はセッションの利用者のものなので、能力の無い 0 番でなく、その利用者で置く（#1886）
+    expect(placed?.args).toEqual(expect.arrayContaining(["--user", "node", NAMES.container]));
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
     // 片付けの一時のサイドカーを止めてから、本物を起こす
     expect(released).toEqual([SES]);
+  });
+
+  it("サイドカーの設定を置けなければ、サイドカーの段階の失敗として、書けなかった理由を添えて知らせる（#1886）", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.workDenied.add("node");
+    const [failed] = await process(manager(docker), instruction());
+    expect(failed).toMatchObject({ kind: "failed", step: "sidecar", problem: { code: "container_failed" } });
+    expect((failed as { problem: { text: string } }).problem.text).toContain("Permission denied");
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(false);
+  });
+
+  it("設定を置けずに作っただけで残ったサイドカーは、更新の後に始め直すと、そのまま起きる（#1886）", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    // 前の版は能力の無い 0 番で置こうとして失敗し、サイドカーを Created のまま残した
+    docker.workDenied.add("node");
+    const m = manager(docker);
+    await process(m, instruction());
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(false);
+    docker.workDenied.delete("node");
+    docker.calls.length = 0;
+    expect(await process(m, instruction({ generation: 2 }))).toMatchObject([{ kind: "running" }]);
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+    expect(docker.calls).not.toContainEqual(["rm", NAMES.sidecar]);
   });
 
   it("設定の前に作った止まっているサイドカーは、次に始めるときに作り直す。中で取ったイメージのボリュームは残す", async () => {
@@ -2639,6 +2672,25 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
   });
 
+  it("仲立ちがつなぐのは、動いているミッションのセッションだけ。GitHub のログインは、ネットワークの無い一時のコンテナで読む（#1597）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const listed: CommandRunner = async (args, opts) => (args[0] === "ps" ? ok(`${SES} acme/ndf-home mission/${SES}\n${SES2} acme/ndf-home notes\n`) : await docker.runner(args, opts));
+    const seen: string[][] = [];
+    expect(await manager({ ...docker, runner: async (args, opts) => (seen.push([...args]), await listed(args, opts)) }).missions()).toEqual([{ sessionId: SES, home: "acme/ndf-home" }]);
+    expect(seen[0]?.join(" ")).toContain("label=dev.nd-factory.consult-repo");
+    // イメージがまだ無ければ組み立てず、読めないものとする
+    expect(await m.githubToken()).toBeNull();
+    await process(m, consulting());
+    docker.scripts["github-token"] = ok("example-login-value\n");
+    expect(await m.githubToken()).toBe("example-login-value");
+    const step = oneOffs(docker).at(-1);
+    expect(step).toMatchObject({ step: "github-token", offline: true });
+    expect(step?.mounts).toHaveLength(1);
+    docker.scripts["github-token"] = bad(10, "GitHub にログインしていません");
+    expect(await m.githubToken()).toBeNull();
+  });
+
   it("相談のコンテナにリポジトリとブランチのラベルを付け、差分はログインもネットワークも無い一時のコンテナで作る（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3181,6 +3233,8 @@ esac
     await writeFile(join(root, "screen"), screen);
     await writeFile(join(bin, "tmux"), `#!/bin/bash\ncat "${root}/screen"\n`, { mode: 0o755 });
     for (const name of ["sh", "node", "sleep"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    // 会話の始まりを見る回数だけ子を起こすと、混んだマシンで時間切れになる。1 回見て諦めた後の判断を確かめる
+    await writeFile(join(bin, "seq"), "#!/bin/bash\necho 1\n", { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const result = await new Promise<{ code: number; output: string }>((resolve) =>
       execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), output: stdout + stderr })),

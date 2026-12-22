@@ -26,6 +26,7 @@ import {
   type SecretScanResult,
   secretScanResultsResponse,
   secretScansResponse,
+  githubRequestsResponse,
   secretTransferDeliverResponse,
   secretTransferPlanResponse,
   settingPlanResponse,
@@ -141,6 +142,8 @@ import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type 
 import { createRelayQueue, createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
+import { createGithubGate, GITHUB_WRITES_FILE } from "./github-gate.ts";
+import { createGithubLinks } from "./github-links.ts";
 import { createEditorLinks, type EditorLinkDeps } from "./editor.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
@@ -159,7 +162,7 @@ import { createSecretPlanQueue, readSecretPlanRequests, writeSecretPlanOutcome }
 import { type PlacedSettingPlan, readSettingPlanRequests, writeSettingPlanResult } from "./setting-plans.ts";
 import { loginShellReader, readTransferValues, type ShellReader } from "./secret-read.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, orMissing, readState, readTextOrNull, updateState, withoutHostRecords, writeFileAtomic, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -236,6 +239,8 @@ export type RunDeps = KeyDeps & {
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
+  /** GitHub の仲立ちが GitHub を呼ぶ fetch（テストは差し替える） */
+  githubFetch?: typeof fetch;
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
   secretShell?: ShellReader;
   /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */
@@ -578,6 +583,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     void (async () => {
       const found: PlacedTriage[] = [];
       let planned = false;
+      const missions = await sessionContainers.missions();
+      // 読んでいる間に止めたら、張り直さない
+      githubLinks.follow(paused || signal?.aborted === true ? [] : missions);
+      if (missions.some((mission) => !knownMissions.has(mission.sessionId))) {
+        githubRequestsDue = true;
+        planned = true;
+      }
+      for (const mission of missions) knownMissions.add(mission.sessionId);
       for (const place of await sessionPlaces()) {
         found.push(...(await readTriages(place, signal)));
         if (secretPlans.add(await readSecretPlanRequests(place, signal))) planned = true;
@@ -823,6 +836,27 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
     container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
+    log: (kind, fields) => log(kind, fields),
+  });
+  /** ミッションのセッションの git と gh を通す、GitHub の仲立ち（work-repository.md の「GitHub の仲立ち」）。*/
+  const githubGate = await createGithubGate({
+    ...(deps.githubFetch === undefined ? {} : { fetch: deps.githubFetch }),
+    readToken: () => sessionContainers.githubToken(),
+    now,
+    store: {
+      load: async () => JSON.parse((await readTextOrNull(join(dir, GITHUB_WRITES_FILE))) ?? "[]") as unknown,
+      save: async (writes) => await writeFileAtomic(join(dir, GITHUB_WRITES_FILE), JSON.stringify(writes), 0o600),
+    },
+    onDue: () => waker.wake(),
+    log: (kind, fields) => log(kind, fields),
+  });
+  let githubRequestsDue = false;
+  // 起こしてから見つけたミッションのセッション。初めて見つけたら、効いている許可を受け取る
+  const knownMissions = new Set<string>();
+  const githubLinks = createGithubLinks({
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
+    handle: (session, call) => githubGate.handle(session, call),
     log: (kind, fields) => log(kind, fields),
   });
   const ndfAuths = createNdfAuthManager({
@@ -1403,6 +1437,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answersDue: !paused && answersDue,
       answerResultsDue: !paused && answerRunner.results().length > 0,
       triagesDue: !paused && triages.next().length > 0,
+      githubRequestsDue: !paused && (githubRequestsDue || githubGate.next() !== null),
       secretPlansDue: !paused && secretPlans.next() !== null,
       settingPlansDue: !paused && settingPlans.next() !== null,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
@@ -1812,6 +1847,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response.has_approval_answers === true) answersDue = true;
     if (response.has_session_instructions === true) sessionInstructionsDue = true;
     if (response.has_auth_logins === true) authLoginsDue = true;
+    if (response.has_github_requests === true) githubRequestsDue = true;
     if (response.has_secret_scans === true) secretScansDue = true;
     if (response.has_secret_transfers === true) secretTransfersDue = true;
     if (response.has_runtime_update === true) runtimeUpdateDue = true;
@@ -2223,6 +2259,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(null);
   };
 
+  /** GitHub の仲立ちの依頼・結果・扱った書き込みを送り、本人の答えを受け取る。公開の文は、受け取った 1 回だけ出す（work-repository.md の「GitHub の仲立ち」） */
+  const doGithubRequests = async (): Promise<Step> => {
+    githubRequestsDue = false;
+    const sent = githubGate.next() ?? { asks: [], results: [], writes: [] };
+    const { data, failed } = await exchange("github_requests", "github_requests/update", sent, githubRequestsResponse);
+    if (failed !== null) {
+      githubRequestsDue = isUnanswered(failed);
+      return handleFailure(failed);
+    }
+    // 数だけを残す。宛先と文は書かない
+    log("github_requests_exchanged", { asks: sent.asks.length, results: sent.results.length, writes: sent.writes.length, grants: data.grants.length, publications: data.publications.length });
+    // 公開の文を出すのは待たず、会話の送信を止めない
+    void githubGate.settle(sent, data).catch(() => log("github_gate_failed", { reason: "settle" }));
+    return await finish(null);
+  };
+
   /** 探した候補を返す。閉じたと返った依頼（期限切れ・もう受けたもの）も片付ける */
   const doSecretScanResults = async (): Promise<Step> => {
     const scans = secretScanResults.slice(0, SECRET_SCAN_BATCH_MAX);
@@ -2320,6 +2372,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     triages: doTriages,
     secret_plans: doSecretPlans,
     setting_plans: doSettingPlans,
+    github_requests: doGithubRequests,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
@@ -2433,6 +2486,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (nowPaused && !paused) {
       socket.handle?.close();
       socket.handle = null;
+      githubLinks.follow([]);
       logger.info("paused");
     } else if (!nowPaused && paused) {
       if (socketUrlKnown && !muted) wsRetryAtMs = now();
@@ -2582,6 +2636,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   } finally {
     socket.handle?.close();
     editorLinks.closeAll();
+    githubLinks.follow([]);
     stopWatching();
     await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
     logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });

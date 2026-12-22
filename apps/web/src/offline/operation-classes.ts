@@ -96,6 +96,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "consultations.create": ONLINE,
   "consultations.push": ONLINE,
   "consultations.hand": ONLINE,
+  "github_requests.answer": ONLINE,
   "session_editors.open": ONLINE,
   "session_editors.close": ONLINE,
   "session_editors.extend": ONLINE,
