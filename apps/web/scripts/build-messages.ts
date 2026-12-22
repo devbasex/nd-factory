@@ -2,13 +2,12 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 翻訳のファイルを言語ごとに合わせる生成物を作る。置き場は、まだ分けていない残り（<言語>.json）と、
-// 領域のファイル（messages/<言語>/<領域>/<名前>.json）で、どれも根からのキーの木の一部を持つ。
+// 翻訳のファイルを言語ごとに合わせる生成物を作る。置き場は領域のファイル
+// （messages/<言語>/<領域>/<名前>.json）で、どれも根からのキーの木の一部を持つ。
 // 生成物は import と重なる親の合わせ方だけを書くので、文を直すだけなら変わらない
 
 const I18N_DIR = fileURLToPath(new URL("../src/i18n", import.meta.url));
 const OUTPUT = "messages.generated.ts";
-const REST_FILE = /^([a-z]+)\.json$/;
 const AREA_FILE = /^messages\/([a-z]+)\/([a-z0-9-]+\/[a-z0-9-]+)\.json$/;
 
 type Tree = { [key: string]: string | Tree };
@@ -22,8 +21,8 @@ async function readMessageFiles(dir: string): Promise<MessageFile[]> {
   const paths = (await readdir(dir, { recursive: true })).filter((path) => path.endsWith(".json")).sort();
   return Promise.all(
     paths.map(async (path) => {
-      const [, locale, area = "rest"] = REST_FILE.exec(path) ?? AREA_FILE.exec(path) ?? [];
-      if (locale === undefined) throw new Error(`翻訳のファイルの置き場でない: ${path}（messages/<言語>/<領域>/<名前>.json に置く）`);
+      const [, locale, area] = AREA_FILE.exec(path) ?? [];
+      if (locale === undefined || area === undefined) throw new Error(`翻訳のファイルの置き場でない: ${path}（messages/<言語>/<領域>/<名前>.json に置く）`);
       return { locale, path, name: `${locale}${camel(area)}`, tree: JSON.parse(await readFile(join(dir, path), "utf8")) as Tree };
     }),
   );

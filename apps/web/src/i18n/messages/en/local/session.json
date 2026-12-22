@@ -1,0 +1,46 @@
+{
+  "local": {
+    "session": {
+      "flow": "Local conversation",
+      "roleConductor": "Issue run",
+      "place": "{{machine}} › {{place}}",
+      "lastReceived": "Last received",
+      "lastRead": "Last read",
+      "readOnly": "An issue run conversation is read-only",
+      "devContainerReadOnly": "Conversations in this container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine ({{machine}})",
+      "empty": "No messages yet",
+      "older": "Read older messages",
+      "olderFailed": "Could not read older messages",
+      "olderOffline": "Anything before this can be read once you are connected",
+      "olderExpired": "Earlier messages are past the 30-day retention period and can no longer be shown",
+      "newer": "Read newer messages",
+      "latest": "Back to the latest",
+      "unseen": "{{count}} new messages",
+      "reloading": "Loading",
+      "unit": {
+        "human": "Human message",
+        "agent": "Request from nd-factory",
+        "assistant": "AI response",
+        "tool": "Tool result",
+        "system": "System",
+        "other": "Other"
+      },
+      "unitAria": "{{kind}} {{at}}",
+      "stateAsOf": "State as of",
+      "toEnd": "Go to the latest message",
+      "showDetail": "Show internal lines and thinking",
+      "terminal": "Connect to the terminal",
+      "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
+      "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
+      "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
+      "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "terminalChoose": "Run one of these commands in a terminal on the machine",
+      "terminalOpenShell": "Open a shell",
+      "terminalOpenShellNote": "Opens bash in the working folder of the conversation, separate from the conversation. The secrets you gave are available, and the conversation keeps running after you exit. Enter anything that should not stay in the conversation, such as passwords, here",
+      "terminalEnter": "Enter the conversation",
+      "copyShell": "Copy the command to open a shell",
+      "copyAttach": "Copy the command to enter the conversation",
+      "stopped": "Stopped"
+    }
+  }
+}

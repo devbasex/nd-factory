@@ -29,10 +29,10 @@ describe("buildMessages（#1915）", () => {
     await expect(buildMessages("check")).resolves.toBeUndefined();
   });
 
-  it("残りのファイルと領域のファイルを言語ごとに合わせ、同じ親のキーへ別々のファイルから足せる", async () => {
+  it("領域のファイルを言語ごとに合わせ、同じ親のキーへ別々のファイルから足せる", async () => {
     const work = await place({
-      "ja.json": { app: { name: "見本" }, errors: { title: "失敗", reason: { rest: "残り" } } },
-      "en.json": { app: { name: "Sample" } },
+      "messages/ja/common/common.json": { app: { name: "見本" }, errors: { title: "失敗", reason: { rest: "残り" } } },
+      "messages/en/common/common.json": { app: { name: "Sample" } },
       "messages/ja/settings/auth-setup.json": { settings: { authSetup: { title: "認証" } }, errors: { reason: { auth_failed: "認証の失敗" } } },
       "messages/ja/settings/team.json": { settings: { team: { title: "チーム" } }, errors: { reason: { team_full: "満員" } } },
       "messages/en/settings/team.json": { settings: { team: { title: "Team" } } },
@@ -50,12 +50,13 @@ describe("buildMessages（#1915）", () => {
   it.each([
     ["ja", ja],
     ["en", en],
-  ])("%s の理由のコードの文・操作の名前・入力欄の名前・screens の文を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942・#1943）", async (locale, current) => {
+  ])("%s の理由のコードの文・操作の名前・入力欄の名前・screens と local の文を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942・#1943・#1944）", async (locale, current) => {
     const added = {
       errors: { reason: { sample_refused: "見本の失敗" } },
       operations: { samples_create: "見本を作成する" },
       fields: { samples_create: { name: { label: "見本の名前" } } },
       screens: { sample: { title: "見本の一覧" } },
+      local: { sample: { title: "見本のセッション" } },
     };
     const work = await place({ [`messages/${locale}/sample/sample.json`]: added });
     await cp(fileURLToPath(new URL("../src/i18n", import.meta.url)), work, { recursive: true });
@@ -67,6 +68,7 @@ describe("buildMessages（#1915）", () => {
       operations: { ...current.operations, ...added.operations },
       fields: { ...current.fields, ...added.fields },
       screens: { ...current.screens, ...added.screens },
+      local: { ...current.local, ...added.local },
     });
   });
 
@@ -74,20 +76,20 @@ describe("buildMessages（#1915）", () => {
     ["同じ葉のキー", { settings: { title: "設定" } }],
     ["片方では親になっているキー", { settings: { title: { long: "設定" } } }],
   ])("%sが 2 つのファイルにあれば、キーとファイルを挙げて止め、何も書かない", async (_name, tree) => {
-    const work = await place({ "ja.json": { settings: { title: "設定" } }, "messages/ja/settings/common.json": tree });
-    await expect(buildMessages("write", work)).rejects.toThrow("settings.title が重なっている: ja.json, messages/ja/settings/common.json");
+    const work = await place({ "messages/ja/common/common.json": { settings: { title: "設定" } }, "messages/ja/settings/common.json": tree });
+    await expect(buildMessages("write", work)).rejects.toThrow("settings.title が重なっている: messages/ja/common/common.json, messages/ja/settings/common.json");
     await expect(readFile(generated(work))).rejects.toThrow("ENOENT");
   });
 
-  it("領域のディレクトリに入れていないファイルを、読み飛ばさずに止める", async () => {
-    const work = await place({ "ja.json": {}, "messages/ja/settings.json": {} });
-    await expect(buildMessages("write", work)).rejects.toThrow("messages/ja/settings.json");
+  it.each(["messages/ja/settings.json", "ja.json"])("領域のディレクトリに入れていないファイル %s を、読み飛ばさずに止める", async (path) => {
+    const work = await place({ "messages/ja/common/common.json": {}, [path]: {} });
+    await expect(buildMessages("write", work)).rejects.toThrow(`置き場でない: ${path}`);
   });
 
   it("ファイルを足すと check が落ち、文を直すだけなら落ちない", async () => {
-    const work = await place({ "ja.json": { app: { name: "見本" } } });
+    const work = await place({ "messages/ja/common/common.json": { app: { name: "見本" } } });
     await buildMessages("write", work);
-    await writeFile(join(work, "ja.json"), JSON.stringify({ app: { name: "別の見本" } }));
+    await writeFile(join(work, "messages/ja/common/common.json"), JSON.stringify({ app: { name: "別の見本" } }));
     await expect(buildMessages("check", work)).resolves.toBeUndefined();
     await mkdir(join(work, "messages/ja/home"), { recursive: true });
     await writeFile(join(work, "messages/ja/home/common.json"), JSON.stringify({ home: { title: "ホーム" } }));
