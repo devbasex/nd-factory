@@ -28,7 +28,6 @@ covers:
   - "apps/web/src/ui/app-frame.tsx"
   - "apps/web/src/ui/ui.css"
   - "apps/web/src/ui/themes/**"
-  - "apps/web/src/ui/ui.css"
 ---
 # 画面の土台
 

@@ -23,7 +23,7 @@ API への要求を 1 か所で受け、だれからか・形は正しいか・�
 | --- | --- | --- |
 | Lambda の起点 | `apps/api/src/entries/api-fn.ts` | 部品をつなぎ、操作ごとの処理を登録する。マシンの API の関数と [PC から転送の受け取りの関数](app-stack.md#資源ごとの形) も同じ起点を使う。どの関数も同じ部品を組み、関数ごとの違いは経路と権限で決まる（値の登録は、暗号化を許された受け取りの関数でだけ通る） |
 | 要求の流れ | `packages/core/src/dispatch/` | 下の順で確かめ、結果をまとめて書く |
-| 操作の中から操作を呼ぶ口 | `apps/api/src/modules/operate.ts` | [設定の案](#設定の案)  を受けるときと確定のときに、フロントがふだん呼ぶ操作を、本人の権限で同じ認可と同じ処理に通す。書き込みは返すだけで、書くか捨てるかは呼んだ側が決める |
+| 操作の中から操作を呼ぶ口 | `apps/api/src/modules/operate.ts` | [設定の案](#設定の案) を受けるときと確定のときに、フロントがふだん呼ぶ操作を、本人の権限で同じ認可と同じ処理に通す。書き込みは返すだけで、書くか捨てるかは呼んだ側が決める |
 | 設定の案 | `packages/contracts/src/operations/setting-proposals.ts`・`apps/api/src/modules/local/setting-plans.ts`・`apps/nd-runtime/src/setting-plans.ts`・`apps/web/src/screens/local/setting-plans.tsx` | [設定の案](#設定の案) の操作の形・受けることと確定・コンテナの中の `nd-settings` と受け渡し・会話の末尾のカード |
 | 認証 | `packages/core/src/auth/` | Cognito のログインと、マシンの token と署名を確かめる |
 | 認可 | `packages/core/src/authorize.ts` | 操作の定義と、相手の席・範囲から、してよいかを決める |
