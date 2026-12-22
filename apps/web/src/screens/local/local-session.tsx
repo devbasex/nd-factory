@@ -380,7 +380,8 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await cache.prepare(device.current);
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
-    if (known !== null) {
+    // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
+    if (known !== null && known.length > 0) {
       const moved = reader.update(known);
       // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
       if (moved || (!pos.linked && pos.tip !== reader.currentId())) pos.loaded = false;

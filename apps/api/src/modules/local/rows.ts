@@ -2,7 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -51,55 +51,63 @@ export async function readSession(db: Db, machineId: Id<"mch">, containerId: str
 // 手元の会話の行だけが載る索引（tables.ts）。マシンの区切りの起動の時刻を持つ行は、会話の行だけである
 const SESSIONS_INDEX = "local-sessions";
 
-// ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。索引で候補のキーを引き、行は本体を並べて強整合で読む。
-// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話は候補から落とす
-async function readListed(db: Db, machineId: Id<"mch">, prefix: string, depth: number): Promise<LocalSessionRow[]> {
-  const sorts: string[] = [];
+// 並べて読む会話の行。行の大きさのほとんどを占める会話ログの位置（files）と使える命令（commands）は読まない
+export type ListedSessionRow = Omit<LocalSessionRow, "files" | "commands">;
+const LISTED_COLUMNS = Object.keys(localSessionRow.shape).filter((column) => column !== "files" && column !== "commands");
+
+// ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。索引で候補のキーを引き、行は本体をまとめて強整合で読む。
+// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話と、isWanted に合わない置き場の会話は、行を読む前に候補から落とす
+async function readListed(db: Db, machineId: Id<"mch">, prefix: string, depth: number, isWanted: (containerId: string) => boolean): Promise<ListedSessionRow[]> {
+  // 頁の間に起動の時刻が替わった会話は、索引に 2 回出うる
+  const sorts = new Set<string>();
   let startKey: StoredRow | null = null;
   do {
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("local", SESSIONS_INDEX, { partition: { column: "pk", value: partitionOf(machineId) } }, { startKey });
     for (const raw of page.items) {
       const sk = String(raw["sk"]);
-      if (sk.startsWith(prefix) && sk.split("#").length === depth && raw["container_id"] !== HOST_CONTAINER_ID) sorts.push(sk);
+      const containerId = String(raw["container_id"]);
+      if (sk.startsWith(prefix) && sk.split("#").length === depth && containerId !== HOST_CONTAINER_ID && isWanted(containerId)) sorts.add(sk);
     }
     startKey = page.lastKey;
   } while (startKey !== null);
-  const found = await Promise.all(sorts.sort().map((sk) => db.get("local", { pk: partitionOf(machineId), sk }, true)));
-  return found.flatMap((raw) => {
-    const read = raw === null ? null : readRow(localSessionCodec, raw);
-    return read?.ok === true ? [read.row] : [];
-  });
+  const found = await db.getMany("local", [...sorts].map((sk) => ({ pk: partitionOf(machineId), sk })), true, LISTED_COLUMNS);
+  const sortOf = (row: ListedSessionRow): string => sessionSortOf(row.container_id, row.session_id, row.agent_id ?? null);
+  return found
+    .flatMap((raw) => {
+      // 読まなかった files は、行の形を通すためだけに空で補う
+      const read = readRow(localSessionCodec, { ...raw, files: {} });
+      return read.ok ? [read.row] : [];
+    })
+    .sort((a, b) => (sortOf(a) < sortOf(b) ? -1 : 1));
 }
 
-// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）
-export async function readSessions(db: Db, machineId: Id<"mch">): Promise<readonly LocalSessionRow[]> {
+// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。isWanted を渡せば、その置き場の会話だけを読む
+export async function readSessions(db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean = () => true): Promise<readonly ListedSessionRow[]> {
   // 本体の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID> の 3 区切り
-  return readListed(db, machineId, "SESSION#", 3);
+  return readListed(db, machineId, "SESSION#", 3, isWanted);
 }
 
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
 // 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
-export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly LocalSessionRow[]> {
+export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly ListedSessionRow[]> {
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readListed(db, machineId, `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
+  const rows = await readListed(db, machineId, `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5, () => true);
   return rows
     .filter((row) => !isExpired(row.expire_at, nowMs))
     .slice(0, SUBAGENT_LIST_MAX)
     .sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
 }
 
-// セッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く
-export async function readStatuses(db: Db, machineId: Id<"mch">, nowMs: number): Promise<ReadonlyMap<string, StatusRow>> {
+const STATUS_COLUMNS = Object.keys(statusRow.shape);
+
+// 渡した会話のセッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く
+export async function readStatuses(db: Db, machineId: Id<"mch">, sessions: readonly Pick<ListedSessionRow, "container_id" | "session_id">[], nowMs: number): Promise<ReadonlyMap<string, StatusRow>> {
+  const keys = sessions.map((row) => ({ pk: partitionOf(machineId), sk: `STATUS#${row.container_id}#${row.session_id}` }));
   const map = new Map<string, StatusRow>();
-  let startKey: StoredRow | null = null;
-  do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: partitionOf(machineId) }, sort: { column: "sk", op: "begins_with", value: "STATUS#" } }, { consistent: true, startKey });
-    for (const raw of page.items) {
-      const read = readRow(statusCodec, raw);
-      if (read.ok && !isExpired(read.row.expire_at, nowMs)) map.set(`${read.row.container_id}#${read.row.session_id}`, read.row);
-    }
-    startKey = page.lastKey;
-  } while (startKey !== null);
+  for (const raw of await db.getMany("local", keys, true, STATUS_COLUMNS)) {
+    const read = readRow(statusCodec, raw);
+    if (read.ok && !isExpired(read.row.expire_at, nowMs)) map.set(`${read.row.container_id}#${read.row.session_id}`, read.row);
+  }
   return map;
 }
 

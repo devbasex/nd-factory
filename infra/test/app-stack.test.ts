@@ -669,7 +669,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     ).length;
   // 次の機能の許可を足す余裕を残す上限
   const ROOMY_POLICY_SIZE = 7_500;
-  const TABLE_ACTIONS = ["ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
+  const TABLE_ACTIONS = ["BatchGetItem", "ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
   let built: Built;
   let policies: { id: string; document: { Statement: PolicyStatementJson[] } }[];
   beforeAll(() => {
@@ -688,7 +688,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   // 関数が表に対して持つ操作。索引の ARN だけの許可は数えない
   const tableActions = (fn: string, table: string): string[] => {
     const arn = JSON.stringify({ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] });
-    const all = [...TABLE_ACTIONS, "BatchGetItem", "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
+    const all = [...TABLE_ACTIONS, "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
     return all.filter((action) =>
       statementsFor(built.template, functionNamed(built.template, fn), `dynamodb:${action}`).some((s) => [s["Resource"]].flat().some((r) => JSON.stringify(r) === arn)),
     );

@@ -12,7 +12,6 @@ import {
   DISMISSED_RUNS_MAX,
   FAILURE_TEXT_MAX,
   type LocalInputRow,
-  type LocalSessionRow,
   type MachineRow,
   missionBranch,
   QUEUE_REASON_MAX,
@@ -49,7 +48,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
-import { ANY, readSessions } from "./rows.ts";
+import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -666,7 +665,7 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
   // 席を失ったチームのエディターも閉じる
   if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
-  let conversations: readonly LocalSessionRow[] | undefined;
+  let conversations: readonly ListedSessionRow[] | undefined;
   for (const row of sessions === undefined ? [] : rows) {
     if (seatless.has(row.session_id) || row.instruction !== null) continue;
     const reported = sessions?.find((s) => s.session_id === row.session_id);
@@ -739,7 +738,7 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
  * 失敗の行は、コンテナが動いていて今の会話も動いているときだけ動いている扱いに戻し、失敗の理由は知らせとして残す（#1602）。
  * 止まっているか消えたか、会話が起きていなければ、失敗のままにする
  */
-function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly LocalSessionRow[], nowMs: number): Patch | null {
+function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly ListedSessionRow[], nowMs: number): Patch | null {
   if (row.state === "failed") return actual === "running" && isConversationLive(row, conversations, nowMs) ? { state: "running" } : null;
   if ((row.state !== "running" && row.state !== "stopped") || actual === row.state) return null;
   return actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual, ...(actual === "stopped" ? { fell_at: new Date(nowMs).toISOString() } : {}) };
@@ -749,7 +748,7 @@ function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | u
 const standbyPatch = (row: SessionContainerRow, reported: string | null | undefined): Patch | null => (reported === undefined || (row.standby_at ?? null) === reported ? null : { standby_at: reported });
 
 // 今の会話が、最後に始めるか再開した後に始まり、終わっていないか。止める前の会話は数えない
-function isConversationLive(row: SessionContainerRow, conversations: readonly LocalSessionRow[], nowMs: number): boolean {
+function isConversationLive(row: SessionContainerRow, conversations: readonly ListedSessionRow[], nowMs: number): boolean {
   const conversation = conversationOf({ ...row, state: "running" }, conversations, nowMs);
   return conversation !== null && conversation.state?.kind !== "ended" && conversation.started_at >= (row.resumed_at ?? row.created_at);
 }
@@ -882,7 +881,7 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
     triaged.push({ container, queue: (await readQueue(db, machineId, container.session_id, nowMs))?.queue ?? null });
   }
   // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
-  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
+  let read: { sessions: readonly ListedSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
   for (const { container, queue } of triaged) {
     const failing = queue !== null && queueFailures(queue, nowMs).length > 0;
     if (failing) read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };

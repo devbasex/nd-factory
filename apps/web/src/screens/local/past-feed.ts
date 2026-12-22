@@ -16,6 +16,9 @@ type SessionRow = ListRow<"local_sessions.list">;
 /** @internal */
 export const PAST_POLL_MS = 60_000;
 
+/** まだ 1 度も読めていない間の間隔。1 回の失敗で、一覧に無い会話のつながりが長く引けないままにならないよう、短くする（#1901） */
+const PAST_RETRY_MS = 5_000;
+
 /** idle は読んでいない（求められていないか、つながらない）、loading は最初の読み出しの途中、error は読めなかった */
 export type PastKind = "idle" | "loading" | "ready" | "error";
 
@@ -23,7 +26,7 @@ export type PastFeed = {
   // 止まった置き場の会話。読めたものも端末の写しも無ければ null
   rows: readonly SessionRow[] | null;
   kind: PastKind;
-  // 読みたい間だけ呼び、返す関数で止める。呼ぶ側が 1 つでもある間、すぐ 1 回読み、その後は PAST_POLL_MS ごとに読み直す
+  // 読みたい間だけ呼び、返す関数で止める。呼ぶ側が 1 つでもある間、すぐ 1 回読み、その後は PAST_POLL_MS（1 度も読めていない間は PAST_RETRY_MS）ごとに読み直す
   watch: () => () => void;
 };
 
@@ -43,6 +46,7 @@ export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice 
     });
   }, [device]);
   const wanted = watchers > 0;
+  const intervalMs = read.kind === "ready" ? PAST_POLL_MS : PAST_RETRY_MS;
   // 端末のデータは開くのが読み出しより遅れることがある。開いたときに読み直さないよう、置くときに今のものを使う
   const deviceRef = useRef(device);
   deviceRef.current = device;
@@ -72,12 +76,12 @@ export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice 
       setRead({ rows: first.items, kind: "ready" });
       void deviceRef.current?.remember("past-sessions", { items: first.items } satisfies Stored);
     };
-    const stop = startForegroundPolling(load, PAST_POLL_MS);
+    const stop = startForegroundPolling(load, intervalMs);
     return () => {
       alive = false;
       stop();
     };
-  }, [client, online, wanted, round]);
+  }, [client, online, wanted, round, intervalMs]);
   const watch = useCallback(() => {
     setWatchers((n) => n + 1);
     return () => setWatchers((n) => n - 1);
