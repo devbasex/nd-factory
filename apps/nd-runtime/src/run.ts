@@ -249,6 +249,8 @@ export type RunDeps = KeyDeps & {
   dockerStream?: StreamRunner;
   /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
   sessionDocker?: CommandRunner;
+  /** macOS の Docker Desktop の設定を読む `cat`（テストは差し替える） */
+  settingsCat?: CommandRunner;
   /** 更新の見張りを切り離して起こす（テストは差し替える） */
   updateWatch?: RuntimeUpdaterDeps["watch"];
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
@@ -764,7 +766,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger, offline: () => lastHeartbeatAtMs === null || now() - lastHeartbeatAtMs > OFFLINE_AFTER_MS });
+  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, ...(deps.settingsCat === undefined ? {} : { cat: deps.settingsCat }), now, logger, offline: () => lastHeartbeatAtMs === null || now() - lastHeartbeatAtMs > OFFLINE_AFTER_MS });
   /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
   const storageLog = createStorageLogSender({ dir, now });
   /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
@@ -954,7 +956,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     await storage.tick();
     // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
     const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
-    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
+    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, dockerSettingsBlocked: storage.dockerSettingsBlocked(), report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
     if (key === hostDiskDelivered) return;
@@ -1648,6 +1650,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const heartbeatBody = (places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
     const readAt = new Date(now()).toISOString();
     const storageReport = storage.report();
+    const settingsBlocked = storage.dockerSettingsBlocked();
     const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
     // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
     const quiet = muted || paused;
@@ -1699,6 +1702,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // PC 本体のストレージは、一時停止の間も載せる（disk-space.md の「サービスの側」）
       ...(storageReport === null ? {} : { storage: storageReport }),
       ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
+      ...(settingsBlocked === null ? {} : { docker_settings_blocked: settingsBlocked }),
     });
   };
 
@@ -2781,6 +2785,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     githubLinks.follow([]);
     stopWatching();
     stopPowerWatch?.();
+    storage.close();
     releaseOffline();
     // OS の終了では、セッションを止める間（始めてある）に送る。止め終えてからでは、SIGKILL に間に合わないことがある
     if (stopPowerWatch !== null && signal?.aborted === true) await sayGoodbye();

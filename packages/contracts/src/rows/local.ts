@@ -209,8 +209,9 @@ export type StorageSilence = z.infer<typeof storageSilence>;
 // どれも量・時刻・決まった語だけを持つ
 const logAt = { at: utcDateTime };
 export const STORAGE_LOG_MAX = 300;
-// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う
-export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped"]);
+// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う。
+// docker_settings_blocked は、macOS が Docker Desktop の設定を読む許可を利用者に求めている（#1907）
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped", "docker_settings_blocked"]);
 export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
 // PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
 export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
@@ -275,6 +276,8 @@ export const machineRow = overwriteRow(1, {
   storage_watched: z.boolean().optional(),
   // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていない（#1902）。知らせない前の版では偽
   storage_unmeasured: z.boolean().optional(),
+  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）。まだ知らせていなければ無い
+  docker_settings_blocked: z.boolean().optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う

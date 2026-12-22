@@ -2186,6 +2186,17 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("macOS の許可が無く Docker Desktop の設定を読めないことを、ハートビートで知らせる（#1907）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    h.io.io = { ...h.io.io, platform: "darwin" };
+    h.start({
+      sessionDocker: async (args) => ({ code: args[0] === "info" ? 0 : 1, stdout: JSON.stringify({ OperatingSystem: "Docker Desktop" }), stderr: "" }),
+      settingsCat: async () => ({ code: 1, stdout: "", stderr: "cat: settings-store.json: Operation not permitted" }),
+    });
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.docker_settings_blocked === true);
+    expect(h.server.invalid).toBe(0);
+  });
+
   const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
   const DIALOG ="メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
   /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */

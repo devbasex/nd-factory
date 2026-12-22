@@ -88,6 +88,13 @@ export function storageHeartbeat(row: MachineRow, request: HeartbeatRequest, now
     if (silence.cause === "storage" && row.storage_silence?.cause !== "storage") writes.push(noticeWrite(row, "was_full", request.storage ?? row.storage, nowMs));
   }
 
+  // 許可の待ちは、待ち始めた 1 回だけ知らせる。載らない回は、まだ分からないので前の値を保つ（#1907）
+  const blocked = request.docker_settings_blocked;
+  if (blocked !== undefined && blocked !== (row.docker_settings_blocked ?? false)) {
+    set["docker_settings_blocked"] = blocked;
+    if (blocked) writes.push(noticeWrite(row, "docker_settings_blocked", request.storage ?? row.storage, nowMs));
+  }
+
   // ストレージを知らせない回（前の版の nd ランタイムか、測れない回）では、段階が分からないので知らせを動かさない
   if (request.storage === undefined && request.reserve_missing !== true) return { set, writes };
   const storage = request.storage ?? row.storage;

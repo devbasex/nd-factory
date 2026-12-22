@@ -33,7 +33,7 @@ PC 本体の空きを読めて、その PC のすべてのセッションに手�
 
 | 環境 | 見分け方（`docker info`） | 測る場所 | 仮想ディスクの中の空き |
 | --- | --- | --- | --- |
-| macOS の Docker Desktop | `OperatingSystem` が `Docker Desktop` | 仮想ディスク `Docker.raw` を置いた APFS のボリューム。場所は Docker Desktop の設定（`settings-store.json`）のデータの置き場から決め、読めないか、macOS が利用者の許可を待って止めるときは既定の `~/Library/Containers/com.docker.docker/Data/vms/0/data/` | 内訳にだけ使う（`docker system df`） |
+| macOS の Docker Desktop | `OperatingSystem` が `Docker Desktop` | 仮想ディスク `Docker.raw` を置いた APFS のボリューム。場所は Docker Desktop の設定（`settings-store.json`）のデータの置き場から決め、読めないか、macOS の許可を待つか断られたときは既定の `~/Library/Containers/com.docker.docker/Data/vms/0/data/` | 内訳にだけ使う（`docker system df`） |
 | Linux の Docker Engine | `OperatingSystem` が Docker Desktop でない・`DockerRootDir` が読める | `DockerRootDir`（既定は `/var/lib/docker`）のファイルシステム。読めなければその親 | 無い（同じファイルシステム） |
 | Linux の Docker Desktop | `Docker Desktop` | `~/.docker/desktop/vms/0/data/` の `Docker.raw` のファイルシステム | 内訳にだけ使う |
 | WSL2 と Windows の Docker Desktop | `Docker Desktop` で、`/proc/version` に `microsoft` を含む | 仮想ディスク `docker_data.vhdx`（既定は `%LOCALAPPDATA%\Docker\wsl\disk\`）を置いた Windows のドライブ。WSL2 から `/mnt/<ドライブ>` の `statfs` で読む | 内訳にだけ使う |

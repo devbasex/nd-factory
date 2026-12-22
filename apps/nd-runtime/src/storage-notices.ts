@@ -15,6 +15,8 @@ const ALERT_FILE = join("storage", "alert.json");
 const savedSchema = z.object({
   alert: storageAlert.nullable(),
   docker_stopped: z.boolean(),
+  // 許可の待ちを知らせたか（#1907）。前の版が書いた状態には無い
+  docker_settings_blocked: z.boolean().optional(),
   // 最後にサーバーから受けた、持ち主の言語とマシンの名前
   language: z.enum(["ja", "en"]).optional(),
   machine_name: z.string().min(1).max(64).optional(),
@@ -39,6 +41,8 @@ export type StorageFacts = {
   readonly reserveMissing: boolean;
   /** Docker が止まっていて、利用者が休ませているのでもない */
   readonly dockerStopped: boolean;
+  /** macOS の許可が無く、Docker Desktop の設定を読めていない。まだ分からなければ null */
+  readonly dockerSettingsBlocked: boolean | null;
   readonly report: MachineStorage | null;
 };
 
@@ -99,6 +103,11 @@ export function createStorageNotifier(deps: StorageNotifierDeps): StorageNotifie
         if (decided.notify && level !== null) await show(next, level, facts.report);
       }
       if (facts.dockerStopped && !state.docker_stopped) await show(next, "docker_stopped", facts.report);
+      // 分からない間は前の値を保ち、起き直しても同じ待ちをもう一度知らせない
+      if (facts.dockerSettingsBlocked !== null) {
+        next = { ...next, docker_settings_blocked: facts.dockerSettingsBlocked };
+        if (facts.dockerSettingsBlocked && state.docker_settings_blocked !== true) await show(next, "docker_settings_blocked", facts.report);
+      }
       await save(next);
     },
     acknowledged: async (level) => {

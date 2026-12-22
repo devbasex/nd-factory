@@ -34,7 +34,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | --- | --- |
 | ハートビートの要求 | `reserve_missing`（予備タンクが無い）・`offline_reason`（`user_stopped`・`sleep`・`shutdown`）・`storage_log`（届いていない推移の記録。1 回に 300 行まで）・`owner_wanted`（知らせの文の言語と PC の名前を求める）。どれも省けて、前の版の API は読み飛ばす |
 | ハートビートの応答 | `storage_log_seen`（受けた。PC は送り終えた所を進める）・`storage_acknowledged`（利用者が確認した段階）・`owner`（言語と PC の名前） |
-| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched` |
+| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched`・`docker_settings_blocked`（[macOS の許可](#macos-の許可の案内) が無く、Docker Desktop の設定を読めない） |
 | 見張りの行 `MACHINE#<マシン>` / `STORAGE_WATCH` | 知らせが注意以上の間だけ置き、索引 `purge-pending` に載せる。定期の処理が全体を走査せずに見張るマシンを引く |
 | 記録の行 `MACHINE#<マシン>` / `STORAGE_LOG#<時刻>#<元>` | 追記だけ。元は `machine`（PC が送った推移と出来事）・`owner`（確認。だれが・人か委任か）・`server`（途絶えの理由が分かった）。90 日で消す（TTL） |
 | 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
@@ -49,7 +49,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 | ファイル | 受け持つこと |
 | --- | --- |
-| `storage-notices.ts` | 5 分ごとの計測のたびに、サービスと同じ決まりで知らせるかを決め、PC の OS の通知に出す。サーバーに届かなくても、通知先が無くても出す。利用者が PC を休ませている間に Docker が止まっているのは、異常として知らせない。状態は `storage/alert.json` に残す。通知の文は、最後に受けた利用者の言語と PC の名前で、サービスと同じ文（`storageNoticeText`）にする。まだ受けていなければ PC の名前（`hostname`）と英語 |
+| `storage-notices.ts` | 5 分ごとの計測のたびに、サービスと同じ決まりで知らせるかを決め、PC の OS の通知に出す。サーバーに届かなくても、通知先が無くても出す。利用者が PC を休ませている間に Docker が止まっているのは、異常として知らせない。状態は `storage/alert.json` に残す。通知の文は、最後に受けた利用者の言語と PC の名前で、サービスと同じ文（`storageNoticeText`）にする。まだ受けていなければ PC の名前（`hostname`）と日本語 |
 | `os-notice.ts` | OS の通知を出す（下の表）。出せたか（`shown`・`terminal`・`unavailable`・`failed`）を推移の記録の出来事 `os_notice` に残す |
 | `storage-log.ts` | 推移の記録のうち、サーバーに届かない間に測った空き（`offline` の印の付いた行）と出来事（段階の変わり目・片付け・OS の通知・スリープ）を読み、ハートビートの `storage_log` に載せる。送り終えた所（日付とバイトの位置）を `storage/log-sent.json` に覚え、`storage_log_seen` を受けてから進める |
 | `power-watch.ts` | スリープとシャットダウンを先に知り、`offline_reason` を載せたハートビートを送り終えるまで待つ（下の表） |
@@ -85,8 +85,26 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | どのページでも本文の上の帯（`data-part="storage-banner"`） | 知らせのある自分の PC ごとに 1 行。PC の名前・空き・理由・見込み・利用者にできること 1 つ・「確認した」・「内訳を見る」（所有PC の動作環境）。注意と抑制は確認すると外れ、閉じられる。停止と予備タンクが無いは閉じられず、確認しても「確認済み」を付けて出し続ける。閉じた印は端末に残し、段階が上がれば出し直す。通知先が 1 つも無ければ、通知先の追加を勧める |
 | 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID は出さない）・測った時刻・予備タンクが無いこと・利用者にできること |
 
-- 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
+- 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、[macOS の許可](#macos-の許可の案内) を待っている → 許可の窓に答える、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
 - e2e（`apps/web/e2e/storage-notices.spec.ts`）が、スマートフォン・タブレット・PC の幅で、帯の文・確認・閉じられないこと・所有PC の欄と、横にはみ出さないことを確かめる
+
+## macOS の許可の案内
+
+macOS は、nd ランタイムが Docker Desktop の設定を読むとき、利用者に許可を求める窓を PC に出す（[PC 本体のストレージを測る](machines.md#pc-本体のストレージを測る)）。答えるまでは既定の置き場を測るので、気づけるように案内を出す。どのページにも出る帯には出さない。
+
+| 経路 | 出し方 |
+| --- | --- |
+| 所有PC の一覧と動作環境・セッション一覧・会話のページ（`data-notice="permission"`） | ハートビートの `docker_settings_blocked` が真の間、出し続ける。偽を受けたら消す |
+| Web Push・Slack | 通知の種類 `storage` の `docker_settings_blocked`。マシンの行の値が偽から真に変わったときだけ、通知の行を 1 つ作る |
+| PC の OS の通知 | 偽から真に変わったときだけ出す。知らせたことは `storage/alert.json` に残す |
+
+- **許可を待つ子プロセスは止めずに残し、利用者が答えたら続きを読む**。起き直さなくても、許可された次の見回りで正しい置き場を測れる。止めて読み直す案は、読み直すたびに許可の窓が出るおそれがあるので採らない。nd ランタイムが止まるときは、子プロセスも止める
+- 断られた（`cat` が `Operation not permitted` で終わった）ときは、1 日おきと、起き直したときに読み直す
+- 設定を開くのは macOS の Docker Desktop だけにする。読めた・ファイルが無い・macOS でない・Docker Desktop でないときは偽を送る
+- 登録のページ（R20）は、macOS のコマンドの上に、この窓が出ることと押すボタンを前もって出す
+- 起き直した直後は、読み終えるまで許可の要否が分からない。その間は値を送らず、サービスも PC も前の値を保つ。起き直しや更新のたびに同じ待ちを知らせ直さないためである
+- ストレージの段階とは別に扱い、繰り返しも「確認した」も持たない。許可しないまま使い続けてもよいためである
+- 守られた場所を読まずにデータの置き場を決められるようになったら、この案内を外す
 
 ## 記録
 
