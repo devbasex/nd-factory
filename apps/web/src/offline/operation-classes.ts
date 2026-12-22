@@ -70,6 +70,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "machine_concurrency.update": ONLINE,
   "machine_runtime.update": ONLINE,
   "machine_auto_update.update": ONLINE,
+  "machine_storage_alerts.acknowledge": ONLINE,
   "dev_containers.update": ONLINE,
   "ndf_setting_changes.create": ONLINE,
   "ndf_setting_changes.withdraw": ONLINE,
@@ -94,6 +95,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "consultations.create": ONLINE,
   "consultations.push": ONLINE,
   "consultations.hand": ONLINE,
+  "github_requests.answer": ONLINE,
   "session_editors.open": ONLINE,
   "session_editors.close": ONLINE,
   "session_editors.extend": ONLINE,
@@ -110,6 +112,10 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "organizers.close": ONLINE,
   "organizers.resume": ONLINE,
   "issue_requests.create": ONLINE,
+  // SaaS 管理の書く操作は、確定の直前の SaaS オーナーの確かめに頼るので、つながってから押す（feature-toggles.md の「権限と記録」）
+  "saas_owners.add": ONLINE,
+  "saas_owners.remove": ONLINE,
+  "saas_flags.update": ONLINE,
 };
 
 // 表に無い操作は、つながっていないと押せない側に倒す

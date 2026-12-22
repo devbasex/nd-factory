@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import { composeApp, DEVICE_WAIT_MS, SIGNOUT_CHANNEL, senderFor, senderWithin, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
 import { LOCALE_KEY } from "../src/i18n/locales.ts";
+import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
 import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
@@ -283,6 +284,7 @@ describe("signoutPortOf", () => {
       location: window.location,
       history: window.history,
       sessionStorage: window.sessionStorage,
+      localStorage: window.localStorage,
     } as unknown as SignoutPortDeps["win"];
     const port = signoutPortOf({
       win,
@@ -303,6 +305,13 @@ describe("signoutPortOf", () => {
     const { port } = await portWith(cached);
     port.forgetMemory();
     expect(window.sessionStorage.getItem("nd.link")).toBeNull();
+  });
+
+  it("メモリを捨てるときは、この端末に覚えたパネルの配置も消す", async () => {
+    window.localStorage.setItem(PANEL_LAYOUT_KEY, JSON.stringify({ version: 1, desktop: {} }));
+    const { port } = await portWith(cached);
+    port.forgetMemory();
+    expect(window.localStorage.getItem(PANEL_LAYOUT_KEY)).toBeNull();
   });
 
   it("画面の設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {

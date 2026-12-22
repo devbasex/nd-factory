@@ -102,8 +102,8 @@ describe("置く前の検査（#1442）", () => {
     const ref = await buildPublished(files, REPOSITORY, arch, docker, dir, claudeSite);
     const runs = calls.filter((c) => c[0] === "run");
     expect(runs[0]).toEqual(expect.arrayContaining(["--network", "none", "--user", "0", ref]));
-    // Claude Code・Codex・NDF・code-server がすぐ起動し、Kiro は初めて使うときに配布元から入る
-    expect(runs[1]?.at(-1)).toMatch(/claude --version.*codex --version.*ndf --version.*code-server --version.*kiro-cli --version/);
+    // Claude Code・Codex・NDF がすぐ起動し、Kiro は初めて使うときに配布元から入る
+    expect(runs[1]?.at(-1)).toMatch(/claude --version.*codex --version.*ndf --version.*kiro-cli --version/);
     expect(runs[1]).not.toContain("none");
     expect(calls.findIndex((c) => c[0] === "push")).toBeGreaterThan(calls.lastIndexOf(runs[1]!));
   });

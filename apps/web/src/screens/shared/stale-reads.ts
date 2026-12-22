@@ -23,15 +23,13 @@ export const STALE_READS = {
   "cloud_federations.update": ["projects.get"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
-  // 相談を始めると、テーマの相談のセッションが増える。push の結果は、相談のセッションの行と、書いた後のテーマに出る
+  // ミッションのセッションを始めると、セッションが増える
   "consultations.create": ["session_containers.list", "local_sessions.list"],
-  "consultations.push": ["session_containers.list", "consultation_diffs.list", "themes.get", "themes.list"],
-  // 渡した結果は、相談のセッションの行に出る
-  "consultations.hand": ["session_containers.list"],
   "dev_containers.update": ["dev_containers.list"],
   "github_installations.link": ["github_installations.list"],
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
+  "github_requests.answer": ["github_requests.list"],
   "invitations.accept": ["teams.list", "teams.get", "invitations.list", "seats.list", "projects.list"],
   "invitations.create": ["invitations.list"],
   "invitations.delete": ["invitations.list"],
@@ -48,6 +46,7 @@ export const STALE_READS = {
   "machine_registrations.confirm_code": ["machine_registrations.get", "machines.list"],
   "machine_registrations.create": ["machine_registrations.get", "machines.list"],
   "machine_runtime.update": ["machines.list"],
+  "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
   "machines.create": ["machines.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
@@ -76,6 +75,10 @@ export const STALE_READS = {
   "seats.delete": ["seats.list", "teams.list", "teams.get"],
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
+  // SaaS 管理の変更は、一覧と操作の記録を古くする
+  "saas_flags.update": ["saas_flags.list", "saas_audit_records.list"],
+  "saas_owners.add": ["saas_owners.list", "saas_audit_records.list"],
+  "saas_owners.remove": ["saas_owners.list", "saas_audit_records.list"],
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],

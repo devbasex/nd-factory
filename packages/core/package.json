@@ -28,7 +28,9 @@
     "./session-dockerfile": "./src/session-dockerfile.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
-    "./dispatch": "./src/dispatch/dispatch.ts"
+    "./feature-flags": "./src/feature-flags.ts",
+    "./dispatch": "./src/dispatch/dispatch.ts",
+    "./requirements-file": "./src/requirements-file.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
@@ -48,7 +50,8 @@
     "micromark-extension-gfm": "3.0.0",
     "p-retry": "9.0.0",
     "pino": "10.4.0",
-    "uuid": "14.0.3"
+    "uuid": "14.0.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/mdast": "4.0.4",

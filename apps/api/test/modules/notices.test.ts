@@ -2,7 +2,8 @@ import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { sessionQueueCodec } from "@nd-factory/contracts/rows/local";
-import { noticeKind } from "@nd-factory/contracts/rows/notices";
+import { noticeCodec, noticeKind, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { createClock } from "@nd-factory/core/clock";
@@ -97,6 +98,28 @@ function setup() {
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   return { w, pull, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
 }
+
+describe("所有PC のストレージの通知（#1763）", () => {
+  const FACTS: StorageNoticeFacts = { notice: "stop", machine_name: "acme-pc", free_bytes: 3_000_000_000, forecast_seconds: null, top: [{ name: "outside", bytes: 300_000_000_000 }] };
+  const seedStorageNotice = (s: ReturnType<typeof setup>) =>
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5701)}`, user_id: OWNER, kind: "storage", target_id: MCH, storage: FACTS, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+
+  it("まとめて受け取る通知先にも待たせずに送り、Web Push と Slack に同じ文を出し、押すと所有PC を開く。通知の一覧には並べない", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    const slack = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack.item["destination_id"], digest: true }, false);
+    seedStorageNotice(s);
+    await s.deliver();
+    const text = storageNoticeText(FACTS, "ja");
+    const url = `${ORIGIN}/me/machines?machine=${MCH}&notice=ntc_${uuid(0x5701)}`;
+    expect(phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer)).toEqual({ title: "acme-pc のストレージ", body: text.body, url, tag: MCH, kind: "storage" });
+    expect(JSON.parse(s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "")).toEqual({ text: `${slackPlain(text.title)}\n${slackPlain(text.body)}\n${url}` });
+    expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+});
 
 describe("人を待つものを知らせる（S5-1）", () => {
   it("承認の依頼ができると、始めた人の Web Push と Slack に届き、URL は承認のページを指す", async () => {

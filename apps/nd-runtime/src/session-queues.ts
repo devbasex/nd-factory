@@ -69,10 +69,19 @@ const SUB_ISSUE_TITLE = 'cd "$1" && exec gh issue view "$2" --json title';
 /** 1 回に題を読む Issue の数の上限（リポジトリをまたいで数える）。読めた題は覚えるので、残りは次の回に読む */
 const TITLES_MAX = 5;
 
+/**
+ * 計画が待たせている Issue のラベル（#1864）。`ndf: waiting` は着手の条件待ち（ai-plugins の `run/start_conditions.py` の `LABEL`）、
+ * `ndf: watch` は検証困難から切り出して見張る Issue（`queue/verify_results.py` の `WATCH_LABEL`）。NDF のラベルの名前が変わったらここを直す
+ */
+const PLAN_WAIT_LABELS = ["ndf: waiting", "ndf: watch"];
+/** 待たせている Issue の状態の行の後ろに付ける印 */
+const HELD_MARK = "held";
+/** Issue の状態と、計画が待たせているラベルがあれば後ろに印を、1 行で出す jq の式 */
+const ISSUE_STATE = `.state + (if ([.labels[].name] - ${JSON.stringify(PLAN_WAIT_LABELS)} | length) < (.labels | length) then " ${HELD_MARK}" else "" end)`;
 /** 止まった実行の Issue と PR の状態を 1 行ずつ出す。PR が無ければ Issue だけ */
-const RUN_STATES = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && gh issue view "$1" --json state --jq .state && { [ -z "$2" ] || gh pr view "$2" --json state --jq .state; }';
+const RUN_STATES = `cd "/work/$ND_RELAY_CONTAINER_NAME" && gh issue view "$1" --json state,labels --jq '${ISSUE_STATE}' && { [ -z "$2" ] || gh pr view "$2" --json state --jq .state; }`;
 /** サブリポジトリ（$1）の実行の Issue と PR の状態 */
-const SUB_RUN_STATES = 'cd "$1" && gh issue view "$2" --json state --jq .state && { [ -z "$3" ] || gh pr view "$3" --json state --jq .state; }';
+const SUB_RUN_STATES = `cd "$1" && gh issue view "$2" --json state,labels --jq '${ISSUE_STATE}' && { [ -z "$3" ] || gh pr view "$3" --json state --jq .state; }`;
 /** 1 回に状態を読む実行の数の上限（リポジトリをまたいで数える）と、読み直すまでの長さ（ミリ秒）。GitHub の呼び出しの上限を使い切らないため */
 const STATES_MAX = 5;
 const STATES_EVERY_MS = 5 * 60_000;
@@ -92,8 +101,11 @@ const GITHUB_ORIGIN = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com
 /** origin の URL を GitHub の owner/name にする。GitHub でなければ null */
 export const githubOfOrigin = (url: string): string | null => GITHUB_ORIGIN.exec(url.trim())?.[1] ?? null;
 
-/** 1 つのリポジトリで GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたかで、まだ 1 度も読めていなければ null */
-type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean | null }> };
+/**
+ * 1 つのリポジトリで GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたかで、まだ 1 度も読めていなければ null。
+ * held は、計画が待たせている Issue（PLAN_WAIT_LABELS のラベルがある）か
+ */
+type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean | null; readonly held: boolean }> };
 /**
  * セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない
@@ -133,6 +145,12 @@ const waitSchema = z.looseObject({
   kind: z.string(),
   issues: z.array(z.looseObject({ repo: z.string(), number: z.int() })).nullish().catch(null),
 });
+// スロットの状態と、マージの工程の中の今（#1734）。返さない前の NDF では無い
+const slotSchema = { slot: looseText, merge_phase: looseText };
+/** スロットの状態とマージの工程の中の今を、語として写す。無いものは項目を付けない */
+function slotOf(raw: { slot?: string | null; merge_phase?: string | null }): Pick<QueueItem, "slot" | "merge_phase"> {
+  return { ...(raw.slot == null || raw.slot === "" ? {} : { slot: word(raw.slot) }), ...(raw.merge_phase == null || raw.merge_phase === "" ? {} : { merge_phase: word(raw.merge_phase) }) };
+}
 const queueItemSchema = z.looseObject({
   kind: z.string(),
   name: z.string(),
@@ -147,6 +165,7 @@ const queueItemSchema = z.looseObject({
   waits: z.array(z.unknown()).optional().catch(undefined),
   // locked の項目の、ロックを持つマシンと今の工程。マシンの名前はフロントに出さないので読まない（#1658）
   holder: z.looseObject({ step: looseText }).optional().catch(undefined),
+  ...slotSchema,
 });
 
 const stepSchema = z.looseObject({
@@ -172,6 +191,7 @@ const runItemSchema = z.looseObject({
   started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
   updated_at: z.iso.datetime({ offset: true }),
   step_progress: z.array(z.unknown()).optional().catch(undefined),
+  ...slotSchema,
 });
 
 const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
@@ -234,6 +254,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     position: atLeast(position, 1),
     ...verifiesOf(verifies),
     ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
+    ...slotOf(parsed.data),
     waits:
       waits === undefined
         ? null
@@ -346,6 +367,7 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
     updated_at: new Date(updated_at).toISOString(),
     steps,
+    ...slotOf(parsed.data),
   });
   return run.success ? run.data : null;
 }
@@ -530,16 +552,20 @@ async function readStates(exec: Exec, runs: readonly RepoRun[], facts: IssueFact
   await Promise.all(
     due.map(async ({ repo, run: { issue, pr } }) => {
       const result = await exec.run(shIn(repo, RUN_STATES, SUB_RUN_STATES, String(issue), pr === null ? "" : String(pr)));
-      const [issueState, prState] = result?.code === 0 ? result.stdout.trim().split("\n") : [];
+      const [issueLine, prState] = result?.code === 0 ? result.stdout.trim().split("\n") : [];
+      const [issueState, mark] = issueLine === undefined ? [] : issueLine.split(" ");
       const { states } = factsOf(facts, repo);
-      const known = states.get(issue)?.settled ?? null;
-      states.set(issue, { at: nowMs, settled: issueState === undefined ? known : issueState === "CLOSED" || prState === "MERGED" });
+      const known = states.get(issue);
+      states.set(issue, issueState === undefined ? { at: nowMs, settled: known?.settled ?? null, held: known?.held ?? false } : { at: nowMs, settled: issueState === "CLOSED" || prState === "MERGED", held: mark === HELD_MARK });
     }),
   );
 }
 
-/** 実行に付ける settled。読めていなければ付けない */
-const settledOf = (settled: boolean | null): { settled?: boolean } => (settled === null ? {} : { settled });
+/** 実行に付ける settled と held。読めていなければ付けず、held は計画が待たせているときだけ付ける */
+const settledOf = (state: { readonly settled: boolean | null; readonly held: boolean } | undefined): { settled?: boolean; held?: true } => ({
+  ...(state === undefined || state.settled === null ? {} : { settled: state.settled }),
+  ...(state?.held === true ? { held: true as const } : {}),
+});
 
 type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined };
 
@@ -657,8 +683,8 @@ export async function readSessionQueue(
       ...detailOf(details.get(one)),
       ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
-      // 読めていない実行には付けない。API は、付いていない止まりを会話へ頼まない（#1307）
-      ...settledOf(unfinished.includes(one) ? (known.states.get(run.issue)?.settled ?? null) : null),
+      // 読めていない実行には付けない。API は、付いていない止まりと、計画が待たせている止まりを会話へ頼まない（#1307・#1864）
+      ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
     };
   });
   const items = (plan ?? NO_PLAN).items.map((item) => ({ ...item, ...githubOf(item.repo) }));

@@ -13,7 +13,7 @@ const WIDTHS = [
 ];
 
 /** 表示の速さの上限を見る spec。ほかのテストと並べず、playwright.speed.config.ts で流す */
-export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts", "**/panel-layout-bundle.spec.ts"];
+export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts", "**/panel-layout-bundle.spec.ts", "**/session-tabs-speed.spec.ts"];
 
 /** スマートフォンの機種の枠だけで打つ spec。3 つの幅の枠では打たない */
 export const MOBILE_SPECS = ["**/mobile-layout.spec.ts"];
@@ -33,6 +33,19 @@ export const MOBILE_PROJECT = {
   name: "mobile",
   metadata: { budgetScenes: false },
   use: { ...devices["Pixel 7"] },
+};
+
+/** タッチの端末の枠だけで打つ spec。3 つの幅の枠では打たない */
+export const TOUCH_SPECS = ["**/panel-layout-touch.spec.ts"];
+
+/**
+ * タッチの端末の枠。パネルの配置を描く幅（1024 px 以上）で、指の操作（hasTouch）を持つタブレットを真似る。Dockview のタッチの操作を確かめる
+ * （docs/nd-factory/panel-layout.md）。手数の目標の場面を打たないので、待ち時間の記録の幅に数えない
+ */
+const TOUCH_PROJECT = {
+  name: "touch",
+  metadata: { budgetScenes: false },
+  use: { ...devices["Desktop Chrome"], viewport: { width: 1194, height: 834 }, hasTouch: true },
 };
 
 /** ダミーの mode の配信物を出すサーバー */
@@ -78,6 +91,10 @@ export default defineConfig({
     serviceWorkers: "block",
     trace: "retain-on-failure",
   },
-  projects: [...widthProjects([...SPEED_SPECS, ...MOBILE_SPECS, ...SCREEN_SPECS]), { ...MOBILE_PROJECT, testMatch: MOBILE_SPECS }],
+  projects: [
+    ...widthProjects([...SPEED_SPECS, ...MOBILE_SPECS, ...SCREEN_SPECS, ...TOUCH_SPECS]),
+    { ...MOBILE_PROJECT, testMatch: MOBILE_SPECS },
+    { ...TOUCH_PROJECT, testMatch: TOUCH_SPECS },
+  ],
   webServer: [PROD_SERVER, DUMMY_SERVER],
 });

@@ -61,6 +61,8 @@ const sessionContainer = z.strictObject({
   resumed_at: at.optional(),
   // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
   restarting: z.literal(true).optional(),
+  // 待機モード（計画の見張りとバトラーを止めて休んでいる）に入った時刻（#1568。session-restarts.md の「待機モード」）。動いていて待機モードにいるときだけある
+  standby_at: at.optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
@@ -278,18 +280,16 @@ const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" 
 const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
-// ticket は 60 秒で切れ、エディターのページが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
+// ticket は 60 秒で切れ、エディターのパネルが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
 const editorOpened = z.strictObject({
   editor_id: idOf("edt"),
   session_id: idOf("ses"),
   relay_url: z.url({ protocol: /^wss$/ }),
-  editor_origin: z.url({ protocol: /^https$/ }),
   ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   ticket_expires_at: at,
 });
 const EDITOR = `edt_${uuid(0xed01)}`;
 const RELAY_URL = "wss://relay.example.com/acme-dev-ws";
-const EDITOR_ORIGIN = "https://editor.example.com";
 // 見本のチケット（作り物の値）
 const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 // 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
@@ -472,7 +472,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okItem(editorOpened),
     reasons: EDITOR_REASONS,
     examples: {
-      normal: [one({ editor_id: EDITOR, session_id: container(1, {}).session_id, relay_url: RELAY_URL, editor_origin: EDITOR_ORIGIN, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" })],
+      normal: [one({ editor_id: EDITOR, session_id: container(1, {}).session_id, relay_url: RELAY_URL, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" })],
       edge: [],
     },
   }),

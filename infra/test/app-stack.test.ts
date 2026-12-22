@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
@@ -9,7 +9,7 @@ import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
+import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, FEATURE_FLAG_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
 import { checkTemplateStage } from "../lib/assembly-check.ts";
 import { confirmationStage } from "../lib/confirmation-stage.ts";
@@ -171,7 +171,6 @@ describe("AppStack（client_id なし）", () => {
         "COGNITO_AUTHORIZE_URL",
         "COGNITO_TOKEN_URL",
         "COGNITO_USER_POOL_ID",
-        "EDITOR_ORIGIN",
         "EDITOR_RELAY_ENDPOINT",
         "EDITOR_RELAY_URL",
         "EDITOR_TABLE",
@@ -188,9 +187,12 @@ describe("AppStack（client_id なし）", () => {
         "ND_RUNTIME_DOWNLOAD_URL",
         "ND_RUNTIME_MIN_VERSION",
         "ND_RUNTIME_SHA256",
+        "ND_SETUP_SHA256",
+        "ND_SETUP_URL",
         "NOTICES_TABLE",
         "NOTIFY_SECRET_PREFIX",
         "PROJECTS_TABLE",
+        "SAAS_TABLE",
         "SECRETS_KEY_ID",
         "SECRETS_TABLE",
         "SPRINTS_TABLE",
@@ -255,7 +257,7 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets・editor-tickets の 12 で、db-teams などは残る", () => {
+  it("DynamoDB の表は db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets・db-saas・editor-tickets の 13 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-db-audit",
@@ -265,6 +267,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-local",
       "acme-test-db-notices",
       "acme-test-db-projects",
+      "acme-test-db-saas",
       "acme-test-db-secrets",
       "acme-test-db-sprints",
       "acme-test-db-teams",
@@ -359,13 +362,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しと GitHub への書き込みの依頼とストレージの通知の確認の 59 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しと、SaaS 管理の 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(21 + 59 + 29 + 4 + 7 + 3 + 8 + 1 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -666,7 +669,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     ).length;
   // 次の機能の許可を足す余裕を残す上限
   const ROOMY_POLICY_SIZE = 7_500;
-  const TABLE_ACTIONS = ["ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
+  const TABLE_ACTIONS = ["BatchGetItem", "ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
   let built: Built;
   let policies: { id: string; document: { Statement: PolicyStatementJson[] } }[];
   beforeAll(() => {
@@ -685,7 +688,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   // 関数が表に対して持つ操作。索引の ARN だけの許可は数えない
   const tableActions = (fn: string, table: string): string[] => {
     const arn = JSON.stringify({ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] });
-    const all = [...TABLE_ACTIONS, "BatchGetItem", "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
+    const all = [...TABLE_ACTIONS, "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
     return all.filter((action) =>
       statementsFor(built.template, functionNamed(built.template, fn), `dynamodb:${action}`).some((s) => [s["Resource"]].flat().some((r) => JSON.stringify(r) === arn)),
     );
@@ -698,12 +701,12 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   });
 
   it("api-fn は表ごとに使う操作だけを持ち、索引を引け、操作の記録は追記と一覧だけ", () => {
-    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local"]) {
+    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local", "saas"]) {
       expect(tableActions("acme-test-api-fn", table), table).toEqual(TABLE_ACTIONS);
     }
     expect(tableActions("acme-test-api-fn", "audit")).toEqual(["PutItem", "Query"]);
     const queries = JSON.stringify(statementsFor(built.template, functionNamed(built.template, "acme-test-api-fn"), "dynamodb:Query"));
-    for (const table of ["teams", "projects", "sprints", "decisions", "local"]) {
+    for (const table of ["users", "teams", "projects", "sprints", "decisions", "local"]) {
       const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] }, "/index/*"]] };
       expect(queries, table).toContain(JSON.stringify(index));
     }
@@ -818,14 +821,14 @@ function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeB
 describe("AppStack の手元のマシンと手元の会話の資源", () => {
   const built = buildLocal();
 
-  it("表 local は TTL と索引 purge-pending を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
+  it("表 local は TTL と索引 purge-pending・local-sessions を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
     const { id, resource } = tableNamed(built.template, "acme-test-db-local");
     expect(id.startsWith("DbLocal")).toBe(true);
     expect(resource.DeletionPolicy).toBe("Retain");
     const props = resource.Properties as Record<string, unknown>;
     expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
     const indexes = props["GlobalSecondaryIndexes"] as { IndexName: string }[];
-    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending"]);
+    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending", "local-sessions"]);
     const replica = (props["Replicas"] as { SSESpecification?: { KMSMasterKeyId: unknown } }[])[0]!;
     expect(JSON.stringify(replica.SSESpecification?.KMSMasterKeyId)).toContain("LocalKey");
     expect(props["SSESpecification"]).toEqual({ SSEEnabled: true, SSEType: "KMS" });
@@ -871,7 +874,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのページだけ）", () => {
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのオリジンだけ）", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
@@ -973,11 +976,21 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
     new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
     const out = app.synth().directory;
-    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
+    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`)))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
-    // フロント・nd ランタイムの配布物・エディターのページの 3 つ
+    // 登録のスクリプト nd-setup.sh も同じ決まりで置き、URL と値を渡す（#1718）
+    const setup = readFileSync(join(dirname(tempNdRuntimeBundle(content)), "nd-setup.sh"));
+    const setupSha = createHash("sha256").update(setup).digest("hex");
+    expect(variables["ND_SETUP_SHA256"]).toBe(setupSha);
+    expect(JSON.stringify(variables["ND_SETUP_URL"])).toContain(`/downloads/nd-setup-${setupSha.slice(0, 12)}.sh`);
+    const setupFile = join(out, readdirSync(out).find((d) => existsSync(join(out, d, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`)))!, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`);
+    expect(readFileSync(setupFile)).toEqual(setup);
+    // コンテナの部分も同じ決まりで置く（#1765）
+    const containerSha = createHash("sha256").update(readFileSync(join(dirname(tempNdRuntimeBundle(content)), "nd-runtime-container.mjs"))).digest("hex");
+    expect(readdirSync(out).some((d) => existsSync(join(out, d, "downloads", `nd-runtime-container-${containerSha.slice(0, 12)}.mjs`)))).toBe(true);
+    // フロント・nd ランタイムの配布物の 2 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments).toHaveLength(3);
+    expect(deployments).toHaveLength(2);
     // 古い版のファイルを消さない
     expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
   });
@@ -1035,7 +1048,7 @@ describe("AppStack のセッションのエディターの中継", () => {
       const manage = statementsFor(built.template, fn, "execute-api:ManageConnections").filter((st) => JSON.stringify(st["Resource"]).includes(relayApi().id));
       expect([name, manage.length]).toEqual([name, 1]);
       const variables = variablesOf(fn);
-      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
+      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
       expect(variables["EDITOR_TABLE"]).toEqual({ Ref: tableId });
     }
   });
@@ -1064,14 +1077,16 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
   });
 
-  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数がそのオリジンを受ける", () => {
+  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数はフロントのオリジンを受ける", () => {
     const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
     const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
     expect(config.Aliases).toBeUndefined();
     expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
     const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
     expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
-    expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
+    // エディターのパネルはフロントのオリジンから中継へつなぐ（session-editor.md の「決めたこと」のオリジン）
+    expect(variablesOf(relay())["WEB_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
+    expect(variablesOf(relay())["EDITOR_ORIGIN"]).toBeUndefined();
   });
 
   it("エディターのオリジンの応答には、viewer response の関数がフロントのオリジンと中継の URL を入れた CSP を付ける", () => {
@@ -1086,31 +1101,10 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(code).toContain("https://open-vsx.org");
   });
 
-  it("エディターのページはフロントの置き場に載せず、エディターの置き場へ設定の値（フロントのオリジンと中継の URL）とともに載せる", () => {
+  it("エディターのオリジンの置き場には何も載せない", () => {
     const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    const editor = deployments.filter((r) => JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("EditorBucket"));
-    expect(editor).toHaveLength(1);
-    const props = editor[0]!.Properties!;
-    expect(JSON.stringify(props["DistributionId"])).toContain("EditorDistribution");
-    const markers = JSON.stringify(props["SourceMarkers"]);
-    expect(markers).toContain(webDistribution(built.template).id);
-    expect(markers).toContain(relayApi().id);
-    expect(props["SystemMetadata"]).toEqual({ "cache-control": "no-cache" });
-    expect(props["DistributionPaths"]).toEqual(["/*"]);
-    expect(props["WaitForDistributionInvalidation"]).toBe(false);
-  });
-
-  it("フロントのアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
-    // アセットの写しを見るので、写しを飛ばす newApp は使わない
-    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-    const out = app.synth().directory;
-    const assets = readdirSync(out).filter((d) => d.startsWith("asset.")).map((d) => join(out, d));
-    const web = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>test</title>"));
-    expect(web).toHaveLength(1);
-    expect(existsSync(join(web[0]!, "editor"))).toBe(false);
-    const editor = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>editor</title>"));
-    expect(editor).toHaveLength(1);
+    expect(deployments.length).toBeGreaterThan(0);
+    expect(deployments.filter((r) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {
@@ -1199,6 +1193,8 @@ describe("AppStack の人の確定の段階", () => {
       (r) => r.Type === "AWS::Lambda::Function" && r.Properties["FunctionName"] === "acme-test-api-fn",
     );
     expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_CONFIRMATION_STAGE"]).toBe(stage);
+    // SaaS 管理ページに出す環境の種類は、設定に書いた設置だけが持つ（#1752）
+    expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_ENVIRONMENT_KIND"]).toBe(settings.environment_kind);
     expect(checkTemplateStage(template, confirmationStage(settings))).toEqual([]);
     // 違う段階を期待すると止まる
     expect(checkTemplateStage(template, stage === "ai" ? "human" : "ai")).not.toEqual([]);

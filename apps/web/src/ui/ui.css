@@ -138,6 +138,11 @@ textarea {
   align-items: center;
   gap: var(--space-4);
 }
+/* URL が指していないパネルの題は h2 にするが、見た目は h1 とそろえる（ui/top-bar.tsx） */
+.nd-top h2 {
+  font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
+}
 .nd-badge {
   display: inline-flex;
   gap: var(--space-1);
@@ -703,6 +708,14 @@ textarea {
   margin-block-start: var(--space-2);
   padding-block-start: var(--space-2);
 }
+/* GitHub への書き込みの依頼のカード */
+.nd-github-request {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
 .nd-image-button {
   padding: 0;
   border: 0;
@@ -736,6 +749,21 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+/* 所有PC のストレージの通知の帯（#1763）。PC ごとに 1 行。文とボタンは狭い幅で折り返す */
+.nd-storage-banner {
+  flex-direction: column;
+}
+.nd-storage-line,
+.nd-storage-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-storage-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
 :root {
@@ -2018,6 +2046,48 @@ main > [data-part="signout"] {
   border: 0;
   background: none;
 }
+/* 録音中の 1 行の赤い点と、声の大きさの棒。認識は声の大きさを返さないので、声が聞こえている間だけ棒を動かす */
+.nd-voice-dot {
+  display: inline-block;
+  inline-size: 0.625em;
+  block-size: 0.625em;
+  border-radius: 50%;
+  background: var(--color-danger-ink);
+  animation: nd-pulse 1.2s ease-in-out infinite;
+}
+.nd-voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 1em;
+  vertical-align: middle;
+}
+.nd-voice-level > i {
+  inline-size: 3px;
+  block-size: 30%;
+  border-radius: 2px;
+  background: var(--color-primary-bg);
+}
+.nd-voice-level[data-speaking="true"] > i {
+  animation: nd-voice-bar 0.9s ease-in-out infinite;
+}
+.nd-voice-level > i:nth-child(2n) {
+  animation-delay: -0.3s;
+}
+.nd-voice-level > i:nth-child(3n) {
+  animation-delay: -0.6s;
+}
+@keyframes nd-voice-bar {
+  50% {
+    block-size: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-voice-dot,
+  .nd-voice-level[data-speaking="true"] > i {
+    animation: none;
+  }
+}
 /* 開くと、下に並ぶ文ごとにボタンがある */
 .nd-dock-line:has(> details[open]) > .nd-sent-actions {
   display: none;
@@ -2434,6 +2504,15 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-queue-band > [data-group="failed"] {
   color: var(--color-tone-failed-text);
 }
+/* 待機モード（#1568）。狭い幅でも件数を押し出さないよう、縮めて省略する。補足（文を送れば戻ること）は title でも読める */
+.nd-queue-band > [data-group="standby"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nd-queue-band > [data-group="standby"] > [data-part="standby-note"] {
+  margin-inline-start: var(--space-2);
+}
 /* 承認を読めない知らせ（#1608）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
 .nd-queue-band > [data-group="approvals-unreadable"] {
   min-inline-size: 0;
@@ -2476,7 +2555,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
-/* 確認の Issue に添える短い語 */
+/* 確認の Issue の題の前に添える、確かめる元の Issue の番号。行に収まらなければ名前の欄ごと省略する（全部はツールチップと実行の詳細で読む） */
 .nd-queue-tag {
   padding-inline: var(--space-1);
   border: 1px solid var(--color-border);
@@ -3288,7 +3367,7 @@ input.nd-head-name {
     margin-inline-end: var(--nd-panel-space);
   }
 }
-/* セッションのエディターのパネル。VS Code の枠を、見出しの下の高さいっぱいに広げる。
+/* セッションのエディターのパネル。本文を、見出しの下の高さいっぱいに広げる。
    「広げる」「戻す」は会話の横に並べられる幅（1024 px 以上）だけに出す。それより狭い幅では、初めから会話を覆う */
 .nd-panel[data-panel="editor"] {
   display: flex;
@@ -3306,17 +3385,146 @@ input.nd-head-name {
   flex: 1;
   flex-direction: column;
   min-block-size: 0;
+  min-inline-size: 0;
 }
 .nd-editor > .nd-note,
 .nd-editor-block {
   margin: 0;
   padding: var(--space-2) var(--space-4);
 }
-.nd-editor-frame {
-  display: block;
+/* エディターの本文（CodeMirror 6）。ファイルのタブ・知らせの帯・本文・状態の行を縦に並べ、本文だけが送る。色はトークンの変数だけで付ける */
+.nd-editor-doc {
+  display: flex;
   flex: 1;
-  inline-size: 100%;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.nd-editor-doc[hidden],
+.nd-editor-code[hidden] {
+  display: none;
+}
+.nd-editor-tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-side);
+}
+.nd-editor-tab {
+  flex: none;
+  min-block-size: 2rem;
+  padding: 0 var(--space-3);
   border: 0;
+  border-inline-end: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: var(--font-size-note);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-editor-tab[aria-current="page"] {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.nd-editor-banner {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-editor-banner > p {
+  flex: 1 1 14rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-editor-empty {
+  margin: auto;
+  padding: var(--space-4);
+  color: var(--color-muted);
+  text-align: center;
+}
+.nd-editor-code {
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.nd-editor-code > .cm-editor {
+  block-size: 100%;
+}
+.nd-editor-merge {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.nd-editor-merge-heads {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  border-block-end: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-editor-merge-heads > span {
+  padding: var(--space-1) var(--space-3);
+}
+.nd-editor-merge-body {
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+}
+.nd-editor-merge-body .cm-merge-a .cm-changedLine,
+.nd-editor-merge-body .cm-deletedChunk {
+  background: var(--color-tone-failed-bg);
+}
+.nd-editor-merge-body .cm-merge-b .cm-changedLine {
+  background: var(--color-tone-waiting-bg);
+}
+.nd-editor-status {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  min-block-size: 1.75rem;
+  padding: 0 var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-editor-path {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 保存のボタンは狭い幅だけに出す。広い幅では Ctrl S（⌘ S）で保存する */
+.nd-editor-save {
+  display: none;
+}
+@media (max-width: 639px) {
+  .nd-editor-status {
+    padding: var(--space-2);
+  }
+  .nd-editor-cursor {
+    display: none;
+  }
+  .nd-editor-save {
+    display: contents;
+  }
+  .nd-editor-tab {
+    min-block-size: 2.75rem;
+  }
 }
 .nd-editor-wide {
   display: none;
@@ -3335,16 +3543,6 @@ input.nd-head-name {
 }
 .nd-decide h3 {
   margin-block-start: 0;
-}
-.nd-approval-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin-block: var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 3px solid var(--color-border);
-  overflow-wrap: anywhere;
 }
 .nd-context-limit {
   border-radius: var(--radius-base);
@@ -3607,9 +3805,12 @@ li[data-step-state="done"] .nd-setup-no {
 }
 
 /* 文書ビューア（R22。documents.md）。左の列に文書の一覧、残りの幅に本文を出す */
-.nd-docs-list h2 {
+.nd-docs-list :is(h2, h3) {
   font-size: var(--font-size-body);
   margin-block: var(--space-4) var(--space-1);
+}
+.nd-docs-list > section:first-child > h2 {
+  margin-block-start: 0;
 }
 .nd-docs-list ul,
 .nd-docs-contents ul {
@@ -3851,21 +4052,20 @@ li[data-step-state="done"] .nd-setup-no {
     max-inline-size: none;
   }
 }
-@media (min-width: 1440px) {
-  .nd-docs-columns:has(> .nd-docs-contents) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 16rem;
-    gap: var(--space-6);
-  }
-  .nd-docs-contents {
-    grid-column: 2;
-    grid-row: 1;
-    position: sticky;
-    inset-block-start: calc(var(--nd-column-top) + var(--space-3));
-    align-self: start;
-    max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
-    overflow-y: auto;
-  }
+/* 本文の欄が広ければ、目次を本文の右に並べる（幅は documents/document-view.tsx が測る） */
+.nd-docs-columns[data-wide="true"]:has(> .nd-docs-contents) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: var(--space-6);
+}
+.nd-docs-columns[data-wide="true"] > .nd-docs-contents {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  inset-block-start: calc(var(--nd-column-top) + var(--space-3));
+  align-self: start;
+  max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
+  overflow-y: auto;
 }
 /* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
 .nd-panel-tabs {
@@ -3881,160 +4081,25 @@ li[data-step-state="done"] .nd-setup-no {
   font-weight: 700;
 }
 
-/* ミッションモード（docs/nd-factory/mission-mode.md）。切り替えはヘッダーのロゴの右に置き、今の枠の側を塗る */
-.nd-mode-switch {
-  display: inline-flex;
-  flex: none;
-  gap: var(--space-1);
-}
-.nd-mode-switch > button {
-  min-block-size: var(--size-target-min);
-  padding-inline: var(--space-2);
-  border: 1px solid var(--color-header-muted);
-  cursor: pointer;
-}
-.nd-mode-switch > button[aria-pressed="true"] {
-  background: var(--color-header-text);
-  color: var(--color-header-bg);
-}
-/* スマートフォンのチャットモードは幅が足りないので、移る先の「ミッション」だけを出す */
-@media (max-width: 639px) {
-  .nd-mode-switch {
-    gap: 0;
-  }
-  .nd-mode-switch > button {
-    padding-inline: var(--space-1);
-  }
-  .nd-mode-switch[data-mode="chat"] > [data-nav="mode-chat"] {
-    display: none;
-  }
-}
-/* 急ぎの判断の帯。ヘッダーの下に 1 行だけ。360 px でも 60 px を超えない */
-.nd-urgent-band {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  max-block-size: 60px;
-  padding: var(--space-2) var(--space-4);
-  overflow: hidden;
-  background: var(--color-tone-waiting-bg);
-  color: var(--color-tone-waiting-text);
-}
-.nd-urgent-band > a {
-  min-inline-size: 0;
-  overflow: hidden;
-  color: inherit;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nd-urgent-band > .nd-note {
-  flex: none;
-  color: inherit;
-}
-/* 最初の画面。主（前回の仕事の続き）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
-.nd-mission {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-}
-.nd-mission-side {
-  order: -1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.nd-mission-work {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-inline-size: 860px;
-}
+/* ミッションのセッションの開始のページ（docs/nd-factory/mission-work.md の「今のページの扱い」）。前回の続きのテーマを囲む */
 .nd-mission-continue {
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   background: var(--color-surface);
 }
-.nd-mission-state:empty {
-  display: none;
-}
-.nd-mission-runs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.nd-mission-side h2 {
-  font-size: var(--font-size-body);
-}
-@media (min-width: 640px) {
-  /* 左ペインと下端の帯を置かないので、本文だけの 1 列にする */
-  :root:has(.nd-frame[data-mode="mission"]) {
-    --nd-bar-height: env(safe-area-inset-bottom, 0px);
-  }
-  .nd-frame[data-mode="mission"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .nd-mission {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
-  .nd-mission-side {
-    order: 0;
-  }
-}
-@media (min-width: 1024px) {
-  .nd-mission {
-    grid-template-columns: minmax(0, 1fr) 320px;
-  }
-}
-
-/* テーマの画面（R24）の、左の文書と右の相談。狭い画面では、文書と相談のどちらかを切り替えて出す */
-.nd-theme-split {
-  display: grid;
-  gap: var(--space-6);
-  min-inline-size: 0;
-}
-.nd-theme-doc,
-.nd-theme-talk {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-.nd-consult-diff {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-base);
-  padding: var(--space-3);
-  margin-block-end: var(--space-4);
-}
-.nd-consult-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-@media (max-width: 1023px) {
-  .nd-theme-split[data-side="doc"] > .nd-theme-talk,
-  .nd-theme-split[data-side="talk"] > .nd-theme-doc {
-    display: none;
-  }
-}
-@media (min-width: 1024px) {
-  .nd-theme-sides {
-    display: none;
-  }
-  .nd-theme-split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
 /* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
    明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
 .nd-panels {
-  --dv-group-view-background-color: var(--color-surface);
-  --dv-tabs-and-actions-container-background-color: var(--color-side);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--color-surface);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--color-side);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--color-surface);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--color-side);
+  /* 組の背景は、1024 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色（--nd-tab-ground）とつながる */
+  --dv-group-view-background-color: var(--color-ground);
+  /* タブの列は中身の背景（--color-ground・--color-side）のどちらとも違う色にし、選ばれているタブを中身とつなげて浮かせる */
+  --dv-tabs-and-actions-container-background-color: var(--color-selected);
+  /* タブの形と色は、タブの中の .dv-default-tab が描く（下の「タブの形」） */
+  --dv-activegroup-visiblepanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-color: var(--color-text);
   --dv-activegroup-hiddenpanel-tab-color: var(--color-muted);
   --dv-inactivegroup-visiblepanel-tab-color: var(--color-muted);
@@ -4055,23 +4120,169 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-slot {
   display: contents;
 }
-/* 初めの配置（1024 px 以上。screens/frame/panel-layout.tsx）。動かせるようにするまで（子の Issue 2）は、並べ方と幅を今の枠の格子（--nd-side・--nd-panel-space）が決める。
-   描き先を囲む Dockview の箱は並べ方に箱を足さず、描き先は枠の格子へそのまま並ぶ。境目・タブの列・読み上げの欄など、ほかの箱は出さない */
-.nd-panels-root,
-.nd-panels-root :has(.nd-slot) {
-  display: contents !important;
+/* パネルの配置（1024 px 以上。screens/frame/panel-layout.tsx）。ヘッダーと下端の帯の間を Dockview が並べ、ページはスクロールしない。
+   中身はパネルの中でスクロールする。左ペインを閉じている間は、開くボタンだけの細い列を配置の左に置く */
+/* 幅が 1024 px を下回ってから配置を外すまでの間も、Dockview が前の幅で描いた箱でページを横に広げない */
+.nd-panels-root {
+  /* hidden と違い、スクロールする箱にしない。フォーカスで配置の全体が送られない */
+  overflow: clip;
+  min-inline-size: 0;
 }
-.nd-panels-root :not(:has(.nd-slot), .nd-slot, .nd-slot *),
-.nd-panels-root :has(.nd-slot)::before,
-.nd-panels-root :has(.nd-slot)::after {
-  display: none !important;
-}
-/* パネルの間の線は、Dockview の境目の色で引く */
-.nd-panels .nd-side {
-  border-inline-end-color: var(--dv-separator-border);
-}
-.nd-panels .nd-panel {
-  border-inline-start-color: var(--dv-separator-border);
+@media (min-width: 1024px) {
+  .nd-frame:has(> .nd-panels-root) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    block-size: 100dvh;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+  .nd-frame[data-side="open"]:has(> .nd-panels-root) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-frame:has(> .nd-panels-root) > .nd-header {
+    position: static;
+  }
+  .nd-panels-root {
+    grid-column: -2;
+    min-block-size: 0;
+    block-size: 100%;
+  }
+  .nd-frame:has(> .nd-panels-root) > .nd-slot > .nd-side {
+    position: static;
+    block-size: 100%;
+  }
+  /* パネルの中では、上に留めるものはパネルの上端に、下に留めるものはパネルの下端にそろえる */
+  .nd-panels {
+    --nd-top-space: 0px;
+    --nd-column-top: var(--nd-update-height);
+    --nd-bar-height: 0px;
+    /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
+    --nd-visible-height: 100cqb;
+    /* 補助パネルは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
+    --nd-panel-space: var(--space-6);
+  }
+  .nd-panels .nd-slot,
+  .nd-panels .dv-content-container > .nd-slot {
+    display: block;
+    block-size: 100%;
+  }
+  .nd-panels .nd-side {
+    position: static;
+    block-size: 100%;
+    border-inline-end: 0;
+  }
+  .nd-panels .nd-body {
+    position: relative;
+    block-size: 100%;
+    overflow-y: auto;
+    container-type: size;
+  }
+  /* ページの代わりにこの欄がスクロールするので、フォーカスで送った要素を、下に留めた会話の下端の領域（.nd-chat-dock）の下端の余白の下へ隠さない。
+     その領域の中の入力欄へフォーカスしたときに会話を送らないよう、余白の分だけにする */
+  .nd-panels .nd-body:has(.nd-chat-dock) {
+    scroll-padding-block-end: var(--space-2);
+  }
+  /* 補助パネルは隣のパネルにあり、会話に重ならないので、会話の右に余白を足さない */
+  .nd-panels .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
+    padding-inline-end: var(--nd-panel-space);
+  }
+  .nd-panels .nd-panel {
+    position: static;
+    inline-size: 100%;
+    max-inline-size: none;
+    min-inline-size: 0;
+    block-size: 100%;
+    overflow-y: auto;
+    border-inline-start: 0;
+  }
+  .nd-panels .nd-panel-toggle {
+    position: static;
+  }
+  .nd-panels .nd-panel-head {
+    padding-inline-end: var(--space-2);
+  }
+  /* タブの形（panel-layout.md の「動かし方」）。押せる所（.dv-tab）は列の高さいっぱいに保ち、上に間を空けて、中の .dv-default-tab にタブの形を描く。
+     選ばれているタブは上の左右の角を丸め、上と左右に細い枠を付け、下は中身とつなげて中身の背景の色にする。選ばれていないタブは列の色のまま */
+  .nd-panels .dv-groupview {
+    --nd-tab-ground: var(--color-ground);
+  }
+  .nd-panels .dv-groupview:has(> .dv-content-container [data-panel-host="session"]) {
+    --nd-tab-ground: var(--color-side);
+  }
+  .nd-panels .dv-tabs-container > .dv-tab {
+    padding: var(--space-1) 0 0;
+  }
+  .nd-panels .dv-tabs-container > .dv-tab::after {
+    border-start-start-radius: var(--radius-base);
+    border-start-end-radius: var(--radius-base);
+  }
+  /* 隣り合うタブの間の区切り（Dockview の ::before）は、タブの形の高さに合わせる */
+  .nd-panels .dv-tabs-container.dv-horizontal > .dv-tab:not(:first-child)::before {
+    inset-block-start: var(--space-1);
+    block-size: calc(100% - var(--space-1));
+  }
+  .nd-panels .dv-tab .dv-default-tab {
+    box-sizing: border-box;
+    padding: calc(var(--space-1) / 2) var(--space-2);
+    border-start-start-radius: var(--radius-base);
+    border-start-end-radius: var(--radius-base);
+  }
+  .nd-panels .dv-tab.dv-inactive-tab .dv-default-tab:hover {
+    background: var(--color-hover);
+  }
+  .nd-panels .dv-tab.dv-active-tab .dv-default-tab {
+    background: var(--nd-tab-ground);
+    box-shadow:
+      inset 0 1px 0 var(--color-border),
+      inset 1px 0 0 var(--color-border),
+      inset -1px 0 0 var(--color-border);
+  }
+  /* フォーカスのある組は、選ばれているタブの上端の線で示す。線はタブの丸みに沿い、タブの幅いっぱいに出る */
+  .nd-panels .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tab.dv-active-tab .dv-default-tab {
+    box-shadow:
+      inset 0 2px 0 var(--color-focus),
+      inset 1px 0 0 var(--color-border),
+      inset -1px 0 0 var(--color-border);
+  }
+  /* プレビューのタブは題を斜体で出す。次に一覧で選んだ会話と入れ替わる（panel-layout.md の「セッションのタブ」） */
+  .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
+    font-style: italic;
+  }
+  .nd-panels .dv-default-tab-action .nd-icon {
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+  }
+  .nd-panels .dv-sash:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -1px;
+    background: var(--color-focus);
+  }
+  .nd-panels .nd-layout-menu {
+    position: relative;
+    align-self: center;
+  }
+  .nd-panels .nd-layout-menu > .nd-menu-button {
+    min-inline-size: var(--size-target-fine);
+    min-block-size: var(--size-target-fine);
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+  /* 指で触れる端末では、タブの列と「⋯」を指で押せる大きさにする */
+  @media (any-pointer: coarse) {
+    .nd-panels {
+      --dv-tabs-and-actions-container-height: var(--size-target-min);
+    }
+    .nd-panels .nd-layout-menu > .nd-menu-button {
+      min-inline-size: var(--size-target-min);
+      min-block-size: var(--size-target-min);
+    }
+  }
+  .nd-panels .nd-layout-menu > .nd-menu-panel {
+    position: fixed;
+    inset-inline-end: auto;
+    z-index: 3;
+  }
 }
 
 /* 会話の入力欄の命令の候補（local-conversation.md の「命令の候補」）。欄の上に開き、欄と送るボタンを隠さない。入りきらない分は一覧の中で送る */

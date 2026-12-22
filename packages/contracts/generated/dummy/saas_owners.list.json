@@ -1,0 +1,60 @@
+{
+  "operation": "saas_owners.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "display_name": "acme",
+          "added_at": "2026-01-02T00:00:00.000Z"
+        },
+        {
+          "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b002",
+          "display_name": "acme-dev",
+          "added_at": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+          "display_name": "oooooooooooooooooooooooooooooooo",
+          "added_at": "2026-01-02T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -2,10 +2,11 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { userPurgeMarkCodec, PURGE_PENDING } from "@nd-factory/contracts/rows/local";
 import { cognitoSubjectCodec, loginCodec, loginSubjectCodec, userCodec, type LoginRow } from "@nd-factory/contracts/rows/users";
 import { deleteIfVersion, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
+import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import type { UserModuleDeps } from "./index.ts";
+import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
+import type { SaasOwnerHooks, UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { partitionRows } from "./move.ts";
 import { deleteCognitoUser } from "./unlink.ts";
@@ -28,7 +29,7 @@ type Refusal = { readonly status: number; readonly reason: string };
 // 消すログイン。username は Cognito の利用者の名前（対応の行が無ければ null で、Cognito を呼ばない）
 type DeletedLogin = { readonly cognitoSub: string; readonly username: string | null };
 
-type UserDeletePlan = { readonly ok: true; readonly writes: TransactItem[]; readonly logins: readonly DeletedLogin[] } | ({ readonly ok: false } & Refusal);
+type UserDeletePlan = { readonly ok: true; readonly writes: TransactItem[]; readonly logins: readonly DeletedLogin[]; readonly saas: readonly AuditSaasChange[] } | ({ readonly ok: false } & Refusal);
 
 const refuse = (status: number, reason: string): UserDeletePlan => ({ ok: false, status, reason });
 
@@ -40,11 +41,26 @@ const deleteRead = <L>(loaded: Loaded<L>, onConflict: "version_mismatch" | "stat
     onConflict,
   });
 
+/** ログインの組 1 つについて、その行と、この利用者のものである IdP の主体の行・Cognito の対応の行を消す件と、消すログインを組む */
+async function planLoginDelete(db: Db, userId: Id<"usr">, raw: StoredRow): Promise<{ readonly writes: TransactItem[]; readonly login: DeletedLogin }> {
+  const writes: TransactItem[] = [];
+  const read = readRow(loginCodec, raw);
+  if (!read.ok) throw new Error(`ログインの組の行の形が合わない: ${read.reason}`);
+  const login: LoginRow = read.row;
+  writes.push(deleteRead({ row: login, raw, stored: read.stored }, "state_mismatch"));
+  const subject = await load(db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
+  if (subject !== null && subject.row.user_id === userId) writes.push(deleteRead(subject, "state_mismatch"));
+  const binding = await load(db, cognitoSubjectCodec, { pk: `COGNITO#${login.cognito_sub}`, sk: "COGNITO" });
+  const bound = binding !== null && binding.row.user_id === userId ? binding : null;
+  if (bound !== null) writes.push(deleteRead(bound, "state_mismatch"));
+  return { writes, login: { cognitoSub: login.cognito_sub, username: bound?.row.cognito_username ?? null } };
+}
+
 /**
  * 書く前の照合と、確定の書き込みの組み立て。上から順に、最初に当たった理由で断る。
- * 版の食い違い → ログインの連携の解除の途中 → ほかに持ち主のいないチーム → 書き込みの件の上限
+ * 版の食い違い → ログインの連携の解除の途中 → ほかに持ち主のいないチーム → 最後の SaaS オーナー → 書き込みの件の上限
  */
-async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso: string, releaseSeats: ReleaseSeats): Promise<UserDeletePlan> {
+async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso: string, releaseSeats: ReleaseSeats, saasOwners: SaasOwnerHooks | undefined): Promise<UserDeletePlan> {
   const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" });
   if (user === null) throw new Error("利用者の行が無い");
   if (user.row.version !== version) return refuse(409, "version_mismatch");
@@ -54,28 +70,25 @@ async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso
   const writes: TransactItem[] = [deleteRead(user, "version_mismatch")];
   const logins: DeletedLogin[] = [];
   for (const raw of rows.filter((row) => String(row["sk"]).startsWith("LOGIN#"))) {
-    const read = readRow(loginCodec, raw);
-    if (!read.ok) throw new Error(`ログインの組の行の形が合わない: ${read.reason}`);
-    const login: LoginRow = read.row;
-    writes.push(deleteRead({ row: login, raw, stored: read.stored }, "state_mismatch"));
-    const subject = await load(db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
-    if (subject !== null && subject.row.user_id === userId) writes.push(deleteRead(subject, "state_mismatch"));
-    const binding = await load(db, cognitoSubjectCodec, { pk: `COGNITO#${login.cognito_sub}`, sk: "COGNITO" });
-    const bound = binding !== null && binding.row.user_id === userId ? binding : null;
-    if (bound !== null) writes.push(deleteRead(bound, "state_mismatch"));
-    logins.push({ cognitoSub: login.cognito_sub, username: bound?.row.cognito_username ?? null });
+    const planned = await planLoginDelete(db, userId, raw);
+    writes.push(...planned.writes);
+    logins.push(planned.login);
   }
 
   // 席はチームのモジュールが外す件を組む（ほかに持ち主のいないチームがあれば last_owner）
   const seats = await releaseSeats(db, userId);
   if (seats === "last_owner") return refuse(409, "last_owner");
   writes.push(...seats);
+  // SaaS オーナーなら SaaS 管理のモジュールが外す件を組む（最後の SaaS オーナーは退会できない）
+  const saas = (await saasOwners?.release(db, userId)) ?? { writes: [], changes: [] };
+  if (saas === "last_saas_owner") return refuse(409, "last_saas_owner");
+  writes.push(...saas.writes);
   // 削除待ちの行。定期ジョブが残りの行を消し終えたら消す
   writes.push(
     putIfAbsent({ table: "local", item: rowToCreate(userPurgeMarkCodec, { user_id: userId, requested_at: nowIso, purge_pending: PURGE_PENDING }), onConflict: "state_mismatch" }),
   );
   if (writes.length > USER_DELETE_MAX_WRITES) return refuse(409, "too_many_teams");
-  return { ok: true, writes, logins };
+  return { ok: true, writes, logins, saas: saas.changes };
 }
 
 const refused = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
@@ -90,7 +103,7 @@ export const usersDeleteHandler =
     if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     const item = raw as DeleteItem;
     if (deps.releaseSeats === undefined) throw new Error("席を外す関数が配線されていない");
-    const plan = await planUserDelete(ctx.db, principal.userId, item.version, ctx.clock.iso(), deps.releaseSeats);
+    const plan = await planUserDelete(ctx.db, principal.userId, item.version, ctx.clock.iso(), deps.releaseSeats, deps.saasOwners);
     if (!plan.ok) {
       deps.log?.info("退会を断った", { result: "rejected", reason: plan.reason });
       return refused(plan.status, plan.reason);
@@ -103,5 +116,5 @@ export const usersDeleteHandler =
     }
     if (skipped > 0) deps.log?.warn("対応の行が無く、Cognito の利用者を消せないログインがある", { skipped });
     deps.log?.info("退会を進めた", { result: "deleted", logins: plan.logins.length });
-    return { result: { ok: true, item: { user_id: principal.userId } }, writes: plan.writes };
+    return { result: { ok: true, item: { user_id: principal.userId } }, writes: plan.writes, ...(plan.saas.length === 0 ? {} : { auditSaas: plan.saas }) };
   };

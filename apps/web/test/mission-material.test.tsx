@@ -6,7 +6,7 @@ import { MaterialLine, type MaterialLineProps } from "../src/screens/mission/mat
 import type { QueueProgress } from "../src/screens/mission/summary.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
-// ミッションモードの最初の画面の考える材料（docs/nd-factory/mission-work.md の「考える材料」）。値はすべて作り物
+// ミッションのセッションの開始のページの考える材料（docs/nd-factory/mission-work.md の「考える材料」）。値はすべて作り物
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-03-20T03:00:00.000Z");
@@ -88,7 +88,7 @@ describe("今は出さない", () => {
   });
 });
 
-describe("最初の画面の 1 行", () => {
+describe("開始のページの 1 行", () => {
   const feed: MaterialLineProps["feed"] = { queues: [], containers: [], teams: [], projects: [], rows: [] };
   const fetchSpy = vi.fn();
 
@@ -142,17 +142,17 @@ describe("出す場所", () => {
       return statSync(path).isDirectory() ? filesUnder(path) : /\.tsx?$/.test(name) ? [path] : [];
     });
 
-  it("ミッションモードの最初の画面だけが描き、通知・Slack（API）とチャットモードの画面からは使わない", () => {
+  it("ミッションのセッションの開始のページだけが描き、通知・Slack（API）とほかのページからは使わない", () => {
     const users = [...filesUnder(join(ROOT, "apps", "web", "src")), ...filesUnder(join(ROOT, "apps", "api", "src"))]
       .filter((path) => {
         const text = readFileSync(path, "utf8");
-        // 同じ置き場からの読み込み（./material.ts）は、ミッションモードの置き場の中だけで見る。API の判断の部品にも同じ名前のファイルがある
+        // 同じ置き場からの読み込み（./material.ts）は、mission の置き場の中だけで見る。API の判断の部品にも同じ名前のファイルがある
         return /mission\/material(-line)?\.(ts|tsx)["']/.test(text) || (path.includes(join("screens", "mission")) && /["']\.\/material(-line)?\.(ts|tsx)["']/.test(text));
       })
       .map((path) => relative(ROOT, path).replaceAll("\\", "/"))
       .sort();
     // my-work.tsx は、設定の「ndf-home」で全部を止める切り替えの鍵だけを使う
-    expect(users).toEqual(["apps/web/src/screens/mission/material-line.tsx", "apps/web/src/screens/mission/mission-home.tsx", "apps/web/src/screens/work/my-work.tsx"]);
+    expect(users).toEqual(["apps/web/src/screens/mission/material-line.tsx", "apps/web/src/screens/mission/mission-start.tsx", "apps/web/src/screens/work/my-work.tsx"]);
     expect(readFileSync(join(ROOT, "apps", "web", "src", "screens", "work", "my-work.tsx"), "utf8")).not.toContain("material-line");
   });
 });

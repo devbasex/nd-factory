@@ -29,6 +29,7 @@ import type { ApiSource, BootDeps } from "./boot.ts";
 import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
 import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
+import { forgetLayout } from "../screens/frame/kept-layout.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -150,7 +151,7 @@ const PERMANENT_TOKEN_ERRORS = new Set(["invalid_request", "invalid_client", "in
 
 /** サインアウトの手順が使う、認証のクライアントとブラウザーの部品 @internal */
 export type SignoutPortDeps = {
-  win: Pick<Window, "indexedDB" | "setTimeout" | "navigator" | "location" | "history" | "sessionStorage">;
+  win: Pick<Window, "indexedDB" | "setTimeout" | "navigator" | "location" | "history" | "sessionStorage" | "localStorage">;
   config: WebConfig;
   auth: Pick<UserManager, "getUser" | "signinSilent" | "revokeTokens">;
   apiFetch: typeof fetch;
@@ -228,6 +229,8 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       forgetLinkCache(win.sessionStorage);
       forgetGithubFlow(win.sessionStorage);
       forgetKeptDrafts(win.sessionStorage);
+      // 次の人へ前の人のパネルの配置を残さない（panel-layout.md の「配置を覚える所」）
+      forgetLayout(win.localStorage);
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),

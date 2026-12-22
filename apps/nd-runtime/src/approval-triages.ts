@@ -267,11 +267,15 @@ export async function readRelayRequests<T extends { readonly request_id: string 
   });
 }
 
+/** コンテナの中のファイル path を、中身 text で置き換える（一時のファイルに書いてから移す）。書けなければ偽 */
+export async function writeRelayFile(place: SessionPlace, path: string, text: string, signal?: AbortSignal): Promise<boolean> {
+  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, text], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  return result?.code === 0;
+}
+
 /** 依頼の結果（`<依頼の ID>.result`）を、コンテナの中の共有の場所の置き場 dirName へ書き戻す。書けなければ偽 */
 export async function writeRelayResult(place: SessionPlace, dirName: string, requestId: string, outcome: unknown, signal?: AbortSignal): Promise<boolean> {
-  const path = `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`;
-  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, JSON.stringify(outcome)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-  return result?.code === 0;
+  return await writeRelayFile(place, `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`, JSON.stringify(outcome), signal);
 }
 
 /** コンテナの中の、まだ結果の無い返し。読めなければ空 */

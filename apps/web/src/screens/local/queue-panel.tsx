@@ -8,7 +8,7 @@ import { createContext, Fragment, type ReactNode, useContext, useId, useRef, use
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatElapsed } from "../../i18n/format.ts";
+import { formatElapsed, formatShortDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
@@ -87,10 +87,10 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /**
- * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
- * 見分けられるよう、急ぎでない待ちの印にする
+ * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。順番待ちに並ぶ人の確認を待つ確認の Issue も、利用者の回答が
+ * 要る承認待ちと見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", ci_merge: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = { failed: "failed", running: "running", ci_merge: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -111,14 +111,16 @@ type QueueBandProps = {
   onOpen: () => void;
   // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null
   answers: { count: number; path: string } | null;
+  // セッションが待機モードに入った時刻（#1568）。待機モードでなければ null
+  standbyAt?: string | null;
 };
 
 /**
  * 実行中・回答待ち・失敗・中断・前工程待ち・順番待ちの件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
  * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
-export function QueueBand({ queue, halted, search, session, onOpen, answers }: QueueBandProps) {
-  const { t } = useI18n();
+export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null }: QueueBandProps) {
+  const { t, now, locale, timeZone } = useI18n();
   const counts = session ? queueCounts(queue, halted) : null;
   if (!session && answers === null) return null;
   // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
@@ -134,7 +136,7 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
       </Link>
     );
   return (
-    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null}>
+    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
       {session ? (
         <>
           <Link className="nd-queue-open" to={{ search: withPanel(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
@@ -142,6 +144,15 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
         </>
       ) : null}
       {unreadable}
+      {/* 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */}
+      {session && standbyAt !== null ? (
+        <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
+          {t("local.queue.band.standby", { time: formatShortDateTime(standbyAt, now(), { locale, timeZone }) })}
+          <span className="nd-note" data-part="standby-note">
+            {t("local.queue.band.standbyNote")}
+          </span>
+        </span>
+      ) : null}
       {counts === null ? (
         <>
           {session && unreadable === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
@@ -201,12 +212,9 @@ function useStatus(): (entry: QueueEntry) => string {
         return step === null ? label : join(step.label, place);
       case "elsewhere":
         return join(label, entry.elsewhereStep);
-      case "human_work": {
-        const { conditions } = reasonOf(entry);
-        return conditions.length === 0 ? label : t("local.queue.summary.conditions", { count: conditions.length });
-      }
       case "waiting":
       case "blocked": {
+        if (entry.verifies !== null) return t("local.queue.summary.verifies", { count: entry.verifies.length });
         const wait = waits.find((w) => "issues" in w && w.issues !== "") ?? waits[0];
         if (entry.position !== null && entry.group === "waiting") return t("local.queue.position", { n: entry.position });
         if (wait === undefined) return label;
@@ -219,6 +227,15 @@ function useStatus(): (entry: QueueEntry) => string {
     }
   };
 }
+
+/** マージの工程の中の今（NDF の merge_phase）の短い語。CI を待つのか、先にマージする Issue を待つのかを分けて出す（#1734）。知らない語は工程の ID で出す */
+const MERGE_PHASES: Readonly<Record<string, MessageKey>> = {
+  resolving_conflict: "local.queue.label.phase.resolving_conflict",
+  fixing: "local.queue.label.phase.fixing",
+  waiting_slot: "local.queue.label.phase.waiting_slot",
+  waiting_others: "local.queue.label.phase.waiting_others",
+  waiting_ci: "local.queue.label.phase.waiting_ci",
+};
 
 /**
  * 行のラベル（#1674）。スロットを使う実行と CI・マージ待ちは、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
@@ -233,7 +250,8 @@ function useRowLabel(): (entry: QueueEntry, override?: string | null) => RowLabe
     const full = [long, text ?? ""].filter((part) => part !== "").join(" ・ ");
     const step = entry.run === null ? null : stepNow(entry.run);
     if (override !== null || (entry.group !== "running" && entry.group !== "ci_merge") || entry.run?.step == null || step === null) return { short: long, full };
-    const name = entry.run.step === SLOT_FREEING_STEP ? t("local.queue.label.ciWait") : entry.run.step;
+    const phase = entry.mergePhase === null ? undefined : MERGE_PHASES[entry.mergePhase];
+    const name = phase !== undefined ? t(phase) : entry.run.step === SLOT_FREEING_STEP ? t("local.queue.label.ciWait") : entry.run.step;
     return { short: step.place === null ? name : t("local.queue.label.step", { step: name, ...step.place }), full };
   };
 }
@@ -254,7 +272,7 @@ type RowProps = {
   fold: ReactNode;
   /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
   issue?: { github: string; number: number } | null;
-  /** 題の前に添える短い語（確認の Issue の「確かめ」）。無ければ null */
+  /** 題の前に添える、確認の Issue が確かめる元の Issue の番号（「#100・#102 の確認」）。無ければ null */
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
   handle?: ReactNode;
@@ -398,20 +416,26 @@ type FailureTriageRow = Omit<FailureTriage, "nowMs">;
 /** 進捗を出す会話のコンテナ。「対処する」が「承認待ち・問い合わせ」の行を指すのに使う */
 export type QueuePlace = { machine_id: string; session_id: string };
 
-/** マージ後の確認待ちの行が指す Issue の、答えを待つ検証依頼。無ければ null */
-function verifyOf({ group, issue, repo }: QueueEntry, waiting: readonly ApprovalRow[]): ApprovalRow | null {
-  if (group !== "human_work" || issue === null) return null;
-  return waiting.find((row) => row.gate === "verify" && isAboutIssue(row, repo, issue)) ?? null;
+/** 行の Issue の、答えを待つ検証依頼。確認の Issue の行では、行に出ない（isShown が偽の）元の Issue のものも含む。無ければ null */
+function requestOf({ issue, repo, verifies }: QueueEntry, waiting: readonly ApprovalRow[], isShown: (repo: string, issue: number) => boolean): ApprovalRow | null {
+  if (issue === null) return null;
+  const issues = [issue, ...(verifies ?? []).filter((n) => !isShown(repo, n))];
+  return waiting.find((row) => row.gate === "verify" && issues.some((n) => isAboutIssue(row, repo, n))) ?? null;
 }
 
-/** 1 件の行。verify はマージ後の確認待ちの行が開く検証依頼 */
+/** 確認の Issue が確かめる元の Issue の番号。番号は GitHub へのリンクにする */
+function VerifiesText({ verifies, github }: { verifies: readonly number[]; github: string | null }) {
+  const { t } = useI18n();
+  return <RefText text={t("local.queue.verifyOf", { issues: verifies.map((n) => `#${n}`).join("・") })} repo={github} />;
+}
+
+/** 1 件の行。verify は行が開く検証依頼 */
 function EntryRow({
   entry,
   verify = null,
   search,
   now,
   place,
-  verifiedBy = null,
   handle = null,
   itemRef,
   dragging = false,
@@ -421,8 +445,6 @@ function EntryRow({
   search: string;
   now: number;
   place: QueuePlace | null;
-  /** マージ後の確認待ちの行の、確かめを流す順番待ちの項目の名前（#1580）。無ければ null */
-  verifiedBy?: string | null;
   handle?: ReactNode;
   itemRef?: ((element: Element | null) => void) | undefined;
   dragging?: boolean;
@@ -437,11 +459,12 @@ function EntryRow({
   const idText = issue === null ? null : entry.name;
   const name = issue === null ? [nameOf(entry), entry.title].filter((part) => part !== null).join(" ") : (entry.title ?? "");
   const head = [idText, name].filter((part) => part !== null && part !== "").join(" ");
-  const label = labelOf(entry, verifiedBy === null ? null : t("local.queue.summary.verifyQueued", { name: verifiedBy }));
+  const label = labelOf(entry);
   // 人が次にすること（回答する・対処する）がある行は、それをラベルの欄に置く。状況の文はツールチップと実行の詳細で読む（#1674）
   let action: ReactNode = null;
-  if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} title={label.full} />;
-  else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} title={label.full} />;
+  // 止まりの対処が先なので、「対処する」を添える行には「回答する」を出さない（#1659）
+  if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} title={label.full} />;
+  else if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} title={label.full} />;
   return (
     <Row
       id={entry.key}
@@ -574,7 +597,7 @@ function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry;
 }
 
 /** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない種類の行があるときに置く */
-const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { human_work: "local.queue.groupNote.human_work", ci_merge: "local.queue.groupNote.ci_merge" };
+const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { ci_merge: "local.queue.groupNote.ci_merge" };
 
 /**
  * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・順番待ち）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
@@ -613,7 +636,7 @@ function Card({ card, count, children, note: extra = null }: { card: QueueCard; 
 }
 
 /**
- * 進捗のパネルの中身。人が答えるものの枠は持たず、それは「承認待ち・問い合わせ」のパネルだけに置く（#1432）。waiting はこの会話で答えを待つ承認（マージ後の確認待ちの行に検証依頼を結ぶ）、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
+ * 進捗のパネルの中身。人が答えるものの枠は持たず、それは「承認待ち・問い合わせ」のパネルだけに置く（#1432）。waiting はこの会話で答えを待つ承認（その Issue の行に検証依頼を結ぶ）、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
  * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
  * triage は API が行に添えた失敗の捌きの様子（受け持つ者（計画・レフェリー・会話）がいる失敗には「対処する」を添えず、受け持つ者を出す。#1084・#1507）
  */
@@ -660,15 +683,12 @@ export function QueuePanelBody({
   // 組の並び（GROUPS）のまま、カードごとに分ける
   const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
   // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
-  const branches = [...new Set(GROUPS.flatMap((group) => view.groups[group]).map(branchOf))];
+  const shown = GROUPS.flatMap((group) => view.groups[group]);
+  const branches = [...new Set(shown.map(branchOf))];
   const tree = branches.length > 1;
   const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
-  // マージ後の確認待ちの元の Issue と、その確かめを流す項目の名前。同じ確かめが二重に見えて迷わないよう、元の行から確かめの行を指す（#1580）
-  // 1 つの確かめが複数の元の Issue をまとめ、1 つの元の Issue を環境ごとの確かめが指すこともある
-  const verifiers = new Map<string, string[]>();
-  for (const entry of view.groups.waiting) for (const n of entry.verifies ?? []) verifiers.set(`${entry.repo}/#${n}`, [...(verifiers.get(`${entry.repo}/#${n}`) ?? []), entry.name]);
-  const verifiedBy = (entry: QueueEntry): string | null => (entry.group === "human_work" || entry.group === "done" ? (verifiers.get(`${entry.repo}/${entry.name}`)?.join("・") ?? null) : null);
-  const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} search={search} now={now} place={place} verifiedBy={verifiedBy(entry)} {...extra} />;
+  const isShown = (repo: string, issue: number): boolean => shown.some((entry) => entry.repo === repo && entry.issue === issue);
+  const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={requestOf(entry, waiting, isShown)} search={search} now={now} place={place} {...extra} />;
   const rowsOf = (entries: readonly QueueEntry[]) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} />;
   const moving = inCard("moving");
   const ciMerge = inCard("ci_merge");
@@ -766,7 +786,7 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
               </li>
             ))}
           </ul>
-          {entry.group === "human_work" ? <p className="nd-note" data-part="run-conditions-done">{t("local.queue.run.conditionsDone")}</p> : null}
+          {entry.human ? <p className="nd-note" data-part="run-conditions-done">{t("local.queue.run.conditionsDone")}</p> : null}
         </section>
       )}
     </>
@@ -871,6 +891,11 @@ export function RunDetailBody({ queue, halted, repo, name, search, now, triage =
           </>
         )}
       </p>
+      {entry.verifies === null ? null : (
+        <p data-part="run-verifies">
+          <VerifiesText verifies={entry.verifies} github={github} />
+        </p>
+      )}
       <Reason entry={entry} github={github} />
       {entry.holder === null ? null : (
         <p data-part="run-holder">

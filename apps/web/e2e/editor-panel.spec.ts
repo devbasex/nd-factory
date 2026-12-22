@@ -1,21 +1,25 @@
 import { readFileSync } from "node:fs";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
-import { expect, type Frame, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// セッションのエディターのパネル（#682。docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
-// 会話の横と広げた形で開くこと・スマートフォンの幅では開かないこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
-// 開くファイルと行と接続チケットが、ページの URL と iframe の URL に入らないことを見る。
-// エディターのオリジンの読み込むページは偽にし、受けた postMessage を残して、受けられる・つながった・開いた、を返す
+// セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
+// 会話の横と広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
+// モックの 6 つの場面（開いて編集する・ファイルの中を探す・AI が同じファイルを変えた・差分を見て選ぶ・AI が作業中・停止中）が
+// どの幅（phone・tablet・desktop の project）でもライトとダークで動き、はみ出さないこと・AI が変えたファイルを黙って上書きしないこと・
+// 配色のトークンで色が変わること・開くファイルと行と接続チケットがページの URL に入らないことを見る。
+// 中継は偽にし（support/editor-relay.ts）、nd ランタイムの側として鍵を交わし、作り物の作業場所でファイルの操作に答える
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e682";
 const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
-const EDITOR_ORIGIN = "https://editor.example.com";
+const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
+const EDITOR_ID = "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82";
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
 const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map(({ item }) => item);
@@ -37,87 +41,146 @@ const asked = JSON.stringify({
 
 const PROJECTS = (sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!;
 // コンテナのプロジェクトは、枠が読むプロジェクトの一覧にあるもの（無いプロジェクトのコンテナは、チームで絞ると外れる）
-const container = {
-  machine_id: MACHINE, session_id: SES, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null,
+const containerOf = (state: string) => ({
+  machine_id: MACHINE, session_id: SES, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state, step: null, problem: null,
   unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
-};
-
-// エディターのオリジンの読み込むページの偽。受けた postMessage を window.got に残す。開く求めには、メインの作業場所を開いたと返す
-const FAKE_LOADER = `<!doctype html><html><body><script>
-window.got = [];
-const tell = (data) => parent.postMessage(data, "*");
-addEventListener("message", (event) => {
-  window.got.push(event.data);
-  if (event.data.type === "nd-editor.ticket") tell({ type: "nd-editor.linked" });
-  if (event.data.type === "nd-editor.open") tell({ type: "nd-editor.opened", place: "main" });
 });
-tell({ type: "nd-editor.ready" });
-</script></body></html>`;
 
-async function open(page: Page, path = SESSION): Promise<LocalWorld> {
+// 作り物の作業場所。42 行目に並び順の行がある
+const LIST = Array.from({ length: 60 }, (_, i) => (i === 0 ? "export function sortInvoices(rows: Invoice[]) {" : i === 41 ? '  return rows.sort(byNewest); // "newest"' : `  // line ${i + 1}`)).join("\n");
+const FILES = { "src/invoice/list.ts": LIST, "src/env.ts": Array.from({ length: 20 }, (_, i) => `export const VALUE_${i + 1} = ${i + 1};`).join("\n"), "docs/design.md": "# 設計\n\n本文" };
+const LINE_42 = '  return rows.sort(byNewest); // "newest"';
+
+type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string };
+
+async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace }> {
   const world = newWorld({
-    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }),
+    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }),
     machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
     replies: {
-      "session_containers.list": listOf([container]),
+      "session_containers.list": listOf([containerOf(containerState)]),
       "projects.list": PROJECTS,
       "approvals.list": listOf([rowOf(ASK), rowOf(DESIGN)]),
       "approvals.get": (item: Row) => ({ ok: true, item: item["approval_id"] === ASK["approval_id"] ? ASK : DESIGN }),
       "local_inputs.list": listOf([]),
       "session_queues.list": listOf([]),
-      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82", session_id: item["session_id"], relay_url: "wss://relay.example.com/acme-test-ws", editor_origin: EDITOR_ORIGIN, ticket: TICKET, ticket_expires_at: ago(-60) } }),
-      "session_editors.close": { ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82" } },
-      "session_editors.extend": { ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82", link_expires_at: ago(-900) } },
+      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
+      "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
+      "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },
     },
   });
   pushLines(world, [asked]);
   // 枠の一覧が読むほかの操作（チーム・リポジトリなど）は、契約の見本を返す
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  await page.route(`${EDITOR_ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: FAKE_LOADER }));
+  const files = await serveEditorRelay(page, RELAY_URL, FILES);
   await signIn(page, path);
   await expect(page.locator(".nd-question-card")).toContainText("src/invoice/list.ts:42");
-  // セッションのコンテナを読んで、エディターを開けると決まるまで待つ（スマートフォンの幅では出ない）
+  // セッションのコンテナを読んで、エディターを開けると決まるまで待つ（見出しのボタンはスマートフォンの幅では出さない）
   if (page.viewportSize()!.width >= 640) await expect(editorButton(page)).toBeVisible();
-  return world;
+  return { world, files };
 }
 
 const editorButton = (page: Page) => page.locator('button[data-part="editor-open"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
+const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
+const stateText = (page: Page) => panel(page).locator('[data-part="editor-state"]');
 const opens = (world: LocalWorld) => world.calls.filter((call) => call.name === "session_editors.open").length;
-const loader = (page: Page): Frame | undefined => page.frames().find((frame) => frame.url().startsWith(EDITOR_ORIGIN));
-/** 偽の読み込むページが受けた postMessage。枠がまだ無ければ空 */
-const got = async (page: Page): Promise<Row[]> => ((await loader(page)?.evaluate(() => (window as unknown as { got?: Row[] }).got)) ?? []) as Row[];
-/** 偽の読み込むページが受けた、開く求め */
-const openedFiles = async (page: Page) => (await got(page)).filter((m) => m["type"] === "nd-editor.open");
+const reads = (files: FakeWorkspace) => files.requests.filter((request) => request.op === "read").map((request) => request.path);
+const writes = (files: FakeWorkspace) => files.requests.filter((request) => request.op === "write");
+const listButton = (page: Page) => page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:42" });
+const isPhone = (page: Page) => page.viewportSize()!.width < 640;
+
+/** 会話のファイルの名前から、その行を開く */
+async function openList(page: Page): Promise<void> {
+  await listButton(page).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(code(page)).toContainText(LINE_42);
+}
+
+/** 保存する。広い幅は Ctrl S、スマートフォンの幅は下の「保存」 */
+async function save(page: Page): Promise<void> {
+  if (isPhone(page)) await panel(page).getByRole("button", { name: "保存", exact: true }).click();
+  else {
+    await code(page).focus();
+    await page.keyboard.press("Control+s");
+  }
+}
+
+/** 本文の末尾に打つ */
+async function typeAtEnd(page: Page, text: string): Promise<void> {
+  await code(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(text);
+}
 
 /** 開くファイルと行・接続チケットが、ページの URL と、どの枠の URL にも入っていない */
 function expectNothingInUrls(page: Page, words: readonly string[]): void {
   for (const url of [page.url(), ...page.frames().map((frame) => frame.url())]) for (const word of [TICKET, ...words]) expect(url, url).not.toContain(word);
 }
 
+/** パネルとその中身が、ページの幅とパネルの外へはみ出さない。本文・ファイルのタブ・差分は、自分の枠の中で送る */
+async function expectInside(page: Page): Promise<void> {
+  const faults = await page.evaluate(() => {
+    const out: string[] = [];
+    const root = document.querySelector('[data-part="editor"]');
+    if (root === null) return ["パネルが無い"];
+    const box = root.getBoundingClientRect();
+    if (document.documentElement.scrollWidth > innerWidth) out.push(`ページの横幅 ${document.documentElement.scrollWidth} > ${innerWidth}`);
+    if (box.right > innerWidth + 1 || box.left < -1) out.push(`パネル ${box.left}..${box.right}`);
+    for (const e of root.querySelectorAll<HTMLElement>("*")) {
+      if (e.parentElement?.closest(".cm-scroller, .nd-editor-tabs, .nd-editor-merge-body") || !e.checkVisibility()) continue;
+      const one = e.getBoundingClientRect();
+      if (one.width <= 1 || one.height <= 1) continue;
+      if (one.right > box.right + 1 || one.left < box.left - 1) out.push(`${e.tagName}.${e.className} ${(e.textContent ?? "").slice(0, 20)}`);
+    }
+    return out;
+  });
+  expect(faults).toEqual([]);
+}
+
+/** トークンの変数の、今の配色での色（rgb の形） */
+const tokenColor = (page: Page, name: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+
+/** 本文の色（地の色と、42 行目のキーワードの return の色） */
+const editorColors = (page: Page) =>
+  page.evaluate(() => {
+    const editor = document.querySelector('[data-part="editor-code"] .cm-editor')!;
+    const keyword = [...editor.querySelectorAll(".cm-line span")].find((span) => span.textContent === "return");
+    if (keyword === undefined) return { ground: getComputedStyle(editor).backgroundColor, keyword: `色分けが無い ${editor.querySelector(".cm-line")?.innerHTML ?? ""}` };
+    return { ground: getComputedStyle(editor).backgroundColor, keyword: getComputedStyle(keyword).color };
+  });
+
 test.describe("会話の横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
   test("見出しのボタンで会話の横に開き、「広げる」で画面の幅いっぱいに出し、「戻す」とブラウザーの「戻る」で並べた形へ戻る。開き直さない", async ({ page }) => {
-    // 会話の欄の下限で幅が抑えられない幅で、会話 2・エディター 3 を見る（side-panel.spec.ts と同じ）
     await page.setViewportSize({ width: 1440, height: 900 });
-    const world = await open(page);
+    const { world } = await open(page);
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(page).toHaveURL(/\?panel=editor$/);
     await expect(page.locator(".nd-local-main")).toBeVisible();
+    await expect(panel(page).locator('[data-part="editor-empty"]')).toHaveText("会話や資料のファイルの名前を押すと、ここでその行を開きます");
     const besideWidth = (await panel(page).boundingBox())!.width;
-    await expect(panel(page).locator("iframe")).toHaveAttribute("src", `${EDITOR_ORIGIN}/`);
-    await expect.poll(() => got(page)).toEqual([{ type: "nd-editor.ticket", ticket: TICKET }]);
+    // エディターのオリジンの枠は開かない
+    await expect(panel(page).locator("iframe")).toHaveCount(0);
 
     await panel(page).getByRole("button", { name: "広げる" }).click();
     await expect(page).toHaveURL(/panel=editor&wide=1/);
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    // 広げた形は左ペインの右から画面の右端まで。並べた形は、その幅を会話 2・エディター 3 に分けた幅
+    // 広げた形は、パネルの配置で補助パネルの組を最大化し、画面の右端まで広げる。並べた形より広い
     const wideBox = (await panel(page).boundingBox())!;
     expect(Math.abs(wideBox.x + wideBox.width - page.viewportSize()!.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(besideWidth - wideBox.width * 0.6)).toBeLessThanOrEqual(2);
+    expect(wideBox.width).toBeGreaterThan(besideWidth);
     await page.goBack();
     await expect(page).toHaveURL(/\?panel=editor$/);
     await expect(page.locator(".nd-local-main")).toBeVisible();
@@ -131,29 +194,35 @@ test.describe("会話の横に並べる幅", () => {
 
   test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない", async ({ page }) => {
     await page.clock.install();
-    const world = await open(page);
+    const { world } = await open(page);
     const extends_ = () => world.calls.filter((call) => call.name === "session_editors.extend");
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
-    await expect.poll(() => got(page)).toEqual([{ type: "nd-editor.ticket", ticket: TICKET }]);
+    await expect.poll(() => opens(world)).toBe(1);
     await page.clock.runFor("09:59");
     expect(extends_()).toEqual([]);
     await page.clock.runFor("00:01");
-    await expect.poll(() => extends_().map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES, editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82" }]);
+    await expect.poll(() => extends_().map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES, editor_id: EDITOR_ID }]);
     await page.clock.runFor("10:00");
     await expect.poll(() => extends_().length).toBe(2);
     expect(opens(world)).toBe(1);
   });
 
   test("会話のファイル名:行からパネルでその行を開き、開いていれば開き直さずに移る。GitHub へのリンクは横に残す", async ({ page }) => {
-    const world = await open(page);
+    const { world, files } = await open(page);
     const card = page.locator(".nd-question-card");
     await expect(card.getByRole("button", { name: "GitHub" })).toBeVisible();
-    await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
-    await expect(panel(page)).toBeVisible();
-    await expect.poll(() => openedFiles(page)).toEqual([{ type: "nd-editor.open", path: "src/invoice/list.ts", line: 42, issue: null }]);
-    await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
-    await expect.poll(async () => (await openedFiles(page)).length).toBe(2);
+    await openList(page);
+    // カーソルは 42 行目にあり、その行が見えている
+    await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("42:1");
+    await expect(panel(page).locator(".cm-activeLine")).toHaveText(LINE_42);
+    await expect(panel(page).getByRole("button", { name: "list.ts" })).toHaveAttribute("aria-current", "page");
+    expect(reads(files)).toEqual(["src/invoice/list.ts"]);
+    await listButton(page).click();
+    await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("42:1");
+    // 開いているファイルは読み直さない
+    expect(reads(files)).toEqual(["src/invoice/list.ts"]);
+    await expect.poll(() => files.requests.filter((request) => request.op === "watch")).toContainEqual({ op: "watch", paths: ["src/invoice/list.ts"] });
     expect(opens(world)).toBe(1);
     expectNothingInUrls(page, ["invoice", "list.ts"]);
     // GitHub へのリンクは、今までどおり確かめてから開く
@@ -162,20 +231,22 @@ test.describe("会話の横に並べる幅", () => {
   });
 
   test("判断資料の根拠のファイルの名前から、パネルでその行を開く", async ({ page }) => {
-    await open(page, `${SESSION}?panel=question&id=${String(ASK["approval_id"])}&tab=evidence`);
+    const { files } = await open(page, { path: `${SESSION}?panel=question&id=${String(ASK["approval_id"])}&tab=evidence` });
     await page.getByRole("complementary", { name: "判断資料" }).getByRole("button", { name: "src/env.ts:10-12" }).click();
     await expect(panel(page)).toBeVisible();
-    await expect.poll(() => openedFiles(page)).toEqual([{ type: "nd-editor.open", path: "src/env.ts", line: 10, issue: null }]);
+    await expect(panel(page).locator(".cm-activeLine")).toHaveText("export const VALUE_10 = 10;");
+    expect(reads(files)).toEqual(["src/env.ts"]);
     expectNothingInUrls(page, ["env.ts"]);
   });
 
   test("承認資料の差分のファイルの名前から、実行の Issue の作業場所を求めて開き、メインの作業場所を開いたら差分の版と違いうることを出す", async ({ page }) => {
-    await open(page, `${SESSION}?panel=approval&id=${String(DESIGN["approval_id"])}`);
+    const { files } = await open(page, { path: `${SESSION}?panel=approval&id=${String(DESIGN["approval_id"])}` });
     const material = page.getByRole("complementary", { name: "承認資料" });
     await material.getByRole("button", { name: /^差分/ }).click();
     await material.getByRole("button", { name: "+++ b/docs/design.md" }).click();
     await expect(panel(page)).toBeVisible();
-    await expect.poll(() => openedFiles(page)).toEqual([{ type: "nd-editor.open", path: "docs/design.md", line: 1, issue: 12 }]);
+    await expect(code(page)).toContainText("本文");
+    expect(reads(files)).toEqual([".worktrees/run/12/docs/design.md", "docs/design.md"]);
     await expect(panel(page).locator('[data-part="editor-note"]')).toContainText("差分のバージョンと違う");
     expectNothingInUrls(page, ["design.md"]);
   });
@@ -190,21 +261,153 @@ test.describe("会話を覆う幅", () => {
     await expect(panel(page)).toBeVisible();
     await expect(page.locator(".nd-local-main")).toBeHidden();
     await expect(panel(page).getByRole("button", { name: "広げる" })).toBeHidden();
-    await expect(panel(page).locator("iframe")).toHaveAttribute("src", `${EDITOR_ORIGIN}/`);
   });
 });
 
 test.describe("スマートフォンの幅", () => {
   test.skip(({ viewport }) => viewport!.width >= 640, "640 px 未満で見る");
 
-  test("見出しのボタンを出さず、URL で指しても開かない。ファイルの名前は今までどおり GitHub を開く", async ({ page }) => {
-    const world = await open(page, `${SESSION}?panel=editor`);
+  test("見出しのボタンは出さず、ファイルの名前でパネルを開き、本文と下の「保存」だけを出す", async ({ page }) => {
+    const { world } = await open(page);
     await expect(editorButton(page)).toHaveCount(0);
-    await expect(panel(page)).toHaveCount(0);
-    const card = page.locator(".nd-question-card");
-    await expect(card.getByRole("button", { name: "GitHub" })).toHaveCount(0);
-    await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
-    await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
-    expect(opens(world)).toBe(0);
+    await openList(page);
+    await expect(panel(page).getByRole("button", { name: "保存", exact: true })).toBeVisible();
+    await expect(panel(page).locator(".nd-editor-cursor")).toBeHidden();
+    expect(opens(world)).toBe(1);
   });
 });
+
+// モックの 6 つの場面（docs/nd-factory/mock/editor/）。どの幅の project でも、ライトとダークで流す
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`モックの場面（${colorScheme}）`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    });
+
+    test("開いて編集する: 打つと保存していない変更になり、保存すると読んだときの要約値を添えて書き、保存済みに戻る", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      await expect(stateText(page)).toHaveText("保存済み");
+      await typeAtEnd(page, " // 追記");
+      await expect(stateText(page)).toHaveText("保存していない変更");
+      await expect(panel(page).getByRole("button", { name: "list.ts ●" })).toBeVisible();
+      await expectInside(page);
+      await save(page);
+      await expect(stateText(page)).toHaveText("保存済み");
+      expect(writes(files)).toEqual([{ op: "write", path: "src/invoice/list.ts", content: `${LIST} // 追記`, base: sha256(LIST) }]);
+      expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 追記`);
+      await expectInside(page);
+    });
+
+    test("ファイルの中を探す: Ctrl F で本文の中の検索を開き、当たった所に印を付ける", async ({ page }) => {
+      await open(page);
+      await openList(page);
+      await code(page).click();
+      await page.keyboard.press("Control+f");
+      const field = panel(page).locator(".cm-search input[name=search]");
+      await expect(field).toBeFocused();
+      await field.pressSequentially("newest");
+      await expect(panel(page).locator(".cm-searchMatch").first()).toBeVisible();
+      await expectInside(page);
+    });
+
+    test("AI が同じファイルを変えた: 書きかけがあれば読み直さず、保存もせずに知らせ、「自分の変更で上書き」で今の版に重ねて書く", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      await typeAtEnd(page, " // 自分の変更");
+      await expect(stateText(page)).toHaveText("保存していない変更");
+      await expect.poll(() => files.requests.some((request) => request.op === "watch")).toBe(true);
+      const theirs = `${LIST}\n// AI の変更`;
+      await files.change("src/invoice/list.ts", theirs);
+      const alert = panel(page).getByRole("alert");
+      await expect(alert).toContainText("このファイルを AI が変更しました");
+      // 書きかけは残り、AI の変更は黙って上書きされていない
+      await expect(code(page)).toContainText("// 自分の変更");
+      // 知らせが出ている間は保存しない（スマートフォンの幅の「保存」は押せない）
+      if (isPhone(page)) await expect(panel(page).getByRole("button", { name: "保存", exact: true })).toBeDisabled();
+      else await save(page);
+      expect(writes(files)).toEqual([]);
+      expect(files.files.get("src/invoice/list.ts")).toBe(theirs);
+      await expectInside(page);
+      await alert.getByRole("button", { name: "自分の変更で上書き" }).click();
+      await expect(stateText(page)).toHaveText("保存済み");
+      expect(writes(files)).toEqual([{ op: "write", path: "src/invoice/list.ts", content: `${LIST} // 自分の変更`, base: sha256(theirs) }]);
+    });
+
+    test("差分を見て選ぶ: 保存しようとして AI の変更に当たったら書かずに知らせ、差分で左右を並べ、「AI の方を採る」で AI の変更を読む", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      // 知らせが届く前に AI が変えた（見張りの前）。保存は要約値が合わないので書かない
+      const theirs = LIST.replace("byNewest", "byOldest");
+      files.files.set("src/invoice/list.ts", theirs);
+      await typeAtEnd(page, " // 自分の変更");
+      await save(page);
+      const alert = panel(page).getByRole("alert");
+      await expect(alert).toContainText("このファイルを AI が変更しました");
+      expect(files.files.get("src/invoice/list.ts")).toBe(theirs);
+      await alert.getByRole("button", { name: "差分を見る" }).click();
+      const merge = panel(page).locator('[data-part="editor-merge"]');
+      await expect(merge.locator(".cm-merge-a")).toContainText("byOldest");
+      await expect(merge.locator(".cm-merge-b")).toContainText("// 自分の変更");
+      await expect(panel(page).locator('[data-part="editor-diff"]')).toContainText("左が AI の変更、右があなたの変更です");
+      await expectInside(page);
+      await panel(page).getByRole("button", { name: "AI の方を採る" }).click();
+      await expect(merge).toHaveCount(0);
+      await expect(code(page)).toContainText("byOldest");
+      await expect(code(page)).not.toContainText("// 自分の変更");
+      await expect(stateText(page)).toHaveText("保存済み");
+      expect(files.files.get("src/invoice/list.ts")).toBe(theirs);
+    });
+
+    test("差分を見て選ぶ: 「自分の方で保存」で、差分を見た時の AI の版に重ねて自分の方を書く", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      const theirs = LIST.replace("byNewest", "byOldest");
+      files.files.set("src/invoice/list.ts", theirs);
+      await typeAtEnd(page, " // 自分の変更");
+      await save(page);
+      await panel(page).getByRole("alert").getByRole("button", { name: "差分を見る" }).click();
+      await expect(panel(page).locator(".cm-merge-b")).toContainText("// 自分の変更");
+      await panel(page).getByRole("button", { name: "自分の方で保存" }).click();
+      await expect(panel(page).locator('[data-part="editor-merge"]')).toHaveCount(0);
+      await expect(stateText(page)).toHaveText("保存済み");
+      expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 自分の変更`);
+      expect(writes(files).at(-1)).toEqual({ op: "write", path: "src/invoice/list.ts", content: `${LIST} // 自分の変更`, base: sha256(theirs) });
+    });
+
+    test("AI が作業中: 読むだけで、打っても変わらず、作業が終わると編集できることを出す", async ({ page }) => {
+      const { files } = await open(page, { sessionState: "working" });
+      await openList(page);
+      await expect(panel(page).locator('[data-part="editor-readonly"]')).toHaveText("Claude が作業中です。終わると編集できます");
+      await expect(stateText(page)).toHaveText("読むだけ");
+      await expect(code(page)).toHaveAttribute("contenteditable", "false");
+      await typeAtEnd(page, "x");
+      await expect(stateText(page)).toHaveText("読むだけ");
+      expect(writes(files)).toEqual([]);
+      await expectInside(page);
+    });
+
+    test("開けない（セッションが停止中）: 理由を出し、中継へつながず、ファイルも読まない", async ({ page }) => {
+      const { world, files } = await open(page, { containerState: "stopped" });
+      await listButton(page).click();
+      await expect(panel(page)).toBeVisible();
+      await expect(panel(page).locator('[data-editor-block="stopped"]')).toContainText("セッションが停止中なので、エディターを開けません");
+      expect(opens(world)).toBe(0);
+      expect(files.requests).toEqual([]);
+      await expectInside(page);
+    });
+
+    test("配色のトークンで色が変わる: 本文の地とキーワードの色はトークンの値で、テーマを替えると描き直さずに変わる", async ({ page }) => {
+      await open(page);
+      await openList(page);
+      await expect.poll(async () => (await editorColors(page)).keyword).toBe(await tokenColor(page, "--color-code-keyword"));
+      const before = await editorColors(page);
+      expect(before.ground).toBe(await tokenColor(page, "--color-surface"));
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "monokai"));
+      const after = await editorColors(page);
+      expect(after.ground).toBe(await tokenColor(page, "--color-surface"));
+      expect(after.keyword).toBe(await tokenColor(page, "--color-code-keyword"));
+      expect(after).not.toEqual(before);
+    });
+  });
+}

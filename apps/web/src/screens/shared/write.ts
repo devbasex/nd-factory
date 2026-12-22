@@ -9,7 +9,7 @@ import { WITHDRAW } from "../../offline/conversation.ts";
 import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
-import type { Draft } from "../../offline/outbox.ts";
+import type { Draft, HeldCheck } from "../../offline/outbox.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
@@ -147,6 +147,10 @@ type RereadRule = {
   changed: (after: unknown, sent: Row) => boolean;
   // 対象が操作の前のまま
   untouched: (after: unknown, sent: Row) => boolean;
+  // 対象が、送った中身のとおりに自分の操作で変わっている（届いたと見てよい）。確定のアイテムを返し、そう言えなければ null
+  delivered?: (after: unknown, sent: Row, selfName: string | null) => Row | null;
+  // 読み直して分かったことを、保留の件の一覧に出す形にする。読めなければ after は undefined
+  checkedOf?: (after: unknown) => HeldCheck;
 };
 
 const asRow = (value: unknown): Row | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : null);
@@ -162,10 +166,43 @@ const byState = (before: string, after: readonly string[]) => ({
   changed: (value: unknown) => after.includes(stateOf(value) as string),
   untouched: (value: unknown, sent: Row) => stateOf(value) === before && sameVersion(value, sent),
 });
-const ANSWERED = byState("waiting", ["answered"]);
+// 取り下げられた依頼も、送った回答の前の状態から変わっている
+const ANSWERED = byState("waiting", ["answered", "canceled"]);
+
+// 承認の依頼の答え（approvals.get の answer）
+const answerOf = (after: unknown): HeldCheck["answer"] => {
+  const a = asRow(asRow(after)?.["answer"]);
+  if (a === null || typeof a["word"] !== "string" || typeof a["answered_by_name"] !== "string" || typeof a["answered_at"] !== "string") return null;
+  const text = (v: unknown) => (typeof v === "string" ? v : null);
+  return { word: a["word"], option: text(a["option"]), reason: text(a["reason"]), step: typeof a["step"] === "number" ? a["step"] : null, answered_by_name: a["answered_by_name"], answered_at: a["answered_at"] };
+};
+
+// 答え済みで、答えた人が自分で、回答の種類・選択肢・手順の番号・理由が送った中身と同じなら届いたとする。
+// 自分の名前を読めなければ、届いたと言えない
+function answerDelivered(after: unknown, sent: Row, selfName: string | null): Row | null {
+  const answer = answerOf(after);
+  if (stateOf(after) !== "answered" || answer === null || selfName === null) return null;
+  const same =
+    answer.answered_by_name === selfName &&
+    answer.word === sent["answer"] &&
+    answer.option === (sent["option"] ?? null) &&
+    answer.step === (sent["step"] ?? null) &&
+    answer.reason === (sent["reason"] ?? null);
+  return same ? pick("approval_id", "state", "version")(asRow(after)!) : null;
+}
+
+const CHECKED_STATES: Readonly<Record<string, HeldCheck["state"]>> = { answered: "answered", canceled: "withdrawn", waiting: "waiting" };
+
+function approvalChecked(after: unknown): HeldCheck {
+  const row = asRow(after);
+  const title = typeof row?.["title"] === "string" ? row["title"] : null;
+  const state = CHECKED_STATES[stateOf(after) as string] ?? "unreadable";
+  return { state, title, answer: state === "answered" ? answerOf(after) : null };
+}
+
 // 表に無い操作は判断できない
 const REREAD: Readonly<Record<string, RereadRule>> = {
-  "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED },
+  "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED, delivered: answerDelivered, checkedOf: approvalChecked },
   "project_transfers.create": {
     read: "projects.get",
     via: "route",
@@ -182,6 +219,9 @@ const REREAD: Readonly<Record<string, RereadRule>> = {
     untouched: () => false,
   },
 };
+
+/** 結果の分からない記録を、確かめ直して読み直せる操作か。保留の件の確かめ直し（held-recheck.ts）が引く */
+export const rereadOf = (op: string): Pick<RereadRule, "read" | "via"> | undefined => REREAD[op];
 
 /** @internal */
 export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | null, after: unknown): RereadRow {
@@ -241,6 +281,8 @@ export type UnconfirmedWrite = {
   sentAt: number | null;
   sentPerf: number | null;
   lastReply: DirectVerdict | null;
+  // 確かめ直して対象から読めたこと。保留の件の一覧に出す
+  checked?: HeldCheck;
 };
 
 // 端末のデータを使えるときの記録の置き場（#12 の保留の件として暗号化して置く）。同じ利用者・操作・対象の記録の
@@ -633,11 +675,22 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const stopped: UnconfirmedWrite = { ...pending, phase: "stopped" };
     await store.update(claim, stopped);
     const state = (await away(owner)) ? undefined : await reread(stopped, sent);
+    const rule = REREAD[stopped.operation];
+    // 対象が送った中身のとおりに変わっていれば、届いたとして記録を消す（応答だけを失った送信を失敗に見せない）
+    const done = state === undefined ? null : (rule?.delivered?.(state, sent, io.selfName?.() ?? null) ?? null);
+    if (done !== null) {
+      await store.settle(claim);
+      return { kind: "confirmed", item: done };
+    }
     const row = judgeReread(stopped.operation, sent, stopped.lastReply, state);
     // 未適用の終了と分かった件は記録を消す。次の押下で新しいキーを作れる
     if (row === "not_confirmed") await store.settle(claim);
+    // 残す件には、読み直して分かったこと（別の回答・取り下げ・まだ待っている）を添えて、保留の件の一覧に出す
+    const checked = row === "not_confirmed" || rule?.checkedOf === undefined ? undefined : rule.checkedOf(state);
+    const left: UnconfirmedWrite = checked === undefined ? stopped : { ...stopped, checked };
+    if (checked !== undefined) await store.update(claim, left);
     const checkAt = row === "unknown" ? CHECK_AT[stopped.operation] : undefined;
-    return { kind: "unconfirmed", row, state, pending: stopped, ...(checkAt === undefined ? {} : { checkAt }) };
+    return { kind: "unconfirmed", row, state, pending: left, ...(checkAt === undefined ? {} : { checkAt }) };
   }
 
   const confirmed = (def: OperationDef, verdict: Extract<DirectVerdict, { kind: "confirmed" }>, resent: boolean): WriteOutcome => {

@@ -37,12 +37,12 @@ function worldOf(waiting: readonly string[]): LocalWorld {
     "session_containers.list": listOf([
       { machine_id: MACHINE, session_id: CONTAINER, project_id: VERIFY["project_id"], repository: "acme/api", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z" },
     ]),
-    // 対象の Issue（#123）は、マージ後の確認待ち
+    // 対象の Issue（#123）は人の確認だけが残り、版の確認の Issue（#130）がまとめる
     "session_queues.list": listOf([
       {
         machine_id: MACHINE,
         session_id: CONTAINER,
-        queue: { status_version: "1", state: "running", concurrency: 1, running: 0, items: [{ kind: "issue", repo: "api", name: "#123", result: "human_work", reason: "human: 本物の SSO の設定で AWS にログインできることを確かめる", title: "セッションのコンテナで AWS を使えるようにする", position: null, waits: null }], runs: [] },
+        queue: { status_version: "1", state: "running", concurrency: 1, running: 0, items: [{ kind: "issue", repo: "api", name: "#123", result: "human_work", reason: "human: 本物の SSO の設定で AWS にログインできることを確かめる", title: "セッションのコンテナで AWS を使えるようにする", position: null, waits: null }, { kind: "issue", repo: "api", name: "#130", result: "human_work", reason: "human: 本物の SSO の設定で AWS にログインできることを確かめる", title: "v1.4.0 の確認", position: null, waits: null, verifies: [123] }], runs: [] },
         received_at: "2026-01-02T00:00:00.000Z",
       },
     ]),
@@ -170,39 +170,37 @@ test("できない・後では「後で」と入力して答えられる", async
 test("期待どおりで答えて NDF に届くと、一覧・会話・件数の全部から消える", async ({ page }) => {
   const world = worldOf([VERIFY_ID]);
   await open(page, world, SESSION);
-  const card = page.locator(`[data-approval="${VERIFY_ID}"]`);
-  await expect(card).toContainText("本物の SSO の設定で");
-  await expect(card.getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", ITEM);
+  // 会話には検証依頼の行を出さず、帯の回答待ちから一覧のその行へ進む（#1714）
+  const band = page.locator(".nd-queue-band [data-group='answer']");
+  await expect(band).toHaveText("回答待ち 1");
+  await expect(page.locator(`[data-approval="${VERIFY_ID}"]`)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
-  await card.getByRole("link", { name: "一覧で回答する" }).click();
+  await band.click();
+  await expect(page).toHaveURL(ITEM);
   await detail(page).getByRole("button", { name: "期待どおり", exact: true }).click();
   await expect.poll(() => answersOf(world)).toEqual([expect.objectContaining({ approval_id: VERIFY_ID, answer: "as_expected" })]);
   await expect(rows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   await page.goto(SESSION);
   await expect(page.locator(".nd-queue-band")).toBeVisible();
-  await expect(page.locator(`[data-approval="${VERIFY_ID}"][data-waiting="true"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-approval="${VERIFY_ID}"]`)).toHaveCount(0);
   await expect(page.locator(".nd-queue-band [data-group='answer']")).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
-test("進捗のマージ後の確認待ちの行に検証依頼が出ていれば、そこから開ける", async ({ page }) => {
+test("進捗の確認の Issue の行から、それが確かめる元の Issue の検証依頼を開ける", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  // マージ後の確認待ちの行は、承認待ち・問い合わせの枠を持たない進捗では、閉じて始まるマージ後の確認待ちのカードに並ぶ（#1432・#1433）
-  const later = progress.locator('section[data-card="human_work"] > details');
-  await later.locator("summary").click();
-  await expect(later).toHaveAttribute("open", "");
-  const row = progress.locator('[data-group="human_work"]').filter({ hasText: "#123" });
+  // 元の Issue（#123）は行に出ず、確認の Issue（#130）が順番待ちのカードに並ぶ（#1659）
+  await expect(progress.locator('[data-entry="api/#123"]')).toHaveCount(0);
+  const row = progress.locator('section[data-card="waiting"] [data-entry="api/#130"]');
   await row.getByRole("link", { name: /回答する/ }).click();
   await expect(page).toHaveURL(ITEM);
   await expect(detail(page).locator('[data-part="verify-steps"]')).toContainText("設定 → シークレット");
 });
 
 test("会話の横に手順を開いたまま会話を見返せ、はみ出さない", async ({ page }) => {
-  await open(page, worldOf([VERIFY_ID]), SESSION);
-  await page.locator(`[data-approval="${VERIFY_ID}"]`).getByRole("link", { name: "手順を読む" }).click();
-  await expect(page).toHaveURL(new RegExp(`panel=verification&id=${VERIFY_ID}`));
+  await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=verification&id=${VERIFY_ID}`);
   const panel = page.getByRole("complementary", { name: "検証依頼" });
   await expect(panel.locator('[data-step="1"] [data-line="expect"]')).toContainText("一覧に 1 行増える");
   expect(await fits(page)).toBe(true);

@@ -1,5 +1,5 @@
 import { createOperationClient, httpTransport, type Transport } from "@nd-factory/contracts/client";
-import type { ColorTheme } from "@nd-factory/contracts/values";
+import type { ColorTheme, ConversationLanguage, EnvironmentKind } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
 
 // サインインの確定（sessions.create）と、起動が読む自分の利用者（users.get）を送り、成功を受け入れるかを照合する。
@@ -8,9 +8,9 @@ import { createLogger } from "@nd-factory/core/log";
 // first_signin は、初めて見るログインで、まだ利用者を作っていない（「新しく始める」を選ぶと startNew で送り直す）
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "first_signin" } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale・time_zone・color_theme は、画面の言語・時刻帯・配色テーマを決めるアカウントの設定 */
+/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale・time_zone・color_theme は、画面の言語・時刻帯・配色テーマを決めるアカウントの設定。conversation_language は音声入力の認識の言語に使う。saas_admin は SaaS オーナーのときだけあり、設定の「SaaS 管理」を出すかと、そこに出す環境の種類を決める */
 export type SelfResult =
-  | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string; color_theme?: ColorTheme } }
+  | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string; color_theme?: ColorTheme; conversation_language?: ConversationLanguage; saas_admin?: { environment_kind: EnvironmentKind | null } } }
   | { kind: "unauthorized" }
   | { kind: "error"; reason: string };
 
@@ -83,7 +83,10 @@ export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fe
     fetchFn,
     "users.get",
     (client) => client.call("users.get", [{}]),
-    ({ user_id: id, created_at, display_name, locale, time_zone, color_theme }): SelfResult => ({ kind: "ok", user: { id, created_at, display_name, locale, time_zone, color_theme } }),
+    ({ user_id: id, created_at, display_name, locale, time_zone, color_theme, conversation_language, saas_admin }): SelfResult => ({
+      kind: "ok",
+      user: { id, created_at, display_name, locale, time_zone, color_theme, conversation_language, ...(saas_admin === undefined ? {} : { saas_admin }) },
+    }),
   );
 }
 

@@ -830,14 +830,26 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
       const notice = box(".nd-update");
-      return { noticeTop: notice?.top ?? box(".nd-header")!.bottom, noticeHeight: notice?.height ?? 0, headerTop: box(".nd-header")!.top, headerBottom: box(".nd-header")!.bottom, side: box(".nd-side")!.top, sideBottom: box(".nd-side")!.bottom, bar: box(".nd-bar")!.top };
+      // パネルの配置（1024 px 以上）では、知らせも左ペインも、組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
+      const strip = box(".nd-panels .dv-tabs-and-actions-container");
+      const top = strip?.bottom ?? box(".nd-header")!.bottom;
+      return {
+        noticeTop: notice?.top ?? top,
+        noticeHeight: notice?.height ?? 0,
+        headerTop: box(".nd-header")!.top,
+        headerBottom: top,
+        stripGap: strip === undefined ? 0 : strip.top - box(".nd-header")!.bottom,
+        side: box(".nd-side")!.top,
+        sideBottom: box(".nd-side")!.bottom,
+        bar: box(".nd-bar")!.top,
+      };
     });
   const expectJoined = async () => {
-    await expect.poll(async () => ((e) => [e.headerTop, e.noticeTop - e.headerBottom, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0]);
+    await expect.poll(async () => ((e) => [e.headerTop, e.stripGap, e.noticeTop - e.headerBottom, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0, 0]);
   };
   await openMeWithLongEmails(page);
   await expectJoined();
-  expect((await edges()).side).toBe(48);
+  expect((await edges()).side).toBe((await edges()).headerBottom);
 
   await stubUpdateWaiting(page);
   // この版では読めない応答を返す
@@ -855,7 +867,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
   // 本文の列で上に留めるものが使う高さも、折り返した後の高さに変わる
   const passed = () => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--nd-update-height")));
   await expect.poll(async () => Math.abs((await passed()) - (await edges()).noticeHeight)).toBeLessThan(1);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, (document.querySelector(".nd-panels .nd-body") ?? document.documentElement).scrollHeight));
   await expectJoined();
 });
 

@@ -20,9 +20,13 @@ const fits = (page: Page) => page.evaluate(() => document.documentElement.scroll
 
 // 左ペインが幅 width で出て、本文がその右端から画面の右端まで続く
 async function expectSide(page: Page, width: number): Promise<void> {
-  await expect.poll(async () => (await side(page).boundingBox())?.width ?? 0).toBe(width);
-  const body = await boxOf(page, ".nd-body");
-  expect([body.x, body.width]).toEqual([width, page.viewportSize()!.width - width]);
+  // パネルの配置は、左ペインの幅が変わった次の描画で本文を並べ直すので、左ペインと本文がそろうまで一緒に見直す
+  await expect
+    .poll(async () => {
+      const [pane, body] = [await side(page).boundingBox(), await page.locator(".nd-body").boundingBox()];
+      return [pane?.width, body?.x, body?.width];
+    })
+    .toEqual([width, width, page.viewportSize()!.width - width]);
 }
 
 async function openConversation(page: Page, search = ""): Promise<void> {
@@ -76,29 +80,24 @@ test.describe("PC の幅", () => {
     await expectSide(page, 270);
   });
 
-  test("ドラッグと矢印キーで幅が変わって下限と上限で止まり、ダブルクリックで既定に戻る", async ({ page }) => {
+  // パネルの配置（1024 px 以上）では、左ペインの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話の組の下限で止まる
+  test("配置の境目のドラッグと矢印キーで幅が変わって下限で止まる", async ({ page }) => {
     await openConversation(page);
+    await expect(divider(page)).toHaveCount(0);
+    const sash = page.getByRole("separator", { name: "パネルの境目" }).first();
     await dragTo(page, 350);
     await expectSide(page, 350);
-    await dragTo(page, 900);
-    await expectSide(page, 480);
     await dragTo(page, 20);
     await expectSide(page, 200);
-    await divider(page).dblclick();
-    await expectSide(page, 270);
-
-    await divider(page).focus();
+    await sash.focus();
     await page.keyboard.press("ArrowRight");
-    await expectSide(page, 286);
-    await expect(divider(page)).toHaveAttribute("aria-valuenow", "286");
+    await expectSide(page, 216);
+    await expect(sash).toHaveAttribute("aria-valuenow", "216");
     await page.keyboard.press("ArrowLeft");
-    await expectSide(page, 270);
-    for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowLeft");
     await expectSide(page, 200);
     await page.keyboard.press("End");
-    await page.keyboard.press("ArrowRight");
-    await expectSide(page, 480);
-    await expect(divider(page)).toHaveAttribute("aria-valuenow", "480");
+    // 会話の組を下限（欄の 400 px と余白）まで狭めた所で止まる
+    await expectSide(page, 1280 - 464);
   });
 
   test("再読み込みと、別の画面へ移った後も、開閉と幅を保つ", async ({ page }) => {
@@ -130,7 +129,7 @@ test.describe("PC の幅", () => {
   });
 });
 
-// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い（すぐ右はモードの切り替え）。
+// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い（すぐ右はチームの切り替え）。
 // チームの切り替えは、会話の本文より後にチームの一覧を読み終えてから出るので、並びはそれが出るまで見直す
 async function expectLogoFirst(page: Page): Promise<void> {
   await expect(async () => {
@@ -142,9 +141,8 @@ async function expectLogoFirst(page: Page): Promise<void> {
         .map(({ name }) => name),
     );
     expect(items[0]).toBe("home");
-    // ロゴの右はモードの切り替えで、その次がチームの切り替え（mission-mode.md の「切り替え」）
-    expect(items[1]).toBe("mode-mission");
-    expect(items.slice(1).filter((name) => !name.startsWith("mode-"))[0]).toContain("nd-teams");
+    // モードの切り替えはやめたので、ロゴのすぐ右がチームの切り替え（#1596）
+    expect(items[1]).toContain("nd-teams");
   }).toPass({ timeout: 5_000 });
   await expect(page.locator("header").getByRole("button", { name: /左ペインを/ })).toHaveCount(0);
 }
@@ -247,13 +245,17 @@ for (const [name, saved] of [
       url.searchParams.set("panel", panel);
       await page.goto(url.href);
       await expect(page.locator(".nd-panel")).toBeVisible();
-      for (const width of page.viewportSize()!.width === 1280 ? [1024, 1280] : [640, 768]) {
+      // パネルの配置は窓を狭めると右の組から縮め、広げても左ペインを覚えた幅へは戻さないので、広い方から見る
+      for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [640, 768]) {
         await page.setViewportSize({ width, height: 800 });
+        // パネルの配置は、窓の大きさの変化を受けてから並べ直す
+        await expect.poll(async () => Math.round(((await page.locator(".nd-panel").boundingBox())?.x ?? 0) + ((await page.locator(".nd-panel").boundingBox())?.width ?? 0))).toBe(width);
         const [box, bar] = [await boxOf(page, ".nd-panel"), await boxOf(page, ".nd-bar")];
         const left = (await side(page).boundingBox())!.width;
         if (!saved.open) expect(left).toBe(CLOSED_WIDTH);
-        // 会話の横にパネルが並ぶ 1024 px では、会話とパネルの下限を残すために、左ペインを先に縮める（#955）
-        else expect(left).toBeCloseTo(width === 1024 ? 280 : Math.min(480, Math.max(270, width * 0.4)), 1);
+        // 会話の横にパネルが並ぶ 1024 px では、会話とパネルの下限を残すために、左ペインを先に縮める（#955）。
+        // パネルの配置（1024 px 以上）では、覚えた幅のまま置き、足りなければ配置が左ペインの組を縮める
+        else expect(left).toBeCloseTo(width === 1024 ? 280 : width >= 1024 ? saved.width : Math.min(480, Math.max(270, width * 0.4)), 1);
         expect(box.x).toBeGreaterThanOrEqual(left);
         expect(Math.round(box.x + box.width)).toBe(width);
         expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);

@@ -41,6 +41,17 @@ describe("ファイルの操作の要求", () => {
     for (const value of bad) expect(editorFileRequest(value), JSON.stringify(value)).toBeNull();
   });
 
+  // NOTE: 現状固定（#1728 のリファクタリングの前に、要求の形の読み方を今の出力で固定する）。根拠は仕様でなく今の出力
+  it("余分な欄を落とし、物でない値・操作の無い値・形の違う欄は受けない（現状固定）", () => {
+    expect(editorFileRequest({ op: "read", path: "a.ts", extra: 1 })).toEqual({ op: "read", path: "a.ts" });
+    expect(editorFileRequest({ op: "list", path: "", content: "x" })).toEqual({ op: "list", path: "" });
+    expect(editorFileRequest({ op: "write", path: "a.ts", content: "x", base: null, query: "q" })).toEqual({ op: "write", path: "a.ts", content: "x", base: null });
+    expect(editorFileRequest({ op: "find", query: "q", path: "a.ts" })).toEqual({ op: "find", query: "q" });
+    expect(editorFileRequest({ op: "watch", paths: [], path: "a.ts" })).toEqual({ op: "watch", paths: [] });
+    const bad = ["read", 1, [], {}, { path: "a.ts" }, { op: "list" }, { op: "list", path: 1 }, { op: "read" }, { op: "write", content: "x", base: null }, { op: "find" }, { op: "grep", query: 1 }, { op: "watch" }, { op: "watch", paths: "a.ts" }, { op: "watch", paths: [1] }];
+    for (const value of bad) expect(editorFileRequest(value), JSON.stringify(value)).toBeNull();
+  });
+
   it("秘密を含みうるファイルの名前を見分ける", () => {
     for (const path of [".env", "app/.env.local", "certs/server.pem", "id_ed25519", ".npmrc"]) expect(isSecretFile(path), path).toBe(true);
     for (const path of ["src/env.ts", "README.md", "keys.ts"]) expect(isSecretFile(path), path).toBe(false);

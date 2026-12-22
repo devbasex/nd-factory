@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} newSession={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {}, toggle: () => {} }} sideControls={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -60,6 +60,15 @@ describe("枠", () => {
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
+  });
+
+  // NOTE: 現状固定（#1822 のリファクタリングの前に、一覧の外のヘッダーの並びを固定する）
+  it("一覧の外では、ヘッダーのアカウント欄の後に一覧へ戻るリンクと「新しいセッション」を並べる（現状固定）", () => {
+    const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
+    const header = host.querySelector(".nd-header")!;
+    expect([...header.children].map((e) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent)).toEqual(["home", "切り替え", "検索", "入口", "account", "list", "新しいセッション"]);
+    expect(header.querySelector('[data-nav="list"]')?.getAttribute("href")).toBe("/");
+    expect(render(frame({ newSession: <button type="button">新しいセッション</button> })).host.querySelector(".nd-header")?.textContent).not.toContain("新しいセッション");
   });
 });
 

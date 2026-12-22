@@ -127,6 +127,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "allowed_domains.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,
+  // 既に SaaS オーナーの人を足し直すと 409 already_saas_owner で、印の行は増えない
+  "saas_owners.add": REPEATABLE,
 
   // 作る操作。一覧を読み直す
   "teams.create": { kind: "list", words: "team", find: findTeam },

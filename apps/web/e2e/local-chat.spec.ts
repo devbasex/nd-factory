@@ -78,7 +78,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   // 画像や開閉で高さが変わることがあるので、落ち着くまで送り直す
   await expect
     .poll(async () => {
-      await reading.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 200));
+      await reading.evaluate((el) => (document.querySelector(".nd-panels .nd-body") ?? window).scrollBy(0, el.getBoundingClientRect().top - 200));
       await page.waitForTimeout(100);
       return Math.abs((await top()) - 200);
     })
@@ -126,9 +126,9 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
 
 test("途中を読みながら、見出しのボタンに触れても、文を書いても、会話が動かない", async ({ page }) => {
   await openChat(page, 20);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, (document.querySelector(".nd-panels .nd-body") ?? document.documentElement).scrollHeight / 2));
   await page.waitForTimeout(400);
-  const place = () => page.evaluate(() => window.scrollY);
+  const place = () => page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY));
   const before = await place();
   // 見出しを上に留めない狭い幅では、見出しは会話と一緒に送られている
   if (page.viewportSize()!.width >= 640) {
@@ -154,7 +154,7 @@ test("離れて読んでいる間だけ下へ戻るボタンを出し、押す�
     });
   await expect.poll(atEnd).toBe(true);
   await expect(down).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, 0));
   await expect(down).toBeVisible();
   await down.click();
   await expect.poll(atEnd).toBe(true);
@@ -182,7 +182,7 @@ const recordScroll = (page: Page) =>
     const ys: number[] = [];
     (window as unknown as { ys: number[] }).ys = ys;
     const step = () => {
-      ys.push(window.scrollY);
+      ys.push((document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY));
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -217,13 +217,13 @@ test("末尾に付いている間に返事が届くと、一気に飛ばずに�
 
 test("末尾から離れて読んでいる間は、返事が届いても位置が動かず、届いた数を出す（#1144）", async ({ page }) => {
   const world = await openChat(page, 30);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, (document.querySelector(".nd-panels .nd-body") ?? document.documentElement).scrollHeight / 2));
   await page.waitForTimeout(400);
-  const before = await page.evaluate(() => window.scrollY);
+  const before = await page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY));
   pushLines(world, [shortReply(1)]);
   await expect(page.getByRole("button", { name: "新しい発言 1 件" })).toBeVisible();
   await page.waitForTimeout(300);
-  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2);
+  expect(Math.abs((await page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY))) - before)).toBeLessThan(2);
 });
 
 test("見出しの「⋯」が、どの幅でも画面の中に開き、表示の切り替えを出す。ターミナルのコマンドはダイアログに出す（#1197・#1496）", async ({ page }) => {

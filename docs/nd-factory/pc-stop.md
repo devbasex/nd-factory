@@ -1,8 +1,8 @@
-# PC を休ませる・終了する・切り離す（設計の承認を待つ）
+# PC を休ませる・終了する・切り離す
 
-利用者が、所有PC の nd-factory をいつでも安全に止め、戻し、切り離せるようにする設計である。スリープ・通信の切断・OS の終了など、操作せずに止まるときの扱いも決める。**オーナーの承認を受けるまで作らない。**
+利用者が、所有PC の nd-factory をいつでも安全に止め、戻し、切り離せるようにする設計である。スリープ・通信の切断・OS の終了など、操作せずに止まるときの扱いも決める。設計は 2026-12-21 にオーナーが承認した（[#1724](https://github.com/devbasex/nd-factory/pull/1724)）。作った所は [作った所](#作った所) にある。
 
-nd-factory が回す開発（B）のための製品の機能である。Issue は [#1721](https://github.com/devbasex/nd-factory/issues/1721)、見た目は [モック](mock/README.md#pc-を休ませるモックを見る) にある。ディスクの片付けと満杯からの復旧は [#1715](https://github.com/devbasex/nd-factory/issues/1715)、仕事が無いときの [待機モード](detail/session-restarts.md#待機モード設計の承認を待つ) は [#1568](https://github.com/devbasex/nd-factory/issues/1568)、nd ランタイムの分割は [#1718](https://github.com/devbasex/nd-factory/issues/1718) が扱い、ここでは決めない。
+nd-factory が回す開発（B）のための製品の機能である。Issue は [#1721](https://github.com/devbasex/nd-factory/issues/1721)、見た目は [モック](mock/pc-stop/README.md) にある。ディスクの片付けと満杯からの復旧は [#1715](https://github.com/devbasex/nd-factory/issues/1715)、仕事が無いときの [待機モード](detail/session-restarts.md#待機モード) は [#1568](https://github.com/devbasex/nd-factory/issues/1568)、nd ランタイムの分割は [#1718](https://github.com/devbasex/nd-factory/issues/1718) が扱い、ここでは決めない。
 
 所有PC は、利用者がふだん使う MacBook であることが多い。重い作業をしたい・電池で使いたい・持ち出したい・PC を再起動したい・買い替えたい、のように、トラブルが無くても止めたい場面は普通にある。
 
@@ -119,7 +119,7 @@ sequenceDiagram
 | 入口 | 休ませた PC | 終了した PC |
 | --- | --- | --- |
 | PC の再起動・ログイン | 常駐は起きるが、印を読んで何も起こさない | 常駐が起きない |
-| Docker の起動 | 収集コンテナは手で止めたので起きない（`unless-stopped` の決まり）。セッションのコンテナは再起動の方針を持たない | 同じ |
+| Docker の起動 | 収集コンテナもセッションのコンテナも再起動の方針を持たないので起きない。常駐も印を読んで収集コンテナを起こさない | 同じ |
 | nd ランタイムの自動の更新 | 入れ替えた後も印を読み、起こさない | 常駐が無いので更新しない |
 | フロントの指示（新しいセッション・再開・再起動・始める） | API が `machine_stopped` で断る。PC に届いた古い指示も断る | API が同じに断る |
 
@@ -251,6 +251,24 @@ flowchart LR
 6. 利用者向けの手順（[nd ランタイムの手順](../operations/nd-runtime-setup.md) に「止める・終了する・切り離す」の節を足す）
 
 1 は [止める前の支度](detail/session-restarts.md#止める前の支度と強制) の `session.sh` と `src/session-containers.ts` を使うので、待機モード（#1568）の 2 と同じ所を変える。先にできた方に合わせる。#1715 の予備タンクと PC 本体の空きの計測は、4 の Docker の終了の見分けと、戻すときの決まりが使う。
+
+## 作った所
+
+[実装の分け方](#実装の分け方) の 1・3・4 を作った。作りは [PC を休ませる・終了する・操作せずに止まるときの作り](detail/pc-stops.md) にある（PC は `apps/nd-runtime/src/pc-stops.ts`・`src/interruptions.ts`、サーバーは `apps/api/src/modules/local/containers.ts` の `restedResumes`）。
+
+| 作ったもの | 中身 |
+| --- | --- |
+| 止めた印 | 状態ディレクトリの `stop.json`。形は contracts の `machineStopMark`（種類・世代・止めた時刻・どこから・止めたセッション・段階・止まらなかったコンテナ）で、ハートビートの写しと同じ形にする。段階は止めている途中（`stopping`）・止め終えた（`stopped`）・戻している途中（`starting`）。読めない印は、休ませている側に倒す |
+| `nd-runtime stop [--now]` | 印を書いてから、動いているセッションへ止める手順（`session.sh stop`）を並べて打ち、コンテナの中の `git` のプロセスが無くなるのを待ってから（上限の 10 分を過ぎても待ち続け、待っているコンテナを出す）サイドカーとコンテナを止め、収集コンテナを止める。最後に `docker ps` でこの PC のラベルの付いたコンテナと収集コンテナが動いていないことを見て、残れば止め直す。`--now` は今の強制を当て、Git の書き込みを待たない。サーバーを呼ばない |
+| `nd-runtime quit [--now]` | `stop` と同じに止め、止まったと確かめられたら常駐サービスを止めて PC の起動で起きないようにする（Linux は `systemctl --user disable --now`、macOS は `launchctl disable` と `bootout`）。印の種類は `quit` |
+| `nd-runtime start` | 終了した PC では、先に常駐サービスを戻して起こす。収集コンテナを起こし、印を戻している途中に書き換える（止めたセッションが無ければ印を消す）。[予備タンク](detail/storage-reserve.md) が無ければ収集コンテナを起こさず、常駐が作ってから起こす。セッションのコンテナは PC の側では起こさない |
+| ハートビートの写し | 常駐は、印がある間は毎回ハートビートの `stop` に印の写しを載せる。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く。マシンの行には、まだ写しを残さない（フロントに出す [#1769](https://github.com/devbasex/nd-factory/issues/1769) で足す） |
+| 戻す | サーバーは、戻している途中の写しを、コンテナを起こせる状態（`containers.state` が `ready`）とともに受けたら、止まったことを行に当てた後、写しの止めたセッションのうち、止まっていて指示の無い行だけに再開を指示する。照らしと書く差分は [再起動](detail/session-restarts.md#再起動) の止めた後と同じで、断られたものは停止中のまま `resume_refused` と理由を残す。写しの `broken` のセッションは起こさず、停止中のまま `repository_broken` とリポジトリを残す。書き終えたら応答の `stop_seen` に世代を返し、常駐は自分の印の世代と同じなら印を消す。休ませる前から止まっていたものは印に無いので起きない |
+| 始める指示を断る | 印が止めている途中か止め終えた間、常駐はサーバーから届いた再開・続きの実行の指示を行わず、`machine_stopped` で返す。止める・削除する指示は行う。再起動・OS の再起動・自動の更新の後も、常駐は印を読んでから指示を受けるので同じに断る。収集コンテナは再起動の設定を持たないので Docker が起きても起きず、常駐も印がある間は起こさない |
+| 操作せずに止まるとき | 常駐が残す「最後に見た、動いていたセッション」と、次に Docker を見られた回の差で、Docker の終了・突然の停止・OS の終了を見分ける。止まったものは Git を確かめてから、`from: os` の戻している途中の写しでサーバーに再開を頼む。OS の終了（SIGTERM）では強制で止めてから記録に残す。上の表の「印に `os` を書く」は、印でなくこの記録で行う。スリープは壁時計の進みで見分け、つなぎ直してすぐハートビートを送り、`clock_skew` は 60 秒まで待って送り直す。Docker は起こさない |
+| `nd-runtime status` | 印があれば「休止中（時刻 から）」「終了しました」か「戻している途中」と、戻し方を出す |
+
+まだ作っていないのは、2・5・6 である（[#1769](https://github.com/devbasex/nd-factory/issues/1769)・[#1771](https://github.com/devbasex/nd-factory/issues/1771)・[#1772](https://github.com/devbasex/nd-factory/issues/1772)）。フロントの PC の行の「Docker が止まっています」は、今は会話の知らせの文で出す（状態の行は #1769）。
 
 ## NDF に求めること
 
