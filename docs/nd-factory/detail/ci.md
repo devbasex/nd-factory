@@ -154,9 +154,12 @@ macOS のように、手元の `node_modules` が Linux 向けでないときは
 
 ```mermaid
 flowchart LR
-  D["docs/nd-factory/ の Markdown"] --> B["docs-build: HTML にし、図を SVG に描く"]
+  D["docs/nd-factory/ の断片と Markdown"] --> A["docs-build: まとめの文書をその場で組み立てる"]
+  A --> B["docs-build: HTML にし、図を SVG に描く"]
   B -->|成果物| P["docs-deploy: GitHub Pages へ出す"]
 ```
+
+[まとめの文書](repository.md#まとめの文書と断片) は版上げの Pull Request だけが入れるので、`develop` では断片より古い。公開の前に、`ndf records docs build` と `ndf records glossary render` で断片と用語集のもとのデータから組み立て、最新の姿を出す。組み立てた文書はコミットしない。
 
 HTML は NDF の `ndf records docs html` が作り、mermaid の図は `tools/docs-pages/` の lockfile が固定する mermaid-cli が描く。Markdown でないファイル（モックの HTML など）へのリンクは、GitHub の同じコミットのファイルを指す。初めの 1 度だけ要る設定と、公開のやめ方は [運用の手順](../../operations/ci-checks.md#文書を公開する-github-pages-の設定) にある。
 
@@ -177,6 +180,8 @@ CI と開発の道具とイメージは、常に最新を使う。セッショ�
 | Node.js | `.node-version` | Lambda の実行環境（`Runtime.NODEJS_*`）と同じメジャー版の、最新の版。メジャー版が違うと、検査が本番と違う Node.js を照らす |
 | 契約を照らす NDF | `ndf-pin.json` の `ndf_ref`・`ndf_tag` | 最新の配布のタグ（`ndf--v*`）が指すコミット |
 | HTML を作る NDF | `docs-pages.yml` の `ref:` と注のタグ | 同上 |
+
+公開の前にまとめの文書を組み立てる NDF は、別に固定せず `ndf-pin.json` の `ndf_ref` を使う。
 
 Renovate が上げない固定（例外）は次だけにする。
 
@@ -214,9 +219,9 @@ flowchart LR
 | 必須の検査の名前・まとめのジョブの形・ワークフローの権限・どの CI にも載らない結合テスト | CI の定義のテスト |
 | NDF の版の大小を比べない | 参照の検査 |
 | 使わない語を、文書・2 つのモードのモック・フロントのコードに書かない | [使わない語の検査](repository.md#使わない語の検査) |
-| 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く |
+| 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く。断片に分けた詳細設計書は先頭の断片を読む |
 | 索引の表は名前とリンクだけにし、パスの順に並べる。どの文書もモックも索引に載せる | `tools/test/nd-factory-docs.test.ts`。断片を読む |
-| [まとめの文書](repository.md#まとめの文書と断片) を、ふだんの Pull Request が直に変えない | `check` の `tools/checks/src/assembled-docs.ts` |
+| [まとめの文書](repository.md#まとめの文書と断片)（断片から組み立てる文書と用語集の文書）を、ふだんの Pull Request が直に変えない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
 
 自前のやり直しや、入口ごとの独自の認可は構文で見分けられない。外への呼び出しと認可を 1 つの部品に通すことと、その部品のテストで守る。
@@ -272,6 +277,7 @@ flowchart LR
 - **CI に AWS の資格情報を渡さない**。公開のリポジトリで、だれでも Pull Request を出せる。渡さなければ、ワークフローを書き換えられても AWS へ届かない。足すと、CI の定義のテストが落ちる
 - **`id-token: write` は、Pages へ公開するジョブだけに許す**。`actions/deploy-pages` が、公開の元のワークフローを示すために求める。このジョブは `actions/deploy-pages` だけを動かし、外の道具を入れて動かす `docs-build` には渡さない。ほかのジョブに足すか、このジョブに手順を足すと、CI の定義のテストが落ちる
 - **HTML を作る NDF のコミットは、`ndf-pin.json` と別に `docs-pages.yml` で固定する**。[契約の照合の固定の点](ndf-contract.md#固定の点とマシンで動く版) は照らす相手を決める値で、文書を作る道具の都合で動かさない。どちらも Renovate が配布の最新のタグへ上げるが、照合が食い違って固定の点の Pull Request が落ちても、文書を作る NDF は上がる
+- **公開の前にまとめの文書を組み立てる NDF は、HTML を作る NDF でなく `ndf-pin.json` の固定の点を使う**。`check` は、同じ固定の点の NDF で断片と用語集が組み立てられることを確かめている。同じ NDF で組み立てれば、公開する文書は検査を通った姿と同じになる
 - **道具とイメージの版は、使うたびに最新を解かず、固定の値を Renovate が上げる**。使うたびに最新を解くと、新しい版で検査が落ちたとき、関係の無い Pull Request がすべて止まる。固定の値を Pull Request で上げれば、落ちるのはその Pull Request だけで、落ちたことも残る。例外は、検査に使わず手元でだけ組むモックのビューアーである
 - **自動で上げる仕組みに、Dependabot でなく Renovate を使う**。Dependabot は、ワークフローの中のイメージ・スクリプトの中の版の変数・`ndf-pin.json` のような形を上げられない。Dependabot の Pull Request はリポジトリの秘密を受けないので、`ref-check` が照合の語を受けられずに落ちる。Renovate は公開のリポジトリで無料で使え、正規表現で任意の場所の版と要約値を上げる
 - **Renovate のマージは、GitHub の自動のマージでなく、Renovate が検査の結果を見て行う**（`platformAutomerge: false`）。GitHub の自動のマージは、ブランチの必須の検査の設定が無いと、検査を待たずにマージする
