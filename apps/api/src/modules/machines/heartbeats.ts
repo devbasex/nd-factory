@@ -5,12 +5,14 @@ import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { AskAudit } from "../local/queue-asks.ts";
+import { languageOf } from "../notices/deliver.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
+import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -99,6 +101,9 @@ function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: Hea
     ...context.runtime,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
+    // PC 本体のストレージは一時停止の間も受ける。載せない前の版の nd ランタイムからは、前の値を保つ
+    ...(request.storage === undefined ? {} : { storage: request.storage }),
+    storage_unmeasured: request.storage_unmeasured ?? false,
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
@@ -165,7 +170,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const set = machineSet(auth, request, context, devRequests, nowMs);
   const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
-  also.push(context.audit);
+  const storage = storageHeartbeat(row, request, nowMs);
+  Object.assign(set, storage.set);
+  also.push(...storage.writes, context.audit);
 
   const outcome = await commitMachineRequest(
     deps.db,
@@ -189,6 +196,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
     return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
   });
+  // 一時停止の間は載らない（要求の形が断る）。止まったことを行に合わせた後に頼む
+  const resumes = await settle("セッションの再開を指示できない", { settled: [], started: false }, () => local.sessionsResume({ db: deps.db, clock: deps.clock }, auth, request.resume_sessions ?? []));
+  // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
+  // 書けなければ受けたと返さず、nd ランタイムは印を残して次の回に送り直す
+  const stop = request.stop;
+  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
@@ -196,10 +209,14 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
+  // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
+  const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
+  // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
+  const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
@@ -210,6 +227,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     local.hasNdfSettingChanges(deps.db, row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
+    local.hasGithubRequests(deps.db, auth.machineId, nowMs),
   ]);
   return {
     kind: "ok",
@@ -220,16 +238,23 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
       ...flagged("has_inputs", hasInputs),
       ...approvalsReply,
-      ...flagged("has_session_instructions", hasSessionInstructions),
+      ...flagged("has_session_instructions", hasSessionInstructions || resumes.started || resumed === true),
+      ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
       ...given("run_talk_viewed", talkViewed),
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
+      ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
+      ...flagged("has_github_requests", hasGithubRequests),
       ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
+      ...flagged("storage_log_seen", request.storage_log !== undefined),
+      ...given("storage_acknowledged", acknowledgedLevelOf(row, storage.set)),
+      ...given("owner", language === null ? null : { language, machine_name: row.name }),
+      ...given("feature_flags", featureFlags),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),

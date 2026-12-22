@@ -15,7 +15,8 @@ const { read, write, human } = ownedBy("#286");
 const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
-  kind: noticeKind,
+  // 所有PC のストレージの通知（storage）は、この一覧でなくフロントの帯と所有PC に出す
+  kind: noticeKind.exclude(["storage"]),
   // 承認の依頼の ID。spr は、届いてある廃止したスプリントの通知だけが持つ（rows/notices.ts）
   target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,

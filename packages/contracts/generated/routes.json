@@ -519,6 +519,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_storage_alerts/acknowledge",
+    "operation": "machine_storage_alerts.acknowledge",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"
@@ -743,6 +750,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/github_requests/list",
+    "operation": "github_requests.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/github_requests/answer",
+    "operation": "github_requests.answer",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auths/get",
     "operation": "ndf_auths.get",
     "endpoint": "user"
@@ -941,6 +962,62 @@
     "method": "POST",
     "path": "/v1/audit_records/list",
     "operation": "audit_records.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/feature_flags/get",
+    "operation": "feature_flags.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_users/get",
+    "operation": "saas_users.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_flags/list",
+    "operation": "saas_flags.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_flags/update",
+    "operation": "saas_flags.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/list",
+    "operation": "saas_owners.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/add",
+    "operation": "saas_owners.add",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/remove",
+    "operation": "saas_owners.remove",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_audit_records/list",
+    "operation": "saas_audit_records.list",
     "endpoint": "user"
   },
 
@@ -1207,6 +1284,13 @@
     "method": "POST",
     "path": "/v1/machine/run_talk_messages/create",
     "operation": "machine.run_talk_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/github_requests/update",
+    "operation": "machine.github_requests.update",
     "endpoint": "machine"
   },
 

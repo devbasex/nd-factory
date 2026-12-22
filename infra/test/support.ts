@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
@@ -40,9 +40,6 @@ export function withClientId(s: Settings): Settings {
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
-  // エディターのページ（エディターの置き場へ載せる）
-  mkdirSync(join(dir, "editor"));
-  writeFileSync(join(dir, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
   return dir;
 }
 
@@ -56,10 +53,16 @@ export function newApp(): App {
 export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
 const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
 
+export const ND_RUNTIME_CONTAINER_CONTENT = "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n";
+
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
   const file = join(dir, "nd-runtime.mjs");
   writeFileSync(file, content);
+  // 束ねるときに隣へ書く、コンテナの部分（#1765）
+  writeFileSync(join(dir, "nd-runtime-container.mjs"), ND_RUNTIME_CONTAINER_CONTENT);
+  // 束ねるときに隣へ書く、登録のスクリプト（#1718）
+  writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
   return file;
 }
 

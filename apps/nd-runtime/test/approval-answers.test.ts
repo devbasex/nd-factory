@@ -163,8 +163,8 @@ describe("セッションの承認へ答えを渡す", () => {
   });
 
   it.each([
-    ["approved", null, "MINOR で出す"],
-    ["request_changes", "来週にする", "まだ出さない。理由: 来週にする"],
+    ["approved", null, "2.4.0 で出す"],
+    ["request_changes", "来週にする", "2.4.0 はまだ出さない。理由: 来週にする"],
   ] as const)("リリースの確認の答えは、要望として 1 回だけ渡す（%s）。確認が残ったままなら、待った後に失敗にする", async (word, reason, text) => {
     const ndf = fakeNdf([{ kind: "release", name: "minor", repo: "/work/web", result: "asking", reason: "2.4.0 を出しますか", pulls: [] }]);
     const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
@@ -192,7 +192,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
     const digest = (await readSupervisorApprovals(before, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(before);
     expect(await process()(release(digest))).toEqual([]);
-    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=2.4.0 で出す"]]);
   });
 
   it("リリースの確認の要望を打てなければ、待たずに NDF の理由を添えて失敗にする", async () => {
@@ -201,7 +201,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
     const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(ndf.runner);
     expect(await process()(release(digest))).toMatchObject([{ state: "failed", issue: null, reason: "launch_failed", text: "キューが止まっている" }]);
-    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=MINOR で出す"]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=2.4.0 で出す"]]);
   });
 
   it("リリースの確認を待っていなければ、打たずに渡さない。打った後に待たなくなれば何も返さない", async () => {
@@ -595,5 +595,68 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       [SESSION, 1],
       [OTHER_SESSION, 0],
     ]);
+  });
+});
+
+// NOTE: 現状固定（#1822 のリファクタリングの前に、答えを順に処理する仕組みの振る舞いを固定する）
+describe("答えを順に処理する仕組み（現状固定）", () => {
+  const question = (): ApprovalAnswer => ({ kind: "ask", container_id: SESSION, repository: "acme/web", issue: null, answer_id: ANSWER, digest: "d".repeat(64), question_id: "0123456789abcdef0123456789abcdef", option: "足さない", note: null, by: "acme-dev" });
+
+  it("思わぬ失敗は onProblem に error を渡し、結果を残さず、次に受け取ったときに続ける。終わるたびに onDone を呼ぶ", async () => {
+    const problems: string[] = [];
+    let done = 0;
+    let broken = true;
+    const runner = createAnswerRunner({
+      dir,
+      nowMs: () => T0,
+      sessionPlace: async () => {
+        if (broken) throw new Error("読めない");
+        return null;
+      },
+      onDone: () => void (done += 1),
+      onProblem: (reason) => problems.push(reason),
+    });
+    runner.accept([question()]);
+    await runner.idle();
+    expect(problems).toEqual(["error"]);
+    expect(runner.results()).toEqual([]);
+    expect(done).toBe(1);
+    broken = false;
+    runner.accept([question()]);
+    await runner.idle();
+    expect(runner.results()).toMatchObject([{ answer_id: ANSWER, state: "failed", reason: "launch_failed", text: "セッションのコンテナが動いていない" }]);
+    expect(done).toBe(2);
+    // 送っていない結果と同じ答えは、二重に受けない
+    runner.accept([question()]);
+    await runner.idle();
+    expect(runner.results()).toHaveLength(1);
+    expect(done).toBe(2);
+    runner.sent([...runner.results()]);
+    expect(runner.results()).toEqual([]);
+  });
+
+  it("止める合図の後は処理せず、思わぬ失敗を知らせない。onDone だけを呼ぶ", async () => {
+    const problems: string[] = [];
+    const stop = new AbortController();
+    stop.abort();
+    let done = 0;
+    let asked = 0;
+    const runner = createAnswerRunner({
+      dir,
+      nowMs: () => T0,
+      sessionPlace: async () => {
+        asked += 1;
+        return null;
+      },
+      signal: stop.signal,
+      onDone: () => void (done += 1),
+      onProblem: (reason) => problems.push(reason),
+    });
+    runner.accept([question()]);
+    await runner.idle();
+    expect(asked).toBe(0);
+    expect(problems).toEqual([]);
+    expect(runner.results()).toEqual([]);
+    expect(done).toBe(1);
   });
 });

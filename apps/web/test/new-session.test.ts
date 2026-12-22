@@ -24,6 +24,11 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
@@ -39,6 +44,8 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 4 * GB,
+  storage_unmeasured: false,
+  docker_settings_blocked: false,
   places: [],
   ...over,
 });
@@ -79,6 +86,9 @@ describe("選べるマシン", () => {
       machine(7, { containers: "docker_unavailable" }),
       machine(8, { containers: "docker_too_old" }),
       machine(9, { enabled_team_ids: [OTHER_TEAM] }),
+      // PC の予備タンクを確かめる前・満杯で止まった Docker を起こせなかった（disk-space.md の「予備タンク」）
+      machine(10, { containers: "storage_reserving" }),
+      machine(11, { containers: "docker_not_restarted" }),
     ];
     const blocks = Object.fromEntries(machineChoices(machines, TEAM, ready).map((c) => [c.machine.name, c.block]));
     expect(blocks).toEqual({
@@ -91,6 +101,8 @@ describe("選べるマシン", () => {
       "acme-pc-7": "dockerUnavailable",
       "acme-pc-8": "dockerTooOld",
       "acme-pc-9": "teamOff",
+      "acme-pc-10": "storageReserving",
+      "acme-pc-11": "dockerNotRestarted",
     });
   });
 

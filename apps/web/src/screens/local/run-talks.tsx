@@ -32,6 +32,20 @@ function FormName({ form }: { form: string }) {
   return <>{form === "resume" || form === "secretary" ? t(`local.queue.talk.form.${form}`) : t("local.queue.talk.form.other", { form })}</>;
 }
 
+/** 会話の工程・始めた時刻・終わったか。会話の行と履歴の見出しが同じ形で出す */
+function TalkState({ talk }: { talk: QueueTalk }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {talk.steps.length === 0 ? null : <span>{t("local.queue.talk.steps", { steps: talk.steps.join("・") })}</span>}
+      <span className="nd-note">
+        <TimeText iso={talk.started_at} mode="relative" />
+      </span>
+      <span className="nd-note">{t(talk.ended_at === null ? "local.queue.talk.live" : "local.queue.talk.ended")}</span>
+    </>
+  );
+}
+
 /** 会話 1 つの行。形・工程・始めた時刻・終わったか。押すと履歴を開く */
 function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; back: Readonly<Record<string, string>> }) {
   const { t } = useI18n();
@@ -42,11 +56,7 @@ function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; bac
         <span>
           <FormName form={talk.form} />
         </span>
-        {talk.steps.length === 0 ? null : <span>{t("local.queue.talk.steps", { steps: talk.steps.join("・") })}</span>}
-        <span className="nd-note">
-          <TimeText iso={talk.started_at} mode="relative" />
-        </span>
-        <span className="nd-note">{t(talk.ended_at === null ? "local.queue.talk.live" : "local.queue.talk.ended")}</span>
+        <TalkState talk={talk} />
       </p>
       {talk.fallback === null ? null : <p className="nd-note">{t("local.queue.talk.fallback", { reason: talk.fallback })}</p>}
       {id === null ? null : (
@@ -187,11 +197,7 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
         <FormName form={talk.form} />
       </h3>
       <p className="nd-local-meta">
-        {talk.steps.length === 0 ? null : <span>{t("local.queue.talk.steps", { steps: talk.steps.join("・") })}</span>}
-        <span className="nd-note">
-          <TimeText iso={talk.started_at} mode="relative" />
-        </span>
-        <span className="nd-note">{t(talk.ended_at === null ? "local.queue.talk.live" : "local.queue.talk.ended")}</span>
+        <TalkState talk={talk} />
       </p>
       <p className="nd-note" data-part="talk-readonly">
         {t("local.queue.talk.readOnly")}

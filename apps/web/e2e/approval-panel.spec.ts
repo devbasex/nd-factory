@@ -7,7 +7,7 @@ import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
 import { closePanel } from "./support/panel.ts";
 
-// 会話の承認の行と、承認資料のパネル（#623）。4 つの入口・資料が変わったとき・狭い幅での答え・つながらないとき
+// 承認資料のパネル（#623）。会話に承認の行を出さないこと（#1714）・入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -52,6 +52,7 @@ async function open(page: Page, world: LocalWorld, path = SESSION): Promise<void
 }
 
 const card = (page: Page) => page.locator("[data-approval]");
+const band = (page: Page) => page.locator('.nd-queue-band [data-group="answer"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "承認資料" });
 const button = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true });
 const answers = (world: LocalWorld) => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item);
@@ -64,29 +65,27 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話の行・進捗の行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
+test("会話に承認の行を出さず、帯の回答待ちから一覧へ進む。進捗の行から開く実行の詳細・通知の入口から、同じ承認資料が会話の横に開く（#1714）", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
-  // 会話の行。材料は流さず、1 行とリンクだけを置く
-  await expect(card(page)).toContainText("請求の API の本番へのマージ");
-  await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
+  // 会話には承認の行を並べず、帯の「回答待ち」が「承認待ち・問い合わせ」のその行へ進む
+  await expect(band(page)).toHaveText("回答待ち 1");
+  await expect(band(page)).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator(".nd-chat")).not.toContainText("請求の API の本番へのマージ");
   expect(await smallTargets(page)).toEqual([]);
   // 狭い幅では、末尾へ送るとページごとスクロールし、会話の上の押せる要素が上に固定した見出しの下へ隠れる。隠れる量は文字の形で
-  // 変わるので、target-size は、上に固定した見出しと重ならない行と進捗の帯で確かめる。大きさは smallTargets で全体を確かめている
+  // 変わるので、target-size は、上に固定した見出しと重ならない進捗の帯で確かめる。大きさは smallTargets で全体を確かめている
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).withTags(tags).disableRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  expect((await new AxeBuilder({ page }).include("[data-approval]").include(".nd-queue-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include(".nd-queue-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   const same = async () => {
     await expect(page).toHaveURL(PANEL_URL);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
     await expect(panel(page).locator('[data-part="merge-line"]')).toHaveText(/^main へ · [0-9a-f]{7}$/);
     expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "含まれる Pull Request"]);
   };
-  await card(page).getByRole("link", { name: "承認資料を読む" }).click();
-  await same();
-  await closePanel(page);
-
   // 進捗には承認待ち・問い合わせの枠も「回答する」も置かず、計画の行は判断待ちの状態だけを出す（#1432）。行から、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
@@ -180,10 +179,10 @@ test("どの幅でも資料を読み、下端から承認できる。答えた�
   await expect(result.locator("time")).toHaveAttribute("datetime", "2026-01-02T03:10:00.000Z");
   await expect(panel(page).locator("[data-material]")).toBeVisible();
   expect(answers(world)).toHaveLength(1);
-  // 会話の行からは回答のリンクが消え、資料だけを読み返せる
+  // 帯の回答待ちは消え、会話にも行は残らない
   await closePanel(page);
-  await expect(card(page)).toHaveAttribute("data-waiting", "false");
-  await expect(card(page).getByRole("link", { name: "一覧で回答する" })).toHaveCount(0);
+  await expect(band(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
 });
 
 test("どの幅でも、理由を書いて却下できる。理由が空なら送らない", async ({ page }) => {
@@ -216,9 +215,7 @@ test("「質問する」は会話の入力欄へ下書きを入れて移り、�
 
 test("リリースの確認は、利用者への影響・バージョンの理由・含まれる PR を同じ形の資料で出す", async ({ page }) => {
   const world = worldOf(RELEASE);
-  await open(page, world);
-  await expect(card(page)).toContainText("リリースの確認");
-  await card(page).getByRole("link", { name: "承認資料を読む" }).click();
+  await open(page, world, `${SESSION}?panel=approval&id=${String(RELEASE["approval_id"])}`);
   await expect(panel(page)).toContainText("利用者への影響");
   await expect(panel(page)).toContainText("機能の追加に当たる");
   await panel(page).getByRole("button", { name: "含まれる Pull Request 1" }).click();
@@ -289,16 +286,16 @@ const CATEGORY_CASES: { detail: Row; badge: string; category: string | null }[] 
   { detail: ASK, badge: "質問", category: null },
 ];
 for (const { detail, badge, category } of CATEGORY_CASES) {
-  test(`${badge} は、会話の行から 1 回で資料へ移れ、承認の区分を ${category ?? "出さない"}（#1252）`, async ({ page }) => {
+  test(`${badge} は、会話に行を出さず、資料に承認の区分を ${category ?? "出さない"}（#1252・#1714）`, async ({ page }) => {
     const world = worldOf(detail);
     // 見本の一覧に無い依頼は、本番へのマージの行を写して作る
     const listed = ROWS.find((row) => row["approval_id"] === detail["approval_id"]) ?? { ...ROWS.find((row) => row["approval_id"] === ID)!, approval_id: detail["approval_id"], title: detail["title"] };
     world.replies["approvals.list"] = listOf([{ ...listed, gate: detail["gate"] }]);
-    await open(page, world);
-    const line = page.locator(`[data-approval="${String(detail["approval_id"])}"]`);
-    await expect(line.locator(".nd-badge")).toContainText(badge);
-    await line.getByRole("link", { name: detail["gate"] === "ask" ? "判断資料を読む" : "承認資料を読む" }).click();
+    await open(page, world, `${SESSION}?panel=${detail["gate"] === "ask" ? "question" : "approval"}&id=${String(detail["approval_id"])}`);
     await expect(page.locator("[data-material]")).toBeVisible();
+    await expect(page.locator("[data-panel] .nd-badge").first()).toContainText(badge);
+    await expect(page.locator(`[data-approval="${String(detail["approval_id"])}"]`)).toHaveCount(0);
+    await expect(band(page)).toHaveText("回答待ち 1");
     if (category === null) {
       await expect(page.locator("[data-category]")).toHaveCount(0);
       await expect(page.getByText("承認の区分")).toHaveCount(0);

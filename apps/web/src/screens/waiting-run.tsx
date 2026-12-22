@@ -1,12 +1,10 @@
-import { INPUT_ANSWER_MAX } from "@nd-factory/contracts/rows/local";
-import { useContext, useId, useState } from "react";
+import { useContext, useId } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
-import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { BellItem, WaitingItem, WaitingRun } from "./frame/bell-items.ts";
@@ -25,8 +23,8 @@ const STARTED_WAIT_MS = 3 * 60_000;
 
 type Place = NonNullable<BellItem["place"]>;
 type Stopped = Extract<BellItem["about"], { type: "failure" | "interrupted" }>;
-/** 止まった実行の操作を置ける画面。「承認待ち・問い合わせ」と、ミッションモードの最初の画面の異常の行 */
-export type StoppedRoute = "R16" | "R2";
+/** 止まった実行の操作を置くルート。「承認待ち・問い合わせ」 */
+export type StoppedRoute = "R16";
 type StoppedProps<R extends StoppedRoute> = {
   client: RouteClient<R>;
   io: ScreenIo;
@@ -34,25 +32,20 @@ type StoppedProps<R extends StoppedRoute> = {
   onDismissed: () => void;
   // 送れなかったときに、サインインの後に戻る所
   returnTo?: string;
-  // 会話に対処を頼む文を、送る前に人が読んで直せる欄で出すか。直した文は人の文として送る
-  draft?: boolean;
 };
 
 /** 止まった行の操作。続きを流せる実行には続きから実行（RunWaiting）、実行の無い項目には対処済みにするを出し、どちらにも会話に対処を頼むを置く */
-export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDismissed, returnTo = "/approvals", draft = false }: StoppedProps<R>) {
+export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDismissed, returnTo = "/approvals" }: StoppedProps<R>) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload: feed.reload });
-  const [writing, setWriting] = useState<string | null>(null);
   const { about, place } = item;
   // 会話へ送る依頼。何が止まり、なぜかを添える
   const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? "");
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
   const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why, record: about.recordAt ?? t("screens.approvals.detail.sessionRepository") });
-  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）。人が直した文は、人の文として出所を付けない
-  const send = (text: string) =>
-    action.run("local_inputs.create", { question_id: null, answers: [text], ...(text === proposed ? { origin: "ask_conversation" } : {}) }, { ids }, "screens.approvals.detail.asked", () => setWriting(null));
-  const ask = () => (draft ? setWriting(proposed) : send(proposed));
+  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）
+  const ask = () => action.run("local_inputs.create", { question_id: null, answers: [proposed], origin: "ask_conversation" }, { ids }, "screens.approvals.detail.asked");
   const parts = { client, io, action, place, ask, onDismissed, returnTo };
   return (
     <>
@@ -62,29 +55,8 @@ export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDis
         </p>
       )}
       {about.run === null ? <ItemWaiting {...parts} item={about.item} /> : <RunWaiting {...parts} run={about.run} />}
-      {writing === null ? null : <AskDraft text={writing} onChange={setWriting} onSend={() => send(writing)} onCancel={() => setWriting(null)} busy={action.busy} online={io.online()} />}
       <AskDialog action={action} />
     </>
-  );
-}
-
-type AskDraftProps = { text: string; onChange: (text: string) => void; onSend: () => void; onCancel: () => void; busy: boolean; online: boolean };
-
-/** 会話に対処を頼む文の案。人が読んで直してから送る */
-function AskDraft({ text, onChange, onSend, onCancel, busy, online }: AskDraftProps) {
-  const { t } = useI18n();
-  return (
-    <div data-part="ask-draft">
-      <TextField label={t("screens.approvals.detail.askDraft")} value={text} onChange={onChange} multiline maxLength={INPUT_ANSWER_MAX} />
-      <div className="nd-control-buttons">
-        <Button variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} onClick={onSend}>
-          {t("screens.approvals.actions.sendAsk")}
-        </Button>
-        <Button disabled={busy} onClick={onCancel}>
-          {t("screens.approvals.actions.cancelAsk")}
-        </Button>
-      </div>
-    </div>
   );
 }
 

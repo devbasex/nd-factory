@@ -30,6 +30,8 @@ export type Sender = (to: DestinationRow, message: Message, language: string | u
 // 通知から開くページの URL。ID だけを持ち、notice は開いたページが既読にする通知。
 // 依頼は「承認待ち・問い合わせ」（R16）のその行の詳細を開く。行の鍵はフロントの approvalKey（apps/web の bell-items.ts）と同じ形にする
 export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | "notice_id">): string {
+  // ストレージの通知は、そのマシンの所有PC を開く
+  if (row.target_id.startsWith("mch_")) return `${webOrigin}/me/machines?${new URLSearchParams({ machine: row.target_id, notice: row.notice_id })}`;
   // 廃止したスプリントの通知（#632）は、開くページがもう無いので最初のページを開く
   if (!row.target_id.startsWith("apr_")) return `${webOrigin}/?notice=${row.notice_id}`;
   return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;
@@ -64,8 +66,9 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
+    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language, to))}\n`;
     const answer = await callHttp(
-      { method: "post", url: webhook_url, body: { text: `${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
+      { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",
       deps.outbound,
     );

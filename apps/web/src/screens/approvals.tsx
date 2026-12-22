@@ -119,9 +119,6 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
-/** 一覧の 1 行の印と、答えないと何が止まるかの文。ミッションモードの最初の画面も、同じ行の作りで並べる */
-export const bellLabelOf = (item: BellItem): Pick<Entry, "badge" | "blocks"> => entryOfItem(item, () => null);
-
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
@@ -407,17 +404,21 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const hrefOf = (key: string | null): string => itemSearch(search, key);
   const textOf = (entry: Entry): string => entryTitle(entry, questions, t);
   const [notice, setNotice] = useState<string | null>(null);
+  // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
+  const lastOrder = useRef<readonly string[]>([]);
+  if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
   // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
   const advance = (entry: Entry, message: MessageKey) => {
     const marks = new Map(answered).set(entry.key, entry.mark);
-    const index = shownWaiting.findIndex((row) => row.key === entry.key);
-    const left = (row: Entry | undefined) => row !== undefined && row.key !== entry.key && marks.get(row.key) !== row.mark;
-    const next = index < 0 ? undefined : (shownWaiting.slice(index + 1).find(left) ?? shownWaiting.slice(0, index).findLast(left));
+    const order = lastOrder.current;
+    const index = order.indexOf(entry.key);
+    const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
+    const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
     setAnswered(marks);
     setNotice(t(message, { title: textOf(entry) }));
     read.reload();
     feed.reload();
-    void navigate({ pathname, search: hrefOf(next?.key ?? null) }, { replace: true });
+    void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
   const detail = useRef<HTMLElement>(null);
   const detailWidth = usePanelWidth()("waiting");

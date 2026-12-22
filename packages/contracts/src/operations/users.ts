@@ -2,9 +2,10 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { colorTheme, conversationLanguage, timeZone } from "../values.ts";
+import { colorTheme, conversationLanguage, environmentKind, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
+import { LAST_SAAS_OWNER } from "./saas.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
@@ -40,6 +41,9 @@ const selfRow = z.strictObject({
   logins: z.array(loginRow).min(1).max(2),
   // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
   work_project_id: idOf("prj").optional(),
+  // SaaS オーナーのときだけ持つ（#1752）。ほかの人には、SaaS 管理があることを伝えない。
+  // environment_kind は設定のファイルの環境の種類で、書いていない設置では null
+  saas_admin: z.strictObject({ environment_kind: environmentKind.nullable() }).optional(),
   version,
 });
 type SelfRow = z.infer<typeof selfRow>;
@@ -204,9 +208,10 @@ export const USER_OPERATIONS = [
     item: z.strictObject({ version, idempotency_key: uuidValue }),
     sameTarget: ["version"],
     // last_owner: ほかに持ち主のいないチームがある（先に持ち主を譲るか、チームを消す）。too_many_teams: 1 回の書き込みで外せない数の席がある（先に抜ける）。
-    // login_delete_in_progress: ログインの連携の解除が途中で止まっている
+    // login_delete_in_progress: ログインの連携の解除が途中で止まっている。last_saas_owner: 最後の SaaS オーナー（先にほかの人を SaaS オーナーにする）
     reasons: [
       { code: "last_owner", status: 409, when: "always" },
+      LAST_SAAS_OWNER,
       { code: "too_many_teams", status: 409, when: "always" },
       { code: "login_delete_in_progress", status: 409, when: "always" },
     ],

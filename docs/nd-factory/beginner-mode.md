@@ -2,7 +2,7 @@
 
 13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のためのモードの設計である。できることは通常モードと変えず、言葉・手順の案内・問いの形・失敗の説明を変え、開発しながら学ぶ支援を足す。2026-12-21 にオーナーが承認した。作ったのは [守り](#守り) の結果のカードと別の道を選ぶ操作だけで、ほかは [作りの Issue の分け方](#作りの-issue-の分け方) の順にこれから作る。8 の 18 歳未満の Claude の認証の道は、[18 歳未満の人の Claude の認証の道](#18-歳未満の人の-claude-の認証の道) に調べた結果を書き、選ぶ道をオーナーの判断に出している。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#1689](https://github.com/devbasex/nd-factory/issues/1689)、見た目は [モック](mock/README.md#ビギナーモードのモックを見る) にある。GitHub のアカウントを持たない人向けのキッズモードは [#1695](https://github.com/devbasex/nd-factory/issues/1695)、シナリオに沿って作りたいものを聞き取るオンボーディングは [#1691](https://github.com/devbasex/nd-factory/issues/1691) が扱い、ここでは決めない。
+nd-factory が回す開発（B）のための機能である。Issue は [#1689](https://github.com/devbasex/nd-factory/issues/1689)、見た目は [モック](mock/beginner-mode/README.md) にある。GitHub のアカウントを持たない人向けのキッズモードは [#1695](https://github.com/devbasex/nd-factory/issues/1695)、シナリオに沿って作りたいものを聞き取るオンボーディングは [#1691](https://github.com/devbasex/nd-factory/issues/1691) が扱い、ここでは決めない。
 
 ## 承認で決めたこと
 

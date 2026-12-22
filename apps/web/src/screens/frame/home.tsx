@@ -15,16 +15,14 @@ import { useLastOpened } from "../shared/last-opened.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
-import { MissionHome } from "../mission/mission-home.tsx";
-import { ModeContext } from "../mission/mode.ts";
 
 // R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
-// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）。ミッションモードでは会話へ移さず、前回の仕事の続きから始める（mission-mode.md）
+// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）
 
 // チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る
-export type HomeProps = { client: RouteClient<"R2">; teamClient: RouteClient<"R9">; io: ScreenIo; frame: FrameState; online: boolean };
+export type HomeProps = { teamClient: RouteClient<"R9">; io: ScreenIo; frame: FrameState; online: boolean };
 
-export function HomeScreen({ client, teamClient, io, frame, online }: HomeProps) {
+export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const { t } = useI18n();
   const { state, search } = useLocation();
   const feed = useContext(SessionFeedContext);
@@ -34,10 +32,7 @@ export function HomeScreen({ client, teamClient, io, frame, online }: HomeProps)
   // 「一覧」から来たときは、会話へ移さない
   const asked = (state as { showList?: unknown } | null)?.showList === true;
 
-  const { mode } = useContext(ModeContext);
-
   if (setup.active && !asked) return <Navigate to={`${routePath("R18")}${search}`} replace />;
-  if (mode === "mission") return <MissionHome client={client} io={io} frame={frame} />;
   let body;
   if (feed.kind === "error") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;

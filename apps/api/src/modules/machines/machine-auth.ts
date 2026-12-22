@@ -6,12 +6,14 @@ import { verifyDpopRequest, type DpopNotice, type DpopPort, type DpopRejectReaso
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import type { LogContext, Logger } from "@nd-factory/core/log";
+import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { operationByName } from "@nd-factory/contracts/operations";
 import { machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
 import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
+import type { FeatureFlags } from "../saas/flags.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
 // token の頭から持ち主とマシンの ID を読み、マシンの行を 1 回で引き、DPoP の判定表（verifyDpopRequest）に当てる。
@@ -28,6 +30,8 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly webOrigin: string | null;
   // 応答に署名する関数。無ければ署名しない
   readonly signResponse?: ResponseSigner;
+  // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは既定値を使う
+  readonly featureFlags?: FeatureFlags;
 };
 
 export type MachineRequestInput = {
@@ -132,7 +136,7 @@ function subjectOf(row: MachineRow): DpopSubject {
 // system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
 export function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
-  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> } },
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub },
 ): AuditEntry {
   const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
@@ -146,6 +150,7 @@ export function machineAuditEntry(
     projectId: input.system?.projectId ?? null,
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
     itemIndex: input.itemIndex ?? null,
+    ...(input.github === undefined ? {} : { github: input.github }),
   };
 }
 

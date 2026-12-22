@@ -18,6 +18,7 @@ import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.js
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
+import featureFlagsGet from "@nd-factory/contracts/generated/dummy/feature_flags.get.json";
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
@@ -62,6 +63,7 @@ import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
+import machineStorageAlertsAcknowledge from "@nd-factory/contracts/generated/dummy/machine_storage_alerts.acknowledge.json";
 import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_runtime.update.json";
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
@@ -121,6 +123,8 @@ import sessionQueueItemsDismiss from "@nd-factory/contracts/generated/dummy/sess
 import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
 import consultationsHand from "@nd-factory/contracts/generated/dummy/consultations.hand.json";
+import githubRequestsAnswer from "@nd-factory/contracts/generated/dummy/github_requests.answer.json";
+import githubRequestsList from "@nd-factory/contracts/generated/dummy/github_requests.list.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
@@ -141,6 +145,13 @@ import teamsUpdate from "@nd-factory/contracts/generated/dummy/teams.update.json
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
+import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
+import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
+import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
+import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
+import saasOwnersRemove from "@nd-factory/contracts/generated/dummy/saas_owners.remove.json";
+import saasUsersGet from "@nd-factory/contracts/generated/dummy/saas_users.get.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -239,6 +250,13 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
   "users.get": usersGet as DummyDoc,
+  "saas_users.get": saasUsersGet as DummyDoc,
+  "saas_flags.list": saasFlagsList as DummyDoc,
+  "saas_flags.update": saasFlagsUpdate as DummyDoc,
+  "saas_owners.list": saasOwnersList as DummyDoc,
+  "saas_owners.add": saasOwnersAdd as DummyDoc,
+  "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
@@ -275,6 +293,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
+  "github_requests.list": githubRequestsList as DummyDoc,
+  "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
@@ -283,6 +303,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,
   "machine_auto_update.update": machineAutoUpdateUpdate as DummyDoc,
+  "machine_storage_alerts.acknowledge": machineStorageAlertsAcknowledge as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
@@ -306,6 +327,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
+  "feature_flags.get": featureFlagsGet as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
   "notification_targets.list": notificationTargetsList as DummyDoc,
@@ -678,8 +700,8 @@ const CONFIG = {
   idps: ["google", "github"],
 };
 
-// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
-const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH };
+// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする。設定の「SaaS 管理」を見られるよう、SaaS オーナーにする
+const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH, saas_admin: { environment_kind: "development" } };
 
 // 起動が読むログインのキャッシュのダミー。いつもサインイン済みで、端末には何も置かない
 const DUMMY_LOGIN: BootDeps["loginStore"] = {

@@ -40,6 +40,8 @@ const SNAPSHOT_KINDS = {
   // 止まった置き場の会話（過去のセッション）の最後に読んだ値。枠の一覧（local-sessions）は動いている置き場の会話だけを持つ（#1267）
   "past-sessions": { operations: [] },
   section: { operations: [] },
+  // 最後に読んだ、自分に効くフィーチャートグル（#1750）。つながらないときに使う
+  "feature-flags": { operations: [] },
   // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
   "setup-done": { operations: [] },
 } satisfies Record<string, KindDef>;

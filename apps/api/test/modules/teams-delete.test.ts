@@ -95,6 +95,7 @@ function scheduledDeps(table: FakeTable, remainingMs = () => 60_000): ScheduledD
     remainingMs,
     buildRetire: () => [],
     closeApprovals: async () => {},
+    noticeSilentMachines: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},

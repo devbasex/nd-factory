@@ -6,6 +6,7 @@ import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
+import { readStopMark } from "./pc-stops.ts";
 import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -348,6 +349,11 @@ async function statusReport(dir: string, state: RuntimeState & { machine_id: str
     runtime: { running, version: fromLive.version, started_at: fromLive.started_at, stopped: running ? null : (snapshot?.stopped ?? null) },
     send_declined: state.send_declined === true,
     paused: pause.paused,
+    // 休ませた印。読めなければ、休ませている側に倒して印の場所を出す
+    rest: await readStopMark(dir).then(
+      (mark) => (mark === null ? null : { kind: mark.kind, stopped_at: mark.stopped_at, phase: mark.phase, sessions: mark.sessions.length, left: mark.left }),
+      () => ({ unreadable: true as const }),
+    ),
     pause_log_unreadable: pause.unreadable,
     outdated: outdated === null ? null : { min_version: outdated },
     limited: fromLive.limited,
@@ -375,6 +381,14 @@ async function pauseState(dir: string): Promise<{ paused: { paused_at: string } 
  * 動いている run の写しから出す値。run が動いていなければ（null）、どれも無い値にする。量の上限は再開の時刻の前だけ出す。
  * 写しは形を照らさずに読むので、欠けた欄も無い値にする
  */
+/** status の「休ませる」の行 */
+function restLine(rest: { unreadable: true } | { kind: string; stopped_at: string; phase: string; sessions: number; left: string[] }): string {
+  if ("unreadable" in rest) return "休ませる: 止めた印を読めないので、休ませているとみなしています。戻すには start";
+  if (rest.phase === "starting") return `休ませる: 戻している途中（止めたセッション ${rest.sessions} 個を、サーバーに接続すると再開します）`;
+  const left = rest.left.length > 0 ? `・止まらなかったコンテナ ${rest.left.join(", ")}` : "";
+  return `${rest.kind === "quit" ? "終了する" : "休ませる"}: ${rest.phase === "stopped" ? (rest.kind === "quit" ? "終了しました" : "休止中") : "止めている途中"}（${rest.stopped_at} から。止めたセッション ${rest.sessions} 個${left}）。戻すには start`;
+}
+
 function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
   const l: Partial<RuntimeSnapshot> = live ?? {};
   return {
@@ -395,6 +409,7 @@ function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
 function printStatus(report: StatusReport, io: Io): void {
   printRuntime(report, io);
   io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
+  if (report.rest !== null) io.out(restLine(report.rest));
   if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
   if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);

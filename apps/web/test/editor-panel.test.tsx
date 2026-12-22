@@ -1,25 +1,26 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { EditorPanel, type EditorRequest } from "../src/screens/local/editor-panel.tsx";
 import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, placeNoteOf } from "../src/screens/local/editor-state.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。開けないときの理由と次の操作・
-// 作業中の知らせ・接続チケットと開くファイルの渡し方を、開く操作と読み込むページを差し替えて確かめる。文言は i18n/ja.json の local.editor にある
+// 作業中の知らせ・接続チケットの渡し方を、開く操作と中継の WebSocket を差し替えて確かめる。ファイルを開いて書く流れは e2e（editor-panel.spec.ts）が見る。
+// 文言は i18n/ja.json の local.editor にある
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
-const ORIGIN = "https://editor.example.com";
+const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 const GB = 1024 ** 3;
 const machine = (over: Record<string, unknown> = {}) => ({ machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, free_memory_bytes: 8 * GB, places: [], ...over }) as unknown as MachineRow;
 const container = (over: Record<string, unknown> = {}) => ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", state: "running", ...over }) as unknown as ContainerRow;
 
 const reply = (result: unknown) => ({ kind: "response", status: 200, result: { ok: true, results: [result] }, date: null, retryAfter: null });
-const opened = (n = 1) => reply({ ok: true, item: { editor_id: `edt_${n}`, session_id: "ses_1", relay_url: "wss://relay.example.com/acme-test-ws", editor_origin: ORIGIN, ticket: TICKET, ticket_expires_at: "2026-01-03T00:01:00.000Z" } });
+const opened = (n = 1) => reply({ ok: true, item: { editor_id: `edt_${n}`, session_id: "ses_1", relay_url: RELAY_URL, ticket: TICKET, ticket_expires_at: "2026-01-03T00:01:00.000Z" } });
 const refusedWith = (reason: string) => reply({ ok: false, status: 409, reason });
 
 function clientWith(...replies: unknown[]) {
@@ -37,16 +38,55 @@ function show(over: { machine?: MachineRow | null; container?: ContainerRow; wor
 }
 
 const blockOf = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-editor-block]");
-const frameOf = (host: HTMLElement) => host.querySelector<HTMLIFrameElement>("iframe");
-/** 枠の読み込むページからの知らせ */
-const fromFrame = (host: HTMLElement, data: unknown, origin = ORIGIN) =>
-  act(() => {
-    window.dispatchEvent(new MessageEvent("message", { data, origin, source: frameOf(host)!.contentWindow }));
-  });
+const docOf = (host: HTMLElement) => host.querySelector<HTMLElement>(".nd-editor-doc");
+
+/** 中継の WebSocket の偽。開いた URL と Sec-WebSocket-Protocol を残し、つながった・切れたを真似る */
+class FakeSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static opened: FakeSocket[] = [];
+  readyState = FakeSocket.CONNECTING;
+  readonly sent: string[] = [];
+  readonly url: string;
+  readonly protocols: string[];
+  constructor(url: string, protocols: string[]) {
+    super();
+    this.url = url;
+    this.protocols = protocols;
+    FakeSocket.opened.push(this);
+  }
+  send(text: string) {
+    this.sent.push(text);
+  }
+  close() {
+    this.drop();
+  }
+  /** 中継へつながった */
+  link() {
+    this.readyState = FakeSocket.OPEN;
+    this.dispatchEvent(new Event("open"));
+  }
+  /** 中継が切れた */
+  drop() {
+    if (this.readyState === FakeSocket.CLOSED) return;
+    this.readyState = FakeSocket.CLOSED;
+    this.dispatchEvent(new Event("close"));
+  }
+}
+const sockets = () => FakeSocket.opened;
+const lastSocket = () => FakeSocket.opened.at(-1)!;
+
+beforeEach(() => {
+  FakeSocket.opened = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+});
 
 afterEach(() => {
   unmountAll();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("開けない理由の決め方", () => {
@@ -92,7 +132,8 @@ describe("開けないときの理由と次の操作", () => {
     await flush();
     expect(call).toHaveBeenCalledWith("session_editors.open", [{ machine_id: "mch_1", session_id: "ses_1" }]);
     expect(blockOf(view.host)).toBeNull();
-    expect(frameOf(view.host)).not.toBeNull();
+    expect(sockets()).toHaveLength(1);
+    expect(docOf(view.host)?.hidden).toBe(false);
   });
 
   it("マシンとつながっていなければ、理由とマシンの設定へのリンクを出す", async () => {
@@ -110,7 +151,7 @@ describe("開けないときの理由と次の操作", () => {
     await flush();
     expect(blockOf(host)?.dataset["editorBlock"]).toBe("outdated");
     expect(blockOf(host)?.querySelector("a")?.textContent).toBe("更新の手順");
-    expect(frameOf(host)).toBeNull();
+    expect(sockets()).toEqual([]);
   });
 
   it("空きのメモリが足りなければ、開く前に知らせ、「それでも開く」で開く", async () => {
@@ -122,28 +163,25 @@ describe("開けないときの理由と次の操作", () => {
     click(buttonNamed(host, "それでも開く"));
     await flush();
     expect(call).toHaveBeenCalledTimes(1);
-    expect(frameOf(host)).not.toBeNull();
+    expect(sockets()).toHaveLength(1);
   });
 
-  it("開いた後に中継が切れたら、新しいチケットでつなぎ直し、30 秒戻らなければ理由と「つなぎ直す」を出す", async () => {
+  it("開いた後に中継が切れたら、新しいチケットでつなぎ直し、30 秒戻らなければ理由と「接続し直す」を出す。開いていた本文は残す", async () => {
     vi.useFakeTimers();
     const { client, call } = clientWith(opened(1), opened(2), opened(3));
     const { host } = show({ client });
     await flush();
-    const target = frameOf(host)!.contentWindow!;
-    const posted = vi.spyOn(target, "postMessage");
-    fromFrame(host, { type: "nd-editor.linked" });
-    fromFrame(host, { type: "nd-editor.closed" });
-    await flush();
+    await act(async () => lastSocket().link());
+    await act(async () => lastSocket().drop());
+    // 鍵を作り終えてから、切れたことを受けて開き直す
+    await vi.waitFor(() => expect(sockets()).toHaveLength(2), { interval: 1 });
     expect(call.mock.calls.filter(([name]) => name === "session_editors.open")).toHaveLength(2);
-    expect(posted).toHaveBeenCalledWith({ type: "nd-editor.ticket", ticket: TICKET }, ORIGIN);
     expect(blockOf(host)).toBeNull();
     await act(async () => {
       vi.advanceTimersByTime(EDITOR_DROP_WAIT_MS);
     });
     expect(blockOf(host)?.dataset["editorBlock"]).toBe("dropped");
-    // VS Code の画面は残す
-    expect(frameOf(host)).not.toBeNull();
+    expect(docOf(host)?.hidden).toBe(false);
     click(buttonNamed(host, "接続し直す"));
     await flush();
     expect(call.mock.calls.filter(([name]) => name === "session_editors.open")).toHaveLength(3);
@@ -155,9 +193,10 @@ describe("開けないときの理由と次の操作", () => {
     const { client } = clientWith(opened(1), opened(2));
     const { host } = show({ client });
     await flush();
-    fromFrame(host, { type: "nd-editor.closed" });
-    await flush();
-    fromFrame(host, { type: "nd-editor.linked" });
+    await act(async () => lastSocket().drop());
+    await vi.waitFor(() => expect(sockets()).toHaveLength(2), { interval: 1 });
+    await act(async () => lastSocket().link());
+    await vi.waitFor(() => expect(lastSocket().sent).toHaveLength(1), { interval: 1 });
     await act(async () => {
       vi.advanceTimersByTime(EDITOR_DROP_WAIT_MS);
     });
@@ -175,31 +214,27 @@ describe("作業中の知らせ", () => {
   });
 });
 
-describe("接続チケットと開くファイルの渡し方", () => {
-  it("枠にはエディターのオリジンの読み込むページだけを入れ、チケットは受けられると知らされてから、宛先のオリジンを決めて渡す", async () => {
+describe("接続チケットの渡し方", () => {
+  it("枠を開かず、開く操作が返した中継の URL へフロントから直につなぎ、チケットは Sec-WebSocket-Protocol にだけ載せる", async () => {
     const { host } = show();
     await flush();
-    const frame = frameOf(host)!;
-    expect(frame.getAttribute("src")).toBe(`${ORIGIN}/`);
-    const posted = vi.spyOn(frame.contentWindow!, "postMessage");
-    // ほかのオリジンからの知らせには渡さない
-    fromFrame(host, { type: "nd-editor.ready" }, "https://evil.example.com");
-    expect(posted).not.toHaveBeenCalled();
-    fromFrame(host, { type: "nd-editor.ready" });
-    expect(posted).toHaveBeenCalledWith({ type: "nd-editor.ticket", ticket: TICKET }, ORIGIN);
+    expect(host.querySelector("iframe")).toBeNull();
+    expect(sockets().map((socket) => ({ url: socket.url, protocols: socket.protocols }))).toEqual([{ url: RELAY_URL, protocols: ["nd-editor.v1", `nd-ticket.${TICKET}`] }]);
+    expect(lastSocket().url).not.toContain(TICKET);
+    // つながると、鍵を交わす最初の通（公開鍵）だけを送る。開くファイルが無い間は「つないでいます」から「ファイルの名前を押すと開く」に替わる
+    expect(host.querySelector("[data-part='editor-empty']")?.textContent).toBe("エディターに接続しています");
+    await act(async () => lastSocket().link());
+    await vi.waitFor(() => expect(lastSocket().sent).toHaveLength(1));
+    await flush();
+    expect(host.querySelector("[data-part='editor-empty']")?.textContent).toBe("会話や資料のファイルの名前を押すと、ここでその行を開きます");
   });
 
-  it("開くファイルと行は、つながってから postMessage で渡し、メインの作業場所を開いたら差分の版と違いうることを出す", async () => {
-    const request: EditorRequest = { target: { path: "docs/design.md", line: 3, issue: 682 }, seq: 1 };
-    const { host } = show({ request });
+  it("パネルを閉じたら、中継の接続を切り、エディターを閉じる", async () => {
+    const { client, call } = clientWith(opened());
+    show({ client });
     await flush();
-    const frame = frameOf(host)!;
-    const posted = vi.spyOn(frame.contentWindow!, "postMessage");
-    expect(posted).not.toHaveBeenCalled();
-    fromFrame(host, { type: "nd-editor.linked" });
-    expect(posted).toHaveBeenCalledWith({ type: "nd-editor.open", path: "docs/design.md", line: 3, issue: 682 }, ORIGIN);
-    expect(frame.getAttribute("src")).not.toContain("design");
-    fromFrame(host, { type: "nd-editor.opened", place: "main" });
-    expect(host.querySelector("[data-part='editor-note']")?.textContent).toContain("差分のバージョンと違う");
+    unmountAll();
+    expect(lastSocket().readyState).toBe(FakeSocket.CLOSED);
+    expect(call).toHaveBeenCalledWith("session_editors.close", [{ machine_id: "mch_1", session_id: "ses_1", editor_id: "edt_1" }]);
   });
 });

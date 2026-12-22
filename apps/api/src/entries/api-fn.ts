@@ -7,6 +7,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
@@ -42,6 +43,7 @@ import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -326,11 +328,12 @@ export function createApiHandlers(
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
   notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
+  environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
-    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf }),
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (db, userId) => saasAdminOf(db, userId, environmentKind) } }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
@@ -353,12 +356,12 @@ export type ApiClients = {
   readonly secrets?: SecretsManagerClient;
 };
 
-// セッションのエディターの中継（チケットの表と接続の管理）。4 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
+// セッションのエディターの中継（チケットの表と接続の管理）。3 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
 export function editorAccessOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): { editors?: EditorAccess } {
   const value = (name: string): string => env[name] ?? "";
-  const [table, origin, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorOrigin), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
-  if (table === "" || origin === "" || relayUrl === "" || endpoint === "") return {};
-  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl, editorOrigin: origin } };
+  const [table, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
+  if (table === "" || relayUrl === "" || endpoint === "") return {};
+  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl } };
 }
 
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
@@ -376,6 +379,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   const { responseChain } = machineDeps;
   const declarations = declarationsOf(env);
   const clock = createClock();
+  const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   return {
     ...machineDeps,
     ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null
@@ -383,8 +387,9 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
       : { signResponse: createResponseSigner({ chain: responseChain, ...declarations, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
     ...editorAccessOf(env, client),
-    db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
+    db,
     clock,
+    featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
     webOrigin: httpsUrl(env[API_ENV.webOrigin], true),
@@ -484,9 +489,12 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
         notices,
         { encrypt, isPrivateRepository },
+        // 書いていないか形が違えば null（種類が分からないことをページに出す）
+        environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
+      ...createSaasHandlers(endpoint.featureFlags ?? featureFlagsOf(db, clock, log)),
     },
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,

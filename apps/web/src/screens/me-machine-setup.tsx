@@ -217,7 +217,6 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
 
 const OS_LABEL: Record<Os, MessageKey> = { macos: "screens.me.setup.os.macos", linux: "screens.me.setup.os.linux", wsl: "screens.me.setup.os.wsl" };
 const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos", linux: "screens.me.setup.osHint.linux", wsl: "screens.me.setup.osHint.wsl" };
-const PREREQ: Record<Os, MessageKey> = { macos: "screens.me.setup.prereq.macos", linux: "screens.me.setup.prereq.linux", wsl: "screens.me.setup.prereq.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 
 // 登録の段。番号を付けて並べ、今の段だけ中身を出す
@@ -276,7 +275,7 @@ function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<Progre
               ))}
             </div>
             <p className="nd-note">{t(OS_HINT[os])}</p>
-            <p className="nd-note">{t(PREREQ[os])}</p>
+            {os === "macos" ? <p className="nd-note">{t("screens.me.setup.macosPermission")}</p> : null}
             <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
             <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
             <p className="nd-note">{t("screens.me.setup.expires")}</p>
@@ -319,6 +318,9 @@ function foundStep(t: Translator, { name, os, confirmCode, busy, online, onRenew
   );
 }
 
+// ディスクの予備の領域（disk-space.md の「予備タンク」）を待つ間の文言。Docker を入れ直す手順は出さない
+const SETUP_STORAGE = { storage_reserving: "screens.me.setup.storageReserving", docker_not_restarted: "screens.me.setup.dockerNotRestarted" } as const;
+
 // 動作環境の確認の段。足りないものの名前と直し方を出し、直ると次の読み直しで終わりへ進む
 function environmentStep(t: Translator, { containers, runtimeOutdated, os, reissue }: Pick<ProgressProps, "os" | "reissue"> & { containers: Registration["containers"]; runtimeOutdated: boolean }) {
   return (
@@ -328,7 +330,7 @@ function environmentStep(t: Translator, { containers, runtimeOutdated, os, reiss
         <ul>
           {containers === "ready" ? null : (
             <li>
-              <strong>Docker</strong> {t(containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[os])}
+              <strong>Docker</strong> {containers === "storage_reserving" || containers === "docker_not_restarted" ? t(SETUP_STORAGE[containers]) : <>{t(containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[os])}</>}
             </li>
           )}
           {runtimeOutdated ? (

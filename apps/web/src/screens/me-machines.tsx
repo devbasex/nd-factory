@@ -1,10 +1,13 @@
 import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { storageItemKind } from "@nd-factory/contracts/storage-alerts";
+import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
 import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -351,6 +354,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
           {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
         </p>
       )}
+      <MachineStorage machine={machine} />
       <MachineAlerts
         machine={machine}
         client={client}
@@ -365,6 +369,45 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       />
       <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+    </div>
+  );
+}
+
+// PC 本体のストレージ（disk-space.md の「フロント」）。段階・空き・見込み・内訳の上位と、今の知らせ。端末に残した前の写しには項目が無い
+function MachineStorage({ machine }: { machine: Machine }) {
+  const { t, locale, timeZone } = useI18n();
+  const storage = machine.storage ?? null;
+  const notice = storageNoticeOf(machine);
+  return (
+    <div data-part="machine-storage">
+      <p>
+        <strong>{t("storage.title")}</strong>
+      </p>
+      {storage === null ? (
+        <p className="nd-note">{t("storage.unmeasured")}</p>
+      ) : (
+        <>
+          <p className="nd-note" data-stage={storage.stage}>
+            {t("storage.stageLine", { stage: t(`storage.stages.${storage.stage}`) })}
+            {t("storage.join")}
+            {t("storage.freeOf", { free: freeText(storage.free_bytes), total: freeText(storage.total_bytes) })}
+            {storage.forecast_seconds != null && storage.forecast_seconds > 0 ? `${t("storage.join")}${t("storage.forecast", { hours: hoursOf(storage.forecast_seconds) })}` : null}
+          </p>
+          {storage.top.length === 0 ? null : (
+            <>
+              <p className="nd-note">{t("storage.top")}</p>
+              <ul className="nd-note">
+                {storage.top.map((item) => (
+                  <li key={item.name}>{t("storage.item", { name: t(`storage.items.${storageItemKind(item.name)}`), size: freeText(item.bytes) })}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="nd-note">{t("storage.measuredAt", { time: formatDateTime(storage.measured_at, { locale, timeZone }) })}</p>
+        </>
+      )}
+      {machine.reserve_missing === true ? <p className="nd-note">{t("storage.reserveMissing")}</p> : null}
+      {notice === null ? null : <p className="nd-note" data-part="machine-storage-notice">{t(`storage.actions.${notice.action}`)}</p>}
     </div>
   );
 }

@@ -9,14 +9,17 @@ import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./
 // reload は、表で決まらない画面の値（読み出しの外で持つ値）を読み直すときだけ渡す。
 // 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
 
-type ActionNote = { key: MessageKey; alert: boolean };
+type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>> };
+// 確定したときの文言。差し込む値（名前など）があれば params に渡す
+export type DoneNote = MessageKey | { key: MessageKey; params: Readonly<Record<string, string | number>> };
+const doneNote = (done: DoneNote): ActionNote => (typeof done === "string" ? { key: done, alert: false } : { ...done, alert: false });
 
 // 照合できない間に、画面が確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
-type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: MessageKey; onConfirmed?: (item: Record<string, unknown>) => void };
+type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void };
 type Asked = { ask: PressAsk; pressed: Pressed };
 
 export type SettingsAction = {
-  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;
+  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void): void;
   busy: boolean;
   note: ActionNote | null;
   // 拒まれた理由のコード。拒まれていなければ null
@@ -24,7 +27,7 @@ export type SettingsAction = {
   left: UnconfirmedWrite | null;
   recheck(): void;
   // 残った件を確かめ直し、確定したら run と同じ文言と後の処理を当てる
-  recheckAs(done: MessageKey, onConfirmed?: (item: Record<string, unknown>) => void): void;
+  recheckAs(done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void): void;
   // 残った件があっても、確認のダイアログの後に、渡した値を新しいキーで送る
   runAnew: SettingsAction["run"];
   // 聞いている押下。聞いていなければ null
@@ -61,17 +64,17 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   const [asked, setAsked] = useState<Asked | null>(null);
   const onChecking = useCallback(() => setNote({ key: "screens.decision.states.checking", alert: false }), []);
 
-  const settle = (outcome: WriteOutcome, done: MessageKey, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
+  const settle = (outcome: WriteOutcome, done: DoneNote, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
     setLeft(null);
     setRejected(null);
     if (outcome.kind === "unconfirmed" && outcome.row === "changed" && changedIsDone) {
-      setNote({ key: done, alert: false });
+      setNote(doneNote(done));
       onConfirmed?.({});
       return;
     }
     switch (outcome.kind) {
       case "confirmed":
-        setNote({ key: done, alert: false });
+        setNote(doneNote(done));
         reload();
         onConfirmed?.((outcome.item["item"] ?? {}) as Record<string, unknown>);
         return;
@@ -113,7 +116,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     }
   };
 
-  const send = async (go: () => Promise<WriteOutcome>, done: MessageKey, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
+  const send = async (go: () => Promise<WriteOutcome>, done: DoneNote, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
     setSending((count) => count + 1);
     setNote(null);
     try {

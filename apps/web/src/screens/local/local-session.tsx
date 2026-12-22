@@ -2,7 +2,7 @@ import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -27,7 +27,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { answerablesOf, ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
+import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
@@ -40,7 +40,7 @@ import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { isWide, panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
-import { EditorPanel, type EditorRequest } from "./editor-panel.tsx";
+import type { EditorRequest } from "./editor-panel.tsx";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
@@ -53,7 +53,9 @@ import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
+import { SessionTabContext } from "../frame/session-tab.ts";
 import { DockLine } from "./dock-line.tsx";
+import { GithubRequests } from "./github-requests.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
@@ -71,7 +73,10 @@ import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx"
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
-// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「画面の置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
+// エディターのパネル（CodeMirror 6）は、開いたときだけ読み込む。会話を開くまでに読む JS を増やさない（web-foundation.md の「性能の目標」）
+const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.tsx")).EditorPanel }));
+
+// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
@@ -233,12 +238,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean; linked: boolean }>({
+  // tip は、読んだ分の最後の会話の ID。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tip: string; gone: boolean; linked: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
+    tip: sessionId,
     gone: !exists,
     linked: false,
   });
@@ -290,6 +296,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           setCacheChecked(true);
           if (found === null) return;
           setCachedAt(found.receivedAt);
+          pos.tip = found.rows.session.session_id;
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
@@ -373,10 +380,11 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await cache.prepare(device.current);
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
-    if (known !== null) {
-      reader.update(known);
-      // 初めてつながりを受けたときに、開いた会話より後の会話があれば、今の会話の最新のページから読む
-      if (!pos.linked && reader.hasAfter(pos.newest)) pos.loaded = false;
+    // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
+    if (known !== null && known.length > 0) {
+      const moved = reader.update(known);
+      // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
+      if (moved || (!pos.linked && pos.tip !== reader.currentId())) pos.loaded = false;
       pos.linked = true;
     }
     const [current, ...others] = reader.readIds();
@@ -608,7 +616,12 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
   const { t } = useI18n();
-  const location = useLocation();
+  // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む。補助パネルを開くなどの操作は自分のパスへ移り、
+  // そのタブへフォーカスを移す（docs/nd-factory/panel-layout.md の「URL と戻る」）
+  const tab = useContext(SessionTabContext);
+  const owner = tab?.owner ?? true;
+  const routed = useLocation();
+  const location = owner ? routed : { ...routed, pathname: tab!.path, search: "", hash: "", state: null };
   const navigate = useNavigate();
   const requested = panelOf(location.search);
   const feed = useContext(SessionFeedContext);
@@ -637,10 +650,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
   const device = io.device;
   const opened = session !== null;
+  // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけを残す
   useEffect(() => {
-    if (!opened || device === null) return;
+    if (!opened || device === null || !owner) return;
     void device.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId });
-  }, [device, opened, machineId, containerId, sessionId]);
+  }, [device, opened, owner, machineId, containerId, sessionId]);
 
   // サブエージェントの会話の行を引く表と、開く入口。画面の再描画で作り直さない（開いた会話の購読を切らさない）
   const agentsRef = useRef(s.agents);
@@ -776,10 +790,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const narrow = useMedia("(max-width: 1023px)");
-  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナで、
-  // 幅が 640 px 以上のときだけ。スマートフォンの幅では、ツリーと本文とターミナルが詰まって読めない（web-screens.md の「エディターのパネル」）
+  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナのとき。
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-screens.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
-  const editorAllowed = isSession && container !== null && machine !== null && !phoneWidth;
+  const editorAllowed = isSession && container !== null && machine !== null;
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
@@ -793,7 +807,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   });
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
-  const panel = (requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null);
+  // 補助パネルは 1 つなので、URL が指す会話だけが開く
+  const panel = owner ? ((requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null)) : null;
   const wide = panel === "editor" && isWide(location.search);
   const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
@@ -1050,7 +1065,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
             editorButton={
-              editorAllowed ? (
+              editorAllowed && !phoneWidth ? (
                 <Button onClick={openEditorPanel} aria-pressed={panel === "editor"} data-part="editor-open">
                   {t("local.panel.editor")}
                 </Button>
@@ -1065,6 +1080,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             session={isSession}
             onOpen={onOpenQueue}
             answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
+            standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />
         </div>
         {machine === null ? null : (
@@ -1138,7 +1154,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
-                <ApprovalLines approvals={approvals} />
                 {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
                   <p className="nd-note" data-part="answer-place">
                     {t("local.answer.onTerminal")}
@@ -1146,6 +1161,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
+                {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
+                {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>
@@ -1183,7 +1200,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} opened={content} now={now} ordering={ordering} /> : null}
             />
           ) : panel === "editor" && container !== null ? (
-            <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+            <Suspense fallback={null}>
+              <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+            </Suspense>
           ) : panel === "talk" ? (
             // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
             isSession ? <RunTalkBody key={new URLSearchParams(location.search).get("talk") ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={new URLSearchParams(location.search).get("talk")} search={location.search} halted={halted || beforeResume} nowMs={now} /> : null

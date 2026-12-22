@@ -1,21 +1,42 @@
-import { type ReactNode, useEffect, useMemo } from "react";
-import { Link, useLocation } from "react-router";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { PANEL_BODY } from "../../ui/panel-body.ts";
 import type { ScreenReadView } from "../shared/read.ts";
+import { useDocumentLocation } from "./document-url.ts";
 import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX, type OpenDocument } from "./links.ts";
 import { type Heading, markdownTree } from "./markdown.ts";
 import { MarkdownView } from "./markdown-view.tsx";
-import { useMedia } from "./media.ts";
 
 // リポジトリの文書と共有文書が共に使う、読めていないときの表示と本文の描画
 
 // 見出しの目次に出す段
 const CONTENTS_DEPTH = 3;
+// 目次を本文の右に並べる、本文の欄の幅（px）。欄は、パネルを並べると画面の幅より狭い
+const WIDE_BODY = 1100;
+
+// 本文の欄に、目次を右に並べる幅があるか
+function useWideBody(place: RefObject<HTMLElement | null>): boolean {
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const body = place.current?.closest(".nd-body");
+    if (body == null || typeof ResizeObserver === "undefined") return;
+    // 選んでいないタブは文書から外れて幅が 0 になるので、前の値を保つ
+    const measure = () => {
+      if (body.clientWidth > 0) setWide(body.clientWidth >= WIDE_BODY);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [place]);
+  return wide;
+}
 
 // 読めていないときの表示。読めていれば null
 export function unread<T>(read: ScreenReadView<T>): ReactNode {
@@ -26,10 +47,8 @@ export function unread<T>(read: ScreenReadView<T>): ReactNode {
   return null;
 }
 
-function Contents({ headings, to }: { headings: readonly Heading[]; to: (slug: string) => string }) {
+function Contents({ headings, to, wide }: { headings: readonly Heading[]; to: (slug: string) => string; wide: boolean }) {
   const { t } = useI18n();
-  // 広い画面では本文の右に並べ、初めから開く
-  const wide = useMedia("(min-width: 1440px)");
   const shown = headings.filter((heading) => heading.depth <= CONTENTS_DEPTH);
   if (shown.length < 2) return null;
   return (
@@ -67,8 +86,10 @@ type ViewProps = { text: string; format: "markdown" | "html"; title: string; sou
 /** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか */
 export function DocumentView({ text, format, title, source, open, documentTo, runnable = false }: ViewProps) {
   const { t } = useI18n();
-  const location = useLocation();
+  const location = useDocumentLocation();
   const { path } = open;
+  const columns = useRef<HTMLDivElement>(null);
+  const wide = useWideBody(columns);
   const Frame = runnable ? RunnableHtmlFrame : HtmlFrame;
   const tree = useMemo(() => (format === "html" ? null : markdownTree(text, t("screens.documents.footnotes"))), [text, format, t]);
 
@@ -80,14 +101,15 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
     } catch {
       // 書き方の崩れた見出しは、そのままの文字で探す
     }
-    const target = slug === "" ? null : document.getElementById(`${ID_PREFIX}${slug}`);
-    if (target !== null) target.scrollIntoView();
-    else if (slug === "") window.scrollTo(0, 0);
+    // 並べたほかの文書にも同じ見出しがありうるので、この文書の中だけを探し、この文書の欄だけを送る
+    const target = slug === "" ? undefined : [...(columns.current?.querySelectorAll("[id]") ?? [])].find((element) => element.id === `${ID_PREFIX}${slug}`);
+    if (target !== undefined) target.scrollIntoView();
+    else if (slug === "") (columns.current?.closest(PANEL_BODY) ?? window).scrollTo(0, 0);
   }, [path, location.hash, location.key]);
 
   return (
-    <div className="nd-docs-columns">
-      {tree === null ? null : <Contents headings={tree.headings} to={(slug) => documentTo(path, slug)} />}
+    <div className="nd-docs-columns" ref={columns} data-wide={wide}>
+      {tree === null ? null : <Contents wide={wide} headings={tree.headings} to={(slug) => documentTo(path, slug)} />}
       <article className="nd-document nd-docs-body">
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />

@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { PANEL_BODY } from "../../ui/panel-body.ts";
 
 // 設定の項目の中身を入れ替えて開く欄の決まり（web-screens.md の「設定」）。入力して最後に確定する欄は、確定のボタンと並べた
 // 「キャンセル」と Esc で戻る。その場で保存する欄は取り消すものが無いので、見出しの「‹ 一覧の名前」から戻る
@@ -64,7 +65,10 @@ export function usePaneFocus(pane: string | null) {
     before.current = pane;
     if (was === pane) return;
     if (pane !== null) {
-      box.current?.querySelector<HTMLElement>("[data-pane-title]")?.focus();
+      const title = box.current?.querySelector<HTMLElement>("[data-pane-title]");
+      title?.focus();
+      // パネルの配置（1024 px 以上）では、本文をパネルの中で送り、タブの列の分だけ見える高さが減る。開いた欄の入力が見えるよう、見出しをパネルの上端へ送る
+      if (title?.closest(PANEL_BODY) != null) title.scrollIntoView?.({ block: "start" });
       return;
     }
     const openers = [...(box.current?.querySelectorAll<HTMLElement>("[data-opens]") ?? [])];

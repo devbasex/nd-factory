@@ -19,13 +19,13 @@ import { delegation, human, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from
 // セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（session-editor.md の「開くまでの流れ」「接続チケット」「切るとき」）
 
 const RELAY_URL = "wss://relay.example.com/acme-test-ws";
-const EDITOR_ORIGIN = "https://editor.example.com";
+const APP_ORIGIN = "https://app.example.com";
 const TARGET = { machine_id: MCH, session_id: SES };
 
 const setup = (options: { editors?: boolean; features?: string[] } = {}) => {
   const store = fakeEditorStore();
   const relay = fakeConnections();
-  const access: EditorAccess = { store, relay, relayUrl: RELAY_URL, editorOrigin: EDITOR_ORIGIN };
+  const access: EditorAccess = { store, relay, relayUrl: RELAY_URL };
   const w = world(options.editors === false ? {} : { editors: access });
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: options.features ?? ["editor"] });
   w.session();
@@ -38,11 +38,11 @@ const setup = (options: { editors?: boolean; features?: string[] } = {}) => {
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
   const deliver = () => editorInstructions(access, w.db, machineRow(), w.now.ms);
   // 中継の Lambda で両端をつなぎ、結んだ接続の ID を返す
-  const relayHandler = createEditorRelayHandler({ store, editorOrigin: EDITOR_ORIGIN, clock: createClock(() => w.now.ms), log: createLogger({ request_id: "t", fn: "editor-relay-fn", endpoint: "editor-relay" }, () => {}), connectionsFor: () => relay });
+  const relayHandler = createEditorRelayHandler({ store, appOrigin: APP_ORIGIN, clock: createClock(() => w.now.ms), log: createLogger({ request_id: "t", fn: "editor-relay-fn", endpoint: "editor-relay" }, () => {}), connectionsFor: () => relay });
   const context = (routeKey: string, connectionId: string) => ({ routeKey, connectionId, domainName: "relay.example.com", stage: "acme-test-ws" });
   const link = async (browserTicket: string, runtimeTicket: string) => {
     const runtime = await relayHandler({ headers: { [EDITOR_TICKET_HEADER]: runtimeTicket }, requestContext: context("$connect", "runtime-conn=") });
-    const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: EDITOR_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
+    const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: APP_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
     return [runtime.statusCode, browser.statusCode];
   };
   return { ...w, store, relay, access, open, opened, machineRow, deliver, link };
@@ -54,7 +54,7 @@ describe("エディターを開く", () => {
   it("持ち主本人が動いているセッションを開くと、ブラウザー用のチケットを返し、表には要約値だけが残る", async () => {
     const at = setup();
     const result = await at.open();
-    expect(result).toMatchObject({ ok: true, item: { session_id: SES, relay_url: RELAY_URL, editor_origin: EDITOR_ORIGIN, ticket_expires_at: new Date(at.now.ms + EDITOR_TICKET_TTL_MS).toISOString() } });
+    expect(result).toMatchObject({ ok: true, item: { session_id: SES, relay_url: RELAY_URL, ticket_expires_at: new Date(at.now.ms + EDITOR_TICKET_TTL_MS).toISOString() } });
     const ticket = result.item["ticket"] as string;
     expect(ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const stored = JSON.stringify([...at.store.rows.entries()]);
