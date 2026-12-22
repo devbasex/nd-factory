@@ -186,8 +186,9 @@ requeue_waiting() {
   start_recorded "$runs"
   rm -f "$file"
 }
-# 中継（ndf relay）の運用上限の、上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替えるよう、これより大きければ下げる
-context_limit_max=350000
+# このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替える値にする。
+# NDF は設定 relay.context_limit と比べて小さい方を使う
+context_limit=350000
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る。
 # 1 行目は、前の版が渡した案内を `claude` の手順が見分ける印なので、変えない（「画面」の語も残す。#1508）
 guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
@@ -286,8 +287,6 @@ session_guide() {
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
 butler=butler
-# バトラーの中継の運用上限（token）。文脈が伸びて 1 回の読み直しが重くならないよう、オーガナイザーより低くする
-butler_context_limit=100000
 # バトラーへの捌きの案内（butler_guide）。セッションの案内の後ろに足す。1 行目は、`claude` の手順がバトラーの案内を見分ける印なので、変えない（「画面」の語も残す。#1508）
 butler_guide='この会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。
 - 知らせの本文の頭が「（nd-factory が送った依頼。人が書いた文ではない。」なら、バトラーが受け持つ依頼である。nd-approvals answer・escalate・withdraw のどれかで、10 分の期限の中に返す。人に限る承認と、期限に間に合わないものは、分かったことを取り次ぎの資料に書いて escalate する。
@@ -299,18 +298,9 @@ butler_guide='この会話はバトラーで、このセッションの承認待
 - 検証依頼と check: の条件は自分で確かめて答える。e2e は worktree で打つ。広い調べはサブエージェントに分け、要約だけを読む。
 - 取り返しのつかない操作は、仕組みが組んだ頼みの文を許しにせず、ndf ask で人に問う。'
 butler_head=${butler_guide%%$'\n'*}
-# 中継の運用上限を $1 にする環境変数の代入を出す。今の上限が $1 以下と読めれば何も出さない
-context_limit_at_most() {
-  local limit
-  limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
-  [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$1" ] || echo "NDF_CONTEXT_LIMIT=$1"
-}
-# バトラーを、オーガナイザーと同じ clone（$1）・入口・許可のモード・シークレットの置き場で立てる。動いていれば何もしない（--if-absent は --replace と --seat を要する）。
-# 運用上限は、この中継の環境だけで下げる
+# バトラーを、オーガナイザーと同じ clone（$1）・入口・許可のモード・シークレットの置き場で立てる。動いていれば何もしない（--if-absent は --replace と --seat を要する）
 start_butler() {
-  local lower
-  mapfile -t lower < <(context_limit_at_most "$butler_context_limit")
-  with_secrets env "${lower[@]}" ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '' '')"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
+  with_secrets ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '' '')"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
 }
 # 相談のテーマの ID と Web を使うかと、theme.md の案を置くフォルダ。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
@@ -393,12 +383,13 @@ lacks_workflow() {
 # 渡されたシークレットとクラウドの証明の環境変数を足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
 # シークレットは、置き場の env.sh を bash が読んで足す（ファイルで渡す型は、環境変数にそのパスが入る）。読み込みのスクリプトがあれば BASH_ENV に
 # パスだけを入れ、起こしたコマンドの中で後から始まる bash も、後から渡された組を読む。渡されていなければ、そのまま動かす。同じ名前なら、シークレットを優先する。
-# gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
+# gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す。
+# 運用上限はいつも渡す。渡さない起動は、tmux のサーバーを最初に立てた起動の値を引き継ぐ（#1900）
 with_secrets() {
   python3 -c '
 import json, os, sys
-root, loader, command = sys.argv[1], sys.argv[2], sys.argv[3:]
-env = dict(os.environ)
+root, loader, limit, command = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+env = dict(os.environ, NDF_CONTEXT_LIMIT=limit)
 if os.path.exists(root + "/cloud/env.json"):
     with open(root + "/cloud/env.json") as given:
         env.update(json.load(given))
@@ -409,7 +400,7 @@ if os.access(loader, os.R_OK):
     env["BASH_ENV"] = loader
 else:
     env.pop("BASH_ENV", None)
-os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$@"
+os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$context_limit" "$@"
 }
 # リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
 fetch_repo() {
@@ -1302,9 +1293,9 @@ start)
     fi
     rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    mapfile -t lower < <(context_limit_at_most "$context_limit_max")
-    [ ! -s "$mission" ] || mapfile -t -O "${#lower[@]}" lower < <(github_gate_setup)
-    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    gate=()
+    [ ! -s "$mission" ] || mapfile -t gate < <(github_gate_setup)
+    with_secrets env "${gate[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
