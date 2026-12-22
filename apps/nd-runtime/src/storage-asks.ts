@@ -308,6 +308,30 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
     }
   };
 
+  /** セッションごとに候補を集め、動いているセッションには頼み、判断に回す候補を返す */
+  const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
+    const toJudge: StorageCandidate[] = [];
+    for (const session of sessions) {
+      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
+      if (session.state === "running") {
+        await askSession(
+          stage,
+          session.session_id,
+          found.filter((c) => !asked.has(c.id)),
+        );
+        for (const c of found) {
+          const a = asked.get(c.id);
+          if (a !== undefined && nowMs - a.askedAtMs >= ASK_WAIT_MS) toJudge.push(c);
+        }
+      } else {
+        // 止まっているセッションは起こさない。目印の無いコンテナと未保存の変更がある作業場所は、そのセッションが動いたときに頼む
+        for (const c of found) asked.delete(c.id);
+        toJudge.push(...found.filter((c) => !isProtected(c)));
+      }
+    }
+    return toJudge;
+  };
+
   return {
     tick: async (stage) => {
       if (running) return;
@@ -325,25 +349,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       try {
         const sessions = await deps.sessions();
         const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.session_id));
-        const toJudge: StorageCandidate[] = [];
-        for (const session of sessions) {
-          const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
-          if (session.state === "running") {
-            await askSession(
-              stage,
-              session.session_id,
-              found.filter((c) => !asked.has(c.id)),
-            );
-            for (const c of found) {
-              const a = asked.get(c.id);
-              if (a !== undefined && nowMs - a.askedAtMs >= ASK_WAIT_MS) toJudge.push(c);
-            }
-          } else {
-            // 止まっているセッションは起こさない。目印の無いコンテナと未保存の変更がある作業場所は、そのセッションが動いたときに頼む
-            for (const c of found) asked.delete(c.id);
-            toJudge.push(...found.filter((c) => !isProtected(c)));
-          }
-        }
+        const toJudge = await collect(stage, sessions, nowMs);
         if (toJudge.length > 0 && (lastJudgeAtMs === null || nowMs - lastJudgeAtMs >= JUDGE_EVERY_MS)) {
           lastJudgeAtMs = nowMs;
           await judgeNow(stage, toJudge.slice(0, CANDIDATES_MAX), runningIds);
