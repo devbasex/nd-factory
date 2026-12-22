@@ -3,7 +3,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local.ts";
+import { SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";

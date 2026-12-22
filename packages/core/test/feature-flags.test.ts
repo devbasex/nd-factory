@@ -20,6 +20,12 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
     expect(decideFlag(FLAG, {})).toBe(false);
   });
 
+  it("導入の段は、ほかのどの段にも値が無いときだけ効く", () => {
+    const introduction = values({ [FLAG]: true });
+    expect(decideFlag(FLAG, { global: values({}), introduction })).toBe(true);
+    expect(decideFlag(FLAG, { global: values({ [FLAG]: false }), introduction })).toBe(false);
+  });
+
   it("値を読めなかったとき（null）は Off", () => {
     expect(decideFlag(FLAG, null)).toBe(false);
   });

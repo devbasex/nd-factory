@@ -31,9 +31,10 @@ export const DIGEST_HOURS_MAX = 24;
 export const digestHours = z.array(z.int().min(0).max(23)).min(1).max(DIGEST_HOURS_MAX);
 export const digestHoursOf = (hours: readonly number[]): number[] => [...new Set(hours)].sort((a, b) => a - b);
 
-// 通知先ごとの送達の状態。pending は、まとめて受け取る通知先へ、決めた時刻か急ぎへ変わるまで送るのを待っている
+// 通知先ごとの送達の状態。pending は、まとめて受け取る通知先へ、決めた時刻か急ぎへ変わるまで送るのを待っている。
+// disabled は、受け取る人にフィーチャートグルが Off なので送らなかった（On に戻しても送り直さない）
 export const noticeDelivery = z.strictObject({
-  state: z.enum(["pending", "sent", "failed", "skipped"]),
+  state: z.enum(["pending", "sent", "failed", "skipped", "disabled"]),
   attempts: z.int().min(0),
 });
 

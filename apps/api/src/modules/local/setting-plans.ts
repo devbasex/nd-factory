@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
-import { type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local";
+import { type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";

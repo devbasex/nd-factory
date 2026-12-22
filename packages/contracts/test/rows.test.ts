@@ -51,7 +51,7 @@ const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "an
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）
-const SAAS_ROWS = ["global_flag", "user_flag", "saas_owner_mark", "saas_owner"];
+const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 

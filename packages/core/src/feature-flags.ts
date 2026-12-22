@@ -4,10 +4,11 @@ import { FEATURE_FLAGS, isFeatureFlagName } from "@nd-factory/contracts/feature-
 // 1 つのフラグの値は、段を上から順に見て最初に見つかった値で決まる。どの段にも無ければ定義の既定値（Off）
 
 // 段。チームの段は、データの形だけ空けて作らない（値を入れる書き手が無い）
-export type FlagStep = "user" | "team" | "global";
+// introduction は、フラグの導入の前から動いていた環境で、導入の時の移行が済むまでだけ値を持つ段（通知のフラグ）
+export type FlagStep = "user" | "team" | "global" | "introduction";
 
 // 上から順に見る段
-const STEPS: readonly FlagStep[] = ["user", "team", "global"];
+const STEPS: readonly FlagStep[] = ["user", "team", "global", "introduction"];
 
 // 1 人の評価に使う段ごとの値。鍵はフラグの名前。無い段は値が無いのと同じ
 export type FlagSettings = Readonly<Partial<Record<FlagStep, ReadonlyMap<string, unknown>>>>;

@@ -8,11 +8,12 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, settingPlanCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
-import { globalFlagCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
+import { globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
 
 // サービスの 13 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
@@ -264,6 +265,7 @@ export const TABLES = defineTables([
     rows: [
       { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
       { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
+      { name: "notice_flag_mark", skPattern: /^MARK#notice$/, codec: noticeFlagMarkCodec, writes: "append" },
       { name: "saas_owner_mark", skPattern: /^MARK$/, codec: saasOwnerMarkCodec, writes: "overwrite" },
       { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
     ],

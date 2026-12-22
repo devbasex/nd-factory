@@ -31,9 +31,9 @@ export const NDF_FLAG_PREFIX = "features.";
 export const isNdfFlagName = (name: string): boolean => name.startsWith(NDF_FLAG_PREFIX) && flagName.safeParse(name).success;
 
 export const FEATURE_FLAGS = {
-  // Web Push の通知。送る関数での評価は通知のトグル化の Issue で足す
+  // Web Push の通知
   "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
-  // Slack の通知。送る関数での評価は通知のトグル化の Issue で足す
+  // Slack の通知
   "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
   // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
   onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
@@ -42,6 +42,9 @@ export const FEATURE_FLAGS = {
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
 
 export const FEATURE_FLAG_NAMES = Object.keys(FEATURE_FLAGS) as readonly FeatureFlagName[];
+
+// 通知先の種類ごとの、通知を止める運用のフラグ。送る関数・設定の「通知」・導入の時の移行が同じ対応を引く
+export const NOTICE_FLAGS = { web_push: "notice.web_push", slack: "notice.slack" } as const satisfies Readonly<Record<"web_push" | "slack", FeatureFlagName>>;
 
 export function isFeatureFlagName(name: string): name is FeatureFlagName {
   return Object.hasOwn(FEATURE_FLAGS, name);

@@ -3,14 +3,14 @@ import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { FLAGS_PK, OWNERS_PK, SAAS_OWNER_MARK_SK, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec, userFlagCodec, type SaasOwnerMarkRow, type SaasOwnerRow } from "@nd-factory/contracts/rows/saas";
 import { loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { EnvironmentKind } from "@nd-factory/contracts/values";
-import { auditItem } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, writeAtomically, type ConflictRule, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId, type Id } from "@nd-factory/core/ids";
+import type { Id } from "@nd-factory/core/ids";
 import { load, loadAll, personOf, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
+import { migrationAudit, noticeFlagMarkWrites } from "./notice-introduction.ts";
 
 // SaaS オーナー（docs/nd-factory/detail/saas-admin.md の「SaaS オーナー」）。行は db-saas の区切り OWNERS に、利用者ごとの行と「付けた」印の行を置く。
 // 印の行は SaaS オーナーの数と版を持ち、足す・外すたびに版を条件に数を変える。並んだ足し・外しは印の行で取り合い、負けた方は読み直して組み直す
@@ -108,12 +108,17 @@ const createMark = (owners: 0 | 1, nowIso: string): TransactItem =>
 // 初めてのサインイン（sessions.create）で、利用者を作るトランザクションに入れる件。表 users を走査しない（api-fn の権限に Scan は無い）。
 // 印の行の owners が 0（導入の時の移行が「利用者が居ない」と確かめて開けた）ときだけ、版を条件に owners を 1 にし、SaaS オーナーの行を書く。
 // 同時に 2 人が初めてサインインすると、負けた方は印の行の版で外れて組み直し、読み直した owners が 1 なので何も足さない。
-// 印の行が無い（移行をまだ流していない）ときは付けず、利用者だけを作る。その環境の最初の SaaS オーナーは、後の移行が作った時刻の最も早い利用者に付ける
+// 印の行が無い（移行をまだ流していない）ときは付けず、利用者だけを作る。その環境の最初の SaaS オーナーは、後の移行が作った時刻の最も早い利用者に付ける。
+// 移行が開けた環境は止める通知を持たないので、通知のトグルの導入を終えた印がまだ無ければ（移行がその前に止まったとき）同じトランザクションで書き、初めから既定の Off にする
 export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
   const mark = await readMark(db);
   if (mark === null || mark.row.owners > 0) return NO_WRITES;
   return {
-    writes: [replaceRead({ table: "saas", codec: saasOwnerMarkCodec, read: mark, next: { ...mark.row, owners: 1, assigned_at: nowIso }, onConflict: "rebuild" }), createOwner(userId, nowIso, "rebuild")],
+    writes: [
+      replaceRead({ table: "saas", codec: saasOwnerMarkCodec, read: mark, next: { ...mark.row, owners: 1, assigned_at: nowIso }, onConflict: "rebuild" }),
+      createOwner(userId, nowIso, "rebuild"),
+      ...(await noticeFlagMarkWrites(db, nowIso)),
+    ],
     changes: [firstOwnerChange(userId)],
   };
 }
@@ -186,24 +191,6 @@ export async function assignFirstSaasOwnerByMigration(db: Db, clock: Clock, user
     const opened = await writeAtomically(db, [createMark(0, nowIso)]);
     return opened.ok ? "opened" : "already";
   }
-  const changes = [firstOwnerChange(userId)];
-  const audit = auditItem(
-    {
-      auditId: newId("aud", clock),
-      requestId: migrateId,
-      at: nowIso,
-      actor: { principal: { kind: "migration" }, mcpClientName: null },
-      channel: "migration",
-      operation: null,
-      targetIds: {},
-      projectId: null,
-      result: { outcome: "ok", status: 200, reasons: [] },
-      itemIndex: null,
-      saas: changes,
-    },
-    null,
-    clock,
-  );
-  const outcome = await writeAtomically(db, [createMark(1, nowIso), createOwner(userId, nowIso, "rebuild"), audit]);
+  const outcome = await writeAtomically(db, [createMark(1, nowIso), createOwner(userId, nowIso, "rebuild"), migrationAudit(clock, migrateId, [firstOwnerChange(userId)])]);
   return outcome.ok ? "assigned" : "already";
 }

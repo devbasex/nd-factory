@@ -105,6 +105,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   machine(MEMBER_MCH, MEMBER);
 
   const scope = createApiScope(db);
+  const flags = featureFlagsOf(db, clock, log);
   const github =
     options.github ??
     (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
@@ -119,10 +120,10 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
     ...createAllowedDomainHandlers(),
-    ...createSaasHandlers(featureFlagsOf(db, clock, log)),
+    ...createSaasHandlers(flags),
     ...createLocalHandlers({ operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
-    ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
+    ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
