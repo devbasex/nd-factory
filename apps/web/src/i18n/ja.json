@@ -220,6 +220,9 @@
     },
     "pastSessions": {
       "title": "過去のセッション"
+    },
+    "admin": {
+      "title": "SaaS 管理"
     }
   },
   "state": {
@@ -405,15 +408,18 @@
       "diff_behind": "GitHub の文書が差分の元より先へ進んでいます。相談で変更を取り込み、再作成した差分を読んでから、もう一度押してください",
       "diff_incomplete": "差分の全部を出せていないため、書けません。相談で変更を分けてもらってください",
       "read_changed": "読んだ後に、文・送信先・公開の範囲のどれかが変わりました。読み直して、もう一度印を付けてください",
+      "publication_blocked": "ndf-home のリポジトリの名前か URL か、秘密の形をした文字があるため、出せません。消してから、もう一度印を付けてください",
       "visibility_changed": "送信先の公開の範囲が、読んだときと変わったため、Issue を作成しませんでした。読める人を確認し直してから、やり直してください",
       "handover_blocked": "ndf-home のリポジトリの名前・URL・テーマの ID・パスか、秘密の形をした文字があるため、渡せません。消してから、やり直してください",
       "mvv_prerequisite_missing": "方針の見直しを頼むときは、ほかの Issue に前提の行が必要です。ページを開き直してから、やり直してください",
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
-      "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "resume_refused": "セッションが止まった後、自動で再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "repository_broken": "PC が止まったときに、次の Git のリポジトリが壊れた可能性があるため、自動では再開しませんでした。「再開」を押すと、このまま続けられます",
       "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
-      "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
+      "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください",
+      "already_saas_owner": "この人はもう SaaS オーナーです"
     }
   },
   "held": {
@@ -470,7 +476,8 @@
     "projects_archive": "プロジェクトを永久にアーカイブする",
     "unknown": "操作",
     "users_delete": "退会する",
-    "teams_delete": "チームを消す"
+    "teams_delete": "チームを消す",
+    "machine_storage_alerts_acknowledge": "ストレージの通知を確認する"
   },
   "result": {
     "confirmed": "確定しました",
@@ -1011,6 +1018,7 @@
           "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで実行してください。"
         },
         "monitoring": "Netskope など、通信を監視するツールが PC で動いている場合は、登録から最初のセッションが始まるまでオフにしてください。オンのままだと、セッションの準備に必要なファイルを取得できず、失敗することがあります。",
+        "macosPermission": "Docker Desktop を使う Mac では、登録の後に、「node」がほかのアプリのデータへのアクセスを求める窓が出ることがあります。Docker Desktop のデータの保存場所を調べ、ディスクの空きを正しく測るために使うので、「許可」を押してください。許可しない場合は、既定の保存場所の空きを測ります。",
         "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
         "waiting": "PC からの接続を待っています。接続されると、この表示は自動で変わります。",
@@ -1513,7 +1521,6 @@
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       },
       "sources": {
-        "label": "読む文書の種類",
         "shared": "共有文書",
         "repository": "リポジトリの文書"
       },
@@ -2617,6 +2624,48 @@
       "back": "1 つ戻る",
       "next": "次へ"
     },
+    "github": {
+      "origin": "GitHub への書き込み",
+      "grantTitle": "{{repository}} に書いてよいですか",
+      "grantNote": "このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。既定のブランチへの push とマージはしません",
+      "allow": "許可する",
+      "allowLabel": "許可する: {{repository}}",
+      "deny": "許可しない",
+      "revoke": "取り消す",
+      "revokeLabel": "許可を取り消す: {{repository}}",
+      "publicTitle": "公開のリポジトリ {{repository}} へ出す文",
+      "publicNote": "だれでも読めます。この文のまま 1 文字も変更せずに出します",
+      "internalTitle": "組織内に公開のリポジトリ {{repository}} へ出す文",
+      "internalNote": "組織の人が全員読めます。この文のまま 1 文字も変更せずに出します",
+      "asIssue": "新しい Issue として出します",
+      "asComment": "#{{number}} へのコメントとして出します",
+      "title": "タイトル",
+      "body": "本文",
+      "read": "人に見せてはいけないことが無いか、読みました",
+      "publish": "この文で出す",
+      "discard": "出さない",
+      "settled": "回答した GitHub への書き込み（{{count}} 件）",
+      "grantRow": "{{repository}} への書き込み",
+      "publicationRow": "{{repository}} へ出す文",
+      "open": "GitHub で開く",
+      "failed": "回答を送れませんでした。もう一度押してください",
+      "allowedNote": "許可しました",
+      "deniedNote": "断りました",
+      "publishNote": "PC へ送りました。PC が GitHub へ出します",
+      "states": {
+        "asked": "回答待ち",
+        "allowed": "許可済み",
+        "denied": "断りました",
+        "sending": "送信中",
+        "sent": "出しました",
+        "failed": "出せませんでした"
+      },
+      "problems": {
+        "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。もう一度 AI に頼んでください",
+        "failed": "GitHub が受け付けませんでした。PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
+        "unknown": "出せたかを確認できませんでした。二重に出さないよう、自動ではやり直しません。GitHub で確認してください"
+      }
+    },
     "safety": {
       "title": "守りの検査の結果",
       "stopped": "この作り方は止めました。別の道を選ぶと、同じ所から続けます",
@@ -2682,8 +2731,10 @@
       "quota": "送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます",
       "outdated": "nd ランタイムを更新してください（{{version}} 以上が必要です）。更新するまで会話は届きません",
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
-      "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）",
+      "dockerUnavailable": "Docker が止まっています。PC で Docker を起動すると続きます",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに破棄しました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
+      "storageUnmeasured": "PC のディスクの空きを測れていません。空きが減っても、知らせと片付けが始まりません。PC に許可を求める表示が出ていれば回答し、Docker が動いているかを確認してください",
+      "dockerSettingsBlocked": "{{name}} で「許可」を押してください。Mac に、「node」がほかのアプリのデータへのアクセスを求める窓が出ています。nd-factory が Docker Desktop のデータの保存場所を調べ、ディスクの空きを正しく測るために使います。許可しない場合は、既定の保存場所の空きを測ります。窓を閉じたか「許可しない」を押した場合は、Mac の「システム設定」の「プライバシーとセキュリティ」にある「フルディスクアクセス」で「node」をオンにし、ターミナルで `launchctl kickstart -k gui/$(id -u)/nd-factory.nd-runtime` を実行してください",
       "updateSteps": "更新の手順"
     },
     "runtimeUpdate": {
@@ -2817,6 +2868,7 @@
           "project_image": "プロジェクトのイメージを用意",
           "container": "コンテナを作成",
           "repository": "リポジトリをクローン",
+          "sidecar": "Docker のサイドカーを起動",
           "handoff": "引継ぎ文書を置く",
           "secrets": "シークレットを受け取り",
           "claude": "Claude を起動",
@@ -3657,7 +3709,8 @@
       "me": "アカウント",
       "machines": "所有PC",
       "team": "チーム",
-      "ndf": "ndf設定"
+      "ndf": "ndf設定",
+      "saas": "SaaS 管理"
     },
     "states": {
       "done": "設定済み",
@@ -4199,6 +4252,67 @@
       "addLeftNotConnected": "{{machine}}: 接続されていません",
       "addLeftSkipped": "{{machine}}: まだ許可していません",
       "addAnother": "もう 1 つ追加"
+    },
+    "saas": {
+      "environment": {
+        "development": "この環境: 開発",
+        "production": "この環境: 本番",
+        "unknown": "この環境: 種類が設定されていません"
+      },
+      "items": {
+        "label": "項目",
+        "flags": "フィーチャートグル",
+        "owners": "SaaS オーナー",
+        "history": "監査ログ"
+      },
+      "failed": "保存できませんでした。もう一度試してください",
+      "who": "ユーザー ID かメールアドレス",
+      "notFound": "見つかりません。ユーザー ID か、確認済みのメールアドレスを入力してください。",
+      "flags": {
+        "empty": "フィーチャートグルはありません",
+        "kind": {
+          "release": "リリース",
+          "ops": "運用"
+        },
+        "usersCount": "利用者ごとの設定 {{count}} 件",
+        "removeBy": "片付けの期限 {{date}}",
+        "globalOf": "{{name}}（全体）",
+        "opsWarning": "On の間に送った通知は取り消せません。",
+        "users": "利用者ごとの設定",
+        "usersClose": "利用者ごとの設定を閉じる",
+        "usersEmpty": "ありません。全体の値が効きます。",
+        "userValue": "{{name}}: {{value}}",
+        "unset": "削除",
+        "unsetOf": "{{name}} の設定を削除",
+        "value": "値",
+        "add": "追加",
+        "switched": "{{name}}を全体で {{value}} にしました。",
+        "added": "{{name}} に {{value}} を追加しました。",
+        "removed": "利用者の設定を削除しました。全体の値が効きます。"
+      },
+      "owners": {
+        "empty": "SaaS オーナーはいません",
+        "you": "あなた",
+        "remove": "削除",
+        "removeOf": "{{name}} を SaaS オーナーから削除",
+        "add": "SaaS オーナーにする",
+        "added": "{{name}} を SaaS オーナーにしました。",
+        "already": "{{name}} はもう SaaS オーナーです。",
+        "removed": "{{name}} を SaaS オーナーから削除しました。"
+      },
+      "history": {
+        "empty": "記録はありません",
+        "more": "さらに読み込む",
+        "global": "{{flag}}: 全体を {{before}} → {{after}}",
+        "user": "{{flag}}: 利用者 {{name}} を {{before}} → {{after}}",
+        "ownerAdd": "{{name}} を SaaS オーナーにした",
+        "ownerRemove": "SaaS オーナーから {{name}} を削除した",
+        "unset": "未設定",
+        "when": "{{who}}・{{at}}",
+        "migration": "初回の自動設定",
+        "system": "システム",
+        "delegation": "{{name}}（Personal Access Token）"
+      }
     }
   },
   "copy": {
@@ -4219,5 +4333,77 @@
       "discards_one": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます",
       "discards_other": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます"
     }
+  },
+  "storage": {
+    "failed": "確認を送れませんでした。もう一度押してください",
+    "levels": {
+      "attention": "{{name}} の空きが少なくなっています。使わないデータを自動で片付けています",
+      "throttle": "{{name}} の空きが少なくなったため、同時実行の上限を半分にしました",
+      "stop": "{{name}} の空きがほとんどないため、新しいセッションと再開を止めました。動いている作業は続けます",
+      "reserve_missing": "{{name}} で空き容量を確保できないため、コンテナを起動できません"
+    },
+    "recovered": "{{name}} の空きが戻りました（空き {{free}} GB）",
+    "silent": "{{name}} と連絡が取れません。{{last}}通信の切断か、ストレージ不足で止まったおそれがあります",
+    "lastFree": "最後の空きは {{free}} GB でした。",
+    "explained": {
+      "storage": "{{name}} は、連絡が取れなかった間、ストレージ不足で止まっていました",
+      "sleep": "{{name}} はスリープしていました。ストレージの異常はありません",
+      "connection": "{{name}} と再び接続しました。連絡が取れなかったのは通信の切断でした",
+      "unknown": "{{name}} と再び接続しました"
+    },
+    "free": "空き {{free}} GB",
+    "because": "理由: {{reasons}}",
+    "and": "・",
+    "join": "。",
+    "reasons": {
+      "free": "空きが少ない",
+      "forecast": "このままだと空きがなくなる見込み",
+      "growth": "使用量が急に増えた"
+    },
+    "forecast": "約 {{hours}} 時間以内に新しい作業が止まる見込みです",
+    "acknowledgedMark": "確認済み",
+    "actions": {
+      "start_docker": "Docker を起動してください",
+      "clean_outside": "nd-factory の外のファイルやコンテナを片付けてください",
+      "delete_sessions": "使い終わったセッションを削除してください",
+      "clean_docker": "使わない Docker のイメージとコンテナを片付けてください",
+      "check_pc": "PC の電源と通信と、ディスクの空きを確認してください",
+      "allow_access": "PC に出ている許可の窓で「許可」を押してください"
+    },
+    "acknowledge": "確認した",
+    "acknowledgedDone": "確認しました。同じ段階の知らせは繰り返しません",
+    "details": "内訳を見る",
+    "noTargets": "通知先を追加すると、nd-factory を開いていなくても届きます。",
+    "addTarget": "通知先を追加",
+    "title": "ストレージ",
+    "stages": {
+      "normal": "平常",
+      "attention": "注意",
+      "throttle": "抑制",
+      "stop": "停止"
+    },
+    "stageLine": "段階: {{stage}}",
+    "freeOf": "空き {{free}} GB / 全体 {{total}} GB",
+    "measuredAt": "{{time}} に測りました",
+    "top": "多く使っているもの",
+    "item": "{{name}}: {{size}} GB",
+    "items": {
+      "outside": "nd-factory の外",
+      "docker_images": "Docker のイメージ",
+      "docker_containers": "Docker のコンテナ",
+      "docker_volumes": "Docker のボリューム",
+      "docker_build_cache": "Docker のビルドキャッシュ",
+      "nd_images": "nd-factory のイメージ",
+      "nd_volumes": "nd-factory のボリューム",
+      "nd_containers": "nd-factory のコンテナ",
+      "session": "セッションのデータ"
+    },
+    "reserveMissing": "予備タンクを作成できていません。コンテナを起動できません",
+    "notice": "知らせ: {{text}}",
+    "unmeasured": "まだ測っていません"
+  },
+  "feature_flag": {
+    "notice_web_push": "Web Push の通知を送る",
+    "notice_slack": "Slack の通知を送る"
   }
 }

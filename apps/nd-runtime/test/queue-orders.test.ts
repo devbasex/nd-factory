@@ -77,3 +77,51 @@ describe("順番待ちの並び順を NDF の計画へ渡す", () => {
     expect(container.calls).toEqual([]);
   });
 });
+
+// NOTE: 現状固定（#1822 のリファクタリングの前に、指示を順に打つ仕組みの振る舞いを固定する）
+describe("指示を順に打つ仕組み（現状固定）", () => {
+  it("思わぬ失敗は打たなかったものとし、結果を残さず、次に受け取ったときに打ち直す。終わるたびに onDone を呼ぶ", async () => {
+    const container = fakeContainer();
+    let done = 0;
+    let broken = true;
+    const runner = createQueueOrderRunner({
+      sessionPlace: async (id) => {
+        if (broken) throw new Error("読めない");
+        return id === SESSION ? { container_id: id, run: container.run } : null;
+      },
+      onDone: () => void (done += 1),
+    });
+    runner.accept([wanted()]);
+    await runner.idle();
+    expect(runner.results()).toEqual([]);
+    expect(done).toBe(1);
+    broken = false;
+    runner.accept([wanted()]);
+    await runner.idle();
+    expect(runner.results()).toEqual([{ session_id: SESSION, order_id: ORDER, state: "applied", text: null }]);
+    expect(done).toBe(2);
+  });
+
+  it("止める合図の後は打たず、onDone だけを呼ぶ", async () => {
+    const container = fakeContainer();
+    const stop = new AbortController();
+    stop.abort();
+    let done = 0;
+    const runner = createQueueOrderRunner({ sessionPlace: async (id) => ({ container_id: id, run: container.run }), signal: stop.signal, onDone: () => void (done += 1) });
+    runner.accept([wanted()]);
+    await runner.idle();
+    expect(container.calls).toEqual([]);
+    expect(runner.results()).toEqual([]);
+    expect(done).toBe(1);
+  });
+
+  it("送っていない結果は sent で受けたものだけを消す", async () => {
+    const container = fakeContainer();
+    const runner = createQueueOrderRunner({ sessionPlace: async (id) => ({ container_id: id, run: container.run }), onDone: () => undefined });
+    runner.accept([wanted(), wanted({ order_id: "01890a5d-ac96-774b-bcce-0000000000d2" })]);
+    await runner.idle();
+    const [first, second] = runner.results();
+    runner.sent([first!]);
+    expect(runner.results()).toEqual([second]);
+  });
+});

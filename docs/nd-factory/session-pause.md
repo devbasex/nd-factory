@@ -2,7 +2,7 @@
 
 動いているセッションを、会話と作業を終わらせずにその場で凍らせ、すぐに続きから動かせるようにする設計である。nd ランタイムがセッションのコンテナと Docker のサイドカーへ `docker pause`・`docker unpause` を打ち、フロントの「⋯」から選ぶ。設計の承認を待つ。
 
-nd-factory が回す開発（B）のための製品の機能である。Issue は [#1847](https://github.com/devbasex/nd-factory/issues/1847)、見た目は [モック](mock/README.md#セッションの一時停止のモックを見る) にある。区切ってから `docker stop` する今の「停止」は変えない（[作る・止める・再開する・削除する](detail/session-containers.md#作る止める再開する削除する)）。
+nd-factory が回す開発（B）のための製品の機能である。Issue は [#1847](https://github.com/devbasex/nd-factory/issues/1847)、見た目は [モック](mock/session-pause/README.md) にある。区切ってから `docker stop` する今の「停止」は変えない（[作る・止める・再開する・削除する](detail/session-containers.md#作る止める再開する削除する)）。
 
 ## 似た操作との違い
 

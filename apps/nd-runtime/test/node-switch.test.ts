@@ -40,7 +40,7 @@ async function fakeNodeArchive(version: string): Promise<{ url: string; sha256: 
   return { url, sha256: createHash("sha256").update(content).digest("hex") };
 }
 
-const distOf = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 } });
+const distOf = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 }, image: "" });
 const unitPath = (): string => join(h.fake.home, ".config", "systemd", "user", "nd-runtime.service");
 const marker = async (): Promise<unknown> => JSON.parse(await readFile(join(h.dir, UPDATE_FILE), "utf8").catch(() => "null"));
 
@@ -129,6 +129,7 @@ describe("PC の Node.js で動く常駐が、同梱の Node.js へ移る", () =
       state: "restarting",
       from: RUNTIME_VERSION,
       to: RUNTIME_VERSION,
+      pid: process.pid,
       node: { path: bundled, version: "24.0.0", previous: null, service: { path: unitPath(), backup: join(h.dir, "service.previous") } },
     });
     // 常駐の中からは、常駐サービスを操作しない（読み直しは見張りが行う）。セッションのコンテナも止めない

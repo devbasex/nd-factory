@@ -43,6 +43,17 @@ jobs:
           # ubuntu のランナーは AppArmor が Chrome のサンドボックスを止めるので、--no-sandbox で起動する
           jq -n --arg chrome "$(command -v google-chrome)" '{executablePath: $chrome, args: ["--no-sandbox"]}' \
             > "$RUNNER_TEMP/puppeteer.json"
+      # まとめの文書（断片から組み立てる文書と用語集の文書）は版上げの PR だけが入れるので、develop では断片より古い（#1838）。
+      # 公開する前に、ci.yml の check と同じ固定の点（ndf-pin.json）の NDF で、断片と用語集のもとのデータからその場で組み立てる
+      - name: まとめの文書をその場で組み立てる
+        run: |
+          dir="$RUNNER_TEMP/ndf"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
+          git -C "$dir" checkout -q FETCH_HEAD
+          "$dir/plugins/ndf/bin/ndf" records docs build > "$RUNNER_TEMP/build.json"
+          "$dir/plugins/ndf/bin/ndf" records glossary render > "$RUNNER_TEMP/glossary.json"
+          jq -c '{status, summary}' "$RUNNER_TEMP/build.json" "$RUNNER_TEMP/glossary.json"
       - name: 文書を HTML にする
         run: |
           code=0
