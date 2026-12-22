@@ -1,0 +1,7 @@
+{
+  "term": "止まる理由",
+  "identifier": "offline_reason",
+  "context": "local",
+  "meaning": "手元のマシンの nd ランタイムが、連絡が途絶える前にハートビートで送る理由。利用者が止めた（user_stopped）・スリープ（sleep）・シャットダウン（shutdown）の 3 つで、送ったマシンには連絡の途絶えの通知を出さない（作った。#1763）",
+  "source": "docs/nd-factory/disk-space.md"
+}

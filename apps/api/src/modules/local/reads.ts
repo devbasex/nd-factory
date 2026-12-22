@@ -10,7 +10,7 @@ import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
-import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { isExpired, type ListedSessionRow, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -99,13 +99,16 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
+// 応答にする会話の行。使える命令は、1 つの会話を指して読んだ本体の行だけが持つ
+type ViewedSessionRow = ListedSessionRow & Pick<LocalSessionRow, "commands">;
+
 // 行に無い任意の項目は null で返す。keys の順に並べる
-function nullsOf<K extends keyof LocalSessionRow>(row: LocalSessionRow, keys: readonly K[]): Record<K, LocalSessionRow[K] | null> {
-  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, LocalSessionRow[K] | null>;
+function nullsOf<K extends keyof ViewedSessionRow>(row: ViewedSessionRow, keys: readonly K[]): Record<K, ViewedSessionRow[K] | null> {
+  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, ViewedSessionRow[K] | null>;
 }
 
 // withCommands は、1 つの会話を指して読んだときだけ真。使える命令は長いので、一覧の読み出しには載せない
-function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>, withCommands: boolean): Record<string, unknown> {
+function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: ReadonlyMap<string, StatusRow>, withCommands: boolean): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
   return {
@@ -161,16 +164,21 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
-      const [rows, statuses, inPlace] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs), placeFilterOf(ctx.db, machine, state)]);
-      for (const row of rows) if (!hidden.has(row.container_id) && isListedConversation(row) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses, containerId !== null && sessionId !== null));
+      const inPlace = await placeFilterOf(ctx.db, machine, state);
+      const isShown = (container: string): boolean => !hidden.has(container) && inPlace(container);
+      const rows = (await rowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs)).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
+      const statuses = await readStatuses(ctx.db, machineId, rows.filter((row) => row.agent_id === undefined), nowMs);
+      for (const row of rows) items.push(sessionView(machine, row, statuses, containerId !== null && sessionId !== null));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
-async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, sessionId: string | null, nowMs: number): Promise<readonly LocalSessionRow[]> {
-  if (containerId === null || sessionId === null) return readSessions(db, machineId);
+// 止まった置き場の会話は数が多いので、行を読む前に isShown で落とす
+async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, sessionId: string | null, isShown: (containerId: string) => boolean, nowMs: number): Promise<readonly ViewedSessionRow[]> {
+  if (containerId === null || sessionId === null) return readSessions(db, machineId, isShown);
+  if (!isShown(containerId)) return [];
   const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
   return main === null ? subagents : [main, ...subagents];
 }

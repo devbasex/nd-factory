@@ -51,14 +51,14 @@ export async function isWorkRepositoryPrivate(github: Pick<GithubApp, "contents"
 const PURGE_BATCH = 25;
 const ALWAYS = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-/** 相談 1 つの会話・末尾・状態・入力の行を、期限を待たずに消す。途中で止まっても、もう一度呼べば続きから消す */
+/** 相談 1 つの会話・末尾・状態・入力と、GitHub への書き込みの依頼と許可の行を、期限を待たずに消す。途中で止まっても、もう一度呼べば続きから消す */
 export async function purgeConversation(db: Db, machineId: string, containerId: string): Promise<void> {
   const pk = `MACHINE#${machineId}`;
-  for (const prefix of [`SESSION#${containerId}#`, `TAIL#${containerId}#`, `STATUS#${containerId}#`, "INPUT#"]) {
+  for (const prefix of [`SESSION#${containerId}#`, `TAIL#${containerId}#`, `STATUS#${containerId}#`, `GITHUB#${containerId}#`, "INPUT#"]) {
     let startKey: StoredRow | null = null;
     do {
       const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: prefix } }, { limit: PURGE_BATCH, consistent: true, startKey });
-      const rows = page.items.filter((row) => row["container_id"] === containerId);
+      const rows = page.items.filter((row) => (row["container_id"] ?? row["session_id"]) === containerId);
       const writes = rows.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ALWAYS, onConflict: "fail" }));
       if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("相談の会話の削除が外れた");
       startKey = page.lastKey;

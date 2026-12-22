@@ -93,15 +93,15 @@ async function connected(): Promise<Pair> {
 describe("encodeItems と decodeItems", () => {
   it("項目の並びと中身を保って戻す", () => {
     const items: RelayItem[] = [
-      { channel: 1, kind: RELAY_KINDS.open, data: text("/stable-abc?reconnectionToken=x") },
-      { channel: 1, kind: RELAY_KINDS.binary, data: bytes(300) },
-      { channel: 4_000_000_000, kind: RELAY_KINDS.close, data: new Uint8Array() },
+      { channel: 1, kind: RELAY_KINDS.files, data: text("{}") },
+      { channel: 1, kind: RELAY_KINDS.files, data: bytes(300) },
+      { channel: 4_000_000_000, kind: RELAY_KINDS.files, data: new Uint8Array() },
     ];
     expect(decodeItems(encodeItems(items))).toEqual(items);
   });
 
   it("途中で切れたバイト列は決まりに反するとして投げる", () => {
-    const encoded = encodeItems([{ channel: 1, kind: RELAY_KINDS.text, data: text("abc") }]);
+    const encoded = encodeItems([{ channel: 1, kind: RELAY_KINDS.files, data: text("abc") }]);
     expect(() => decodeItems(encoded.subarray(0, encoded.length - 1))).toThrow(RelayProtocolError);
   });
 });
@@ -110,11 +110,11 @@ describe("createRelayEndpoint", () => {
   it("鍵を交わした後、両方向に項目を運び、中継には暗号文しか流れない", async () => {
     const p = await connected();
     const secret = "const password = 'example-not-a-secret'";
-    p.browser.send({ channel: 2, kind: RELAY_KINDS.text, data: text(secret) });
-    p.runtime.send({ channel: 3, kind: RELAY_KINDS.text, data: text("from runtime") });
+    p.browser.send({ channel: 2, kind: RELAY_KINDS.files, data: text(secret) });
+    p.runtime.send({ channel: 3, kind: RELAY_KINDS.files, data: text("from runtime") });
     const seen = await settle(p);
-    expect(p.gotByRuntime).toEqual([{ channel: 2, kind: RELAY_KINDS.text, data: text(secret) }]);
-    expect(p.gotByBrowser).toEqual([{ channel: 3, kind: RELAY_KINDS.text, data: text("from runtime") }]);
+    expect(p.gotByRuntime).toEqual([{ channel: 2, kind: RELAY_KINDS.files, data: text(secret) }]);
+    expect(p.gotByBrowser).toEqual([{ channel: 3, kind: RELAY_KINDS.files, data: text("from runtime") }]);
     expect(seen.join("\n")).not.toContain("password");
     expect(seen.join("\n")).not.toContain(btoa(secret).slice(0, 12));
   });
@@ -123,9 +123,9 @@ describe("createRelayEndpoint", () => {
     const p = await connected();
     const big = bytes(40 * 1024, 11);
     const file = bytes(5 * 1024 * 1024, 13);
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.binary, data: big });
-    p.browser.send({ channel: 5, kind: RELAY_KINDS.httpResponse, data: file });
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("after") });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: big });
+    p.browser.send({ channel: 5, kind: RELAY_KINDS.files, data: file });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("after") });
     let seed = 1;
     const seen = await settle(p, (frames) => shuffle(frames, (seed += 1)));
     expect(p.gotByRuntime.map((item) => item.channel)).toEqual([1, 5, 1]);
@@ -139,7 +139,7 @@ describe("createRelayEndpoint", () => {
 
   it("相手が受け取りを返すまで、送った通は 32 通を超えない", async () => {
     const p = await connected();
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.binary, data: bytes(3 * 1024 * 1024) });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: bytes(3 * 1024 * 1024) });
     await p.browser.flush();
     expect(p.toRuntime.frames.length).toBe(RELAY_LIMITS.windowFrames);
     expect(p.browser.inFlight()).toBe(RELAY_LIMITS.windowFrames);
@@ -152,7 +152,7 @@ describe("createRelayEndpoint", () => {
 
   it("400 バイトを超える包みを縮める（くり返しの多い中身は通が少なくなる）", async () => {
     const p = await connected();
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("a".repeat(200_000)) });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("a".repeat(200_000)) });
     await p.browser.flush();
     const frames = take(p.toRuntime);
     expect(frames.length).toBe(1);
@@ -171,7 +171,7 @@ describe("createRelayEndpoint", () => {
     browser.start();
     await deliver(toRuntime, runtime);
     await deliver(toBrowser, browser);
-    browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("hello") });
+    browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("hello") });
     await browser.flush();
     take(toRuntime);
     await vi.advanceTimersByTimeAsync(1_500);
@@ -186,19 +186,19 @@ describe("createRelayEndpoint", () => {
     const p = await pair();
     opened.push(p);
     // nd ランタイムの hello がブラウザーに届き、ブラウザーは H と中身を続けて送る。中継が順を入れ替え、中身が先に着く
-    p.browser.send({ channel: 7, kind: RELAY_KINDS.httpRequest, data: text("GET /") });
+    p.browser.send({ channel: 7, kind: RELAY_KINDS.files, data: text("list") });
     p.runtime.start();
     await deliver(p.toBrowser, p.browser);
     await p.browser.flush();
     const frames = take(p.toRuntime);
     expect(frames.map((frame) => frame[0])).toEqual(["H", "d"]);
     await deliver({ frames: frames.reverse() }, p.runtime);
-    expect(p.gotByRuntime).toEqual([{ channel: 7, kind: RELAY_KINDS.httpRequest, data: text("GET /") }]);
+    expect(p.gotByRuntime).toEqual([{ channel: 7, kind: RELAY_KINDS.files, data: text("list") }]);
   });
 
   it("書き換えた通と、途中で変わった公開鍵は投げる", async () => {
     const p = await connected();
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("hello") });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("hello") });
     await p.browser.flush();
     const [frame] = take(p.toRuntime);
     const flipped = (frame ?? "").replace(/:(.)/, (_, c: string) => `:${c === "A" ? "B" : "A"}`);
@@ -216,13 +216,13 @@ describe("createRelayEndpoint", () => {
   it("運び方の決まりに合わない通（API Gateway の誤りの知らせ）は捨てる", async () => {
     const p = await connected();
     await p.runtime.receive('{"message": "Internal server error"}');
-    p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("ok") });
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("ok") });
     await settle(p);
     expect(p.gotByRuntime.length).toBe(1);
   });
 });
 
-describe("開くファイルと行（ファイルの行を開く項目の中身）", () => {
+describe("開くファイルと行", () => {
   it("作業場所からの相対の path と 1 以上の行と、実行の Issue の番号か null を受ける", () => {
     expect(editorFileTarget({ path: "src/a.ts", line: 12, issue: null })).toEqual({ path: "src/a.ts", line: 12, issue: null });
     expect(editorFileTarget({ path: ".github/workflows/ci.yml", line: 1, issue: 682 })).toEqual({ path: ".github/workflows/ci.yml", line: 1, issue: 682 });

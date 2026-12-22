@@ -228,7 +228,7 @@ describe("setupCommand", () => {
     await writeFile(join(root, "src", "node-v24.0.0-linux-x64", "bin", "node"), "#!/bin/sh\necho v24.0.0\n", { mode: 0o755 });
     expect(spawnSync("tar", ["-czf", archive, "-C", join(root, "src"), "node-v24.0.0-linux-x64"]).status).toBe(0);
     const sha256 = createHash("sha256").update(await readFile(archive)).digest("hex");
-    const dist = { version: "24.0.0", sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 } };
+    const dist = { version: "24.0.0", sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 }, image: "" };
     const placed: boolean[] = [];
     const exec = async (command: string, args: readonly string[]) => {
       const done = spawnSync(command, [...args], { encoding: "utf8" });

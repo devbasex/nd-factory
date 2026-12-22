@@ -59,6 +59,8 @@ async function open(query: string, over: Record<string, (item: Row) => unknown> 
   const calls: { name: string; item: Row }[] = [];
   const handlers: Record<string, (item: Row) => unknown> = {
     "documents.list": () => list([SET]),
+    // 一覧の「リポジトリの文書」の節の読み出し
+    "repositories.list": () => list([]),
     "documents.get": (item) => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[[item["document_id"], item["commit"]].filter(Boolean).join(" ")] } }),
     "documents.history": (item) => ({ ok: true, item: { project_id: PROJECT_ID, document_id: item["document_id"], repository: REPO, versions: [{ commit: LATEST, committed_at: ago(1), deleted: false }, { commit: PAST, committed_at: ago(2), deleted: false }] } }),
     ...over,
@@ -88,13 +90,12 @@ afterEach(() => {
 });
 
 describe("共有文書の画面", () => {
-  it("文書の ID の URL で、最新の版を、スクリプトの止まった枠に描く。登録したリポジトリは読まない", async () => {
+  it("文書の ID の URL で、最新の版を、スクリプトの止まった枠に描く", async () => {
     const { host, calls, frame } = await open(`doc=${REPORT}`);
     expect(calls.find((c) => c.name === "documents.get")?.item).toEqual({ project_id: PROJECT_ID, document_id: REPORT });
     expect(frame()).toContain("直した報告");
     expect(host.querySelector("iframe")?.getAttribute("sandbox")).not.toMatch(/allow-(scripts|same-origin|forms)/);
     expect(host.querySelector(".nd-docs-title")?.textContent).toBe("遅い原因の報告");
-    expect(calls.map((c) => c.name)).not.toContain("repositories.list");
     expect(host.querySelector('.nd-docs [role="note"]')).toBeNull();
     // 文書の中の、ほかの共有文書へのリンクも ID の URL にする
     expect(frame()).toContain(`docs?doc=${NOTE}`);
@@ -140,8 +141,8 @@ describe("共有文書の画面", () => {
 
   it("一覧は更新の時刻を添え、90 日直していない文書だけを「古い文書」に畳む", async () => {
     const { side, calls, url } = await open("repo=shared_documents");
-    expect(calls.map((c) => c.name)).toEqual(["documents.list"]);
-    expect(calls[0]?.item).toEqual({ project_id: PROJECT_ID, repository: "shared_documents" });
+    expect(calls.map((c) => c.name).sort()).toEqual(["documents.list", "repositories.list"]);
+    expect(calls.find((c) => c.name === "documents.list")?.item).toEqual({ project_id: PROJECT_ID, repository: "shared_documents" });
     const old = side.querySelector("details")!;
     expect(old.open).toBe(false);
     expect(old.querySelector("summary")?.textContent).toContain("1 件");
@@ -228,11 +229,17 @@ describe("共有文書の画面", () => {
     expect(host.querySelector('[data-state="empty"]')).not.toBeNull();
   });
 
-  it("リポジトリの文書へ切り替えられる", async () => {
-    const { side, url } = await open("repo=shared_documents", { "repositories.list": () => list([]) });
-    expect(button(side, "共有文書")?.getAttribute("aria-pressed")).toBe("true");
-    click(button(side, "リポジトリの文書"));
+  it("共有文書を開いている間も、同じ一覧のリポジトリの文書の節から、リポジトリの文書へ移れる", async () => {
+    const repository = { repo_id: "repo_1", project_id: PROJECT_ID, github_repo: "acme/web", primary: true, doc_branch: null, doc_paths: ["docs"] };
+    const { side, url, host } = await open(`doc=${REPORT}`, {
+      "repositories.list": () => list([repository]),
+      "documents.list": (item) => list([item["repository"] === "shared_documents" ? SET : { ...SET, repository: "acme/web", documents: [{ ...row(NOTE, "設計", 1, "md"), path: "docs/design.md" }] }]),
+      "documents.get": () => ({ ok: true, item: { project_id: PROJECT_ID, repository: "acme/web", commit: HEAD, path: "docs/design.md", format: "markdown", text: "# 設計の題" } }),
+    });
+    expect([...side.querySelectorAll('[data-section="shared"] a[aria-current="page"]')].map((a) => a.getAttribute("href"))).toEqual([docs(`doc=${REPORT}`)]);
+    click([...side.querySelectorAll('[data-section="repository"] li a')].find((a) => a.textContent === "設計"));
     await settle();
-    expect(url()).toBe(`/p/${PROJECT_ID}/docs`);
+    expect(url()).toBe(docs("repo=acme%2Fweb&path=docs%2Fdesign.md"));
+    expect(host.querySelector(".nd-docs-body h2")?.textContent).toBe("設計の題");
   });
 });

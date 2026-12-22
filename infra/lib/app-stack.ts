@@ -9,7 +9,7 @@ import { infraValues, localValues, type Settings } from "@nd-factory/contracts/s
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
-import { type EditorPageConfig, IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -63,7 +63,7 @@ import {
   applyTags,
   idpResponseUrl,
   loginDomainUrl,
-  ndRuntimeDownloadName,
+  ndRuntimeContainerDownloadName, ndRuntimeDownloadName,
   ndSetupDownloadName,
   resourceName as resourceNameOf,
   secretName,
@@ -90,13 +90,11 @@ const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/githu
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
-// フロントのビルドの出力の中の、エディターのページの置き場（apps/web/scripts/build-editor.ts が作る）
-const EDITOR_DIST_DIR = "editor";
-// フロントとエディターの配布（BucketDeployment）は、CloudFront のキャッシュの消去を頼むが、完了を待たない（#1333）。
+// フロントの配布（BucketDeployment）は、CloudFront のキャッシュの消去を頼むが、完了を待たない（#1333）。
 // 待つと、消去の確かめが CloudFront の側で遅れたとき（aws-cdk#15891）に配布が失敗し、戻しでも同じ配布が失敗して、
 // スタックが UPDATE_ROLLBACK_FAILED で止まる。待たなくてよい理由: フロントの /assets/ のファイルは名前に中身の要約値を持ち、
 // 消去が要らない。名前の変わらない index.html と config.json は、消去が失敗しても既定のキャッシュの方針（CachingOptimized）の
-// 既定の 24 時間で入れ替わる。エディターのページは no-cache で載せるので、消去にほぼ頼らない。消去の失敗には、反映の後の確かめ
+// 既定の 24 時間で入れ替わる。消去の失敗には、反映の後の確かめ
 // （フロントのバージョンが反映したコミットか）で気づく
 const WAIT_FOR_INVALIDATION = false;
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
@@ -111,6 +109,9 @@ const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/d
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
 const ND_SETUP_FILE = "nd-setup.sh";
+// 同じ隣に書く、nd ランタイムのコンテナの部分（#1765）と、その 1 行目のバージョンと取り決めの版
+const ND_RUNTIME_CONTAINER_FILE = "nd-runtime-container.mjs";
+const ND_RUNTIME_CONTAINER_VERSION_LINE = /^\/\/ nd-runtime-container (\d+\.\d+\.\d+) protocol (\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 // まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
@@ -145,7 +146,7 @@ const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUse
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
 // チケットの表（セッションのエディター）の読み書き。索引を持たず、行を鍵で読み書きするだけ
 const EDITOR_TABLE_ACTIONS = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
-const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
+const TABLE_ACTIONS = ["GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 // 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
 const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
 
@@ -167,7 +168,7 @@ function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
 
 export type AppStackProps = StackProps & {
   settings: Settings;
-  // フロントのビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す。下の editor/ はエディターのページで、フロントの置き場には載せない
+  // フロントのビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
@@ -234,6 +235,8 @@ export class AppStack extends Stack {
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
     fn.addEnvironment(saas.envName, saas.table.tableName);
+    // SaaS 管理ページに出す環境の種類。書いていない設置では持たない（#1752）
+    if (s.environment_kind !== undefined) fn.addEnvironment(API_ENV_NAMES.environmentKind, s.environment_kind);
     // フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
     grantTables(fn, [saas]);
     this.addGithubApp(names, s.github_app, fn);
@@ -267,7 +270,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, editorDistPath: join(props.webDistPath, EDITOR_DIST_DIR), ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
 
@@ -289,8 +292,7 @@ export class AppStack extends Stack {
     };
 
     new BucketDeployment(this, "WebDeployment", {
-      // エディターのページ（editor/）はフロントのオリジンで開けないよう、エディターの置き場だけに載せる
-      sources: [Source.asset(props.webDistPath, { exclude: [`${EDITOR_DIST_DIR}/**`, EDITOR_DIST_DIR] }), Source.jsonData("config.json", this.webConfig)],
+      sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig)],
       destinationBucket: webBucket,
       distribution,
       distributionPaths: ["/*"],
@@ -348,6 +350,8 @@ export class AppStack extends Stack {
       entry: API_ENTRY,
       // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      // 256 MB では使用量が上限に近く、割り当ての CPU も足りずに表の応答を期限までに受けきれない（#1901）
+      memorySize: 512,
       environment: {
         ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
         [env.userPoolId]: userPool.userPoolId,
@@ -479,8 +483,6 @@ export class AppStack extends Stack {
     api: HttpApi;
     webBucket: IBucket;
     webOrigin: string;
-    // エディターのページ（apps/web/dist/editor）
-    editorDistPath: string;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
@@ -552,7 +554,7 @@ export class AppStack extends Stack {
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
-    this.addEditorRelay({ names, webOrigin: props.webOrigin, editorDistPath: props.editorDistPath }, [userFunction, apiFunction, purgeFunction]);
+    this.addEditorRelay({ names, webOrigin: props.webOrigin }, [userFunction, apiFunction, purgeFunction]);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction, intake]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -713,12 +715,11 @@ export class AppStack extends Stack {
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
   }
 
-  // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
-  // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
-  // チケットの表の読み書きだけを持つ。エディターのページはフロントの置き場と別の置き場に置く（フロントの配信から読めると、エディターのページが
-  // フロントのオリジンで開けてしまう）。エディターのオリジンの応答には、CloudFront の関数が CSP（接続先は中継と Open VSX、枠はフロントのオリジンだけ）を付ける
+  // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。チケットの表（オンデマンド・TTL）・
+  // 中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理とチケットの表の読み書きだけを持つ。
+  // エディターのオリジンの資源（配信・置き場・ヘッダーの関数）は、もう何も載せず、だれも使わない。消すのは承認を受けてから行う（同じ文書の「残る作業」）
   // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
-  private addEditorRelay(props: { names: AppResourceNames; webOrigin: string; editorDistPath: string }, users: readonly NodejsFunction[]): void {
+  private addEditorRelay(props: { names: AppResourceNames; webOrigin: string }, users: readonly NodejsFunction[]): void {
     const { names } = props;
     // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
     const table = new TableV2(this, "EditorTickets", {
@@ -771,27 +772,14 @@ export class AppStack extends Stack {
         functionAssociations: [{ function: headers, eventType: FunctionEventType.VIEWER_RESPONSE }],
       },
     });
-    const editorOrigin = `https://${distribution.distributionDomainName}`;
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
       stage.grantManagementApiAccess(user);
       user.addEnvironment(API_ENV_NAMES.editorTable, table.tableName);
-      user.addEnvironment(API_ENV_NAMES.editorOrigin, editorOrigin);
       user.addEnvironment(API_ENV_NAMES.editorRelayUrl, stage.url);
       user.addEnvironment(API_ENV_NAMES.editorRelayEndpoint, stage.callbackUrl);
     }
-    // エディターのページ（版によらない小さな読み込むページ・スクリプト・Service Worker）と、その設定の値。名前が版で変わらないので、毎回読み直させる
-    const config: EditorPageConfig = { app_origin: props.webOrigin, relay_url: stage.url };
-    new BucketDeployment(this, "EditorDeployment", {
-      sources: [Source.asset(props.editorDistPath), Source.jsonData("config.json", config)],
-      destinationBucket: bucket,
-      distribution,
-      distributionPaths: ["/*"],
-      waitForDistributionInvalidation: WAIT_FOR_INVALIDATION,
-      cacheControl: [CacheControl.noCache()],
-      prune: false,
-    });
-    new CfnOutput(this, "EditorOrigin", { value: editorOrigin });
+    new CfnOutput(this, "EditorOrigin", { value: `https://${distribution.distributionDomainName}` });
   }
 
   // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える
@@ -823,7 +811,7 @@ export class AppStack extends Stack {
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない。
-  // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）も同じ決まりで置く
+  // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）と、コンテナの部分（#1765）も同じ決まりで置く
   private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string } } {
     let content: Buffer;
     try {
@@ -837,12 +825,19 @@ export class AppStack extends Stack {
     } catch {
       throw new Error(`登録のスクリプトが無い: ${join(dirname(props.bundlePath), ND_SETUP_FILE)}（npm run build:web を打ってからやり直す）`);
     }
+    let containerContent: Buffer;
+    try {
+      containerContent = readFileSync(join(dirname(props.bundlePath), ND_RUNTIME_CONTAINER_FILE));
+    } catch {
+      throw new Error(`nd ランタイムのコンテナの部分が無い: ${join(dirname(props.bundlePath), ND_RUNTIME_CONTAINER_FILE)}（npm run build:web を打ってからやり直す）`);
+    }
     const sha256 = createHash("sha256").update(content).digest("hex");
     const name = ndRuntimeDownloadName(sha256);
+    const containerSha256 = createHash("sha256").update(containerContent).digest("hex");
     const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
     const setupName = ndSetupDownloadName(setupSha256);
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
+      sources: [Source.data(name, content.toString("utf8")), Source.data(ndRuntimeContainerDownloadName(containerSha256), containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
@@ -851,7 +846,9 @@ export class AppStack extends Stack {
     // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
     const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
     if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
-    this.addMetadata(RELEASE_METADATA, { version, sha256 });
+    const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
+    if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
+    this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
     return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 } };
   }
 

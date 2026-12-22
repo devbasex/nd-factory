@@ -266,6 +266,13 @@ describe("createGithubIdpHandler", () => {
     expect(Object.keys(line).sort()).toEqual(["duration_ms", "endpoint", "fn", "level", "msg", "outcome", "request_id", "status", "time"]);
   });
 
+  // NOTE: 現状固定（#1822 のリファクタリングの前に、ログの文を固定する）
+  it("要求ごとのログの文は「仲介の要求に答えた」（現状固定）", async () => {
+    const { call, logged } = setup(CONFIG);
+    await call(eventOf("GET", DISCOVERY));
+    expect(logged()[0]?.["msg"]).toBe("仲介の要求に答えた");
+  });
+
   it.each([
     ["成功", CONFIG, DISCOVERY],
     ["経路が無い", CONFIG, "/idp/github/acme-path-value"],

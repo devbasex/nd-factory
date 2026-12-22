@@ -15,8 +15,8 @@ const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
 /** 0.2 台までが、PC の会話のセッションファイルと問い・文を置いていた場所 */
 const HOST_RELAY_DIR = "relay";
-/** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
-const APPLY_PENDING_FILE = "apply-pending";
+/** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す。在る間に常駐が受けた SIGTERM は、OS の終了でなく入れ替えとみる（run.ts） */
+export const APPLY_PENDING_FILE = "apply-pending";
 /** サービスの PATH に必ず入れる、OS の既定の場所（macOS は `/etc/paths` にある場所） */
 const SERVICE_PATH_DIRS = {
   linux: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"],
@@ -163,6 +163,8 @@ function copySteps(paths: InstallPaths, runtimeCopy: string, copyReplaced: boole
 
 const execStep = (id: string, description: string, command: string, args: readonly string[]): InstallStep => ({ id, kind: "exec", description, command, args });
 
+const WAIT_UNLOADED: InstallStep = { id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" };
+
 /** Linux（systemd の --user）で、サービスを有効にする・読み直させる・起こし直す */
 function linuxServiceSteps(paths: InstallPaths, { serviceChanged, restartNeeded }: ServiceState): InstallStep[] {
   const { current } = paths;
@@ -187,13 +189,14 @@ function darwinServiceSteps(paths: InstallPaths, servicePath: string, { serviceC
   const domain = `gui/${paths.uid}`;
   const target = `${domain}/${LAUNCHD_LABEL}`;
   const bootstrap = execStep("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, servicePath]);
-  if (!current.serviceLoaded) return [bootstrap];
+  // `quit` が無効にしたままなら、bootstrap が失敗する。無効でなければ何も変わらない
+  if (!current.serviceLoaded) return [execStep("enable-service", "LaunchAgent を有効にする", "launchctl", ["enable", target]), bootstrap];
   if (serviceChanged || current.applyPending) {
     // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
     return [
       execStep("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]),
       // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
-      { id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" },
+      WAIT_UNLOADED,
       bootstrap,
     ];
   }
@@ -423,6 +426,43 @@ export async function reloadService(io: Io, wait: (ms: number) => Promise<void>)
   return (await io.exec("launchctl", ["bootstrap", `gui/${io.uid}`, serviceFilePath(io)])).code === 0;
 }
 
+/**
+ * `quit`: 常駐サービスを止め、PC の起動とログインで起きないようにする。設定のファイルは残す。失敗したら理由を出して false。
+ * macOS は `bootout` だけでは次のログインで plist が読み込まれるので、`disable` も打つ
+ */
+export async function disableService(io: Io, wait: (ms: number) => Promise<void> = sleep): Promise<boolean> {
+  if ((await readTextOrNull(serviceFilePath(io))) === null) {
+    io.out("常駐サービスはインストールされていません。run を直接動かしているときは、そちらも止めてください");
+    return true;
+  }
+  const target = `gui/${io.uid}/${LAUNCHD_LABEL}`;
+  const steps: InstallStep[] =
+    io.platform === "linux"
+      ? [execStep("disable-service", "サービスを止めて無効にする", "systemctl", ["--user", "disable", "--now", SERVICE_NAME])]
+      : [
+          execStep("disable-service", "LaunchAgent を無効にする", "launchctl", ["disable", target]),
+          ...((await serviceProbe(io)).loaded ? [execStep("bootout-service", "LaunchAgent をアンロードする", "launchctl", ["bootout", target]), WAIT_UNLOADED] : []),
+        ];
+  return (await runSteps(steps, io, { sleep: wait })).ok;
+}
+
+/** 終了した後の `start`: 常駐サービスを有効に戻して起こす。動いていれば何も変わらない。失敗したら理由を出して false */
+export async function enableService(io: Io): Promise<boolean> {
+  const path = serviceFilePath(io);
+  if ((await readTextOrNull(path)) === null) {
+    io.err("常駐サービスがインストールされていません。install を実行してから、もう一度 start を実行してください");
+    return false;
+  }
+  const steps: InstallStep[] =
+    io.platform === "linux"
+      ? [execStep("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME])]
+      : [
+          execStep("enable-service", "LaunchAgent を有効にする", "launchctl", ["enable", `gui/${io.uid}/${LAUNCHD_LABEL}`]),
+          ...((await serviceProbe(io)).loaded ? [] : [execStep("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", `gui/${io.uid}`, path])]),
+        ];
+  return (await runSteps(steps, io)).ok;
+}
+
 /** 打った時の PATH にあるディレクトリ。相対パスは、サービスや hook からは別の場所になるので除く */
 const pathDirs = (io: Io): string[] => (io.env.PATH ?? "").split(delimiter).filter((dir) => isAbsolute(dir));
 
@@ -490,8 +530,12 @@ export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, i
   io.out("次を行います:");
   showSteps(io, steps);
   if (!(await proceeds(opts, io))) return 1;
+  // 常駐だけを外し、動いているセッションは止めない。印があれば、常駐は止める合図を OS の終了とみない
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  if (await pathExists(dir)) await writeFileAtomic(pendingPath, "", 0o600);
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
+  await rm(pendingPath, { force: true });
   io.out(opts.purge ? "nd ランタイムをアンインストールし、状態ディレクトリも削除しました" : `nd ランタイムのサービスをアンインストールしました（状態ディレクトリ ${dir} は残しています。削除するなら --purge）`);
   return 0;
 }

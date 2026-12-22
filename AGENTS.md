@@ -13,7 +13,7 @@
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・シークレットを控えから戻す手順 |
-| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json`）を持つ。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす）。テスト（`test/`・`e2e/` の下と `*.test.ts`）・README・文書は `covers:` に書かない（commit の前の検査が止める） |
+| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json` と、新しい語を 1 語 1 ファイルで足す `glossary/terms/`）を持つ。`README.md`・`design.md`・`mock/README.md` と、よく変わる詳細設計書（`detail/machines.md` など）と用語集の文書（`glossary.md`・`glossary/*.md`）は、版上げの Pull Request だけが組み立てて入れるので直に変えず、`fragments/` の下の断片（用語集はもとのデータ）を直す（[まとめの文書と断片](docs/nd-factory/detail/repository.md#まとめの文書と断片)。CI の `check` が落とす）。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす）。テスト（`test/`・`e2e/` の下と `*.test.ts`）・README・文書は `covers:` に書かない（commit の前の検査が止める） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）と、それを指す配布のタグ（キー `ndf_tag`）。`ndf_ref` のキーはこのファイルの 1 か所だけに置く。Renovate が最新の配布のタグへ上げるので、手で書き換えない |
 
 ## 開発の指針

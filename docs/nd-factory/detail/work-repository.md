@@ -6,10 +6,15 @@ covers:
   - "apps/api/src/modules/projects/ndf-homes.ts"
   - "apps/api/src/modules/local/consultation-materials.ts"
   - "apps/api/src/modules/local/handovers.ts"
+  - "apps/api/src/modules/local/github-requests.ts"
+  - "apps/nd-runtime/src/github-gate.ts"
+  - "apps/nd-runtime/src/github-links.ts"
+  - "apps/nd-runtime/src/github-rules.ts"
   - "packages/core/src/handover-check.ts"
   - "apps/nd-runtime/src/onboarding-command.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
+  - "packages/contracts/src/operations/github-requests.ts"
   - "packages/contracts/src/ndf-home.ts"
 ---
 # ndf-home のリポジトリとテーマ
@@ -29,6 +34,7 @@ covers:
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
+| GitHub の仲立ち | `apps/nd-runtime/src/github-rules.ts`・`github-gate.ts`・`github-links.ts`・`modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | [GitHub の仲立ち](#github-の仲立ち) の規則・送り出し・コンテナとのつなぎと、本人への依頼・答え・カード |
 | フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
@@ -111,7 +117,10 @@ sequenceDiagram
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、ndf-home のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
 | I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める | 同上。相談と push は `consultations.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
-| I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)） | `handovers.test.ts`・`consultation-issue.test.ts` |
+| I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)）。ミッションのセッションから公開と `internal` のリポジトリへは、本人が読んで確定した文だけを、API が照らしてから nd ランタイムへ 1 回だけ渡す（[GitHub の仲立ち](#github-の仲立ち)） | `handovers.test.ts`・`consultation-issue.test.ts`・`github-requests.test.ts`・`github-gate.test.ts` |
+| I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
+| I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
+| I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定は [設定の案](api.md#設定の案) を作るときに守る | `github-requests.test.ts` |
 
 ## theme.md
 
@@ -158,7 +167,7 @@ sequenceDiagram
 | もの | 相談 | 守り方 |
 | --- | --- | --- |
 | Claude のログイン | 渡す | 認証ボリュームの `claude-accounts` と `claude-shared` だけをマウントする |
-| GitHub・Codex・Kiro のログイン | 渡さない | 同じボリュームの、その置き場をマウントしない |
+| GitHub・Codex・Kiro のログイン | 渡さない | 同じボリュームの、その置き場をマウントしない。ミッションのセッションの `git` と `gh` は [GitHub の仲立ち](#github-の仲立ち) を通る |
 | 登録した [シークレット](secrets.md#渡し方の決まり) | 渡さない | 相談のセッションの行に ID を残さず、コンテナに置き場を付けない |
 | アカウントに付いた外部の接続（MCP）と、ほかの MCP | 読み込ませない | Claude Code の管理の設定（`/etc/claude-code/managed-settings.json`）を、起動のたびに root で書く。会話の利用者（`node`）は書き換えられない。置けなければ Claude Code を起動しない |
 | claude.ai のページ・Design・外で動かすエージェントの道具 | 渡さない | 同じ設定で断つ。アカウントを通して、相談の中身を外へ置けるためである |
@@ -212,10 +221,66 @@ flowchart LR
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取り込むときにセッションのブランチを起こす（`consult-import` の 3 つ目の引数）。2 回目からは既定のブランチを `origin` へ取り込むだけで、セッションのブランチは進めない |
 | マージ | nd ランタイムが送った差分のコミットが前に指示したものと違えば、API が人の確定を待たずに `push` を指示する（[ndf-home のマージ](../mission-work.md#セッションとしてのミッションモード)）。nd ランタイムは `mission-push` で、コミットをセッションのブランチへ push し、既定のブランチへの Pull Request を作って（開いていればそれを使い）、マージのコミットでマージする。既定のブランチへは直に push しない。ただし既定のブランチの無い空のリポジトリでは、Pull Request を作れないので、最初のコミットで既定のブランチを作る |
 | 同時に進めたとき | マージは GitHub が作るので、ほかのセッションが先に既定のブランチを進めていても、互いの変更を上書きしない。ぶつかれば GitHub がマージせず、`push_conflict` で止めて既定のブランチを作業場所の `origin` へ取り込む。同じコミットはもう一度指示しない。AI は区切りの commit の前に `origin` の既定のブランチを `git merge` で取り込み、ぶつかった所は利用者に聞いてから commit する。次の区切りのコミットで、また指示する |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むことを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-containers.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないことを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-containers.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 版 | [使える機能](runtime-update.md#使える機能の知らせ) に `mission` の無い nd ランタイムのマシンでは始めない（409 `runtime_outdated`）。前の版は、セッションのブランチを起こさず、`mission` の印も読めない |
+
+### GitHub の仲立ち
+
+ミッションのセッションの `git` と `gh` は、GitHub のログインを持たず、nd ランタイムの **GitHub の仲立ち** を通る。決めた理由は [読み書きの範囲と守り](../mission-work.md#読み書きの範囲と守り) にある。
+
+```mermaid
+sequenceDiagram
+    participant C as コンテナの git と gh
+    participant R as nd ランタイムの仲立ち
+    participant G as GitHub
+    participant A as API
+    actor U as 本人
+    C->>R: 要求（目印だけ。ログインは無い）
+    R->>G: 宛先の ID・公開の範囲・既定のブランチを確かめる
+    alt 読む・ndf-home・許可したリポジトリ
+        R->>G: 本人のログインで送る
+        G-->>C: 応答
+    else 許可が要る・公開の宛先
+        R-->>C: 断る（依頼を出したと伝える）
+        R->>A: 依頼を送る
+        A-->>U: 会話にカードを出す
+        U->>A: 許可するか、読んだ文を確定する
+        A-->>R: 許可か、確定した文を 1 回だけ渡す
+        R->>G: 公開の宛先へは、確定した文だけを送る
+    end
+```
+
+| 決まり | 作り |
+| --- | --- |
+| つなぎ | nd ランタイムがミッションのコンテナごとに `docker exec -i` を 1 本開き、その標準入出力で HTTP/2 を話す。コンテナの側は `127.0.0.1:8418` と `/work/.nd/run/github.sock` で受ける。PC にもコンテナの外にも口を開けない。10 秒ごとに見て、切れていればつなぎ直す。一時停止の間は閉じるので、`git` と `gh` は GitHub に届かない |
+| 差し替え | `git` は `insteadOf` で宛先を仲立ちに替え、`gh` は `http_unix_socket` と `GH_HOST=github.localhost` で仲立ちへ送る。`GH_TOKEN` は、`gh` がログインを求めないための目印である |
+| どのセッションか | つないだコンテナのラベルで決める。要求の中の名乗りは使わない |
+| ログイン | PC の NDF の認証の `gh` のログインを、ネットワークの無い一時のコンテナで読む。10 分だけメモリーに持ち、GitHub が 401 を返したら読み直す。応答・ログ・記録・失敗の文に出さない |
+| 読む | 本人が読めるものはすべて読める。アカウントの設定（メールアドレス・鍵の一覧など）の API は読ませない |
+| 書く | 規則の一覧にある REST と GraphQL の操作と、`git push` だけを通す。知らない操作・読めない形は拒む。REST と GraphQL は、読み取った中身から組み直した要求だけを送り、`git push` は判定した中身をそのまま送る。GitHub が判定と別の読み方をしないようにするためである。GraphQL は公開のライブラリ `graphql` で読み、書く操作は 1 回に 1 つだけ通す。1 回に送れるのは 64 MiB まで |
+| どこでも拒む | 既定のブランチへの push・ブランチの削除・タグの push。リポジトリの設定・ファイルと参照を書き換える API・承認のレビュー・自動のマージ |
+| ndf-home | 許可なしに書け、Pull Request もマージできる。`private` でなければ書き込みを止める（I38） |
+| ほかの private | 本人が許可したセッションの間だけ書ける。マージは拒む。許可は、リポジトリの数の ID で照らすので、名前を変えて別のリポジトリに置き換えても効かない |
+| 公開と `internal` | 新しい Issue と、Issue か Pull Request へのコメントの文だけを、本人が確定して出す。ブランチと Pull Request は拒む。コミットの中身の全部を、カードで 1 文字ずつ読んでもらえないためである |
+| 記録 | 通した書き込み・拒んだ要求・頼んだ依頼・本人の答えを、[操作の記録](api.md#操作の記録) に宛先の数の ID・種類・結果だけで残す。文の中身と値は書かない。まだ送っていない記録は状態ディレクトリの `github-writes.json` に置き、400 件たまったら書き込みを止める |
+
+依頼と答えは、`local` の表の行（`MACHINE#<マシン>` / `GITHUB#<セッション>#<依頼>`）に置く。
+
+| 決まり | 作り |
+| --- | --- |
+| 答える | `github_requests.list`（本人）と `github_requests.answer`（本人。人に限る）。委任とほかの人には 404 か空を返す。会話の文・読んだファイル・マシンの経路からは答えられない |
+| 書き込み先の許可 | 「許可する」で効き、後から「取り消す」で外せる。どちらも、nd ランタイムが答えを受け取ったときから効く。nd ランタイムは許可をファイルに残さず、受け取るたびに API の今の許可の全部に置き換える。断ったものも、フロントで許可に替えられる。戻せるので確認のダイアログは出さない |
+| 公開の文 | カードで題と本文を直せる。「読みました」に印を付けるまで出せず、直すと印が外れる。API は、送られた公開の範囲と宛先が依頼と違えば `read_changed`、ndf-home の名前か URL か秘密の形の文字があれば `publication_blocked` で断る。本人の ndf-home がどれか分からないときも、確かめられないので断る |
+| 1 回だけ出す | API は渡した印を先に書いてから、確定した文を nd ランタイムへ渡す。応答が途中で失われても渡し直さず、10 分たっても結果が無ければ「出せたか分からない」と見せる。二重に出すより、人が GitHub で確かめる方を選んだ |
+| 出す直前 | nd ランタイムが公開の範囲と数の ID を聞き直し、読んだときと違えば出さない（`repository_changed`） |
+| 上限と期限 | 答えていない依頼はセッションごとに 20 件まで。同じ依頼は 1 件にまとめる。行は、最後に変わってから 7 日で消え、許可もそこで切れる。会話を消すと一緒に消える |
+| 知らせ | 答えと結果を、[仕組みが組んだ文](machine-inputs.md#フロントから会話へ文を送る) として会話へ送る。出所は `github_request` |
+
+受け入れた残り: 許可したリポジトリの、既定でないブランチへの上書きの push（force push）は見分けられない。`git push` の要求の中に、上書きかどうかの印が無いためである。守りたいブランチは、GitHub のブランチの保護で守る。
+
+確かめ方は [受け持つ不変条件](#受け持つ不変条件) のテストに加え、nd ランタイムと API のやりとりを `github-requests-run.test.ts`、カードを `apps/web/e2e/github-requests.spec.ts` で見る。`github-gate.integration.test.ts` は、本物の `git` と `gh` を作り物の GitHub へ通す。本物の GitHub では、まだ確かめていない。
 
 ### テーマからミッションのセッションを始める
 
@@ -236,7 +301,7 @@ flowchart LR
 
 ### 会話を残す長さ
 
-相談の会話は、最後の項目を受けてから 7 日で消える。ほかの会話は 30 日のままである。受けたときに、セッションの行の相談の印を見て期限を決める。相談を削除すると、期限を待たずにサーバーの会話も消す。nd ランタイムは、残りを送り直さないよう、マシンの受け渡しの場所を先に消してから知らせる。
+相談の会話は、最後の項目を受けてから 7 日で消える。ほかの会話は 30 日のままである。受けたときに、セッションの行の相談の印を見て期限を決める。相談を削除すると、期限を待たずにサーバーの会話と、[GitHub への書き込みの依頼と許可](#github-の仲立ち) も消す。nd ランタイムは、残りを送り直さないよう、マシンの受け渡しの場所を先に消してから知らせる。
 
 本人のほかには、どの操作でも見せない。「自分の手元のマシン」だけを選んだ委任にも、相談と、ndf-home のリポジトリのほかのセッションを返さない。
 

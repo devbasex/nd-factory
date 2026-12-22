@@ -1,0 +1,6 @@
+{
+  "term": "断片",
+  "context": "platform",
+  "meaning": "文書を、段落・見出し・表の 1 行などの単位で 1 つずつのファイルに分けたもの。ふだんの Pull Request はまとめの文書でなく、こちらを変える",
+  "source": "docs/nd-factory/detail/repository.md"
+}

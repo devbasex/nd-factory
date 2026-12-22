@@ -5,7 +5,7 @@ covers:
   - "packages/contracts/generated/**"
   - "packages/contracts/schema/**"
   - "packages/contracts/scripts/**"
-  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|secret-sources|answerable|queue-failures|queue-order|triage-window|ndf-home|feature-flags).ts"
+  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|secret-sources|answerable|queue-failures|queue-order|triage-window|ndf-home|feature-flags|storage-alerts).ts"
   - "packages/contracts/src/api-env.ts"
   - "packages/contracts/src/hook-notice.ts"
   - "packages/contracts/src/session-commands.ts"
@@ -13,12 +13,14 @@ covers:
   - "packages/contracts/src/local-question.ts"
   - "packages/contracts/src/local-session-status.ts"
   - "packages/contracts/src/tables.ts"
+  - "packages/contracts/src/web-config.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
   - "packages/contracts/src/operations/fields.ts"
   - "packages/contracts/src/operations/index.ts"
   - "packages/contracts/src/operations/local.ts"
   - "packages/contracts/src/operations/machine-endpoint.ts"
+  - "packages/contracts/src/runtime-channel.ts"
   - "packages/contracts/src/operations/marks.ts"
   - "packages/contracts/src/operations/ndf-auths.ts"
   - "packages/contracts/src/operations/paging.ts"
@@ -65,9 +67,10 @@ nd-factory の部品の間でやり取りする形を、1 か所で決める。A
 | セッションの状態 | `src/local-session-status.ts` | [セッションの状態](machine-conversations.md#セッションの状態)の形と、使用率を注意（80% 以上）・警告（95% 以上）に分けるしきい値と、token の量の表し方（コンテキストの量と、実行のトークン量）と、コンテキストの量が NDF の判断開始の値・運用上限に達したかの判定。フロントと端末の 1 行が同じ関数を使い、同じ値に違う文字や印を付けない |
 | 文書の決まり | `src/document-outline.ts` | 目次のファイルの形・文書の大きさの上限・共有文書のパスの形。[文書ビューア](documents.md) と [`nd-doc`](session-containers.md#共有文書を出す) が同じものを使い、出せたのに開けない文書を作らない |
 | バージョンの形 | `src/version.ts`・`scripts/git-version.ts` | [日付と時刻のバージョン](repository.md#バージョン) の、比べる値と見せる形の作り方と、Git の履歴からの決め方。フロント・nd ランタイム・インフラが同じ決め方を使う。履歴を読む部品は組み立てのときだけ使うので、`src/` に置かない |
+| 本体とコンテナの通り道 | `src/runtime-channel.ts` | nd ランタイムの本体とコンテナの部分の、JSON-RPC 2.0 の形・名乗り・取り決めの版・[Docker の決めた操作](../runtime-split.md#docker-の決めた操作) の一覧。本体とコンテナの部分と合成が同じ値を読む |
 | nd ランタイムが使える機能 | `src/operations/machine-endpoint.ts` | 要求のヘッダーで知らせる [機能の名前](runtime-update.md#使える機能の知らせ) の一覧。nd ランタイムが知らせる名前と、API が見る名前が食い違わない |
 | 言い換えた前の語 | `src/wording.ts` | 利用者に見える文で使わない語と、代わりの語の一覧。フロントの文言・通知の文・nd ランタイムの出力のテストが読む（[語](web-foundation.md#語)） |
-| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。定義の文を利用者の言語で引く `textIn`（無ければ日本語）。[モック](../mock/README.md#オンボーディングのモックを見る) も同じファイルを読む |
+| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。定義の文を利用者の言語で引く `textIn`（無ければ日本語）。[モック](../mock/onboarding/README.md) も同じファイルを読む |
 | 呼び出す側 | `src/client.ts` | 操作の表から作る API のクライアント。送り方は外から差し替える |
 | 書き込みの後の見本の選び方 | `src/after-pool.ts` | 書き込みの要素から、どの見本を読み出しに反映するかと、返せる成功の結果を決める。見本の送り手・フロントの[見本のデータ](web-foundation.md#見本で作り切る)・生成の検査が同じ規則を使い、検査を通った見本がフロントで当たらないことを防ぐ |
 | 一覧の値 | `data/*.json` | 終了コード・配布物の一覧・[登録で選べるツール](secrets.md#登録で選べるツール) などの決まった値。読み込むときに形を照合する |
