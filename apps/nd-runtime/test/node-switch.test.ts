@@ -129,6 +129,7 @@ describe("PC の Node.js で動く常駐が、同梱の Node.js へ移る", () =
       state: "restarting",
       from: RUNTIME_VERSION,
       to: RUNTIME_VERSION,
+      pid: process.pid,
       node: { path: bundled, version: "24.0.0", previous: null, service: { path: unitPath(), backup: join(h.dir, "service.previous") } },
     });
     // 常駐の中からは、常駐サービスを操作しない（読み直しは見張りが行う）。セッションのコンテナも止めない

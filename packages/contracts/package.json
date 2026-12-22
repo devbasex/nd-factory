@@ -29,6 +29,7 @@
     "./ndf-home": "./src/ndf-home.ts",
     "./answerable": "./src/answerable.ts",
     "./queue-failures": "./src/queue-failures.ts",
+    "./storage-alerts": "./src/storage-alerts.ts",
     "./queue-order": "./src/queue-order.ts",
     "./triage": "./src/triage.ts",
     "./relay-rules": "./src/relay-rules.ts",
@@ -49,6 +50,7 @@
     "./allowed-domain": "./src/allowed-domain.ts",
     "./version": "./src/version.ts",
     "./git-version": "./scripts/git-version.ts",
+    "./docs-fragments": "./scripts/docs-fragments.ts",
     "./wording": "./src/wording.ts",
     "./document-outline": "./src/document-outline.ts",
     "./onboarding": "./src/onboarding.ts"

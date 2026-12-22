@@ -27,8 +27,35 @@ describe("会話を 1 本に組む", () => {
     expect(idsOf([row("a", 0), row("b", 1), row("c", 2, "a", { container_id: "ses_2" })])).toEqual(["a", "b", "c"]);
   });
 
-  it("切り替わった後に前の会話を始め直したら、別の会話として出す", () => {
-    expect(idsOf([row("a", 5), row("b", 1, "a")])).toEqual(["a", "b"]);
+  it("同じ会話の起動し直しで started_at が新しくなっても 1 本のままで、起動し直した会話を今の会話にする", () => {
+    // 先頭・途中・末尾のどれを起動し直しても同じ
+    expect(idsOf([row("a", 9), row("b", 1, "a"), row("c", 2, "b")])).toEqual(["b>c>a"]);
+    expect(idsOf([row("a", 0), row("b", 9, "a"), row("c", 2, "b")])).toEqual(["a>c>b"]);
+    expect(idsOf([row("a", 0), row("b", 1, "a"), row("c", 9, "b")])).toEqual(["a>b>c"]);
+  });
+
+  it("13 本の切り替わりの後で最初の会話へ巻き戻っても、どの ID からも今動いている会話が引ける", () => {
+    const ids = Array.from({ length: 13 }, (_, i) => `n${i}`);
+    const ended = { state: { kind: "ended", at: at(30) } } as Partial<SessionRow>;
+    const rows = [row("a", 40, null, { state: { kind: "working", at: at(41) } } as Partial<SessionRow>), ...ids.map((id, i) => row(id, i + 1, i === 0 ? "a" : ids[i - 1]!, ended))];
+    const found = conversationsOf(rows);
+    expect(found).toHaveLength(1);
+    for (const session_id of ["a", ...ids]) expect(conversationWith(found, { ...at811, session_id })?.row.session_id).toBe("a");
+  });
+
+  it("巻き戻った会話からまた切り替わったら、巻き戻る前の会話も含めて 1 本にする", () => {
+    expect(idsOf([row("a", 5), row("b", 1, "a"), row("c", 2, "b"), row("x", 6, "a")])).toEqual(["b>c>a>x"]);
+  });
+
+  it("巻き戻る前の続きの会話が、起動し直しの後も動いていれば、隠さず別の会話として出す", () => {
+    const working = (minute: number) => ({ state: { kind: "working", at: at(minute) } }) as Partial<SessionRow>;
+    expect(idsOf([row("a", 5), row("b", 1, "a", working(6))])).toEqual(["a", "b"]);
+    // 起動し直しより前の知らせは、止まったことがまだ届いていないだけなので、つなぐ
+    expect(idsOf([row("a", 5), row("b", 1, "a", working(4))])).toEqual(["b>a"]);
+  });
+
+  it("互いに前の会話を指していても、止まらずに後から起動した方を今の会話にする", () => {
+    expect(idsOf([row("a", 5, "b"), row("b", 1, "a")])).toEqual(["b>a"]);
   });
 
   it("同じ会話から 2 つに分かれたら、後に始まった方を続きにし、どの会話も消さない", () => {
@@ -94,6 +121,19 @@ describe("1 本にして読む", () => {
     const page = await reader.newer(11);
     expect(page).toMatchObject({ items: [{ continued: true }, { continued: true }], next: null });
     expect(seqsOf(page)[0]).toBeGreaterThan(11);
+  });
+
+  it("開いている間に前の会話へ巻き戻ると、並びが入れ替わったと知らせ、最新のページから巻き戻った会話を読む", async () => {
+    const reader = readerOf({ a: [10, 11], b: [3, 4] }, "a");
+    expect(reader.update(CHAIN.slice(0, 2))).toBe(false);
+    expect(reader.update(CHAIN.slice(0, 2))).toBe(false);
+    expect(reader.update([CHAIN[1]!, row("a", 9)])).toBe(true);
+    expect(reader.currentId()).toBe("a");
+    const latest = await reader.older(null);
+    expect(seqsOf(latest)).toEqual([10, 11]);
+    // 巻き戻る前の会話へもさかのぼれる
+    expect(latest).toMatchObject({ next: "earlier" });
+    expect(await reader.older(10)).toMatchObject({ items: [{ continued: true }, { continued: true }], next: null });
   });
 
   it("続きへ進んだ後に前の会話の残りが届いたら、読み直しを知らせる", async () => {

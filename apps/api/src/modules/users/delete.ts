@@ -2,7 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { userPurgeMarkCodec, PURGE_PENDING } from "@nd-factory/contracts/rows/local";
 import { cognitoSubjectCodec, loginCodec, loginSubjectCodec, userCodec, type LoginRow } from "@nd-factory/contracts/rows/users";
 import { deleteIfVersion, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
+import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
@@ -41,6 +41,21 @@ const deleteRead = <L>(loaded: Loaded<L>, onConflict: "version_mismatch" | "stat
     onConflict,
   });
 
+/** ログインの組 1 つについて、その行と、この利用者のものである IdP の主体の行・Cognito の対応の行を消す件と、消すログインを組む */
+async function planLoginDelete(db: Db, userId: Id<"usr">, raw: StoredRow): Promise<{ readonly writes: TransactItem[]; readonly login: DeletedLogin }> {
+  const writes: TransactItem[] = [];
+  const read = readRow(loginCodec, raw);
+  if (!read.ok) throw new Error(`ログインの組の行の形が合わない: ${read.reason}`);
+  const login: LoginRow = read.row;
+  writes.push(deleteRead({ row: login, raw, stored: read.stored }, "state_mismatch"));
+  const subject = await load(db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
+  if (subject !== null && subject.row.user_id === userId) writes.push(deleteRead(subject, "state_mismatch"));
+  const binding = await load(db, cognitoSubjectCodec, { pk: `COGNITO#${login.cognito_sub}`, sk: "COGNITO" });
+  const bound = binding !== null && binding.row.user_id === userId ? binding : null;
+  if (bound !== null) writes.push(deleteRead(bound, "state_mismatch"));
+  return { writes, login: { cognitoSub: login.cognito_sub, username: bound?.row.cognito_username ?? null } };
+}
+
 /**
  * 書く前の照合と、確定の書き込みの組み立て。上から順に、最初に当たった理由で断る。
  * 版の食い違い → ログインの連携の解除の途中 → ほかに持ち主のいないチーム → 最後の SaaS オーナー → 書き込みの件の上限
@@ -55,16 +70,9 @@ async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso
   const writes: TransactItem[] = [deleteRead(user, "version_mismatch")];
   const logins: DeletedLogin[] = [];
   for (const raw of rows.filter((row) => String(row["sk"]).startsWith("LOGIN#"))) {
-    const read = readRow(loginCodec, raw);
-    if (!read.ok) throw new Error(`ログインの組の行の形が合わない: ${read.reason}`);
-    const login: LoginRow = read.row;
-    writes.push(deleteRead({ row: login, raw, stored: read.stored }, "state_mismatch"));
-    const subject = await load(db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
-    if (subject !== null && subject.row.user_id === userId) writes.push(deleteRead(subject, "state_mismatch"));
-    const binding = await load(db, cognitoSubjectCodec, { pk: `COGNITO#${login.cognito_sub}`, sk: "COGNITO" });
-    const bound = binding !== null && binding.row.user_id === userId ? binding : null;
-    if (bound !== null) writes.push(deleteRead(bound, "state_mismatch"));
-    logins.push({ cognitoSub: login.cognito_sub, username: bound?.row.cognito_username ?? null });
+    const planned = await planLoginDelete(db, userId, raw);
+    writes.push(...planned.writes);
+    logins.push(planned.login);
   }
 
   // 席はチームのモジュールが外す件を組む（ほかに持ち主のいないチームがあれば last_owner）

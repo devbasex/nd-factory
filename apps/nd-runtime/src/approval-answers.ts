@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import type { Approval, SupervisorApproval } from "./approvals.ts";
 import { answerSupervisor, type NdfCommandResult, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "./ndf-runs.ts";
+import { createSerialResults, type SerialResults } from "./serial-results.ts";
 import { cloneFor, type SessionPlace } from "./session-approvals.ts";
 import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
@@ -42,16 +43,8 @@ export type AnswerRunnerDeps = {
   onProblem: (reason: string) => void;
 };
 
-export type AnswerRunner = {
-  /** 受け取った答えを、裏で 1 つずつ順に処理する。処理の途中と、結果を送っていない答えは二重に受けない */
-  accept(answers: readonly ApprovalAnswer[]): void;
-  /** まだ送っていない結果 */
-  results(): readonly ApprovalAnswerResult[];
-  /** 結果をサーバーが受けた（か、受けないと分かった） */
-  sent(results: readonly ApprovalAnswerResult[]): void;
-  /** 受け取った答えをすべて処理し終えるまで待つ */
-  idle(): Promise<void>;
-};
+/** 受け取った答えを、裏で 1 つずつ順に処理する。処理の途中と、結果を送っていない答えは二重に受けない */
+export type AnswerRunner = SerialResults<ApprovalAnswer, ApprovalAnswerResult>;
 
 const failed = (i: ApprovalAnswer, reason: ApprovalAnswerResult["reason"], text: string | null): ApprovalAnswerResult => ({
   answer_id: i.answer_id,
@@ -66,9 +59,6 @@ const failed = (i: ApprovalAnswer, reason: ApprovalAnswerResult["reason"], text:
 
 export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
   const { dir, nowMs, signal } = deps;
-  const working = new Set<string>();
-  let pending: ApprovalAnswerResult[] = [];
-  let tail: Promise<void> = Promise.resolve();
 
   const readRecords = async (): Promise<Record[]> => {
     try {
@@ -177,30 +167,12 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     return ran.state === "closed" ? failed(i, "approval_changed", ran.text) : null;
   };
 
-  return {
-    accept: (answers) => {
-      for (const i of answers) {
-        if (working.has(i.answer_id) || pending.some((r) => r.answer_id === i.answer_id)) continue;
-        working.add(i.answer_id);
-        tail = tail
-          .then(async () => {
-            if (signal?.aborted === true) return;
-            const result = await (i.kind === "approval" ? answerRun(i) : answerQuestion(i));
-            if (result !== null) pending.push(result);
-          })
-          .catch(() => {
-            if (signal?.aborted !== true) deps.onProblem("error");
-          })
-          .finally(() => {
-            working.delete(i.answer_id);
-            deps.onDone();
-          });
-      }
-    },
-    results: () => pending,
-    sent: (results) => {
-      pending = pending.filter((r) => !results.includes(r));
-    },
-    idle: () => tail,
-  };
+  return createSerialResults<ApprovalAnswer, ApprovalAnswerResult>({
+    idOf: (i) => i.answer_id,
+    skip: (i, pending) => pending.some((r) => r.answer_id === i.answer_id),
+    run: (i) => (i.kind === "approval" ? answerRun(i) : answerQuestion(i)),
+    signal,
+    onDone: deps.onDone,
+    onProblem: () => deps.onProblem("error"),
+  });
 }

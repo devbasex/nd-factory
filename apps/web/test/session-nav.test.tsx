@@ -338,7 +338,7 @@ describe("枠のセッションの一覧", () => {
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
     expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
     expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます");
-    expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）");
+    expect(machine.textContent).toContain("Docker が止まっています。PC で Docker を起動すると続きます");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
@@ -411,5 +411,26 @@ describe("枠のセッションの一覧", () => {
       { kind: "local-sessions", targetId: `${OTHER}/dev-0/organizer-1`, value: { session: null } },
       { kind: "local-messages", targetId: `${OTHER}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]);
+  });
+});
+
+describe("一覧の一部だけを読めないとき", () => {
+  it("local_sessions.list だけが失敗しても「読み直せませんでした」を出し、次に読めたら消す", async () => {
+    let failing = true;
+    const base = clientOf([machineRow()], [sessionRow()], []);
+    const client = { call: async (name: string) => (failing && name === "local_sessions.list" ? reply({ ok: false, status: 503, reason: "unavailable" }) : base.client.call(name)) };
+    let reload = () => {};
+    function Nav() {
+      const [source] = useState(() => ({ client: client as unknown as RouteClient<"R2">, io: io(), online: true, teams: [], projects: [] }));
+      const feed = useSessionFeed(source);
+      reload = feed.reload;
+      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} account={null} />;
+    }
+    const { host } = render(<Nav />);
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    failing = false;
+    await act(async () => reload());
+    await until(() => expect(host.querySelectorAll("[data-local-session]")).toHaveLength(1));
+    expect(host.textContent).not.toContain("読み直せませんでした");
   });
 });

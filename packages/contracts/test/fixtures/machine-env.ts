@@ -24,7 +24,6 @@ const required: readonly string[] = [
   API_ENV_NAMES.webOrigin,
   // セッションのエディターの中継（#681）。nd ランタイムへチケットを渡し、切る
   API_ENV_NAMES.editorTable,
-  API_ENV_NAMES.editorOrigin,
   API_ENV_NAMES.editorRelayUrl,
   API_ENV_NAMES.editorRelayEndpoint,
   // 人の確定の段階。スタックは設定から決めてアプリの Node の関数の全部へ渡す
@@ -52,6 +51,8 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.notifySecretPrefix,
   API_ENV_NAMES.vapidPublicKey,
   API_ENV_NAMES.vapidPrivateKeyId,
+  // SaaS 管理ページに出す環境の種類（#1752）
+  API_ENV_NAMES.environmentKind,
 ];
 
 export const MACHINE_API_ENV = { required, optional, userOnly };

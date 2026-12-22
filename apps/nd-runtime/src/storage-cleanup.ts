@@ -63,6 +63,8 @@ export type StorageCleanerDeps = {
   logger: Pick<Logger, "info" | "warn">;
   /** 待ち（テストは差し替える） */
   wait?: (ms: number) => Promise<void>;
+  /** 1 回の片付けの結果（片付けたセッション・消したテスト用コンテナ・片付けられなかった数）。推移の記録の出来事に残す（disk-space.md の「切断の間とつながり直した後」） */
+  onCleaned?: (summary: { readonly sessions: number; readonly test_containers: number; readonly failed: number }) => void;
 };
 
 export type StorageCleaner = {
@@ -146,12 +148,23 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
     return removed;
   };
 
+  /** 今の回の結果 */
+  let round = { sessions: 0, test_containers: 0, failed: 0 };
+  const failed = (): void => {
+    round.failed += 1;
+  };
+
   /** ビルドキャッシュを上限まで減らし、閉じた Issue のテスト用コンテナを消す */
   const cleanInside = async (sessionId: string, inner: Inner, tight: boolean): Promise<void> => {
     const pruned = await inner(["builder", "prune", "--force", "--max-used-space", tight ? BUILD_CACHE_TIGHT : BUILD_CACHE_MAX], PRUNE_MS);
-    if (pruned.code !== 0) deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "build_cache" });
+    if (pruned.code !== 0) {
+      failed();
+      deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "build_cache" });
+    }
     const removed = await removeClosedTests(sessionId, inner);
     deps.logger.info("storage_cleaned", { session_id: sessionId, test_containers: removed });
+    round.sessions += 1;
+    round.test_containers += removed;
   };
 
   const innerOf =
@@ -195,6 +208,7 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
         PRUNE_MS,
       );
       if (started === null || started.code !== 0) {
+        failed();
         deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
         return;
       }
@@ -202,6 +216,7 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       for (let tries = 0; (await inner(["version"])).code !== 0; tries += 1) {
         if (mark.released) return;
         if (tries >= CLEANUP_TRIES) {
+          failed();
           deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
           return;
         }
@@ -237,13 +252,16 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       running = true;
       lastAtMs = nowMs;
       lastRank = rank;
+      round = { sessions: 0, test_containers: 0, failed: 0 };
       try {
         for (const session of await deps.sessions()) await cleanSession(session, rank >= STAGE_RANK.attention);
       } catch {
+        failed();
         deps.logger.warn("storage_cleanup_failed", { target: "sessions" });
       } finally {
         running = false;
       }
+      if (round.sessions > 0 || round.failed > 0) deps.onCleaned?.(round);
     },
     release: async (sessionId) => {
       const mark = borrowed.get(sessionId);

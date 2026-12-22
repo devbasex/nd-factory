@@ -76,10 +76,13 @@ describe("チャットのタブの id", () => {
     expect(sessionOfPanel("chat:mch_1/dev-0")).toBeNull();
   });
 
-  it("チャットのタブは会話を指す id、ほかの種類は種類と同じ id を正しい id とする", () => {
+  it("チャットのタブは会話を指す id、文書のタブは文書を指す id、ほかの種類は種類と同じ id を正しい id とする", () => {
     expect(isPanelOf("chat", "chat:mch_1/dev-0/organizer-1")).toBe(true);
     expect(isPanelOf("chat", "chat")).toBe(false);
     expect(isPanelOf("page", "page")).toBe(true);
+    expect(isPanelOf("documents", "documents")).toBe(true);
+    expect(isPanelOf("document", "document:prj_1?doc=doc_1")).toBe(true);
+    expect(isPanelOf("document", "document")).toBe(false);
     expect(isPanelOf("side", "chat:mch_1/dev-0/organizer-1")).toBe(false);
   });
 });

@@ -37,8 +37,22 @@ export function itemOwner(item: ItemFacts): StopOwner | null {
   return isGaveUpStop(item) || CONVERSATION_RESULTS.has(item.result) ? "conversation" : null;
 }
 
-/** 計画に載っていない実行が、止まったまま残っているものか。人が止めた実行とセッションの停止で止めた実行は含まない */
-export const isStrayStop = (run: Pick<QueueRun, "result" | "interrupted">): boolean => (run.result === "stopped" || run.result === "lost") && run.interrupted !== true;
+/**
+ * 流している間に本文の着手の条件へ行が足されて止まった実行の、理由の頭（#1864）。NDF は止まりにも失敗にも数えず条件待ちに置き、揃えば流し直すので、待てば進む。
+ * 出どころは devbasex/ai-plugins の `plugins/ndf/src/ndf/domains/run/claims.py` の `ADDED_WAITS`（ai-plugins#6617）。NDF の文が変わったらここを直す
+ */
+const ADDED_WAITS_REASON = "流している間に、本文の着手の条件へ満たされていない行が足された。揃うまで待つ";
+
+const STOP_RESULTS: ReadonlySet<string> = new Set(["stopped", "lost"]);
+
+/**
+ * 計画が待たせている止まった実行か（#1864）。止まりでなく、待てば進む。計画が条件待ちか切り出した Issue として待たせている（nd ランタイムが読んだ `held`）か、
+ * 理由が着手の条件が足された止まりのもの。`held` は理由の文に依らず、ラベルを読む前の実行は理由の文で見分ける
+ */
+export const isPlanWaitStop = (run: Pick<QueueRun, "result" | "reason" | "held">): boolean => STOP_RESULTS.has(run.result) && (run.held === true || (run.reason ?? "").startsWith(ADDED_WAITS_REASON));
+
+/** 計画に載っていない実行が、止まったまま残っているものか。人が止めた実行・セッションの停止で止めた実行・計画が待たせている実行は含まない */
+export const isStrayStop = (run: Pick<QueueRun, "result" | "interrupted" | "reason" | "held">): boolean => STOP_RESULTS.has(run.result) && run.interrupted !== true && !isPlanWaitStop(run);
 
 /** 計画に載っていない止まった実行が、初めて届いた時刻。時刻を付ける前に届いた行は、実行の最終更新 */
 export const straySince = (run: Pick<QueueRun, "since" | "updated_at">): string => run.since ?? run.updated_at;
