@@ -1,0 +1,127 @@
+{
+  "screens": {
+    "approvalDetail": {
+      "items": {
+        "repository": "リポジトリ",
+        "issues": "Issue",
+        "material": "承認資料",
+        "diff": "変更したファイル {{files}} 個、{{lines}} 行。",
+        "digest": "ハッシュ値 {{digest}}",
+        "destination": "送信先",
+        "visibility": "公開範囲",
+        "comparedVisibility": "比較対象の公開範囲",
+        "issueTitle": "タイトル",
+        "issueBody": "本文",
+        "labels": "ラベル",
+        "summary": "設計の要約",
+        "designReview": "設計のレビュー",
+        "reviewSkipped": "レビューをスキップしました: {{reason}}",
+        "reviewed": "{{rounds}} 回レビューしました。残った指摘: {{count}} 件",
+        "documentDiff": "設計の文書の差分",
+        "pulls": "含まれる Pull Request",
+        "intoBranch": "{{branch}} へ",
+        "version": "バージョン",
+        "onGithub": "GitHub ですること",
+        "deploysChecked": "検証環境の結果",
+        "risks": "未検証のリスク",
+        "sameRisks": "{{text}}（{{count}} 件）",
+        "recommendation": "推奨",
+        "confirmations": "残りの確認",
+        "reask": "もう一度承認を求めた理由",
+        "noPullRequest": "なし",
+        "githubUnread": "変更量と CI の結果は、GitHub から取得できませんでした。",
+        "unknownFields": "未対応の項目: {{names}}",
+        "truncated": "長いため途中で切った項目: {{names}}",
+        "ownerOnly": "回答できるのは、この実行を動かしている PC を登録した人だけです。",
+        "notWaiting": "この依頼を出した実行は、もう待っていません。コンテナが止まったか、計画を別の場所で動かし始めたため、ここから回答しても届きません。",
+        "replaced": "同じ承認を別の実行が出し直しました。回答するには、新しい依頼を開いてください。",
+        "decide": "判断すること",
+        "behaviorChange": "変わる動作",
+        "before": "変更前",
+        "after": "変更後",
+        "impact": "影響する範囲",
+        "unverified": "未確認のこと",
+        "unverifiedImpact": "問題が起きたときの影響: {{impact}}",
+        "rollback": "元に戻す方法",
+        "rollbackMinutes": "目安は {{minutes}} 分です。",
+        "dataChanged": "データの変更があります。",
+        "dataUnchanged": "データの変更はありません。",
+        "related": "関連する資料",
+        "userImpact": "利用者への影響",
+        "features": "新機能",
+        "fixes": "修正",
+        "compatibility": "互換性",
+        "levelReason": "バージョンの理由",
+        "changeSize": "ファイル {{files}} 個、+{{additions}} −{{deletions}} 行",
+        "codeDiff": "コードの差分を GitHub で開く",
+        "criteria": "受け入れ条件",
+        "met": "満たした",
+        "unmet": "満たしていない",
+        "ci": "CI",
+        "ciAt": "承認を求めた時点（{{head}}）で、成功 {{passed}} 件。",
+        "ciFailed": "失敗: {{names}}",
+        "ciRunning": "実行中: {{names}}",
+        "githubNow": "今の GitHub:",
+        "review": "レビューの指摘",
+        "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
+        "readDocuments": "この Pull Request の文書を読む",
+        "category": "承認の区分"
+      },
+      "words": {
+        "approved": "承認",
+        "request_changes": "却下",
+        "drop": "この Issue を除外する",
+        "rejected": "承認しない",
+        "reply": "回答",
+        "as_expected": "期待どおり",
+        "different": "期待と違う",
+        "cannot": "できない・後で"
+      },
+      "actions": {
+        "confirmRequestChanges": "却下を確定する",
+        "createIssue": "起票する",
+        "skipIssue": "起票しない"
+      },
+      "effects": {
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この Issue はそこで止まります。"
+      },
+      "ci": {
+        "success": "CI は成功しました。",
+        "failure": "CI は失敗しました。",
+        "pending": "CI は実行中です。",
+        "none": "CI の結果はありません。"
+      },
+      "outcomes": {
+        "destination_unregistered": "起票しませんでした。送信先がプロジェクトに登録されていません",
+        "visibility_widened": "起票しませんでした。送信先の公開範囲が広くなりました"
+      },
+      "delivery": {
+        "failed": "回答は NDF へ渡りませんでした。Issue が先に進んだか、取り消されています",
+        "answer_unavailable": "PC の NDF が古いか、バージョンを確認できないため、フロントからの回答を渡せませんでした。古いバージョンは、起動し直したときに次の承認まで通すおそれがあります。NDF を 12.2.4 以降にしてからもう一度回答するか、PC のターミナルで、リポジトリへ移って次を実行してください",
+        "approval_changed": "読んだ後に承認の中身が変わったため、回答を渡しませんでした",
+        "launch_failed": "PC で回答を渡せませんでした。もう一度回答できます"
+      },
+      "tabs": {
+        "label": "承認資料の見出し",
+        "overview": "概要",
+        "diff": "差分",
+        "checks": "確認結果",
+        "pulls": "含まれる Pull Request"
+      },
+      "told": {
+        "none": "なし: {{detail}}",
+        "unavailable": "取得できませんでした: {{reason}}",
+        "unsupported": "このバージョンの NDF は対応していません",
+        "noneShort": "なし"
+      },
+      "impact": {
+        "api": "API",
+        "data": "データ",
+        "config": "設定",
+        "changed": "変わる",
+        "unchanged": "変わらない",
+        "unchecked": "確認していない"
+      }
+    }
+  }
+}

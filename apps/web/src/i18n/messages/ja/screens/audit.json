@@ -1,0 +1,42 @@
+{
+  "screens": {
+    "audit": {
+      "sections": {
+        "filters": "絞り込み"
+      },
+      "filters": {
+        "all": "すべて",
+        "period": "期間"
+      },
+      "periods": {
+        "all": "すべての期間",
+        "day": "24 時間以内",
+        "week": "7 日以内",
+        "month": "30 日以内"
+      },
+      "entries": {
+        "screen": "フロント",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "ランナー",
+        "machine": "所有PC",
+        "github": "GitHub",
+        "scheduled": "定期ジョブ",
+        "db_setup": "DB セットアップ"
+      },
+      "outcomes": {
+        "ok": "成功",
+        "partial": "一部だけ成功",
+        "rejected": "拒否"
+      },
+      "items": {
+        "system": "サービス",
+        "noName": "表示名がありません",
+        "delegation": "{{name}} の Personal Access Token（{{client}}）"
+      },
+      "actions": {
+        "older": "以前の記録を読み込む"
+      }
+    }
+  }
+}
