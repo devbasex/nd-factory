@@ -2,6 +2,25 @@
 
 import enRest from "./en.json";
 import jaRest from "./ja.json";
+import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json";
+import jaScreensApprovals from "./messages/ja/screens/approvals.json";
+import jaScreensAudit from "./messages/ja/screens/audit.json";
+import jaScreensCloudFederation from "./messages/ja/screens/cloud-federation.json";
+import jaScreensDecision from "./messages/ja/screens/decision.json";
+import jaScreensDocumentPlaces from "./messages/ja/screens/document-places.json";
+import jaScreensDocuments from "./messages/ja/screens/documents.json";
+import jaScreensHome from "./messages/ja/screens/home.json";
+import jaScreensMe from "./messages/ja/screens/me.json";
+import jaScreensMission from "./messages/ja/screens/mission.json";
+import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
+import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
+import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json";
+import jaScreensSecrets from "./messages/ja/screens/secrets.json";
+import jaScreensSetup from "./messages/ja/screens/setup.json";
+import jaScreensSharedDocuments from "./messages/ja/screens/shared-documents.json";
+import jaScreensTeam from "./messages/ja/screens/team.json";
+import jaScreensUsage from "./messages/ja/screens/usage.json";
+import jaScreensWork from "./messages/ja/screens/work.json";
 import jaSettingsAuthSetup from "./messages/ja/settings/auth-setup.json";
 import jaSettingsCommon from "./messages/ja/settings/common.json";
 import jaSettingsMachines from "./messages/ja/settings/machines.json";
@@ -17,6 +36,25 @@ export const en = {
 
 export const ja = {
   ...jaRest,
+  ...jaScreensApprovalDetail,
+  ...jaScreensApprovals,
+  ...jaScreensAudit,
+  ...jaScreensCloudFederation,
+  ...jaScreensDecision,
+  ...jaScreensDocumentPlaces,
+  ...jaScreensDocuments,
+  ...jaScreensHome,
+  ...jaScreensMe,
+  ...jaScreensMission,
+  ...jaScreensProjectNew,
+  ...jaScreensProjectSettings,
+  ...jaScreensSecretTransfer,
+  ...jaScreensSecrets,
+  ...jaScreensSetup,
+  ...jaScreensSharedDocuments,
+  ...jaScreensTeam,
+  ...jaScreensUsage,
+  ...jaScreensWork,
   ...jaSettingsAuthSetup,
   ...jaSettingsCommon,
   ...jaSettingsMachines,
@@ -25,6 +63,27 @@ export const ja = {
   ...jaSettingsSaas,
   ...jaSettingsTabs,
   ...jaSettingsTeam,
+  "screens": {
+    ...jaScreensApprovalDetail["screens"],
+    ...jaScreensApprovals["screens"],
+    ...jaScreensAudit["screens"],
+    ...jaScreensCloudFederation["screens"],
+    ...jaScreensDecision["screens"],
+    ...jaScreensDocumentPlaces["screens"],
+    ...jaScreensDocuments["screens"],
+    ...jaScreensHome["screens"],
+    ...jaScreensMe["screens"],
+    ...jaScreensMission["screens"],
+    ...jaScreensProjectNew["screens"],
+    ...jaScreensProjectSettings["screens"],
+    ...jaScreensSecretTransfer["screens"],
+    ...jaScreensSecrets["screens"],
+    ...jaScreensSetup["screens"],
+    ...jaScreensSharedDocuments["screens"],
+    ...jaScreensTeam["screens"],
+    ...jaScreensUsage["screens"],
+    ...jaScreensWork["screens"],
+  },
   "settings": {
     ...jaSettingsAuthSetup["settings"],
     ...jaSettingsCommon["settings"],
