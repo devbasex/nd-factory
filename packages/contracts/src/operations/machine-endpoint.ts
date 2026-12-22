@@ -722,6 +722,9 @@ export const heartbeatRequest = z
     owner_wanted: z.literal(true).optional(),
     // PC 本体のストレージの空きを、決めた時間を過ぎても測れていない間だけ載せる（#1902）。一時停止の間も載せる
     storage_unmeasured: z.literal(true).optional(),
+    // macOS の許可を待っているか断られていて、Docker Desktop の設定を読めないか（#1907）。許可の要らない PC では偽。起動の直後など、まだ分からない間は載せず、
+    // サーバーは前の値を保つ（起き直しただけで、同じ待ちをもう一度知らせないため）
+    docker_settings_blocked: z.boolean().optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない

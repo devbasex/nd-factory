@@ -1,9 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CommandRunner, createCommandRunner } from "../src/command.ts";
+import type { CommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
 
@@ -269,41 +268,98 @@ describe("計測と推移の記録", () => {
   describe("macOS の Docker Desktop の設定", () => {
     const macDesktop = JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" });
     const settings = () => join(root, "Library/Group Containers/group.com.docker/settings-store.json");
-    const macOf = async (fake: Fake) => {
-      await mkdir(dirname(settings()), { recursive: true });
+    const DATA = "Library/Containers/com.docker.docker/Data/vms/0/data";
+    type Reply = Awaited<ReturnType<CommandRunner>>;
+    const allowed: Reply = { code: 0, stdout: JSON.stringify({ DataFolder: "/Volumes/ext/docker" }), stderr: "" };
+    const denied: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: Operation not permitted" };
+    const missing: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: No such file or directory" };
+    // 許可を待つ `cat` は、answer を呼ぶまで戻らない。計測の待つ上限は、待たずに来たことにする
+    const macOf = (over: { reply?: Reply; info?: string; platform?: NodeJS.Platform } = {}) => {
+      const fake: Fake = { now: T0, free: new Map([["/Volumes/ext/docker", 70 * GB], [join(root, DATA), 90 * GB], [root, 50 * GB], ["/var/lib/docker", 40 * GB]]), info: over.info ?? macDesktop, df };
       const reads: string[] = [];
-      const real = createCommandRunner("cat");
+      let signal: AbortSignal | undefined;
+      let answer = (_reply: Reply): void => undefined;
+      const state = { reply: over.reply };
       const made = monitorOf(fake, {
-        io: { platform: "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
-        // 本物の cat。待つ上限だけを短くする
+        io: { platform: over.platform ?? "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
         cat: async (args, opts) => {
           reads.push(...args);
-          return await real(args, { ...opts, timeoutMs: Math.min(opts?.timeoutMs ?? Infinity, 300) });
+          signal = opts?.signal;
+          return state.reply ?? (await new Promise<Reply>((resolve) => (answer = resolve)));
         },
+        // 答えが決まっている cat は、この待ちより先に戻る
+        settingsWait: async () => await new Promise<void>((resolve) => setImmediate(resolve)),
       });
-      return { ...made, reads };
+      const free = async () => (await history()).filter((r) => r["type"] === "sample").map((r) => r["free_bytes"]);
+      return { ...made, fake, state, reads, free, answer: async (reply: Reply) => (answer(reply), await new Promise<void>((resolve) => setImmediate(resolve))), signal: () => signal };
     };
 
-    it("設定にあるデータの置き場を測る", async () => {
-      const { monitor } = await macOf({ now: T0, free: new Map([["/Volumes/ext/docker", 70 * GB]]), info: macDesktop, df });
-      await writeFile(settings(), JSON.stringify({ DataFolder: "/Volumes/ext/docker" }));
-      await monitor.tick();
+    it("設定にあるデータの置き場を測り、許可を求めているとはしない", async () => {
+      const m = macOf({ reply: allowed });
+      expect(m.monitor.dockerSettingsBlocked()).toBeNull();
+      await m.monitor.tick();
       expect((await history())[0]).toMatchObject({ kind: "docker_desktop_mac", free_bytes: 70 * GB });
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
     });
 
-    it("設定を開く所で許可を待って止まっても、既定の置き場を測って記録し続け、開き直さない（#1902）", async () => {
-      const data = join(root, "Library/Containers/com.docker.docker/Data/vms/0/data");
-      const fake: Fake = { now: T0, free: new Map([[data, 90 * GB]]), info: macDesktop, df };
-      const { monitor, warns, reads } = await macOf(fake);
-      // 書き手のいない FIFO を開くと、許可を待つときと同じく open() が戻らない
-      expect(spawnSync("mkfifo", [settings()]).status).toBe(0);
-      await monitor.tick();
-      fake.now = T0 + 5 * MIN;
-      await monitor.tick();
-      expect((await history()).filter((r) => r["type"] === "sample")).toMatchObject([{ free_bytes: 90 * GB }, { free_bytes: 90 * GB }]);
-      expect(reads).toEqual([settings()]);
-      expect(warns.filter((msg) => msg === "storage_docker_settings_blocked")).toHaveLength(1);
-      expect(monitor.unmeasured()).toBe(false);
+    it("設定を開く所で許可を待って止まっても、既定の置き場を測って記録し続け、開き直さずに許可の待ちを知らせる（#1902・#1907）", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      m.fake.now = T0 + 5 * MIN;
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB, 90 * GB]);
+      expect(m.reads).toEqual([settings()]);
+      expect(m.warns.filter((msg) => msg === "storage_docker_settings_blocked")).toHaveLength(1);
+      expect(m.monitor.unmeasured()).toBe(false);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
+    });
+
+    it("後から許可されたら、待ちが消え、起き直さなくても次の見回りで設定の置き場を測る（#1907）", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      await m.answer(allowed);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      m.state.reply = allowed;
+      m.fake.now = T0 + MIN;
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB, 70 * GB]);
+    });
+
+    it("断られたら知らせ続け、1 日の間は読み直さず、その後に読めたら消える（#1907）", async () => {
+      const m = macOf({ reply: denied });
+      await m.monitor.tick();
+      m.fake.now = T0 + 23 * HOUR;
+      await m.monitor.tick();
+      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
+      expect(m.reads).toEqual([settings()]);
+      m.state.reply = allowed;
+      m.fake.now = T0 + 24 * HOUR;
+      await m.monitor.tick();
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      expect((await m.free()).at(-1)).toBe(70 * GB);
+    });
+
+    it("設定のファイルが無いだけなら、既定の置き場を測り、許可の待ちとしない", async () => {
+      const m = macOf({ reply: missing });
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB]);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+    });
+
+    it("macOS でない PC と、Docker Desktop を使わない Mac では、設定を開かず、許可の待ちとしない（#1907）", async () => {
+      for (const over of [{ platform: "linux" as const, info: linuxEngine }, { platform: "linux" as const }, { info: JSON.stringify({ OperatingSystem: "OrbStack" }) }]) {
+        const m = macOf(over);
+        await m.monitor.tick();
+        expect(m.reads).toEqual([]);
+        expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      }
+    });
+
+    it("止めるときは、答えを待つ子プロセスを止める", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      m.monitor.close();
+      expect(m.signal()?.aborted).toBe(true);
     });
   });
 

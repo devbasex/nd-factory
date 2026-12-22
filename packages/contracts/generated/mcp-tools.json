@@ -12862,6 +12862,10 @@
                       "type": "boolean"
                     },
 
+                    "docker_settings_blocked": {
+                      "type": "boolean"
+                    },
+
                     "container_concurrency": {
                       "anyOf": [
                         {
@@ -13037,6 +13041,7 @@
                     "storage_alert",
                     "storage_silence",
                     "storage_unmeasured",
+                    "docker_settings_blocked",
                     "container_concurrency",
                     "machine_concurrency",
                     "dev_container_input",

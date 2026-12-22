@@ -7,7 +7,6 @@ import { writeRelayFile } from "./approval-triages.ts";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
-import { isErrno } from "./state.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
 import type { Cause, StorageDecisionLine } from "./storage-asks.ts";
@@ -53,8 +52,12 @@ const HOST_DISK_FRESH_MS = 15 * MINUTE_MS;
 
 /** 測り始めてからこれだけ測り終えられなければ、測れていないとログとフロントに出す */
 const UNMEASURED_AFTER_MS = 15 * MINUTE_MS;
-/** Docker Desktop の設定を読む子プロセスを待つ上限。macOS が利用者に許可を確かめている間は、開く所で止まる */
+/** 計測が、Docker Desktop の設定を読む子プロセスを待つ上限。macOS が利用者に許可を確かめている間は、開く所で止まる */
 const DOCKER_SETTINGS_TIMEOUT_MS = 10_000;
+/** 許可を断られた後に、設定を読み直す間隔。読むたびに許可を求める窓が出ることがあるので、長くする */
+const DENIED_RETRY_MS = 24 * HOUR_MS;
+/** 利用者が許可しなかったときに `cat` が出す文（EPERM） */
+const DENIED = /operation not permitted/i;
 
 /** ストレージの段階の並び（後ろほど悪い） */
 const rank = (stage: StorageStage): number => STORAGE_STAGES.indexOf(stage);
@@ -95,9 +98,11 @@ export type TargetFacts = {
 const MAC_DEFAULT_DATA = "Library/Containers/com.docker.docker/Data/vms/0/data";
 const LINUX_DESKTOP_DATA = ".docker/desktop/vms/0/data";
 
+const isDockerDesktop = (operatingSystem: string): boolean => /docker desktop/i.test(operatingSystem);
+
 /** Docker のデータを置いた PC 本体のファイルシステムを決める（disk-space.md の「測るファイルシステム」） */
 export function targetOf(facts: TargetFacts): StorageTarget {
-  const desktop = /docker desktop/i.test(facts.operatingSystem);
+  const desktop = isDockerDesktop(facts.operatingSystem);
   const base = { vdisk: null, estimated: false, windowsDriveUnreadable: false };
   if (facts.os === "darwin") {
     if (!desktop) return { ...base, kind: "other", paths: [facts.home], estimated: true };
@@ -327,6 +332,16 @@ function parseInfo(stdout: string): { OperatingSystem?: unknown; DockerRootDir?:
   }
 }
 
+/** Docker Desktop の設定の JSON の、データの置き場。無いか読めなければ null */
+function dataFolderOf(text: string, key: string): string | null {
+  try {
+    const value = (JSON.parse(text) as Record<string, unknown>)[key];
+    return typeof value === "string" && value !== "" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 type StatFs = (path: string) => Promise<{ bavail: number; bsize: number; blocks: number }>;
 
 export type StorageMonitorDeps = {
@@ -346,6 +361,8 @@ export type StorageMonitorDeps = {
   offline?: () => boolean;
   /** Docker Desktop の設定のファイルを読む `cat`（既定は本物） */
   cat?: CommandRunner;
+  /** 設定を読み終えるのを計測が待つ上限（既定は 10 秒） */
+  settingsWait?: () => Promise<void>;
 };
 
 /** 最後に測った値 */
@@ -370,6 +387,10 @@ export type StorageMonitor = {
   note(line: Extract<HistoryLine, { type: "cleaned" | "os_notice" | "asleep" }>): Promise<void>;
   /** 測り始めてから 15 分を過ぎても、測って記録し終えられていない */
   unmeasured(): boolean;
+  /** macOS の許可を待っているか断られていて、Docker Desktop の設定を読めない。許可の要らない PC では偽、まだ分からなければ null */
+  dockerSettingsBlocked(): boolean | null;
+  /** 許可の答えを待っている子プロセスを止める */
+  close(): void;
 };
 
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
@@ -395,7 +416,12 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   let unmeasuredLogged = false;
   const cat = deps.cat ?? createCommandRunner("cat");
   let macDataFolder: string | null = null;
-  let macSettingsBlocked = false;
+  /** 設定を読む許可を待っているか、断られている。読む前は null */
+  let settingsBlocked: boolean | null = null;
+  let settingsReading = false;
+  let deniedAtMs: number | null = null;
+  const closing = new AbortController();
+  const settingsWait = deps.settingsWait ?? (async () => await new Promise<void>((resolve) => setTimeout(resolve, DOCKER_SETTINGS_TIMEOUT_MS).unref()));
   /** WSL2 の Windows のドライブは変わらないので、1 度だけ読む */
   let wslDrives: Promise<{ docker: string | null; distro: string | null }> | null = null;
 
@@ -430,32 +456,52 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     return { docker: local === null ? null : driveOf(local), distro: base === undefined ? null : driveOf(base) };
   };
 
-  /**
-   * Docker Desktop の設定にあるデータの置き場。macOS はほかのアプリのデータを開くプロセスを、利用者が許可に答えるまで止める。
-   * nd ランタイムの中で開くと作業スレッドが止まったまま残るので、子プロセスで読み、時間を過ぎたら待つのをやめる。
-   * 読むたびに許可を求めないよう、起き直すまでは読み直さず、前に読めた置き場（無ければ既定の置き場）にする
-   */
-  const readMacDataFolder = async (): Promise<string | null> => {
-    if (macSettingsBlocked) return macDataFolder;
-    const group = join(deps.io.home, "Library/Group Containers/group.com.docker");
+  const settingsBlockedBy = (reason: "timeout" | "denied"): void => {
+    if (settingsBlocked !== true) deps.logger.warn("storage_docker_settings_blocked", { reason });
+    settingsBlocked = true;
+  };
+  /** Docker Desktop の設定を読み終え、データの置き場を覚える。利用者が許可に答えるまで戻らないことがある */
+  const readDockerSettings = async (): Promise<void> => {
+    let found: string | null = null;
     for (const [file, key] of [
       ["settings-store.json", "DataFolder"],
       ["settings.json", "dataFolder"],
     ] as const) {
-      try {
-        const { stdout } = await cat([join(group, file)], { timeoutMs: DOCKER_SETTINGS_TIMEOUT_MS });
-        const value = (JSON.parse(stdout) as Record<string, unknown>)[key];
-        if (typeof value === "string" && value !== "") return (macDataFolder = value);
-      } catch (error) {
-        if (isErrno(error, "ETIMEDOUT")) {
-          macSettingsBlocked = true;
-          deps.logger.warn("storage_docker_settings_blocked", { reason: "timeout" });
-          return macDataFolder;
-        }
-        // 版でキーと場所が変わる。読めなければ次を見て、どれも読めなければ既定の置き場にする
+      const result = await cat([join(deps.io.home, "Library/Group Containers/group.com.docker", file)], { signal: closing.signal }).catch(() => null);
+      if (closing.signal.aborted) return;
+      if (result !== null && DENIED.test(result.stderr)) {
+        deniedAtMs = deps.now();
+        settingsBlockedBy("denied");
+        return;
       }
+      // 版でキーと場所が変わる。読めなければ次を見て、どれも読めなければ既定の置き場にする
+      found = result === null ? null : dataFolderOf(result.stdout, key);
+      if (found !== null) break;
     }
-    return null;
+    macDataFolder = found;
+    deniedAtMs = null;
+    if (settingsBlocked === true) {
+      deps.logger.info("storage_docker_settings_read");
+      // 許可された。次の見回りで、読めた置き場をすぐ測る
+      lastSampleAtMs = null;
+    }
+    settingsBlocked = false;
+  };
+  /**
+   * Docker Desktop の設定にあるデータの置き場。macOS はほかのアプリのデータを開くプロセスを、利用者が許可に答えるまで止める。
+   * nd ランタイムの中で開くと作業スレッドが止まったまま残るので、子プロセスで読む。計測は待つ上限で先へ進めるが、子プロセスは答えを待たせておき、
+   * 答えたら続きを読む（許可を何度も求めない）。断られたら 1 日おきに読み直す。読めない間は、前に読めた置き場（無ければ既定の置き場）にする
+   */
+  const readMacDataFolder = async (): Promise<string | null> => {
+    const refused = deniedAtMs !== null && deps.now() - deniedAtMs < DENIED_RETRY_MS;
+    if (settingsReading || refused) return macDataFolder;
+    settingsReading = true;
+    const read = readDockerSettings().finally(() => {
+      settingsReading = false;
+    });
+    await Promise.race([read, settingsWait()]);
+    if (settingsReading) settingsBlockedBy("timeout");
+    return macDataFolder;
   };
 
   const resolveTarget = async (): Promise<StorageTarget | null> => {
@@ -468,13 +514,15 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     const operatingSystem = typeof parsed.OperatingSystem === "string" ? parsed.OperatingSystem : "";
     const dockerRootDir = typeof parsed.DockerRootDir === "string" && parsed.DockerRootDir !== "" ? parsed.DockerRootDir : "/var/lib/docker";
     if (os === "wsl") wslDrives ??= readWslDrives();
+    const readsSettings = os === "darwin" && isDockerDesktop(operatingSystem);
+    if (!readsSettings) settingsBlocked = false;
     const drives = os === "wsl" ? await wslDrives : { docker: null, distro: null };
     return targetOf({
       os,
       home: deps.io.home,
       operatingSystem,
       dockerRootDir,
-      macDataFolder: os === "darwin" ? await readMacDataFolder() : null,
+      macDataFolder: readsSettings ? await readMacDataFolder() : null,
       windowsDockerDrive: drives?.docker ?? null,
       distroDrive: drives?.distro ?? null,
     });
@@ -707,6 +755,8 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     note: async (line) => await write([line], deps.now()),
     hostDisk: () => (latest === null || deps.now() - latest.atMs > HOST_DISK_FRESH_MS ? null : { free_bytes: latest.free, measured_at: new Date(latest.atMs).toISOString(), kind: latest.target.kind }),
     unmeasured,
+    dockerSettingsBlocked: () => settingsBlocked,
+    close: () => closing.abort(),
   };
 }
 
