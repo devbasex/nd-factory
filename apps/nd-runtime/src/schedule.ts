@@ -90,6 +90,8 @@ export type SendView = {
   settingResultsDue: boolean;
   /** 画面が ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
   settingsAsked: boolean;
+  /** 満杯で Docker が止まる前に動いていたセッションの再開を、まだ頼んでいない。ハートビートで頼む */
+  resumesDue: boolean;
   /** 持ち主が進捗のパネルで開いている実行の会話があり、その会話ログを読み直す時刻が来ている。会話と同じく、会話を送らない設定の間は送らない */
   runTalkDue: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
@@ -134,6 +136,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["settingResultsDue", "setting_results"],
   ["settingChangesDue", "setting_changes"],
   ["settingsAsked", "heartbeat"],
+  ["resumesDue", "heartbeat"],
   ["settingsDue", "settings"],
   // 画面の人が、書く前の差分を待っている
   ["consultationDiffsDue", "consultation_diffs"],

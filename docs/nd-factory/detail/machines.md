@@ -3,7 +3,9 @@ covers:
   - "apps/nd-runtime/package.json"
   - "apps/nd-runtime/tsconfig.json"
   - "apps/nd-runtime/helpers/**"
+  - "apps/nd-runtime/setup/nd-setup.sh"
   - "apps/nd-runtime/scripts/bundle.ts"
+  - "apps/nd-runtime/src/bundled-node.ts"
   - "apps/nd-runtime/src/client.ts"
   - "apps/nd-runtime/src/command.ts"
   - "apps/nd-runtime/src/concurrency.ts"
@@ -20,8 +22,8 @@ covers:
   - "apps/nd-runtime/src/socket.ts"
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
+  - "apps/nd-runtime/src/pc-stops.ts"
   - "apps/nd-runtime/src/storage.ts"
-  - "apps/nd-runtime/src/storage-cleanup.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
   - "apps/nd-runtime/src/ndf-setting-pulls.ts"
@@ -60,6 +62,7 @@ covers:
 | フロントからの認証 | [フロントからの認証](machine-auth.md) |
 | フロントからの更新 | [フロントからの更新](runtime-update.md) |
 | セッションのエディター | [セッションのエディター](session-editor.md) |
+| PC の片付け・抑制・停止と、片付けの判断のコンテナ | [PC のストレージの片付け](storage-cleanup.md) |
 
 ## モジュールの構成
 
@@ -67,6 +70,7 @@ covers:
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) のフロントへ届け、フロントで変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
+| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts` | PC で打つ `stop`・`start` ・止めた印・`status` の表示。決まりは [PC を休ませる](../pc-stop.md#作った所) |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・フロントの 3 つの側。前の手順のフロントは `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -91,8 +95,9 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 | 書くもの | 決まり |
 | --- | --- |
-| `docker`・`claude`・`node` の場所 | 見つけたディレクトリを、サービスの `PATH` に入れる。`docker` と `claude` が無ければ、名前を表示して進む。常駐サービスは PC で `claude` を打たない（[会話のタイトル](machine-conversations.md#会話のタイトル) を作らない）が、探して `PATH` には入れる。`ndf`・git・gh・tmux はコンテナの中のものを使うので、PC では探さない |
+| `docker`・`claude` の場所 | 見つけたディレクトリを、サービスの `PATH` に入れる。PC の `node` の場所は、同梱の Node.js が無いマシン（前の手順で PC の Node.js から入れた）でだけ入れる。`docker` と `claude` が無ければ、名前を表示して進む。常駐サービスは PC で `claude` を打たない（[会話のタイトル](machine-conversations.md#会話のタイトル) を作らない）が、探して `PATH` には入れる。`ndf`・git・gh・tmux はコンテナの中のものを使うので、PC では探さない |
 | `CLAUDE_CONFIG_DIR` | 共有の設定のディレクトリを書く。打った端末に `NDF_SHARED_CONFIG_DIR` があれば（NDF の中継の端末）その値、無ければ `CLAUDE_CONFIG_DIR` の値にする。選んだ値が無い・空・絶対パスでないときは書かず、既定の `~/.claude` を使う。中継の端末の `CLAUDE_CONFIG_DIR` はアカウントのディレクトリなので写さない。写すと、NDF が登録簿のどのアカウントも選べない |
+| 常駐が使う Node.js | 状態ディレクトリの同梱の Node.js（`node/current/bin/node`）を書く。版を替えるときは `current` のリンクだけを替えるので、設定を書き直さない。利用者が打つコマンドの入口として、同じ Node.js で状態ディレクトリの `nd-runtime.mjs` を起こす `bin/nd-runtime` も置く。同梱の Node.js の決め方は [Node.js の同梱](../runtime-split.md#nodejs-の同梱) にある |
 | `XDG_CONFIG_HOME` | 打った端末の値が絶対パスなら書く。PC の `ndf` と同じ場所の [NDF の設定のファイル](ndf-settings.md#正本と受け渡し) を読み書きするためである |
 
 ### マシンが知らせること
@@ -101,7 +106,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 | 項目 | 使うところ |
 | --- | --- |
-| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
+| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか・[予備タンク](storage-reserve.md) を確かめたか・満杯で止まった Docker を起こせたか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
 | 空いているメモリ。nd ランタイムの動く OS の値で、Docker に割り当てた量ではない | 新しいセッションで、マシンを勧める順。目安に使うだけで、足りなくても断らない |
 
 承認の受け渡し・同時実行の上限・順番待ちの並び順・待機モードについては、ハートビートでほかに次をやりとりする。
@@ -114,6 +119,10 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `queue_orders_wanted` | 持ち主が進捗のパネルで決め、まだ結果の無い [順番待ちの並び順](session-queues.md#順番待ちの並び順)。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。一時停止の間は載せない |
 | 要求 | `containers.sessions` の `standby_at` | 動いているセッションが [待機モード](session-restarts.md#待機モード) に入った時刻。入っていなければ null、nd ランタイムがまだ確かめていなければ載せない（API は前の値を残す） |
 | 要求 | `queue_order_results` | 並び順を打った結果（NDF が受けたか・理由）。API が受けるまで送り直し、一時停止の間も載せる |
+| 要求 | `resume_sessions` | 満杯で Docker が止まる前に動いていて、[再開](storage-reserve.md#止まる前のセッションの再開) してほしいセッション。応答の `resumes_settled` に載るまで毎回載せる。一時停止の間は載せない |
+| 応答 | `resumes_settled` | `resume_sessions` のうち、済んだもの（再開を指示した・断って理由を残した・再開しなくてよい） |
+| 要求 | `stop` | [止めた印](../pc-stop.md#止めた印) の写し。印がある間は毎回載せるので、届かない間に休ませても戻しても、つながった回に届く |
+| 応答 | `stop_seen` | 戻している途中の印を受け、止めたセッションの再開を書き終えた印の世代。コンテナを起こせる（Docker の状態が `ready`）回にだけ返す。nd ランタイムは自分の印と同じ世代なら印を消し、違えば（休ませ直した）残す |
 | 要求 | `storage` | [PC 本体のストレージ](#pc-本体のストレージを測る) の最後に測った値（段階・注意に入った理由・空き・大きさ・測る場所の種類・仮想ディスクの使用量・停止の下限までの見込み・内訳の上位 5 つ・測った時刻）。まだ測っていなければ載せない。毎回載せ、一時停止の間も載せる。API はマシンの行に最新の値だけを残し、載せない前の版の nd ランタイムからは前の値を保つ。項目を知らない前の版の API は読み飛ばす（要求の形が知らない項目で断らない） |
 
 承認資料は、求められた分を 1 件ずつ `/v1/machine/approvals/create` で送る。分ける理由は [承認と通知](decisions.md#そのほかの決定) にある。API が拒んだ（4xx）資料は、手元で覚えて、資料が変わる（要約値が変わる）か待たなくなるまで送らず、後ろの資料を先に送る。同じ資料は何度送っても拒まれ、送り直し続けると、同じコンテナで後ろに待つ承認や質問の資料がいつまでも届かないためである。拒まれたことは `approval_rejected` としてログに残す。覚えるのはメモリの中だけで、nd ランタイムを起動し直せばもう一度送る。回答の渡し方（スーパーバイザーへの返事の文と対象）は答えるときに読み直すので、手元だけで使い、送る資料に入れない。API の資料の形はこれらの欄を受けない。
@@ -142,17 +151,6 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
 - 起こし直した後も見込み時間を続けられるよう、直近の空きは推移の記録から読み直す。記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
 - 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、書けないときは `storage_history_write_failed` でログに残す
 - 知らせ・前回からの出来事（段階の変わり目など）をハートビートで送ること・フロントの表示はまだ無い（[作る順](../disk-space.md#作る順)）
-
-### 判断の要らない片付けと抑制と停止
-
-nd ランタイムは、決めた段階に応じて、判断の要らないものを片付け、同時実行の上限を下げ、新しい作業を止める（[消し方](../disk-space.md#消し方)・[段階と動き](../disk-space.md#段階と動き)）。AI は使わず、サーバーに届かなくても続ける。
-
-- **ビルドキャッシュの上限**: [サイドカー](session-images.md#コンテナの中の-docker) の BuildKit のガベージコレクション（`builder.gc` の `defaultMaxUsedSpace`）で 10 GB までに保つ。設定のファイルは作業場所の `/work/.nd/run/docker-daemon.json` に置き、サイドカーは `--config-file` で読む。セッションの中から書き換えられても戻るよう、起こすたびにセッションのコンテナの中から root で置き直す。設定を入れたサイドカーにはラベル `dev.nd-factory.docker-config` に設定の版を付け、版の違う止まっているサイドカーは、次に始めるときに作り直す（中で取ったイメージはボリュームにあるので残る）
-- **平常の片付け**: 1 時間ごとと、段階が前の片付けより悪くなったときすぐに、このマシンのラベルのセッションごとに、サイドカーの中で `docker builder prune --max-used-space` を打つ（平常は 10 GB、注意以上は 2 GB まで）。止まっていて、NDF のラベル `ndf.issue` の Issue が閉じているテスト用コンテナも消す。Issue の状態は、セッションの作業場所と認証ボリュームの `gh` を読むだけでマウントした一時のコンテナで、ラベル `ndf.records` の場所から読み、読めなければ閉じていないとみなす。`docker rm` に `--force` を付けないので、消す直前に動き出したものは Docker が断る。ボリューム・ラベルの無いコンテナ・nd-factory が作っていないものには触れない
-- **止まっているセッション**: サイドカーが止まっていれば、セッションを起こさず、サイドカーのデータのボリュームだけをマウントしたネットワークの無い一時のサイドカー（`<サイドカーの名前>-cleanup`）で同じ片付けをし、終われば消す。片付けの途中で本物のサイドカーを起こすときは、先に一時のサイドカーを消す
-- **`/tmp`**: 止まっていたセッションを [再開](session-containers.md#作る止める再開する削除する) するとき、`docker start` の直後、Claude Code とスーパーバイザーを起こす前に、セッションの利用者で中身を消す（[始め直すときに `/tmp` を空にする](../disk-space.md#始め直すときに-tmp-を空にする)）。消せなかったものは件数と量をログの `session_tmp_not_cleared` に残し、止めずに始める
-- **抑制と停止**: 抑制の間は、マシン全体の [同時実行の上限](runner.md#同時実行の上限) を半分（切り上げ）にする。停止の間は 0 を渡し、割り振りは動いている実行を止めないので、上限は今動いている数に固定され、新しい Issue の着手だけが止まる。停止の間は、新しいセッションと再開の [指示](session-containers.md#指示と知らせ) も、段階に進まず `storage_low` の失敗にする。空きが戻って段階が良くなれば、どちらも人の操作なしに元へ戻る
-- 片付けの結果は `storage_cleaned`、片付けられなかったものは `storage_cleanup_failed` でログに残す。量・名前・Issue の番号だけを書く
 
 ## 設定の値
 
@@ -192,11 +190,13 @@ macOS の Secure Enclave の鍵は `kSecAttrAccessibleAfterFirstUnlockThisDevice
 
 ## コマンド 1 つの登録
 
-設定で「マシンを登録」を押すと、登録のページ（R20 `/me/machines/new`）が開き、OS ごとのコマンドが 1 つ出る。[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) では、同じ部品を「PC を登録」のステップの中に出し、R20 へ移らない（前の手順の登録だけは R20 で行う）。ターミナルに貼ると、配布物の取得と SHA-256 の照合・端末キー・登録・常駐サービスまでが終わる。
+設定で「マシンを登録」を押すと、登録のページ（R20 `/me/machines/new`）が開き、OS ごとのコマンドが 1 つ出る。[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) では、同じ部品を「PC を登録」のステップの中に出し、R20 へ移らない（前の手順の登録だけは R20 で行う）。ターミナルに貼ると、配布物の取得と SHA-256 の照合・端末キー・登録・常駐サービスまでが終わる。PC に Node.js は要らない（[登録のコマンド](../runtime-split.md#登録のコマンド)）。
 
 ```bash
-curl -fsSLo nd-runtime.mjs '<配布物の URL>' && echo '<SHA-256>  nd-runtime.mjs' | shasum -a 256 -c - && node nd-runtime.mjs setup --api <API の URL> --code <登録コード>
+curl -fsSLo nd-setup.sh '<nd-setup.sh の URL>' && echo '<SHA-256>  nd-setup.sh' | shasum -a 256 -c - && sh nd-setup.sh --runtime '<配布物の URL>' --api <API の URL> --code <登録コード>
 ```
+
+`nd-setup.sh` は、束ねるときに同梱の Node.js の版と OS ごとの SHA-256 と、配布物の SHA-256 を書き込んだ POSIX のシェルのスクリプトである。決まった版の公式の Node.js と配布物を取って照合し、その Node.js で `nd-runtime.mjs setup` を起こす。`setup` は、照合した Node.js を状態ディレクトリの `node/<版>/` に置いてから常駐サービスを入れ、常駐サービスはそれを指す。配布物と同じく、名前に SHA-256 の先頭 12 字を入れて `/downloads/` に置く。
 
 コマンドの上と、[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) の「PC を登録」に、Netskope などの通信を監視するツールを、最初のセッションが始まるまでオフにする案内を出す。こうしたツールは一部の接続先の証明書を差し替えるので、コンテナの中で証明書の検証に失敗し、[セッションのイメージ](session-images.md#イメージ) を組み立てられないことがある。登録そのものは通るので、失敗は NDF の認証か最初のセッションで初めて出る。
 
@@ -209,7 +209,7 @@ sequenceDiagram
     participant N as setup（端末）
     W->>A: machine_registrations.create（10 分・1 回だけ）
     A-->>W: 登録コード・確認コード 6 桁・OS ごとのコマンド
-    N->>N: Node.js 24 以上を確かめ、端末キーを作る
+    N->>N: nd-setup.sh が決まった版の Node.js と配布物を取って照合し、その Node.js で setup を起こす。端末キーを作る
     N->>A: machine.registrations.create（マシンの名前・OS・公開鍵。登録コードに結んだ proof）
     A-->>N: 登録先のアカウントの表示の名前と、更新になるか
     W->>A: machine_registrations.get（間隔ごと）
@@ -226,11 +226,11 @@ sequenceDiagram
 - **確認コードはフロントにだけ出し、ターミナルで打ってもらう**。端末には「フロントに出ている 6 桁の確認コードを入力してください」とだけ出し、値は出さない。他人のコマンドを打たされた人のフロントには、確認コードが出ない。登録コードを盗んだ人も、持ち主のフロントの確認コードが無ければ、自分のマシンを入れられない
 - 確認コードは、フロントが登録コードを作るときに一緒に作り、登録コードとコマンドと同じく、作ったときの応答で 1 回だけ返す。フロントは、マシンが見つかるまで出さない。フロントを読み直して消えた確認コードは、[出し直せる](#読み直した後の続き)。登録の行（`USER#<持ち主> / REGISTRATION#<マシン>`）は、マシンの ID を先に決めて持つ。登録が終われば、その行のマシンの ID でマシンの行を作る
 - 最初に見つけた端末キーに確認を結び、ほかのキーの要求は断る。確認コードを 3 回違えると、登録コードごと閉じる。照合と断り方は [token を持つ前の要求](machine-security.md#token-を持つ前の要求) にある
-- 何も打たずに Enter を押すと、断ったことを API に知らせ、この回に作った端末キーと打った配布物を消して終わる。常駐サービスは、token を受けた後にしか入れない。Node.js が足りなければ、何も作らずに直し方を出す
+- 何も打たずに Enter を押すと、断ったことを API に知らせ、この回に作った端末キーと打った配布物を消して終わる。常駐サービスは、token を受けた後にしか入れない。前の手順で古い Node.js から打たれたときは、何も作らずにフロントのコマンドを打ち直すよう出す
 - 標準入力が端末でなければ進まない。AI やスクリプトに打たせない
 - 登録済みのマシンで打つと、同じアカウントなら、今の端末キーでそのマシンの ID を添えて見つけ、確認コードの後に常駐サービスを入れ直す（更新）。マシンの行も token も変えない。別のアカウントなら何も変えずに止まる
 - フロントからコンテナの起動とコマンドの実行ができるようになることは、確認コードを打つ前にフロントとターミナルの両方に書く。確認コードを打つことを、その同意とみなすためである。ターミナルには、PC の Claude Code の設定に何も足さないことも書く。登録先のアカウントに表示名が無ければ、空けずに「表示名が未設定のアカウント」と書く。別の人のコマンドを打っていないかを、登録先を読んで判断してもらうためである
-- フロントは、待っている → 見つかった → 常駐サービスを入れている → 動作環境の確認 → 終わり、と自分で進む。動作環境は、常駐サービスが知らせる Docker の様子（[セッションのコンテナ](session-containers.md) と同じ値）と、nd ランタイムの版を見る。足りなければ名前と直し方を OS（macOS・Linux・WSL2）ごとに出し、直れば次の読み直しで終わりへ進む
+- フロントは、待っている → 見つかった → 常駐サービスを入れている → 動作環境の確認 → 終わり、と自分で進む。動作環境は、常駐サービスが知らせる Docker の様子（[セッションのコンテナ](session-containers.md) と同じ値）と、nd ランタイムの版を見る。足りなければ名前と直し方を OS（macOS・Linux・WSL2）ごとに出し、直れば次の読み直しで終わりへ進む。予備タンクを作っている間と、満杯で止まった Docker を起こせなかったときは、Docker を入れ直す手順を出さず、ほかのファイルを片付けるよう出す（Docker は入っている）
 - 常駐サービスを入れた後、常駐から要求がサービスに届いたことを確かめてから「終わりました」と出す。届かなければ理由と直し方を出す（[画面ログインの無い常駐](#画面ログインの無い常駐)）
 - 登録コード・確認コード・token は、API のログにも、端末の表示にも出さない（`machine-registrations.test.ts`・`setup.test.ts`）
 

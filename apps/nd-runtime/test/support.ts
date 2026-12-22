@@ -152,3 +152,9 @@ export function gitConfigEnv(config: Readonly<Record<string, string>> = {}): Rec
   const entries = Object.entries({ "maintenance.auto": "false", "gc.auto": "0", ...config });
   return Object.fromEntries([["GIT_CONFIG_COUNT", String(entries.length)], ...entries.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])]);
 }
+
+/** 束ねるテストが渡す、同梱の Node.js の作り物の版と SHA-256（取得の元を読まない） */
+export const FAKE_NODE_DIST = {
+  version: "24.0.0",
+  sha256: { "darwin-arm64": "1".repeat(64), "darwin-x64": "2".repeat(64), "linux-x64": "3".repeat(64), "linux-arm64": "4".repeat(64) },
+} as const;

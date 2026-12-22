@@ -967,6 +967,48 @@
 
   {
     "method": "POST",
+    "path": "/v1/saas_flags/list",
+    "operation": "saas_flags.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_flags/update",
+    "operation": "saas_flags.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/list",
+    "operation": "saas_owners.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/add",
+    "operation": "saas_owners.add",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_owners/remove",
+    "operation": "saas_owners.remove",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_audit_records/list",
+    "operation": "saas_audit_records.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/organizers/list",
     "operation": "organizers.list",
     "endpoint": "user"

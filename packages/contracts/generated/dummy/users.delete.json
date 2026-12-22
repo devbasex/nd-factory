@@ -54,6 +54,11 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "last_saas_owner"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "too_many_teams"
     },
     {

@@ -9,6 +9,7 @@ import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
+import type { Cause, StorageDecisionLine } from "./storage-asks.ts";
 
 // PC 本体のストレージの見張り（#1715。設計は docs/nd-factory/disk-space.md）。
 // Docker のデータを置いた PC 本体のファイルシステムの空きを 5 分ごとに測り、推移の記録（JSON Lines）に残し、
@@ -269,7 +270,8 @@ type HistoryLine =
       readonly vdisk_bytes?: number;
     }
   | { readonly type: "breakdown"; readonly at: string; readonly items: readonly BreakdownItem[] }
-  | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number };
+  | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number }
+  | StorageDecisionLine;
 
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const historyDir = (dir: string): string => join(dir, HISTORY_DIR);
@@ -332,11 +334,20 @@ export type StorageMonitorDeps = {
   procVersion?: () => Promise<string>;
 };
 
+/** 最後に測った値 */
+export type StorageReading = { readonly target: StorageTarget; readonly freeBytes: number; readonly totalBytes: number; readonly atMs: number };
+
 export type StorageMonitor = {
   /** 測る時刻が来ていれば、測って記録し、段階を決め直す。前の回が終わっていなければ何もしない */
   tick(): Promise<void>;
+  /** 時刻を待たずに測り直す（片付けた後・予備タンクを作る前）。前の回が動いていれば、それが終わるのを待つ。測れなければ null */
+  measureNow(): Promise<StorageReading | null>;
   /** 今の段階。まだ測っていなければ null */
   stage(): StorageStage | null;
+  /** 片付けの判断（消したもの・残したものと理由）を推移の記録に足す（storage-asks.ts） */
+  record(line: StorageDecisionLine): Promise<void>;
+  /** 増えた原因。内訳のうち 1 時間に増えた量の多いもの 3 つ。1 時間前の内訳が無ければ、今の量の多いもの 3 つ */
+  causes(): readonly Cause[];
   /** ハートビートに載せる、最後に測った値と段階。まだ測っていなければ null */
   report(): MachineStorage | null;
   /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
@@ -346,7 +357,8 @@ export type StorageMonitor = {
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
 export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   const fsStat: StatFs = deps.statfs ?? (async (path) => await statfs(path));
-  let running = false;
+  let running: Promise<void> | null = null;
+  let reading: StorageReading | null = null;
   let lastSampleAtMs: number | null = null;
   let lastBreakdownAtMs: number | null = null;
   let lastTarget: StorageTarget | null = null;
@@ -553,6 +565,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       deps.logger.warn("storage_unmeasured", { kind: target.kind });
       return;
     }
+    reading = { target, freeBytes: smallest.free, totalBytes: smallest.total, atMs: nowMs };
     samples ??= await readSamples(deps.dir, nowMs - FORECAST_WINDOW_MS, nowMs);
     const previous = samples.at(-1);
     samples = [...samples.filter((s) => s.atMs >= nowMs - FORECAST_WINDOW_MS), { atMs: nowMs, freeBytes: smallest.free }];
@@ -591,21 +604,46 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     await write(lines, nowMs);
   };
 
+  const measureOnce = async (nowMs: number): Promise<void> => {
+    lastSampleAtMs = nowMs;
+    try {
+      await measure(nowMs);
+    } catch (error) {
+      deps.logger.warn("storage_unmeasured", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+    }
+  };
+  const start = (nowMs: number): Promise<void> => {
+    const current = measureOnce(nowMs).finally(() => {
+      running = null;
+    });
+    running = current;
+    return current;
+  };
+
   return {
     tick: async () => {
       const nowMs = deps.now();
-      if (running || (lastSampleAtMs !== null && nowMs - lastSampleAtMs < SAMPLE_EVERY_MS)) return;
-      running = true;
-      lastSampleAtMs = nowMs;
-      try {
-        await measure(nowMs);
-      } catch (error) {
-        deps.logger.warn("storage_unmeasured", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
-      } finally {
-        running = false;
-      }
+      if (running !== null || (lastSampleAtMs !== null && nowMs - lastSampleAtMs < SAMPLE_EVERY_MS)) return;
+      await start(nowMs);
+    },
+    measureNow: async () => {
+      if (running !== null) await running;
+      const before = reading;
+      await start(deps.now());
+      return reading === before ? null : reading;
     },
     stage: () => (measured ? memory.stage : null),
+    record: async (line) => await write([line], deps.now()),
+    causes: () => {
+      const latest = breakdowns.at(-1);
+      if (latest === undefined) return [];
+      const base = [...breakdowns].reverse().find((b) => b.atMs <= latest.atMs - HOUR_MS);
+      const grown = latest.items.map((item) => ({ name: item.name, bytes: base === undefined ? item.bytes : item.bytes - (base.items.find((b) => b.name === item.name)?.bytes ?? 0) }));
+      return grown
+        .filter((c) => c.bytes > 0)
+        .sort((a, b) => b.bytes - a.bytes)
+        .slice(0, 3);
+    },
     report: () => {
       if (latest === null) return null;
       const top = [...(breakdowns.at(-1)?.items ?? [])].sort((a, b) => b.bytes - a.bytes).slice(0, STORAGE_TOP_MAX);

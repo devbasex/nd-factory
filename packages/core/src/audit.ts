@@ -3,7 +3,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditGithub, type AuditRow, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditGithub, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -16,7 +16,7 @@ import { classifyFailure } from "./retry.ts";
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
-export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep";
+export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep" | "migration";
 
 export type AuditResult = {
   // ok（すべての要素が成功）・partial（一部の要素が失敗）・rejected（要求全体を断った）
@@ -29,9 +29,12 @@ export type AuditResult = {
 // 要求の主体でなく、サーバーが自分で決めて行ったこと（同じ問いへの前の答えを送り直すなど）の主体
 export type SystemActor = { readonly kind: "system" };
 
+// 運用者が起こす移行（表の移しの関数。最初の SaaS オーナーを付けるなど）の主体
+export type MigrationActor = { readonly kind: "migration" };
+
 export type AuditActor = {
   // 決まらなかった 401 は null
-  readonly principal: Principal | SystemActor | null;
+  readonly principal: Principal | SystemActor | MigrationActor | null;
   // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
   // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
@@ -59,6 +62,8 @@ export type AuditEntry = {
   readonly settings?: readonly AuditSetting[];
   // GitHub の仲立ちの記録の要素だけが持つ
   readonly github?: AuditGithub;
+  // SaaS 管理の変更。持つ行は区切り SAAS に置く
+  readonly saas?: readonly AuditSaasChange[];
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -109,6 +114,7 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "github":
     case "patrol":
     case "system":
+    case "migration":
       return { kind: p.kind, ...mcp };
   }
 }
@@ -148,6 +154,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),
     ...(entry.github === undefined ? {} : { github: entry.github }),
+    ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,

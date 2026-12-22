@@ -8,12 +8,16 @@ import { createDeviceKey } from "../../src/keystore.ts";
 import type { RuntimeLogger } from "../../src/logs.ts";
 import { createLogger } from "@nd-factory/core/log";
 import { runCommand, type RunDeps } from "../../src/run.ts";
+import type { ReserveKeeper } from "../../src/storage-recovery.ts";
 import { readState, writeState, type RuntimeState } from "../../src/state.ts";
 import { fakeIo, MACHINE_ID, TOKEN, type FakeIo } from "../support.ts";
 import { createFakeClock, type FakeClock } from "./clock.ts";
 import { startMachineServer, type MachineServer, type MachineServerOptions } from "./machine-server.ts";
 import { fakeDocker, makeContainer, type FakeDocker } from "./collector.ts";
 import type { FakeHome } from "./sessions.ts";
+
+/** 予備タンクを確かめた後の見張り。予備タンクを扱わないテストは、通常のコンテナをいつも起こせる */
+const OPEN_RESERVE: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (docker) => docker };
 
 // `run` を、一時のディレクトリ・偽の HTTP のサーバー・手で進める時計で動かす道具。
 // 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）
@@ -145,6 +149,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
         sleep,
         collector: createCollectorContext(docker.run, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
+        reserveKeeper: OPEN_RESERVE,
         ...deps,
       }).finally(() => {
         busy = false;

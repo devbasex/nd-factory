@@ -3,6 +3,7 @@ covers:
   - ".gitleaks.toml"
   - ".githooks/pre-commit"
   - ".github/workflows/leak-check-secret.yml"
+  - ".github/workflows/leak-check-push.yml"
   - "tools/checks/export-tree.sh"
   - "tools/checks/install-gitleaks.sh"
   - "tools/checks/leak-scan-secret.sh"
@@ -19,7 +20,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 規則 | `.gitleaks.toml`・`tools/checks/gitleaks-default.toml` | 秘密の形と、アカウントの番号・ARN・端点などの形 |
-| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-secret.yml` | 実際の値の規則を足して探す |
+| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-secret.yml`・`.github/workflows/leak-check-push.yml` | 実際の値の規則を足して探す。`leak-check-push.yml` は `main` と `develop` への push ごとに動く（`develop` への push では全体の `ci` を流さないので、`ci.yml` と別のワークフローにしてある） |
 | 手元 | `.githooks/pre-commit`・`staged-leak-scan.sh`・`src/hooks-path.ts` | commit しようとする中身だけを探す |
 | 道具 | `install-gitleaks.sh`・`export-tree.sh` | 版を固定し、配布元のチェックサムで確かめて入れる・木と履歴を取り出す |
 | 呼び出しの見本 | [leak-check-caller.yml](../../operations/leak-check-caller.yml) | 非公開のリポジトリに写して使うワークフロー。探しが成功したときだけ、公開の head に成功のステータスを付ける |

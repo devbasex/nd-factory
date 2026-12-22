@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, ROUTES } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -26,7 +26,7 @@ import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -43,7 +43,8 @@ import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
-import { HeldListDialog } from "../screens/held-list.tsx";
+import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
+import { recheckHeld } from "../screens/shared/held-recheck.ts";
 import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
@@ -54,6 +55,7 @@ import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -168,8 +170,9 @@ function AllowFailedBanner() {
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
-// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
-function Banner({ online }: { online: boolean }) {
+// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い。
+// 結果の分からない直の送信の記録は、ページを開いたとき・つながったとき・一覧を開いたときに確かめ直す（held-recheck.ts）
+function Banner({ online, io, send, places }: { online: boolean; io: ScreenIo; send: ApiSender; places: HeldPlaces }) {
   const view = useContext(DeviceContext);
   const problem = useContext(DeviceProblemContext);
   const signout = useContext(SignoutContext);
@@ -177,6 +180,21 @@ function Banner({ online }: { online: boolean }) {
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
   const { t } = useI18n();
+  const { pathname, search } = useLocation();
+  // このタブで確かめ直している間は、重ねて始めない
+  const checking = useRef<Promise<void> | null>(null);
+  const recheck = useCallback((): Promise<void> => {
+    if (view === undefined || io.device === null) return Promise.resolve();
+    checking.current ??= recheckHeld({ io, send, list: view.heldItems, locks: navigator.locks, blind: window.localStorage, returnTo: `${pathname}${search}` })
+      .catch(() => {})
+      .finally(() => {
+        checking.current = null;
+      });
+    return checking.current;
+  }, [view, io, send, pathname, search]);
+  useEffect(() => {
+    if (online) void recheck();
+  }, [online, recheck]);
   // 取り下げは拒まれると送る列から消え、保留の件にも残らないので、画面を離れていても分かるように帯に理由を出す
   const notices = (view === undefined ? [] : state.results)
     .filter((r) => r.kind === "rejected" && r.operation === WITHDRAW)
@@ -202,6 +220,8 @@ function Banner({ online }: { online: boolean }) {
           quarantined={state.quarantined}
           open={open}
           read={view.readHeld}
+          recheck={recheck}
+          places={places}
           authzMark={state.authzMark}
           onClose={() => setOpen(false)}
           onChanged={changed}
@@ -452,8 +472,10 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
+        // 承認の依頼の答えに出る名前は、表示名、無ければ利用者の ID（API の answered_by_name と同じ決め方）
+        selfName: () => (state.self.kind === "ok" ? state.self.user.display_name || state.self.user.id : null),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm, state.self],
   );
 }
 
@@ -484,6 +506,26 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
     >
       {children(used)}
     </ErrorBoundary>
+  );
+}
+
+// 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く
+const SESSION_ROUTE = ROUTES.find((route) => route.id === "R17")!;
+
+/**
+ * チャットのタブ（パネルの配置で描く幅。docs/nd-factory/panel-layout.md の「セッションのタブ」）の 1 つの会話。
+ * URL の会話を描く R17 の部品と同じクライアント・枠の値・読み直しの境目で、タブの会話を描く
+ */
+function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: ReadyState; io: ScreenIo; ids: SessionIds }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
+  const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
   );
 }
 
@@ -522,6 +564,7 @@ function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; stat
 }
 
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+  const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const { search } = useLocation();
@@ -537,6 +580,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
+  // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
+  const [bannerSend] = useState(() => deps.sender(state.api));
+  const heldPlaces = { projectNames: frame.projectNames, projectTeams: frame.projectTeams };
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
@@ -614,11 +660,17 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
+      sessions={{
+        current: openConversationOf(route.id, params),
+        render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
+        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        pageTitle: i18n.t(route.titleKey),
+      }}
       banner={
         <>
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
-          <Banner online={online} />
+          <Banner online={online} io={io} send={bannerSend} places={heldPlaces} />
         </>
       }
     >

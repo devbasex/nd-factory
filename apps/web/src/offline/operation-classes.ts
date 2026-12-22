@@ -111,6 +111,10 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "organizers.close": ONLINE,
   "organizers.resume": ONLINE,
   "issue_requests.create": ONLINE,
+  // SaaS 管理の書く操作は、確定の直前の SaaS オーナーの確かめに頼るので、つながってから押す（feature-toggles.md の「権限と記録」）
+  "saas_owners.add": ONLINE,
+  "saas_owners.remove": ONLINE,
+  "saas_flags.update": ONLINE,
 };
 
 // 表に無い操作は、つながっていないと押せない側に倒す

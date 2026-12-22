@@ -84,8 +84,10 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
-// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）
-export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
+// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）。
+// storage_reserving は、Docker は動いているが予備タンクを確かめる前で、コンテナを起こさない。docker_not_restarted は、満杯で止まった Docker を
+// 決めた回数で起こせずに止めた（docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）
+export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old", "storage_reserving", "docker_not_restarted"]);
 export type ContainerHostState = z.infer<typeof containerHostState>;
 
 // 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
@@ -599,8 +601,12 @@ export const sessionProblemCode = z.enum([
   "visibility_changed",
   "hand_failed",
   "hand_unknown",
-  // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
+  // 再起動の停止の後か、満杯で Docker が止まった後の再開を、再開の照らしで断った。text は断った理由
   "resume_refused",
+  // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
+  "machine_stopped",
+  // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）
+  "storage_reserving",
   // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
   "storage_low",
 ]);
@@ -820,6 +826,9 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 指示の無いまま、マシンのコンテナが止まったと分かった時刻（Docker が落ちたなど。#1762）。人が止めたセッションには無い。
+  // nd ランタイムが頼む再開は、この印のある停止中のセッションにだけ当てる。次の指示か、動いていると分かったときに消す
+  fell_at: utcDateTime.optional(),
   // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
   // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
   standby_at: utcDateTime.nullable().optional(),
@@ -968,6 +977,9 @@ export const queueRun = z.strictObject({
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
+  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue を計画が待たせているか（NDF が付ける条件待ちのラベル `ndf: waiting` か、切り出した Issue のラベル
+  // `ndf: watch` がある）。settled と同じ読み方で読めて、ラベルがあるときだけ付く。前の nd ランタイムは送らない（#1864）
+  held: z.literal(true).optional(),
   // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
   since: utcDateTime.optional(),
   ...queueSlotShape,

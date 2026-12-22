@@ -9,7 +9,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import type { CloudSigner } from "../cloud-oidc/tokens.ts";
 import { type IssuedCloudTokens, issueCloudTokens } from "./cloud-tokens.ts";
-import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, type SecretsGivenNotice, sessionReportsCreate, sessionSecretsWanted } from "./containers.ts";
+import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, type SecretsGivenNotice, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "./containers.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainerDocumentPlaces, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
@@ -77,8 +77,12 @@ export type LocalMachineRoutes = {
   readonly inputResultsCreate: typeof inputResultsCreate;
   // 終わった入力の画像を一時置き場から消す。結果の書き込みが確定した後に呼ぶ
   readonly removeInputImages: (ended: readonly LocalInputRow[]) => Promise<void>;
-  // セッションのコンテナとキュー（containers.ts）。この 4 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
+  // セッションのコンテナとキュー（containers.ts）。この 5 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly containersHeartbeat: typeof containersHeartbeat;
+  // 満杯で Docker が止まる前に動いていたセッションの再開（#1762）。containersHeartbeat の後に呼び、行ごとに自分で書く
+  readonly sessionsResume: (ctx: Parameters<typeof sessionsResume>[1], ident: Parameters<typeof sessionsResume>[2], sessionIds: readonly string[]) => ReturnType<typeof sessionsResume>;
+  // 休ませた PC を戻したときの、止めたセッションの再開（pc-stop.md の「戻す」）
+  readonly restedResumes: typeof restedResumes;
   readonly queuesHeartbeat: typeof queuesHeartbeat;
   // 順番待ちの並び順の指示（#1580）。渡すのは読むだけ。結果の受け取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly queueOrdersWanted: typeof queueOrdersWanted;
@@ -147,7 +151,7 @@ const registerOf =
   };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, queueOrdersWanted, queueOrderResults, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, secretTransferPlansCreate, hasGithubRequests, githubRequestsUpdate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, runTalkViewed, runTalkChunkCreate, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds), restedResumes, queuesHeartbeat, queueOrdersWanted, queueOrderResults, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, secretTransferPlansCreate, hasGithubRequests, githubRequestsUpdate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, runTalkViewed, runTalkChunkCreate, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
