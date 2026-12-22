@@ -49,18 +49,19 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
 | `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
-| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | `docs/nd-factory/glossary.json` と `docs/nd-factory/glossary/terms/<語>.json` |
+| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
 - **書き足すときは、既存の断片に行を足さず、前後の順番の間の数で `<順番>-<Issue の番号>.md` を足す**。直す・消すときは、その断片を直す・消す
 - **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
 - 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
+- **設計の Pull Request は、設計書・モック・新しい断片・新しい語のファイルだけを足す**。承認を待つ間に `develop` が進んでも、同じファイルを変えないので、衝突を解かずにマージできる
 - **断片に分けた文書は、2 週間で 100 回以上変わった文書である**（2026-12-21 に履歴で数えた。`detail/contracts.md` などの次の文書は 90 回に届かない）。ほかの文書も、衝突が多くなったら `ndf records docs split <文書>` で分け、この表に足す
 - まとめの文書は、次の版上げまで断片より古い。検査は断片を読み、古いことでは落とさない。最新の全体は、手元で `ndf records docs build` と `ndf records glossary render` を打って読み、変わったまとめの文書をコミットせずに戻す。GitHub Pages へは、公開の前にその場で組み立てて出す（[文書の公開](ci.md#文書の公開)）
 - **組み立ては、版上げの Pull Request に入る**。`.ndf/release.json` の段階 `prepare` に `ndf records docs build` と `ndf records glossary render` を置き、NDF の `ndf run --release` がバージョンと同じコミットに入れる。手で組み立てる Pull Request は出さない。`main` を `develop` へ戻す Pull Request で、`develop` のまとめの文書も新しくなる
 - 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す
 
-まとめの文書を直に変えた Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。版上げ（`release/v…`）と `main` を戻す Pull Request は、ブランチの名前で見分けて除く。
+まとめの文書を直に変えた Pull Request と、`glossary.json` へ新しい語を足した Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。今ある語を直す・消すだけなら落とさない。落ちたときに出るものは [CI の異常系](ci.md#異常系) にある。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。版上げ（`release/v…`）と `main` を戻す Pull Request は、ブランチの名前で見分けて除く。
 
 作り直しだけで解ける生成物の衝突は、[マージで作り直すファイル](#マージで作り直すファイル) のとおり NDF が解く。
 

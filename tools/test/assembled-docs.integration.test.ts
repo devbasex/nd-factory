@@ -8,7 +8,7 @@ import { fragmentsOf } from "@nd-factory/contracts/docs-fragments";
 import { requireBinary } from "./support/require-binary.ts";
 import { useTempTree, write } from "./support/temp-tree.ts";
 
-// 断片からの組み立てと、並行する 2 本のブランチの合わせと、まとめの文書を直に変えたかの検査を、本物の ndf と git で確かめる結合テスト（#1825・#1838）。
+// 断片からの組み立てと、並行する 2 本のブランチの合わせと、まとめの文書を直に変えたかの検査を、本物の ndf と git で確かめる結合テスト（#1825・#1838・#1916）。
 // ndf は PATH から起こす。ci.yml の check が固定の点（ndf-pin.json）の NDF を置いてから打つ
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -69,7 +69,7 @@ const read = (root: string, path: string) => readFileSync(join(root, path), "utf
 
 /** `root` の git で、ブランチ `branch` が develop から直に変えたまとめの文書 */
 function findings(root: string, branch: string): string[] {
-  return assembledFindings(
+  const found = assembledFindings(
     (args) => {
       const got = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       return { status: got.status, stdout: got.stdout };
@@ -78,6 +78,7 @@ function findings(root: string, branch: string): string[] {
     branch,
     branch,
   );
+  return found === null ? [] : [...found.documents, ...found.terms].map(({ path }) => path);
 }
 
 /** develop から `branch` を切り、ファイルを書いてコミットする */
@@ -168,5 +169,52 @@ describe("まとめの文書を直に変えたかの検査（#1838）", () => {
     expect(findings(root, "run/1")).toEqual([`${DOCS}/detail/machines.md`, `${DOCS}/glossary.md`]);
     expect(findings(root, "release/v2026.12.22-0000")).toEqual([]);
     expect(findings(root, "main")).toEqual([]);
+  });
+});
+
+/** 設計の Pull Request が足すファイル（設計書・モック・README と design.md とモックの索引の断片・用語） */
+const designFiles = (name: string) => ({
+  [`${DOCS}/${name}.md`]: `# 作り物の設計 ${name}\n`,
+  [`${DOCS}/mock/${name}/README.md`]: `# 作り物のモック ${name}\n`,
+  [`${DOCS}/fragments/README/00400-${name}.md`]: `| 作り物の設計 ${name} | [${name}](${name}.md) |\n`,
+  [`${DOCS}/fragments/design/00150-${name}.md`]: `作り物の段落 ${name}。\n`,
+  [`${DOCS}/fragments/mock/README/00400-${name}-README.md`]: `| 作り物のモック ${name} | [${name}/](${name}/README.md) |\n`,
+  [`${DOCS}/glossary/terms/作り物の語 ${name}.json`]: term(`作り物の語 ${name}`),
+});
+
+describe("承認を待つ設計の Pull Request（#1916）", () => {
+  beforeAll(() => {
+    requireBinary(spawnSync("ndf", ["--version"], { encoding: "utf8" }), "ndf が PATH に無い");
+  });
+
+  it("待つ間に別の設計と版上げが develop へ入っても、衝突せずにマージでき、README・design.md・モックの索引・用語集に両方が載る", () => {
+    const root = repo();
+    const assemble = () => {
+      run(root, "ndf", "records", "docs", "build");
+      run(root, "ndf", "records", "glossary", "render");
+    };
+    branchWith(root, "run/1", designFiles("waiting"));
+    branchWith(root, "run/2", designFiles("merged-first"));
+    git(root, "checkout", "-q", "develop");
+    git(root, "merge", "-q", "--no-ff", "-m", "run/2", "run/2");
+    assemble();
+    commit(root, "版上げ");
+    expect(findings(root, "run/1")).toEqual([]);
+    git(root, "merge", "-q", "--no-ff", "-m", "run/1", "run/1");
+    assemble();
+    for (const name of ["waiting", "merged-first"]) {
+      expect(read(root, `${DOCS}/README.md`)).toContain(`| 作り物の設計 ${name} |`);
+      expect(read(root, `${DOCS}/design.md`)).toContain(`作り物の段落 ${name}。`);
+      expect(read(root, `${DOCS}/mock/README.md`)).toContain(`| 作り物のモック ${name} |`);
+      expect(read(root, `${DOCS}/glossary/platform.md`)).toContain(`作り物の語 ${name}`);
+    }
+  });
+
+  it("用語集の 1 つのファイルへ語を足したブランチを挙げる", () => {
+    const root = repo();
+    const source = JSON.parse(read(root, `${DOCS}/glossary.json`)) as { terms: unknown[] };
+    source.terms.push(JSON.parse(term("作り物の語 D")));
+    branchWith(root, "run/1", { [`${DOCS}/glossary.json`]: `${JSON.stringify(source, null, 2)}\n` });
+    expect(findings(root, "run/1")).toEqual([`${DOCS}/glossary.json の「作り物の語 D」`]);
   });
 });
