@@ -2639,6 +2639,25 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
   });
 
+  it("仲立ちがつなぐのは、動いているミッションのセッションだけ。GitHub のログインは、ネットワークの無い一時のコンテナで読む（#1597）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const listed: CommandRunner = async (args, opts) => (args[0] === "ps" ? ok(`${SES} acme/ndf-home mission/${SES}\n${SES2} acme/ndf-home notes\n`) : await docker.runner(args, opts));
+    const seen: string[][] = [];
+    expect(await manager({ ...docker, runner: async (args, opts) => (seen.push([...args]), await listed(args, opts)) }).missions()).toEqual([{ sessionId: SES, home: "acme/ndf-home" }]);
+    expect(seen[0]?.join(" ")).toContain("label=dev.nd-factory.consult-repo");
+    // イメージがまだ無ければ組み立てず、読めないものとする
+    expect(await m.githubToken()).toBeNull();
+    await process(m, consulting());
+    docker.scripts["github-token"] = ok("example-login-value\n");
+    expect(await m.githubToken()).toBe("example-login-value");
+    const step = oneOffs(docker).at(-1);
+    expect(step).toMatchObject({ step: "github-token", offline: true });
+    expect(step?.mounts).toHaveLength(1);
+    docker.scripts["github-token"] = bad(10, "GitHub にログインしていません");
+    expect(await m.githubToken()).toBeNull();
+  });
+
   it("相談のコンテナにリポジトリとブランチのラベルを付け、差分はログインもネットワークも無い一時のコンテナで作る（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3181,6 +3200,8 @@ esac
     await writeFile(join(root, "screen"), screen);
     await writeFile(join(bin, "tmux"), `#!/bin/bash\ncat "${root}/screen"\n`, { mode: 0o755 });
     for (const name of ["sh", "node", "sleep"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    // 会話の始まりを見る回数だけ子を起こすと、混んだマシンで時間切れになる。1 回見て諦めた後の判断を確かめる
+    await writeFile(join(bin, "seq"), "#!/bin/bash\necho 1\n", { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const result = await new Promise<{ code: number; output: string }>((resolve) =>
       execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), output: stdout + stderr })),

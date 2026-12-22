@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
@@ -80,6 +80,9 @@ export type MachineServer = {
   secretScans: string[];
   /** 受けた候補の要求 */
   secretScanResults: SecretScanResultsRequest[];
+  /** GitHub の仲立ちから受けた知らせと、次に返す答え（公開の文は 1 回だけ渡す） */
+  githubUpdates: GithubRequestsRequest[];
+  githubAnswer: Pick<GithubRequestsResponse, "grants" | "publications">;
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -129,6 +132,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     settingReports: [],
     secretScans: [],
     secretScanResults: [],
+    githubUpdates: [],
+    githubAnswer: { grants: [], publications: [] },
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
@@ -169,6 +174,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       // 本物のサーバーと同じく、戻している途中の印を受けたら、その世代を返す
       const stop = parsed.data.stop;
       return reply(res, 200, { ...(stop?.phase === "starting" ? { stop_seen: stop.generation } : {}), request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), ...(server.settlesResumes && parsed.data.resume_sessions !== undefined ? { resumes_settled: parsed.data.resume_sessions } : {}), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/github_requests/update")) {
+      server.githubUpdates.push(githubRequestsRequest.parse(json));
+      const { publications } = server.githubAnswer;
+      server.githubAnswer = { ...server.githubAnswer, publications: [] };
+      return reply(res, 200, { grants: server.githubAnswer.grants, publications, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_scans/list")) return reply(res, 200, { scans: server.secretScans.map((scan_id) => ({ scan_id })), request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_scans/update")) {

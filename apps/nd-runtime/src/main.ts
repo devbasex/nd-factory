@@ -15,6 +15,7 @@ import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { type PcStopDeps, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { editorFilesCommand } from "./editor-files.ts";
+import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
@@ -70,6 +71,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
+  github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -168,6 +170,7 @@ const COMMANDS = new Map<string, Command>([
       return await collectCommand(root, io.stdin, stdout);
     },
   ],
+  ["github-gate", noArgs(async (io, deps) => await githubGateCommand(io.stdin, deps.stdout ?? process.stdout))],
   [
     "install",
     async (rest, io) => {
