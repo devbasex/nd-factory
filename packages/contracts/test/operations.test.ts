@@ -91,8 +91,7 @@ const SHAPED: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
-  "machine_stops.create",
-  "machine_starts.create",
+  "machine_storage_alerts.acknowledge",
   "machine_registrations.get",
   "machine_registrations.create",
   "machine_registrations.confirm_code",
@@ -125,6 +124,8 @@ const SHAPED: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "github_requests.list",
+  "github_requests.answer",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -153,6 +154,7 @@ const SHAPED: readonly string[] = [
   "spend_caps.update",
   "audit_records.list",
   "feature_flags.get",
+  "saas_users.get",
   "saas_flags.list",
   "saas_flags.update",
   "saas_owners.list",
@@ -233,12 +235,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 153 と自分向けの 30 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(153);
-    expect(SELF_ROUTES).toHaveLength(30);
-    expect(userOps).toHaveLength(153);
-    expect(selfOps).toHaveLength(30);
-    expect(OPERATIONS).toHaveLength(183);
+  it("利用者向けの 155 と自分向けの 31 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(155);
+    expect(SELF_ROUTES).toHaveLength(31);
+    expect(userOps).toHaveLength(155);
+    expect(selfOps).toHaveLength(31);
+    expect(OPERATIONS).toHaveLength(186);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -408,8 +410,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machine_concurrency.update": ["machine_id"],
   "machine_runtime.update": ["machine_id"],
   "machine_auto_update.update": ["machine_id"],
-  "machine_stops.create": ["machine_id"],
-  "machine_starts.create": ["machine_id"],
+  "machine_storage_alerts.acknowledge": ["machine_id"],
   "dev_containers.update": ["machine_id", "docker_container_id"],
   "session_containers.create": "item",
   "machine_registrations.create": "item",
@@ -488,6 +489,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "secrets.update": ["secret_id"],
   "secrets.delete": ["secret_id"],
   "secret_scans.create": ["machine_id"],
+  "github_requests.answer": ["request_id"],
   "secret_transfers.create": ["machine_id"],
 };
 

@@ -519,15 +519,8 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine_stops/create",
-    "operation": "machine_stops.create",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine_starts/create",
-    "operation": "machine_starts.create",
+    "path": "/v1/machine_storage_alerts/acknowledge",
+    "operation": "machine_storage_alerts.acknowledge",
     "endpoint": "user"
   },
 
@@ -757,6 +750,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/github_requests/list",
+    "operation": "github_requests.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/github_requests/answer",
+    "operation": "github_requests.answer",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auths/get",
     "operation": "ndf_auths.get",
     "endpoint": "user"
@@ -962,6 +969,13 @@
     "method": "POST",
     "path": "/v1/feature_flags/get",
     "operation": "feature_flags.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_users/get",
+    "operation": "saas_users.get",
     "endpoint": "user"
   },
 
@@ -1270,6 +1284,13 @@
     "method": "POST",
     "path": "/v1/machine/run_talk_messages/create",
     "operation": "machine.run_talk_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/github_requests/update",
+    "operation": "machine.github_requests.update",
     "endpoint": "machine"
   },
 

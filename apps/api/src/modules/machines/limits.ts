@@ -4,8 +4,8 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
-import { stopView } from "./machine-stops.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
+import { silenceViewOf } from "./storage-alerts.ts";
 import { compareVersions } from "./version.ts";
 
 // 手元のマシンの量の上限と、machines.list の 1 行の導き方。行を読み書きしない
@@ -84,7 +84,7 @@ export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
 }
 
 // ハートビートで受けた、マシンの今の様子の列のうち、まだ受けていなければ null にするもの
-const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "container_concurrency", "machine_concurrency"] as const;
+const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "container_concurrency", "machine_concurrency"] as const;
 
 type OrNull<T, K extends keyof T> = { [P in K]-?: Exclude<T[P], undefined> | null };
 
@@ -128,12 +128,18 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     enabled_team_ids: reported.enabled_team_ids,
     containers: reported.containers,
     free_memory_bytes: reported.free_memory_bytes,
+    storage: reported.storage,
+    reserve_missing: row.reserve_missing ?? false,
+    offline_reason: reported.offline_reason,
+    storage_alert: row.storage_alert == null ? null : { level: row.storage_alert.level, acknowledged_at: row.storage_alert.acknowledged_at },
+    storage_silence: silenceViewOf(row, nowMs),
+    storage_unmeasured: row.storage_unmeasured ?? false,
+    docker_settings_blocked: row.docker_settings_blocked ?? false,
     container_concurrency: reported.container_concurrency,
     machine_concurrency: reported.machine_concurrency,
     dev_container_input: row.dev_container_input ?? false,
     input_images: supportsFeature(row, "images"),
     response_unverified_at: responseUnverifiedOf(row, nowMs),
-    stop: stopView(row),
     runtime_update: runtimeUpdateView(row, release, nowMs),
   };
 }

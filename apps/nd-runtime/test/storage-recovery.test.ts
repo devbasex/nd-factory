@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandRunner, StreamRunner } from "../src/command.ts";
 import type { StorageTarget } from "../src/storage.ts";
-import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper, startsContainer } from "../src/storage-recovery.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, startsContainer } from "../src/storage-recovery.ts";
 import type { Reserve } from "../src/storage-reserve.ts";
 
 // 予備タンクが無い間の判定と、満杯で Docker が止まったときの復旧（#1715。docs/nd-factory/disk-space.md の「予備タンクが無い間」「Docker が止まったときの復旧」）
@@ -128,6 +128,8 @@ describe("満杯で Docker が止まったときの復旧", () => {
     expect(w.events).toEqual(["reserve_released", "docker_restart", "docker_restart", "docker_restart"]);
     expect(w.keeper.hostState("docker_unavailable")).toBe("docker_not_restarted");
     expect(w.keeper.allowed()).toBe(false);
+    // 予備タンクが無い知らせを出す（#1763）
+    expect(w.keeper.reserveMissing()).toBe(true);
     // 止めた後は、起こし直しを繰り返さない
     await w.tick();
     expect(w.events.filter((e) => e === "docker_restart")).toHaveLength(3);
@@ -156,21 +158,52 @@ describe("満杯で Docker が止まったときの復旧", () => {
       for (let i = 0; i < 4; i += 1) await w.tick();
       expect(w.events).toEqual([]);
       expect(w.keeper.hostState("docker_unavailable")).toBe("docker_unavailable");
+      // Docker が止まっていることは知らせるが、予備タンクが無いとはしない（#1763）
+      expect([w.keeper.dockerStopped(), w.keeper.reserveMissing()]).toEqual([true, false]);
     }
+  });
+});
+
+describe("止まる前に動いていたセッションの再開の依頼", () => {
+  const of = (id: string, state: "running" | "stopped") => ({ session_id: id, state });
+
+  it("Docker を使えて止まっていると分かった回にだけ頼み、済んだと返るまで持つ", () => {
+    const resumes = createSessionResumes();
+    expect(resumes.due()).toBe(false);
+    resumes.ask(["ses_a", "ses_b"]);
+    expect(resumes.due()).toBe(true);
+    expect(resumes.next(undefined)).toEqual([]);
+    expect(resumes.due()).toBe(false);
+    expect(resumes.next({ state: "storage_reserving", sessions: [of("ses_a", "stopped")] })).toEqual([]);
+    const both = { state: "ready" as const, sessions: [of("ses_a", "stopped"), of("ses_b", "stopped")] };
+    expect(resumes.next(both)).toEqual(["ses_a", "ses_b"]);
+    resumes.settled(["ses_a"]);
+    expect(resumes.next(both)).toEqual(["ses_b"]);
+  });
+
+  it("もう動いているか、消えたセッションは頼まずに忘れる", () => {
+    const resumes = createSessionResumes();
+    resumes.ask(["ses_a", "ses_b", "ses_c"]);
+    expect(resumes.next({ state: "ready", sessions: [of("ses_a", "running"), of("ses_c", "stopped")] })).toEqual(["ses_c"]);
+    expect(resumes.next({ state: "ready", sessions: [of("ses_a", "stopped"), of("ses_c", "stopped")] })).toEqual(["ses_c"]);
   });
 });
 
 describe("予備タンクが無い間", () => {
   it("初めての PC で空きが足りない間は、3 回片付けて待ち、通常のコンテナを動かさない。空きが戻れば作ってから許す", async () => {
     const w = world({ free: 25 });
+    // 確かめる前は、予備タンクが無いと知らせない（#1763）
+    expect(w.keeper.reserveMissing()).toBe(false);
     await w.tick();
     expect(w.events).toEqual(["cleanup", "cleanup", "cleanup"]);
     expect(w.keeper.allowed()).toBe(false);
     expect(w.keeper.hostState("ready")).toBe("storage_reserving");
+    expect(w.keeper.reserveMissing()).toBe(true);
     w.setFree(40);
     await w.tick();
     expect(w.events.at(-1)).toBe("reserve_created");
     expect(w.keeper.allowed()).toBe(true);
+    expect(w.keeper.reserveMissing()).toBe(false);
   });
 
   it("置いた予備タンクが消えたら、作り直すまで通常のコンテナを動かさない", async () => {

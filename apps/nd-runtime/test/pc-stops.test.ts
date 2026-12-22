@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { createStopOrders, isMachineStopped, type PcStopDeps, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine, type StopMark } from "../src/pc-stops.ts";
+import { createStopOrders, isMachineStopped, type PcStopDeps, quitMachine, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine, type StopMark, writeRunning } from "../src/pc-stops.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「テストで確かめること」）。偽の Docker で、止める順と、触れるコンテナを確かめる
@@ -90,6 +90,8 @@ function depsOf(docker: FakeDocker, over: Partial<PcStopDeps> = {}): PcStopDeps 
     collectorName: COLLECTOR,
     docker: docker.runner,
     reserveReady: async () => true,
+    disableService: async () => true,
+    enableService: async () => true,
     out: (line) => void lines.push(line),
     now: () => now,
     wait: async (ms) => {
@@ -364,5 +366,88 @@ describe("フロントから受けた休ませる・戻す（#1769）", () => {
     await fromPc.orders.recover();
     await settled(fromPc.orders);
     expect(other.calls).toEqual([]);
+  });
+});
+
+describe("nd-factory を終了する（quit）と戻す（start）", () => {
+  /** 常駐サービスの偽物。止めると PC の起動で起きなくなり、戻すと起きる */
+  const service = () => {
+    const state = { enabled: true, events: [] as string[] };
+    return {
+      state,
+      over: {
+        disableService: async () => {
+          state.events.push("disable");
+          state.enabled = false;
+          return true;
+        },
+        enableService: async () => {
+          state.events.push("enable");
+          state.enabled = true;
+          return true;
+        },
+      } satisfies Partial<PcStopDeps>,
+    };
+  };
+
+  it("休ませるのと同じに止めて止まったことを確かめてから、常駐サービスを止めて PC の起動で起きないようにし、start で常駐を戻してから戻す", async () => {
+    const docker = fakeDocker();
+    const s = service();
+    const deps = depsOf(docker, s.over);
+
+    expect(await quitMachine(deps, { force: false })).toBe(0);
+    expect(prepared(docker).sort()).toEqual([`nd-${RUNNING_A}`, `nd-${RUNNING_B}`]);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+    expect(s.state).toEqual({ enabled: false, events: ["disable"] });
+    expect(await readStopMark(dir)).toMatchObject({ kind: "quit", phase: "stopped" });
+    expect(deps.lines.at(-1)).toContain("PC を起動し直しても、常駐サービスは起動しません");
+
+    expect(await startMachine(depsOf(docker, s.over))).toBe(0);
+    expect(s.state).toEqual({ enabled: true, events: ["disable", "enable"] });
+    expect(docker.containers.get(COLLECTOR)?.running).toBe(true);
+    const mark = await readStopMark(dir);
+    expect(mark).toMatchObject({ kind: "quit", phase: "starting" });
+    expect(mark?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B]);
+  });
+
+  it("コンテナが止まったと確かめられなければ、常駐サービスを止めない", async () => {
+    const docker = fakeDocker();
+    docker.unplug();
+    const s = service();
+    const deps = depsOf(docker, s.over);
+
+    expect(await quitMachine(deps, { force: false })).toBe(1);
+    expect(s.state.events).toEqual([]);
+    expect(deps.lines.join("\n")).toContain("もう一度 quit を実行してください");
+  });
+
+  it("常駐サービスを戻せなければ、印を戻さずに失敗で返す（もう一度 start を打てば続く）", async () => {
+    const docker = fakeDocker();
+    await quitMachine(depsOf(docker, service().over), { force: false });
+
+    expect(await startMachine(depsOf(docker, { enableService: async () => false }))).toBe(1);
+    expect(await readStopMark(dir)).toMatchObject({ kind: "quit", phase: "stopped" });
+  });
+
+  it("終了した後に stop を打っても、終了した印のままにする。休ませただけなら、start で常駐サービスに触れない", async () => {
+    const docker = fakeDocker();
+    const s = service();
+    await quitMachine(depsOf(docker, s.over), { force: false });
+    await stopMachine(depsOf(docker, s.over), { force: false });
+    expect(await readStopMark(dir)).toMatchObject({ kind: "quit" });
+
+    await rm(join(dir, STOP_FILE));
+    const rested = service();
+    await stopMachine(depsOf(fakeDocker(), rested.over), { force: false });
+    await startMachine(depsOf(fakeDocker(), rested.over));
+    expect(rested.state.events).toEqual([]);
+  });
+
+  it("Docker が止まっている間に止まって、まだ再開していないセッションも、戻す対象に入れる", async () => {
+    const docker = fakeDocker();
+    await writeRunning(dir, [STOPPED_C]);
+
+    await stopMachine(depsOf(docker), { force: false });
+    expect((await readStopMark(dir))?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B, STOPPED_C]);
   });
 });

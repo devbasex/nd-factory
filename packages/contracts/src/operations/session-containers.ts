@@ -283,18 +283,16 @@ const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" }
 const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
-// ticket は 60 秒で切れ、エディターのページが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
+// ticket は 60 秒で切れ、エディターのパネルが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
 const editorOpened = z.strictObject({
   editor_id: idOf("edt"),
   session_id: idOf("ses"),
   relay_url: z.url({ protocol: /^wss$/ }),
-  editor_origin: z.url({ protocol: /^https$/ }),
   ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   ticket_expires_at: at,
 });
 const EDITOR = `edt_${uuid(0xed01)}`;
 const RELAY_URL = "wss://relay.example.com/acme-dev-ws";
-const EDITOR_ORIGIN = "https://editor.example.com";
 // 見本のチケット（作り物の値）
 const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 // 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
@@ -477,7 +475,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okItem(editorOpened),
     reasons: EDITOR_REASONS,
     examples: {
-      normal: [one({ editor_id: EDITOR, session_id: container(1, {}).session_id, relay_url: RELAY_URL, editor_origin: EDITOR_ORIGIN, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" })],
+      normal: [one({ editor_id: EDITOR, session_id: container(1, {}).session_id, relay_url: RELAY_URL, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" })],
       edge: [],
     },
   }),

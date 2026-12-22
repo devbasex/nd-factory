@@ -13,6 +13,10 @@ export function grantedDb(db: Db, grants: TableGrants = MACHINE_API_GRANTS): Db 
       allow(table, "GetItem");
       return db.get(table, ...rest);
     },
+    async getMany(table, ...rest) {
+      allow(table, "BatchGetItem");
+      return db.getMany(table, ...rest);
+    },
     async query(table, ...rest) {
       allow(table, "Query");
       return db.query(table, ...rest);

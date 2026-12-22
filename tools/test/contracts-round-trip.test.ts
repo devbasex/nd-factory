@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -151,8 +151,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
-  "machine_stops.create",
-  "machine_starts.create",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.confirm_code",
   "machine_registrations.create",
@@ -185,6 +184,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "github_requests.list",
+  "github_requests.answer",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -235,7 +236,7 @@ const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
 /** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
 const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
 
@@ -1681,12 +1682,10 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
-    // エディターのページ（スタックがエディターの置き場へ載せる）
-    mkdirSync(join(webDist, "editor"));
-    writeFileSync(join(webDist, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
     // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
     writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
+    writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
     writeFileSync(join(webDist, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);

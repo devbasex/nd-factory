@@ -33,6 +33,7 @@ const ROWS: Row[] = [
   ["R23", "/me/ndf-settings", "me", "ndfSettings", true],
   ["R24", "/p/:projectId/themes/:themeId", "project", "theme", true],
   ["R25", "/sessions", "main", "pastSessions", true],
+  ["R26", "/admin", "me", "admin", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({

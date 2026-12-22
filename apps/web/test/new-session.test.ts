@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, takesStopOrders, unregisteredRepos } from "../src/screens/local/new-session.ts";
+import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
 import { containerKey } from "../src/screens/local/session-list.ts";
 
 // 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
@@ -24,11 +24,15 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
-  stop: { supported: true, mark: null, progress: null, wanted: null },
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
@@ -40,6 +44,8 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 4 * GB,
+  storage_unmeasured: false,
+  docker_settings_blocked: false,
   places: [],
   ...over,
 });
@@ -67,26 +73,6 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
 });
 
 const ready = (): MachineAuth => "ready";
-
-describe("休ませた PC（#1769）", () => {
-  const mark: NonNullable<MachineRow["stop"]["mark"]> = { kind: "rest", generation: 2, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
-  it("休ませている・休ませる操作を PC がまだ受けていない PC は、オフラインより先に休止中を理由にし、戻している途中は選べる", () => {
-    const stop = (over: object) => ({ supported: true, mark: null, progress: null, wanted: null, ...over });
-    const machines = [
-      machine(1, { state: "offline", stop: stop({ mark }) }),
-      machine(2, { stop: stop({ wanted: "rest" }) }),
-      machine(3, { stop: stop({ mark: { ...mark, phase: "stopping" } }) }),
-      machine(4, { stop: stop({ mark: { ...mark, phase: "starting" } }) }),
-    ];
-    const blocks = Object.fromEntries(machineChoices(machines, TEAM, ready).map((c) => [c.machine.name, c.block]));
-    expect(blocks).toEqual({ "acme-pc-1": "rested", "acme-pc-2": "rested", "acme-pc-3": "rested", "acme-pc-4": null });
-  });
-
-  it("休ませた PC でも、つながっていれば止める・削除する指示は受ける", () => {
-    expect(takesStopOrders(machine(1, { stop: { supported: true, mark, progress: null, wanted: null } }))).toBe(true);
-    expect(takesStopOrders(machine(1, { state: "offline", stop: { supported: true, mark, progress: null, wanted: null } }))).toBe(false);
-  });
-});
 
 describe("選べるマシン", () => {
   it("選べないマシンは理由を添え、選べるマシンの後に並べる", () => {

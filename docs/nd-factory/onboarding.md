@@ -1,6 +1,6 @@
 # オンボーディング（承認を受け、シナリオの定義の形と質問のカードを作った）
 
-作りたいものが頭の中にしか無い人が、シナリオを選び、問いに答えるだけで、リポジトリ・要件・最初の Issue まで進み、開発が始まる流れの設計である。2026-12-21 にオーナーの承認を受けた。[作る順](#作る順) の 1（[シナリオの定義](#シナリオの定義) の形と初めの 3 つ・[`requirements.md`](#途中の状態を残す) の形）と 2（質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」）はできた。入口・リポジトリを作るカード・聞き取りと掘り下げの進め方・作り始める処理は、まだ作っていない。見え方は [モック](mock/README.md#オンボーディングのモックを見る)（通常モードとビギナーモード）で試せる。
+作りたいものが頭の中にしか無い人が、シナリオを選び、問いに答えるだけで、リポジトリ・要件・最初の Issue まで進み、開発が始まる流れの設計である。2026-12-21 にオーナーの承認を受けた。[作る順](#作る順) の 1（[シナリオの定義](#シナリオの定義) の形と初めの 3 つ・[`requirements.md`](#途中の状態を残す) の形）と 2（質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」）はできた。入口・リポジトリを作るカード・聞き取りと掘り下げの進め方・作り始める処理は、まだ作っていない。見え方は [モック](mock/onboarding/README.md)（通常モードとビギナーモード）で試せる。
 
 nd-factory が回す開発（B）のための機能である。Issue は [#1691](https://github.com/devbasex/nd-factory/issues/1691) で、[ミッションのセッション](mission-work.md#セッションとしてのミッションモード)（#1573）と [新しいプロジェクトを作る](mission-work.md#新しいプロジェクトを作る)（#822）の上に作る。
 
@@ -126,7 +126,7 @@ AI が答えを 4 つの見出しに整理し、直せる 1 つのカードで�
 
 ## シナリオの定義
 
-1 つのシナリオが 1 つの JSON のファイルである。3 つの実物は [`packages/contracts/data/scenarios/`](../../packages/contracts/data/scenarios/) にあり、形と下の決まりは `packages/contracts/src/onboarding.ts` の zod（`scenarioDefinition`）が持つ。決まりを破ったファイルは `packages/contracts/test/onboarding.test.ts` が落とす。開始のページに並べる順は、同じファイルの `SCENARIOS` である。[モック](mock/README.md#オンボーディングのモックを見る) も同じファイルを読んで動く。
+1 つのシナリオが 1 つの JSON のファイルである。3 つの実物は [`packages/contracts/data/scenarios/`](../../packages/contracts/data/scenarios/) にあり、形と下の決まりは `packages/contracts/src/onboarding.ts` の zod（`scenarioDefinition`）が持つ。決まりを破ったファイルは `packages/contracts/test/onboarding.test.ts` が落とす。開始のページに並べる順は、同じファイルの `SCENARIOS` である。[モック](mock/onboarding/README.md) も同じファイルを読んで動く。
 
 ```json
 {

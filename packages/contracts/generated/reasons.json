@@ -2188,7 +2188,7 @@
       }
     ],
 
-    "machine_stops.create": [
+    "machine_storage_alerts.acknowledge": [
       {
         "code": "item_invalid",
         "status": 400
@@ -2207,53 +2207,6 @@
       },
       {
         "code": "state_mismatch",
-        "status": 409
-      },
-      {
-        "code": "idempotency_key_reused",
-        "status": 422
-      },
-      {
-        "code": "in_progress",
-        "status": 409
-      },
-      {
-        "code": "runtime_outdated",
-        "status": 409
-      }
-    ],
-
-    "machine_starts.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      },
-      {
-        "code": "idempotency_key_reused",
-        "status": 422
-      },
-      {
-        "code": "in_progress",
-        "status": 409
-      },
-      {
-        "code": "runtime_outdated",
         "status": 409
       }
     ],
@@ -3310,6 +3263,52 @@
       }
     ],
 
+    "github_requests.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "github_requests.answer": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "read_changed",
+        "status": 409
+      },
+      {
+        "code": "publication_blocked",
+        "status": 409
+      }
+    ],
+
     "ndf_auths.get": [
       {
         "code": "item_invalid",
@@ -4062,6 +4061,21 @@
     ],
 
     "feature_flags.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "saas_users.get": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5126,6 +5140,29 @@
     ],
 
     "machine.run_talk_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.github_requests.update": [
       {
         "code": "item_invalid",
         "status": 400

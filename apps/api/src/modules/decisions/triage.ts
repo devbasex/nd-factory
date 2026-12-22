@@ -1,7 +1,7 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
 import { designMockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
 import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
-import { type LocalSessionRow, type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -12,7 +12,7 @@ import { redact } from "@nd-factory/core/redact";
 import { readInputs } from "../local/inputs.ts";
 import { escalateFailure } from "../local/containers.ts";
 import { type AskAudit, askConversationWrites, conversationOf, isAskFor, triagerOf } from "../local/queue-asks.ts";
-import { readSessions } from "../local/rows.ts";
+import { type ListedSessionRow, readSessions } from "../local/rows.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
 import { answeredWrites } from "./answer.ts";
@@ -47,7 +47,7 @@ const containerOf = async (db: Db, machineId: Id<"mch">, containerId: string) =>
   (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: containerId }), "local"))?.row ?? null;
 
 /** オーガナイザーの会話へ、バトラーが捌いた結果を 1 つの文で知らせる書き込み。オーガナイザーがいないか、知らせるものが無ければ空 */
-function reportWrites(machineId: Id<"mch">, container: SessionContainerRow | null, sessions: readonly LocalSessionRow[], reports: readonly TriageReport[], ask: TriageAsk): TransactItem[] {
+function reportWrites(machineId: Id<"mch">, container: SessionContainerRow | null, sessions: readonly ListedSessionRow[], reports: readonly TriageReport[], ask: TriageAsk): TransactItem[] {
   const text = triageReportText(reports);
   const organizer = container === null ? null : conversationOf(container, sessions, ask.clock.epochMs());
   return text === null || organizer === null ? [] : askConversationWrites({ machineId, conversation: organizer, text, clock: ask.clock, audit: ask.audit });

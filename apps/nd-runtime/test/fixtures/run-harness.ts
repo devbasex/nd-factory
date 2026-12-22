@@ -17,7 +17,7 @@ import { fakeDocker, makeContainer, type FakeDocker } from "./collector.ts";
 import type { FakeHome } from "./sessions.ts";
 
 /** 予備タンクを確かめた後の見張り。予備タンクを扱わないテストは、通常のコンテナをいつも起こせる */
-const OPEN_RESERVE: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (docker) => docker };
+const OPEN_RESERVE: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (docker) => docker, reserveMissing: () => false, dockerStopped: () => false };
 
 // `run` を、一時のディレクトリ・偽の HTTP のサーバー・手で進める時計で動かす道具。
 // 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）

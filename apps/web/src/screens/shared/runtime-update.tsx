@@ -8,7 +8,6 @@ import { Button } from "../../ui/button.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { MachineNotices } from "../local/machine-status.tsx";
-import { StartButton } from "./machine-stop.tsx";
 import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
@@ -112,20 +111,14 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
   );
 }
 
-/** マシンの状態の文言と、nd ランタイムの更新。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える。休止中の文言には「戻す」を添える */
+/** マシンの状態の文言と、nd ランタイムの更新。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
 export function MachineAlerts<R extends RouteId>({ notices, ...props }: Props<R> & { notices?: readonly MachineNotice[] }) {
   const { machine, steps } = props;
   const update = machine.runtime_update ?? null;
   const handled = update !== null && (update.available_version !== null || stageOf(update.state) !== null);
   return (
     <>
-      <MachineNotices
-        notices={notices ?? machineNotices(machine)}
-        action={(notice) => {
-          if (notice.kind === "rested") return <StartButton {...props} />;
-          return notice.kind === "outdated" && !handled ? steps : null;
-        }}
-      />
+      <MachineNotices notices={notices ?? machineNotices(machine)} action={(notice) => (notice.kind === "outdated" && !handled ? steps : null)} />
       <RuntimeUpdate {...props} />
     </>
   );

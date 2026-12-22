@@ -5,7 +5,7 @@
  *
  * 基点と先端の分岐点から先端までに変わったファイルを git で読み、`e2e=true` か `e2e=false` を 1 行出す。
  * 変わったファイルがすべて e2e の読まない置き場（`OUTSIDE_E2E`）にあるときだけ `e2e=false` にする（#1824）。
- * 基点が空（push・定期・手動の実行）のときと、変わったファイルが 0 件のときは `e2e=true`。
+ * 基点が空（定期・手動の実行）のときと、変わったファイルが 0 件のときは `e2e=true`。
  * git が読めないときは終了コード 1 で落ち、CI のまとめのジョブ `e2e` が失敗にする。
  */
 
@@ -76,8 +76,9 @@ export function scopeLine(git: GitRun, base: string, head: string): string {
   return `e2e=${String(run)}`;
 }
 
-const runGit: GitRun = (args) => {
-  const got = spawnSync("git", args, { encoding: "utf8" });
+/** 今のディレクトリで git を起動する */
+export const runGit: GitRun = (args) => {
+  const got = spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { status: got.status, stdout: got.stdout ?? "" };
 };
 

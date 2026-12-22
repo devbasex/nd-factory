@@ -1,11 +1,13 @@
 import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { storageItemKind } from "@nd-factory/contracts/storage-alerts";
+import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
 import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { formatShortDateTime } from "../i18n/format.ts";
+import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -30,9 +32,6 @@ import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
-import { machineNotices } from "./local/machine-notices.ts";
-import { restOf } from "./local/machine-rest.ts";
-import { MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
@@ -321,11 +320,9 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   );
 }
 
-// 最後に受けた時刻。受けたことが無ければその旨。休ませた PC は休ませた時刻
+// 最後に受けた時刻。受けたことが無ければその旨
 function MachineSeen({ machine }: { machine: Machine }) {
-  const { t, locale, timeZone, now } = useI18n();
-  const { phase, mark } = restOf(machine);
-  if (phase === "rested" && mark !== null) return <>{t("local.rest.state.rested", { at: formatShortDateTime(mark.stopped_at, now(), { locale, timeZone }) })}</>;
+  const { t } = useI18n();
   if (machine.last_heartbeat_at === null) return <>{t("local.machines.noHeartbeat")}</>;
   return (
     <>
@@ -336,8 +333,7 @@ function MachineSeen({ machine }: { machine: Machine }) {
 
 type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）・休ませる・戻す（#1769）。
-// 休ませている間の状態は下の状態の行が出すので、知らせの並びからは外す
+// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
 function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
@@ -358,9 +354,9 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
           {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
         </p>
       )}
+      <MachineStorage machine={machine} />
       <MachineAlerts
         machine={machine}
-        notices={machineNotices(machine).filter(({ kind }) => kind !== "resting" && kind !== "rested")}
         client={client}
         io={io}
         returnTo={routePath("R19")}
@@ -373,7 +369,45 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       />
       <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-      <MachineStop machine={machine} client={client} io={io} returnTo={routePath("R19")} reload={reload} />
+    </div>
+  );
+}
+
+// PC 本体のストレージ（disk-space.md の「フロント」）。段階・空き・見込み・内訳の上位と、今の知らせ。端末に残した前の写しには項目が無い
+function MachineStorage({ machine }: { machine: Machine }) {
+  const { t, locale, timeZone } = useI18n();
+  const storage = machine.storage ?? null;
+  const notice = storageNoticeOf(machine);
+  return (
+    <div data-part="machine-storage">
+      <p>
+        <strong>{t("storage.title")}</strong>
+      </p>
+      {storage === null ? (
+        <p className="nd-note">{t("storage.unmeasured")}</p>
+      ) : (
+        <>
+          <p className="nd-note" data-stage={storage.stage}>
+            {t("storage.stageLine", { stage: t(`storage.stages.${storage.stage}`) })}
+            {t("storage.join")}
+            {t("storage.freeOf", { free: freeText(storage.free_bytes), total: freeText(storage.total_bytes) })}
+            {storage.forecast_seconds != null && storage.forecast_seconds > 0 ? `${t("storage.join")}${t("storage.forecast", { hours: hoursOf(storage.forecast_seconds) })}` : null}
+          </p>
+          {storage.top.length === 0 ? null : (
+            <>
+              <p className="nd-note">{t("storage.top")}</p>
+              <ul className="nd-note">
+                {storage.top.map((item) => (
+                  <li key={item.name}>{t("storage.item", { name: t(`storage.items.${storageItemKind(item.name)}`), size: freeText(item.bytes) })}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="nd-note">{t("storage.measuredAt", { time: formatDateTime(storage.measured_at, { locale, timeZone }) })}</p>
+        </>
+      )}
+      {machine.reserve_missing === true ? <p className="nd-note">{t("storage.reserveMissing")}</p> : null}
+      {notice === null ? null : <p className="nd-note" data-part="machine-storage-notice">{t(`storage.actions.${notice.action}`)}</p>}
     </div>
   );
 }

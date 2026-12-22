@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { collectedPlaces, placementLabel, stateAsOf, stateKindOf } from "../src/screens/local/group-sessions.ts";
 import { machineNotices } from "../src/screens/local/machine-notices.ts";
-import { lostOnForce, minutesLeft, restedSessions, restOf, stopStepOf } from "../src/screens/local/machine-rest.ts";
 
 // 集めている置き場のまとめ方と、会話の状態の時刻と、マシンの状態の文言（#399 の受け入れ条件 1・10・13）
 
@@ -23,11 +22,15 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
-  stop: { supported: true, mark: null, progress: null, wanted: null },
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
@@ -39,6 +42,8 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: null,
+  storage_unmeasured: false,
+  docker_settings_blocked: false,
   places: [],
   ...over,
 });
@@ -151,6 +156,10 @@ describe("machineNotices", () => {
     expect(keys({ response_unverified_at: undefined as never })).toEqual([]);
     expect(keys({ collector_state: "not_running" })).toEqual([["collector", "local.notices.collectorNotRunning", "warn"]]);
     expect(keys({ collector_state: "docker_unavailable" })).toEqual([["collector", "local.notices.dockerUnavailable", "warn"]]);
+    expect(keys({ storage_unmeasured: true })).toEqual([["storage", "local.notices.storageUnmeasured", "warn"]]);
+    expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
+    expect(keys({ docker_settings_blocked: true })).toEqual([["permission", "local.notices.dockerSettingsBlocked", "warn"]]);
+    expect(keys({ docker_settings_blocked: undefined as never })).toEqual([]);
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {
@@ -163,58 +172,7 @@ describe("machineNotices", () => {
     ]);
   });
 
-  it("利用者が休ませている間は、つながっていない・一時停止・収集コンテナ・Docker の知らせを出さず、休止中と止めた時刻を出す（#1769）", () => {
-    const mark: NonNullable<MachineRow["stop"]["mark"]> = { kind: "rest", generation: 2, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
-    const rested: Partial<MachineRow> & { stop: MachineRow["stop"] } = { state: "offline", paused: true, collector_state: "docker_unavailable", stop: { supported: true, mark, progress: null, wanted: null } };
-    expect(keys(rested)).toEqual([["rested", "local.notices.rested", "note"]]);
-    expect(machineNotices(machine(rested))[0]!.values).toEqual({ at: "2026-01-02T12:30:00.000Z" });
-    // 止めている途中も知らせを止め、量の上限と版の食い違いは出し続ける
-    expect(keys({ ...rested, quota_state: "storage_full", runtime_outdated: true, stop: { ...rested.stop, mark: { ...mark, phase: "stopping" } } }).map(([kind]) => kind)).toEqual(["outdated", "resting", "quota"]);
-    // 戻している途中と、PC がまだ受けていない間は、ふだんどおりに知らせる
-    expect(keys({ ...rested, stop: { ...rested.stop, mark: { ...mark, phase: "starting" } } }).map(([kind]) => kind)).toEqual(["offline", "paused", "collector"]);
-    expect(keys({ state: "offline", stop: { supported: true, mark: null, progress: null, wanted: "rest" } }).map(([kind]) => kind)).toEqual(["offline"]);
-    // 前の版が端末に置いた写しには stop が無い
-    expect(keys({ state: "offline", stop: undefined as never }).map(([kind]) => kind)).toEqual(["offline"]);
-  });
-
   it("知らない値では何も足さない", () => {
     expect(keys({ collector_state: "paused_by_admin" as never, quota_state: "frozen" as never, state: "frozen" as never })).toEqual([]);
-  });
-});
-
-describe("休ませる流れ（#1769）", () => {
-  const A = "ses_01935b4e-7c2a-7d10-8f3e-0000000000a1";
-  const B = "ses_01935b4e-7c2a-7d10-8f3e-0000000000b1";
-  const mark = { kind: "rest", generation: 2, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [A], phase: "stopped", left: [] } as const;
-  const stop = (over: object): MachineRow["stop"] => ({ supported: true, mark: null, progress: null, wanted: null, ...over }) as MachineRow["stop"];
-  const phaseOf = (over: object) => restOf(machine({ stop: stop(over) })).phase;
-
-  it("押してから戻すまでの段を、指示と印から決める", () => {
-    expect(phaseOf({})).toBe("running");
-    expect(phaseOf({ wanted: "rest" })).toBe("asking");
-    expect(phaseOf({ mark: { ...mark, phase: "stopping" } })).toBe("stopping");
-    // 止めている途中に今すぐ止めるを押しても、止めている途中のまま
-    expect(phaseOf({ wanted: "rest", mark: { ...mark, phase: "stopping" } })).toBe("stopping");
-    expect(phaseOf({ mark })).toBe("rested");
-    expect(phaseOf({ wanted: "start", mark })).toBe("starting");
-    expect(phaseOf({ mark: { ...mark, phase: "starting" } })).toBe("starting");
-    expect(restOf(machine({ stop: undefined as never })).phase).toBe("running");
-  });
-
-  it("休ませ終えた間だけ、止めたセッションを返す", () => {
-    expect([...restedSessions(machine({ stop: stop({ mark }) }))]).toEqual([A]);
-    expect([...restedSessions(machine({ stop: stop({ mark: { ...mark, phase: "starting" } }) }))]).toEqual([]);
-  });
-
-  it("段は一番遅れたセッションに合わせ、残りの見込みは残っている段の上限の和で出す", () => {
-    expect([stopStepOf(null), minutesLeft(null)]).toEqual([2, 17]);
-    const progress = (sessions: object[]) => ({ sessions, failed: false }) as NonNullable<MachineRow["stop"]["progress"]>;
-    const pushing = progress([{ session_id: A, step: "push", git: null, commits: 2 }, { session_id: B, step: "stop", git: "git push", commits: null }]);
-    expect([stopStepOf(pushing), minutesLeft(pushing)]).toEqual([4, 12]);
-    const done = progress([{ session_id: A, step: "stop", git: null, commits: null }]);
-    expect([stopStepOf(done), minutesLeft(done)]).toEqual([5, 1]);
-    expect(stopStepOf(progress([]))).toBe(5);
-    const settling = progress([{ session_id: A, step: "settle", git: null, commits: 3 }, { session_id: B, step: "stop", git: "git push", commits: null }]);
-    expect(lostOnForce(settling)).toEqual({ unsettled: [A], git: [{ sessionId: B, command: "git push" }], commits: 3 });
   });
 });

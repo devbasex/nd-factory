@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type DocumentLink, type OpenDocument, resolveDocumentLink } from "./links.ts";
 
 // リポジトリの HTML を、画面と別の origin の枠の中でそのまま描く（docs/nd-factory/detail/documents.md の「HTML の描き方」）。
@@ -98,6 +99,11 @@ export function RunnableHtmlFrame(props: HtmlFrameProps) {
   const { html, title } = props;
   const { t } = useI18n();
   const [live, setLive] = useState(false);
+  // パネルの配置でほかのタブを選んでいる間は、見えないまま動かさない。戻っても、もう一度押すまで止めておく
+  const shown = useContext(PollingShownContext);
+  useEffect(() => {
+    if (!shown) setLive(false);
+  }, [shown]);
   const runnable = useMemo(() => hasScript(html), [html]);
   const content = useMemo(() => (live ? liveHtml(html, title) : null), [live, html, title]);
   if (!runnable) return <HtmlFrame {...props} />;
