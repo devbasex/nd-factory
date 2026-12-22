@@ -110,7 +110,7 @@ describe("appResourceNames", () => {
   it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
     expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
     const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
-    for (const name of [appResourceNames(longest).webRewriteFunction]) {
+    for (const name of [appResourceNames(longest).webRewriteFunction, appResourceNames(longest).editorHeadersFunction]) {
       expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
       expect(name.length).toBeLessThanOrEqual(64);
     }
