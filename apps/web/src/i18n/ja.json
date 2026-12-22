@@ -2731,6 +2731,7 @@
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに破棄しました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
+      "storageUnmeasured": "PC のディスクの空きを測れていません。空きが減っても、知らせと片付けが始まりません。PC に許可を求める表示が出ていれば回答し、Docker が動いているかを確認してください",
       "updateSteps": "更新の手順"
     },
     "runtimeUpdate": {

@@ -75,6 +75,8 @@ const machineRow = z.strictObject({
   storage_alert: z.strictObject({ level: storageAlertLevel, acknowledged_at: at.nullable() }).nullable(),
   // 段階が注意以上のまま連絡が途絶えた知らせ。つながり直したら ended_at と、分かった理由を持つ。無ければ null
   storage_silence: z.strictObject({ since: at, ended_at: at.nullable(), cause: storageSilenceCause, acknowledged_at: at.nullable() }).nullable(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていないか（#1902）
+  storage_unmeasured: z.boolean(),
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
@@ -141,6 +143,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   offline_reason: null,
   storage_alert: null,
   storage_silence: null,
+  storage_unmeasured: false,
   container_concurrency: null,
   machine_concurrency: null,
   dev_container_input: false,

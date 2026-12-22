@@ -22286,6 +22286,10 @@
                     ]
                   },
 
+                  "storage_unmeasured": {
+                    "type": "boolean"
+                  },
+
                   "container_concurrency": {
                     "anyOf": [
                       {
@@ -22460,6 +22464,7 @@
                   "offline_reason",
                   "storage_alert",
                   "storage_silence",
+                  "storage_unmeasured",
                   "container_concurrency",
                   "machine_concurrency",
                   "dev_container_input",

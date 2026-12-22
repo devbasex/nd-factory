@@ -720,6 +720,8 @@ export const heartbeatRequest = z
     storage_log: z.array(storageLogLine).min(1).max(STORAGE_LOG_MAX).optional(),
     // PC の OS の通知の文に使う、持ち主の言語とマシンの名前を求める
     owner_wanted: z.literal(true).optional(),
+    // PC 本体のストレージの空きを、決めた時間を過ぎても測れていない間だけ載せる（#1902）。一時停止の間も載せる
+    storage_unmeasured: z.literal(true).optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない

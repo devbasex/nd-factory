@@ -44,6 +44,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 4 * GB,
+  storage_unmeasured: false,
   places: [],
   ...over,
 });

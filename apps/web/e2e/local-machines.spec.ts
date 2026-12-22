@@ -155,6 +155,17 @@ test("収集コンテナが動いていなければ、マシン別の一覧に�
   await expect(page.getByText("収集コンテナが動いていません")).toBeVisible();
 });
 
+test("ディスクの空きを測れていなければ、マシン別の一覧と動作環境に出し、横にはみ出さない（#1902）", async ({ page }) => {
+  await serveLocal(page, threePlaces({ storage_unmeasured: true }));
+  await signIn(page, "/");
+  await byMachine(page);
+  await expect(page.locator(".nd-sessions [data-machine]").getByText(/PC のディスクの空きを測れていません/)).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await page.goto("/me/machines?item=environment");
+  await expect(page.locator('[data-part="local-machines"]').getByText(/PC のディスクの空きを測れていません/)).toBeVisible();
+  expect(await fits(page)).toBe(true);
+});
+
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
   const world = threePlaces({ key_storage: "file" });
   await serveLocal(page, world);
