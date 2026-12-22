@@ -31,6 +31,11 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
     expect(queueFailures({ ...queue([], [run(3)]), state: null }, NOW).map(({ name }) => name)).toEqual(["#3"]);
   });
 
+  it("計画が待たせていないほかの理由の止まりは、今までどおり頼む（#1864）", () => {
+    const runs = [run(3, { reason: "検査が落ちた" }), run(4, { result: "lost", reason: "着手の条件が揃うのを待つ" }), run(5, { reason: null })];
+    expect(queueFailures(queue([], runs), NOW + PLAN_PICKUP_MS).map(({ name }) => name)).toEqual(["#3", "#4", "#5"]);
+  });
+
   it("レフェリーが捌いている止まりも、期限を過ぎたら会話へ頼むので候補に入れる（#1656）", () => {
     expect(queueFailures(queue([item("#1")], [run(1)]), NOW).map(({ name, owner }) => [name, owner])).toEqual([["#1", "referee"]]);
   });
@@ -39,6 +44,8 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
     ["認証切れ", queue([item("#1", { kind: "auth", name: "claude", result: "auth_stopped" })], [])],
     ["人が止めた実行", { ...queue([], [run(3, { result: "stopped_by_user" })]), state: null }],
     ["セッションの停止で止めた実行", { ...queue([], [run(3, { interrupted: true })]), state: null }],
+    ["着手の条件が足されて条件待ちになった実行（#1864）", queue([], [run(3, { reason: "流している間に、本文の着手の条件へ満たされていない行が足された。揃うまで待つ: after: acme/web#1" })])],
+    ["計画が待たせている Issue（条件待ち・ndf: watch）の止まった実行は、理由の文に依らず（#1864）", queue([], [run(3, { held: true, reason: "検査が落ちた" }), run(4, { result: "lost", held: true })])],
     ["レフェリーが決められなかった decide: の行", queue([item("#1", { result: "escalated", reason: "レフェリーが決められなかった: 設計の承認" })], [run(1)])],
   ])("%sは頼まない", (_name, value) => {
     expect(queueFailures(value, NOW)).toEqual([]);

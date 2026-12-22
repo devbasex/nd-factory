@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { awaitsChoice, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand } from "../src/terminal.ts";
@@ -178,5 +182,57 @@ describe("許す命令を端末へ打ち込む（#1492）", () => {
   it("プロセスの分からない会話には、何も打たない", async () => {
     const { process: _unknown, ...rest } = notice;
     expect(await typeCommand(async () => Promise.reject(new Error("打った")), rest, "/clear")).toBe("missing");
+  });
+});
+
+// NOTE: 現状固定（#1822 のリファクタリングの前に、端末へ打つシェルの手順の振る舞いを固定する）。
+// 偽の tmux を PATH に置き、本物の sh で手順を動かす。会話のプロセスはこのテストのプロセス、端末のプロセスはその親にする
+describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順（現状固定）", () => {
+  /** 偽の tmux。端末のプロセスは pane、Escape を受けたら印のファイルを消す */
+  async function runScript(call: (sh: CommandRunner, marker: string, pid: number) => Promise<unknown>, opts: { pane: number; marker: boolean }): Promise<{ result: unknown; keys: string[] }> {
+    const dir = await mkdtemp(join(tmpdir(), "nd-terminal-"));
+    try {
+      const log = join(dir, "keys.log");
+      const marker = join(dir, "working");
+      if (opts.marker) await writeFile(marker, "1");
+      await writeFile(
+        join(dir, "tmux"),
+        `#!/bin/sh\nshift 2\ncase "$1" in display-message) echo ${opts.pane} ;; send-keys) echo "$*" >> "${log}"; case "$*" in *Escape*) rm -f "${marker}" ;; esac ;; esac\n`,
+      );
+      await chmod(join(dir, "tmux"), 0o755);
+      const sh: CommandRunner = (args) =>
+        new Promise((resolve) => {
+          const replaced = args.map((a) => (a.endsWith(".working") ? marker : a));
+          execFile("sh", replaced, { env: { ...process.env, PATH: `${dir}:${process.env["PATH"] ?? ""}` } }, (error, stdout, stderr) =>
+            resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr }),
+          );
+        });
+      const result = await call(sh, marker, process.pid);
+      const keys = (await readFile(log, "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+      return { result, keys };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  const notice = { containerId: "ses_01890a5d-ac96-774b-bcce-0000000000a1", sessionId: "w-org", process: { pid: process.pid, started: "900" } };
+
+  it("応答を止める手順は、会話のプロセスが端末の下にあれば、さかのぼりを抜けてから Esc を送り、印が消えれば止めたとする", async () => {
+    const ran = await runScript((sh) => interruptResponse(sh, notice), { pane: process.ppid, marker: true });
+    expect(ran).toEqual({ result: "delivered", keys: ["send-keys -t session -X cancel", "send-keys -t session Escape"] });
+  });
+
+  it("応答を止める手順は、会話のプロセスが端末の下に無ければ何も送らず、印が無ければもう終わっていたとする", async () => {
+    expect(await runScript((sh) => interruptResponse(sh, notice), { pane: 999_999_999, marker: true })).toEqual({ result: null, keys: [] });
+    expect(await runScript((sh) => interruptResponse(sh, notice), { pane: process.ppid, marker: false })).toEqual({ result: "failed", keys: [] });
+  });
+
+  it("命令を打つ手順は、会話のプロセスが端末の下にあり印が無ければ、さかのぼりを抜けて文字のまま打ってから Enter を打つ", async () => {
+    const ran = await runScript((sh) => typeCommand(sh, notice, "/compact 残す"), { pane: process.ppid, marker: false });
+    expect(ran).toEqual({ result: "typed", keys: ["send-keys -t session -X cancel", "send-keys -t session -l -- /compact 残す", "send-keys -t session Enter"] });
+  });
+
+  it("命令を打つ手順は、作業の途中なら打たず、会話のプロセスが端末の下に無ければ何も送らない", async () => {
+    expect(await runScript((sh) => typeCommand(sh, notice, "/clear"), { pane: process.ppid, marker: true })).toEqual({ result: "busy", keys: [] });
+    expect(await runScript((sh) => typeCommand(sh, notice, "/clear"), { pane: 999_999_999, marker: false })).toEqual({ result: "missing", keys: [] });
   });
 });

@@ -29,7 +29,7 @@ import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../
 import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
-import { useMedia } from "../screens/documents/media.ts";
+import { PANELS_MEDIA, useMedia } from "../screens/documents/media.ts";
 import { showTheme } from "../ui/color-theme.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
@@ -92,6 +92,7 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
+const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
@@ -529,6 +530,26 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   );
 }
 
+// 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
+const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
+
+/** 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」）の 1 つのタブ。list があれば一覧を、無ければ 1 つの文書を描く */
+function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps; state: ReadyState; io: ScreenIo; projectId: string; list?: { list: string; onGone: () => void } }) {
+  const [client] = useState(() => routeClientOf("R22", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { projectId };
+  const frame: FrameState = { ...frameStateOf(source, "R22", params), deviceOpening };
+  return (
+    <GuardedScreen route={DOCUMENTS_ROUTE} io={io} reload={deps.reload}>
+      {(used) => {
+        const props = { client, io: used, role: frame.role(null), frame, self: selfIdOf(state), params };
+        return <Suspense fallback={<Loading />}>{list === undefined ? <DocumentsScreen {...props} /> : <DocumentListScreen {...props} {...list} />}</Suspense>;
+      }}
+    </GuardedScreen>
+  );
+}
+
 // 左ペインを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
@@ -572,6 +593,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED);
+  const paneled = useMedia(PANELS_MEDIA);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
   const deviceOpening = useContext(DeviceOpeningContext);
@@ -647,7 +669,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={
-        route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
+        // パネルの配置では、文書の一覧は文書のパネルに出すので、左の列はセッションの一覧のまま
+        route.id === "R22" && !paneled ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
           teamId={teamId}
           onAllTeams={() => choice.setTeam(null)}
@@ -665,6 +688,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
         pageTitle: i18n.t(route.titleKey),
+      }}
+      documents={{
+        render: (projectId) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} />,
+        list: (projectId, to, onGone) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} list={{ list: to, onGone }} />,
       }}
       banner={
         <>

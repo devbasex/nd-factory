@@ -17,6 +17,13 @@
           "apps/web/src/routes/route-operations.generated.ts"
         ],
         "command": "npm run generate"
+      },
+      {
+        "paths": [
+          "docs/nd-factory/glossary.md",
+          "docs/nd-factory/glossary/*.md"
+        ],
+        "command": "ndf records glossary render"
       }
     ]
   },

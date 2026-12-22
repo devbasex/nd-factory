@@ -583,6 +583,9 @@
       "term": "セッションのエディター",
       "context": "execution",
       "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
+      "deprecated": [
+        "エディターのページ"
+      ],
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -606,13 +609,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る",
-      "source": "docs/nd-factory/detail/session-editor.md"
-    },
-    {
-      "term": "エディターのページ",
-      "context": "execution",
-      "meaning": "エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない",
+      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。AWS の資源だけが、消すまで残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -1332,7 +1329,7 @@
     {
       "term": "左ペイン",
       "context": "platform",
-      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
+      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（1024 px 未満の文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
@@ -2040,7 +2037,7 @@
     {
       "term": "推移の記録",
       "context": "local",
-      "meaning": "nd ランタイムが状態のディレクトリの storage/ に残す、PC 本体の空き・内訳・ストレージの段階の変わり目の追記だけの記録。日ごとの JSON Lines で、30 日で消す。満杯の後でも、直前に何が増えたかを追うために使う（#1715）",
+      "meaning": "nd ランタイムが状態のディレクトリの storage/ に残す、PC 本体の空き・内訳・ストレージの段階の変わり目と、片付けの判断（増えた原因・消したもの・残したものと理由）の追記だけの記録。日ごとの JSON Lines で、30 日で消す。満杯の後でも、直前に何が増えたかを追うために使う（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
@@ -2058,7 +2055,7 @@
     {
       "term": "片付けの判断のコンテナ",
       "context": "local",
-      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが実行する（設計の承認を待つ。#1715）",
+      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが検査してから実行する（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
@@ -2096,18 +2093,6 @@
       "context": "platform",
       "meaning": "既定のブランチ `develop` の先頭で、CI のワークフロー `ci` のすべてのジョブを 1 日 3 回の定期（UTC の 0・5・10 時台）と手動で流すこと。`develop` への push では流さない。先頭のコミットで既に成功していれば最初のジョブだけで終え、定期の回が落ちたら Issue を起票する",
       "source": "docs/nd-factory/detail/ci.md"
-    },
-    {
-      "term": "Google の中継",
-      "context": "execution",
-      "meaning": "Google アカウントを使うと決めたプロジェクトのセッションごとに、別のコンテナで本物の gwscli を動かすもの。そのアカウントの token を持ち、セッションの gwscli から受けた引数のうち許した道具だけを打ち、Gmail は決めたラベルのメールだけを返す。セッションの AI は token を読めない。設計だけがあり、作っていない",
-      "source": "docs/nd-factory/google-account.md"
-    },
-    {
-      "term": "自分の Google アカウント",
-      "context": "project",
-      "meaning": "プロジェクトの設定のうち、その人のセッションで使う Google アカウント・サービス・読み書き・Gmail のラベルを決める所。決めた本人にだけ見え、初めは使わない",
-      "source": "docs/nd-factory/google-account.md"
     }
   ]
 }

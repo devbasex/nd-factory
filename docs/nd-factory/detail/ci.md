@@ -18,6 +18,7 @@ covers:
   - "tools/docs-pages/**"
   - "tools/checks/src/staged-covers.ts"
   - "tools/checks/src/e2e-scope.ts"
+  - "tools/checks/src/assembled-docs.ts"
   - "tools/checks/src/ci-schedule.ts"
 ---
 # CI と手元の検査
@@ -39,7 +40,7 @@ covers:
 
 必須の検査には、ほかに [漏れの検査](leak-check.md) の `leak-check` がある。NDF が変わって壊れたことは [NDF の契約の照合](ndf-contract.md) が見つける。
 
-手元では `npm run check` が、書き方・型・生成物・単体テストを確かめる。検査のコマンドは `package.json` にある。
+手元では `npm run check` が、書き方・型・生成物・単体テストを確かめる。検査のコマンドは `package.json` にある。型の検査は、前回の結果を各パッケージの `tsconfig.tsbuildinfo`（git に入れない）に残し、次の回は変わったファイルとその影響の先だけを調べる（`tsconfig.base.json` の `incremental`）。前回の誤りも残るので、判定は全部を調べたときと変わらない。
 
 `synth` と `e2e` は、履歴を浅く切ったクローンで組み立てる。履歴から決める [バージョン](repository.md#バージョン) は、配るものと違う値になりうるが、ここで作ったものは配らない。
 
@@ -205,6 +206,8 @@ flowchart LR
 | NDF の版の大小を比べない | 参照の検査 |
 | 使わない語を、文書・2 つのモードのモック・フロントのコードに書かない | [使わない語の検査](repository.md#使わない語の検査) |
 | 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く |
+| 索引の表は名前とリンクだけにし、パスの順に並べる。どの文書もモックも索引に載せる | `tools/test/nd-factory-docs.test.ts`。断片を読む |
+| [まとめの文書](repository.md#まとめの文書と断片) を、ふだんの Pull Request が直に変えない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
 
 自前のやり直しや、入口ごとの独自の認可は構文で見分けられない。外への呼び出しと認可を 1 つの部品に通すことと、その部品のテストで守る。
@@ -251,6 +254,8 @@ flowchart LR
 | 文書を HTML にできない・図を 1 枚でも描けない | `docs-build` が失敗し、公開しない。Pages には前に公開した HTML が残る |
 | 「画面」を書いた行が、`screen-word.json` に無いファイルにある・上限の行数より増えた | 単体テストが落ち、ファイルと今の行数・上限を並べる。UI を指すなら「フロント」か「ページ」に直す。物の画面やほかの製品の画面なら、一覧に理由を添えて足す |
 | ステージした詳細設計書の `covers:` にテスト・README・文書のパスがある | commit を止め、消す行（ファイル・行の番号・行の文）と「この行を消す」を出す。単体テストも同じ文で落ちる。`node` が `PATH` に無いときも、検査できないので commit を止める |
+| ふだんの Pull Request がまとめの文書を直に変えた | `check` が落ち、変えたファイルと、断片を直して起点のブランチの中身へ戻すことを出す |
+| 索引の表に進み具合を書いた・順が違う・文書の行が無い | 単体テストが落ち、断片の名前と直し方を並べる |
 | ファイルの受け持ちが無い・重なる、`covers` や一式の中のリンクの先が無い | 単体テストが落ち、当たったパスを並べる。受け持ちの決まりは [文書の入口](../README.md#機能の一覧) にある |
 
 ## 決めたことと理由
@@ -272,7 +277,7 @@ flowchart LR
 - **CI の定義と e2e の範囲と定期の回のテスト（`ci-definition.test.ts`・`e2e-scope.test.ts`・`ci-schedule.test.ts`）と、文言の決まりのテスト（`apps/nd-runtime/test/wording.test.ts`・`apps/web/test/i18n.test.ts`）も、`kind: lint` の検査（`ci-rules`・`wording-rules`）に入れる**。どれも、手元で打たずに CI で初めて落ちたことのあるテストで、1 秒ほどで終わる
 - **文書と文言の検査（`nd-factory-docs.test.ts`・`screen-word.test.ts`）と `npm run knip` を、`.ndf/project.json` の `kind: lint` の検査に入れる**。`ndf run` の検査の工程は `kind: lint` だけを手元で打つ。入れないと CI の `check` で初めて落ち、待ちと直しの往復が増える（`check` の失敗の多くは文書の検査だった）。どちらも数秒で終わる
 - **単体と結合のテストを分ける**。外の道具を起動する遅いテストを混ぜると、手元で流さなくなる
-- **[セッションのエディター](session-editor.md#エディターのページ) の通しの結合テスト（`apps/nd-runtime/test/` の `*.integration.test.ts`）は、どの CI にも載せない**。セッションのイメージ・Docker・Chromium が要り、CI のランナーには無い。単体の実行からは外し、`npm run test:integration` で手で打つ。CI の定義のテストが CI に載ることを求めるのは、`tools/test/` の結合テストだけである
+- **[エディターのファイルの操作](session-editor-files.md) の通しの結合テスト（`apps/nd-runtime/test/` の `*.integration.test.ts`）は、どの CI にも載せない**。nd ランタイムの配布物を束ね、本物のコンテナを起こして確かめるので Docker が要る。単体の実行からは外し、`npm run test:integration` で手で打つ。CI の定義のテストが CI に載ることを求めるのは、`tools/test/` の結合テストだけである
 - **テストの一時ファイルは、1 回の実行ごとに 1 つの置き場へ集め、途中で止められた実行の残りを次の実行が消す**。SIGKILL で止まると後始末が動かないので、終わりに消すだけでは溜まり続ける。置き場の名前に持ち主の PID と起動の時刻を入れ、持ち主が動いていない置き場だけを消すので、並行するほかの実行の物は消さない。vitest と e2e の共通の準備（`tools/test/support/temp-root.ts`）が行い、メモリの上（`/dev/shm`）の置き場も同じに扱う
 - **`infra/` のテストの一時ファイルは、さらにテストのファイルごとに 1 つの置き場へ集めて消す**。CDK は、出力先を渡さない合成の結果を OS の一時ディレクトリに残す。大きいので、実行の終わりまで待たない。テストごとの後片付けは書き忘れるので、共通の準備（`infra/test/temp-dir.setup.ts`）が消す。合成のたびに約 22 MB を使うアセットの写しは、その中身を見るテストだけが作る
 - **`develop` への push では全体の `ci` を流さず、1 日 3 回の定期と手動で流す**。測った 1 日では、`develop`・`main` への push の `ci` が 84 回・ジョブの時間の約 30% を占め、組織の同時に動けるジョブの上限（20）で Pull Request の `ci` を待たせていた。費用は掛からないが、待ちがマージを遅らせる。引き換えに、Pull Request どうしの組み合わせで壊れたことに気づくのが、最長で次の定期の回まで遅れる。リリースの Pull Request（`develop` から `main`）では全体の `ci` が流れるので、`main` へ入る前には必ず見つかる。漏れの検査は遅らせないよう、`leak-check-push` を `leak-check-push.yml` へ分けて push ごとに流す。先頭のコミットで全体の回が既に成功していれば、定期の回は最初のジョブだけで終える。採らなかった案: 定期の回をワークフローごと分ける案は、同じジョブを 2 か所に書くことになり、必須のチェックの名前の照合も 2 つのワークフローに割れる。失敗の知らせを NDF の `ndf supervisor` だけに任せる案は、`ndf supervisor` が動いていない間の失敗に気づけない。題を同じにして、どちらが先に起票しても 1 件にする

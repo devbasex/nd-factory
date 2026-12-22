@@ -78,6 +78,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # まとめの文書の検査が、基点と先端の分岐点からの差を読む
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -102,6 +104,23 @@ jobs:
         run: npm run deps-check
       - name: 使っていないファイル・書き出し・依存
         run: npm run knip
+      # 先端のブランチの名前は、このリポジトリの枝からの Pull Request だけ渡す（フォークの枝の名前では除かない）
+      - name: まとめの文書を直に変えていないか
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+          DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
+          DIFF_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+        run: node tools/checks/src/assembled-docs.ts "$DIFF_BASE" "$DIFF_HEAD" "$DIFF_BRANCH"
+      - name: NDF を固定の点で置く
+        run: |
+          dir="$RUNNER_TEMP/ndf"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
+          git -C "$dir" checkout -q FETCH_HEAD
+          echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
+      - name: 文書の断片と用語集の結合のテスト
+        run: npm run test:integration -- assembled-docs
 
   synth:
     needs: [schedule-scope]

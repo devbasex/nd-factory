@@ -13,7 +13,7 @@ import { addSaasOwner, readOwners, removeSaasOwner, requireSaasOwner, type SaasO
 // SaaS オーナーだけが呼べる SaaS 管理の操作（フラグの値・SaaS オーナー・操作の記録）
 
 export { featureFlagsOf, type FeatureFlags } from "./flags.ts";
-export { firstSaasOwnerWrites, releaseSaasOwnerOf } from "./owners.ts";
+export { firstSaasOwnerAtSignin, releaseSaasOwnerOf } from "./owners.ts";
 
 // トグルが Off の機能の操作を、呼んだ人（委任なら委任した人）に効く値で 404 feature_disabled で断る。On ならそのまま handler へ渡す
 export function whenFlagOn(flags: FeatureFlags, name: FeatureFlagName, handler: Handler): Handler {

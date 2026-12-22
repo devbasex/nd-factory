@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { showDocumentList } from "./support/document-panel.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -163,7 +164,8 @@ test("設計の承認から Pull Request の版の文書を開き、戻ると承
   await page.getByRole("link", { name: "この Pull Request の文書を読む" }).click();
   await expect(page.locator(".nd-docs-body")).toContainText("直した設計");
   await expect(page.locator(".nd-docs-version")).toContainText("Pull Request #36");
-  expect(world.calls.find((call) => call.name === "documents.list")?.item).toMatchObject({ repository: "acme/web", ref: "pr:36" });
+  // 一覧の「共有文書」の節も documents.list を呼ぶので、リポジトリの文書の読み出しだけを見る
+  expect(world.calls.find((call) => call.name === "documents.list" && call.item["repository"] !== "shared_documents")?.item).toMatchObject({ repository: "acme/web", ref: "pr:36" });
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`${approval}$`));
   await expect(page.locator("[data-material]")).toBeVisible();
@@ -176,7 +178,10 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
     item: { project_id: PROJECT, repository: "acme/web", commit: COMMIT, matches: [{ title: "要求", path: "docs/a.md", format: "markdown", excerpt: { before: "前の", hit: "要求", after: "の後" } }], truncated: false, unsearched: 0 },
   };
   await open(page, world, DOCS);
-  const list = page.getByRole("navigation", { name: "文書の一覧" });
+  await expect(page.locator(".nd-docs")).toBeAttached();
+  await showDocumentList(page);
+  // 一覧の「リポジトリの文書」の節
+  const list = page.getByRole("navigation", { name: "文書の一覧" }).locator('[data-section="repository"]');
   await expect(list).toBeVisible();
   await list.getByText("バージョンを選ぶ").click();
   await list.getByLabel("指定方法").selectOption("tag");
@@ -184,6 +189,7 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
   await list.getByRole("button", { name: "このバージョンを読む" }).click();
   await expect(page).toHaveURL(/ref=tag%3Av1\.0/);
   await expect(page.locator(".nd-docs-version")).toContainText("v1.0");
+  await showDocumentList(page);
   await list.getByLabel("このバージョンの文書を検索").fill("要求");
   await list.getByRole("button", { name: "検索", exact: true }).click();
   await expect(list.locator("mark")).toHaveText("要求");
