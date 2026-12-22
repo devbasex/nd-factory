@@ -137,6 +137,7 @@
   "spend_caps.update": "spend_caps.update.json",
   "audit_records.list": "audit_records.list.json",
   "feature_flags.get": "feature_flags.get.json",
+  "saas_users.get": "saas_users.get.json",
   "saas_flags.list": "saas_flags.list.json",
   "saas_flags.update": "saas_flags.update.json",
   "saas_owners.list": "saas_owners.list.json",

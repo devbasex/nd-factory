@@ -101,6 +101,8 @@ export const TABLES = defineTables([
   table("users", {
     // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行が TTL で消える
     ttl: true,
+    // メールアドレスから利用者の候補を引く（saas_users.get。#1752）。account_label のある行（ログインの組と、ログインをつなぐ流れ）だけが載る
+    indexes: [{ name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] }],
     rows: [
       { name: "user", skPattern: /^USER$/, codec: userCodec, writes: "overwrite" },
       { name: "login_subject", skPattern: /^LOGIN$/, codec: loginSubjectCodec, writes: "overwrite" },

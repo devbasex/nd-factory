@@ -146,6 +146,7 @@
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
 | `audit_records.list` | `/v1/audit_records/list` | F20 | ツール | — | 読む（read） |
 | `feature_flags.get` | `/v1/feature_flags/get` | F46 | ツール | — | 読む（read） |
+| `saas_users.get` | `/v1/saas_users/get` | F47 | ツール | — | 読む（read） |
 | `saas_flags.list` | `/v1/saas_flags/list` | F47 | ツール | — | 読む（read） |
 | `saas_flags.update` | `/v1/saas_flags/update` | F47 | 依頼と材料の読み出しだけ（`saas_flags.list`） | `human_only` | 書く |
 | `saas_owners.list` | `/v1/saas_owners/list` | F47 | ツール | — | 読む（read） |
@@ -240,6 +241,7 @@
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F46 のフィーチャートグル（`feature_flags.*`） | #1750 |
 | F47 の SaaS 管理（`saas_flags.*`・`saas_owners.*`・`saas_audit_records.list`） | #1751 |
+| F47 の、SaaS 管理ページが利用者を指す読み出し（`saas_users.get`） | #1752 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |

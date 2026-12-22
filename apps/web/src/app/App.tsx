@@ -6,13 +6,14 @@ import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../screens/me-machines.tsx";
 import { NdfSettingsScreen } from "../screens/ndf-settings.tsx";
+import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
 import { attentionOf, type HeaderTeam, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, routePath, ROUTES } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -99,6 +100,7 @@ const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/d
 const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {
@@ -431,7 +433,20 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R23: routed("R23", NdfSettingsScreen),
   R24: routed("R24", ThemeScreen),
   R25: (p) => <PastSessionsRoute {...p} />,
+  R26: (p) => <AdminRoute {...p} />,
 };
+
+// 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す
+function AdminRoute(p: ScreenProps) {
+  const admin = useContext(SaasAdminContext);
+  const { left } = useContext(SaasLeftContext);
+  if (admin === null) return <Navigate to={left ? routePath("R14") : routePath("R2")} replace />;
+  return <AdminRouted {...p} />;
+}
+const AdminRouted = routed("R26", AdminScreen);
+
+// SaaS オーナーから自分を外したか。外した直後の移り先を決める
+const SaasLeftContext = createContext<{ left: boolean }>({ left: false });
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
 // プロジェクトの古い URL は、枠の projects.list か端末の写しでチームを引くので、読めるまで待つ。ほかは / へ移す
@@ -794,6 +809,10 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
   const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
+  // SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す
+  const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
+  const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
+  const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
@@ -850,7 +869,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                         <ThemeSaver deps={deps} state={state}>
                           <SessionMarksContext value={marks}>
                             <FeatureFlagsContext value={flags}>
-                              <RouterProvider router={router} />
+                              <SaasAdminContext value={saasAdmin}>
+                                <SaasLeftContext value={saasLeft}>
+                                  <RouterProvider router={router} />
+                                </SaasLeftContext>
+                              </SaasAdminContext>
                             </FeatureFlagsContext>
                           </SessionMarksContext>
                         </ThemeSaver>

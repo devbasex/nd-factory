@@ -220,6 +220,9 @@
     },
     "pastSessions": {
       "title": "Past sessions"
+    },
+    "admin": {
+      "title": "SaaS admin"
     }
   },
   "state": {
@@ -414,7 +417,8 @@
       "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
       "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
-      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose",
+      "already_saas_owner": "This person is already a SaaS Owner"
     }
   },
   "held": {
@@ -3700,7 +3704,8 @@
       "me": "Account",
       "machines": "Your machines",
       "team": "Team",
-      "ndf": "NDF settings"
+      "ndf": "NDF settings",
+      "saas": "SaaS admin"
     },
     "states": {
       "done": "Set",
@@ -4242,6 +4247,67 @@
       "addLeftNotConnected": "{{machine}}: not connected",
       "addLeftSkipped": "{{machine}}: not approved yet",
       "addAnother": "Add another"
+    },
+    "saas": {
+      "environment": {
+        "development": "This environment: development",
+        "production": "This environment: production",
+        "unknown": "This environment: kind not set"
+      },
+      "items": {
+        "label": "Items",
+        "flags": "Feature toggles",
+        "owners": "SaaS Owners",
+        "history": "Audit log"
+      },
+      "failed": "Could not save. Try again",
+      "who": "User ID or email address",
+      "notFound": "Not found. Enter a user ID or a verified email address.",
+      "flags": {
+        "empty": "There are no feature toggles",
+        "kind": {
+          "release": "Release",
+          "ops": "Ops"
+        },
+        "usersCount": "{{count}} per-user settings",
+        "removeBy": "Remove by {{date}}",
+        "globalOf": "{{name}} (everyone)",
+        "opsWarning": "Notifications sent while this is On cannot be recalled.",
+        "users": "Per-user settings",
+        "usersClose": "Close per-user settings",
+        "usersEmpty": "None. The value for everyone applies.",
+        "userValue": "{{name}}: {{value}}",
+        "unset": "Delete",
+        "unsetOf": "Delete the setting for {{name}}",
+        "value": "Value",
+        "add": "Add",
+        "switched": "Turned {{name}} {{value}} for everyone.",
+        "added": "Added {{value}} for {{name}}.",
+        "removed": "Deleted the per-user setting. The value for everyone applies."
+      },
+      "owners": {
+        "empty": "There are no SaaS Owners",
+        "you": "You",
+        "remove": "Delete",
+        "removeOf": "Remove {{name}} from SaaS Owners",
+        "add": "Make SaaS Owner",
+        "added": "Made {{name}} a SaaS Owner.",
+        "already": "{{name}} is already a SaaS Owner.",
+        "removed": "Removed {{name}} from SaaS Owners."
+      },
+      "history": {
+        "empty": "No records",
+        "more": "Load more",
+        "global": "{{flag}}: everyone {{before}} → {{after}}",
+        "user": "{{flag}}: user {{name}} {{before}} → {{after}}",
+        "ownerAdd": "Made {{name}} a SaaS Owner",
+        "ownerRemove": "Removed {{name}} from SaaS Owners",
+        "unset": "Not set",
+        "when": "{{who}} · {{at}}",
+        "migration": "Automatic first setup",
+        "system": "System",
+        "delegation": "{{name}} (Personal Access Token)"
+      }
     }
   },
   "copy": {
@@ -4262,5 +4328,9 @@
       "discards_one": "Signing in again removes {{count}} unsent operation on this device",
       "discards_other": "Signing in again removes {{count}} unsent operations on this device"
     }
+  },
+  "feature_flag": {
+    "notice_web_push": "Send Web Push notifications",
+    "notice_slack": "Send Slack notifications"
   }
 }

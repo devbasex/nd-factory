@@ -265,8 +265,8 @@ type ReadVerdict =
 
 type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
 
-// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない
-/** @internal */
+// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
+// SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
 export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
   if (reply.kind === "aborted") return { kind: "aborted" };
   if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
