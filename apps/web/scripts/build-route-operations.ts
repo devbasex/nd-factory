@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { assembledText } from "../../../tools/test/support/docs-index.ts";
 
 // 画面の文書の「画面一覧」の表から、ルートごとの操作の名前の生成物を作る（正本は表の 1 か所）
 
-export const SCREENS_DOC = resolve(fileURLToPath(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url)));
+/** web-routes.md の全体。まとめの文書は次の版上げまで古いので、断片を読む（docs/nd-factory/detail/repository.md の「まとめの文書と断片」） */
+export const screensDoc = (): string => assembledText(fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url)), "detail/web-routes");
 const GENERATED = resolve(fileURLToPath(new URL("../src/routes/route-operations.generated.ts", import.meta.url)));
 
 const HEADING = "画面一覧";
@@ -68,7 +70,7 @@ export function renderRouteOperations(map: Map<string, string[]>): string {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const next = renderRouteOperations(parseScreensTable(await readFile(SCREENS_DOC, "utf8")));
+    const next = renderRouteOperations(parseScreensTable(screensDoc()));
     if (process.argv[2] !== "check") await writeFile(GENERATED, next);
     else if ((await readFile(GENERATED, "utf8").catch(() => "")) !== next) {
       throw new Error(`生成物が古い: ${GENERATED}（npm run generate で直す）`);

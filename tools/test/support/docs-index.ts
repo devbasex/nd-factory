@@ -25,6 +25,13 @@ export function fragmentsOf(docs: string, document: string): Fragment[] {
     .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }));
 }
 
+/** 断片から組み立てた文書の全体。表の行どうしは続け、ほかの塊の間は 1 行空ける。生成とテストは、次の版上げまで古いまとめの文書でなくこれを読む */
+export function assembledText(docs: string, document: string): string {
+  const texts = fragmentsOf(docs, document).map(({ text }) => text);
+  if (texts.length === 0) throw new Error(`断片が無い: ${document}`);
+  return texts.reduce((all, text, i) => `${all}${text.startsWith("|") && texts[i - 1]?.startsWith("|") === true ? "" : "\n"}${text}`);
+}
+
 /** 索引の表の行と、その表の見出しの断片の順番の数 */
 type IndexRow = Fragment & { head: number };
 

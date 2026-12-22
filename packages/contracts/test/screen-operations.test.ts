@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { assembledText } from "../../../tools/test/support/docs-index.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 
 // 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
 // 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
-const SCREENS_DOC = new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url);
+const DOCS = fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url));
 
 // 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F27・F28・F30・F31・F33・F34・F35・F38・F39・F40・F43・F44・F46。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
 // F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア、F39 は R23 の ndf設定、F40 は R19 の開発コンテナの一覧、F43 は R14 と R24 の ndf-home のリポジトリとテーマと、R2 のミッションモードのテーマの続き、F44 は R9 と R14 のシークレット、F46 は R2 の枠が読むフィーチャートグル）
@@ -32,7 +33,7 @@ function uncovered(row: ScreenRow): string[] {
   return row.features.filter((f) => !covered.has(f));
 }
 
-const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
+const ROWS = screenRows(assembledText(DOCS, "detail/web-routes"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
   it("14 本のルートの行を読み、画面が呼ぶ 138 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {

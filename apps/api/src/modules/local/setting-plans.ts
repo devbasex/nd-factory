@@ -22,7 +22,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
-import { humanContextOf, type Operate } from "../operate.ts";
+import { type Operate, planningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded } from "../projects/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
@@ -304,7 +304,7 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   if (container.consultation?.mission !== true) return refused("not_mission");
   if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs) };
 
-  const ctx = humanContextOf(db, clock, userId);
+  const ctx = planningContextOf(db, clock, userId);
   const changes: SettingPlanChange[] = [];
   const outputs: HandlerOutput[] = [];
   for (const [index, change] of request.changes.entries()) {

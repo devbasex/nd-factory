@@ -30,11 +30,11 @@ const app = {
   installation: async () => ({ account: "acme", suspended: false, repositories: [{ repository_id: 1, name: "acme/new-site", private: true }] }),
 } as unknown as GithubApp;
 
-const setup = (over: { mission?: boolean; state?: "running" | "stopped" } = {}) => {
+const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?: boolean } = {}) => {
   const logs: string[] = [];
   const w = world({ github: app, logSink: (line) => logs.push(line) });
   w.session({ state: over.state ?? "running", consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, ...(over.mission === false ? {} : { mission: true as const }) } });
-  w.table.seed("projects", writeRow(githubInstallationCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: OWNER, installation_id: 1001, repository_ids: [1], linked_at: at(T0) }));
+  if (over.linked !== false) w.table.seed("projects", writeRow(githubInstallationCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: OWNER, installation_id: 1001, repository_ids: [1], linked_at: at(T0) }));
   const talk = (state: LocalSessionRow["state"] = { kind: "working", at: at(T0) }) =>
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: at(T0), files: {}, next_seq: 1, expire_at: T0 / 1000 + 86_400, ...(state === undefined ? {} : { state }) } as LocalSessionRow));
   let n = 0;
@@ -43,8 +43,8 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped" } = {}) 
     n += 1;
     w.table.seed("local", writeRow(localInputCodec, { schema_version: 2, version: 1, incarnation: INC, machine_id: MCH, input_id: `inp_${uuid(0x700 + n)}`, container_id: SES, session_id: "organizer-1", question_id: null, answers: ["ダークにして"], state: "delivered", created_at: at(T0), updated_at: at(T0), expire_at: T0 / 1000 + 86_400, ...input } as LocalInputRow));
   };
-  // マシンの API の関数に許した表だけに触れる、マシンの経路
-  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: app, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler };
+  // マシンの API の関数に許した表だけに触れる、マシンの経路。GitHub App の値はこの関数に渡らない（packages/contracts/test/fixtures/machine-env.ts の userOnly）
+  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler };
   const operate = createOperate({ scope: createApiScope(w.machineDb), handlers: () => machineHandlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
   const plan = (...changes: SessionSettingChange[]) => settingPlansCreate({ operate }, w.machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit);
@@ -177,15 +177,33 @@ describe("本人の権限を超えない（I46）", () => {
     expect((await w.list()).items).toEqual([]);
   });
 
-  it("持ち主でないチームの変更は、フロントと同じ理由で断る。登録できないリポジトリ・空の変更・知らない時刻帯も断る", async () => {
+  it("持ち主でないチームの変更は、フロントと同じ理由で断る。空の変更・知らない時刻帯も断る", async () => {
     const w = setup();
     w.seat(TEAM, OWNER, "member");
     expect(await w.plan({ kind: "team_rename", team_id: TEAM, name: "x" })).toEqual({ result: "refused", reason: "role_insufficient", index: 0 });
     expect(await w.plan({ kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/new-site" })).toEqual({ result: "refused", reason: "role_insufficient", index: 0 });
     w.seat(TEAM, OWNER, "owner");
-    expect(await w.plan({ kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/unknown" })).toEqual({ result: "refused", reason: "repository_not_allowed", index: 0 });
     expect(await w.plan({ kind: "account" })).toEqual({ result: "refused", reason: "item_invalid", index: 0 });
     expect(await w.plan({ kind: "account", time_zone: "Nowhere/City" })).toEqual({ result: "refused", reason: "item_invalid", index: 0 });
+  });
+
+  it("プロジェクトの作成の案は、DB で分かる理由なら受けず、登録できないリポジトリは確定で断って何も作らない", async () => {
+    const w = setup();
+    const create = (primary_repository: string, sub_repositories: string[] = []): SessionSettingChange => ({ kind: "project_create", team_id: TEAM, name: "x", primary_repository, sub_repositories });
+    const refused = (reason: string) => ({ result: "refused", reason, index: 0 });
+    expect(await w.plan(create("acme/new-site", ["acme/New-Site"]))).toEqual(refused("repository_already_added"));
+    expect(await w.plan(create("acme/web"))).toEqual(refused("primary_repository_taken"));
+
+    const before = JSON.stringify(w.table.rows("projects"));
+    const id = await w.planned(create("acme/unknown"), create("acme/new-site", ["acme/unknown"]));
+    expect(await w.apply(id, 0, create("acme/unknown"))).toEqual(refusal(409, "repository_not_allowed"));
+    expect(await w.apply(id, 1, create("acme/new-site", ["acme/unknown"]))).toEqual(refusal(409, "repository_not_allowed"));
+    expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
+  });
+
+  it("本人がチームに GitHub App の導入を結んでいなければ、プロジェクトの作成の案を受けない", async () => {
+    const w = setup({ linked: false });
+    expect(await w.plan({ kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/new-site" })).toEqual({ result: "refused", reason: "repository_not_allowed", index: 0 });
   });
 
   it("案の後に持ち主でなくなれば、確定も断る", async () => {

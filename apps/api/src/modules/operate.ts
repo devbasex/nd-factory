@@ -25,6 +25,12 @@ export const humanContextOf = (db: Db, clock: Clock, userId: Id<"usr">): Handler
   requestScope: new Map(),
 });
 
+const PLANNING = Symbol("operate.planning");
+
+/** 設定の案を受けるための呼び出しの文脈。確定ではないので、この関数で確かめられないことを、確定のときの確かめに任せてよい */
+export const planningContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({ ...humanContextOf(db, clock, userId), requestScope: new Map([[PLANNING, true]]) });
+export const isPlanning = (ctx: HandlerContext): boolean => ctx.requestScope.get(PLANNING) === true;
+
 /** handlers は、操作の表の名前ごとのハンドラー。表を組み終える前に渡せるよう、呼ぶときに引く */
 export function createOperate(deps: { readonly scope: ScopeReader; readonly stage?: ConfirmationStage; readonly handlers: () => Readonly<Record<string, Handler>> }): Operate {
   return async (ctx, name, item) => {

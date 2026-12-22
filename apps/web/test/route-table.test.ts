@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { readFile } from "node:fs/promises";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import { parseScreensTable, renderRouteOperations, SCREENS_DOC } from "../scripts/build-route-operations.ts";
+import { parseScreensTable, renderRouteOperations, screensDoc } from "../scripts/build-route-operations.ts";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
 import { isMapPath, matchReturn, movedPath, ROUTES } from "../src/routes/route-table.ts";
 
@@ -30,8 +29,8 @@ describe("matchReturn", () => {
 });
 
 describe("画面マップの表", () => {
-  it("14 本（過去のセッションの R25 を足した後。R3〜R5・R7・R8・R10〜R13・R15・R21 は欠番）を、画面の文書の path で持つ", async () => {
-    const doc = await readFile(SCREENS_DOC, "utf8");
+  it("14 本（過去のセッションの R25 を足した後。R3〜R5・R7・R8・R10〜R13・R15・R21 は欠番）を、画面の文書の path で持つ", () => {
+    const doc = screensDoc();
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
     expect(documented).toHaveLength(14);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
@@ -154,8 +153,8 @@ const rows = (drop?: string) =>
     .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 14 本を読み、コミットした生成物と一致する", async () => {
-    const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
+  it("実の画面の文書から 14 本を読み、コミットした生成物と一致する", () => {
+    const map = parseScreensTable(screensDoc());
     expect([...map.keys()]).toHaveLength(14);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });

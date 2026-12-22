@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
@@ -16,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
+import { assembledText } from "../../../tools/test/support/docs-index.ts";
 import { FakeStore } from "./fake-store.ts";
 
 // DynamoDB と IdP には触れない。表は偽の文書のクライアントの上の createDb、人は偽の Cognito の照らしと偽の対応の行の読み手で決める
@@ -254,7 +256,7 @@ describe("defaultApiDeps", () => {
 
   it("#4 と #5 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・フロントの表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
-    const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
+    const screens = assembledText(fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url)), "detail/web-routes");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
     const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
       const out: string[] = [];
