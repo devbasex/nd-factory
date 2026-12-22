@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
-import { panelToggle } from "./support/panel.ts";
+import { closePanel, panelToggle } from "./support/panel.ts";
 
 // 補助パネルの開閉と幅（docs/nd-factory/detail/web-screens.md の「補助パネル」、#955）
 
@@ -30,8 +30,7 @@ async function dragBy(page: Page, x: number): Promise<void> {
 test.describe("会話の横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
-  // パネルの配置（1024 px 以上。panel-layout.md）では、補助パネルは配置の 1 つのパネルで、幅は配置の境目で変え、配置とともに覚える。
-  // 進捗と資料で幅を分けて覚える形は、補助パネルを進捗と問い合わせのパネルに分けるとき（子の Issue 4）に、パネルごとの大きさになる
+  // パネルの配置（1024 px 以上。panel-layout.md）では、進捗と問い合わせは配置の別のパネルで、幅は組ごとに配置の境目で変え、配置とともに覚える
   const sideSash = (page: Page) => page.getByRole("separator", { name: "パネルの境目" }).last();
 
   test("配置の境目のドラッグとキーで幅が変わり、読み込み直しても、資料に替えても同じ幅で開く", async ({ page }) => {
@@ -77,7 +76,7 @@ test.describe("会話の横に並べる幅", () => {
     });
   }
 
-  test("窓を狭めると、左ペインの幅を保ち、右の補助パネルから下限まで縮め、残りを会話から縮める。読み上げの値も合わせる", async ({ page }) => {
+  test("窓を狭めると、左ペインの幅を保ち、右の進捗から下限まで縮め、残りを会話から縮める。読み上げの値も合わせる", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openConversation(page);
     await dragBy(page, -200);
@@ -89,8 +88,8 @@ test.describe("会話の横に並べる幅", () => {
     expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
   });
 
-  test("見出しのボタンで開閉でき、開閉でも、長い会話を送っても、会話のパネルの右上から動かない。閉じた後は、読み込み直しても閉じたまま", async ({ page }, testInfo) => {
-    // パネルの配置では、開閉のボタンは会話のパネルの見出しの右端にあり、補助パネルを開閉すると会話のパネルの幅とともに動く。会話のパネルの右端と上端からの距離で見る
+  test("見出しのボタンで進捗を開き、タブの「×」で閉じる。開閉でも、長い会話を送っても、会話のパネルの右上から動かない。閉じた後は、読み込み直しても閉じたまま", async ({ page }, testInfo) => {
+    // パネルの配置では、「進捗」のボタンは会話のパネルの見出しの右端にあり、進捗を開閉すると会話のパネルの幅とともに動く。会話のパネルの右端と上端からの距離で見る
     const placeOf = async () => {
       const [toggle, body] = [(await panelToggle(page).boundingBox())!, (await page.locator(".nd-panels .nd-body").boundingBox())!];
       return { right: Math.round(body.x + body.width - toggle.x), top: Math.round(toggle.y - body.y), width: toggle.width, height: toggle.height };
@@ -103,7 +102,7 @@ test.describe("会話の横に並べる幅", () => {
       await expect(panel(page).getByRole("button", { name: "閉じる" })).toBeHidden();
       await testInfo.attach(`open-${width}`, { body: await page.screenshot(), contentType: "image/png" });
       expect(await smallTargets(page)).toEqual([]);
-      await panelToggle(page).click();
+      await closePanel(page);
       await expect(panel(page)).toHaveCount(0);
       await expect(divider(page)).toHaveCount(0);
       await expect.poll(placeOf).toEqual(place);
@@ -118,8 +117,7 @@ test.describe("会話の横に並べる幅", () => {
       await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
       await expect(panel(page)).toHaveCount(0);
       await panelToggle(page).press("Enter");
-      await expect(panel(page)).toBeVisible();
-      await expect(panelToggle(page)).toBeFocused();
+      await expect(panel(page)).toBeFocused();
       await expect.poll(placeOf).toEqual(place);
     }
     for (const colorScheme of ["light", "dark"] as const) {

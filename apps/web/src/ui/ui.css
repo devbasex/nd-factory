@@ -1871,7 +1871,7 @@ main > [data-part="signout"] {
   border-block-start: 1px solid var(--color-border);
 }
 
-/* 「承認待ち・問い合わせ」。幅の広い画面では一覧の右に材料と答えの欄を並べ、狭い画面では選ぶと入れ替える */
+/* 「承認待ち・問い合わせ」。問い合わせのパネルが広ければ一覧の右に材料と答えの欄を並べ、狭いパネルと狭い画面では選ぶと入れ替える */
 .nd-waiting-blocks {
   flex-basis: 100%;
 }
@@ -1894,12 +1894,14 @@ main > [data-part="signout"] {
 .nd-waiting-detail:focus {
   outline: none;
 }
-@media (max-width: 1023px) {
-  .nd-waiting[data-selected="true"] > .nd-waiting-list {
-    display: none;
-  }
+.nd-waiting[data-selected="true"] > .nd-waiting-list {
+  display: none;
 }
-@media (min-width: 1024px) {
+/* 入れ物 nd-panel-body は、パネルの配置（1024 px 以上）の本文の欄だけが持つ */
+@container nd-panel-body (min-width: 40rem) {
+  .nd-waiting[data-selected="true"] > .nd-waiting-list {
+    display: block;
+  }
   /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
      一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
@@ -4067,6 +4069,33 @@ li[data-step-state="done"] .nd-setup-no {
   max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
   overflow-y: auto;
 }
+/* 進捗のパネルの上の、どのセッションの進捗かと、固定の切り替え */
+.nd-progress-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-progress-pin > [data-part="progress-of"] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-progress-pin > .nd-button-box {
+  flex: none;
+}
+.nd-progress-pin button {
+  white-space: nowrap;
+}
+.nd-progress-pin button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-panel-head[hidden] {
+  display: none;
+}
 /* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
 .nd-panel-tabs {
   display: flex;
@@ -4158,7 +4187,7 @@ li[data-step-state="done"] .nd-setup-no {
     --nd-bar-height: 0px;
     /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
     --nd-visible-height: 100cqb;
-    /* 補助パネルは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
+    /* 進捗・問い合わせ・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
     --nd-panel-space: var(--space-6);
   }
   .nd-panels .nd-slot,
@@ -4175,16 +4204,12 @@ li[data-step-state="done"] .nd-setup-no {
     position: relative;
     block-size: 100%;
     overflow-y: auto;
-    container-type: size;
+    container: nd-panel-body / size;
   }
   /* ページの代わりにこの欄がスクロールするので、フォーカスで送った要素を、下に留めた会話の下端の領域（.nd-chat-dock）の下端の余白の下へ隠さない。
      その領域の中の入力欄へフォーカスしたときに会話を送らないよう、余白の分だけにする */
   .nd-panels .nd-body:has(.nd-chat-dock) {
     scroll-padding-block-end: var(--space-2);
-  }
-  /* 補助パネルは隣のパネルにあり、会話に重ならないので、会話の右に余白を足さない */
-  .nd-panels .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
-    padding-inline-end: var(--nd-panel-space);
   }
   .nd-panels .nd-panel {
     position: static;

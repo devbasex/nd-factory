@@ -279,7 +279,8 @@ async function migrateNoticeFlags(deps: MigrateDeps, migrateId: string): Promise
   deps.log.info("notice_flags_introduced", { result: "introduced", granted });
 }
 
-// すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）
+// すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）。
+// 利用者の居ない環境では、後の初めてのサインインが最初の SaaS オーナーになれるよう、印の行を owners が 0 で開ける
 async function migrateFirstOwner(deps: MigrateDeps, migrateId: string): Promise<void> {
   if ((await readMark(deps.db)) !== null) {
     deps.log.info("saas_first_owner", { result: "already" });
@@ -290,6 +291,6 @@ async function migrateFirstOwner(deps: MigrateDeps, migrateId: string): Promise<
     deps.log.error("saas_first_owner", { result: "scan_incomplete" });
     return;
   }
-  const result = userId === null ? "no_users" : await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
+  const result = await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
   deps.log.info("saas_first_owner", { result });
 }

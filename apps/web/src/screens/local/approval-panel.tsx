@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef } from "react";
-import { Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -9,6 +8,7 @@ import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
+import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
@@ -32,7 +32,7 @@ export type SessionApprovals = {
 
 /** この会話で待っている承認を読む。承認の一覧はプロジェクトごとなので、見られるプロジェクトの分を読んでから絞る */
 export function useSessionApprovals({ client, io, frame, session }: { client: LocalClient; io: ScreenIo; frame: FrameState; session: SessionRow | null }): SessionApprovals {
-  const { pathname } = useLocation();
+  const { pathname } = usePlace();
   const ids = frame.projectTeams === null ? null : [...frame.projectTeams.keys()].sort().join(" ");
   const projects = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
   const spec = useMemo(
@@ -89,7 +89,7 @@ export function answerablesOf(approvals: readonly ApprovalRow[], items: readonly
 
 /** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   const approvalId = new URLSearchParams(search).get("id") ?? "";
   useNoticeRead(client, io);
   return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} onSettled={onSettled} />;
@@ -97,7 +97,7 @@ export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client:
 
 function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
   const { t } = useI18n();
-  const { pathname, search } = useLocation();
+  const { pathname, search } = usePlace();
   const returnTo = `${pathname}${search}`;
   const open = useApproval({ client, io, approvalId, returnTo, onSettled });
   const restart = useRestartAsk(client, io, returnTo);
@@ -109,17 +109,17 @@ function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { clie
 
 function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   const { t } = useI18n();
-  const { search } = useLocation();
+  const { search } = usePlace();
   return (
     <ul className="nd-queue">
       {rows.map((row) => (
         <li key={row.approval_id} data-row={row.approval_id}>
-          <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id }) }}>
+          <SearchLink className="nd-queue-row" search={withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id })}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
             {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
             <span>{t(READ_KEYS[panelOfGate(row.gate)])}</span>
-          </Link>
+          </SearchLink>
         </li>
       ))}
     </ul>
@@ -141,7 +141,7 @@ export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]
 /** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
 export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
   const { t } = useI18n();
-  const params = new URLSearchParams(useLocation().search);
+  const params = new URLSearchParams(usePlace().search);
   const issue = params.get("issue");
   const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, params.get("repo"), Number(issue)));
   return (

@@ -1,0 +1,6 @@
+{
+  "term": "問い合わせのパネル",
+  "context": "platform",
+  "meaning": "「承認待ち・問い合わせ」の一覧と、選んだ依頼の材料（承認資料・判断資料・検証依頼の手順）と答えの欄を、会話を見たまま出すパネル",
+  "source": "docs/nd-factory/detail/panel-layout.md"
+}

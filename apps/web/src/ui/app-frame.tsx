@@ -1,9 +1,12 @@
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { matchPath } from "react-router";
 import { useI18n } from "../i18n/context.ts";
+import { routePath } from "../routes/route-table.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
-import { SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
+import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
+import { isSessionPath, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
@@ -12,10 +15,11 @@ import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
 import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
+import { FrameWaiting } from "./frame/frame-waiting.tsx";
 import { PANELS_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・左ペイン・設定・チャットのタブ・文書のパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・左ペイン・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
@@ -31,7 +35,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
+// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・文書・会話の横のパネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, bar, banner, settings = null, sessions, documents, children } = props;
@@ -42,13 +46,13 @@ export function AppFrame(props: AppFrameProps) {
   const paneled = useMedia(PANELS_MEDIA);
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
-  const [sideSlot] = useState(() => ({ host: hosts.side, open: dock.openSide, wide: dock.wideSide }));
-  // パネルを閉じる。左ペインは今の閉じ方にし、フォーカスを細い列の開くボタンへ移す。補助パネルは URL から外す
-  const closePanel = (kind: "session" | "side") => {
-    if (kind === "session") {
-      sidePane.toggle();
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
-    } else dock.state.sideClose?.();
+  const tabbed = paneled && sessions !== undefined;
+  const panels = useDockPanels(tabbed);
+  const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
+  // 左ペインを閉じ、フォーカスを細い列の開くボタンへ移す
+  const closeSession = () => {
+    sidePane.toggle();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -64,15 +68,19 @@ export function AppFrame(props: AppFrameProps) {
     </FrameBody>
   );
   const drawn = !paneled || placed;
-  // パネルの配置では、URL が指す会話はチャットのタブが、文書は文書のパネルが描くので、ページに描かない
-  const tabbed = paneled && sessions !== undefined;
+  // パネルの配置では、会話はチャットのタブが、文書は文書のパネルが、承認待ち・問い合わせは問い合わせのパネルが描くので、ページにはほかのルートだけを描く
   const documentUrl = paneled && documents !== undefined && documents.current !== null ? documentUrlOf(documents.current) : null;
-  const onTab = !settingsFocused && (documentUrl !== null || (tabbed && sessions.current !== null));
-  // ページの描き先が、パネルの配置に付いているか。会話か文書を開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない
+  const page = !tabbed || sessions.page;
+  const talk = panels.places.talk === null ? undefined : matchPath(routePath("R17"), panels.places.talk)?.params;
+  // ページの描き先が、パネルの配置に付いているか。会話・文書・問い合わせを開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
+  // 設定のパネルにフォーカスがある間は、会話の組も文書のパネルも空なら案内のページを置くので、付いていれば描く
   const [pagePlaced, setPagePlaced] = useState(false);
-  if (onTab && pagePlaced) setPagePlaced(false);
-  const pageBody = onTab || (paneled && !pagePlaced) ? null : body;
-  const bodies = { ...chatBodies(sessions, banner, sideSlot), ...documentBodies(documents, banner) };
+  const pageOpen = page || settingsFocused;
+  if (!pageOpen && pagePlaced) setPagePlaced(false);
+  const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
+  const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
+  // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
+  const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
   return (
     <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -81,7 +89,7 @@ export function AppFrame(props: AppFrameProps) {
       </a>
       <FrameHeader {...props} />
       {
-        // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
+        // 左ペインと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           <FrameHosts
             paneled={paneled}
@@ -91,7 +99,10 @@ export function AppFrame(props: AppFrameProps) {
             sessions={sessions}
             settings={settings}
             onSettingsShown={setSettingsShown}
-            onClose={closePanel}
+            onCloseSession={closeSession}
+            panels={panels}
+            session={talk === undefined ? null : { machine_id: talk["machineId"]!, container_id: talk["containerId"]!, session_id: talk["sessionId"]! }}
+            page={page}
             documentUrl={documentUrl}
             bodies={bodies}
             onPlaced={(kind) => {
@@ -102,14 +113,15 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(<FrameSide {...props} paneled={paneled} width={width} onDrag={setDragging} />, hosts.session)}
-              {paneled || !settingsFocused
-                ? createPortal(
-                    <SidePanelHostContext value={paneled ? sideSlot : null}>
-                      <PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>
-                    </SidePanelHostContext>,
-                    hosts.page,
-                  )
-                : null}
+              {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
+              {waitingPlace === null
+                ? null
+                : createPortal(
+                    <FrameWaiting place={waitingPlace} owner={!pageOpen && documentUrl === null && talk === undefined} titled={panels.places.url === "waiting"} banner={banner}>
+                      {sessions?.waiting(waitingPlace)}
+                    </FrameWaiting>,
+                    hosts.waiting,
+                  )}
               {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
             </>
           ) : null}

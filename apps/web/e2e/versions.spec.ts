@@ -41,7 +41,8 @@ test("下端の帯の右端に nd-factory と開いている会話の NDF のバ
   await expect(version(page)).toHaveText(/^nd-factory \S+ ・ NDF 12\.4\.28$/);
 
   await page.goto("/approvals");
-  await expect(page.locator("main h1")).toBeVisible();
+  // 1024 px 以上では、覚えた配置の会話のタブも問い合わせのパネルの横に残るので、ページの題で見る
+  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
   await expect(version(page)).toHaveText(/^nd-factory \S+$/);
 });
 

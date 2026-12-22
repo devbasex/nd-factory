@@ -127,7 +127,7 @@ test("入口はどの幅でも 1 か所だけで件数を添え、ベルの一�
 
   await entry(page).click();
   await expect(page).toHaveURL("/approvals");
-  await expect(page.locator("main h1")).toHaveText("承認待ち・問い合わせ");
+  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
   await expect(entry(page)).toHaveAttribute("aria-current", "page");
 
   // ほかの端末で答えた承認と、答えた質問は、読み直すと消える
@@ -157,5 +157,5 @@ test("?open=notices を付けて開くと、「承認待ち・問い合わせ」
   await serveLocal(page, world);
   await signIn(page, `${ASK_URL}?open=notices`);
   await expect(page).toHaveURL("/approvals");
-  await expect(page.locator("main h1")).toHaveText("承認待ち・問い合わせ");
+  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
 });

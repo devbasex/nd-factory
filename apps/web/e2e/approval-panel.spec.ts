@@ -105,6 +105,7 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
 });
 
 test("見出しのタブで、承認資料から進捗へ移り、同じ資料へ戻れる。実行の詳細でも同じ（#1149）", async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 1024, "パネルの配置では、進捗と承認資料は別のパネルに開く（dock-panels.spec.ts）");
   const world = worldOf();
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
   const tabs = page.locator(".nd-panel-head").getByRole("tablist");
