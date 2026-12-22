@@ -115,6 +115,8 @@ test("登録のコマンドは OS を替えてもそのまま出て、どの OS 
     await expect(waiting).toContainText(REG_CODE);
     await expect(waiting).not.toContainText("Node.js");
     await expect(waiting).not.toContainText("brew install node");
+    // 許可の窓が出ることは、Mac を登録するときだけ前もって伝える（#1907）
+    await expect(waiting.getByText("ほかのアプリのデータへのアクセスを求める窓")).toHaveCount(os === "macOS" ? 1 : 0);
     expect(await fits(page)).toBe(true);
   }
 });

@@ -2188,6 +2188,29 @@
       }
     ],
 
+    "machine_storage_alerts.acknowledge": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "machine_registrations.get": [
       {
         "code": "item_invalid",
@@ -2595,6 +2618,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -2673,6 +2700,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -2721,6 +2752,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -2818,6 +2853,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -2953,6 +2992,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -3009,6 +3052,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -3212,6 +3259,52 @@
       },
       {
         "code": "editor_closed",
+        "status": 409
+      }
+    ],
+
+    "github_requests.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "github_requests.answer": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "read_changed",
+        "status": 409
+      },
+      {
+        "code": "publication_blocked",
         "status": 409
       }
     ],
@@ -3968,6 +4061,21 @@
     ],
 
     "feature_flags.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "saas_users.get": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5032,6 +5140,29 @@
     ],
 
     "machine.run_talk_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.github_requests.update": [
       {
         "code": "item_invalid",
         "status": 400

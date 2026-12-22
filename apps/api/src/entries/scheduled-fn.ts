@@ -14,6 +14,7 @@ import type { Context } from "aws-lambda";
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
 // 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
+// ストレージの空きが注意以上のまま連絡の途絶えたマシンの知らせ（docs/nd-factory/disk-space.md の「連絡が途絶えたとき」）も、同じ回に作る。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
 
 const TABLE = "local";
@@ -46,6 +47,7 @@ export type ScheduledDeps = {
   // 手元の会話のモジュールの closeEditors。登録を解除したマシンのセッションのエディターを閉じ、中継の接続を切る
   readonly closeEditors: (machineId: string) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
+  readonly noticeSilentMachines: (watched: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // シークレットのモジュールの purgeMovedProjectSecrets。移したかアーカイブしたプロジェクトのシークレットの行を消す
   readonly purgeMovedSecrets: (outOfTime: () => boolean) => Promise<void>;
@@ -110,7 +112,7 @@ async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
 }
 
 // スパースインデックス purge-pending から、ソートキーが sk の削除待ちの行（射影の列だけ）を全部引く
-async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM"): Promise<StoredRow[]> {
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "STORAGE_WATCH"): Promise<StoredRow[]> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -454,6 +456,8 @@ export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeRepor
 
 // 仕事の並び。量の少ない割り当ての移しを先にする。利用者の分をマシンの分より先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
+  // 時間に縛られる知らせなので、消す仕事より先にする
+  { name: "notice_silent_machines", run: async (deps) => deps.noticeSilentMachines(await listPending(deps, "STORAGE_WATCH"), () => outOfTime(deps.remainingMs)) },
   { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },
   { name: "purge_deleted_teams", run: purgeDeletedTeams },

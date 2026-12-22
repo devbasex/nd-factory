@@ -1,0 +1,11 @@
+{
+  "operations": {
+    "notices.list": {},
+    "notices.mark_read": { "sameTarget": ["notice_id"] },
+    "notification_targets.list": {},
+    "notification_targets.create": { "sameTarget": "item" },
+    "notification_targets.update": { "sameTarget": ["destination_id"] },
+    "notification_targets.test": { "sameTarget": ["destination_id"] },
+    "notification_targets.delete": { "sameTarget": ["destination_id"] }
+  }
+}

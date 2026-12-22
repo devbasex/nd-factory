@@ -1,0 +1,201 @@
+import type { GithubAsk } from "@nd-factory/contracts/machine-endpoint";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { describe, expect, it } from "vitest";
+import { purgeConversation } from "../../src/modules/local/consultations.ts";
+import { GITHUB_OPEN_ASKS_MAX, githubRequestsUpdate, hasGithubRequests } from "../../src/modules/local/github-requests.ts";
+import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
+import { bodyOf, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { delegation, human, INC, MCH, MEMBER, OWNER, PRJ, refusal, SES, T0, uuid, world } from "./world.ts";
+
+// ミッションのセッションが GitHub へ書く前の、本人への依頼と答え（docs/nd-factory/detail/work-repository.md の「GitHub の仲立ち」）
+
+const ISSUE = { action: "issue", title: "README の手順が古い", body: "使い方のコマンドが動きません。\n\n- 手順 2 の `run` が無い  \n" } as const;
+const rid = (n: number): string => `01890a5d-ac96-474b-8cce-${String(n).padStart(12, "0")}`;
+const PRIVATE_ASK: GithubAsk = { session_id: SES, request_id: rid(1), repository: "acme/api", repository_id: 7, visibility: "private", publication: null };
+const PUBLIC_ASK: GithubAsk = { session_id: SES, request_id: rid(2), repository: "acme/oss-kit", repository_id: 9, visibility: "public", publication: ISSUE };
+const READ = { visibility: "public", publication: ISSUE } as const;
+
+const setup = (over: { mission?: boolean } = {}) => {
+  const logs: string[] = [];
+  const w = world({ logSink: (line) => logs.push(line) });
+  w.session({ project_id: PRJ, repository: "acme/ndf-home", consultation: { theme_id: `thm_${uuid(0x71)}`, web: true, ...(over.mission === false ? {} : { mission: true as const }) } });
+  w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 30 * 86_400 }));
+  const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
+  const update = (request: Partial<Parameters<typeof githubRequestsUpdate>[2]> = {}) => githubRequestsUpdate(w.db, { machine_id: MCH }, { asks: [], results: [], writes: [], ...request }, w.now.ms, { clock: w.clock, audit });
+  const list = async (principal = human(OWNER)) => (await w.read(principal, "github_requests.list", { machine_id: MCH, session_id: SES })).items;
+  const answer = (n: number, decision: "allow" | "deny", read: object | null = null, principal = human(OWNER)) => w.read(principal, "github_requests.answer", { machine_id: MCH, session_id: SES, request_id: rid(n), decision, read });
+  const told = () => w.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "github_request").map((row) => String((row as Record<string, unknown>)["answers"]));
+  const audits = () => w.table.rows("audit" as never) as Record<string, unknown>[];
+  return { ...w, logs, update, list, answer, told, audits };
+};
+
+describe("書き込み先の許可", () => {
+  it("仲立ちが頼む → 本人が許す → 許可が仲立ちへ渡り、会話へ知らせる。許すまでは渡らない", async () => {
+    const at = setup();
+    expect(await at.update({ asks: [PRIVATE_ASK] })).toEqual({ grants: [], publications: [] });
+    expect(await at.list()).toMatchObject([{ request_id: rid(1), repository: "acme/api", visibility: "private", publication: null, state: "asked" }]);
+    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+
+    expect(await at.answer(1, "allow")).toMatchObject({ ok: true, item: { state: "allowed" } });
+    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(true);
+    expect(await at.update()).toEqual({ grants: [{ session_id: SES, repository_id: 7 }], publications: [] });
+    expect(at.told()).toHaveLength(1);
+    expect(at.told()[0]).toContain("acme/api");
+    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+  });
+
+  it("許可を取り消すと、次の受け渡しから許可が無くなる。同じ答えの押し直しは何も変えない", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK] });
+    await at.answer(1, "allow");
+    await at.update();
+    expect(await at.answer(1, "allow")).toMatchObject({ ok: true });
+    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+    expect(await at.answer(1, "deny")).toMatchObject({ ok: true, item: { state: "denied" } });
+    expect(await at.update()).toEqual({ grants: [], publications: [] });
+  });
+
+  it("許可は 7 日で切れ、セッションの削除で消える", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK] });
+    await at.answer(1, "allow");
+    await purgeConversation(at.db, MCH, `ses_${uuid(0x99)}`);
+    expect((await at.update()).grants).toHaveLength(1);
+    at.now.ms += 7 * 86_400_000;
+    expect((await at.update()).grants).toEqual([]);
+
+    const deleted = setup();
+    await deleted.update({ asks: [PRIVATE_ASK] });
+    await deleted.answer(1, "allow");
+    await purgeConversation(deleted.db, MCH, SES);
+    expect((await deleted.update()).grants).toEqual([]);
+  });
+
+  it("同じ頼みは重ねず、断った後も頼み直させない。待てる依頼の数にも上限がある", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK, { ...PRIVATE_ASK, request_id: rid(5) }] });
+    await at.answer(1, "deny");
+    await at.update({ asks: [{ ...PRIVATE_ASK, request_id: rid(6) }] });
+    expect(await at.list()).toHaveLength(1);
+    const many = Array.from({ length: GITHUB_OPEN_ASKS_MAX + 3 }, (_, n) => ({ ...PRIVATE_ASK, request_id: rid(100 + n), repository_id: 1000 + n }));
+    for (const ask of many) await at.update({ asks: [ask] });
+    expect((await at.list()).filter((row) => row["state"] === "asked")).toHaveLength(GITHUB_OPEN_ASKS_MAX);
+  });
+
+  it("ミッションでないセッションの依頼・private なのに文の依頼・公開なのに許可の依頼は受けない", async () => {
+    const other = setup({ mission: false });
+    await other.update({ asks: [PRIVATE_ASK] });
+    expect(await other.list()).toEqual([]);
+    const at = setup();
+    await at.update({ asks: [{ ...PUBLIC_ASK, visibility: "private" }, { ...PRIVATE_ASK, visibility: "public" }, { ...PRIVATE_ASK, request_id: rid(3), visibility: "internal" }] });
+    expect(await at.list()).toEqual([]);
+  });
+});
+
+describe("公開の宛先へ出す文（I39）", () => {
+  it("本人が読んで送った文だけが、1 文字も変わらずに、1 回だけマシンへ渡る", async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    const edited = { ...ISSUE, body: `${ISSUE.body}\r\n\t直した行 \u3000` };
+    expect(await at.answer(2, "allow", { ...READ, publication: edited })).toMatchObject({ ok: true, item: { publication: edited } });
+    const handed = await at.update();
+    expect(handed).toEqual({ grants: [], publications: [{ session_id: SES, request_id: rid(2), repository: "acme/oss-kit", repository_id: 9, visibility: "public", publication: edited }] });
+    // 応答が届かなくても、もう一度は渡さない
+    expect((await at.update()).publications).toEqual([]);
+
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: "https://github.com/acme/oss-kit/issues/12", problem: null }] });
+    expect(await at.list()).toMatchObject([{ state: "sent", url: "https://github.com/acme/oss-kit/issues/12" }]);
+    expect(at.told()).toHaveLength(1);
+    expect(at.told()[0]).toContain("https://github.com/acme/oss-kit/issues/12");
+  });
+
+  it("読んだ印の無い確定・公開の範囲の違う確定・宛先を替えた確定は断り、何も渡さない", async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    for (const read of [null, { ...READ, visibility: "internal" }, { ...READ, publication: { action: "comment", number: 3, body: "x" } }]) expect(await at.answer(2, "allow", read)).toEqual(refusal(409, "read_changed"));
+    expect((await at.update()).publications).toEqual([]);
+  });
+
+  it("ndf-home の名前か、秘密の形の文字があれば断る", async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    for (const body of ["元の文書は acme/ndf-home にあります", `鍵は ghp_${"a".repeat(36)} です`]) {
+      expect(await at.answer(2, "allow", { ...READ, publication: { ...ISSUE, body } })).toEqual(refusal(409, "publication_blocked"));
+    }
+    expect((await at.update()).publications).toEqual([]);
+  });
+
+  it("断った文は渡さず、会話へ断られたと知らせる。渡した後の文には答え直せない", async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    await at.answer(2, "deny");
+    expect((await at.update()).publications).toEqual([]);
+    expect(at.told()).toHaveLength(1);
+
+    await at.update({ asks: [{ ...PUBLIC_ASK, request_id: rid(3), publication: { ...ISSUE, title: "別の題" } }] });
+    await at.answer(3, "allow", { ...READ, publication: { ...ISSUE, title: "別の題" } });
+    await at.update();
+    expect(await at.answer(3, "deny")).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("結果が 10 分届かなければ、出せたか分からないと見せ、送り直さない", async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    await at.answer(2, "allow", READ);
+    await at.update();
+    at.now.ms += 10 * 60_000;
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: "unknown" }]);
+    expect((await at.update()).publications).toEqual([]);
+  });
+});
+
+describe("本人だけ（I36・I39）", () => {
+  it("ほかの人は 404、委任は人に限る操作として断られ、マシンの経路からは答えられない", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK, PUBLIC_ASK] });
+    expect(await at.answer(1, "allow", null, human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await at.list(human(MEMBER))).toEqual([]);
+    expect(await at.answer(1, "allow", null, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.answer(2, "allow", READ, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    // 結果の知らせで、答えていない依頼を進められない
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: null }] });
+    expect((await at.list()).map((row) => row["state"])).toEqual(["asked", "asked"]);
+    expect(await at.update()).toEqual({ grants: [], publications: [] });
+  });
+});
+
+describe("記録（宛先の ID・種類・結果だけ）", () => {
+  it("答えと書き込みが操作の記録に残り、文と宛先の名前は記録にもログにも出ない", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK, PUBLIC_ASK] });
+    await at.answer(1, "allow");
+    await at.answer(2, "allow", READ);
+    await at.update();
+    const kept = at.audits().map((row) => row["github"]).filter((value) => value !== undefined);
+    expect(kept).toEqual([
+      { repository_id: 7, kind: "grant", outcome: "allowed" },
+      { repository_id: 9, kind: "publication", outcome: "allowed" },
+    ]);
+    const written = JSON.stringify([at.audits(), at.logs]);
+    for (const text of ["acme/api", "acme/oss-kit", ISSUE.title, "使い方のコマンド"]) expect(written).not.toContain(text);
+  });
+
+  it("HTTP: 仲立ちが扱った書き込みを、1 件ずつ記録に残す。形の違う要求は 400 で断る", async () => {
+    const e = await newEnv();
+    const first = await send(e, { body: heartbeatBody({}, e.key) });
+    const token = bodyOf(first)["token"] as string;
+    const writes = [
+      { session_id: SES, repository_id: 7, kind: "push", outcome: "done" },
+      { session_id: SES, repository_id: null, kind: "other", outcome: "refused" },
+    ];
+    const path = "/v1/machine/github_requests/update";
+    const ok = await send(e, { path, body: { asks: [], results: [], writes }, token, nonce: serverNonceOf(first) });
+    expect([ok.statusCode, bodyOf(ok)["grants"], bodyOf(ok)["publications"]]).toEqual([200, [], []]);
+    const rows = e.table.rows("audit").filter((row) => row["operation"] === "machine.github_requests.update" && row["github"] !== undefined);
+    expect(rows.map((row) => row["github"])).toEqual(writes.map(({ session_id: _session, ...github }) => github));
+    expect(rows.every((row) => (row["target_ids"] as string[]).includes(SES))).toBe(true);
+    const invalid = await send(e, { path, body: { asks: [], results: [], writes: [{ ...writes[0], repository: "acme/api" }] }, token, nonce: serverNonceOf(ok) });
+    expect(invalid.statusCode).toBe(400);
+  });
+});

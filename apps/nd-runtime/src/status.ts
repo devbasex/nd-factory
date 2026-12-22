@@ -351,7 +351,7 @@ async function statusReport(dir: string, state: RuntimeState & { machine_id: str
     paused: pause.paused,
     // 休ませた印。読めなければ、休ませている側に倒して印の場所を出す
     rest: await readStopMark(dir).then(
-      (mark) => (mark === null ? null : { stopped_at: mark.stopped_at, phase: mark.phase, sessions: mark.sessions.length, left: mark.left }),
+      (mark) => (mark === null ? null : { kind: mark.kind, stopped_at: mark.stopped_at, phase: mark.phase, sessions: mark.sessions.length, left: mark.left }),
       () => ({ unreadable: true as const }),
     ),
     pause_log_unreadable: pause.unreadable,
@@ -382,11 +382,11 @@ async function pauseState(dir: string): Promise<{ paused: { paused_at: string } 
  * 写しは形を照らさずに読むので、欠けた欄も無い値にする
  */
 /** status の「休ませる」の行 */
-function restLine(rest: { unreadable: true } | { stopped_at: string; phase: string; sessions: number; left: string[] }): string {
+function restLine(rest: { unreadable: true } | { kind: string; stopped_at: string; phase: string; sessions: number; left: string[] }): string {
   if ("unreadable" in rest) return "休ませる: 止めた印を読めないので、休ませているとみなしています。戻すには start";
   if (rest.phase === "starting") return `休ませる: 戻している途中（止めたセッション ${rest.sessions} 個を、サーバーに接続すると再開します）`;
   const left = rest.left.length > 0 ? `・止まらなかったコンテナ ${rest.left.join(", ")}` : "";
-  return `休ませる: ${rest.phase === "stopped" ? "休止中" : "止めている途中"}（${rest.stopped_at} から。止めたセッション ${rest.sessions} 個${left}）。戻すには start`;
+  return `${rest.kind === "quit" ? "終了する" : "休ませる"}: ${rest.phase === "stopped" ? (rest.kind === "quit" ? "終了しました" : "休止中") : "止めている途中"}（${rest.stopped_at} から。止めたセッション ${rest.sessions} 個${left}）。戻すには start`;
 }
 
 function liveFields(live: RuntimeSnapshot | null, nowMs: number) {

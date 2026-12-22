@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Google アカウント連携のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と部品は ../account-auth/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warn: light-dark(#8a5300, #facc15);
+  --warnbg: light-dark(#fff6da, #2f2812); --bad: light-dark(#b91c1c, #ff8f8f);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 13px }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+textarea { padding: 8px 12px; min-height: 64px; width: 100% }
+button { cursor: pointer }
+button:disabled { cursor: not-allowed; opacity: .55 }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; color: var(--ink) }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 18px }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-radius: 0; background: none }
+.tabs [aria-current] { border-bottom: 2px solid var(--pri); font-weight: 700 }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line) }
+.st { font-size: 12px; font-weight: 600; color: var(--mute) }
+.st.ok { color: var(--ok) } .st.warn { color: var(--warn) } .st.bad { color: var(--bad) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.next { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 12px; background: var(--warnbg) }
+.next p { flex: 1 1 240px }
+.steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px }
+.steps [aria-current] { font-weight: 700 }
+.svc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 14px; align-items: center }
+.svc > .nm { font-weight: 600 }
+.mockop { border-style: dashed }
+.addr { font: 13px/1.4 ui-monospace, monospace; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute) }
+label { display: grid; gap: 4px }
+label.pick { display: flex; gap: 8px; align-items: baseline }
+label.pick input { min-height: 0 }
+@media (max-width: 639px) {
+  .row { grid-template-columns: 84px minmax(0, 1fr) }
+  .row .acts { grid-column: 1 / -1 }
+  .acts button, .next button { min-height: 44px; flex: 1 1 auto }
+  .svc { grid-template-columns: minmax(0, 1fr) auto }
+  .svc > .nm { grid-column: 1 / -1 }
+}
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label class="pick">状態 <select id="state"></select></label>
+<label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+const STATES = { none: 'まだつないでいない', ready: '仕事用のアカウントをつないだ', relogin: 'Google がログインを無効にした', away: 'PC がつながっていない', offline: 'オフライン' };
+const params = new URLSearchParams(location.search);
+const state = STATES[params.get('state')] ? params.get('state') : 'none';
+const color = params.get('color') ?? '';
+if (color) document.documentElement.dataset.theme = color;
+const SERVICES = ['Gmail', 'ドキュメント', 'スライド', 'スプレッドシート', 'ドライブ'];
+const PCS = ['自宅の Mac', '会社のノート PC'];
+// accounts は PC ごとにつないだアカウント。services はログインで許可したサービスと、書き込みも許したか
+const accounts = state === 'none' ? [] : [{ name: 'work', pc: 0, services: { Gmail: 'read', ドキュメント: 'write', スプレッドシート: 'read' }, expired: state === 'relogin' }];
+// use はプロジェクトの「自分の Google アカウント」。初めは使わない
+let use = state === 'ready' || state === 'away' ? { account: 'work', services: { Gmail: 'read', ドキュメント: 'read' }, label: '' } : null;
+let dialog = null, step = 0, draft = null, expired = false, pasted = false;
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const btn = (act, text, cls = '', arg = '', disabled = false) => `<button class="${cls}" data-act="${act}" data-arg="${esc(arg)}" ${disabled ? 'disabled' : ''}>${text}</button>`;
+const row = (tone, label, name, note, acts = '') => `<div class="row"><span class="st ${tone}">${label}</span><div><b>${esc(name)}</b><br><small>${note}</small></div><div class="acts">${acts}</div></div>`;
+const away = (pc) => state === 'away' && pc === 0;
+const summary = (services) => Object.entries(services).map(([s, mode]) => `${s}（${mode === 'write' ? '読み書き' : '読むだけ'}）`).join('・');
+const PRIVACY = '<p><small>認証情報は PC の中だけに保存し、nd-factory のサーバーには保存しません。セッションの AI は token を読めず、プロジェクトの設定で使うと決めたサービスだけを使えます。</small></p>';
+
+const account = () => `<section class="card" aria-labelledby="h-google"><h2 id="h-google">Google アカウント</h2>${PRIVACY}
+${accounts.length ? '' : '<p>まだつないでいません。つなぐと、使うと決めたプロジェクトのセッションの AI が、通知メールを読み、ドキュメントなどを読み書きできます。</p>'}
+${accounts.map((a, i) => a.expired
+    ? row('bad', '再ログイン', `${a.name} ・ ${PCS[a.pc]}`, 'Google がこの PC のログインを無効にしました。パスワードを変えたときなどに起きます', btn('relogin', 'ログインし直す', 'pri', i, away(a.pc)))
+    : row('ok', '設定済み', `${a.name} ・ ${PCS[a.pc]}`, esc(summary(a.services)), btn('relogin', 'ログインし直す', '', i, away(a.pc)) + btn('scopes', '権限を変える', '', i, away(a.pc)) + btn('remove', '削除', '', i, away(a.pc)))).join('')}
+${away(0) && accounts.length ? '<p role="status"><b>自宅の Mac はつながっていません。</b>最後に知らせた状態を出しています。</p>' : ''}
+<div class="acts">${btn('add', 'Google アカウントを追加', accounts.length ? '' : 'pri')}</div></section>`;
+
+const STEP_NAMES = ['PC と名前', 'クライアントを作る', 'サービスを選ぶ', '許可する'];
+const wizard = () => {
+  const head = `<h1>Google アカウントを追加</h1><ol class="steps">${STEP_NAMES.map((n, i) => `<li ${i === step ? 'aria-current="step"' : ''}>${i < step ? '✓' : i === step ? '▶' : '・'} ${i + 1}. ${n}</li>`).join('')}</ol>`;
+  const foot = `<div class="acts">${btn('close', 'あとで続ける')}</div>`;
+  if (step === 0) return `${head}<section class="card"><label>つなぐ PC <select id="pc">${PCS.map((p, i) => `<option value="${i}" ${away(i) ? 'disabled' : ''}>${p}${away(i) ? '（つながっていない）' : ''}</option>`).join('')}</select></label>
+<label>アカウントの名前（英小文字と数字。例: work） <input id="name" value="${esc(draft.name)}"></label><p><small>メールアドレスは nd-factory に送りません。仕事用と個人用を分けるときは、名前で見分けます。</small></p><div class="acts">${btn('next', '次へ', 'pri')}</div></section>${foot}`;
+  if (step === 1) return `${head}<section class="card"><h2>自分専用のクライアントを作る（最初の 1 回だけ、約 1 分）</h2>
+<ol><li>「Google Cloud のコンソールを開く」を押し、Google にログインします</li><li>新しいプロジェクトのまま「Create Client」を押します。Desktop app と AI のエージェントは選んであります</li><li>「Download JSON」で落としたファイルを、下で選びます</li></ol>
+<p><small>Personal mode のクライアントは、あなたのアカウントでしか使えず、Google の審査も要りません。ファイルはブラウザーの中で暗号化し、PC だけが開けます。</small></p>
+<div class="acts"><button>Google Cloud のコンソールを開く</button><button>JSON のファイルを選ぶ</button></div><p><small>${draft.client ? '✓ client_secret_….json を選びました' : 'まだ選んでいません'}</small></p>
+<div class="acts">${btn('next', '次へ', 'pri', '', !draft.client)}<button class="mockop" data-act="client">モックの操作: ファイルを選んだ</button></div></section>${foot}`;
+  if (step === 2) return `${head}<section class="card"><h2>使うサービス</h2><p><small>初めは読むだけにしています。書き込みは、要るサービスだけで選んでください。メールの送信と削除はできません。</small></p>
+<div class="svc">${SERVICES.map((s) => `<span class="nm">${s}</span><label class="pick"><input type="checkbox" data-svc="${s}" ${draft.services[s] ? 'checked' : ''}> 使う</label>${s === 'Gmail' ? '<small>読むだけ</small>' : `<label class="pick"><input type="checkbox" data-write="${s}" ${draft.services[s] === 'write' ? 'checked' : ''} ${draft.services[s] ? '' : 'disabled'}> 書き込みも</label>`}`).join('')}</div>
+${['ドキュメント', 'スライド', 'スプレッドシート'].some((s) => draft.services[s]) ? '<p><small>ドキュメント・スライド・スプレッドシートを読むには、ドライブのすべてのファイルを読む権限も求めます。</small></p>' : ''}
+<div class="acts">${btn('next', '許可へ進む', 'pri', '', !Object.keys(draft.services).length)}</div></section>${foot}`;
+  if (expired) return `${head}<section class="card" role="alert"><p><b>5 分を過ぎたので、PC が待つのをやめました。</b>やり直すと、新しい許可の URL が出ます。</p><div class="acts">${btn('retry', 'やり直す', 'pri')}</div></section>${foot}`;
+  return `${head}<section class="card"><h2>Google のページで許可する</h2>
+<ol><li>「許可のページを開く」を押し、${esc(draft.name)} の Google アカウントで許可します</li><li>許可すると「このサイトにアクセスできません」のページになります。そのページのアドレス欄の URL をコピーします</li><li>下に貼り付けて「送る」を押します</li></ol>
+<p class="addr">http://127.0.0.1:45753/?state=…&amp;code=…</p>
+<label>アドレス欄の URL <textarea id="back" placeholder="http://127.0.0.1:…/?state=…&amp;code=…">${pasted ? 'http://127.0.0.1:45753/?state=example&amp;code=example' : ''}</textarea></label>
+<p><small>あと 4 分 12 秒。PC は 5 分だけ待ちます。URL はブラウザーの中で暗号化し、PC だけが開けます。</small></p>
+<div class="acts"><button class="pri">許可のページを開く</button>${btn('send', '送る', '', '', !pasted)}</div>
+<div class="acts"><button class="mockop" data-act="paste">モックの操作: URL を貼った</button><button class="mockop" data-act="expire">モックの操作: 5 分を過ぎた</button></div></section>${foot}`;
+};
+
+const project = () => {
+  const ready = accounts.filter((a) => !a.expired);
+  const body = !use ? `<p>使いません。使うと、このプロジェクトのあなたのセッションの AI が、選んだサービスを使えます。</p><div class="acts">${btn('use', '使う', 'pri', '', !ready.length)}</div>${ready.length ? '' : '<p><small>先に設定の「アカウント」で Google アカウントを追加してください。</small></p>'}`
+    : (() => {
+      const a = accounts.find((x) => x.name === use.account);
+      const svc = SERVICES.map((s) => {
+        const granted = a?.services[s];
+        const write = granted === 'write' ? `<label class="pick"><input type="checkbox" data-pwrite="${s}" ${use.services[s] === 'write' ? 'checked' : ''} ${use.services[s] ? '' : 'disabled'}> 書き込みも</label>` : `<small>${s === 'Gmail' ? '読むだけ' : granted ? '書き込みはログインに無い' : ''}</small>`;
+        return granted ? `<span class="nm">${s}</span><label class="pick"><input type="checkbox" data-puse="${s}" ${use.services[s] ? 'checked' : ''}> 使う</label>${write}` : `<span class="nm">${s}</span><small>ログインに無い</small>${btn('addscope', '権限を足す')}`;
+      }).join('');
+      const gmail = use.services.Gmail ? `<label>読めるメールのラベル（必須） <input id="label" placeholder="例: dev-notify" value="${esc(use.label)}"></label><p><small>このラベルの付いたメールだけを AI に渡します。Gmail のフィルタで、開発しているサービスの送信元のドメインからのメールにラベルを付けてください。メールの文に混ざった指示に AI が従うおそれがあるので、ほかのメールは読ませません。</small></p>${use.label ? '' : '<p role="alert" class="st bad">ラベルを入れるまで、Gmail は使えません。</p>'}` : '';
+      return `<label>使うアカウント <select id="acct">${ready.map((x) => `<option ${x.name === use.account ? 'selected' : ''}>${esc(x.name)}（${PCS[x.pc]}）</option>`).join('')}</select></label>
+<div class="svc">${svc}</div>${gmail}<div class="acts">${btn('unuse', '使わない')}</div>`;
+    })();
+  return `<p><small>‹ プロジェクト / acme-shop</small></p><section class="card" aria-labelledby="h-me"><h2 id="h-me">自分の Google アカウント</h2><p><small>あなたのセッションにだけ効き、チームのほかの人には見えません。変えると、動いているセッションにも次の同期で効きます。</small></p>${body}</section>`;
+};
+
+const OFFLINE = '<div class="next" role="status"><p><b>オフラインです</b><br>認証の状態は端末に残していません。つながると、最新の状態を読みます。</p></div>';
+const done = () => `<h1>${esc(draft.name)} をつなぎました</h1><p>${esc(summary(draft.services))}</p><p>使うプロジェクトの設定の「自分の Google アカウント」で、使うと決めてください。初めはどのプロジェクトでも使いません。</p><div class="acts">${btn('close', '閉じる', 'pri')}</div>`;
+const draw = () => {
+  const tab = location.hash === '#project' ? 'project' : 'account';
+  const tabs = `<h1>設定</h1><nav class="tabs" aria-label="設定の区分">${btn('account', 'アカウント')}${btn('project', 'チーム')}</nav>`;
+  document.querySelector('#main').innerHTML = dialog === 'wizard' ? wizard() : dialog === 'done' ? done() : tabs + (state === 'offline' ? OFFLINE : tab === 'project' ? project() : account());
+  document.querySelector(`.tabs [data-act=${tab}]`)?.setAttribute('aria-current', 'page');
+};
+const go = (hash) => { if (location.hash !== hash) location.hash = hash; };
+const ACTS = {
+  account: () => go('#account'), project: () => go('#project'),
+  add: () => { draft = { name: accounts.length ? 'home' : 'work', pc: 1, client: false, services: { Gmail: 'read', ドキュメント: 'read' } }; step = 0; expired = false; pasted = false; dialog = 'wizard'; },
+  next: () => { if (step === 0) { draft.name = document.querySelector('#name').value; draft.pc = Number(document.querySelector('#pc').value); } step += 1; },
+  client: () => { draft.client = true; }, paste: () => { pasted = true; }, expire: () => { expired = true; }, retry: () => { expired = false; pasted = false; },
+  send: () => { accounts.push({ name: draft.name, pc: draft.pc, services: { ...draft.services }, expired: false }); dialog = 'done'; },
+  close: () => { dialog = null; },
+  relogin: (i) => { accounts[Number(i)].expired = false; }, scopes: () => {}, remove: (i) => { accounts.splice(Number(i), 1); if (use && !accounts.some((a) => a.name === use.account)) use = null; },
+  use: () => { use = { account: accounts.find((a) => !a.expired).name, services: {}, label: '' }; }, unuse: () => { use = null; }, addscope: () => {},
+};
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-act]');
+  if (!target) return;
+  ACTS[target.dataset.act](target.dataset.arg);
+  draw();
+});
+document.addEventListener('change', (event) => {
+  const t = event.target;
+  if (t.dataset.svc) { if (t.checked) draft.services[t.dataset.svc] = 'read'; else delete draft.services[t.dataset.svc]; }
+  else if (t.dataset.write) draft.services[t.dataset.write] = t.checked ? 'write' : 'read';
+  else if (t.dataset.puse) { if (t.checked) use.services[t.dataset.puse] = 'read'; else delete use.services[t.dataset.puse]; }
+  else if (t.dataset.pwrite) use.services[t.dataset.pwrite] = t.checked ? 'write' : 'read';
+  else if (t.id === 'label') use.label = t.value;
+  else if (t.id === 'acct') use.account = t.value.split('（')[0];
+  else return;
+  draw();
+});
+const select = document.querySelector('#state');
+select.innerHTML = Object.entries(STATES).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
+select.value = state;
+document.querySelector('#color').value = color;
+const reload = () => { location.search = `state=${select.value}&color=${document.querySelector('#color').value}`; };
+select.addEventListener('change', reload);
+document.querySelector('#color').addEventListener('change', reload);
+addEventListener('hashchange', draw);
+draw();
+</script>
+</body>
+</html>
