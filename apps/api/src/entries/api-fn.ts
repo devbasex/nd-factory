@@ -326,7 +326,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
-  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+  notices: Pick<NoticeModuleDeps, "send" | "flags" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
   environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
@@ -453,7 +453,9 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
   const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
   const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred };
+  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
   const notices = {
+    flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
     secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
@@ -494,7 +496,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
-      ...createSaasHandlers(endpoint.featureFlags ?? featureFlagsOf(db, clock, log)),
+      ...createSaasHandlers(flags),
     },
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,

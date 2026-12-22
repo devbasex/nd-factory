@@ -8,6 +8,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { App, type AppDeps, unlinkCurrentOf } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
@@ -127,6 +128,7 @@ type Options = {
   idps?: MeProps["idps"];
   webPushPublicKey?: string;
   onSettings?: MeProps["onSettings"];
+  flags?: FeatureFlagValues;
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
@@ -138,6 +140,7 @@ type Options = {
 function meScreen(o: Options = {}) {
   const { client, calls } = clientOf(o.handler ?? handlerOf());
   const view = render(
+    <FeatureFlagsContext value={o.flags ?? new Map()}>
     <MeScreen
       client={client as RouteClient<"R14">}
       io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
@@ -152,7 +155,8 @@ function meScreen(o: Options = {}) {
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
       {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
-    />,
+    />
+    </FeatureFlagsContext>,
     createI18n(o.locale ?? "ja", "UTC", () => NOW),
   );
   return { ...view, calls };
@@ -1106,6 +1110,19 @@ describe("R14 の通知先（F15）", () => {
     click(toggle);
     expect(dialog()).toBeNull();
     await until(() => expect(sentOf(calls, "notification_targets.update")).toEqual([expect.objectContaining({ show_details: true })]));
+  });
+
+  it("トグルが Off の種類の行にだけ、この環境では止めていることを出し、テスト送信を押せなくする。読めていない間は出さない（#1753）", async () => {
+    const rows = [target({ state: "active" }), target({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f2ff", kind: "web_push", state: "active" })];
+    const options = { handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows) }) };
+    const rowsOf = (host: HTMLElement) => [...targets(host).querySelectorAll<HTMLElement>("[data-target]")];
+    const { host } = meScreen({ ...options, flags: new Map([["notice.slack", false], ["notice.web_push", true]]) });
+    await until(() => expect(rowsOf(host)).toHaveLength(2));
+    expect(rowsOf(host).map((row) => [row.textContent?.includes("この環境では止めています"), row.textContent?.includes("送れます"), buttonNamed(row, "テスト送信")?.disabled])).toEqual([[true, false, true], [false, true, false]]);
+
+    const unread = meScreen(options);
+    await until(() => expect(rowsOf(unread.host)).toHaveLength(2));
+    expect(targets(unread.host).textContent).not.toContain("この環境では止めています");
   });
 
   it("削除の影響と足し直し方を、押す前から削除の説明に書く（#1546）", async () => {

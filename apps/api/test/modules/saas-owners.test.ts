@@ -119,6 +119,8 @@ describe("最初の SaaS オーナー", () => {
     expect([first.ok, second.ok]).toEqual([true, true]);
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
     expect(w.markOwners()).toBe(1);
+    // 新しい環境は、通知のトグルの導入を終えた印を初めから持ち、既定の Off で始まる
+    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }]);
     expect(w.saasRecords().map((r) => [r.actor.kind, r.actor.user_id, r.operation, r.saas])).toEqual([["human", first.item?.["user_id"], "sessions.create", [{ kind: "owner", user_id: first.item?.["user_id"], action: "add" }]]]);
   });
 

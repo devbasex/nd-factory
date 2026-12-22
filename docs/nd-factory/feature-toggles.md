@@ -1,6 +1,6 @@
-# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーと SaaS 管理ページを作った）
+# フィーチャートグルと SaaS 管理ページ（承認を受け、指針の更新のほかを作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と 3 つの項目）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。通知のトグル化・指針の更新は、まだ作っていない。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と 3 つの項目）と、[通知のトグル化](#トグルの下に置く既存の機能) はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。指針の更新は、まだ作っていない。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱う。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -101,6 +101,7 @@ flowchart LR
 
 - 利用者の段は、検証のために自分だけ On にする使い方と、困る人だけ Off にする使い方の両方に使う
 - チームの段は、1 人が複数のチームに属すときの決め方（どれか 1 つでも On なら On か）を、使う場面ができてから決める。先回りして作らない
+- 通知のフラグだけは、導入の時の移行が済むまで、全体と既定値の間に On の段が入る（[通知のトグルの導入](detail/saas-admin.md#通知のトグルの導入)）
 - 通知のように、評価の主体が受け取る人であるものは、受け取る人の利用者の ID で決める
 
 ## SaaS オーナー
@@ -165,7 +166,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 | Slack の通知 | `notice.slack` | 運用 | 同上 |
 
 - **既定はどちらも Off にする。** 新しく作る環境と、商品化の前の本番環境では、SaaS オーナーが On にするまで送らない
-- **導入の反映と同じ移行で、今の検証環境の動きを保つ。** 移行の時に送れる状態の通知先を持つ利用者に、利用者の段の On を付ける。付けないと、オーナーが毎日使っている承認の Web Push が反映の時に止まる。移行は記録に主体「移行」で残し、SaaS 管理ページで外せる
+- **導入の反映と同じ移行で、今の検証環境の動きを保つ。** 移行の時に送れる状態の通知先を持つ利用者に、利用者の段の On を付ける。付けないと、オーナーが毎日使っている承認の Web Push が反映の時に止まる。移行は記録に主体「移行」で残し、SaaS 管理ページで外せる。反映してから運用者が移行を流すまでの間も止めないよう、移行が済むまでは、値の無い通知のフラグを On とみなす（[通知のトグルの導入](detail/saas-admin.md#通知のトグルの導入)）。利用者の居ない新しい環境は、初めから Off である
 - **対象にしないもの:**
   - メールは、サービスが利用者へ送っていない（招待もメールを送らない。[招いてから席を持つまで](detail/users-and-teams.md#招いてから席を持つまで)）。送る機能を足すときに、その機能のトグルを足す
   - 運用の知らせのメール（設定のファイルの `ops.notify_emails`・`pipeline.notify_emails`）は、設置する人が自分で書く宛先への、費用と反映の失敗の知らせである。止めると予算の超えに気づけないので、トグルの下に置かない
@@ -186,14 +187,14 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 作るときの形
 
-次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台と SaaS オーナーと SaaS 管理ページはできた。
+次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。残りは指針の更新だけである。
 
 | Issue | 中身 | 置き場 |
 | --- | --- | --- |
 | 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
 | SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
 | SaaS 管理ページ（できた） | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
-| 通知のトグル化 | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示・導入の時の移行 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
+| 通知のトグル化（できた） | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示・導入の時の移行 | `apps/api/src/modules/notices/`・`apps/api/src/modules/saas/notice-introduction.ts`・`apps/api/src/entries/migrate.ts`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 
 できた部分は、決まりを受け持つ詳細設計書 [SaaS 管理とフィーチャートグル](detail/saas-admin.md) へ移し、`covers:` に新しいファイルを当てる。

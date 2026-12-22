@@ -3,14 +3,14 @@ import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { FLAGS_PK, OWNERS_PK, SAAS_OWNER_MARK_SK, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec, userFlagCodec, type SaasOwnerMarkRow, type SaasOwnerRow } from "@nd-factory/contracts/rows/saas";
 import { loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { EnvironmentKind } from "@nd-factory/contracts/values";
-import { auditItem } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, writeAtomically, type ConflictRule, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId, type Id } from "@nd-factory/core/ids";
+import type { Id } from "@nd-factory/core/ids";
 import { load, loadAll, personOf, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
+import { migrationAudit, noticeFlagMarkWrites } from "./notice-introduction.ts";
 
 // SaaS オーナー（docs/nd-factory/detail/saas-admin.md の「SaaS オーナー」）。行は db-saas の区切り OWNERS に、利用者ごとの行と「付けた」印の行を置く。
 // 印の行は SaaS オーナーの数と版を持ち、足す・外すたびに版を条件に数を変える。並んだ足し・外しは印の行で取り合い、負けた方は読み直して組み直す
@@ -124,10 +124,12 @@ async function hasAnyUser(db: Db): Promise<boolean> {
   return true;
 }
 
+// 新しい環境は止める通知を持たないので、通知のトグルの導入を終えた印も同じトランザクションで書き、初めから既定の Off にする
 export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
   if ((await readMark(db)) !== null) return { writes: [], changes: [] };
   if (await hasAnyUser(db)) return { writes: [], changes: [] };
-  return firstSaasOwnerWrites(db, userId, nowIso);
+  const first = await firstSaasOwnerWrites(db, userId, nowIso);
+  return { ...first, writes: [...first.writes, ...(await noticeFlagMarkWrites(db, nowIso))] };
 }
 
 // 退会で、その利用者の db-saas の行を消す件。利用者の段のフラグの値を消し、SaaS オーナーなら外す。最後の SaaS オーナーなら "last_saas_owner"。
@@ -193,23 +195,6 @@ export async function removeSaasOwner(ctx: HandlerContext, me: Extract<SaasOwner
 export async function assignFirstSaasOwnerByMigration(db: Db, clock: Clock, userId: Id<"usr">, migrateId: string): Promise<"assigned" | "already"> {
   const first = await firstSaasOwnerWrites(db, userId, clock.iso());
   if (first.writes.length === 0) return "already";
-  const audit = auditItem(
-    {
-      auditId: newId("aud", clock),
-      requestId: migrateId,
-      at: clock.iso(),
-      actor: { principal: { kind: "migration" }, mcpClientName: null },
-      channel: "migration",
-      operation: null,
-      targetIds: {},
-      projectId: null,
-      result: { outcome: "ok", status: 200, reasons: [] },
-      itemIndex: null,
-      saas: first.changes,
-    },
-    null,
-    clock,
-  );
-  const outcome = await writeAtomically(db, [...first.writes, audit]);
+  const outcome = await writeAtomically(db, [...first.writes, migrationAudit(clock, migrateId, first.changes)]);
   return outcome.ok ? "assigned" : "already";
 }
