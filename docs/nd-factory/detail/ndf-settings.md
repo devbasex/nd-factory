@@ -21,7 +21,7 @@ NDF の設定を、スコープ（ユーザー・所有PC・リポジトリ）�
 | 値の変更 | `apps/web/src/screens/ndf-settings-edit.tsx` | 入力欄・削除の後に効く値と「元に戻す」・反映の様子・ためたリポジトリの変更・最近の変更 |
 | 書けるかの規則 | `packages/core/src/ndf-setting.ts` | フロント・API・nd ランタイムが同じ関数で断る |
 | 操作の形 | `packages/contracts/src/operations/ndf-settings.ts` | `ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create` の入力と応答 |
-| 行の形 | `packages/contracts/src/rows/local.ts` | [保存するもの](#保存するもの) の行 |
+| 行の形 | `packages/contracts/src/rows/local/ndf-settings.ts`・`ndf-setting-changes.ts` | [保存するもの](#保存するもの) の行 |
 | API の読む処理 | `apps/api/src/modules/local/ndf-settings.ts` | フロントへ返す・見ている場所を覚える・届いた値を残す |
 | API の変える処理 | `apps/api/src/modules/local/ndf-setting-changes.ts` | 変更を残す・取り下げる・PC へ渡す・結果を受ける |
 | API のリポジトリの変更 | `apps/api/src/modules/local/ndf-setting-pulls.ts` | 変更のまとまりを残す・PC へ渡す・Pull Request の番号と状態を受ける |

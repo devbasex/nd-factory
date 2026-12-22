@@ -1,4 +1,4 @@
-import { settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local";
+import { settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec, projectCodec } from "@nd-factory/contracts/rows/projects";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";

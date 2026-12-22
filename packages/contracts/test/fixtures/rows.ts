@@ -19,8 +19,6 @@ import {
   secretScanRow,
   secretTransferKey,
   secretTransferRow,
-  settingPlanKey,
-  settingPlanRow,
   devContainersKey,
   devContainersRow,
   chunkKey,
@@ -86,6 +84,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
   allowedDomainKey,
