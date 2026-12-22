@@ -336,6 +336,24 @@ describe("始める・停止・再開・削除", () => {
       expect(await m.state()).toMatchObject({ sessions: [{ state: "running" }] });
     });
 
+    it.each([
+      ["支度の途中", false],
+      ["コンテナを止めた後、知らせる前", true],
+    ])("再起動の%sに nd ランタイムが起き直しても、渡り直した停止の指示を終えて知らせ、続く始める指示で動き出す（#1908）", async (_name, halted) => {
+      const docker = fakeDocker();
+      const before = manager(holdStop(docker).held);
+      await process(before, instruction());
+      // 前の nd ランタイムは、止まった知らせを送らずに消える（止める手順の終わりを受け取らない）
+      before.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      if (halted) (docker.containers.get(NAMES.container) as Made).running = false;
+
+      const after = manager(docker);
+      expect(await process(after, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+      expect(await process(after, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      expect(await after.state()).toMatchObject({ sessions: [{ state: "running" }] });
+    });
+
     it("支度の間に強制の停止へ切り替えたら、支度を打ち切って強制で止める", async () => {
       const docker = fakeDocker();
       const { held, release } = holdStop(docker);

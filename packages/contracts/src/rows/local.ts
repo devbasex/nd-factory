@@ -653,6 +653,8 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後か、満杯で Docker が止まった後の再開を、再開の照らしで断った。text は断った理由
   "resume_refused",
+  // 再起動の途中に利用者が「停止」を押したので、止まった後に再開しない。止める途中から停止中まで残し、次の指示で消す
+  "restart_cancelled",
   // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
   "machine_stopped",
   // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）

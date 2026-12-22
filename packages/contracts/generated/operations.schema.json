@@ -28125,6 +28125,7 @@
                                               "hand_failed",
                                               "hand_unknown",
                                               "resume_refused",
+                                              "restart_cancelled",
                                               "machine_stopped",
                                               "storage_reserving",
                                               "storage_low"
@@ -28233,6 +28234,7 @@
                                               "hand_failed",
                                               "hand_unknown",
                                               "resume_refused",
+                                              "restart_cancelled",
                                               "machine_stopped",
                                               "storage_reserving",
                                               "storage_low"
@@ -28378,6 +28380,7 @@
                                       "hand_failed",
                                       "hand_unknown",
                                       "resume_refused",
+                                      "restart_cancelled",
                                       "machine_stopped",
                                       "storage_reserving",
                                       "storage_low"
@@ -28687,6 +28690,7 @@
                               "hand_failed",
                               "hand_unknown",
                               "resume_refused",
+                              "restart_cancelled",
                               "machine_stopped",
                               "storage_reserving",
                               "storage_low"

@@ -12,6 +12,12 @@ export function restartStart(row: Pick<SessionContainerRow, "state" | "restart_a
 /** 再起動の途中か。停止の指示を出してから、止まった知らせを受けるまで */
 export const isRestarting = (row: Pick<SessionContainerRow, "state" | "restart_at">): boolean => restartStart(row) === "restarting";
 
+/** 再起動の途中に停止を押されて、再開を取りやめたか。止まるまでの間も行の理由に残す */
+export const isRestartCancelled = (row: Pick<SessionContainerRow, "state" | "problem">): boolean => row.state === "stopping" && row.problem?.code === "restart_cancelled";
+
+/** 取りやめを残す行の理由 */
+export const RESTART_CANCELLED = { code: "restart_cancelled", text: "" } as const;
+
 type Stopped = Partial<SessionContainerRow>;
 /** 止めた後の再開の照らしの結果。通れば、その時の席のチーム */
 export type ResumeCheck = { readonly teamId: string } | { readonly reason: string };
@@ -25,4 +31,14 @@ export function afterRestartStop(row: Pick<SessionContainerRow, "generation">, a
   if (after.state !== "stopped") return after;
   if ("reason" in check) return { ...after, problem: { code: "resume_refused", text: check.reason } };
   return { ...after, state: "resuming", step: "image", instruction: "start", generation: row.generation + 1, team_id: check.teamId, resumed_at: now, problem: null, confirmed: null, unsaved: null };
+}
+
+/**
+ * 再起動が再開まで進まずに終わったときの、ログに残す理由（取りやめ restart_cancelled・止める指示の失敗 stop_failed・再開の断り resume_refused）。
+ * 再開の指示に替わったか、途中の知らせか、再起動でなければ null。detail は断った理由のコードだけにし、コマンドの出力は載せない
+ */
+export function restartEnd(row: Pick<SessionContainerRow, "state" | "problem" | "restart_at">, after: Stopped): { readonly reason: string; readonly detail?: string } | null {
+  if ((!isRestarting(row) && !isRestartCancelled(row)) || (after.state !== "stopped" && after.state !== "failed") || !after.problem) return null;
+  const { code, text } = after.problem;
+  return { reason: code, ...(code === "resume_refused" ? { detail: text } : {}) };
 }

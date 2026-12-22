@@ -38,7 +38,7 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { ControlButtons, useSessionControl } from "./session-control.tsx";
+import { ControlButtons, isRestartNoticed, ProgressNotices, useSessionControl } from "./session-control.tsx";
 import { isWide, panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import type { EditorRequest } from "./editor-panel.tsx";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
@@ -881,6 +881,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     returnTo: session === null ? location.pathname : sessionPath(session),
     reload: feed.reload,
   });
+  // スマートフォンの幅では見出しの知らせが本文と流れるので、再起動の進みと理由は、いつも見える入力欄の上に出す
+  const dockedControl = phoneWidth && control !== null && isRestartNoticed(control) ? control : null;
 
   // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
   const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session?.state?.kind === "working" || session?.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
@@ -1059,6 +1061,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             ended={running !== null}
             container={container}
             control={control}
+            noticesDocked={dockedControl !== null}
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
             editorButton={
@@ -1127,6 +1130,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                       {settled && action.note !== null ? t(action.note.key) : null}
                     </p>
                     <SessionActivitySpoken source={activitySource} clock={io.clock} />
+                    {dockedControl === null ? null : (
+                      <div className="nd-dock-restart" data-part="dock-restart">
+                        <ProgressNotices control={dockedControl} />
+                      </div>
+                    )}
                     {session.role === "conductor" ? (
                       <>
                         {alert ?? activityLine}

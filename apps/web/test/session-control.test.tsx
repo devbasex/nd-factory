@@ -58,6 +58,20 @@ describe("停止・再開・削除のボタン", () => {
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
   });
 
+  it("再起動の途中に PC の nd ランタイムから連絡が無ければ、つながるのを待っていることを出し、上限を過ぎたとは出さない（#1908）", () => {
+    const held = container({ state: "stopping", step: "settle", restarting: true, updated_at: "2026-01-02T23:00:00.000Z" });
+    const part = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`);
+    const away = show(held, machine({ state: "offline" }));
+    expect(part(away, "control-unreachable")!.textContent).toContain("連絡がない");
+    expect(part(away, "control-prep-overdue")).toBeNull();
+    expect(away.querySelector<HTMLButtonElement>('[data-control="force-now"]')!.disabled).toBe(false);
+    const here = show(held);
+    expect(part(here, "control-unreachable")).toBeNull();
+    expect(part(here, "control-prep-overdue")).not.toBeNull();
+    // 途中でなければ、待っているとは出さない
+    expect(part(show(container(), machine({ state: "offline" })), "control-unreachable")).toBeNull();
+  });
+
   it("止めるのに失敗したものには、再開でなく停止と削除を出し、理由の下にもう一度止めるボタンを添える（#1602）", () => {
     const problem = { code: "stop_failed", text: "docker stop" };
     const failed = show(container({ state: "failed", step: "stop", problem }));
