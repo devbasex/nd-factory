@@ -1,6 +1,28 @@
 // 翻訳のファイルから scripts/build-messages.ts が作る。手で直さない
 
 import enRest from "./en.json";
+import enCommonAccount from "./messages/en/common/account.json";
+import enCommonCommon from "./messages/en/common/common.json";
+import enCommonDocuments from "./messages/en/common/documents.json";
+import enCommonFrame from "./messages/en/common/frame.json";
+import enCommonMachines from "./messages/en/common/machines.json";
+import enCommonOrganizers from "./messages/en/common/organizers.json";
+import enCommonProject from "./messages/en/common/project.json";
+import enCommonRequests from "./messages/en/common/requests.json";
+import enCommonSecrets from "./messages/en/common/secrets.json";
+import enCommonSessions from "./messages/en/common/sessions.json";
+import enCommonSignin from "./messages/en/common/signin.json";
+import enCommonStorage from "./messages/en/common/storage.json";
+import enCommonTeam from "./messages/en/common/team.json";
+import enCommonWrite from "./messages/en/common/write.json";
+import enSettingsAuthSetup from "./messages/en/settings/auth-setup.json";
+import enSettingsCommon from "./messages/en/settings/common.json";
+import enSettingsMachines from "./messages/en/settings/machines.json";
+import enSettingsMe from "./messages/en/settings/me.json";
+import enSettingsNdf from "./messages/en/settings/ndf.json";
+import enSettingsSaas from "./messages/en/settings/saas.json";
+import enSettingsTabs from "./messages/en/settings/tabs.json";
+import enSettingsTeam from "./messages/en/settings/team.json";
 import jaCommonAccount from "./messages/ja/common/account.json";
 import jaCommonCommon from "./messages/ja/common/common.json";
 import jaCommonDocuments from "./messages/ja/common/documents.json";
@@ -63,6 +85,80 @@ import jaSettingsTeam from "./messages/ja/settings/team.json";
 
 export const en = {
   ...enRest,
+  ...enCommonAccount,
+  ...enCommonCommon,
+  ...enCommonDocuments,
+  ...enCommonFrame,
+  ...enCommonMachines,
+  ...enCommonOrganizers,
+  ...enCommonProject,
+  ...enCommonRequests,
+  ...enCommonSecrets,
+  ...enCommonSessions,
+  ...enCommonSignin,
+  ...enCommonStorage,
+  ...enCommonTeam,
+  ...enCommonWrite,
+  ...enSettingsAuthSetup,
+  ...enSettingsCommon,
+  ...enSettingsMachines,
+  ...enSettingsMe,
+  ...enSettingsNdf,
+  ...enSettingsSaas,
+  ...enSettingsTabs,
+  ...enSettingsTeam,
+  "errors": {
+    ...enCommonAccount["errors"],
+    ...enCommonDocuments["errors"],
+    ...enCommonMachines["errors"],
+    ...enCommonOrganizers["errors"],
+    ...enCommonProject["errors"],
+    ...enCommonRequests["errors"],
+    ...enCommonSecrets["errors"],
+    ...enCommonSessions["errors"],
+    ...enCommonStorage["errors"],
+    ...enCommonTeam["errors"],
+    "reason": {
+      ...enCommonAccount["errors"]["reason"],
+      ...enCommonDocuments["errors"]["reason"],
+      ...enCommonMachines["errors"]["reason"],
+      ...enCommonOrganizers["errors"]["reason"],
+      ...enCommonProject["errors"]["reason"],
+      ...enCommonRequests["errors"]["reason"],
+      ...enCommonSecrets["errors"]["reason"],
+      ...enCommonSessions["errors"]["reason"],
+      ...enCommonStorage["errors"]["reason"],
+      ...enCommonTeam["errors"]["reason"],
+    },
+  },
+  "operations": {
+    ...enCommonAccount["operations"],
+    ...enCommonOrganizers["operations"],
+    ...enCommonProject["operations"],
+    ...enCommonRequests["operations"],
+    ...enCommonStorage["operations"],
+    ...enCommonTeam["operations"],
+  },
+  "fields": {
+    ...enCommonAccount["fields"],
+    ...enCommonDocuments["fields"],
+    ...enCommonMachines["fields"],
+    ...enCommonOrganizers["fields"],
+    ...enCommonProject["fields"],
+    ...enCommonSecrets["fields"],
+    ...enCommonSessions["fields"],
+    ...enCommonTeam["fields"],
+  },
+  "settings": {
+    ...enSettingsAuthSetup["settings"],
+    ...enSettingsCommon["settings"],
+    ...enSettingsMachines["settings"],
+    ...enSettingsMe["settings"],
+    ...enSettingsNdf["settings"],
+    ...enSettingsSaas["settings"],
+    ...enSettingsTabs["settings"],
+    ...enSettingsTeam["settings"],
+  },
 };
 
 export const ja = {

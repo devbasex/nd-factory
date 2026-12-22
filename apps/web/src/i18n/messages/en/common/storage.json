@@ -1,0 +1,79 @@
+{
+  "storage": {
+    "failed": "The acknowledgement could not be sent. Press it again",
+    "levels": {
+      "attention": "Free space on {{name}} is getting low. Unused data is being cleaned up automatically",
+      "throttle": "Free space on {{name}} is low, so the concurrency limit was halved",
+      "stop": "Almost no free space is left on {{name}}, so new and resumed sessions are on hold. Running work continues",
+      "reserve_missing": "Containers cannot start on {{name}} because enough free space could not be secured"
+    },
+    "recovered": "Free space on {{name}} has recovered ({{free}} GB free)",
+    "silent": "{{name}} cannot be reached. {{last}}The connection may have dropped, or the PC may have run out of storage",
+    "lastFree": "The last known free space was {{free}} GB. ",
+    "explained": {
+      "storage": "While {{name}} could not be reached, it was stopped by a lack of storage",
+      "sleep": "{{name}} was asleep. There is no storage problem",
+      "connection": "{{name}} is connected again. The connection had dropped",
+      "unknown": "{{name}} is connected again"
+    },
+    "free": "{{free}} GB free",
+    "because": "Reason: {{reasons}}",
+    "and": ", ",
+    "join": ". ",
+    "reasons": {
+      "free": "little free space",
+      "forecast": "space is expected to run out",
+      "growth": "usage grew quickly"
+    },
+    "forecast": "New work is expected to stop within about {{hours}} hours",
+    "acknowledgedMark": "Acknowledged",
+    "actions": {
+      "start_docker": "Start Docker",
+      "clean_outside": "Clean up files or containers outside nd-factory",
+      "delete_sessions": "Delete sessions you no longer need",
+      "clean_docker": "Clean up unused Docker images and containers",
+      "check_pc": "Check the power, the network, and the free space of the PC",
+      "allow_access": "Click \"Allow\" in the prompt shown on the PC"
+    },
+    "acknowledge": "Acknowledge",
+    "acknowledgedDone": "Acknowledged. This level will not be repeated",
+    "details": "See breakdown",
+    "noTargets": "Add a notification destination to get these even when this page is closed.",
+    "addTarget": "Add a destination",
+    "title": "Storage",
+    "stages": {
+      "normal": "Normal",
+      "attention": "Attention",
+      "throttle": "Throttled",
+      "stop": "Stopped"
+    },
+    "stageLine": "Level: {{stage}}",
+    "freeOf": "{{free}} GB free of {{total}} GB",
+    "measuredAt": "Measured at {{time}}",
+    "top": "Largest",
+    "item": "{{name}}: {{size}} GB",
+    "items": {
+      "outside": "Outside nd-factory",
+      "docker_images": "Docker images",
+      "docker_containers": "Docker containers",
+      "docker_volumes": "Docker volumes",
+      "docker_build_cache": "Docker build cache",
+      "nd_images": "nd-factory images",
+      "nd_volumes": "nd-factory volumes",
+      "nd_containers": "nd-factory containers",
+      "session": "Session data"
+    },
+    "reserveMissing": "The reserve file could not be created. Containers cannot start",
+    "notice": "Notice: {{text}}",
+    "unmeasured": "Not measured yet"
+  },
+  "errors": {
+    "reason": {
+      "storage_reserving": "The container was not started because the machine is reserving free disk space. Try again once that finishes",
+      "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed"
+    }
+  },
+  "operations": {
+    "machine_storage_alerts_acknowledge": "Acknowledge a storage notice"
+  }
+}
