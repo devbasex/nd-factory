@@ -1,0 +1,17 @@
+{
+  "features": {
+    "F35": "使用するチームと同時実行の上限の操作（#620・#628）"
+  },
+  "operations": {
+    "machines.list": {},
+    "machines.create": { "sameTarget": "item" },
+    "machines.delete": { "sameTarget": ["machine_id"] },
+    "machine_teams.update": { "sameTarget": ["machine_id", "team_id"] },
+    "machine_concurrency.update": { "sameTarget": ["machine_id"] },
+    "machine_runtime.update": { "sameTarget": ["machine_id"] },
+    "machine_auto_update.update": { "sameTarget": ["machine_id"] },
+    "machine_storage_alerts.acknowledge": { "sameTarget": ["machine_id"] },
+    "machine.heartbeats.create": { "pending": true },
+    "machine.runtime_updates.create": { "pending": true }
+  }
+}

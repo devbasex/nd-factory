@@ -4,7 +4,7 @@ import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machin
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, KeyCondition } from "@nd-factory/core/db";
+import type { Db, KeyCondition, StoredRow } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps, type DispatchResult, type HandlerContext, type OperationCall } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
@@ -193,6 +193,10 @@ function env(): Env {
       queries.push(keyCond);
       if (failQueries.error !== null && keyCond.partition.value.toString().startsWith("MACHINE#")) throw failQueries.error;
       return table.db.query(t, keyCond, opts);
+    },
+    async getMany(...args) {
+      if (failQueries.error !== null) throw failQueries.error;
+      return table.db.getMany(...args);
     },
   };
   const deps: DispatchDeps = {
@@ -547,23 +551,98 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     }
   }
 
-  it("チャンクとサブエージェントの会話があっても本体の 4 件だけが返り、問い合わせが 5 回", async () => {
+  it("チャンクとサブエージェントの会話があっても本体の 4 件だけが返る", async () => {
     const e = env();
     seedFour(e);
-    e.queries.length = 0;
     const rows = await readSessions(e.deps.db, MCH);
     expect(rows.map((r) => `${r.container_id}/${r.session_id}`)).toEqual(["dev-0/organizer-1", "dev-1/run-1", "dev-1/run-2", "dev-2/run-3"]);
     expect(rows.every((r) => r.agent_id === undefined)).toBe(true);
-    expect(e.queries).toHaveLength(5);
   });
 
-  it("チャンクが 0 件の会話も返り、会話が 0 件なら問い合わせ 1 回で空", async () => {
+  it("チャンクが 0 件の会話も返り、会話が 0 件なら空", async () => {
     const e = env();
     expect(await readSessions(e.deps.db, MCH)).toEqual([]);
     seedSession(e);
-    e.queries.length = 0;
     expect(await readSessions(e.deps.db, MCH)).toHaveLength(1);
-    expect(e.queries).toHaveLength(2);
+  });
+
+  it("索引に残っていて本体から消えた会話は返さず、索引が古くても本体の今の値を返す", async () => {
+    const e = env();
+    seedSession(e, { name: "new" });
+    const key = (session: string) => ({ pk: `MACHINE#${MCH}`, sk: `SESSION#dev-0#${session}`, started_at: "2026-01-01T00:00:00.000Z", container_id: "dev-0" });
+    e.table.setIndex("local", "local-sessions", [key("gone"), key("organizer-1")]);
+    expect((await readSessions(e.deps.db, MCH)).map((r) => [r.session_id, r.name])).toEqual([["organizer-1", "new"]]);
+  });
+
+  // 1 つの読み出しを 1 の時間とみなし、並べて出した読み出しは同じ時刻に終わるとして、応答までの往復の数を数える（本物の時間を待たない）
+  const roundTripsOf = async (sessions: number, item: Record<string, unknown>): Promise<{ trips: number; count: number }> => {
+    const e = env();
+    for (let i = 0; i < sessions; i += 1) {
+      seedSession(e, { session_id: `run-${i}` });
+      seedChunks(e, [base, base + 1], { session_id: `run-${i}` });
+      seedSession(e, { session_id: "run-0", agent_id: `agent${i}` });
+    }
+    let now = 0;
+    const timed = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+      const end = now + 1;
+      const result = await call(...args);
+      now = Math.max(now, end);
+      return result;
+    };
+    const { db } = e.deps;
+    const deps = { ...e.deps, db: { ...db, get: timed(db.get), query: timed(db.query), getMany: timed(db.getMany), queryIndex: timed(db.queryIndex) } };
+    const result = firstOf(await dispatch(callOf("local_sessions.list", item, human(OWNER)), deps));
+    return { trips: now, count: (result["items"] as unknown[]).length };
+  };
+
+  it.each([
+    ["一覧", {}, 100],
+    ["1 つの会話とサブエージェントの会話", { machine_id: MCH, container_id: "dev-0", session_id: "run-0" }, 101],
+  ])("local_sessions.list の往復の数は、会話が 1 件でも 100 件でも同じ（%s）", async (_, item, count) => {
+    const many = await roundTripsOf(100, item);
+    expect(many.count).toBe(count);
+    expect(many.trips).toBe((await roundTripsOf(1, item)).trips);
+  });
+
+  it("state が active の一覧が受け取る行は、止まった置き場の会話の数によらず、一覧で使わない列（files・commands）も受け取らない（#1901）", async () => {
+    const receivedOf = async (ended: number): Promise<{ items: string[]; rows: StoredRow[] }> => {
+      const e = env();
+      const place = (container_id: string, state: "running" | "stopped") => ({ container_id, container_name: container_id, state, last_seen_at: "2026-12-11T03:00:00.000Z" });
+      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")] })));
+      const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
+      const seed = (container_id: string, session_id: string) => {
+        seedSession(e, { container_id, session_id, commands });
+        e.table.seed("local", writeRow(statusCodec, statusOf(container_id, session_id)));
+      };
+      seed("dev-1", "live");
+      for (let i = 0; i < ended; i += 1) seed("dev-2", `old-${i}`);
+      const rows: StoredRow[] = [];
+      const { db } = e.deps;
+      const spy: Db = {
+        ...db,
+        get: async (...args) => {
+          const row = await db.get(...args);
+          if (row !== null) rows.push(row);
+          return row;
+        },
+        getMany: async (...args) => {
+          const found = await db.getMany(...args);
+          rows.push(...found);
+          return found;
+        },
+        query: async (...args) => {
+          const page = await db.query(...args);
+          rows.push(...page.items);
+          return page;
+        },
+      };
+      const result = firstOf(await dispatch(callOf("local_sessions.list", { state: "active" }, human(OWNER)), { ...e.deps, db: spy }));
+      return { items: (result["items"] as { session_id: string }[]).map((i) => i.session_id), rows };
+    };
+    const [none, many] = [await receivedOf(0), await receivedOf(100)];
+    expect(many.items).toEqual(["live"]);
+    expect(many.rows.length).toBe(none.rows.length);
+    expect(many.rows.filter((row) => row["files"] !== undefined || row["commands"] !== undefined)).toEqual([]);
   });
 
   it("ラッパーの ID が a・a-b・a.b の会話が混ざらず、a のサブエージェントの会話が a-b に入らない", async () => {
@@ -617,12 +696,14 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     expect(await readSession(e.deps.db, MCH, "dev-1", "organizer-1", null)).toBeNull();
   });
 
-  it("readStatuses は TTL を過ぎた行を除き、<コンテナの ID>#<ラッパーの ID> から行への写像を返す", async () => {
+  it("readStatuses は渡した会話の行だけを読み、TTL を過ぎた行を除き、<コンテナの ID>#<ラッパーの ID> から行への写像を返す", async () => {
     const e = env();
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-0", "organizer-1")));
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-1")));
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-2", { expire_at: SEC(NOW) })));
-    const map = await readStatuses(e.deps.db, MCH, NOW);
+    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-3")));
+    const sessions = [["dev-0", "organizer-1"], ["dev-1", "run-1"], ["dev-1", "run-2"], ["dev-1", "none"]].map(([container_id = "", session_id = ""]) => ({ container_id, session_id }));
+    const map = await readStatuses(e.deps.db, MCH, sessions, NOW);
     expect([...map.keys()].sort()).toEqual(["dev-0#organizer-1", "dev-1#run-1"]);
   });
 });
@@ -820,7 +901,7 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e, {}, delegation(OWNER, { projectIds: [], localMachines: true }))).items).toHaveLength(1);
   });
 
-  it("状態の行の読み取りの障害で応答が 503 になる（空の一覧にしない）", async () => {
+  it("会話と状態の行の読み取りの障害で応答が 503 になる（空の一覧にしない）", async () => {
     const e = env();
     seedSession(e);
     e.failQueries.error = new Error("DynamoDB の障害");
@@ -834,7 +915,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "github_requests.list", "github_requests.answer", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "github_requests.list", "github_requests.answer", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "setting_plans.list", "setting_plans.apply", "setting_plans.revert"].map((name) => [name, { kind: "none" }]));
   });
 });
 

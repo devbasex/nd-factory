@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "github_requests.list": {},
+    "github_requests.answer": { "sameTarget": ["request_id"] },
+    "machine.github_requests.update": { "pending": true }
+  }
+}

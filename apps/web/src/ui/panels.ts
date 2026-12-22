@@ -1,9 +1,10 @@
 import type { AddPanelOptions } from "dockview-react";
 import type { MessageKey } from "../i18n/translate.ts";
+import type { RouteId } from "../routes/route-table.ts";
 import { SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
-// 1024 px 以上で、左ペイン・チャットのタブ・ページ・文書・進捗・問い合わせ・エディターを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
+// 1024 px 以上で、左ペイン・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
@@ -13,7 +14,7 @@ type PanelKind = {
   // タブの題
   title: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）
-  draws: "side-pane" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor";
+  draws: "side-pane" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、左ペインは今の分割線の下限、ほかは size.panel-min
@@ -22,7 +23,7 @@ type PanelKind = {
   closable: boolean;
   // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ
   one: "panel" | "session" | "document";
-  // URL が指す中身を描くか。どれかが必ず開いている
+  // 会話の組か文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
   content: boolean;
 };
 
@@ -37,8 +38,7 @@ export const PANEL_MIN_WIDTH = 280;
 
 /**
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
- * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、会話のほかのルート（R2・設定など）の中身を描く。
- * page の行き先がパネルに分かれるまで（子の Issue 6）は、会話の組のタブの 1 つとして置く。
+ * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話の組のタブの 1 つとして置く。
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
@@ -50,6 +50,8 @@ export const PANEL_KINDS = {
   progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
   waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: true },
   editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
+  // 設定。初めの配置には置かず、設定のルートを開いたときに会話の組のタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  settings: { title: "settings.title", draws: "settings", widths: ["desktop"], minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 export type PanelKindId = keyof typeof PANEL_KINDS;
@@ -58,10 +60,22 @@ export type PanelKindId = keyof typeof PANEL_KINDS;
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
+/** パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
+export const PANELS_MEDIA = "(min-width: 1024px)";
+
+/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・チーム・ndf設定・SaaS 管理 */
+export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R9", "R23", "R26"]);
+
+/** ページのタブでなく、自分のパネルに描くルート。会話・文書・問い合わせ（一覧と承認の詳細） */
+export const TAB_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R17", "R22", "R16", "R6"]);
+
 export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
 
 /** チャットのタブが指すセッションの会話（R17 の URL の 3 つの値） */
 export type SessionIds = { machine_id: string; container_id: string; session_id: string };
+
+/** 設定のほかの、URL が指す中身のタブ。チャットのタブの会話か、ページか、文書のパネルのタブ（URL と履歴の値） */
+export type TalkTarget = SessionIds | "page" | { to: string; state?: object };
 
 /** チャットのタブのパネルの id。セッションの会話ごとに 1 つ */
 export const chatPanelId = ({ machine_id, container_id, session_id }: SessionIds): string => `chat:${machine_id}/${container_id}/${session_id}`;
@@ -72,7 +86,7 @@ export function sessionOfPanel(id: string): SessionIds | null {
   return match === null ? null : { machine_id: match[1]!, container_id: match[2]!, session_id: match[3]! };
 }
 
-/** URL が指す中身を描くパネルの種類か */
+/** 会話の組か文書のパネルとして、URL が指す中身を描くパネルの種類か */
 export const isContentKind = (kind: string): boolean => isPanelKind(kind) && PANEL_KINDS[kind].content;
 
 /** パネルの id が、その種類の id として正しいか。セッションごとの種類は会話を、文書ごとの種類は文書を指す id、ほかは種類の id と同じ */
@@ -89,6 +103,9 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
 
 /** 初めの配置に置く種類。チャットのタブと文書のパネルは、URL に合わせて後から足す */
 type PlacedKindId = "session" | "page" | "progress";
+
+/** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類。会話の横のパネルと設定は、開いたときに後から足す */
+export type HostedKindId = PlacedKindId | DockKind | "settings";
 
 /** 会話の横のパネルの既定の幅（px）。tokens.json の size.panel と同じ値（単体テストが照合する） @internal */
 export const PANEL_WIDTH_DEFAULT = 360;

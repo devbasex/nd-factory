@@ -265,8 +265,8 @@ type ReadVerdict =
 
 type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
 
-// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない
-/** @internal */
+// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
+// SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
 export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
   if (reply.kind === "aborted") return { kind: "aborted" };
   if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
@@ -731,11 +731,13 @@ async function run<R extends RouteId, T>(
   for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
   const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
   const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
+  // 主でない読み出しだけが失敗したときも、その部分は前の値のままなので「読み直せませんでした」を出す
+  const failedAt = [...fetched.values()].some((f) => f.verdict.kind === "error") ? io.clock.epochMs() : null;
   const next = (gen: number): Inner => ({
     state:
       main.verdict.kind === "empty"
         ? { kind: "empty", value, generation: gen }
-        : { kind: "rows", value, stale: false, failedAt: null, generation: gen },
+        : { kind: "rows", value, stale: false, failedAt, generation: gen },
     projects,
     cursors,
   });

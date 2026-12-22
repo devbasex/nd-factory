@@ -82,6 +82,7 @@
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_auto_update.update` | `/v1/machine_auto_update/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_storage_alerts.acknowledge` | `/v1/machine_storage_alerts/acknowledge` | F18 | ツール | — | 書く（run） |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.confirm_code` | `/v1/machine_registrations/confirm_code` | F33 | 依頼と材料の読み出しだけ（`machine_registrations.get`） | `human_only` | 書く |
@@ -141,11 +142,15 @@
 | `secret_scans.create` | `/v1/secret_scans/create` | F44 | 依頼と材料の読み出しだけ（`secret_scans.list`） | `human_only` | 書く |
 | `secret_transfers.list` | `/v1/secret_transfers/list` | F44 | ツール | — | 読む（read） |
 | `secret_transfers.create` | `/v1/secret_transfers/create` | F44 | 依頼と材料の読み出しだけ（`secret_transfers.list`） | `human_only` | 書く |
+| `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
+| `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_plans.revert` | `/v1/setting_plans/revert` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
 | `audit_records.list` | `/v1/audit_records/list` | F20 | ツール | — | 読む（read） |
 | `feature_flags.get` | `/v1/feature_flags/get` | F46 | ツール | — | 読む（read） |
+| `saas_users.get` | `/v1/saas_users/get` | F47 | ツール | — | 読む（read） |
 | `saas_flags.list` | `/v1/saas_flags/list` | F47 | ツール | — | 読む（read） |
 | `saas_flags.update` | `/v1/saas_flags/update` | F47 | 依頼と材料の読み出しだけ（`saas_flags.list`） | `human_only` | 書く |
 | `saas_owners.list` | `/v1/saas_owners/list` | F47 | ツール | — | 読む（read） |
@@ -222,6 +227,7 @@
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
+| F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
@@ -233,6 +239,7 @@
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
+| F43 の設定の案（`setting_plans.*`） | #1598 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
@@ -240,6 +247,7 @@
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F46 のフィーチャートグル（`feature_flags.*`） | #1750 |
 | F47 の SaaS 管理（`saas_flags.*`・`saas_owners.*`・`saas_audit_records.list`） | #1751 |
+| F47 の、SaaS 管理ページが利用者を指す読み出し（`saas_users.get`） | #1752 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |

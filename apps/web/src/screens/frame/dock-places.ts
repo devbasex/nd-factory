@@ -18,7 +18,7 @@ const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval
 export const isSessionPath = (pathname: string): boolean => matchPath(routePath("R17"), pathname) !== null;
 
 /** URL が指すパネル。会話そのものとほかのページ（設定など）では null */
-export function dockKindOf({ pathname, search }: Pick<Place, "pathname" | "search">): DockKind | null {
+function dockKindOf({ pathname, search }: Pick<Place, "pathname" | "search">): DockKind | null {
   if (matchPath(routePath("R16"), pathname) !== null || matchPath(routePath("R6"), pathname) !== null) return "waiting";
   const kind = isSessionPath(pathname) ? panelOf(search) : null;
   return kind === null ? null : DOCK_OF[kind];
@@ -63,7 +63,7 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   if (byFocus && url === "progress" && !pinned && talk !== at.pathname) return { ...next, progress: following(talk) };
   if (url === "progress" || pinned || next.progress === null) return next;
   // 実行の詳細から「戻る」で会話へ戻ったら、進捗の一覧へ戻す
-  const left = places.url === "progress" && url === null;
+  const left = places.url === "progress" && url === null && isSessionPath(at.pathname);
   return next.progress.pathname === talk && !left ? next : { ...next, progress: following(talk) };
 }
 

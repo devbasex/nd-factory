@@ -182,6 +182,43 @@ test.describe("パネルの配置で描く幅", () => {
     await expect(progressOf(page)).toHaveText(`今見ている会話: ${NAMES["organizer-2"]}`);
     await expect(page).toHaveURL(SECOND);
   });
+
+  test("設定を開いても進捗と問い合わせのパネルは残り、選ぶと URL がそのパネルへ移る。設定を閉じると前に見ていた所へ戻る", async ({ page }) => {
+    const detail = "?panel=run&repo=-&issue=569";
+    await open(page, `${FIRST}${detail}`);
+    await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+    const openSettings = async () => {
+      const account = page.locator(".nd-account:visible");
+      await account.getByRole("button").first().click();
+      await account.locator('a[href="/me"]').click();
+      await expect(page).toHaveURL("/me");
+      await expect(host(page, "settings").locator(".nd-settings")).toBeVisible();
+    };
+    const closeSettings = () => layoutTab(page, "settings").locator(".dv-default-tab-action").click();
+    // 設定の間も、進捗のパネルは開いていた実行の詳細のまま残る
+    await openSettings();
+    await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+    await expect(page.locator("#main")).toHaveCount(1);
+    await layoutTab(page, "progress").click();
+    await expect(page).toHaveURL(`${FIRST}${detail}`);
+    await expect(layoutTab(page, "settings")).toHaveCount(1);
+    await layoutTab(page, "settings").click();
+    await expect(page).toHaveURL("/me");
+    await closeSettings();
+    await expect(page).toHaveURL(FIRST);
+    await expect(flow(page)).toContainText("発言 1");
+
+    // 会話を開かず問い合わせだけを見ていたときは、設定を閉じると問い合わせへ戻る
+    await page.evaluate(() => window.localStorage.removeItem("nd-panel-layout"));
+    await page.goto("/approvals");
+    await expect(host(page, "waiting").locator("[data-row]")).toHaveCount(OPEN.length);
+    await expect(layoutTab(page, "chat")).toHaveCount(0);
+    await openSettings();
+    await expect(host(page, "waiting").locator("[data-row]")).toHaveCount(OPEN.length);
+    await closeSettings();
+    await expect(page).toHaveURL("/approvals");
+    await expect(page.locator('.nd-panels [data-layout-tab="page"], .nd-panels [data-layout-tab="settings"]')).toHaveCount(0);
+  });
 });
 
 test("1024 px 未満では、進捗も資料も会話の中に 1 つずつ開き、「承認待ち・問い合わせ」はページで開く", async ({ page }) => {

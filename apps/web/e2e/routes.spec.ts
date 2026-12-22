@@ -2,9 +2,9 @@ import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json"
 import { expect, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
-// 画面マップの 14 本のルートと戻り先
+// 画面マップの 15 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -26,6 +26,7 @@ const TITLES: Record<string, string> = {
   // 読めないときの題。読めたときは、テーマの名前になる
   R24: "テーマ",
   R25: "過去のセッション",
+  R26: "設定",
 };
 const SAMPLE_TITLES: Record<string, string> = { ...TITLES, R24: themesGetDoc.normal[0]!.item.name };
 
@@ -41,8 +42,10 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 14 本の path がそれぞれの画面を出す", async ({ page }) => {
-  await stubNetwork(page, { loginReady: true, finishLogin: true });
+test("本番の mode でも、サインインを挟んで 15 本の path がそれぞれの画面を出す", async ({ page }) => {
+  // 設定の「SaaS 管理」（R26）は SaaS オーナーにだけ出るので、SaaS オーナーとしてサインインする
+  const owner = { ...SELF, saas_admin: { environment_kind: "development" } };
+  await stubNetwork(page, { loginReady: true, finishLogin: true, answer: (op) => (op === "users.get" ? { status: 200, json: [{ ok: true, item: owner }] } : undefined) });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
   expect(new URL(page.url()).pathname).toBe("/");

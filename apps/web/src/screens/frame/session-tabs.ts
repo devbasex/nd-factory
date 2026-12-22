@@ -18,12 +18,12 @@ export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
 /** 会話の組（チャットのタブかページを持つ組）か */
 export const holdsTalk = (group: DockviewGroupPanel): boolean => group.panels.some((panel) => panel.api.component === "chat" || panel.api.component === "page");
 
-/** 新しいタブを足す組。フォーカスのある組が会話の組ならそこ、無ければ最後に会話にフォーカスのあった組、それも無ければ会話の組のどれか */
-function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null): DockviewGroupPanel | null {
+/** 新しいタブを足す組。フォーカスのある組が会話の組ならそこ、無ければ最後に会話にフォーカスのあった組、それも無ければ会話の組のどれか。会話の組が無ければ、設定のパネルのある組 */
+export function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null): DockviewGroupPanel | null {
   const active = api.activeGroup;
   if (active !== undefined && holdsTalk(active)) return active;
   if (last !== null && api.groups.includes(last) && holdsTalk(last)) return last;
-  return api.groups.find(holdsTalk) ?? null;
+  return api.groups.find(holdsTalk) ?? api.getPanel("settings")?.group ?? null;
 }
 
 /** 組の中の位置か、会話の組が無ければセッションの右 */

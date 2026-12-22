@@ -398,7 +398,7 @@ describe("開始のページ", () => {
     const { host } = render(
       <SessionFeedContext value={feed}>
         <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel: () => {}, dismiss: () => {}, ...cleanup }}>
-          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} onSend={vi.fn()} sending={false} />
         </SessionCleanupContext>
       </SessionFeedContext>,
     );

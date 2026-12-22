@@ -53,6 +53,12 @@ describe("進捗の「合わせる」と「固定」", () => {
     expect([places.pinned, shown(places, "progress")]).toEqual([false, `${B}?panel=queue`]);
   });
 
+  it("実行の詳細から会話へ戻ると進捗の一覧に戻し、設定を開いただけなら実行の詳細のまま残す", () => {
+    const run = `${A}?panel=run&id=run-1`;
+    expect(shown(visit(run, A), "progress")).toBe(`${A}?panel=queue`);
+    expect(shown(visit(run, "/me"), "progress")).toBe(run);
+  });
+
   it("進捗を閉じていれば、会話を替えても開かない", () => {
     expect(visit(A, B).progress).toBeNull();
   });

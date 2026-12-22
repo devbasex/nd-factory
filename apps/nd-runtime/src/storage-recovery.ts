@@ -156,6 +156,10 @@ export type ReserveKeeper = {
   allowed(): boolean;
   /** ハートビートに載せる Docker の状態。予備タンクを確かめる前と、Docker を起こせずに止めたことを足す */
   hostState(docker: HeartbeatContainers["state"]): HeartbeatContainers["state"];
+  /** 予備タンクを作れずに諦めたか、Docker を起こし直せなかった。起動の直後の、まだ確かめている間は偽（disk-space.md の「予備タンクが無い間」） */
+  reserveMissing(): boolean;
+  /** Docker が止まっていて、nd-factory は起こさない（利用者が終えた・空きのある停止・休ませている） */
+  dockerStopped(): boolean;
 };
 
 export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
@@ -167,6 +171,8 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
   /** 予備タンクを作るために片付けた回数。作れたら 0 に戻す */
   let rounds = 0;
   let shortLogged = false;
+  /** 予備タンクを作ろうとして、足りないか作れずに諦めた。作れたら偽に戻す */
+  let gaveUp = false;
   /** Docker が動いていて予備タンクがある間に、最後に見た動いているセッション */
   let lastRunning: readonly string[] = [];
   /** 予備タンクを消して起こし直した後に、再開するセッション */
@@ -191,6 +197,7 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
         const made = await deps.reserve.create(reading.target.paths[0] ?? "");
         if (made !== "created") {
           deps.logger.warn("storage_reserve_not_created", { result: made });
+          gaveUp = true;
           return;
         }
         continue;
@@ -198,12 +205,14 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
       if (rounds >= CLEANUP_ROUNDS) {
         if (!shortLogged) deps.logger.warn("storage_reserve_short", { short_bytes: short, free_bytes: reading.freeBytes });
         shortLogged = true;
+        gaveUp = true;
         return;
       }
       rounds += 1;
       await deps.cleanup().catch(() => undefined);
     }
     open = true;
+    gaveUp = false;
     rounds = 0;
     shortLogged = false;
     enter("ready");
@@ -282,6 +291,8 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
       }
     },
     allowed: () => open,
+    reserveMissing: () => phase === "docker_not_restarted" || (!open && gaveUp),
+    dockerStopped: () => phase === "docker_stopped",
     hostState: (docker) => {
       if (phase === "docker_not_restarted") return "docker_not_restarted";
       return docker === "ready" && !open ? "storage_reserving" : docker;

@@ -157,4 +157,5 @@ export function gitConfigEnv(config: Readonly<Record<string, string>> = {}): Rec
 export const FAKE_NODE_DIST = {
   version: "24.0.0",
   sha256: { "darwin-arm64": "1".repeat(64), "darwin-x64": "2".repeat(64), "linux-x64": "3".repeat(64), "linux-arm64": "4".repeat(64) },
+  image: `node:24.0.0-alpine@sha256:${"5".repeat(64)}`,
 } as const;

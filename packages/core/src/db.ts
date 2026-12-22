@@ -1,5 +1,5 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, WriteConversionError, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
 
@@ -59,6 +59,8 @@ export type ScanOptions = { readonly limit: number; readonly startKey: RowKey | 
 
 export type Db = {
   get(table: TableName, key: RowKey, consistent: boolean): Promise<StoredRow | null>;
+  // 重なりの無い鍵の行を、columns の列だけまとめて読む。無い行は返さず、並びは決まらない。1 行ずつの get より、要求の数だけ CPU の時間が減る
+  getMany(table: TableName, keys: readonly RowKey[], consistent: boolean, columns: readonly string[]): Promise<StoredRow[]>;
   query(table: TableName, keyCond: KeyCondition, opts: QueryOptions & { readonly consistent: boolean }): Promise<Page>;
   // 索引は結果整合で、候補を出すだけに使う（決定 14）。強い整合の読みを持たない
   queryIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
@@ -164,11 +166,35 @@ function markConversion<C extends TransactWriteCommand | UpdateCommand>(command:
   return command;
 }
 
+// 1 回のまとめての読みで渡せる鍵の数（DynamoDB の上限）
+const BATCH_GET_MAX = 100;
+
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   return {
     async get(table, key, consistent) {
       const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent }));
       return out.Item ?? null;
+    },
+    async getMany(table, keys, consistent, columns) {
+      const TableName = tableNameOf(names, table);
+      const shared = {
+        ConsistentRead: consistent,
+        ProjectionExpression: columns.map((_, i) => `#c${i}`).join(", "),
+        ExpressionAttributeNames: Object.fromEntries(columns.map((column, i) => [`#c${i}`, column])),
+      };
+      const read = async (batch: readonly RowKey[]): Promise<StoredRow[]> => {
+        const rows: StoredRow[] = [];
+        let Keys: Record<string, unknown>[] = batch.map(keyOf);
+        // 応答の大きさの上限などで残った鍵を読み直す。1 件も読めない回は DynamoDB が例外にするので、必ず減る
+        while (Keys.length > 0) {
+          const out = await client.send(new BatchGetCommand({ RequestItems: { [TableName]: { ...shared, Keys } } }));
+          rows.push(...(out.Responses?.[TableName] ?? []));
+          Keys = out.UnprocessedKeys?.[TableName]?.Keys ?? [];
+        }
+        return rows;
+      };
+      const batches = Array.from({ length: Math.ceil(keys.length / BATCH_GET_MAX) }, (_, i) => keys.slice(i * BATCH_GET_MAX, (i + 1) * BATCH_GET_MAX));
+      return (await Promise.all(batches.map(read))).flat();
     },
     async query(table, keyCond, opts) {
       const out = await client.send(

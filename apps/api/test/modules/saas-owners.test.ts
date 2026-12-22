@@ -3,7 +3,7 @@ import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, SAAS_AUDIT_PK } from "@nd-factory/contracts/rows/audit";
 import { OWNERS_PK, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { TABLES } from "@nd-factory/contracts/tables";
-import { cognitoSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { AuthSetup, CognitoAdmin, Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createMigrateHandler, migrateSaas } from "../../src/entries/migrate.ts";
-import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf } from "../../src/modules/saas/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../../src/modules/saas/index.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
 
@@ -74,7 +74,7 @@ function world() {
     config: {} as UserModuleDeps["config"],
     link: {} as UserModuleDeps["link"],
     releaseSeats: releaseSeatsOf,
-    saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf },
+    saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (d, userId) => saasAdminOf(d, userId, "development") },
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
@@ -300,6 +300,66 @@ describe("SaaS オーナーを足す・外す", () => {
   });
 });
 
+describe("利用者を指す（SaaS 管理ページ）", () => {
+  // ログインの組。索引にはログインの組と同じ値を載せる（索引の写しは setIndex で別に置く）
+  const login = (w: ReturnType<typeof world>, userId: Id<"usr">, email: string, verified: boolean) => {
+    const row = writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: userId, idp: "google", subject: `g-${userId}`, cognito_sub: `sub-${userId}`, bound_auth_time: AT, linked_at: AT, account_label: email, email_verified: verified });
+    w.table.seed("users", row);
+    return row;
+  };
+
+  it("ID か確認済みのメールアドレスの完全一致で 1 人を引き、当たらなければ 404 not_found", async () => {
+    const w = world();
+    [A, B, C].forEach((u) => w.user(u));
+    w.owners(A);
+    const rows = [login(w, B, "ops@example.com", true), login(w, C, "dev@example.com", false)];
+    w.table.setIndex("users", "account-labels", rows);
+    expect(await w.call(human(A), "saas_users.get", { user_id: B })).toEqual({ ok: true, item: { user_id: B, display_name: "name-2" } });
+    expect(await w.call(human(A), "saas_users.get", { email: "ops@example.com" })).toEqual({ ok: true, item: { user_id: B, display_name: "name-2" } });
+    // 大文字小文字は契約が揃える
+    expect(await w.call(human(A), "saas_users.get", { email: "OPS@example.com" })).toEqual({ ok: true, item: { user_id: B, display_name: "name-2" } });
+    const notFound = { ok: false, status: 404, reason: "not_found" };
+    // 確認済みでないアドレス・前方一致・居ない ID は当たらない
+    expect(await w.call(human(A), "saas_users.get", { email: "dev@example.com" })).toEqual(notFound);
+    expect(await w.call(human(A), "saas_users.get", { email: "ops@example.co" })).toEqual(notFound);
+    expect(await w.call(human(A), "saas_users.get", { user_id: usr(9) })).toEqual(notFound);
+  });
+
+  it("索引が古くても本体で確かめ、同じアドレスを 2 人が持てばどちらとも決めない", async () => {
+    const w = world();
+    [A, B, C].forEach((u) => w.user(u));
+    w.owners(A);
+    const b = login(w, B, "ops@example.com", true);
+    // 索引には残るが、本体ではアドレスが変わった
+    w.table.setIndex("users", "account-labels", [{ ...b, user_id: C, pk: `USER#${C}` }]);
+    login(w, C, "other@example.com", true);
+    expect(await w.call(human(A), "saas_users.get", { email: "ops@example.com" })).toEqual({ ok: false, status: 404, reason: "not_found" });
+    const c = login(w, C, "ops@example.com", true);
+    w.table.setIndex("users", "account-labels", [b, c]);
+    expect(await w.call(human(A), "saas_users.get", { email: "ops@example.com" })).toEqual({ ok: false, status: 404, reason: "not_found" });
+  });
+
+  it("SaaS オーナーでない人には 404 を返す", async () => {
+    const w = world();
+    [A, B].forEach((u) => w.user(u));
+    w.owners(A);
+    expect(await w.call(human(B), "saas_users.get", { user_id: A })).toEqual({ ok: false, status: 404, reason: "not_found" });
+  });
+
+  it("users.get は SaaS オーナーにだけ環境の種類を返し、ほかの人には項目ごと出さない", async () => {
+    const w = world();
+    [A, B].forEach((u) => w.user(u));
+    w.owners(A);
+    // users.get はログインの組を 1 つ以上持つ利用者を読む
+    login(w, A, "ops@example.com", true);
+    login(w, B, "dev@example.com", true);
+    expect((await w.call(human(A), "users.get")).item?.["saas_admin"]).toEqual({ environment_kind: "development" });
+    const other = await w.call(human(B), "users.get");
+    expect(other.ok).toBe(true);
+    expect(other).not.toHaveProperty("item.saas_admin");
+  });
+});
+
 describe("SaaS 管理の認可", () => {
   const READS: [string, object][] = [
     ["saas_flags.list", {}],
@@ -366,6 +426,7 @@ describe("フラグの値を変える", () => {
     expect(listed.items).toEqual([
       { name: "notice.web_push", kind: "ops", remove_by: null, global: { on: false, version: 2 }, users: [] },
       { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [{ user_id: B, display_name: "name-2", on: true, version: 1 }] },
+      { name: "onboarding", kind: "release", remove_by: "2027-03-21", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

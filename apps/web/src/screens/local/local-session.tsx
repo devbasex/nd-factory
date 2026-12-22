@@ -241,12 +241,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean; linked: boolean }>({
+  // tip は、読んだ分の最後の会話の ID。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tip: string; gone: boolean; linked: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
+    tip: sessionId,
     gone: !exists,
     linked: false,
   });
@@ -298,6 +299,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           setCacheChecked(true);
           if (found === null) return;
           setCachedAt(found.receivedAt);
+          pos.tip = found.rows.session.session_id;
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
@@ -381,10 +383,11 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await cache.prepare(device.current);
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
-    if (known !== null) {
-      reader.update(known);
-      // 初めてつながりを受けたときに、開いた会話より後の会話があれば、今の会話の最新のページから読む
-      if (!pos.linked && reader.hasAfter(pos.newest)) pos.loaded = false;
+    // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
+    if (known !== null && known.length > 0) {
+      const moved = reader.update(known);
+      // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
+      if (moved || (!pos.linked && pos.tip !== reader.currentId())) pos.loaded = false;
       pos.linked = true;
     }
     const [current, ...others] = reader.readIds();
@@ -1168,7 +1171,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text) => sendMessage(text, [], () => onFill(text))} sending={busy || sending !== null} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>

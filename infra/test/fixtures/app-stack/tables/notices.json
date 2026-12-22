@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-notices", "logicalId": "DbNoticesTable", "apiFnEnv": "NOTICES_TABLE" }

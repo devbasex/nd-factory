@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { EvaluatedFlag } from "@nd-factory/contracts/feature-flags";
 import { type MachineNdfChange, type NdfChangeResult, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_SETTING_VALUE_MAX, type NdfPcFileScope, ndfPcFileScope, type NdfSettingDefinition, type NdfSettingReading } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
@@ -59,9 +60,21 @@ function judge(now: unknown, { value, expected }: Pick<MachineNdfChange, "value"
   return sameNdfValue(shown, expected) ? null : { state: "conflict", current: shown === null || shown.length > NDF_SETTING_VALUE_MAX ? null : shown };
 }
 
+/** 控えの中身。無いか壊れていれば空（消さずに残す側に倒す） */
+function flagNamesOf(text: string | null): readonly string[] {
+  try {
+    const names: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export type NdfSettingsWriter = {
   /** 受け取ったユーザーの設定と変更を、裏で 1 つずつ書く。今だけ書けなかったものは結果を出さず、サーバーが次の知らせで渡し直す。返る約束は、渡されたものをすべて試し終わると解ける */
   accept(given: Pick<NdfSettingsResponse, "user" | "changes">): Promise<void>;
+  /** ハートビートで受けた、ユーザーのスコープに書く NDF のフラグの全部を、同じ裏の列で書く。今だけ書けなければ、次のハートビートで試し直す */
+  acceptFlags(flags: readonly EvaluatedFlag[]): Promise<void>;
   /** まだ送っていない結果。無ければ null */
   results(): NdfSettingResultsRequest | null;
   sent(request: NdfSettingResultsRequest): void;
@@ -71,11 +84,15 @@ export function createNdfSettingsWriter(deps: {
   readonly pathOf: (scope: NdfPcFileScope) => string;
   /** 一時のコンテナの NDF。イメージがまだ無ければ null */
   readonly runnerOf: (files: PcSettings) => Promise<SettingsRunner | null>;
+  /** `user.json` に書いた NDF のフラグの名前の控えのファイル。前に書いて今は受けないフラグを消し、手で書いたフラグは残すために要る。
+   * 裏で書くので、送信が token を書き換える `state.json` には置かない（読み直しの間に古い token へ戻しうる） */
+  readonly flagNamesPath: string;
   readonly onResult: () => void;
   readonly onProblem: () => void;
 }): NdfSettingsWriter {
   type Given = Pick<NdfSettingsResponse, "user" | "changes">;
-  let waiting: Given | null = null;
+  type Waiting = Given & { readonly flags?: readonly EvaluatedFlag[] };
+  let waiting: Waiting | null = null;
   let working: Promise<void> | null = null;
   const changed = new Map<string, NdfChangeResult>();
   let received: NonNullable<NdfSettingResultsRequest["user"]> | null = null;
@@ -107,6 +124,35 @@ export function createNdfSettingsWriter(deps: {
       await save("user", text);
     }
     done(null);
+  };
+
+  /** NDF が断った中身。変わるまで確かめ直さない */
+  let refusedFlags: string | null = null;
+  /** 受けたフラグだけを書き換え、`user.json` のほかの値は残す。フラグを決めておらず、ファイルも無ければ作らない */
+  const applyFlags = async (flags: readonly EvaluatedFlag[]): Promise<void> => {
+    const path = deps.pathOf("user");
+    const before = await readTextOrNull(path);
+    const data = parse(before ?? EMPTY);
+    if (data === null) return;
+    const known = flagNamesOf(await readTextOrNull(deps.flagNamesPath));
+    const names = flags.map(({ name }) => name);
+    const cleared = known.filter((name) => !names.includes(name)).reduce<Data>((rest, name) => withValue(rest, name.split("."), undefined), data);
+    const next = flags.reduce<Data>((rest, { name, on }) => withValue(rest, name.split("."), on), cleared);
+    const text = textOf(next);
+    if (JSON.stringify(next) !== JSON.stringify(data)) {
+      if (text === refusedFlags) return;
+      const outcome = await check({ user: text });
+      if (outcome === null) return;
+      if (outcome.refused !== null) {
+        refusedFlags = text;
+        return deps.onProblem();
+      }
+      // 確かめている間に PC で変わっていたら、次のハートビートでやり直す
+      if ((await readTextOrNull(path)) !== before) return;
+      await save("user", text);
+      deps.onResult();
+    }
+    if (JSON.stringify(known) !== JSON.stringify(names)) await writeFileAtomic(deps.flagNamesPath, JSON.stringify(names), 0o600);
   };
 
   /** 変更 1 つを試し、結果が出れば送る。今だけ書けなければ、結果を出さない */
@@ -149,20 +195,25 @@ export function createNdfSettingsWriter(deps: {
     for (const change of changes) await settle(change, () => applyToPc(change, definitionOf(change.key)));
   };
 
+  const start = (given: Waiting): Promise<void> => {
+    waiting = given;
+    working ??= (async () => {
+      while (waiting !== null) {
+        const next: Waiting = waiting;
+        waiting = null;
+        await apply(next).catch(deps.onProblem);
+        if (next.flags !== undefined) await applyFlags(next.flags).catch(deps.onProblem);
+      }
+    })().finally(() => {
+      working = null;
+    });
+    return working;
+  };
+
   return {
-    accept: (given) => {
-      waiting = given;
-      working ??= (async () => {
-        while (waiting !== null) {
-          const next: Given = waiting;
-          waiting = null;
-          await apply(next).catch(deps.onProblem);
-        }
-      })().finally(() => {
-        working = null;
-      });
-      return working;
-    },
+    // 後から届いたユーザーの設定の全体は、待っているフラグより新しい値を含む
+    accept: (given) => start(given.user === null && waiting?.flags !== undefined ? { ...given, flags: waiting.flags } : given),
+    acceptFlags: (flags) => start({ user: null, changes: [], ...waiting, flags }),
     results: () => (changed.size === 0 && received === null ? null : { results: [...changed.values()], ...(received === null ? {} : { user: received }) }),
     sent: ({ results, user }) => {
       for (const result of results) if (changed.get(result.change_id) === result) changed.delete(result.change_id);

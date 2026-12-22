@@ -6,13 +6,14 @@ import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
 import { MachineRegisterScreen } from "../screens/me-machine-setup.tsx";
 import { MachinesScreen } from "../screens/me-machines.tsx";
 import { NdfSettingsScreen } from "../screens/ndf-settings.tsx";
+import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
 import { attentionOf, type HeaderTeam, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, routePath, ROUTES } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -29,8 +30,9 @@ import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../
 import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
-import { PANELS_MEDIA, useMedia } from "../screens/documents/media.ts";
+import { useMedia } from "../screens/documents/media.ts";
 import { showTheme } from "../ui/color-theme.ts";
+import { urlTextOf } from "../screens/documents/document-url.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
@@ -53,14 +55,18 @@ import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { chatPanelId, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
+import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
-import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
+import { StorageBanner } from "../screens/local/storage-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
@@ -96,6 +102,7 @@ const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/d
 const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {
@@ -428,7 +435,20 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R23: routed("R23", NdfSettingsScreen),
   R24: routed("R24", ThemeScreen),
   R25: (p) => <PastSessionsRoute {...p} />,
+  R26: (p) => <AdminRoute {...p} />,
 };
+
+// 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す
+function AdminRoute(p: ScreenProps) {
+  const admin = useContext(SaasAdminContext);
+  const { left } = useContext(SaasLeftContext);
+  if (admin === null) return <Navigate to={left ? routePath("R14") : routePath("R2")} replace />;
+  return <AdminRouted {...p} />;
+}
+const AdminRouted = routed("R26", AdminScreen);
+
+// SaaS オーナーから自分を外したか。外した直後の移り先を決める
+const SaasLeftContext = createContext<{ left: boolean }>({ left: false });
 
 // 表に無い path。やめたルートの古い URL は、履歴を置き換えて新しい場所へ移す（web-routes.md の「やめるルート」）。
 // プロジェクトの古い URL は、枠の projects.list か端末の写しでチームを引くので、読めるまで待つ。ほかは / へ移す
@@ -614,24 +634,54 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED);
-  const paneled = useMedia(PANELS_MEDIA);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
   const deviceOpening = useContext(DeviceOpeningContext);
-  const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
   const [bannerSend] = useState(() => deps.sender(state.api));
-  const heldPlaces = { projectNames: frame.projectNames, projectTeams: frame.projectTeams };
+  // ストレージの通知の帯は、所有PC と同じ確認の操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
+  const [storageClient] = useState(() => routeClientOf("R19", deps.sender(state.api)));
+  const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
+  const heldPlaces = { projectNames, projectTeams };
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
+  // 1024 px 以上では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  const paneled = useMedia(PANELS_MEDIA);
+  const panels = usePanelRoutes(route, params, paneled);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
-  const Body = SCREENS[route.id];
+  // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
+  const screenOf = (shown: Shown, kept: boolean) => {
+    const Body = SCREENS[shown.route.id as Exclude<RouteId, "R1">];
+    const shownFrame: FrameState = { ...frameStateOf(source, shown.route.id, shown.params), deviceOpening };
+    return (
+      <PanelLocation location={kept ? shown.location : null}>
+        <GuardedScreen key={shown.route.id} route={shown.route} io={io} reload={deps.reload}>
+          {(used) => (
+            <Suspense fallback={<Loading />}>
+              <DocumentSideContext value={documentSide}>
+                <Body route={shown.route} deps={deps} state={state} frame={shownFrame} online={online} io={used} params={shown.params} />
+              </DocumentSideContext>
+            </Suspense>
+          )}
+        </GuardedScreen>
+      </PanelLocation>
+    );
+  };
+  // 会話の組で見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
+  const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
+  // 会話の組で見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
+  const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
+  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない
+  const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) ? null : panels.chat;
+  // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
+  const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -702,15 +752,23 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           account={paned ? account : null}
         />
       }
-      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
+      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       sessions={{
-        render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
+        // ページのタブに描くルートか。会話・文書・問い合わせは自分のパネルに描く。設定のパネルにフォーカスがある間は、前に見ていた中身で決める
+        page: panels.chat !== null && !TAB_ROUTES.has(panels.chat.route.id),
+        // 設定のパネルにフォーカスがある間も、前に見ていた会話は開いたときの URL の値のまま描く
+        render: (ids) => (
+          <PanelLocation location={panels.chatKept && talk !== null && chatPanelId(talk) === chatPanelId(ids) ? panels.chat!.location : null}>
+            <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />
+          </PanelLocation>
+        ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
-        pageTitle: i18n.t(route.titleKey),
+        pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
       }}
       documents={{
+        current: documentTo,
         render: (projectId) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} />,
         list: (projectId, to, onGone) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} list={{ list: to, onGone }} />,
       }}
@@ -719,21 +777,39 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} io={io} send={bannerSend} places={heldPlaces} />
+          <StorageBanner machines={feed.kind === "ready" ? feed.machines : []} client={storageClient} targets={targetsClient} io={io} reload={feed.reload} />
         </>
       }
+      settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
-      <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
-        {(used) => (
-          <Suspense fallback={<Loading />}>
-            <DocumentSideContext value={documentSide}>
-              <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
-            </DocumentSideContext>
-          </Suspense>
-        )}
-      </GuardedScreen>
+      {pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
+  );
+}
+
+// つながっていないと開けない設定の、設定のパネルの中身。ほかの設定と同じ見出しを置き、何の画面かを読み上げでも分かるようにする
+function SettingsOffline() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t("settings.title")} />
+      <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />
+    </>
+  );
+}
+
+// 設定のパネルを URL から直に開き、会話の組に開いているチャットのタブも前に開いた中身も無いときのページのタブ。そのタブを選ぶと、最初のページ（最後に開いた会話）へ移る
+function NoConversation() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t("routes.home.title")} />
+      <p className="nd-note" data-guide="choose">
+        {t("screens.home.choose")}
+      </p>
+    </>
   );
 }
 
@@ -761,6 +837,10 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
   const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
+  // SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す
+  const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
+  const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
+  const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
@@ -817,7 +897,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                         <ThemeSaver deps={deps} state={state}>
                           <SessionMarksContext value={marks}>
                             <FeatureFlagsContext value={flags}>
-                              <RouterProvider router={router} />
+                              <SaasAdminContext value={saasAdmin}>
+                                <SaasLeftContext value={saasLeft}>
+                                  <RouterProvider router={router} />
+                                </SaasLeftContext>
+                              </SaasAdminContext>
                             </FeatureFlagsContext>
                           </SessionMarksContext>
                         </ThemeSaver>
