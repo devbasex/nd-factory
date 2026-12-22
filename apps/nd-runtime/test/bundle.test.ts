@@ -2,27 +2,30 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { bundle } from "../scripts/bundle.ts";
 import { FAKE_NODE_DIST } from "./support.ts";
 
 let out: string;
-beforeEach(async () => {
+let version: string;
+let text: string;
+// 本物の esbuild で束ねる。1 回の中でもコミットの木を取り出して何度か束ねるので、混んだ CI では既定の上限を超える。
+// 2 回だけ束ね、どのテストも同じ結果を読む（#1888）
+beforeAll(async () => {
   out = await mkdtemp(join(tmpdir(), "nd-runtime-bundle-"));
-});
-afterEach(async () => {
+  version = await bundle({ outfile: join(out, "nd-runtime.mjs"), nodeDist: FAKE_NODE_DIST });
+  await bundle({ outfile: join(out, "again", "nd-runtime.mjs"), nodeDist: FAKE_NODE_DIST });
+  text = await readFile(join(out, "nd-runtime.mjs"), "utf8");
+}, 60_000);
+afterAll(async () => {
   await rm(out, { recursive: true, force: true });
 });
 
 it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻のバージョンを定数と 1 行目に入れる。2 回束ねても同じ中身になる", async () => {
-  const outfile = join(out, "nd-runtime.mjs");
-  const version = await bundle({ outfile, nodeDist: FAKE_NODE_DIST });
   expect(version).toMatch(/^\d{4}\.\d{3,4}\.\d{1,4}$/);
-  const text = await readFile(outfile, "utf8");
   expect(text).toContain(`"${version}"`);
   expect(text.startsWith(`// nd-runtime ${version}\n`)).toBe(true);
-  await bundle({ outfile: join(out, "again.mjs"), nodeDist: FAKE_NODE_DIST });
-  expect(await readFile(join(out, "again.mjs"), "utf8")).toBe(text);
+  expect(await readFile(join(out, "again", "nd-runtime.mjs"), "utf8")).toBe(text);
   expect(text).not.toContain("__ND_RUNTIME_VERSION__");
   // Swift のヘルパーのソースが文字列として入っている（束ねた後はファイルを読まない）
   expect(text).not.toContain("__ND_SE_HELPER_SOURCE__");
@@ -32,9 +35,6 @@ it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻の�
 });
 
 it("bundle は、同梱の Node.js の版と SHA-256 を nd-runtime.mjs に入れ、その隣に、値を埋めた nd-setup.sh を書く（#1718）", async () => {
-  const outfile = join(out, "nd-runtime.mjs");
-  await bundle({ outfile, nodeDist: FAKE_NODE_DIST });
-  const text = await readFile(outfile, "utf8");
   expect(text).toContain(FAKE_NODE_DIST.sha256["darwin-arm64"]);
   const script = await readFile(join(out, "nd-setup.sh"), "utf8");
   expect(script).toContain(`NODE_VERSION='${FAKE_NODE_DIST.version}'`);

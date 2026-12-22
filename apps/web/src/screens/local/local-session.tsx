@@ -58,6 +58,7 @@ import { SessionTabContext } from "../frame/session-tab.ts";
 import { DOCK_KINDS } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
+import { GithubRequests } from "./github-requests.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
@@ -1220,6 +1221,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
+                {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
+                {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>

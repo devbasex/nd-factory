@@ -27,7 +27,7 @@ covers:
 | ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。同じ形で文を調べ、当たった形の名前と行だけを返す関数も持ち、[`nd-doc`](session-containers.md#共有文書を出す) が公開の前に、[渡す前の検査](work-repository.md#既存のプロジェクトへ伝える) が秘密の形を探すのに使う |
 | 書き込み | `db.ts`・`conditional-write.ts` | DynamoDB への条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
-| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。例外は 2 つで、[ndf設定の変更](api.md#操作の記録) はスコープとキーを、[SaaS 管理の変更](saas-admin.md#操作の記録) は SaaS オーナーの足し外しとフラグの前と後の値を載せる。手元のマシンの主体には、依頼を捌いた会話の役（`conversation_role`。[返した者の見分け](decisions.md#バトラーに替える)）を添えることがある。要求の主体でなくサーバーが自分で決めて行ったこと（[同じ問いへ前の答えを送り直す](decisions.md#同じ問いへ前の答えを送り直す)）は主体 `system` で、運用者が起こす [導入の時の移行](saas-admin.md#導入の時の移行) は主体も入口も `migration` で残す |
+| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。例外は 3 つで、[ndf設定の変更](api.md#操作の記録) はスコープとキーを、[SaaS 管理の変更](saas-admin.md#操作の記録) は SaaS オーナーの足し外しとフラグの前と後の値を、[GitHub への書き込み](api.md#操作の記録) は宛先の数の ID・種類・結果を載せる。手元のマシンの主体には、依頼を捌いた会話の役（`conversation_role`。[返した者の見分け](decisions.md#バトラーに替える)）を添えることがある。要求の主体でなくサーバーが自分で決めて行ったこと（[同じ問いへ前の答えを送り直す](decisions.md#同じ問いへ前の答えを送り直す)）は主体 `system` で、運用者が起こす [導入の時の移行](saas-admin.md#導入の時の移行) は主体も入口も `migration` で残す |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) を読み書きする。先頭の YAML は [yaml](https://github.com/eemeli/yaml) で読み、形は形の正本の `requirementsMeta` で照らす |

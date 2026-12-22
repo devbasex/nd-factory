@@ -19,8 +19,9 @@ function trackedFiles(): string[] {
   return listed.split("\0").filter((path) => path !== "" && !NOT_COVERED.test(path) && existsSync(join(ROOT, path)));
 }
 
+/** 詳細設計書の covers。断片から組み立てる詳細設計書は、断片を読む（#1838） */
 function coversOf(name: string): string[] {
-  return coversIn(readFileSync(join(DETAIL, name), "utf8"));
+  return coversIn(textOf(join(DETAIL, name)));
 }
 
 /** covers の glob に当たるか。記号の無い glob はパスそのものなので、文字列で比べる（全件を matchesGlob に通すと、混んだ CI で時間の上限を超える） */
@@ -135,14 +136,24 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(stale).toEqual([]);
   });
 
+  it("断片に分けた詳細設計書の covers を、まとめの文書でなく先頭の断片から読む（#1838）", () => {
+    const split = details.filter((name) => fragmentsOf(DOCS, `detail/${name.replace(/\.md$/, "")}`).length > 0);
+    expect(split).toContain("machines.md");
+    for (const name of split) {
+      const [first] = fragmentsOf(DOCS, `detail/${name.replace(/\.md$/, "")}`);
+      expect(coversOf(name), name).toEqual(coversIn(first?.text ?? ""));
+      expect(coversOf(name), name).not.toEqual([]);
+    }
+  });
+
   it("covers にテスト・README・文書のパスを書かない", () => {
-    const found = details.flatMap((name) => coversFindings(`docs/nd-factory/detail/${name}`, readFileSync(join(DETAIL, name), "utf8")));
+    const found = details.flatMap((name) => coversFindings(`docs/nd-factory/detail/${name}`, textOf(join(DETAIL, name))));
     expect(found, NOT_COVERED_FIX).toEqual([]);
   });
 
   it("covers の読み方が、どの詳細設計書でも yaml で読んだ値と同じになる", () => {
     for (const name of details) {
-      const text = readFileSync(join(DETAIL, name), "utf8");
+      const text = textOf(join(DETAIL, name));
       const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1];
       const covers = (parse(front ?? "") as { covers?: unknown } | null)?.covers;
       expect(coversIn(text), name).toEqual(Array.isArray(covers) ? covers.map(String) : []);

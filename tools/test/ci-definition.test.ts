@@ -219,6 +219,17 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
 
 /** e2e を打つかを決めるジョブの鍵と、文書だけの Pull Request でシャードとまとめのジョブを飛ばす条件（#1779） */
 const E2E_SCOPE_JOB = "e2e-scope";
+/**
+ * main を develop へ戻す Pull Request（宛て先が develop、元の枝がこのリポジトリ自身の main）。中身は main 宛ての Pull Request で確かめ済みなので、
+ * e2e の 3 つのジョブを動かさない。フォークの main という名前の枝からの Pull Request は外さない（#1841）
+ */
+const SYNC_PULL =
+  "github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository";
+/** e2e-scope は、全体の回が成功したコミットの定期の回と、main を develop へ戻す Pull Request で飛ぶ */
+const E2E_SCOPE_IF = `\${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' && !(${SYNC_PULL}) }}`;
+/** スクリーンショットの比べは e2e-scope が飛ばされた回だけ飛び、e2e-scope の出力（文書だけの Pull Request）では飛ばない */
+const E2E_SCREENS_JOB = "e2e-screens";
+const E2E_SCREENS_IF = "${{ !cancelled() && needs.e2e-scope.result != 'skipped' }}";
 const E2E_SHARD_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}";
 const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 
@@ -303,13 +314,15 @@ function e2eScopeViolations(ci: LoadedWorkflow, shard: string): string[] {
   const shardJob = ci.doc.jobs?.[shard];
   if (JSON.stringify(needsOf(shardJob)) !== JSON.stringify([E2E_SCOPE_JOB]) || shardJob?.if !== E2E_SHARD_IF) found.push(`jobs.${shard}#scope`);
   if (ci.doc.jobs?.e2e?.if !== E2E_GATE_IF) found.push("jobs.e2e#scope");
+  const screens = ci.doc.jobs?.[E2E_SCREENS_JOB];
+  if (JSON.stringify(needsOf(screens)) !== JSON.stringify([E2E_SCOPE_JOB]) || screens?.if !== E2E_SCREENS_IF) found.push(`jobs.${E2E_SCREENS_JOB}#scope`);
   const scope = ci.doc.jobs?.[E2E_SCOPE_JOB] as (Job & { outputs?: Record<string, unknown> }) | null | undefined;
   const steps = scope?.steps ?? [];
   const run = steps.find((step) => step.run === E2E_SCOPE_RUN);
   const checkout = steps.find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/checkout@"));
   if (
     !scope ||
-    scope.if !== FULL_IF ||
+    scope.if !== E2E_SCOPE_IF ||
     JSON.stringify(needsOf(scope)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) ||
     scope.outputs?.e2e !== "${{ steps.scope.outputs.e2e }}" ||
     (run as (Step & { id?: unknown }) | undefined)?.id !== "scope" ||
@@ -377,18 +390,18 @@ export function cronHours(crons: readonly string[]): { hours: number[]; onTheHou
 }
 
 /** `ci.yml` の起動の値のうち、このテストが読む鍵 */
-type CiTriggers = { push?: { branches?: unknown } | null; schedule?: { cron?: unknown }[] | null };
+type CiTriggers = { schedule?: { cron?: unknown }[] | null };
 
 /**
  * develop の全体の ci を定期と手動にまとめる形（#1824）を外れた所を `<場所>#<印>` で返す。
- * push は main だけ、定期は UTC の 0・5・10 時台に 1 日 3 回（毎時 0 分を避ける）で、手動でも起動できる。
+ * push では起動せず（main へ入る中身は main 宛ての Pull Request で確かめ済み。#1841）、定期は UTC の 0・5・10 時台に 1 日 3 回（毎時 0 分を避ける）で、手動でも起動できる。
  * ほかのジョブを待たないジョブ（PR だけの leak-check を除く）は schedule-scope を待ち、全体の回が成功したコミットの定期の回で飛ぶ。
  * schedule-notify は定期の回で落ちたときだけ動き、全体の結果を待つ
  */
 export function scheduleViolations(ci: LoadedWorkflow): string[] {
   const found: string[] = [];
   const on = (ci.doc.on ?? {}) as CiTriggers;
-  if (JSON.stringify(on.push?.branches) !== JSON.stringify(["main"])) found.push("on.push");
+  if (triggerNames(ci.doc).includes("push")) found.push("on.push");
   if (!triggerNames(ci.doc).includes("workflow_dispatch") || !triggersPullRequest(ci.doc)) found.push("on.triggers");
   const crons = cronHours((on.schedule ?? []).map((entry) => String(entry.cron)));
   if (!crons || JSON.stringify(crons.hours) !== JSON.stringify(SCHEDULE_HOURS) || crons.onTheHour) found.push("on.schedule");
@@ -413,7 +426,8 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
     ([id, job]) => id !== SCHEDULE_SCOPE_JOB && job?.if !== "github.event_name == 'pull_request'" && needsOf(job).every((need) => need === SCHEDULE_SCOPE_JOB),
   );
   for (const [id, job] of roots) {
-    if (JSON.stringify(needsOf(job)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) || job?.if !== FULL_IF) found.push(`jobs.${id}#full`);
+    const expectedIf = id === E2E_SCOPE_JOB ? E2E_SCOPE_IF : FULL_IF;
+    if (JSON.stringify(needsOf(job)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) || job?.if !== expectedIf) found.push(`jobs.${id}#full`);
   }
   // schedule-scope は定期の回のほかでは飛ばされる。if に状態の関数が無いと暗黙の success() が先祖まで見て、子孫のジョブがいつも飛ぶ（PR #1837）
   for (const [id, job] of Object.entries(jobs)) {
@@ -443,14 +457,61 @@ export function judgeStatus(run: string, result: string): number | null {
   return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
 }
 
-/** Pull Request も main への push も develop の定期・手動の実行も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
+/** 模擬の実行で、動いたジョブが出す出力（ジョブの鍵ごと）。動いたジョブはどれも成功とする */
+export type JobOutputs = Record<string, Record<string, string>>;
+
+/** ジョブの結果と出力。`needs.<鍵>.result` と `needs.<鍵>.outputs` に当たる */
+type NeedContext = { result: string; outputs: Record<string, string> };
+
+/**
+ * ジョブの `if` を、起動の値 `github` と待つジョブの結果 `needs` で評価する。このリポジトリのワークフローが使う式
+ * （`==`・`!=`・`&&`・`||`・`!`・括弧・文字列・`always()`・`!cancelled()`・`success()`・`contains(needs.*.result, …)`）だけを読む。
+ * 状態の関数の無い式には、GitHub と同じく暗黙の `success()`（待つジョブがすべて成功）を掛ける。取り消しは起きないとする
+ */
+export function evaluateIf(expr: string | undefined, github: Record<string, unknown>, needs: Record<string, NeedContext>): boolean {
+  const body = (expr ?? "true").trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1");
+  const status = ["always()", "cancelled()", "success()", "failure()"].some((fn) => body.includes(fn));
+  const js = body
+    .replace(/'([^']*)'/g, (_all, text: string) => JSON.stringify(text))
+    .replace(/needs\.\*\.result/g, "Object.values(needs).map((n) => n.result)")
+    .replace(/needs\.([\w-]+)/g, (_all, id: string) => `needs[${JSON.stringify(id)}]`)
+    .replace(/([!=])=/g, "$1==");
+  const success = () => Object.values(needs).every((need) => need.result === "success");
+  // 式は、このリポジトリのワークフローのファイルからだけ読む
+  const run = new Function("github", "needs", "always", "cancelled", "success", "contains", `return (${js});`) as (...args: unknown[]) => unknown;
+  const value = run(github, needs, () => true, () => false, success, (list: unknown[], item: unknown) => list.includes(item));
+  return Boolean(value) && (status || success());
+}
+
+/**
+ * ワークフローの 1 回の実行を模擬し、ジョブごとの結果（動けば success、飛べば skipped）を返す。待つジョブから順に `if` を評価し、
+ * 動いたジョブの出力は `outputs` から渡す（無ければ空）。飛んだジョブの出力は空になる
+ */
+export function simulateRun(doc: Workflow, github: Record<string, unknown>, outputs: JobOutputs = {}): Record<string, string> {
+  const jobs = doc.jobs ?? {};
+  const done: Record<string, NeedContext> = {};
+  for (let left = Object.keys(jobs); left.length > 0; ) {
+    const ready = left.filter((id) => needsOf(jobs[id]).every((need) => need in done));
+    if (ready.length === 0) throw new Error(`needs が解けない: ${left.join(", ")}`);
+    for (const id of ready) {
+      const needs = Object.fromEntries(needsOf(jobs[id]).map((need) => [need, done[need] as NeedContext]));
+      const condition = jobs[id]?.if;
+      const ran = evaluateIf(typeof condition === "string" ? condition : undefined, github, needs);
+      done[id] = ran ? { result: "success", outputs: outputs[id] ?? {} } : { result: "skipped", outputs: {} };
+    }
+    left = left.filter((id) => !ready.includes(id));
+  }
+  return Object.fromEntries(Object.entries(done).map(([id, { result }]) => [id, result]));
+}
+
+/** Pull Request も develop の定期・手動の実行も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
 const CONCURRENCY_GROUP = "ci-${{ github.ref }}";
 
-/** 動いている実行を取り消すのは Pull Request だけ（main・develop の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
+/** 動いている実行を取り消すのは Pull Request だけ（develop の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
 const CONCURRENCY_CANCEL = "${{ github.event_name == 'pull_request' }}";
 
 /**
- * Pull Request は新しい push で古い実行を取り消し、main・develop への push は動いている実行を取り消さず、
+ * Pull Request は新しい push で古い実行を取り消し、develop の定期・手動の実行は動いている実行を取り消さず、
  * まだ始まっていない古い実行だけを列から除く形（#1779）かを確認し、外れた所を `concurrency#<印>` で返す
  */
 export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
@@ -1455,7 +1516,8 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
-    ["develop への push で全体を流す", [["    branches: [main]\n  pull_request:", "    branches: [main, develop]\n  pull_request:"]], ["on.push"]],
+    ["main への push で全体を流す", [["on:\n  pull_request:", "on:\n  push:\n    branches: [main]\n  pull_request:"]], ["on.push"]],
+    ["develop への push で全体を流す", [["on:\n  pull_request:", "on:\n  push:\n    branches: [develop]\n  pull_request:"]], ["on.push"]],
     ["手動の起動を外す", [["  workflow_dispatch:\n", ""]], ["on.triggers"]],
     ["定期を外す", [[/ {2}schedule:\n(?: {4}#.*\n)?.*cron.*\n/, ""]], ["on.schedule"]],
     ["定期を 1 日 2 回にする", [[CRON_LINE, '    - cron: "23 0,10 * * *"\n']], ["on.schedule"]],
@@ -1485,6 +1547,76 @@ describe("scheduleViolations・cronHours（develop の定期の全体の実行�
     ["schedule-notify の issues: write を外す", [["      contents: read\n      issues: write\n", "      contents: read\n"]], ["jobs.schedule-notify#permissions"]],
   ])("%s と、その印だけが出る", (_label, replacements, expected) => {
     expect(scheduleViolations(ciWith(...replacements))).toEqual(expected);
+  });
+});
+
+describe("evaluateIf・simulateRun（main を develop へ戻す Pull Request と push で e2e を流さない。#1841）", () => {
+  const ci = () => loadWorkflowFile(ROOT, CI_PATH);
+  const REPO = "example-owner/example-repo";
+  const E2E_JOBS = ["e2e-shard", "e2e", "e2e-screens"];
+  /** e2e のほかの短い検査。どの Pull Request でも動く */
+  const SHORT_JOBS = ["check", "synth", "ref-check", "workflow-audit", "leak-check"];
+  const pull = (base: string, head: string, headRepo = REPO) => ({
+    event_name: "pull_request",
+    repository: REPO,
+    base_ref: base,
+    head_ref: head,
+    event: { pull_request: { head: { repo: { full_name: headRepo } } } },
+  });
+  const resultsOf = (results: Record<string, string>, ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, results[id]]));
+  const all = (ids: readonly string[], result: string) => Object.fromEntries(ids.map((id) => [id, result]));
+  /** 必須のチェック（Pull Request で報告するチェック）の結果。GitHub は飛ばしたジョブを成功と数える */
+  const requiredResults = (results: Record<string, string>) => pullRequestChecks([ci()]).map((name) => results[name]);
+
+  it("evaluateIf は状態の関数の無い式に暗黙の success() を掛ける", () => {
+    expect(evaluateIf("github.event_name == 'pull_request'", { event_name: "pull_request" }, { a: { result: "skipped", outputs: {} } })).toBe(false);
+    expect(evaluateIf("${{ !cancelled() && github.event_name == 'pull_request' }}", { event_name: "pull_request" }, { a: { result: "skipped", outputs: {} } })).toBe(true);
+    expect(evaluateIf(undefined, {}, { a: { result: "success", outputs: {} } })).toBe(true);
+  });
+
+  it("main を develop へ戻す Pull Request では e2e の 3 つのジョブが動かず、ほかの短い検査は動き、必須のチェックに失敗が無い", () => {
+    const results = simulateRun(ci().doc, pull("develop", "main"), { "e2e-scope": { e2e: "true" } });
+    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual(all([E2E_SCOPE_JOB, ...E2E_JOBS], "skipped"));
+    expect(resultsOf(results, SHORT_JOBS)).toEqual(all(SHORT_JOBS, "success"));
+    expect(requiredResults(results).every((result) => result === "success" || result === "skipped")).toBe(true);
+  });
+
+  it.each([
+    ["フォークの main という名前の枝から develop へ", pull("develop", "main", "someone/example-repo")],
+    ["このリポジトリのほかの枝から develop へ", pull("develop", "feature")],
+    ["develop から main へ（リリース）", pull("main", "develop")],
+  ])("%s の Pull Request では、これまでどおり e2e を打つかを決め、e2e に関わる変更なら 3 つとも動く", (_label, github) => {
+    const results = simulateRun(ci().doc, github, { "e2e-scope": { e2e: "true" } });
+    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual(all([E2E_SCOPE_JOB, ...E2E_JOBS], "success"));
+  });
+
+  it("フォークの main から develop への Pull Request でも、e2e に関わらない変更だけならシャードとまとめのジョブを飛ばし、スクリーンショットの比べは動く", () => {
+    const results = simulateRun(ci().doc, pull("develop", "main", "someone/example-repo"), { "e2e-scope": { e2e: "false" } });
+    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual({ [E2E_SCOPE_JOB]: "success", "e2e-shard": "skipped", e2e: "skipped", "e2e-screens": "success" });
+  });
+
+  it("定期の回で全体の回が既に成功したコミットなら、schedule-scope のほかは動かない", () => {
+    const results = simulateRun(ci().doc, { event_name: "schedule", repository: REPO }, { "schedule-scope": { full: "false" } });
+    expect(Object.entries(results).filter(([, result]) => result === "success").map(([id]) => id)).toEqual(["schedule-scope"]);
+  });
+
+  it("main への push では ci が起動せず、漏れの検査 leak-check-push は起動して動く", () => {
+    expect(triggerNames(ci().doc)).not.toContain("push");
+    const push = loadWorkflowFile(ROOT, LEAK_PUSH_PATH);
+    expect((push.doc.on as { push?: { branches?: string[] } }).push?.branches).toContain("main");
+    expect(simulateRun(push.doc, { event_name: "push", repository: REPO, ref_name: "main" })["leak-check-push"]).toBe("success");
+  });
+
+  it.each<[string, [string | RegExp, string][], string[]]>([
+    ["元のリポジトリの条件を外す（フォークの main からの Pull Request も外れる）", [[" && github.event.pull_request.head.repo.full_name == github.repository", ""]], ["jobs.e2e-scope#run"]],
+    ["スクリーンショットの比べを e2e-scope に待たせない（戻す Pull Request でも動く）", [[/( {2}e2e-screens:\n) {4}needs: \[e2e-scope\]\n {4}if: .*\n/, "$1    needs: [schedule-scope]\n    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}\n"]], ["jobs.e2e-screens#scope"]],
+  ])("%s と、その印が出る", (_label, replacements, expected) => {
+    expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
+  });
+
+  it("元のリポジトリの条件を外した作り物は、フォークの main からの Pull Request で e2e を動かさず、模擬の結果で違いが見える", () => {
+    const changed = ciWith([" && github.event.pull_request.head.repo.full_name == github.repository", ""]);
+    expect(simulateRun(changed.doc, pull("develop", "main", "someone/example-repo"), { "e2e-scope": { e2e: "true" } })["e2e-shard"]).toBe("skipped");
   });
 });
 
@@ -1642,13 +1774,12 @@ describe("CI の定義", () => {
     expect(writers).toEqual([`${CI_PATH}#jobs.${SCHEDULE_NOTIFY_JOB}`]);
   });
 
-  it("push で起動するワークフローは、ci が main だけで、漏れの検査と NDF の契約の照合が develop と main の両方で、文書の公開が既定のブランチの develop で起動する", () => {
+  it("push で起動するワークフローは、ci が無く、漏れの検査と NDF の契約の照合が develop と main の両方で、文書の公開が既定のブランチの develop で起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
     });
     expect(pushBranches.sort()).toEqual([
-      [join(".github", "workflows", "ci.yml"), ["main"]],
       [PAGES_WORKFLOW_PATH, ["develop"]],
       [LEAK_PUSH_PATH, ["main", "develop"]],
       [join(".github", "workflows", "ndf-contract.yml"), ["main", "develop"]],
@@ -1727,6 +1858,16 @@ describe("CI の定義", () => {
       expect(runs).toContain("--mermaid ");
       expect(String(build?.steps?.at(-1)?.uses)).toMatch(/^actions\/upload-pages-artifact@/);
       expect(needsOf(pages.doc.jobs?.[PAGES_DEPLOY_JOB])).toEqual(["docs-build"]);
+    });
+
+    it("HTML にする前に、まとめの文書を断片と用語集のもとのデータから組み立てる（develop のまとめの文書は古いことがある。#1838）", () => {
+      const runs = runsOf(pages.doc.jobs?.["docs-build"]);
+      const at = (pattern: RegExp) => runs.findIndex((run) => pattern.test(run));
+      const html = at(/ndf records docs html /);
+      expect(at(/ndf" records docs build/)).toBeGreaterThan(-1);
+      expect(at(/ndf" records docs build/)).toBeLessThan(html);
+      expect(at(/ndf" records glossary render/)).toBeLessThan(html);
+      expect(at(/ndf" records glossary render/)).toBeGreaterThan(-1);
     });
   });
 });

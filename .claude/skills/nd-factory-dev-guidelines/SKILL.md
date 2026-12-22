@@ -26,7 +26,6 @@ description: nd-factory の開発の指針（オーガナイザーが使う手�
 | 承認する以外の答えには理由 | 却下する・取り消すなどには、どの入口からでも理由を添えられるように設計する |
 | 図を確かめる | 設計 PR を承認へ出す前に、mermaid のブロックを `mermaid.parse` に通す（`mermaid@11` と `jsdom` を作業用の場所に入れる）。subgraph は `ID[ラベル]` の形、記号を含むラベルは `"…"` で囲む |
 | 進み具合と承認の状態 | 受け持つ文書の先頭の 1 か所だけに書く。索引の表には書かない。置き場所と、断片・用語の足し方は [どこに何を書くか](../../../docs/nd-factory/detail/repository.md#どこに何を書くか) と [まとめの文書と断片](../../../docs/nd-factory/detail/repository.md#まとめの文書と断片) に従う |
-| まとめの文書の組み立て | 版上げの前に、`develop` から `assemble/` で始まるブランチを切って `ndf records docs build` を打ち、組み立ての Pull Request を出す。版上げの Pull Request に自動で入るようになるまでの手順である（[#1838](https://github.com/devbasex/nd-factory/issues/1838)） |
 | 確定前の文書 | 確定前の要件定義書・設計書はメインディレクトリの `issues/` に置く。確定したら、決まったことと理由を `docs/nd-factory/` の受け持つ文書へ書き、`issues/` の元は消す。まだ作っていないものは、詳細設計書の「これから作るもの」に書く |
 
 ## 検証
