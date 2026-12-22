@@ -3192,8 +3192,98 @@
         "pending"
       ]
     },
-    "packages/contracts/src/rows/local.ts": {
-      "lines": 46,
+    "packages/contracts/src/rows/local/consultations.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/conversation-ids.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/conversations.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/dev-containers.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/inputs.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/machines.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-auths.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-setting-changes.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-settings.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/registrations.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/runtime-updates.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-containers.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-handoffs.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-numbers.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-problems.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-queues.ts": {
+      "lines": 6,
       "reasons": [
         "pending"
       ]
