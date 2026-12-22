@@ -128,8 +128,9 @@ function ChatSlot({ api, containerApi }: IDockviewPanelProps) {
   const here = routed.pathname === path ? routed : path;
   const place = useMemo((): Place => (typeof here === "string" ? { pathname: here, search: "", state: null, key: "" } : here), [here]);
   const { shown, box, onScroll } = useShownBody(api);
-  // 同じ会話の中の移動（進捗や問い合わせのパネルを開くなど）では動かさない
-  useFocusOnOpen(owner, shown, box, path);
+  // 同じ会話の中の移動（進捗や問い合わせのパネルを開くなど）では動かさない。URL がこの会話を指していなければ（ページから問い合わせの一覧を開き、
+  // ページの後ろで隠れていたこのタブが見えるようになったときなど）フォーカスを移さない。移すと会話の組が選ばれ、URL が会話へ戻る
+  useFocusOnOpen(owner && routed.pathname === path, shown, box, path);
   useLayoutEffect(() => placed("chat"), []);
   const name = tabs.nameOf(ids);
   return (
