@@ -4,7 +4,6 @@ covers:
   - "apps/web/src/screens/frame/panel-dock.ts"
   - "apps/web/src/screens/frame/panel-hosts.tsx"
   - "apps/web/src/screens/frame/kept-layout.ts"
-  - "apps/web/src/screens/frame/panel-routes.ts"
   - "apps/web/src/screens/frame/session-tabs.ts"
   - "apps/web/src/screens/frame/session-tab.ts"
   - "apps/web/src/screens/frame/document-tabs.ts"
