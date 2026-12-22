@@ -47,7 +47,7 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
@@ -98,7 +98,7 @@ flowchart LR
 
 ## 対話の言語
 
-利用者が設定の「アカウント」で選んだ [対話の言語](users-and-teams.md#対話の言語) を、セッションの会話（Claude Code）へ渡す。選ばなければ、Claude Code は前のセッションで利用者が言った言語を覚えておらず、セッションを始めるたびに言い直すことになる。
+利用者が設定の「アカウント」で選んだ [対話の言語](users-and-teams.md#対話の言語) を、セッションの会話（Claude Code）へ渡す。Claude Code は前のセッションの言語を覚えないので、選ばないと毎回言い直すことになる。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -146,9 +146,9 @@ sequenceDiagram
 
 - 始める・停止・再開・[再起動](session-restarts.md#再起動)・削除と、止まった実行の続き・一覧から外すことは、持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
 - 同じ指示をもう一度受けても、行を書かずに今の状態を返す。途中で別の指示が来たら、nd ランタイムは今の段階の終わりで前の指示をやめる
-- 指示の無い間は、ハートビートに載る実際のコンテナに行を合わせる。PC の再起動で止まれば停止中に、コンテナが消えていれば失敗にする。失敗の行も、コンテナと今の会話が動いていれば `running` に戻す。再開すると、残ったボリュームから作り直す
+- 指示の無い間は、ハートビートに載る実際のコンテナに行を合わせる。PC や Docker の停止で止まれば停止中（[自動の再開](storage-reserve.md#止まる前のセッションの再開) の印も残す）に、消えていれば失敗にする。失敗の行も、コンテナと今の会話が動いていれば `running` に戻す。再開すると、残ったボリュームから作り直す
 - 持ち主が席を失ったチームの、動いているか準備しているセッションには、ハートビートを受けたときに停止の指示を出す（[席を外したとき](secrets.md#消す移す外れる)）
-- 一時停止の間は、nd ランタイムが指示を受け取らず、知らせも送らない。API も始める・再開を断る。Docker を使えるかは、ハートビートの値で見る
+- 一時停止の間は、nd ランタイムが指示を受け取らず、知らせも送らない。API も始める・再開を断る。[PC を休ませている](../pc-stop.md#止めた印) 間も `machine_stopped` で断る。Docker を使えるかは、ハートビートの値で見る
 - 1 台のマシンに作れるのは 64 個まで
 
 始める・再開するときは、次の段階を順に進む。どの段階も、済んでいれば飛ばす。
@@ -173,7 +173,7 @@ sequenceDiagram
 
 | 操作 | すること |
 | --- | --- |
-| 作る | [段階](#指示と知らせ) のとおりに進み、Claude Code を `ndf relay spawn` で tmux の中に起動する。[許可の確かめは外す](#許可の確かめを外す)。[セッションの Claude への案内](#セッションの-claude-への案内) を渡す。起動の前の置き直しと更新は、段階の `claude` のとおり |
+| 作る | [段階](#指示と知らせ) のとおりに進み、Claude Code を `ndf relay spawn` で tmux の中に起動する。[許可の確かめは外す](#許可の確かめを外す)。[セッションの Claude への案内](#セッションの-claude-への案内) を渡す |
 | 停止 | [起動の後の入れ替え](#セッションの-claude-への案内) に失敗していると、コンテナの手順（`session.sh`）が前の版なので、まず入れ替える。キューは `ndf supervisor --pause`、キューの外の実行は `ndf run --stop <番号>` で区切り、会話の ID を残して `docker stop` で止める。区切りは 120 秒待ち、過ぎたら今の工程を捨てる。止めた実行には [中断の印](session-queues.md#セッションのキュー) の元の記録と再開で続ける番号を残す。キューの外で順番待ち（`queued`）の実行は止めず、番号と待ち始めた時刻を残す。止めた後、ボリュームに残る未保存の変更を削除と同じ方法で数え、あるか数えられなければ知らせに添え、フロントが [左ペインに残すもの](local-conversation.md#左ペインに残す停止中のセッション) を決める。停止の失敗にはしない。PC の再起動などで止まったら数えない。強制でなければ区切った後に [支度](session-restarts.md#できている支度)（引継ぎ文書と push）をする。支度は 15 分まで待つ。[強制](session-restarts.md#強制) は区切りも支度もしない |
 | 止まった実行の続き | 手順を今の版に入れ替え、`ndf run <番号> --detach` を打つ。始まったことだけを知らせ、進みは [キュー](session-queues.md#セッションのキュー) で届く。始められなければ `run_not_started` と出力の末尾を知らせ、セッションは動いたままにする |
 | 再開 | 同じコンテナを `docker start` で起こし（[シークレットの置き場](secrets.md#コンテナへの展開) が無いコンテナだけは作り直す。要るクラウドの CLI は作り直さずに入れる）、`claude --resume <会話の ID>`（許可のモードは作るときと同じ）とスーパーバイザーを起動し直す。起動の前の置き直しと更新・PC の NDF の設定の受け渡しは作るときと同じ。tmux の中のプロセスは停止で消えるので、NDF の記録から続ける。人が中断していたキューは、中断のままにする。キューの外の実行は、停止の手順が区切ったものだけを `ndf run <番号> --detach` で続け、停止のときに順番待ちだったものを同じコマンドで戻す（[決まり](session-queues.md#セッションのキュー)） |

@@ -3,7 +3,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
-// 1024 px 以上で、今の左ペイン・会話・補助パネルを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
+// 1024 px 以上で、今の左ペイン・チャットのタブ・ページ・文書・補助パネルを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
@@ -12,14 +12,18 @@ type DeviceWidth = "phone" | "tablet" | "desktop";
 type PanelKind = {
   // タブの題
   title: MessageKey;
-  // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）
-  draws: "side-pane" | "conversation" | "side-panel";
+  // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）
+  draws: "side-pane" | "conversation" | "page" | "documents" | "side-panel";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、左ペインは今の分割線の下限、ほかは size.panel-min
   minWidth: number;
-  // タブの「×」と「このパネルを閉じる」で閉じられるか。会話は今開いているページの中身なので、セッションのタブ（子の Issue 3）までは閉じない
+  // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
   closable: boolean;
+  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ
+  one: "panel" | "session" | "document";
+  // URL が指す中身を描くか。どれかが必ず開いている
+  content: boolean;
 };
 
 const ALL_WIDTHS: readonly DeviceWidth[] = ["phone", "tablet", "desktop"];
@@ -31,25 +35,63 @@ const CHAT_ROOM = 64;
 /** 会話のほかのパネルの最も狭い幅（px）。tokens.json の size.panel-min と同じ値（単体テストが照合する） @internal */
 export const PANEL_MIN_WIDTH = 280;
 
-/** パネルの種類の表。種類を足すときは、ここに 1 行を足す */
+/**
+ * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
+ * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、会話のほかのルート（R2・R16 など）の中身を描く。
+ * page の行き先がパネルに分かれるまで（子の Issue 4・6）は、会話の組のタブの 1 つとして置く。
+ * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
+ */
 export const PANEL_KINDS = {
-  session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true },
-  chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false },
-  side: { title: "local.sidePanel.name", draws: "side-panel", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true },
+  session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false },
+  chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
+  page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false, one: "panel", content: true },
+  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: true },
+  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "document", content: true },
+  side: { title: "local.sidePanel.name", draws: "side-panel", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 export type PanelKindId = keyof typeof PANEL_KINDS;
 
 export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
 
+/** チャットのタブが指すセッションの会話（R17 の URL の 3 つの値） */
+export type SessionIds = { machine_id: string; container_id: string; session_id: string };
+
+/** チャットのタブのパネルの id。セッションの会話ごとに 1 つ */
+export const chatPanelId = ({ machine_id, container_id, session_id }: SessionIds): string => `chat:${machine_id}/${container_id}/${session_id}`;
+
+/** チャットのタブのパネルの id から、指す会話を引く。チャットのタブの id でなければ null */
+export function sessionOfPanel(id: string): SessionIds | null {
+  const match = /^chat:([^/]+)\/([^/]+)\/([^/]+)$/.exec(id);
+  return match === null ? null : { machine_id: match[1]!, container_id: match[2]!, session_id: match[3]! };
+}
+
+/** URL が指す中身を描くパネルの種類か */
+export const isContentKind = (kind: string): boolean => isPanelKind(kind) && PANEL_KINDS[kind].content;
+
+/** パネルの id が、その種類の id として正しいか。セッションごとの種類は会話を、文書ごとの種類は文書を指す id、ほかは種類の id と同じ */
+export function isPanelOf(kind: PanelKindId, id: string): boolean {
+  switch (PANEL_KINDS[kind].one) {
+    case "session":
+      return sessionOfPanel(id) !== null;
+    case "document":
+      return id.startsWith("document:");
+    case "panel":
+      return id === kind;
+  }
+}
+
+/** 初めの配置に置く種類。チャットのタブと文書のパネルは、URL に合わせて後から足す */
+export type PlacedKindId = "session" | "page" | "side";
+
 /** 補助パネルの既定の幅（px）。tokens.json の size.panel と同じ値（単体テストが照合する） @internal */
 export const PANEL_WIDTH_DEFAULT = 360;
 
-/** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける */
+/** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける。チャットのタブと文書のパネルは URL に合わせて後から足すので、初めの配置には置かない */
 // AddPanelOptions は floating と position の組み合わせの union で、Omit を掛けると崩れて addPanel へ渡せなくなる。使う項目だけを Pick で取る
 type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth"> & {
-  id: PanelKindId;
-  component: PanelKindId;
+  id: PlacedKindId;
+  component: PlacedKindId;
   position?: { referencePanel: PanelKindId; direction: "left" | "right" };
 };
 
@@ -57,14 +99,14 @@ type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth"> & {
 export type InitialWidths = { session: number; side: number };
 
 /**
- * 初めの配置。今の並びと同じく、左にセッション（左ペイン）、真ん中に会話、右に補助パネルを置く。
- * 並べた順に Dockview の addPanel へ渡す。会話を先に置き、ほかはその左右へ足す
+ * 初めの配置。今の並びと同じく、左にセッション（左ペイン）、真ん中に会話の組、右に補助パネルを置く。
+ * 並べた順に Dockview の addPanel へ渡す。真ん中のページを先に置き、ほかはその左右へ足す。URL が会話を指すときは、ページをチャットのタブに替える
  */
 export function initialLayout(widths: InitialWidths = { session: SIDE_WIDTH.default, side: PANEL_WIDTH_DEFAULT }): readonly InitialPanel[] {
-  const panel = (id: PanelKindId): InitialPanel => ({ id, component: id, minimumWidth: PANEL_KINDS[id].minWidth });
+  const panel = (id: InitialPanel["id"]): InitialPanel => ({ id, component: id, minimumWidth: PANEL_KINDS[id].minWidth });
   return [
-    panel("chat"),
-    { ...panel("session"), position: { referencePanel: "chat", direction: "left" }, initialWidth: widths.session },
-    { ...panel("side"), position: { referencePanel: "chat", direction: "right" }, initialWidth: widths.side },
+    panel("page"),
+    { ...panel("session"), position: { referencePanel: "page", direction: "left" }, initialWidth: widths.session },
+    { ...panel("side"), position: { referencePanel: "page", direction: "right" }, initialWidth: widths.side },
   ];
 }

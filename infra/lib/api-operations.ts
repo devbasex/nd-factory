@@ -117,6 +117,6 @@ export const NOTICE_OPERATIONS: readonly string[] = [
 export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-// 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）
-export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get"];
+// 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
+export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
 export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

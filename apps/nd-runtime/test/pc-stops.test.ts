@@ -1,0 +1,256 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { isMachineStopped, type PcStopDeps, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine } from "../src/pc-stops.ts";
+import { MACHINE_ID } from "./support.ts";
+
+// PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「テストで確かめること」）。偽の Docker で、止める順と、触れるコンテナを確かめる
+
+const COLLECTOR = "nd-relay-collector";
+const RUNNING_A = "ses_00000000-0000-7000-8000-00000000000a";
+const RUNNING_B = "ses_00000000-0000-7000-8000-00000000000b";
+const STOPPED_C = "ses_00000000-0000-7000-8000-00000000000c";
+/** 利用者が自分で作ったコンテナ。nd-factory のラベルが無い */
+const USER_CONTAINER = "my-postgres";
+
+type Container = { labels: Record<string, string>; running: boolean };
+
+/** 偽の Docker。`gitBusy` は、コンテナの中で `pgrep -x git` が「ある」を返す残りの回数 */
+function fakeDocker(gitBusy: Record<string, number> = {}) {
+  const session = (id: string, running: boolean): [string, Container] => [
+    `nd-${id}`,
+    { labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": id, "dev.nd-factory.role": "session", "dev.nd-factory.repository": "acme/web" }, running },
+  ];
+  const containers = new Map<string, Container>([
+    session(RUNNING_A, true),
+    session(RUNNING_B, true),
+    session(STOPPED_C, false),
+    [COLLECTOR, { labels: {}, running: true }],
+    [USER_CONTAINER, { labels: {}, running: true }],
+  ]);
+  const calls: string[][] = [];
+  let available = true;
+  const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+  const runner: CommandRunner = async (args) => {
+    calls.push([...args]);
+    if (!available) throw Object.assign(new Error("docker が無い"), { code: "ENOENT" });
+    const [first, second = ""] = args;
+    if (first === "ps") {
+      const wanted = args.flatMap((a) => {
+        const [, key, value] = /^label=(.+?)=(.+)$/.exec(a) ?? [];
+        return key === undefined ? [] : [{ key, value }];
+      });
+      const found = [...containers.entries()].filter(([, c]) => c.running && wanted.every(({ key, value }) => c.labels[key] === value));
+      if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
+      return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.labels["dev.nd-factory.repository"]}`).join("\n"));
+    }
+    if (first === "container" && second === "inspect") {
+      const c = containers.get(args.at(-1) ?? "");
+      return c === undefined ? { code: 1, stdout: "", stderr: "Error: No such container" } : ok(String(c.running));
+    }
+    if (first === "exec" && args.includes("pgrep")) {
+      const left = gitBusy[second] ?? 0;
+      gitBusy[second] = left - 1;
+      return left > 0 ? ok("123") : { code: 1, stdout: "", stderr: "" };
+    }
+    if (first === "stop" || first === "start") {
+      const c = containers.get(second);
+      if (c === undefined) return { code: 1, stdout: "", stderr: "Error: No such container" };
+      c.running = first === "start";
+    }
+    return ok();
+  };
+  return {
+    runner,
+    calls,
+    containers,
+    unplug: () => {
+      available = false;
+    },
+  };
+}
+type FakeDocker = ReturnType<typeof fakeDocker>;
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nd-runtime-pc-stops-"));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function depsOf(docker: FakeDocker, over: Partial<PcStopDeps> = {}): PcStopDeps & { lines: string[] } {
+  const lines: string[] = [];
+  let now = Date.parse("2026-12-21T03:30:00.000Z");
+  return {
+    dir,
+    machineId: MACHINE_ID,
+    collectorName: COLLECTOR,
+    docker: docker.runner,
+    reserveReady: async () => true,
+    out: (line) => void lines.push(line),
+    now: () => now,
+    wait: async (ms) => {
+      now += ms;
+    },
+    lines,
+    ...over,
+  };
+}
+
+const prepared = (docker: FakeDocker): string[] => docker.calls.filter((c) => c[0] === "exec" && c.includes("/opt/nd-session/session.sh") && c.includes("stop")).map((c) => c[1] ?? "");
+const runningNames = (docker: FakeDocker): string[] => [...docker.containers.entries()].filter(([, c]) => c.running).map(([name]) => name);
+
+describe("この PC を休ませる（stop）", () => {
+  it("1 回の操作で、動いているセッションだけに支度ありの止める手順を打ち、nd-factory のコンテナを残らず止める。利用者のコンテナには触れない", async () => {
+    const docker = fakeDocker();
+    const deps = depsOf(docker);
+
+    expect(await stopMachine(deps, { force: false })).toBe(0);
+
+    expect(prepared(docker).sort()).toEqual([`nd-${RUNNING_A}`, `nd-${RUNNING_B}`]);
+    // 強制でなく、区切りを待つ手順（force を付けない）
+    expect(docker.calls.filter((c) => c.includes("/opt/nd-session/session.sh")).some((c) => c.includes("force"))).toBe(false);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+    expect(docker.calls.some((c) => c.includes(USER_CONTAINER))).toBe(false);
+    const mark = await readStopMark(dir);
+    expect(mark).toMatchObject({ kind: "rest", from: "pc", phase: "stopped", left: [] });
+    expect(mark?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B]);
+    expect(deps.lines.at(-1)).toContain("安全に止まりました");
+  });
+
+  it("Git の書き込みが続いている間は docker stop を打たず、終わってから止める", async () => {
+    const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 2 });
+
+    expect(await stopMachine(depsOf(docker), { force: false })).toBe(0);
+
+    const ofA = docker.calls.filter((c) => c.includes(`nd-${RUNNING_A}`));
+    const probes = ofA.flatMap((c, at) => (c.includes("pgrep") ? [at] : []));
+    const stopAt = ofA.findIndex((c) => c[0] === "stop");
+    // 「ある」が 2 回、「無い」が 1 回の後に止める
+    expect(probes).toHaveLength(3);
+    expect(stopAt).toBeGreaterThan(probes.at(-1) ?? Infinity);
+  });
+
+  it("上限を過ぎても Git の書き込みの途中では止めず、待っているコンテナを出して待ち続ける", async () => {
+    const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 5 });
+    const deps = depsOf(docker, { gitWaitMs: 4_000 });
+
+    expect(await stopMachine(deps, { force: false })).toBe(0);
+
+    expect(deps.lines.some((l) => l.startsWith(`nd-${RUNNING_A}:`) && l.includes("Git の書き込み"))).toBe(true);
+    const ofA = docker.calls.filter((c) => c.includes(`nd-${RUNNING_A}`));
+    expect(ofA.findIndex((c) => c[0] === "stop")).toBeGreaterThan(ofA.findLastIndex((c) => c.includes("pgrep")));
+  });
+
+  it("--now（今すぐ止める）は強制の手順を打ち、Git の書き込みを待たない", async () => {
+    const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 100 });
+
+    expect(await stopMachine(depsOf(docker), { force: true })).toBe(0);
+
+    expect(docker.calls.filter((c) => c.includes("/opt/nd-session/session.sh")).every((c) => c.includes("force"))).toBe(true);
+    expect(docker.calls.some((c) => c.includes("pgrep"))).toBe(false);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+  });
+
+  it("サーバーに届かなくても PC の側だけで止められる（サーバーを呼ばない）。Docker を呼べなければ、印だけを残して失敗で返す", async () => {
+    const docker = fakeDocker();
+    docker.unplug();
+    const deps = depsOf(docker);
+
+    expect(await stopMachine(deps, { force: false })).toBe(1);
+
+    expect(await isMachineStopped(dir)).toBe(true);
+    expect(deps.lines.join("\n")).toContain("Docker を起動してから");
+  });
+
+  it("2 回打っても、前の印で止めたセッションを戻す対象から落とさない", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+    await stopMachine(depsOf(docker), { force: false });
+
+    expect((await readStopMark(dir))?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B]);
+  });
+});
+
+describe("休ませた PC を戻す（start）", () => {
+  it("収集コンテナを起こし、印を「戻している途中」にして始める指示を受ける。印に残す再開の対象は休ませる前に動いていたものだけで、もともと止まっていたものは起こさない", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+    const stopped = await readStopMark(dir);
+    const deps = depsOf(docker);
+
+    expect(await startMachine(deps)).toBe(0);
+
+    expect(await isMachineStopped(dir)).toBe(false);
+    expect(docker.containers.get(COLLECTOR)?.running).toBe(true);
+    const mark = await readStopMark(dir);
+    expect(mark).toMatchObject({ phase: "starting", generation: (stopped?.generation ?? 0) + 1 });
+    expect(mark?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B]);
+    expect(deps.lines.join("\n")).not.toContain(STOPPED_C);
+    // セッションのコンテナは PC の側で起こさない（サーバーの再開の照らしを通す）
+    expect(docker.containers.get(`nd-${STOPPED_C}`)?.running).toBe(false);
+    expect(docker.calls.filter((c) => c[0] === "start").map((c) => c[1])).toEqual([COLLECTOR]);
+  });
+
+  it("サーバーが受けた世代と同じなら印を消し、受けた後に stop を打ち直していれば消さない", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+    await startMachine(depsOf(docker));
+    const starting = (await readStopMark(dir))?.generation ?? 0;
+
+    expect(await settleStart(dir, starting - 1)).toBe(false);
+    expect(await settleStart(dir, starting)).toBe(true);
+    expect(await readStopMark(dir)).toBeNull();
+
+    await stopMachine(depsOf(docker), { force: false });
+    await startMachine(depsOf(docker));
+    const seen = (await readStopMark(dir))?.generation ?? 0;
+    await stopMachine(depsOf(docker), { force: false });
+    expect(await settleStart(dir, seen)).toBe(false);
+    expect(await isMachineStopped(dir)).toBe(true);
+  });
+
+  it("サーバーに届かない間に止めて戻しても、印は PC に残り、つながった回に送れる", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+    await startMachine(depsOf(docker));
+
+    // 常駐は、この印をハートビートの stop にそのまま載せる（契約の形で読める）
+    expect(await readStopMark(dir)).toMatchObject({ kind: "rest", from: "pc", phase: "starting" });
+  });
+
+  it("予備タンクが無い間は、収集コンテナを起こさずに印だけを戻す（常駐が予備タンクを確かめてから起こす）", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+
+    expect(await startMachine(depsOf(docker, { reserveReady: async () => false }))).toBe(0);
+    expect(docker.calls.filter((c) => c[0] === "start")).toEqual([]);
+    expect(await isMachineStopped(dir)).toBe(false);
+  });
+
+  it("止めたセッションが無ければ、印をすぐ消す", async () => {
+    const docker = fakeDocker();
+    for (const c of docker.containers.values()) if (c.labels["dev.nd-factory.role"] === "session") c.running = false;
+    await stopMachine(depsOf(docker), { force: false });
+
+    expect(await startMachine(depsOf(docker))).toBe(0);
+    expect(await readStopMark(dir)).toBeNull();
+  });
+
+  it("休ませていなければ何もしない", async () => {
+    const docker = fakeDocker();
+    expect(await startMachine(depsOf(docker))).toBe(0);
+    expect(docker.calls).toEqual([]);
+  });
+
+  it("壊れた印でも、休ませている側に倒し、start で戻せる", async () => {
+    await writeFile(join(dir, STOP_FILE), "{壊れた", { mode: 0o600 });
+    expect(await isMachineStopped(dir)).toBe(true);
+
+    expect(await startMachine(depsOf(fakeDocker()))).toBe(0);
+    await expect(readFile(join(dir, STOP_FILE), "utf8")).rejects.toThrow();
+  });
+});

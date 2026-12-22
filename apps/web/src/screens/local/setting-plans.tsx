@@ -224,7 +224,7 @@ function valueLinesOf({ t, locale }: I18n, { change, before }: Entry): ValueLine
     const languages = new Intl.DisplayNames([locale], { type: "language", fallback: "code" });
     const language = (value: unknown): string => languages.of(String(value)) ?? String(value);
     const theme = (value: unknown): string => t(`screens.me.theme.names.${value as ColorTheme}`);
-    const line = <K extends keyof typeof change>(key: K, label: string, show: (value: unknown) => string): ValueLine[] =>
+    const line = <K extends keyof typeof change & keyof typeof before>(key: K, label: string, show: (value: unknown) => string): ValueLine[] =>
       change[key] === undefined ? [] : [{ label, before: show(before[key]), after: show(change[key]) }];
     return [
       ...line("display_name", t("fields.users_update.display_name.label"), String),

@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import type { DockviewApi } from "dockview-react";
+import { chatPanelId, type SessionIds } from "../../ui/panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
@@ -18,6 +19,8 @@ export type PanelDock = {
   wideSide: (wide: boolean) => void;
   // 初めの配置に戻す。パネルの配置を描いていない幅では何もしない
   reset: () => void;
+  // そのチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
+  focusSession: (ids: SessionIds) => boolean;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
@@ -49,6 +52,12 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       if (state.api === null) return;
       forgetLayout(storage());
       state.layout(state.api);
+    },
+    focusSession(ids) {
+      const panel = state.api?.getPanel(chatPanelId(ids));
+      if (panel === undefined) return false;
+      panel.api.setActive();
+      return true;
     },
     bound: () => state.api !== null,
   };

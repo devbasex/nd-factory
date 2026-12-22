@@ -64,7 +64,7 @@ async function open(page: Page, { sessionState = "waiting", containerState = "ru
       "approvals.get": (item: Row) => ({ ok: true, item: item["approval_id"] === ASK["approval_id"] ? ASK : DESIGN }),
       "local_inputs.list": listOf([]),
       "session_queues.list": listOf([]),
-      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: RELAY_URL, editor_origin: "https://editor.example.com", ticket: TICKET, ticket_expires_at: ago(-60) } }),
+      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
       "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
       "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },
     },

@@ -12,7 +12,7 @@ import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultat
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
-import { globalFlagCodec, userFlagCodec } from "./rows/saas.ts";
+import { globalFlagCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
 
 // サービスの 13 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
@@ -250,11 +250,13 @@ export const TABLES = defineTables([
       { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
     ],
   }),
-  // その環境を運営するための値（フィーチャートグル。#1750）。検証環境と本番環境はスタックが別なので、値は混ざらない
+  // その環境を運営するための値（フィーチャートグル。#1750。SaaS オーナー。#1751）。検証環境と本番環境はスタックが別なので、値は混ざらない
   table("saas", {
     rows: [
       { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
       { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
+      { name: "saas_owner_mark", skPattern: /^MARK$/, codec: saasOwnerMarkCodec, writes: "overwrite" },
+      { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
     ],
   }),
 ]);

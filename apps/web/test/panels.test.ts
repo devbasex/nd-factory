@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, initialLayout, PANEL_KINDS, PANEL_MIN_WIDTH, PANEL_WIDTH_DEFAULT } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelOf, PANEL_KINDS, PANEL_MIN_WIDTH, PANEL_WIDTH_DEFAULT, sessionOfPanel } from "../src/ui/panels.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -41,28 +41,48 @@ function groupsLeftToRight(dockview: DockviewApi): string[][] {
 }
 
 describe("初めの配置", () => {
-  it("左から、セッション・会話・補助パネルの 3 つの組を 1 つずつ並べる", () => {
+  it("左から、セッション・会話の組（ページ）・補助パネルの 3 つの組を 1 つずつ並べる", () => {
     const dockview = placeInitialLayout();
-    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["chat"], ["side"]]);
+    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["page"], ["side"]]);
   });
 
   it("左のセッションと右の補助パネルは、今の既定の幅で始める", () => {
     const sizes = initialLayout().map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["chat", undefined], ["session", SIDE_WIDTH.default], ["side", PANEL_WIDTH_DEFAULT]]);
+    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["side", PANEL_WIDTH_DEFAULT]]);
     expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH_DEFAULT}px`);
   });
 
   it("覚えた左ペインと補助パネルの幅を、初めの大きさに引き継ぐ", () => {
     const sizes = initialLayout({ session: 320, side: 420 }).map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["chat", undefined], ["session", 320], ["side", 420]]);
+    expect(sizes).toEqual([["page", undefined], ["session", 320], ["side", 420]]);
   });
 
   it("会話は欄が 400 px（と左右の余白）、補助パネルは 280 px、左ペインは今の分割線の下限より狭くしない", () => {
-    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ chat: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, side: PANEL_MIN_WIDTH });
+    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, side: PANEL_MIN_WIDTH });
     expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_MIN_WIDTH}px`]);
   });
 
   it("置くパネルは、どれもパネルの種類の表にある", () => {
     for (const panel of initialLayout()) expect(PANEL_KINDS).toHaveProperty(panel.component);
+  });
+});
+
+describe("チャットのタブの id", () => {
+  it("セッションの会話ごとの id にし、id から同じ会話を引く。チャットのタブの id でなければ null", () => {
+    const ids = { machine_id: "mch_1", container_id: "dev-0", session_id: "organizer-1" };
+    expect(chatPanelId(ids)).toBe("chat:mch_1/dev-0/organizer-1");
+    expect(sessionOfPanel(chatPanelId(ids))).toEqual(ids);
+    expect(sessionOfPanel("page")).toBeNull();
+    expect(sessionOfPanel("chat:mch_1/dev-0")).toBeNull();
+  });
+
+  it("チャットのタブは会話を指す id、文書のタブは文書を指す id、ほかの種類は種類と同じ id を正しい id とする", () => {
+    expect(isPanelOf("chat", "chat:mch_1/dev-0/organizer-1")).toBe(true);
+    expect(isPanelOf("chat", "chat")).toBe(false);
+    expect(isPanelOf("page", "page")).toBe(true);
+    expect(isPanelOf("documents", "documents")).toBe(true);
+    expect(isPanelOf("document", "document:prj_1?doc=doc_1")).toBe(true);
+    expect(isPanelOf("document", "document")).toBe(false);
+    expect(isPanelOf("side", "chat:mch_1/dev-0/organizer-1")).toBe(false);
   });
 });

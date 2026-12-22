@@ -1,27 +1,38 @@
 import type { SerializedDockview } from "dockview-react";
-import { isPanelKind } from "../../ui/panels.ts";
+import { isContentKind, isPanelKind, isPanelOf } from "../../ui/panels.ts";
+import { documentUrlOf } from "../documents/document-url.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置き、サインアウトで消す。
-// 覚えるのは組の木・割合・タブの順と、パネルの種類を指す ID だけで、タブの題は覚えない（開くたびに今の値を付ける）
+// 覚えるのは組の木・割合・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** @internal */
 export const PANEL_LAYOUT_KEY = "nd-panel-layout";
 
-/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする @internal */
-export const PANEL_LAYOUT_VERSION = 1;
+/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする。2 でチャットのタブ（セッションごと）とページを分けた @internal */
+export const PANEL_LAYOUT_VERSION = 2;
 
 // 幅ごとに分けて覚える（「幅ごとの形」）。640〜1023 px の配置は子の Issue 8 で足す
 type Kept = { version: typeof PANEL_LAYOUT_VERSION; desktop: SerializedDockview };
 
-/** 覚えた形か。組の木を持ち、パネルがどれも今の種類で、会話のパネルを含む */
+/** 文書のパネルなら、覚えた URL が R22 の URL で、文書のタブではその文書を指すか。ほかの種類では真 */
+function pointsRight(kind: string, id: string, params: { to?: unknown } | undefined): boolean {
+  if (kind !== "documents" && kind !== "document") return true;
+  const url = typeof params?.to === "string" ? documentUrlOf(params.to) : null;
+  return url !== null && (kind === "documents" || url.id === id);
+}
+
+/** 覚えた形か。組の木を持ち、パネルがどれも今の種類でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書）を含む */
 function isLayout(value: unknown): value is SerializedDockview {
   if (typeof value !== "object" || value === null) return false;
   const { grid, panels } = value as Partial<SerializedDockview>;
   if (typeof grid?.root !== "object" || grid.root === null || typeof panels !== "object" || panels === null) return false;
-  const ids = Object.keys(panels);
-  return ids.includes("chat") && ids.every(isPanelKind);
+  const kinds = Object.entries(panels).map(([id, panel]) => {
+    const { contentComponent: kind, params } = (panel ?? {}) as { contentComponent?: unknown; params?: { to?: unknown } };
+    return typeof kind === "string" && isPanelKind(kind) && isPanelOf(kind, id) && pointsRight(kind, id, params) ? kind : null;
+  });
+  return kinds.every((kind) => kind !== null) && kinds.some((kind) => kind !== null && isContentKind(kind));
 }
 
 /** 覚えた配置。無い・読めない・版が違う値は null（初めの配置にする） */

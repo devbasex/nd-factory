@@ -5,11 +5,15 @@ import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import { createClock } from "@nd-factory/core/clock";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { ndSettingsCommand } from "./setting-plans.ts";
+import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
-import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
+import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
+import { createIsolatedDockerRunner } from "./docker-config.ts";
+import { type PcStopDeps, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
@@ -20,8 +24,9 @@ import { runCommand } from "./run.ts";
 import { EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
-import { sleep, stateDir } from "./state.ts";
+import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
+import { createReserve } from "./storage-reserve.ts";
 import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -43,8 +48,11 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、コンテナの中の会話をフロントへ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
-  pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
+  pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る。セッションは動き続ける。止めるには stop）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
+  stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
+                                             （--now は区切りと Git の書き込みを待たずに今すぐ止める）
+  start                                      休ませた PC を戻す
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
@@ -60,6 +68,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
   nd-settings show|plan                      ミッションのセッションのコンテナの中で、今の設定を読み、設定の案を出す（確定はブラウザーで本人が行う）
+  nd-storage removed|kept <候補> --reason <理由>
+                                             コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -247,6 +257,22 @@ const COMMANDS = new Map<string, Command>([
       return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
     },
   ],
+  [
+    "stop",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { now: { type: "boolean" } }, io);
+      if (args === null) return EXIT_USAGE;
+      const deps = await pcStopDepsOrNull(io);
+      return deps === null ? EXIT_FAILURE : await stopMachine(deps, { force: args.now === true });
+    },
+  ],
+  [
+    "start",
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      return deps === null ? EXIT_FAILURE : await startMachine(deps);
+    }),
+  ],
   ["pause", noArgs(async (io) => await pauseCommand(stateDirOf(io), io))],
   ["resume", noArgs(async (io) => await resumeCommand(stateDirOf(io), io))],
   [
@@ -267,6 +293,7 @@ const COMMANDS = new Map<string, Command>([
   ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
   ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-settings", async (rest, io, deps) => await ndSettingsCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
     "session-dockerfile",
     async (rest, io) => {
@@ -291,6 +318,19 @@ const COMMANDS = new Map<string, Command>([
   ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],
   ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
 ]);
+
+/** `stop`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
+async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
+  const dir = stateDirOf(io);
+  const machineId = (await readState(dir))?.machine_id;
+  if (machineId === undefined) {
+    io.err("まだ登録していません。init と register を実行してください");
+    return null;
+  }
+  const clock = createClock();
+  const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
+  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, out: io.out, now: clock.epochMs, wait: sleep };
+}
 
 /** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */
 async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Promise<number> {

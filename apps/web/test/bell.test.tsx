@@ -580,6 +580,18 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     expect(items(marked, 40 * MINUTE)).toMatchObject([{ kind: "failure", title, about: { escalated: { why: reason, todo: "続きから実行する", unhandled: asks } } }]);
   });
 
+  it("計画が待たせている実行（着手の条件が足された止まりと、条件待ち・ndf: watch の Issue）は、捌く会話が無くても、期限を過ぎても出さず、進捗では着手の条件待ちに置く。ほかの理由の止まりは出す（#1864）", () => {
+    const added = { reason: "流している間に、本文の着手の条件へ満たされていない行が足された。揃うまで待つ: after: acme/web#1" };
+    const held = { reason: "検査が落ちた", held: true as const };
+    for (const [result, waits] of [["stopped", added], ["lost", added], ["stopped", held], ["lost", held]] as const) {
+      const row = rowOf([], [run({ result, ...waits })], { triager: null });
+      expect([result, kinds(row), kinds(row, 24 * 60 * MINUTE), failuresOf(row, false, NOW + 24 * 60 * MINUTE)]).toEqual([result, [], [], []]);
+      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.other.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
+    }
+    // ほかの理由の止まりは、計画に載るのを待った後、捌く会話が無ければ再開の案内として出る
+    expect(kinds(rowOf([], [run({ reason: "検査が落ちた" })], { triager: null }), 3 * MINUTE)).toEqual([["resume", null]]);
+  });
+
   it("捌く会話が無い失敗と、セッションが止まっている失敗は、1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとめる", () => {
     const failing = (over: object = {}) => rowOf([item({ kind: "release", name: "patch", since: at(2 * MINUTE) }), item({ result: "repeated" })], [run()], over);
     const resume = (count: number, since: string) => [{ kind: "resume", key: `resume:${PC}/ses_1`, title: null, since, about: { type: "resume", count, machineId: PC, containerId: "ses_1" } }];

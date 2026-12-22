@@ -5,6 +5,7 @@ import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { FEATURE_FLAG_OPERATIONS } from "./feature-flags.ts";
+import { SAAS_OPERATIONS } from "./saas.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
@@ -23,7 +24,7 @@ import { HIDDEN_FROM_DELEGATION as NDF_AUTHS_HIDDEN } from "./ndf-auths.ts";
 import { SECRET_SCAN_OPERATIONS, SECRET_SCANS_HIDDEN_FROM_DELEGATION } from "./secret-scans.ts";
 import { SECRET_TRANSFER_OPERATIONS, SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION } from "./secret-transfers.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
-import { SETTING_PLAN_OPERATIONS, SETTING_PLANS_HIDDEN_FROM_DELEGATION } from "./setting-plans.ts";
+import { SETTING_PLAN_OPERATIONS, SETTING_PLANS_HIDDEN_FROM_DELEGATION } from "./setting-proposals.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
@@ -60,6 +61,7 @@ export const OPERATIONS = [
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...FEATURE_FLAG_OPERATIONS,
+  ...SAAS_OPERATIONS,
   ...ORGANIZER_OPERATIONS,
   ...MACHINE_ENDPOINT_OPERATIONS,
   ...ORGANIZER_MACHINE_OPERATIONS,

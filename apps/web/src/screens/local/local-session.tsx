@@ -55,6 +55,7 @@ import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
+import { SessionTabContext } from "../frame/session-tab.ts";
 import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
@@ -613,7 +614,12 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings }: LocalSessionProps) {
   const { t } = useI18n();
-  const location = useLocation();
+  // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む。補助パネルを開くなどの操作は自分のパスへ移り、
+  // そのタブへフォーカスを移す（docs/nd-factory/panel-layout.md の「URL と戻る」）
+  const tab = useContext(SessionTabContext);
+  const owner = tab?.owner ?? true;
+  const routed = useLocation();
+  const location = owner ? routed : { ...routed, pathname: tab!.path, search: "", hash: "", state: null };
   const navigate = useNavigate();
   const requested = panelOf(location.search);
   const feed = useContext(SessionFeedContext);
@@ -642,10 +648,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
   const device = io.device;
   const opened = session !== null;
+  // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけを残す
   useEffect(() => {
-    if (!opened || device === null) return;
+    if (!opened || device === null || !owner) return;
     void device.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId });
-  }, [device, opened, machineId, containerId, sessionId]);
+  }, [device, opened, owner, machineId, containerId, sessionId]);
 
   // サブエージェントの会話の行を引く表と、開く入口。画面の再描画で作り直さない（開いた会話の購読を切らさない）
   const agentsRef = useRef(s.agents);
@@ -800,7 +807,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   });
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
-  const panel = (requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null);
+  // 補助パネルは 1 つなので、URL が指す会話だけが開く
+  const panel = owner ? ((requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null)) : null;
   const wide = panel === "editor" && isWide(location.search);
   const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
