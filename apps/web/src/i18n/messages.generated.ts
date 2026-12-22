@@ -1,7 +1,20 @@
 // 翻訳のファイルから scripts/build-messages.ts が作る。手で直さない
 
 import enRest from "./en.json";
-import jaRest from "./ja.json";
+import jaCommonAccount from "./messages/ja/common/account.json";
+import jaCommonCommon from "./messages/ja/common/common.json";
+import jaCommonDocuments from "./messages/ja/common/documents.json";
+import jaCommonFrame from "./messages/ja/common/frame.json";
+import jaCommonMachines from "./messages/ja/common/machines.json";
+import jaCommonOrganizers from "./messages/ja/common/organizers.json";
+import jaCommonProject from "./messages/ja/common/project.json";
+import jaCommonRequests from "./messages/ja/common/requests.json";
+import jaCommonSecrets from "./messages/ja/common/secrets.json";
+import jaCommonSessions from "./messages/ja/common/sessions.json";
+import jaCommonSignin from "./messages/ja/common/signin.json";
+import jaCommonStorage from "./messages/ja/common/storage.json";
+import jaCommonTeam from "./messages/ja/common/team.json";
+import jaCommonWrite from "./messages/ja/common/write.json";
 import jaLocalApproval from "./messages/ja/local/approval.json";
 import jaLocalAsk from "./messages/ja/local/ask.json";
 import jaLocalControl from "./messages/ja/local/control.json";
@@ -53,7 +66,20 @@ export const en = {
 };
 
 export const ja = {
-  ...jaRest,
+  ...jaCommonAccount,
+  ...jaCommonCommon,
+  ...jaCommonDocuments,
+  ...jaCommonFrame,
+  ...jaCommonMachines,
+  ...jaCommonOrganizers,
+  ...jaCommonProject,
+  ...jaCommonRequests,
+  ...jaCommonSecrets,
+  ...jaCommonSessions,
+  ...jaCommonSignin,
+  ...jaCommonStorage,
+  ...jaCommonTeam,
+  ...jaCommonWrite,
   ...jaLocalApproval,
   ...jaLocalAsk,
   ...jaLocalControl,
@@ -99,6 +125,48 @@ export const ja = {
   ...jaSettingsSaas,
   ...jaSettingsTabs,
   ...jaSettingsTeam,
+  "errors": {
+    ...jaCommonAccount["errors"],
+    ...jaCommonDocuments["errors"],
+    ...jaCommonMachines["errors"],
+    ...jaCommonOrganizers["errors"],
+    ...jaCommonProject["errors"],
+    ...jaCommonRequests["errors"],
+    ...jaCommonSecrets["errors"],
+    ...jaCommonSessions["errors"],
+    ...jaCommonStorage["errors"],
+    ...jaCommonTeam["errors"],
+    "reason": {
+      ...jaCommonAccount["errors"]["reason"],
+      ...jaCommonDocuments["errors"]["reason"],
+      ...jaCommonMachines["errors"]["reason"],
+      ...jaCommonOrganizers["errors"]["reason"],
+      ...jaCommonProject["errors"]["reason"],
+      ...jaCommonRequests["errors"]["reason"],
+      ...jaCommonSecrets["errors"]["reason"],
+      ...jaCommonSessions["errors"]["reason"],
+      ...jaCommonStorage["errors"]["reason"],
+      ...jaCommonTeam["errors"]["reason"],
+    },
+  },
+  "operations": {
+    ...jaCommonAccount["operations"],
+    ...jaCommonOrganizers["operations"],
+    ...jaCommonProject["operations"],
+    ...jaCommonRequests["operations"],
+    ...jaCommonStorage["operations"],
+    ...jaCommonTeam["operations"],
+  },
+  "fields": {
+    ...jaCommonAccount["fields"],
+    ...jaCommonDocuments["fields"],
+    ...jaCommonMachines["fields"],
+    ...jaCommonOrganizers["fields"],
+    ...jaCommonProject["fields"],
+    ...jaCommonSecrets["fields"],
+    ...jaCommonSessions["fields"],
+    ...jaCommonTeam["fields"],
+  },
   "local": {
     ...jaLocalApproval["local"],
     ...jaLocalAsk["local"],

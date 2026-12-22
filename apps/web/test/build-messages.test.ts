@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildMessages } from "../scripts/build-messages.ts";
+import { ja as current } from "../src/i18n/messages.generated.ts";
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -44,6 +45,24 @@ describe("buildMessages（#1915）", () => {
       settings: { authSetup: { title: "認証" }, team: { title: "チーム" } },
     });
     expect(en).toEqual({ app: { name: "Sample" }, settings: { team: { title: "Team" } } });
+  });
+
+  it("理由のコードの文・操作の名前・入力欄の名前を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941）", async () => {
+    const added = {
+      errors: { reason: { sample_refused: "見本の失敗" } },
+      operations: { samples_create: "見本を作成する" },
+      fields: { samples_create: { name: { label: "見本の名前" } } },
+    };
+    const work = await place({ "messages/ja/sample/sample.json": added });
+    await cp(fileURLToPath(new URL("../src/i18n/messages/ja", import.meta.url)), join(work, "messages/ja"), { recursive: true });
+    await buildMessages("write", work);
+    const { ja } = (await import(/* @vite-ignore */ pathToFileURL(generated(work)).href)) as { ja: typeof current };
+    expect(ja).toEqual({
+      ...current,
+      errors: { ...current.errors, reason: { ...current.errors.reason, ...added.errors.reason } },
+      operations: { ...current.operations, ...added.operations },
+      fields: { ...current.fields, ...added.fields },
+    });
   });
 
   it.each([

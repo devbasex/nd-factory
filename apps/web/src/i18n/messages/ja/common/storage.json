@@ -1,0 +1,79 @@
+{
+  "storage": {
+    "failed": "確認を送れませんでした。もう一度押してください",
+    "levels": {
+      "attention": "{{name}} の空きが少なくなっています。使わないデータを自動で片付けています",
+      "throttle": "{{name}} の空きが少なくなったため、同時実行の上限を半分にしました",
+      "stop": "{{name}} の空きがほとんどないため、新しいセッションと再開を止めました。動いている作業は続けます",
+      "reserve_missing": "{{name}} で空き容量を確保できないため、コンテナを起動できません"
+    },
+    "recovered": "{{name}} の空きが戻りました（空き {{free}} GB）",
+    "silent": "{{name}} と連絡が取れません。{{last}}通信の切断か、ストレージ不足で止まったおそれがあります",
+    "lastFree": "最後の空きは {{free}} GB でした。",
+    "explained": {
+      "storage": "{{name}} は、連絡が取れなかった間、ストレージ不足で止まっていました",
+      "sleep": "{{name}} はスリープしていました。ストレージの異常はありません",
+      "connection": "{{name}} と再び接続しました。連絡が取れなかったのは通信の切断でした",
+      "unknown": "{{name}} と再び接続しました"
+    },
+    "free": "空き {{free}} GB",
+    "because": "理由: {{reasons}}",
+    "and": "・",
+    "join": "。",
+    "reasons": {
+      "free": "空きが少ない",
+      "forecast": "このままだと空きがなくなる見込み",
+      "growth": "使用量が急に増えた"
+    },
+    "forecast": "約 {{hours}} 時間以内に新しい作業が止まる見込みです",
+    "acknowledgedMark": "確認済み",
+    "actions": {
+      "start_docker": "Docker を起動してください",
+      "clean_outside": "nd-factory の外のファイルやコンテナを片付けてください",
+      "delete_sessions": "使い終わったセッションを削除してください",
+      "clean_docker": "使わない Docker のイメージとコンテナを片付けてください",
+      "check_pc": "PC の電源と通信と、ディスクの空きを確認してください",
+      "allow_access": "PC に出ている許可の窓で「許可」を押してください"
+    },
+    "acknowledge": "確認した",
+    "acknowledgedDone": "確認しました。同じ段階の知らせは繰り返しません",
+    "details": "内訳を見る",
+    "noTargets": "通知先を追加すると、nd-factory を開いていなくても届きます。",
+    "addTarget": "通知先を追加",
+    "title": "ストレージ",
+    "stages": {
+      "normal": "平常",
+      "attention": "注意",
+      "throttle": "抑制",
+      "stop": "停止"
+    },
+    "stageLine": "段階: {{stage}}",
+    "freeOf": "空き {{free}} GB / 全体 {{total}} GB",
+    "measuredAt": "{{time}} に測りました",
+    "top": "多く使っているもの",
+    "item": "{{name}}: {{size}} GB",
+    "items": {
+      "outside": "nd-factory の外",
+      "docker_images": "Docker のイメージ",
+      "docker_containers": "Docker のコンテナ",
+      "docker_volumes": "Docker のボリューム",
+      "docker_build_cache": "Docker のビルドキャッシュ",
+      "nd_images": "nd-factory のイメージ",
+      "nd_volumes": "nd-factory のボリューム",
+      "nd_containers": "nd-factory のコンテナ",
+      "session": "セッションのデータ"
+    },
+    "reserveMissing": "予備タンクを作成できていません。コンテナを起動できません",
+    "notice": "知らせ: {{text}}",
+    "unmeasured": "まだ測っていません"
+  },
+  "errors": {
+    "reason": {
+      "storage_reserving": "PC のディスクの空き容量を確保しているため、コンテナを起動しませんでした。確保が終わってから、やり直してください",
+      "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます"
+    }
+  },
+  "operations": {
+    "machine_storage_alerts_acknowledge": "ストレージの通知を確認する"
+  }
+}

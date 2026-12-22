@@ -1,0 +1,84 @@
+{
+  "errors": {
+    "reason": {
+      "machine_offline": "PC に接続できません",
+      "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
+      "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
+      "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
+      "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
+      "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
+      "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
+      "claude_login_required": "PC の Claude のログインが必要です。認証を設定してから、やり直してください",
+      "runtime_outdated": "PC の nd ランタイムが古いため、この操作（シークレットの受け取り・相談・実行の続き・コンテナの ndf設定の変更・PC からの転送）を扱えません。PC で nd ランタイムを更新してから、やり直してください",
+      "machine_key_retired": "このキーは停止したキーなので登録できません。PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、新しいフィンガープリントを入力してください",
+      "login_in_progress": "同じ相手のログインか、認証を削除する操作を進めています。終えるか取り消してから始めてください。",
+      "auth_name_required": "Claude アカウント名を入力してください。",
+      "login_not_waiting": "このログインは、もう認証コードを受け付けていません。やり直してください。",
+      "login_closed": "このログインは、もう終わっています。",
+      "registration_not_confirming": "このPCは、確認コードを待っていません。フロントの表示が変わるのを待ってください。",
+      "runtime_update_unavailable": "このPCに新しいバージョンが無いか、今のバージョンはフロントから更新できません。ページを読み込み直してください",
+      "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください"
+    }
+  },
+  "fields": {
+    "machines_delete": {
+      "removal_kind": {
+        "label": "解除する理由の種類",
+        "required": "解除する理由の種類を選んでください",
+        "invalid": "解除する理由の種類を選び直してください"
+      },
+      "reason": {
+        "label": "解除する理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "machine_teams_update": {
+      "use": {
+        "label": "動いているセッション",
+        "required": "動いているセッションをどうするかを選んでください",
+        "invalid": "動いているセッションをどうするかを選び直してください"
+      }
+    },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "コンテナごと",
+        "required": "コンテナごとの上限を入力してください",
+        "invalid": "1 から 64 までの整数を入力してください"
+      },
+      "machine": {
+        "label": "PC 全体",
+        "invalid": "1 から 64 までの整数を入力するか、空にしてください"
+      }
+    },
+    "machine_auto_update_update": {
+      "enabled": {
+        "label": "nd ランタイムを自動で更新する",
+        "required": "自動で更新するかを選んでください",
+        "invalid": "自動で更新するかを選び直してください"
+      }
+    },
+    "dev_containers_update": {
+      "show": {
+        "label": "会話を表示する",
+        "required": "会話を表示するかを選んでください",
+        "invalid": "会話を表示するかを選び直してください"
+      }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "フィンガープリント",
+        "required": "フィンガープリントを入力してください",
+        "tooLong": "フィンガープリントが長すぎます",
+        "invalid": "フィンガープリントを入力し直してください"
+      },
+      "name": {
+        "label": "PC の名前",
+        "required": "PC の名前を入力してください",
+        "tooLong": "PC の名前が長すぎます",
+        "invalid": "PC の名前を入力し直してください"
+      }
+    }
+  }
+}

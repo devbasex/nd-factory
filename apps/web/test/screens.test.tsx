@@ -89,7 +89,7 @@ describe("サインインの画面とアカウントの設定", () => {
     expect(buttons[0]?.querySelectorAll("path")).toHaveLength(4);
   });
 
-  // 文言の出典は src/i18n/ja.json の signin.moved（#693・#718）
+  // 文言の出典は i18n/messages/ja/common/signin.json の signin.moved（#693・#718）
   it("古い URL から移ってきたときは、カードの上に URL が変わった知らせを出し、閉じられる。閉じたら見出しへフォーカスを移す", () => {
     const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
     const note = moved.querySelector('[role="note"]');
