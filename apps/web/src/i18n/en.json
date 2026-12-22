@@ -2859,6 +2859,7 @@
           "project_image": "Prepare the project image",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "sidecar": "Start the Docker sidecar",
           "handoff": "Place the handoff document",
           "secrets": "Receive secrets",
           "claude": "Start Claude",
