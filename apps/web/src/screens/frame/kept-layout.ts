@@ -10,8 +10,8 @@ type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** @internal */
 export const PANEL_LAYOUT_KEY = "nd-panel-layout";
 
-/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする。2 でチャットのタブ（セッションごと）とページを分けた @internal */
-export const PANEL_LAYOUT_VERSION = 2;
+/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする。2 でチャットのタブ（セッションごと）とページを、3 で補助パネルを進捗・問い合わせ・エディターに分けた @internal */
+export const PANEL_LAYOUT_VERSION = 3;
 
 // 幅ごとに分けて覚える（「幅ごとの形」）。640〜1023 px の配置は子の Issue 8 で足す
 type Kept = { version: typeof PANEL_LAYOUT_VERSION; desktop: SerializedDockview };
@@ -23,7 +23,7 @@ function pointsRight(kind: string, id: string, params: { to?: unknown } | undefi
   return url !== null && (kind === "documents" || url.id === id);
 }
 
-/** 覚えた形か。組の木を持ち、パネルがどれも今の種類でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書）を含む */
+/** 覚えた形か。組の木を持ち、パネルがどれも今の種類でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書・問い合わせ）を含む */
 function isLayout(value: unknown): value is SerializedDockview {
   if (typeof value !== "object" || value === null) return false;
   const { grid, panels } = value as Partial<SerializedDockview>;

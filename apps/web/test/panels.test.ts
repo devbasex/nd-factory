@@ -41,24 +41,24 @@ function groupsLeftToRight(dockview: DockviewApi): string[][] {
 }
 
 describe("初めの配置", () => {
-  it("左から、セッション・会話の組（ページ）・補助パネルの 3 つの組を 1 つずつ並べる", () => {
+  it("左から、セッション・会話の組（ページ）・進捗の 3 つの組を 1 つずつ並べる", () => {
     const dockview = placeInitialLayout();
-    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["page"], ["side"]]);
+    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["page"], ["progress"]]);
   });
 
-  it("左のセッションと右の補助パネルは、今の既定の幅で始める", () => {
+  it("左のセッションと右の進捗は、今の既定の幅で始める", () => {
     const sizes = initialLayout().map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["side", PANEL_WIDTH_DEFAULT]]);
+    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["progress", PANEL_WIDTH_DEFAULT]]);
     expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH_DEFAULT}px`);
   });
 
-  it("覚えた左ペインと補助パネルの幅を、初めの大きさに引き継ぐ", () => {
-    const sizes = initialLayout({ session: 320, side: 420 }).map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["page", undefined], ["session", 320], ["side", 420]]);
+  it("覚えた左ペインと会話の横のパネルの幅を、初めの大きさに引き継ぐ", () => {
+    const sizes = initialLayout({ session: 320, dock: 420 }).map(({ id, initialWidth }) => [id, initialWidth]);
+    expect(sizes).toEqual([["page", undefined], ["session", 320], ["progress", 420]]);
   });
 
-  it("会話は欄が 400 px（と左右の余白）、補助パネルは 280 px、左ペインは今の分割線の下限より狭くしない", () => {
-    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, side: PANEL_MIN_WIDTH });
+  it("会話は欄が 400 px（と左右の余白）、進捗は 280 px、左ペインは今の分割線の下限より狭くしない", () => {
+    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, progress: PANEL_MIN_WIDTH });
     expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_MIN_WIDTH}px`]);
   });
 
@@ -83,6 +83,6 @@ describe("チャットのタブの id", () => {
     expect(isPanelOf("documents", "documents")).toBe(true);
     expect(isPanelOf("document", "document:prj_1?doc=doc_1")).toBe(true);
     expect(isPanelOf("document", "document")).toBe(false);
-    expect(isPanelOf("side", "chat:mch_1/dev-0/organizer-1")).toBe(false);
+    expect(isPanelOf("progress", "chat:mch_1/dev-0/organizer-1")).toBe(false);
   });
 });

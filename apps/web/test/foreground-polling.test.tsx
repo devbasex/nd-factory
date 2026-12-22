@@ -17,8 +17,8 @@ const setVisibility = (next: "visible" | "hidden") => {
 type Probe = { lastReadAt: number | null; online: boolean };
 const probe: Probe = { lastReadAt: null, online: true };
 
-function Harness({ read }: { read: () => Promise<void> }) {
-  const result = useForegroundPolling(read, 2000);
+function Harness({ read, hiddenToo }: { read: () => Promise<void>; hiddenToo: boolean }) {
+  const result = useForegroundPolling(read, 2000, hiddenToo);
   probe.lastReadAt = result.lastReadAt;
   probe.online = result.online;
   return null;
@@ -26,13 +26,13 @@ function Harness({ read }: { read: () => Promise<void> }) {
 
 let unmount: (() => void) | null = null;
 let showPanel: (shown: boolean) => void = () => {};
-function mount(read: () => Promise<void>, shown = true) {
+function mount(read: () => Promise<void>, shown = true, hiddenToo = false) {
   const host = document.createElement("div");
   const root = createRoot(host);
   const render = (value: boolean) =>
     root.render(
       <PollingShownContext value={value}>
-        <Harness read={read} />
+        <Harness read={read} hiddenToo={hiddenToo} />
       </PollingShownContext>,
     );
   act(() => render(shown));
@@ -167,6 +167,16 @@ describe("useForegroundPolling", () => {
     await advance(2000);
     expect(read).toHaveBeenCalledTimes(2);
     showPanel(false);
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("中身をほかのパネルに出している読み出し（hiddenToo）は、置いた欄が見えなくても間隔で読む。ページが見えない間は止める", async () => {
+    const read = vi.fn(async () => {});
+    mount(read, false, true);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    setVisibility("hidden");
     await advance(6000);
     expect(read).toHaveBeenCalledTimes(2);
   });

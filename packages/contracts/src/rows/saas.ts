@@ -24,7 +24,7 @@ export const userFlagKey = (row: UserFlagRow): RowKey => ({ pk: FLAGS_PK, sk: `U
 export const globalFlagCodec = rowCodec({ latest: { version: 1, schema: globalFlagRow }, writeVersion: 1, keyOf: globalFlagKey });
 export const userFlagCodec = rowCodec({ latest: { version: 1, schema: userFlagRow }, writeVersion: 1, keyOf: userFlagKey });
 
-// 通知のトグルの導入を終えた印（FLAGS / MARK#notice）。作るだけ。導入の時の移行の終わりか、利用者の居ない環境の初めてのサインインで書く。
+// 通知のトグルの導入を終えた印（FLAGS / MARK#notice）。作るだけ。導入の時の移行の終わりか、移行が開けた環境の初めてのサインイン（印がまだ無いとき）で書く。
 // 無い環境は導入の前から通知を送っていて移行がまだなので、値の無い通知のフラグを On とみなし、反映から移行までの間に通知を止めない。
 // 移行は印があれば何もしないので、2 回流しても SaaS オーナーが外した値を戻さない
 export const FLAG_MARK_SK_PREFIX = "MARK#";

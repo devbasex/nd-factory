@@ -45,7 +45,7 @@ type LinkPorts = {
 // サインアウトと連携の解除が確定の後に呼ぶ。sessionId を省くと、その Cognito の主体のすべてのセッション。投げない。api-fn の配線が渡す
 type EditorCloser = (db: Db, userId: Id<"usr">, opener: { readonly cognitoSub: string; readonly sessionId?: string }) => Promise<unknown>;
 // SaaS オーナーの件を組む、SaaS 管理のモジュールの関数（modules/users は modules/saas を読まないので、api-fn の配線が渡す）。
-// first は初回のサインインで利用者を作るトランザクションに入れる、最初の SaaS オーナーを付ける件（印の行が無く、利用者がまだ 1 人も居ない環境でだけ付ける）。release は退会で SaaS オーナーを外す件で、
+// first は初回のサインインで利用者を作るトランザクションに入れる、最初の SaaS オーナーを付ける件（導入の時の移行が利用者の居ない環境で開けた印の行があり、まだ誰にも付いていないときだけ付ける）。release は退会で SaaS オーナーを外す件で、
 // 最後の SaaS オーナーなら "last_saas_owner"。admin は users.get に載せる、SaaS オーナーだけに見せる値で、SaaS オーナーでなければ null
 type SaasOwnerWrites = { readonly writes: readonly TransactItem[]; readonly changes: readonly AuditSaasChange[] };
 export type SaasOwnerHooks = {

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
-// パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、左ペイン・会話・補助パネルを
+// パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、左ペイン・会話・進捗を
 // Dockview の 3 つのパネルに描き、パネルの間の線を今のトークンの色にする。1024 px 未満は今の並びのまま
 
 const DUMMY = "http://localhost:4174";
@@ -25,16 +25,16 @@ test.describe("パネルの配置で描く幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
   for (const width of [1024, 1280]) {
-    test(`${width} px で、左ペイン・会話・補助パネルを Dockview の 3 つのパネルに左から並べ、タブの列と境目を出す`, async ({ page }) => {
+    test(`${width} px で、左ペイン・会話・進捗を Dockview の 3 つのパネルに左から並べ、タブの列と境目を出す`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await openConversation(page);
-      expect(await groupKinds(page)).toEqual(["session", "chat", "side"]);
+      expect(await groupKinds(page)).toEqual(["session", "chat", "progress"]);
       // 中身は、それぞれのパネルの中にある
-      for (const [kind, selector] of [["session", "#side"], ["chat", "main"], ["side", ".nd-panel"]] as const) {
+      for (const [kind, selector] of [["session", "#side"], ["chat", "main"], ["progress", ".nd-panel"]] as const) {
         await expect(page.locator(`.nd-panels [data-panel-host="${kind}"] ${selector}`)).toBeVisible();
       }
       const [side, chat, panel] = await Promise.all(["#side", "main", ".nd-panel"].map(async (selector) => (await page.locator(selector).boundingBox())!));
-      // 左から、左ペイン・会話・補助パネルの順に並び、補助パネルは右端まで
+      // 左から、左ペイン・会話・進捗の順に並び、進捗は右端まで
       expect(side!.x).toBe(0);
       expect(chat!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 1);
       expect(panel!.x).toBeGreaterThan(chat!.x);
@@ -72,7 +72,7 @@ test.describe("パネルの配置で描く幅", () => {
       return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": STRICT_CSP } });
     });
     await openConversation(page);
-    expect(await groupKinds(page)).toEqual(["session", "chat", "side"]);
+    expect(await groupKinds(page)).toEqual(["session", "chat", "progress"]);
     expect(violations).toEqual([]);
   });
 });
@@ -159,7 +159,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
       expect(chat.broken).toBe(0);
       expect(chat.outside).toEqual([]);
       // フォーカスの無い組の選ばれているタブには引かない
-      for (const kind of ["session", "side"]) {
+      for (const kind of ["session", "progress"]) {
         const other = await lineIn(page, kind, FOCUS[colorScheme]);
         expect(other.broken).toBeGreaterThan(0);
         expect(other.outside).toEqual([]);
@@ -173,7 +173,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
       await shape(page, "session").click();
       await expect(group(page, "session")).toHaveClass(/dv-active-group/);
       expect((await lineIn(page, "session", FOCUS[colorScheme])).broken).toBe(0);
-      for (const kind of ["chat", "side"]) {
+      for (const kind of ["chat", "progress"]) {
         const other = await lineIn(page, kind, FOCUS[colorScheme]);
         expect(other.broken).toBeGreaterThan(0);
         expect(other.outside).toEqual([]);
@@ -182,7 +182,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
 
     test(`${label}で、タブは上の角が丸く列の上端より下にあり、選ばれているタブの色はすぐ下の中身の背景と同じ`, async ({ page }) => {
       await openFocused(page, colorScheme);
-      for (const kind of ["session", "chat", "side"]) {
+      for (const kind of ["session", "chat", "progress"]) {
         const strip = (await row(page, kind).boundingBox())!;
         const tab = await boxOf(page, kind);
         // タブの上端は、タブの列の上端より下にある
@@ -258,17 +258,17 @@ test.describe("パネルを動かす", () => {
 
   test("タブを別の組のタブの列へ落とすと組が減り、組の右端へ落とすと組が増える。読み直しても配置が残る", async ({ page }) => {
     await openConversation(page);
-    expect(await groups(page)).toEqual([["session"], ["chat"], ["side"]]);
+    expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["progress"]]);
     const content = group(page, "chat").locator(".dv-content-container");
     const box = (await content.boundingBox())!;
     await tab(page, "session").dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
-    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["progress"]]);
     // 読み直しても、動かした配置のまま開く
     await page.reload();
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["progress"]]);
   });
 
   test("境目をドラッグと矢印キー・Home で動かす", async ({ page }) => {
@@ -299,9 +299,9 @@ test.describe("パネルを動かす", () => {
     await expect.poll(() => groups(page)).toEqual([["chat"]]);
     await menuOf(page, "chat").click();
     await page.locator('.nd-layout-menu [data-control="restore"]').click();
-    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["side"]]);
-    // 補助パネルのタブの「×」で閉じると、URL からも外れる。確認は出さない
-    await tab(page, "side").locator(".dv-default-tab-action").click();
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+    // 進捗のタブの「×」で閉じると、URL からも外れる。確認は出さない
+    await tab(page, "progress").locator(".dv-default-tab-action").click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
     expect(new URL(page.url()).searchParams.has("panel")).toBe(false);
     // 左ペインを「⋯」で閉じると、開くボタンだけの細い列になる
@@ -323,14 +323,14 @@ test.describe("パネルを動かす", () => {
   test("版の違う配置を覚えていたら、読み直すと初めの配置で開く", async ({ page }) => {
     await openConversation(page);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["progress"]]);
     await page.evaluate(() => {
       const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { version: number };
       localStorage.setItem("nd-panel-layout", JSON.stringify({ ...kept, version: kept.version + 1 }));
     });
     await page.reload();
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
   });
 
   test("キーボードだけで、移す・分ける・閉じるができ、読み上げの違反が無い", async ({ page }) => {
@@ -338,21 +338,21 @@ test.describe("パネルを動かす", () => {
     // 左ペインの組の「⋯」から、会話の組へ移す
     await menuOf(page, "session").focus();
     await page.keyboard.press("Enter");
-    // 会話の組の名前は、チャットのタブの題（セッションの名前）。もう 1 つの行き先は補助パネルの組
-    const moveTo = group(page, "session").locator('[data-control="move-to"]', { hasNotText: "補助パネル" });
+    // 会話の組の名前は、チャットのタブの題（セッションの名前）。もう 1 つの行き先は進捗の組
+    const moveTo = group(page, "session").locator('[data-control="move-to"]', { hasNotText: "進捗" });
     await expect(moveTo).toBeVisible();
     await moveTo.focus();
     await page.keyboard.press("Enter");
-    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["progress"]]);
     // 同じ組の「⋯」から、右に分ける
     await menuOf(page, "chat").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowDown");
     await expect(group(page, "chat").locator('[data-control="split-right"]')).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["side"]]);
+    await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["progress"]]);
     // タブにフォーカスして Delete で閉じる
-    await tab(page, "side").focus();
+    await tab(page, "progress").focus();
     await page.keyboard.press("Delete");
     await expect.poll(() => groups(page)).toEqual([["chat"], ["session"]]);
     const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

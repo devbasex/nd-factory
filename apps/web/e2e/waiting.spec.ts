@@ -406,7 +406,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   const waitingRun: Row = { repo: "-", issue: 8, title: "作業 8", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [asking], runs: [waitingRun] }, received_at: at }]);
   await open(page, world, "/approvals");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ち・問い合わせ");
+  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
   // オーガナイザーが捌いている間は、承認待ち・問い合わせにも入口の件数にも出ない
   await expect(rows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
@@ -530,7 +530,7 @@ test("どの画面からも 1 回で一覧を開け、件数が見える", async
     await expect(entry(page), path).toBeInViewport();
     await entry(page).click();
     await expect(page, path).toHaveURL("/approvals");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ち・問い合わせ");
+    await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
   }
 });

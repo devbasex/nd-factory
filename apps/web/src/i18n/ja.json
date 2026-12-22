@@ -37,7 +37,14 @@
       "restore": "元の大きさに戻す",
       "close": "このパネルを閉じる",
       "reset": "初めの配置に戻す",
-      "resize": "パネルの境目"
+      "resize": "パネルの境目",
+      "waiting": "問い合わせ",
+      "progress": {
+        "open": "進捗のパネルを開く",
+        "following": "今見ている会話: {{name}}",
+        "pinned": "固定中: {{name}}",
+        "pin": "このセッションに固定"
+      }
     },
     "teams": {
       "label": "チーム",

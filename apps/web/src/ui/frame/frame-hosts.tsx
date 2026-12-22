@@ -16,16 +16,16 @@ const loadPanelLayout = () => (panelLayoutModule ??= import("../../screens/frame
 if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
 const PanelLayout = lazy(loadPanelLayout);
 
-type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onClose" | "documentUrl" | "bodies" | "onPlaced"> & Pick<FrameSideProps, "sidePane"> & {
+type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSession" | "panels" | "session" | "page" | "documentUrl" | "bodies" | "onPlaced"> & Pick<FrameSideProps, "sidePane"> & {
   paneled: boolean;
   sessions: FrameSessions | undefined;
   settings: SettingsPanel | null;
   onSettingsShown: (shown: boolean) => void;
 };
 
-// 左ペインと会話（と補助パネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）。
+// 左ペインと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）。
 // パネルの配置では、左ペインを閉じている間は、開くボタンだけの細い列を配置の外に置く
-export function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings, onSettingsShown, onClose, documentUrl, bodies, onPlaced }: FrameHostsProps) {
+export function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings, onSettingsShown, onCloseSession, panels, session, page, documentUrl, bodies, onPlaced }: FrameHostsProps) {
   const { t } = useI18n();
   if (!paneled) {
     return (
@@ -45,9 +45,11 @@ export function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings,
           hosts={hosts}
           dock={dock}
           sessionOpen={sidePane.open}
-          widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
-          onClose={onClose}
-          session={sessions?.current ?? null}
+          widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
+          onCloseSession={onCloseSession}
+          panels={panels}
+          session={session}
+          page={page}
           pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
           documentUrl={documentUrl}
           bodies={bodies}
