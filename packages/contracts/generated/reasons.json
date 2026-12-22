@@ -4051,6 +4051,21 @@
       }
     ],
 
+    "saas_users.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "saas_flags.list": [
       {
         "code": "item_invalid",

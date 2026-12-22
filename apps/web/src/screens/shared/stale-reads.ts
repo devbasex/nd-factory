@@ -75,6 +75,10 @@ export const STALE_READS = {
   "seats.delete": ["seats.list", "teams.list", "teams.get"],
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
+  // SaaS 管理の変更は、一覧と操作の記録を古くする
+  "saas_flags.update": ["saas_flags.list", "saas_audit_records.list"],
+  "saas_owners.add": ["saas_owners.list", "saas_audit_records.list"],
+  "saas_owners.remove": ["saas_owners.list", "saas_audit_records.list"],
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],

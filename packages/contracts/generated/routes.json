@@ -974,6 +974,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/saas_users/get",
+    "operation": "saas_users.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/saas_flags/list",
     "operation": "saas_flags.list",
     "endpoint": "user"

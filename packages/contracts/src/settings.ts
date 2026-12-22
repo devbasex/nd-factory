@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { UUID_V7_PATTERN } from "./ids.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
+import { environmentKind } from "./values.ts";
 import { vapidPublicKey } from "./web-config.ts";
 
 // 設定のファイルの形の正本。JSON Schema と見本はここから作る（scripts/generate.ts）。
@@ -159,7 +160,7 @@ export const settingsSchema = z.strictObject({
   // 人の確定の段階を決める 2 つのキー（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。
   // どちらかが無ければ段階は human。変えられるのは設置を運用する人が設置のコマンドを打つときだけ
   launch_declared: z.boolean("true か false にする").optional(),
-  environment_kind: z.enum(["development", "production"], "development か production にする").optional(),
+  environment_kind: environmentKind.optional(),
   login: z.strictObject({
     // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
     google: z.strictObject({

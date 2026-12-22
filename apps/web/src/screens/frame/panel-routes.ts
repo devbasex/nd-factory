@@ -5,7 +5,7 @@ import { SETTINGS_ROUTES, type TalkTarget } from "../../ui/panels.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 
 // 会話の組と設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
-// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23）を開くと、設定のパネルを会話の組のタブで開き、
+// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを会話の組のタブで開き、
 // 会話の組と文書のパネルは前に開いていた中身の URL のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
 
 /** パネルに描く中身。開いたルートと URL と、URL から引いたルートの値 */

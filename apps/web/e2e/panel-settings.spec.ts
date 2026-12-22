@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。1024 px 以上では、設定（R14・R19・R9・R23）を
+// 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。1024 px 以上では、設定（R14・R19・R9・R23・R26）を
 // 会話の組のタブで開き、会話のタブを残す。URL はフォーカスのあるパネルの中身を指し、今の設定の URL も直に開ける
 
 const DUMMY = "http://localhost:4174";
@@ -86,6 +86,7 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
     ["/me/machines", "machines", null],
     [`${TEAM_PATH}?item=projects`, "team", "projects"],
     ["/me/ndf-settings", "ndf", null],
+    ["/admin?item=owners", "saas", null],
   ] as const) {
     await page.goto(`${DUMMY}${path}`);
     await expect(settings(page).locator(`.nd-settings[data-settings="${tabOf}"]`)).toBeVisible();

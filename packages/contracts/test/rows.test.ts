@@ -428,9 +428,10 @@ describe("TABLES", () => {
     expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
-  it("8 つの索引の鍵と写す列が詳細設計と一致する", () => {
+  it("9 つの索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
+      { table: "users", name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] },
       { table: "teams", name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] },
       { table: "projects", name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
       { table: "projects", name: "transfers", partitionKey: "transfer_pending", sortKey: "transfer_to_team_id", projection: ["project_id", "transfer_in_progress"] },

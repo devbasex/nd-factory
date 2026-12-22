@@ -58,8 +58,8 @@ export type PanelKindId = keyof typeof PANEL_KINDS;
 /** パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
 export const PANELS_MEDIA = "(min-width: 1024px)";
 
-/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・チーム・ndf設定 */
-export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R9", "R23"]);
+/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・チーム・ndf設定・SaaS 管理 */
+export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R9", "R23", "R26"]);
 
 export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
 

@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { type DoneNote, type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import type { ReadSpec } from "./shared/read.ts";
 import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
@@ -90,7 +90,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
   useUnsaved(verified !== null);
   const ids = { ids: { team_id: teamId } };
   // 最後に押した操作の文言と後の処理。結果の分からない件を確かめ直して確定したら、同じに当てる
-  const pressed = useRef<{ done: MessageKey; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
+  const pressed = useRef<{ done: DoneNote; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
   const run: SettingsAction["run"] = (op, values, ctx, done, onConfirmed = () => undefined) => {
     pressed.current = { done, onConfirmed };
     action.run(op, values, ctx, done, onConfirmed);
