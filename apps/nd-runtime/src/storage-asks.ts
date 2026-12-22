@@ -308,6 +308,30 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
     }
   };
 
+  /** セッションごとに候補を集め、動いているセッションには頼み、判断に回す候補を返す */
+  const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
+    const toJudge: StorageCandidate[] = [];
+    for (const session of sessions) {
+      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
+      if (session.state === "running") {
+        await askSession(
+          stage,
+          session.session_id,
+          found.filter((c) => !asked.has(c.id)),
+        );
+        for (const c of found) {
+          const a = asked.get(c.id);
+          if (a !== undefined && nowMs - a.askedAtMs >= ASK_WAIT_MS) toJudge.push(c);
+        }
+      } else {
+        // 止まっているセッションは起こさない。目印の無いコンテナと未保存の変更がある作業場所は、そのセッションが動いたときに頼む
+        for (const c of found) asked.delete(c.id);
+        toJudge.push(...found.filter((c) => !isProtected(c)));
+      }
+    }
+    return toJudge;
+  };
+
   return {
     tick: async (stage) => {
       if (running) return;
@@ -325,25 +349,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       try {
         const sessions = await deps.sessions();
         const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.session_id));
-        const toJudge: StorageCandidate[] = [];
-        for (const session of sessions) {
-          const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
-          if (session.state === "running") {
-            await askSession(
-              stage,
-              session.session_id,
-              found.filter((c) => !asked.has(c.id)),
-            );
-            for (const c of found) {
-              const a = asked.get(c.id);
-              if (a !== undefined && nowMs - a.askedAtMs >= ASK_WAIT_MS) toJudge.push(c);
-            }
-          } else {
-            // 止まっているセッションは起こさない。目印の無いコンテナと未保存の変更がある作業場所は、そのセッションが動いたときに頼む
-            for (const c of found) asked.delete(c.id);
-            toJudge.push(...found.filter((c) => !isProtected(c)));
-          }
-        }
+        const toJudge = await collect(stage, sessions, nowMs);
         if (toJudge.length > 0 && (lastJudgeAtMs === null || nowMs - lastJudgeAtMs >= JUDGE_EVERY_MS)) {
           lastJudgeAtMs = nowMs;
           await judgeNow(stage, toJudge.slice(0, CANDIDATES_MAX), runningIds);
@@ -495,27 +501,35 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
     return found;
   };
 
-  const execute: StorageAsksDeps["execute"] = async (c, operation) => {
-    if (operation === "prune_build_cache") {
-      if (!(await sidecarRunning(c.session_id))) return "changed";
-      return (await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
-    }
-    if (operation === "remove_test_container") {
-      if (!(await sidecarRunning(c.session_id))) return "changed";
-      const now = await inner(c.session_id)(["container", "inspect", "--format", `{{.State.Running}}\t{{index .Config.Labels "${ISSUE_LABEL}"}}`, c.name]);
-      const [isRunning, issue = ""] = (now?.stdout.trim() ?? "").split("\t");
-      if (now?.code !== 0 || isRunning !== "false" || issue === "") return "changed";
-      // --force を付けないので、消す直前に動き出したものは Docker が断る
-      return (await inner(c.session_id)(["rm", c.name]))?.code === 0 ? "done" : "failed";
-    }
-    // 作業場所: 読み直して、まだ変更も使うプロセスも無いときだけ、セッションの git で消す。--force を付けないので、変更があれば git が断る
+  const pruneBuildCache = async (c: StorageCandidate): Promise<ActionOutcome> => {
+    if (!(await sidecarRunning(c.session_id))) return "changed";
+    return (await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
+  };
+
+  const removeTestContainer = async (c: StorageCandidate): Promise<ActionOutcome> => {
+    if (!(await sidecarRunning(c.session_id))) return "changed";
+    const now = await inner(c.session_id)(["container", "inspect", "--format", `{{.State.Running}}\t{{index .Config.Labels "${ISSUE_LABEL}"}}`, c.name]);
+    const [isRunning, issue = ""] = (now?.stdout.trim() ?? "").split("\t");
+    if (now?.code !== 0 || isRunning !== "false" || issue === "") return "changed";
+    // --force を付けないので、消す直前に動き出したものは Docker が断る
+    return (await inner(c.session_id)(["rm", c.name]))?.code === 0 ? "done" : "failed";
+  };
+
+  // 作業場所: 読み直して、まだ変更も使うプロセスも無いときだけ、セッションの git で消す。--force を付けないので、変更があれば git が断る
+  const removeWorktree = async (c: StorageCandidate): Promise<ActionOutcome> => {
     if (c.clone === undefined) return "changed";
-    const runner = deps.runnerOf(c.session_id, "sh");
-    const again = await run(runner, ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
+    const again = await run(deps.runnerOf(c.session_id, "sh"), ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
     const now = again?.code === 0 ? parseWorktrees(c.session_id, again.stdout).find((w) => w.name === c.name) : undefined;
     if (now === undefined || now.unsaved || now.in_use) return "changed";
     return (await run(deps.runnerOf(c.session_id, "git"), ["-C", c.clone, "worktree", "remove", c.name], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
   };
+
+  const actions: Readonly<Record<Parameters<StorageAsksDeps["execute"]>[1], (c: StorageCandidate) => Promise<ActionOutcome>>> = {
+    prune_build_cache: pruneBuildCache,
+    remove_test_container: removeTestContainer,
+    remove_worktree: removeWorktree,
+  };
+  const execute: StorageAsksDeps["execute"] = async (c, operation) => await actions[operation](c);
 
   return { facts, execute };
 }

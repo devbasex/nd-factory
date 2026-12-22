@@ -8,6 +8,7 @@ import type { Io } from "../src/io.ts";
 import {
   candidateId,
   createJudgeRunner,
+  createStorageActions,
   createStorageAsks,
   judgeArgs,
   ndStorageCommand,
@@ -20,6 +21,7 @@ import {
   type StorageDecisionLine,
 } from "../src/storage-asks.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "../src/storage-cleanup.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 判断の要る片付け（#1764。docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）
@@ -450,5 +452,100 @@ describe("コンテナの中の nd-storage", () => {
     const b = io();
     expect(await ndStorageCommand(["deleted", "st-0123456789", "--reason", "x"], b.io, { relayRoot: join(root, "relay") })).toBe(2);
     expect(await ndStorageCommand(["kept", "st-0123456789"], b.io, { relayRoot: join(root, "relay") })).toBe(2);
+  });
+});
+
+// 現状固定（#1884 のリファクタリングの前に、今の振る舞いを記録する）
+describe("現状固定: 段階の移り変わりと読めないとき", () => {
+  it("平常に戻ると頼んだ候補を忘れ、次に注意に入ったら同じ候補をまた頼む", async () => {
+    const quiet = worktree(SES, "/work/acme/.worktrees/run/30");
+    const pc = fakePc([{ session_id: SES, state: "running" }], { [SES]: [quiet] });
+    const asks = createStorageAsks(pc.deps());
+    await asks.tick("attention");
+    await asks.tick("normal");
+    await asks.tick("attention");
+    await asks.tick(null);
+    await asks.tick("throttle");
+    expect(pc.sent.map((s) => s.sessionId)).toEqual([SES, SES, SES]);
+  });
+
+  it("候補を読めないセッションは候補なしとして扱い、セッションの一覧が読めなければ記録せずに次の回へ続ける", async () => {
+    const warned: string[] = [];
+    const pc = fakePc([{ session_id: SES2, state: "stopped" }], {});
+    let failSessions = true;
+    const asks = createStorageAsks({
+      ...pc.deps(),
+      logger: { info: () => undefined, warn: (message: string) => void warned.push(message) },
+      sessions: async () => {
+        if (failSessions) throw new Error("docker ps failed");
+        return pc.sessions;
+      },
+      facts: async () => {
+        throw new Error("unreadable");
+      },
+    });
+    await asks.tick("attention");
+    expect(warned).toEqual(["storage_asks_failed"]);
+    failSessions = false;
+    pc.nowMs += 5 * MIN;
+    await asks.tick("attention");
+    expect(warned).toEqual(["storage_asks_failed"]);
+    expect([pc.sent, pc.prompts, pc.lines]).toEqual([[], [], []]);
+  });
+});
+
+describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
+  const names = sessionNames(SES, MACHINE_ID);
+  /** 偽の Docker とセッションの中の実行。答えは引数の並びで引き、呼ばれた順を残す */
+  function fakeActions(answers: { sidecar?: boolean; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; remove?: number }) {
+    const calls: string[] = [];
+    const docker: CommandRunner = async (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === names.sidecar) return ok(answers.sidecar === true ? "true\n" : "false\n");
+      const inner = args[0] === "exec" ? args.slice(5) : [];
+      if (inner[0] === "builder") return { code: answers.prune ?? 0, stdout: "", stderr: "" };
+      if (inner[0] === "container" && inner[1] === "inspect") return answers.inspect ?? ok();
+      if (inner[0] === "rm") return { code: answers.rm ?? 0, stdout: "", stderr: "" };
+      return ok();
+    };
+    const runnerOf = (sessionId: string, command: string): CommandRunner => async (args) => {
+      calls.push(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
+      if (command === "sh") return answers.listed ?? ok();
+      return { code: answers.remove ?? 0, stdout: "", stderr: "" };
+    };
+    return { calls, actions: createStorageActions({ docker, machineId: MACHINE_ID, runnerOf }) };
+  }
+  const cache: StorageCandidate = { id: candidateId(SES, "build_cache", "build_cache"), session_id: SES, kind: "build_cache", name: "build_cache", bytes: null, labeled: true, unsaved: false, in_use: false, issue: null };
+  const test = container(SES, "abc123def456", { labeled: true, issue: "21" });
+  const wt = worktree(SES, "/work/acme/.worktrees/run/40");
+  const row = (dirty: string, inUse: string) => ok(`w\t/work/acme\t${wt.name}\t10\t${dirty}\t0\t${inUse}\trun/40\n`);
+
+  it("ビルドキャッシュは、サイドカーが動いているときだけ消し、結果を返す", async () => {
+    expect(await fakeActions({ sidecar: false }).actions.execute(cache, "prune_build_cache")).toBe("changed");
+    expect(await fakeActions({ sidecar: true }).actions.execute(cache, "prune_build_cache")).toBe("done");
+    expect(await fakeActions({ sidecar: true, prune: 1 }).actions.execute(cache, "prune_build_cache")).toBe("failed");
+  });
+
+  it("テスト用のコンテナは、止まっていて目印があるときだけ消す", async () => {
+    expect(await fakeActions({ sidecar: false }).actions.execute(test, "remove_test_container")).toBe("changed");
+    const done = fakeActions({ sidecar: true, inspect: ok("false\t21\n") });
+    expect(await done.actions.execute(test, "remove_test_container")).toBe("done");
+    expect(done.calls.at(-1)).toBe(`exec ${names.sidecar} docker --host unix:///work/.nd/run/docker.sock rm abc123def456`);
+    expect(await fakeActions({ sidecar: true, inspect: ok("true\t21\n") }).actions.execute(test, "remove_test_container")).toBe("changed");
+    expect(await fakeActions({ sidecar: true, inspect: ok("false\t\n") }).actions.execute(test, "remove_test_container")).toBe("changed");
+    expect(await fakeActions({ sidecar: true, inspect: { code: 1, stdout: "false\t21", stderr: "" } }).actions.execute(test, "remove_test_container")).toBe("changed");
+    expect(await fakeActions({ sidecar: true, inspect: ok("false\t21\n"), rm: 1 }).actions.execute(test, "remove_test_container")).toBe("failed");
+  });
+
+  it("作業場所は、読み直して変更も使うプロセスも無いときだけ、セッションの git で消す", async () => {
+    expect(await fakeActions({}).actions.execute({ ...wt, clone: undefined } as StorageCandidate, "remove_worktree")).toBe("changed");
+    const done = fakeActions({ listed: row("0", "0") });
+    expect(await done.actions.execute(wt, "remove_worktree")).toBe("done");
+    expect(done.calls).toEqual([`${SES}:sh`, `${SES}:git -C /work/acme worktree remove ${wt.name}`]);
+    expect(await fakeActions({ listed: row("1", "0") }).actions.execute(wt, "remove_worktree")).toBe("changed");
+    expect(await fakeActions({ listed: row("0", "1") }).actions.execute(wt, "remove_worktree")).toBe("changed");
+    expect(await fakeActions({ listed: ok("") }).actions.execute(wt, "remove_worktree")).toBe("changed");
+    expect(await fakeActions({ listed: { code: 1, stdout: row("0", "0").stdout, stderr: "" } }).actions.execute(wt, "remove_worktree")).toBe("changed");
+    expect(await fakeActions({ listed: row("0", "0"), remove: 1 }).actions.execute(wt, "remove_worktree")).toBe("failed");
   });
 });
