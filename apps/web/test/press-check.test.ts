@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import { OPERATION_CLASSES } from "../src/offline/operation-classes.ts";
 import { PRESS_CHECKS } from "../src/screens/shared/press-check.ts";
 

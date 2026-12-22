@@ -1,8 +1,7 @@
-import en from "./en.json";
-import ja from "./ja.json";
 import type { Locale } from "./locales.ts";
+import { en, ja } from "./messages.generated.ts";
 
-// 翻訳の引き当て。キーの型は原文の ja.json から作り、無いキーは型検査で落ちる
+// 翻訳の引き当て。キーの型は原文の日本語の翻訳のファイルから作り、無いキーは型検査で落ちる
 
 type Leaves<T> = {
   [K in keyof T & string]: T[K] extends string ? K : `${K}.${Leaves<T[K]>}`;

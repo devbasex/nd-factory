@@ -3,10 +3,9 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
-import en from "../src/i18n/en.json";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
-import ja from "../src/i18n/ja.json";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
+import { en, ja } from "../src/i18n/messages.generated.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {

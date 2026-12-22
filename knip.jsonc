@@ -20,8 +20,9 @@
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）
       "entry": ["src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts", "src/entries/notify-fn.ts"]
     },
-    // フロントの起点（index.html の script）は knip が vite の設定から拾う。生成するのはルートごとに呼べる操作の一覧
-    // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。
+    // フロントの起点（index.html の script）は knip が vite の設定から拾う。生成するのは、ルートごとに呼べる操作の一覧
+    // （src/routes/route-operations.generated.ts。ルートごとのクライアント src/app/operations.ts が読む）と、翻訳のファイルを合わせたもの
+    // （src/i18n/messages.generated.ts。src/i18n/translate.ts が読む）だけである。
     // 入口（package.json の exports など）にされても使われない書き出しを落とすよう、入口のファイルの書き出しも照らす
     "apps/web": {
       // Service Worker は scripts/build-sw.ts が束ねる起点で、import では辿れない。
