@@ -264,7 +264,49 @@
       ]
     },
     "apps/nd-runtime/src/run.ts": {
-      "lines": 23,
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/approvals.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/areas/ndf-settings.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/dev-watch.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/heartbeat.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/inputs.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/notices.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run/queues.ts": {
+      "lines": 2,
       "reasons": [
         "pending"
       ]

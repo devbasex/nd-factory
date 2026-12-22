@@ -16,7 +16,7 @@ covers:
 | `src/pc-stops.ts` の `createStopOrders` | サーバーから受けた休ませる・戻す指示を、常駐の裏で 1 つずつ行う。止める順は PC で打つ `stop` と同じ `stopMachine` を通す。渡し方は [作った所](../pc-stop.md#作った所) |
 | `src/interruptions.ts` | 操作せずに止まったセッションの見分け、起こす前の Git の確かめ、ハートビートに載せる印の写し、OS の終了のときの止め方 |
 | `src/install.ts` の `disableService`・`enableService` | `quit` と `start` が常駐サービスを止める・戻す |
-| `src/run.ts` | 写しをハートビートに載せ、応答の `stop_seen` を渡す。スリープの見分けと、SIGTERM を受けたときの片付け |
+| `src/run/stops.ts`・`src/run/heartbeat.ts`・`src/run.ts` | 写しをハートビートに載せ、応答の `stop_seen` を渡す。スリープの見分けと、SIGTERM を受けたときの片付け |
 
 ## 終了する（`quit`）と戻す
 

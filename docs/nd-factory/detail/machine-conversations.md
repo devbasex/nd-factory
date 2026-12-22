@@ -31,7 +31,7 @@ covers:
 | Claude Code の設定 | `src/hook-settings.ts` | `settings.json` に hook と `statusLine` を入れる・外す。PC では、前の版が足した hook を外すだけ |
 | セッションの状態 | `src/statusline.ts` | Claude Code の `statusLine` から呼ばれ、[セッションの状態](#セッションの状態) を書き、端末の表示を出す |
 | 続きの会話 | `src/relay-chain.ts`・`src/relay-switch.ts` | 中継が切り替えた会話と、中継が送る指示を見分け、切り替えとセッションの停止の間の文を続きの会話へ渡す（[続きの会話の見分け方](#続きの会話の見分け方)・[中継の指示の印](#中継の指示の印)・[切り替えと停止の間の文](machine-inputs.md#切り替えと停止の間の文)） |
-| 会話の状態 | `src/processes.ts`・`src/run.ts` | Claude Code のプロセスがまだあるかを確かめ、[会話の状態](#会話の状態) を決める |
+| 会話の状態 | `src/processes.ts`・`src/run/notices.ts` | Claude Code のプロセスがまだあるかを確かめ、[会話の状態](#会話の状態) を決める |
 | 収集の役 | `src/collect.ts` | nd ランタイムのコンテナ（動かない間は収集コンテナ）の中で、ボリュームを使うすべてのコンテナの会話と問いをまとめて読み、答えと文を置く。会話を表示している開発コンテナでは、そのコンテナの中で同じことをする |
 | nd ランタイムのコンテナ | `src/runtime-container.ts`・`src/container-main.ts`・`src/rpc-peer.ts`・`src/docker-operations.ts` | 本体がコンテナを作って通り道を開き、収集の役を任せる。コンテナの部分の入口・通り道の JSON-RPC 2.0・Docker の決めた操作（[nd ランタイムを分ける](../runtime-split.md#2-で作った形)） |
 | 会話を塞ぐ待ち | `src/terminal.ts`・`src/browser-approval.ts` | 端末の選択画面（閉じてよいお知らせは Esc で閉じる）と、コマンドが待つブラウザーでの承認を見つける（[会話の状態](#会話の状態)）。同じ画面の読み方で、端末の入力欄に書きかけがあるかを見て、[許す命令](machine-inputs.md#端末へ打ち込む決まり) を打つ |

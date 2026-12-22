@@ -13,6 +13,7 @@ type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "appr
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
 
+/** 送るものがある印（省ける欄）は領域（run/area.ts）が立てる。省いた印は偽と同じ */
 export type SendView = {
   /** 直前の要求（`$connect` を含む）を送った時刻 */
   lastRequestAtMs: number | null;
@@ -39,61 +40,61 @@ export type SendView = {
   /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わったセッションのキューか承認待ちがある */
   unreported: boolean;
   /** 画面からの入力があると知らされて、まだ受け取っていない */
-  inputsDue: boolean;
+  inputsDue?: boolean;
   /** まだ返していない、入力の結果がある */
-  resultsDue: boolean;
+  resultsDue?: boolean;
   /** 承認への答えがあると知らされて、まだ受け取っていない。下の 2 つと合わせ、会話を送らない設定（`paused` が真）でも送る。一時停止の間は偽にして渡す */
-  answersDue: boolean;
+  answersDue?: boolean;
   /** まだ送っていない、渡せなかった答えの結果がある */
-  answerResultsDue: boolean;
+  answerResultsDue?: boolean;
   /** まだ送っていない、オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`）がある。コンテナの中のコマンドが結果を待っている */
-  triagesDue: boolean;
+  triagesDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-secret-transfer scan|plan` の依頼がある。コンテナの中のコマンドが結果を待っている。一時停止の間は偽にして渡す */
-  secretPlansDue: boolean;
+  secretPlansDue?: boolean;
   /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
-  sessionInstructionsDue: boolean;
+  sessionInstructionsDue?: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
-  sessionReportsDue: boolean;
+  sessionReportsDue?: boolean;
   /** 始める途中のセッションが、シークレットの受け取りを待っている */
-  sessionSecretsDue: boolean;
+  sessionSecretsDue?: boolean;
   /** セッションに渡すクラウドの 1 時間の証明の、受け取りか入れ替えの時刻が来ている。シークレットと同じ扱いにする */
-  cloudTokensDue: boolean;
+  cloudTokensDue?: boolean;
   /** 始める途中のセッションが、引継ぎ文書の受け取りを待っている。シークレットと同じ扱いにする */
-  sessionHandoffDue: boolean;
+  sessionHandoffDue?: boolean;
   /** まだ送っていない、変わった引継ぎ文書の写しがある。会話と同じく、会話を送らない設定（`paused` が真）の間は偽にして渡す */
-  sessionHandoffsDue: boolean;
+  sessionHandoffsDue?: boolean;
   /** GitHub の仲立ちに、送っていない依頼・結果・記録があるか、本人の答えがあると知らされた。一時停止の間は偽にして渡す */
-  githubRequestsDue: boolean;
+  githubRequestsDue?: boolean;
   /** まだ送っていない、変わった相談の差分がある。一時停止の間は偽にして渡す */
-  consultationDiffsDue: boolean;
+  consultationDiffsDue?: boolean;
   /** NDF の認証のログインがあると知らされて、まだ受け取っていない。セッションのコンテナの指示と同じ扱いにする */
-  authLoginsDue: boolean;
+  authLoginsDue?: boolean;
   /** まだ送っていない、NDF の認証の知らせか状態がある */
-  authReportsDue: boolean;
+  authReportsDue?: boolean;
   /** PC の認証情報を探す依頼があると知らされて、まだ受け取っていない。一時停止の間は偽にして渡す */
-  secretScansDue: boolean;
+  secretScansDue?: boolean;
   /** まだ返していない、探した候補がある */
-  secretScanResultsDue: boolean;
+  secretScanResultsDue?: boolean;
   /** PC の認証情報の転送の確定があると知らされて、まだ受け取っていない。一時停止の間は偽にして渡す */
-  secretTransfersDue: boolean;
+  secretTransfersDue?: boolean;
   /** まだ値を送っていない、受け取った確定がある */
-  secretDeliveriesDue: boolean;
+  secretDeliveriesDue?: boolean;
   /** サーバーが求めた承認資料がある */
-  approvalDue: boolean;
+  approvalDue?: boolean;
   /** nd ランタイムの新しい版があると知らされて、まだ受け取っていない。会話を送らない設定でも、一時停止の間も送る */
-  runtimeUpdateDue: boolean;
+  runtimeUpdateDue?: boolean;
   /** まだ送っていない、ndf設定の読み取りがある。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
-  settingsDue: boolean;
+  settingsDue?: boolean;
   /** ndf設定の変更があると知らされて、まだ受け取っていない。会話を送らない設定でも受け取る。一時停止の間は偽にして渡す */
-  settingChangesDue: boolean;
+  settingChangesDue?: boolean;
   /** まだ送っていない、ndf設定の変更の結果がある */
-  settingResultsDue: boolean;
+  settingResultsDue?: boolean;
   /** 画面が ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
-  settingsAsked: boolean;
+  settingsAsked?: boolean;
   /** 満杯で Docker が止まる前に動いていたセッションの再開を、まだ頼んでいない。ハートビートで頼む */
-  resumesDue: boolean;
+  resumesDue?: boolean;
   /** 持ち主が進捗のパネルで開いている実行の会話があり、その会話ログを読み直す時刻が来ている。会話と同じく、会話を送らない設定の間は送らない */
-  runTalkDue: boolean;
+  runTalkDue?: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -102,8 +103,10 @@ export type SendView = {
 
 export type SendDecision = { kind: SendKind; atMs: number };
 
-type DueFlag = { [K in keyof SendView]: SendView[K] extends boolean ? K : never }[keyof SendView];
-type RequestKind = Exclude<SendKind, "wait">;
+type DueFlag = { [K in keyof SendView]-?: SendView[K] extends boolean | undefined ? K : never }[keyof SendView];
+/** 領域が立てる、送るものがある印 */
+export type DueFlags = { [K in DueFlag as undefined extends SendView[K] ? K : never]?: boolean };
+export type RequestKind = Exclude<SendKind, "wait">;
 /** 送るものがある印と、送る種類を、先に送る順に並べたもの */
 type SendOrder = readonly (readonly [DueFlag, RequestKind])[];
 
@@ -151,6 +154,9 @@ const BEFORE_CHUNKS: SendOrder = [
   // フロントの人が、実行の会話の履歴を待っている
   ["runTalkDue", "run_talk"],
 ];
+
+/** 印で選ぶ送る種類。どれにも、送る手順を持つ領域が要る */
+export const DUE_KINDS: ReadonlySet<RequestKind> = new Set([...BEFORE_CONVERSATIONS, ...BEFORE_CHUNKS].map(([, kind]) => kind));
 
 const openAt = (s: SendView, kind: RequestKind): number => s.backoffs.get(kind)?.untilMs ?? 0;
 const isOpen = (s: SendView, kind: RequestKind, nowMs: number): boolean => nowMs >= openAt(s, kind);
