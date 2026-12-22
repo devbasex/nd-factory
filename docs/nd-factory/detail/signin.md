@@ -31,7 +31,7 @@ Google か GitHub でサインインし、2 つを同じ利用者につなぐ・
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | GitHub の仲介 | `modules/github-idp/` | GitHub の OAuth を、Cognito が受けられる OIDC に翻訳する |
-| ID token の署名の部品 | `modules/oidc-signing/` | KMS の署名・公開鍵の JWK と公開鍵の一覧（JWK Set）・JWS の組み立て・署名の鍵の枠の環境変数の形。仲介と [1 時間の証明（OIDC）](secrets.md#1-時間の証明oidc) が使う。キー・発行者・端点は使う側が持つ |
+| ID token の署名の部品 | `modules/oidc-signing/` | KMS の署名・公開鍵の JWK と公開鍵の一覧（JWK Set）・JWS の組み立て・署名の鍵の枠の環境変数の形・公開の端点の振り分けと要求ごとのログ（`endpoint-handler.ts`）。仲介と [1 時間の証明（OIDC）](secrets.md#1-時間の証明oidc) が使う。キー・発行者・端点は使う側が持つ |
 | ログインとセッション | `modules/users/` | 利用者を作る・ログインをつなぐ・外す・セッションを止める |
 | つなぐ相手の確認 | `auth/verify-login-link.ts` | つなぐ先のログインが本人のものかを確かめる |
 | フロントの起動 | `apps/web/src/app/boot.ts` ほか | サインインから最初のページまで、サインアウト、つなぐ流れ |
@@ -157,6 +157,8 @@ IdP の種類と主体は、Cognito が書く `identities` からだけ読む。
 | 同じ `sub` を指し、今の認証が結んだ時より前 | 古いセッション。409 `state_mismatch` |
 | 同じ `sub` を指し、結んだ時以後 | 別の要求が先に結んだ。何も書かずに、その利用者で成功にする |
 | 違う `sub` を指す | Cognito の利用者が作り直された。新しい `sub` へ付け替える。外す予約があるログインは付け替えない |
+
+その環境で最初に作られた利用者は、同じトランザクションで [SaaS オーナー](saas-admin.md#saas-オーナー) になる。
 
 チームはここで作らない。チームを作る経路を 1 つに保ち、最初の名前を利用者の言語で決められるようにするためである。
 

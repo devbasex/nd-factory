@@ -122,6 +122,23 @@ describe("振り分け", () => {
   });
 });
 
+// NOTE: 現状固定（#1822 のリファクタリングの前に、要求ごとのログの振る舞いを固定する）
+describe("要求ごとのログ（現状固定）", () => {
+  it.each([
+    ["成功", CONFIG, DISCOVERY, { level: "info", endpoint: "discovery", outcome: "ok", status: 200 }],
+    ["経路が無い", CONFIG, "/oidc/cloud/acme-path-value", { level: "info", endpoint: "unknown", outcome: "not_found", status: 404 }],
+    ["設定が無い", null, JWKS, { level: "error", endpoint: "jwks", outcome: "temporarily_unavailable", status: 503 }],
+  ] as const)("%sの要求は、端点の名前・結果の種類・状態・時間を 1 行で書き、要求の値を書かない", async (_name, config, path, expected) => {
+    const { call, logged, lines } = setup(config);
+    await call("GET", path);
+    expect(logged()).toHaveLength(1);
+    const line = logged()[0] ?? {};
+    expect(line).toMatchObject({ ...expected, fn: "cloud-oidc-fn", request_id: "acme-request-1", msg: "発行者の公開の端点の要求に答えた" });
+    expect(Object.keys(line).sort()).toEqual(["duration_ms", "endpoint", "fn", "level", "msg", "outcome", "request_id", "status", "time"]);
+    expect(lines.join("\n")).not.toContain("acme-path-value");
+  });
+});
+
 describe("defaultCloudOidcDeps", () => {
   it("環境変数から設定を読み、KMS の公開鍵を枠の ARN で読む", async () => {
     const asked: unknown[] = [];

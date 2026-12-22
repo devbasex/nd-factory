@@ -295,6 +295,7 @@
       "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
       "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
+      "last_saas_owner": "This would leave no SaaS Owner, so it cannot be done. Make someone else a SaaS Owner first",
       "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
       "login_delete_in_progress": "Another sign-in method is being unlinked. Try again after it finishes",
       "link_invalid": "The connection is no longer valid. Start connecting again",
@@ -416,7 +417,8 @@
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
-      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
+      "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
@@ -443,6 +445,24 @@
       "restored": "Operations made before signing out or switching accounts were not sent. Check the current state and try again if needed",
       "unknown-result": "The result could not be confirmed. Check the current state and try again if needed",
       "rejected": "The server did not accept it. Check the content and try again if needed"
+    },
+    "sent": "What was sent",
+    "answered": "Confirmed answer",
+    "open": "Open the target",
+    "items": {
+      "title": "Request",
+      "project": "Project",
+      "kind": "Kind",
+      "pressedAt": "Pressed at"
+    },
+    "noTitle": {
+      "unchecked": "The request title is not shown because the result has not been checked yet",
+      "unreadable": "The request title is not shown because the request could not be read. You may have lost access, or the connection failed"
+    },
+    "check": {
+      "answered": "A different answer was confirmed. Check the confirmed answer",
+      "withdrawn": "The request was withdrawn, so the answer is not used",
+      "waiting": "The answer did not arrive. Open the request and answer again"
     }
   },
   "operations": {
@@ -1500,7 +1520,6 @@
         "unsearched_other": "The full text of {{count}} documents was not searched"
       },
       "sources": {
-        "label": "Type of documents to read",
         "shared": "Shared documents",
         "repository": "Repository documents"
       },

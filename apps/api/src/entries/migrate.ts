@@ -4,7 +4,10 @@ import type { Clock } from "@nd-factory/core/clock";
 import { replaceIfUnchanged, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, Row, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { Id } from "@nd-factory/core/ids";
 import type { Context } from "aws-lambda";
+import { assignFirstSaasOwnerByMigration, readMark } from "../modules/saas/owners.ts";
 
 // 表の移し（docs/nd-factory/detail/database.md の「行の版を上げる」、受け入れ条件 9）。保存の形が読み手の見る形と違う行を、書き手の版の行全体へ書き直す。
 // 書き手の決まりは docs/nd-factory/detail/core.md の行の書き手の決定 1〜9。Lambda の起点は migrate-fn.ts
@@ -209,5 +212,39 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const fields = { purpose: event.purpose, refused, refusedByReason };
     if (refused > 0) log.error("migrate_done", fields);
     else log.info("migrate_done", fields);
+    // db-saas を移し終えたら、導入の時の移行（最初の SaaS オーナー）を流す。何度流しても結果は変わらない
+    if (event.purpose === "saas") await migrateSaas({ ...deps, log, remainingMs: () => context.getRemainingTimeInMillis() }, migrateId);
   };
+}
+
+// 作った時刻の最も早い利用者（同じ時刻なら利用者の ID の小さい方）。表 users の全走査で探す。走査が時間内に終わらなければ undefined、利用者が居なければ null
+async function earliestUser(deps: Pick<MigrateDeps, "db" | "remainingMs">): Promise<Id<"usr"> | null | undefined> {
+  const found: { earliest: { readonly userId: string; readonly createdAt: string } | null } = { earliest: null };
+  const scanned = await scanTable({ purpose: "users", cursor: null }, deps, (raw) => {
+    if (raw["sk"] !== "USER") return;
+    const read = readRow(userCodec, raw);
+    if (!read.ok) return;
+    const { user_id: userId, created_at: createdAt } = read.row;
+    const { earliest } = found;
+    if (earliest === null || createdAt < earliest.createdAt || (createdAt === earliest.createdAt && userId < earliest.userId)) found.earliest = { userId, createdAt };
+  });
+  if (!scanned.done) return undefined;
+  return found.earliest === null ? null : (found.earliest.userId as Id<"usr">);
+}
+
+// 導入の時の移行。すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）。
+// 利用者の居ない環境では、後の初めてのサインインが最初の SaaS オーナーになれるよう、印の行を owners が 0 で開ける。
+// 結果の種類だけをログに出し、利用者の ID は出さない
+export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise<void> {
+  if ((await readMark(deps.db)) !== null) {
+    deps.log.info("saas_first_owner", { result: "already" });
+    return;
+  }
+  const userId = await earliestUser(deps);
+  if (userId === undefined) {
+    deps.log.error("saas_first_owner", { result: "scan_incomplete" });
+    return;
+  }
+  const result = await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
+  deps.log.info("saas_first_owner", { result });
 }

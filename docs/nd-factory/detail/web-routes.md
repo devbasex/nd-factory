@@ -184,7 +184,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R18 `/setup` | サインイン直後のセットアップ。6 つのステップ（招待された人は 4 つ）を今の状態から出し、NDF の認証のほかはここで済ませる。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・ndfコンテナ・その他のコンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list`・`dev_containers.update` | 読める |
 | R20 `/me/machines/new` | マシンの登録。コマンド・接続の確認・動作環境・完了の順に進み、読み直しても `?machine=<登録の ID>` の続きが出る。前の手順の登録は `?legacy=<段>` で開く | F18・F33 | `machine_downloads.list`・`machines.create`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | 読めない |
-| R22 `/p/:projectId/docs` | プロジェクトの文書と [共有文書](documents.md#共有文書)。枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search`・`documents.history` | 読めない |
+| R22 `/p/:projectId/docs` | プロジェクトの文書と [共有文書](documents.md#共有文書)。1024 px 以上では [文書のパネル](panel-layout.md#文書のパネル) に描き、それより狭い幅では枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search`・`documents.history` | 読めない |
 | R23 `/me/ndf-settings` | 設定の「ndf設定」。スコープを先に選び、要る場所だけを選んで値を読み、変える。リポジトリの値は Pull Request で変える。中身は [ndf設定](ndf-settings.md) | F39・F30 | `ndf_settings.list`・`ndf_setting_changes.get`・`ndf_setting_changes.create`・`ndf_setting_changes.withdraw`・`ndf_setting_pulls.create`・`session_containers.restart` | 読める |
 | R24 `/p/:projectId/themes/:themeId` | テーマを読み、「このテーマで続ける」でミッションのセッションを始める。[ndf-home](work-repository.md) | F43 | `themes.get`・`consultations.create` | 読める |
 | R25 `/sessions` | 過去のセッション。停止中でコンテナが残っているセッションを 1 つ 1 行で並べ、検索と絞り込みで探し、左ペインへの固定とまとめての削除を行う。一覧は枠の読み出しを使う。中身は [過去のセッション](local-conversation.md#過去のセッション) | F30 | `session_containers.list`・`session_containers.delete` | 読める |
@@ -209,7 +209,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 
 ### 画面の作り直し
 
-画面を、Claude セッションを中心に作り直す。手本は [新しいモック](../mock/README.md#新しいモックを見る) で、設計書と違うときは設計書に従う。会話と仕事の続きの分担は [設計書の決定 4](../design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、見た目と語は [画面の土台](web-foundation.md#画面の作り直し)、画面ごとの振る舞いは [業務の画面](web-screens.md#画面の作り直し) にある。
+画面を、Claude セッションを中心に作り直す。手本は [新しいモック](../mock/ui-v12/README.md) で、設計書と違うときは設計書に従う。会話と仕事の続きの分担は [設計書の決定 4](../design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、見た目と語は [画面の土台](web-foundation.md#画面の作り直し)、画面ごとの振る舞いは [業務の画面](web-screens.md#画面の作り直し) にある。
 
 「これから作るもの」より前は、今動いている画面である。受け持つ Issue が、作った画面の行を上の表へ移し、下の表から消す。
 

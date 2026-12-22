@@ -34,7 +34,12 @@ export const landingForm = (text: string): string => text.replaceAll("\\", "");
 /** フロントから送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名 */
 export function inputMark(ownerName: string | null, origin: InputOrigin | undefined): string {
   if (origin === undefined) return `（nd-factory のフロントから${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
-  return `（nd-factory が送った依頼。人が書いた文ではない。出所: 「${ORIGIN_LABELS[origin]}」${ownerName === null ? "" : `を ${ownerName} が押した`}）`;
+  return agentMarkOf(ORIGIN_LABELS[origin], ownerName);
+}
+
+/** エージェントが組んだ文の頭の 1 行。label は出所の名前。フロントの操作でなく nd ランタイムが組んだ文（ストレージの片付けの依頼など）は ownerName を持たない */
+export function agentMarkOf(label: string, ownerName: string | null = null): string {
+  return `（nd-factory が送った依頼。人が書いた文ではない。出所: 「${label}」${ownerName === null ? "" : `を ${ownerName} が押した`}）`;
 }
 
 const originOf = (label: string): InputOrigin | null => (Object.keys(ORIGIN_LABELS) as InputOrigin[]).find((origin) => ORIGIN_LABELS[origin] === label) ?? null;

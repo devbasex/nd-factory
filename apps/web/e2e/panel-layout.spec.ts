@@ -77,6 +77,156 @@ test.describe("パネルの配置で描く幅", () => {
   });
 });
 
+// タブの形とフォーカスのある組の線（docs/nd-factory/panel-layout.md の「動かし方」、#1829）。線と丸みはスクリーンショットの画素で見る
+test.describe("タブの形とフォーカスのある組の線", () => {
+  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
+
+  // 線の色のトークン（ui/tokens.json・ui/tokens.dark.json の color.focus）
+  const FOCUS = { light: [37, 99, 235], dark: [147, 197, 253] } as const;
+  type Rgb = readonly [number, number, number];
+  type Box = { x: number; y: number; width: number; height: number };
+  const same = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]!) <= 2);
+  // WCAG の相対輝度とコントラスト比
+  const luminance = (rgb: Rgb) => {
+    const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: Rgb, b: Rgb) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  /** ページの見えている範囲のうち box の範囲の画素。座標はビューポートの座標で引く */
+  async function pixelsOf(page: Page, box: Box): Promise<(x: number, y: number) => Rgb> {
+    const clip = { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) };
+    const png = (await page.screenshot({ clip })).toString("base64");
+    const data = await page.evaluate(async (encoded) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      return [...context.getImageData(0, 0, bitmap.width, bitmap.height).data];
+    }, png);
+    return (x, y) => {
+      const i = ((Math.floor(y) - clip.y) * clip.width + (Math.floor(x) - clip.x)) * 4;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+  }
+
+  const group = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
+  const row = (page: Page, kind: string) => group(page, kind).locator(".dv-tabs-and-actions-container");
+  // タブの形を描く要素（ui/ui.css の「タブの形」）
+  const shape = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab [data-layout-tab="${kind}"]`);
+  const boxOf = async (page: Page, kind: string) => (await shape(page, kind).boundingBox())!;
+
+  /** 組のタブの列で、線の色の画素がある所。タブの上端の 2 px の行の、左右の端の丸みを除いた所に限って線があるかも返す */
+  async function lineIn(page: Page, kind: string, focus: Rgb) {
+    const strip = (await row(page, kind).boundingBox())!;
+    const tab = await boxOf(page, kind);
+    const at = await pixelsOf(page, strip);
+    const outside: string[] = [];
+    for (let y = Math.ceil(strip.y); y < Math.floor(strip.y + strip.height); y++) {
+      for (let x = Math.ceil(strip.x); x < Math.floor(strip.x + strip.width); x++) {
+        // 線はタブの丸みに沿うので、左右の角（8 px）の中では上端から角の高さまで下りる
+        const inTab = y >= tab.y && x >= tab.x && x < tab.x + tab.width;
+        const inCorner = y - tab.y < 8 && (x - tab.x < 8 || tab.x + tab.width - x < 8);
+        const onLine = inTab && (y - tab.y < 2 || inCorner);
+        if (!onLine && same(at(x, y), focus)) outside.push(`${x},${y}`);
+      }
+    }
+    // 角の丸みの分（角の大きさ 8 px で、上端の行は 8 px・次の行は 5 px）を除いて、タブの左端から右端まで途切れない
+    const broken = [
+      [0, 8],
+      [1, 5],
+    ].flatMap(([dy, inset]) => Array.from({ length: Math.floor(tab.width) - 2 * inset! }, (_, i) => [tab.x + inset! + i, tab.y + dy!] as const).filter(([x, y]) => !same(at(x, y), focus)));
+    return { outside, broken: broken.length, at, tab };
+  }
+
+  async function openFocused(page: Page, colorScheme: "light" | "dark") {
+    await page.emulateMedia({ colorScheme });
+    await openConversation(page);
+    // ポインターで会話の組を押してフォーカスを移す（キーボードのフォーカスの枠を出さない）
+    await page.locator("main .nd-chat-flow > li").first().click();
+    await expect(group(page, "chat")).toHaveClass(/dv-active-group/);
+  }
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    const label = colorScheme === "light" ? "ライト" : "ダーク";
+
+    test(`${label}で、線はフォーカスのある組の選ばれているタブの上端に左端から右端まで出て、フォーカスを移すと線も移る`, async ({ page }) => {
+      await openFocused(page, colorScheme);
+      const chat = await lineIn(page, "chat", FOCUS[colorScheme]);
+      expect(chat.broken).toBe(0);
+      expect(chat.outside).toEqual([]);
+      // フォーカスの無い組の選ばれているタブには引かない
+      for (const kind of ["session", "progress"]) {
+        const other = await lineIn(page, kind, FOCUS[colorScheme]);
+        expect(other.broken).toBeGreaterThan(0);
+        expect(other.outside).toEqual([]);
+      }
+      // 線と、線の上（タブの列の上の間）・線の下（タブの中）の色のコントラストが 3:1 以上
+      const line = chat.at(chat.tab.x + chat.tab.width / 2, chat.tab.y);
+      for (const around of [chat.at(chat.tab.x + chat.tab.width / 2, chat.tab.y - 2), chat.at(chat.tab.x + 4, chat.tab.y + 3)]) {
+        expect(contrast(line, around)).toBeGreaterThanOrEqual(3);
+      }
+      // 左ペインの組のタブを押してフォーカスを移すと、線もその組の選ばれているタブへ移る
+      await shape(page, "session").click();
+      await expect(group(page, "session")).toHaveClass(/dv-active-group/);
+      expect((await lineIn(page, "session", FOCUS[colorScheme])).broken).toBe(0);
+      for (const kind of ["chat", "progress"]) {
+        const other = await lineIn(page, kind, FOCUS[colorScheme]);
+        expect(other.broken).toBeGreaterThan(0);
+        expect(other.outside).toEqual([]);
+      }
+    });
+
+    test(`${label}で、タブは上の角が丸く列の上端より下にあり、選ばれているタブの色はすぐ下の中身の背景と同じ`, async ({ page }) => {
+      await openFocused(page, colorScheme);
+      for (const kind of ["session", "chat", "progress"]) {
+        const strip = (await row(page, kind).boundingBox())!;
+        const tab = await boxOf(page, kind);
+        // タブの上端は、タブの列の上端より下にある
+        expect(tab.y).toBeGreaterThanOrEqual(strip.y + 2);
+        const at = await pixelsOf(page, { x: strip.x, y: strip.y, width: strip.width, height: strip.height + 8 });
+        // 上の左右の角は丸く、角の画素は列の色のまま（左端の 1 px は組の境目の線なので避ける）。下の角は丸めない
+        const gap = at(tab.x + tab.width / 2, strip.y);
+        expect(same(at(tab.x + 1, tab.y), gap)).toBe(true);
+        expect(same(at(tab.x + tab.width - 2, tab.y), gap)).toBe(true);
+        const radius = await shape(page, kind).evaluate((el) => [getComputedStyle(el).borderTopLeftRadius, getComputedStyle(el).borderTopRightRadius, getComputedStyle(el).borderBottomLeftRadius]);
+        expect(radius.slice(0, 2).every((r) => Number.parseFloat(r) >= 6)).toBe(true);
+        expect(radius[2]).toBe("0px");
+        // タブの下端のすぐ上（タブの中）と、すぐ下（中身）の画素が同じ色
+        const x = tab.x + 4;
+        expect(at(x, tab.y + tab.height - 1)).toEqual(at(x, tab.y + tab.height + 1));
+        expect(same(at(x, tab.y + tab.height - 1), gap)).toBe(false);
+      }
+    });
+
+    test(`${label}で、1 つの組にタブが 2 つあるとき、選ばれているタブとほかのタブの背景と枠が違う`, async ({ page }) => {
+      await openFocused(page, colorScheme);
+      await page.locator('.nd-panels .dv-tab:has([data-layout-tab="session"])').dragTo(group(page, "chat").locator(".dv-void-container"));
+      await expect(group(page, "chat").locator(".dv-tab")).toHaveCount(2);
+      const looks = await group(page, "chat")
+        .locator(".dv-tab .dv-default-tab")
+        .evaluateAll((tabs) => tabs.map((tab) => ({ selected: tab.closest(".dv-tab")!.classList.contains("dv-active-tab"), background: getComputedStyle(tab).backgroundColor, frame: getComputedStyle(tab).boxShadow })));
+      const selected = looks.filter((look) => look.selected);
+      const others = looks.filter((look) => !look.selected);
+      expect([selected.length, others.length]).toEqual([1, 1]);
+      expect(selected[0]!.background).not.toBe(others[0]!.background);
+      expect(selected[0]!.frame).not.toBe(others[0]!.frame);
+      // 画素でも、ほかのタブは列の色のまま、選ばれているタブは列と違う色に見える
+      const strip = (await row(page, "chat").boundingBox())!;
+      const at = await pixelsOf(page, strip);
+      const gap = at(strip.x + strip.width - 60, strip.y + strip.height / 2);
+      for (const kind of ["chat", "session"]) {
+        const tab = await boxOf(page, kind);
+        const isSelected = await page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"])`).evaluate((el) => el.classList.contains("dv-active-tab"));
+        expect(same(at(tab.x + 4, tab.y + tab.height - 2), gap)).toBe(!isSelected);
+      }
+    });
+  }
+});
+
 test("1024 px 未満では、パネルの配置を描かず今の並びのまま", async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 1024, "スマートフォンとタブレットの幅だけで見る");
   await page.goto(`${DUMMY}/`);

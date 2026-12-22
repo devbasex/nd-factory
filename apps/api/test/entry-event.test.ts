@@ -20,6 +20,8 @@ type Kind = {
   // 確かめを通った起動が最後に出す見出し
   readonly doneMsg: string;
   readonly baseEvent: Record<string, unknown>;
+  // 表の用途ごとに、その表の後に続けて走査する表（移しの saas は、移し終えた後に最初の SaaS オーナーを探して表 users を走査する）
+  readonly followingScans: Partial<Record<TablePurpose, readonly TablePurpose[]>>;
   readonly run: (deps: { db: Db; log: Logger; reinvoke: (e: unknown) => Promise<void> }, event: unknown) => Promise<void>;
 };
 
@@ -32,6 +34,7 @@ const KINDS: readonly Kind[] = [
     prefix: "migrate",
     doneMsg: "migrate_done",
     baseEvent: { purpose: "users", migrate_id: ID, cursor: null, refused: 0, refusedByReason: {} },
+    followingScans: { saas: ["users"] },
     run: (deps, event) => createMigrateHandler({ ...deps, clock: createClock(), tables: TABLES })(event as never, context),
   },
   {
@@ -40,6 +43,7 @@ const KINDS: readonly Kind[] = [
     prefix: "census",
     doneMsg: "census_done",
     baseEvent: { purpose: "users", census_id: ID, started_at: null, cursor: null, counts: {} },
+    followingScans: {},
     run: (deps, event) => createCensusHandler({ ...deps, clock: createClock(() => Date.parse("2026-11-24T00:00:00.000Z")), tables: TABLES })(event as never, context),
   },
 ];
@@ -161,7 +165,7 @@ for (const kind of KINDS) {
     it.each(TABLE_PURPOSES.map((p) => [p]))("表の用途 %s の起動は受け入れ、その表を走査する", async (purpose: TablePurpose) => {
       const h = harness();
       await kind.run(h.deps, { ...kind.baseEvent, purpose });
-      expect(h.scans.map((args) => args[0])).toEqual([purpose]);
+      expect(h.scans.map((args) => args[0])).toEqual([purpose, ...(kind.followingScans[purpose] ?? [])]);
       expect(h.records().some((r) => r["msg"] === invalid)).toBe(false);
       expect(h.records().find((r) => r["msg"] === kind.doneMsg)).toMatchObject({ purpose });
     });

@@ -5,6 +5,8 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
+import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { type ReleaseSeats, usersDeleteHandler } from "./delete.ts";
 import { loginLinksCreateHandler, loginsCreateHandler } from "./link.ts";
 import { usersGetHandler, usersUpdateHandler } from "./profile.ts";
@@ -41,6 +43,14 @@ type LinkPorts = {
 // closeEditors は、そのサインインで開いたセッションのエディターを閉じて中継の接続を切る、手元の会話のモジュールの関数（closeLoginEditors）。
 // サインアウトと連携の解除が確定の後に呼ぶ。sessionId を省くと、その Cognito の主体のすべてのセッション。投げない。api-fn の配線が渡す
 type EditorCloser = (db: Db, userId: Id<"usr">, opener: { readonly cognitoSub: string; readonly sessionId?: string }) => Promise<unknown>;
+// SaaS オーナーの件を組む、SaaS 管理のモジュールの関数（modules/users は modules/saas を読まないので、api-fn の配線が渡す）。
+// first は初回のサインインで利用者を作るトランザクションに入れる、最初の SaaS オーナーを付ける件（導入の時の移行が利用者の居ない環境で開けた印の行があり、まだ誰にも付いていないときだけ付ける）。release は退会で SaaS オーナーを外す件で、
+// 最後の SaaS オーナーなら "last_saas_owner"
+type SaasOwnerWrites = { readonly writes: readonly TransactItem[]; readonly changes: readonly AuditSaasChange[] };
+export type SaasOwnerHooks = {
+  readonly first: (db: Db, userId: Id<"usr">, nowIso: string) => Promise<SaasOwnerWrites>;
+  readonly release: (db: Db, userId: Id<"usr">) => Promise<SaasOwnerWrites | "last_saas_owner">;
+};
 export type UserModuleDeps = {
   readonly cognito: CognitoAdmin;
   readonly clock: Clock;
@@ -49,6 +59,7 @@ export type UserModuleDeps = {
   readonly log?: Logger;
   readonly releaseSeats?: ReleaseSeats;
   readonly closeEditors?: EditorCloser;
+  readonly saasOwners?: SaasOwnerHooks;
 };
 
 type UserOperationName = "sessions.create" | "sessions.delete" | "users.get" | "users.update" | "users.delete" | "login_links.create" | "logins.create" | "logins.delete";

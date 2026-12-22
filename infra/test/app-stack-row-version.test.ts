@@ -51,10 +51,10 @@ describe("AppStack の表の移しと版の数えの関数（#88）", () => {
     expect(own.map((r) => r.Properties?.["MaximumRetryAttempts"])).toEqual([0]);
   });
 
-  it("移しの関数は、記録の表（audit）の行を書けない", () => {
-    const puts = statementsOf("acme-test-row-migrate").filter((s) => list(s.Action).includes("dynamodb:PutItem"));
-    expect(puts).not.toEqual([]);
-    expect(JSON.stringify(puts.map((s) => s.Resource))).not.toContain("DbAudit");
+  // 導入の時の移行（最初の SaaS オーナー）の記録を足すため（#1751）。書き直しは migrate.ts が append_only で拒み、足す行は無いことを条件に書く
+  it("移しの関数は、記録の表（audit）へは PutItem だけを持ち、消す・更新することはできない", () => {
+    const onAudit = statementsOf("acme-test-row-migrate").filter((s) => JSON.stringify(s.Resource).includes("DbAudit"));
+    expect(onAudit.flatMap((s) => list(s.Action)).filter((a) => a !== "dynamodb:Scan" && a !== "dynamodb:GetItem")).toEqual(["dynamodb:PutItem"]);
   });
 
   it("数えの関数は、表を読むだけで書けない", () => {

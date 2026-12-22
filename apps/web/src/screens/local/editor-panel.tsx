@@ -3,7 +3,7 @@ import { type EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorFileEvent, EditorFileReply } from "@nd-factory/core/editor-files";
 import type { EditorFilePlace, EditorFileTarget } from "@nd-factory/core/editor-relay";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -83,6 +83,134 @@ function EditorBlockNotice({ block, machine, resume, onForce, onRetry }: { block
       {next === "force" ? <Button onClick={onForce}>{t("local.editor.openAnyway")}</Button> : null}
       {next === "reconnect" ? <Button onClick={onRetry}>{t("local.editor.reconnect")}</Button> : null}
       {next === "retry" ? <Button onClick={onRetry}>{t("common.retry")}</Button> : null}
+    </div>
+  );
+}
+
+/** パネルの上の知らせ。会話が作業中で読むだけのことと、開く・保存するの結果 */
+function EditorNotes({ working, note }: { working: boolean; note: MessageKey | null }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {working ? (
+        <p className="nd-note nd-editor-banner" role="status" data-part="editor-readonly">
+          {t("local.editor.readonly")}
+        </p>
+      ) : null}
+      {note === null ? null : (
+        <p className="nd-note" role="status" data-part="editor-note">
+          {t(note)}
+        </p>
+      )}
+    </>
+  );
+}
+
+type EditorCodeProps = {
+  /** 開いているファイルが無い */
+  empty: boolean;
+  linked: boolean;
+  /** 差分を見ている */
+  diffing: boolean;
+  /** 本文の EditorView と、差分の MergeView を付ける箱 */
+  host: RefObject<HTMLDivElement | null>;
+  diffHost: RefObject<HTMLDivElement | null>;
+};
+
+/** 本文を描く場所。開いているファイルが無ければ案内を、差分を見ている間は本文の代わりに差分を出す */
+function EditorCode({ empty, linked, diffing, host, diffHost }: EditorCodeProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {empty ? (
+        <p className="nd-editor-empty" data-part="editor-empty">
+          {t(linked ? "local.editor.empty" : "local.editor.connecting")}
+        </p>
+      ) : null}
+      <div className="nd-editor-code" ref={host} hidden={empty || diffing} data-part="editor-code" />
+      {diffing ? (
+        <div className="nd-editor-merge" data-part="editor-merge">
+          <div className="nd-editor-merge-heads" aria-hidden="true">
+            <span>{t("local.editor.diffTheirs")}</span>
+            <span>{t("local.editor.diffMine")}</span>
+          </div>
+          <div className="nd-editor-merge-body" ref={diffHost} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** 開いているファイルのタブ。押すとそのファイルを本文に出す */
+function EditorTabs({ order, current, dirtyOf, onShow }: { order: readonly string[]; current: string | null; dirtyOf: (path: string) => boolean; onShow: (path: string) => void }) {
+  const { t } = useI18n();
+  if (order.length === 0) return null;
+  return (
+    <div className="nd-editor-tabs" role="group" aria-label={t("local.editor.files")}>
+      {order.map((path) => (
+        <button key={path} type="button" className="nd-editor-tab" title={path} aria-current={path === current ? "page" : undefined} onClick={() => onShow(path)}>
+          {baseName(path)}
+          {dirtyOf(path) ? " ●" : ""}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type EditorBannerProps = {
+  tab: FileTab;
+  working: boolean;
+  onShowDiff: () => void;
+  onTakeTheirs: () => void;
+  onOverwrite: () => void;
+  /** 差分の右（自分の方）を、差分を見たときの AI の版（sha）に重ねて書く */
+  onSaveMine: (sha: string) => void;
+};
+
+/** AI が先に変えたときの知らせ（差分を見る前）と、差分を見ている間の操作 */
+function EditorBanner({ tab, working, onShowDiff, onTakeTheirs, onOverwrite, onSaveMine }: EditorBannerProps) {
+  const { t } = useI18n();
+  const { diff } = tab;
+  if (diff !== null) {
+    return (
+      <div className="nd-editor-banner" role="status" data-part="editor-diff">
+        <p>{t("local.editor.diffNote")}</p>
+        <Button onClick={onTakeTheirs}>{t("local.editor.takeTheirsDiff")}</Button>
+        <Button variant="primary" onClick={() => onSaveMine(diff.sha)} disabled={working}>
+          {t("local.editor.saveMine")}
+        </Button>
+      </div>
+    );
+  }
+  if (tab.conflict === null) return null;
+  return (
+    <div className="nd-editor-banner" role="alert" data-part="editor-conflict">
+      <p>{t("local.editor.conflict")}</p>
+      <Button onClick={onShowDiff}>{t("local.editor.showDiff")}</Button>
+      <Button onClick={onTakeTheirs}>{t("local.editor.takeTheirs")}</Button>
+      <Button onClick={onOverwrite} disabled={working}>
+        {t("local.editor.overwrite")}
+      </Button>
+    </div>
+  );
+}
+
+/** 下の帯。今のファイルの場所・カーソルの位置・保存の状態と「保存」 */
+function EditorStatus({ tab, cursor, working, onSave }: { tab: FileTab; cursor: { line: number; column: number }; working: boolean; onSave: () => void }) {
+  const { t } = useI18n();
+  const status = working ? "local.editor.readOnlyState" : tab.dirty ? "local.editor.unsaved" : "local.editor.saved";
+  return (
+    <div className="nd-editor-status" data-part="editor-status">
+      <span className="nd-editor-path">{tab.path}</span>
+      <span className="nd-editor-cursor">
+        {cursor.line}:{cursor.column}
+      </span>
+      <span data-part="editor-state">{t(status)}</span>
+      <span className="nd-editor-save">
+        <Button variant="primary" onClick={onSave} disabled={working || !tab.dirty || tab.conflict !== null}>
+          {t("local.editor.save")}
+        </Button>
+      </span>
     </div>
   );
 }
@@ -427,80 +555,25 @@ export function EditorPanel({ client, machine, container, working, request, resu
     setRound((n) => n + 1);
   };
 
-  const status = working ? "local.editor.readOnlyState" : tab?.dirty === true ? "local.editor.unsaved" : "local.editor.saved";
   return (
     <div className="nd-editor" data-part="editor">
-      {working ? (
-        <p className="nd-note nd-editor-banner" role="status" data-part="editor-readonly">
-          {t("local.editor.readonly")}
-        </p>
-      ) : null}
-      {note === null ? null : (
-        <p className="nd-note" role="status" data-part="editor-note">
-          {t(note)}
-        </p>
-      )}
+      <EditorNotes working={working} note={note} />
       {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onForce={() => setMemoryConfirmed(true)} onRetry={retry} />}
       {/* 中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
       <div className="nd-editor-doc" hidden={opened === null || (block !== null && block !== "dropped")}>
-        {order.length === 0 ? null : (
-          <div className="nd-editor-tabs" role="group" aria-label={t("local.editor.files")}>
-            {order.map((path) => (
-              <button key={path} type="button" className="nd-editor-tab" title={path} aria-current={path === current ? "page" : undefined} onClick={() => show(path, null)}>
-                {baseName(path)}
-                {tabs.current.get(path)?.dirty === true ? " ●" : ""}
-              </button>
-            ))}
-          </div>
-        )}
-        {tab === undefined || tab.conflict === null || diff !== null ? null : (
-          <div className="nd-editor-banner" role="alert" data-part="editor-conflict">
-            <p>{t("local.editor.conflict")}</p>
-            <Button onClick={() => void showDiff(tab)}>{t("local.editor.showDiff")}</Button>
-            <Button onClick={() => void takeTheirs(tab)}>{t("local.editor.takeTheirs")}</Button>
-            <Button onClick={() => overwrite(tab)} disabled={working}>
-              {t("local.editor.overwrite")}
-            </Button>
-          </div>
-        )}
-        {tab === undefined || diff === null ? null : (
-          <div className="nd-editor-banner" role="status" data-part="editor-diff">
-            <p>{t("local.editor.diffNote")}</p>
-            <Button onClick={() => void takeTheirs(tab)}>{t("local.editor.takeTheirsDiff")}</Button>
-            <Button variant="primary" onClick={() => saveMine(tab, merge.current?.b.state.doc.toString() ?? tab.state.doc.toString(), diff.sha)} disabled={working}>
-              {t("local.editor.saveMine")}
-            </Button>
-          </div>
-        )}
-        {order.length === 0 ? (
-          <p className="nd-editor-empty" data-part="editor-empty">
-            {t(linked ? "local.editor.empty" : "local.editor.connecting")}
-          </p>
-        ) : null}
-        <div className="nd-editor-code" ref={host} hidden={order.length === 0 || diff !== null} data-part="editor-code" />
-        {diff === null ? null : (
-          <div className="nd-editor-merge" data-part="editor-merge">
-            <div className="nd-editor-merge-heads" aria-hidden="true">
-              <span>{t("local.editor.diffTheirs")}</span>
-              <span>{t("local.editor.diffMine")}</span>
-            </div>
-            <div className="nd-editor-merge-body" ref={diffHost} />
-          </div>
-        )}
+        <EditorTabs order={order} current={current} dirtyOf={(path) => tabs.current.get(path)?.dirty === true} onShow={(path) => show(path, null)} />
         {tab === undefined ? null : (
-          <div className="nd-editor-status" data-part="editor-status">
-            <span className="nd-editor-path">{tab.path}</span>
-            <span className="nd-editor-cursor">
-              {cursor.line}:{cursor.column}
-            </span>
-            <span data-part="editor-state">{t(status)}</span>
-            <span className="nd-editor-save">
-              <Button variant="primary" onClick={() => void save()} disabled={working || !tab.dirty || tab.conflict !== null}>
-                {t("local.editor.save")}
-              </Button>
-            </span>
-          </div>
+          <EditorBanner
+            tab={tab}
+            working={working}
+            onShowDiff={() => void showDiff(tab)}
+            onTakeTheirs={() => void takeTheirs(tab)}
+            onOverwrite={() => overwrite(tab)}
+            onSaveMine={(sha) => saveMine(tab, merge.current?.b.state.doc.toString() ?? tab.state.doc.toString(), sha)}
+          />
         )}
+        <EditorCode empty={order.length === 0} linked={linked} diffing={diff !== null} host={host} diffHost={diffHost} />
+        {tab === undefined ? null : <EditorStatus tab={tab} cursor={cursor} working={working} onSave={() => void save()} />}
       </div>
     </div>
   );

@@ -62,7 +62,7 @@ export type Db = {
   query(table: TableName, keyCond: KeyCondition, opts: QueryOptions & { readonly consistent: boolean }): Promise<Page>;
   // 索引は結果整合で、候補を出すだけに使う（決定 14）。強い整合の読みを持たない
   queryIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
-  // 表の移しだけが使う（API の要求の処理は使わない）
+  // 表の移しと片付けが使う（API の要求の処理は使わない。api-fn の権限に Scan は無い）
   scan(table: TableName, opts: ScanOptions): Promise<{ readonly items: StoredRow[]; readonly lastKey: RowKey | null }>;
   // 1 つのトランザクションで書く。条件の外れと衝突は SDK の TransactionCanceledException のまま投げる（訳しは writeAtomically）。
   // 記録の表への追記でない件（更新・削除・照らし・条件の無い上書き）があれば送らずに AuditAppendOnlyError を投げる
