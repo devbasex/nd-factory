@@ -1102,6 +1102,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const argsOf = await sessionContainers.settingsArgs();
       return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, files, signal);
     },
+    flagNamesPath: join(dir, "ndf-flag-names.json"),
     onResult: () => {
       settingsPollAtMs = 0;
       waker.wake();
@@ -2013,6 +2014,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     resumes.settled(response.resumes_settled ?? []);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     featureFlags.accept(response.feature_flags);
+    // 送っている間に一時停止したら書かない（再開した後のハートビートで受け直す）
+    if (!paused && response.ndf_features !== undefined) void settingsWriter.acceptFlags(response.ndf_features);
     placeInSessions(response, sessions);
     if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
     // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す

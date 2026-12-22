@@ -4272,7 +4272,8 @@
         "empty": "There are no feature toggles",
         "kind": {
           "release": "Release",
-          "ops": "Ops"
+          "ops": "Ops",
+          "ndf": "NDF"
         },
         "usersCount": "{{count}} per-user settings",
         "removeBy": "Remove by {{date}}",
@@ -4288,7 +4289,14 @@
         "add": "Add",
         "switched": "Turned {{name}} {{value}} for everyone.",
         "added": "Added {{value}} for {{name}}.",
-        "removed": "Deleted the per-user setting. The value for everyone applies."
+        "removed": "Deleted the per-user setting. The value for everyone applies.",
+        "ndf": {
+          "unset": "Not set (NDF default or another scope)",
+          "unsetDone": "Cleared the value for everyone of {{name}}.",
+          "locked": "No NDF on your PCs defines this flag, so it can only be cleared.",
+          "reading": "{{machine}}: now {{value}} (decided by {{scope}})",
+          "unused": "{{scope}} {{value}}: {{reason}}"
+        }
       },
       "owners": {
         "empty": "There are no SaaS Owners",

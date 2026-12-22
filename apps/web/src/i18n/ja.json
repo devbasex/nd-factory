@@ -4272,7 +4272,8 @@
         "empty": "フィーチャートグルはありません",
         "kind": {
           "release": "リリース",
-          "ops": "運用"
+          "ops": "運用",
+          "ndf": "NDF"
         },
         "usersCount": "利用者ごとの設定 {{count}} 件",
         "removeBy": "片付けの期限 {{date}}",
@@ -4288,7 +4289,14 @@
         "add": "追加",
         "switched": "{{name}}を全体で {{value}} にしました。",
         "added": "{{name}} に {{value}} を追加しました。",
-        "removed": "利用者の設定を削除しました。全体の値が効きます。"
+        "removed": "利用者の設定を削除しました。全体の値が効きます。",
+        "ndf": {
+          "unset": "決めない（NDF の既定か、ほかのスコープの値）",
+          "unsetDone": "{{name}}の全体の値を削除しました。",
+          "locked": "PC の NDF の定義に無いため、変更できません。値を削除することだけができます。",
+          "reading": "{{machine}}: 今の値 {{value}}（決めたスコープ: {{scope}}）",
+          "unused": "{{scope}}の {{value}} は{{reason}}"
+        }
       },
       "owners": {
         "empty": "SaaS オーナーはいません",

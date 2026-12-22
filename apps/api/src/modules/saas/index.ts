@@ -34,7 +34,7 @@ export function createSaasHandlers(flags: FeatureFlags): Readonly<Record<string,
   return {
     "feature_flags.get": async (_item, ctx) => ({ result: { ok: true, item: { flags: await flags.valuesFor(personOf(ctx)) } }, writes: [] }),
     "saas_users.get": ownersOnly((item, ctx) => getSaasUser(ctx.db, item as Parameters<typeof getSaasUser>[1])),
-    "saas_flags.list": ownersOnly((_item, ctx) => listFlagValues(ctx.db)),
+    "saas_flags.list": ownersOnly((_item, ctx) => listFlagValues(ctx)),
     "saas_flags.update": ownersOnly((item, ctx, me) => updateFlagValue(ctx, me, item as Parameters<typeof updateFlagValue>[2])),
     "saas_owners.list": ownersOnly(async (_item, ctx) => {
       const owners = await readOwners(ctx.db);

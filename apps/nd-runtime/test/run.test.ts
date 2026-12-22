@@ -2434,6 +2434,49 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("管理で決めた NDF のフラグ: 動いているセッションのユーザーのコピーへ決めたフラグだけを渡し、値が変わると渡し直す。一時停止の間は渡さない（#1701）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const fake = fakeDocker(await relayRoot(h), { ps: [] });
+    const output = (items: object[]) => ({ code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.6.4" } }), stderr: "" });
+    const received: { scope: string | undefined; data: unknown }[] = [];
+    const collector = createCollectorContext(
+      async (args, opts) => {
+        if (!args.includes("settings") && !args.some((arg) => arg.includes("ndf"))) return await fake.run(args, opts);
+        if (args.includes("receive")) return received.push({ scope: args[args.indexOf("--scope") + 1], data: JSON.parse(String(opts?.input)) }), output([]);
+        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "features.digest", type: "boolean", description: "見本", scopes: ["user"], class: "normal", settable: true, pending: false }]);
+        return args.at(-1) === "list" ? output([{ kind: "setting", key: "features.digest", value: true, scope: "user", unused: [] }]) : { code: 1, stdout: "", stderr: "" };
+      },
+      {},
+      join(h.dir, "nd-runtime.mjs"),
+    );
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+    };
+    h.server.ndfFeatures = [{ name: "features.digest", on: true }];
+    h.start({ collector, sessionDocker });
+    await h.runUntil(() => received.length === 1);
+    h.server.ndfFeatures = [{ name: "features.digest", on: false }];
+    await h.runUntil(() => received.length === 2);
+    // 同じ値の間は渡し直さない
+    await h.runFor(200_000);
+    expect(received).toEqual([
+      { scope: "user", data: { version: 1, features: { digest: true } } },
+      { scope: "user", data: { version: 1, features: { digest: false } } },
+    ]);
+    await writeFile(join(h.dir, "paused"), "");
+    await h.runFor(70_000);
+    h.server.ndfFeatures = [];
+    await h.runFor(200_000);
+    expect(received).toHaveLength(2);
+    await rm(join(h.dir, "paused"));
+    await h.runUntil(() => received.length === 3);
+    expect(received.at(-1)).toEqual({ scope: "user", data: { version: 1 } });
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文は置いたまま残し、ほかの置き場の会話は止めない（#765）", async () => {
     h = await createHarness();
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";

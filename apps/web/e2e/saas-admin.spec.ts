@@ -13,7 +13,7 @@ const PEOPLE: Record<string, string> = { [USER_ID]: "acme", [ALICE]: "Alice", [B
 const EMAILS: Record<string, string> = { "alice@example.com": ALICE };
 
 type UserValue = { user_id: string; display_name: string; on: boolean; version: number };
-type Flag = { name: string; kind: "ops" | "release"; remove_by: string | null; global: { on: boolean; version: number } | null; users: UserValue[] };
+type Flag = { name: string; kind: "ops" | "release" | "ndf"; remove_by: string | null; global: { on: boolean; version: number } | null; users: UserValue[]; ndf?: { description: string; description_en: string | null; editable: boolean; readings: unknown[] } };
 type Server = { flags: Flag[]; owners: string[]; records: unknown[] };
 type Item = Record<string, unknown>;
 
@@ -135,6 +135,41 @@ test("フィーチャートグル: 全体の On/Off を確認なしで変え、�
   await expect(page.getByRole("status").filter({ hasText: "利用者の設定を削除しました。全体の値が効きます。" })).toBeVisible();
   await expect(row.locator(`[data-user="${ALICE}"]`)).toHaveCount(0);
   expect(world.calls.filter((c) => c.name === "saas_users.get").map((c) => c.item)).toEqual([{ email: "nobody@example.com" }, { email: "alice@example.com" }, { user_id: BOB }]);
+});
+
+test("NDF のフラグ: NDF の説明と答えた値をそのまま出し、決めない・On・Off を選べる。定義に無いフラグは値を外すことだけができる", async ({ page }) => {
+  const server = serverOf([USER_ID]);
+  const setting = { key: "features.digest", scope: "user", value: "false", path: null, merged: [], unused: [{ scope: "repo", value: "true", path: null, reason: "larger" }] };
+  server.flags = [
+    { name: "features.digest", kind: "ndf", remove_by: null, global: null, users: [], ndf: { description: "変更の要約を書くか", description_en: null, editable: true, readings: [{ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000d001", machine_name: "acme-note", setting }] } },
+    { name: "features.old", kind: "ndf", remove_by: null, global: { on: true, version: 1 }, users: [], ndf: { description: "", description_en: null, editable: false, readings: [] } },
+  ];
+  const world = await open(page, "/admin", server);
+  const row = page.locator('[data-flag="features.digest"]');
+  await expect(row).toContainText("変更の要約を書くか");
+  await expect(row.locator('[data-part="ndf-readings"]')).toHaveText("acme-note: 今の値 オフ（決めたスコープ: ユーザー） ・リポジトリの オン は小さい方の値を使うため不使用");
+  await expectFits(page);
+
+  // 決めていないことと Off を見分ける
+  const value = row.getByLabel("features.digest（全体）");
+  await expect(value).toHaveValue("unset");
+  await value.selectOption("off");
+  await expect(page.getByRole("status").filter({ hasText: "変更の要約を書くかを全体で Off にしました。" })).toBeVisible();
+  await expect(value).toHaveValue("off");
+  await value.selectOption("unset");
+  await expect(page.getByRole("status").filter({ hasText: "変更の要約を書くかの全体の値を削除しました。" })).toBeVisible();
+  await expect(value).toHaveValue("unset");
+  expect(world.calls.filter((c) => c.name === "saas_flags.update").map((c) => c.item)).toEqual([
+    { name: "features.digest", level: "global", value: "off", version: null },
+    { name: "features.digest", level: "global", value: "unset", version: 1 },
+  ]);
+
+  const old = page.locator('[data-flag="features.old"]');
+  await expect(old.locator('[data-part="ndf-locked"]')).toBeVisible();
+  await expect(old.getByRole("option", { name: "Off" }).first()).toBeDisabled();
+  await old.getByLabel("features.old（全体）").selectOption("unset");
+  await expect(old.getByLabel("features.old（全体）")).toHaveValue("unset");
+  await expect(old.getByLabel("features.old（全体）")).toBeDisabled();
 });
 
 test("SaaS オーナー: 一覧に自分の印を出し、利用者を足し、もう SaaS オーナーの人はそう知らせ、最後の 1 人は理由を出して外せない", async ({ page }) => {
