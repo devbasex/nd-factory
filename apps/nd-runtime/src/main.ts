@@ -12,12 +12,12 @@ import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
-import { type PcStopDeps, startMachine, stopMachine } from "./pc-stops.ts";
+import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { installCommand, uninstallCommand } from "./install.ts";
+import { disableService, enableService, installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
@@ -56,7 +56,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
-  start                                      休ませた PC を戻す
+  quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
+  start                                      休ませた PC と、終了した nd-factory を戻す
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
@@ -152,6 +153,16 @@ const noArgs =
   (run: (io: Io, deps: MainDeps) => Promise<number>): Command =>
   async (rest, io, deps) =>
     parseOrNull(rest, {}, io) === null ? EXIT_USAGE : await run(io, deps);
+
+/** `stop` と `quit`。どちらも `--now` で、区切りと Git の書き込みを待たずに止める */
+const stopping =
+  (stop: (deps: PcStopDeps, opts: { force: boolean }) => Promise<number>): Command =>
+  async (rest, io) => {
+    const args = parseOrNull(rest, { now: { type: "boolean" } }, io);
+    if (args === null) return EXIT_USAGE;
+    const deps = await pcStopDepsOrNull(io);
+    return deps === null ? EXIT_FAILURE : await stop(deps, { force: args.now === true });
+  };
 
 /** `--version`・`hook`・`statusline` のほかのコマンドの振り分け。root で動いていないかは、振り分けの前に確かめる */
 const COMMANDS = new Map<string, Command>([
@@ -270,15 +281,8 @@ const COMMANDS = new Map<string, Command>([
       return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
     },
   ],
-  [
-    "stop",
-    async (rest, io) => {
-      const args = parseOrNull(rest, { now: { type: "boolean" } }, io);
-      if (args === null) return EXIT_USAGE;
-      const deps = await pcStopDepsOrNull(io);
-      return deps === null ? EXIT_FAILURE : await stopMachine(deps, { force: args.now === true });
-    },
-  ],
+  ["stop", stopping(stopMachine)],
+  ["quit", stopping(quitMachine)],
   [
     "start",
     noArgs(async (io) => {
@@ -331,7 +335,7 @@ const COMMANDS = new Map<string, Command>([
   ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
 ]);
 
-/** `stop`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
+/** `stop`・`quit`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
 async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const dir = stateDirOf(io);
   const machineId = (await readState(dir))?.machine_id;
@@ -341,13 +345,13 @@ async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   }
   const clock = createClock();
   const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
-  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, out: io.out, now: clock.epochMs, wait: sleep };
+  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, disableService: async () => await disableService(io), enableService: async () => await enableService(io), out: io.out, now: clock.epochMs, wait: sleep };
 }
 
-/** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */
+/** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる）。`run` は、合図の種類（signal.reason）で OS の終了を見分ける */
 async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Promise<number> {
   const abort = new AbortController();
-  const stop = (): void => abort.abort();
+  const stop = (name: NodeJS.Signals): void => abort.abort(name);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {

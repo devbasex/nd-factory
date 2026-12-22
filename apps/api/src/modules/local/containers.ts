@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type MachineStopMark, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
@@ -709,14 +709,23 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
 /**
  * 休ませた PC を戻したとき（ハートビートの止めた印の写しが starting）、印の止めたセッションだけを再開する（pc-stop.md の「戻す」）。
  * 起こすのは、止まっていて指示の無い行だけで、休ませる前から止まっていたもの（印に無い）・休ませる間に人が削除したか再開したものは起こさない。
- * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。指示を書いたら真
+ * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。壊れたリポジトリのあるもの（broken）は起こさず、
+ * 停止中のまま理由（repository_broken）を残す。指示を書いたら真
  */
-export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, sessionIds: readonly string[], nowMs: number): Promise<boolean> {
+export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number): Promise<boolean> {
   const now = new Date(nowMs).toISOString();
-  let instructed = false;
-  for (const sessionId of sessionIds) {
+  const waiting = async (sessionId: string): Promise<SessionContainerRow | null> => {
     const row = await readContainer(db, machine.machine_id, sessionId);
-    if (row?.state !== "stopped" || row.instruction !== null || row.restart_at !== undefined) continue;
+    return row?.state === "stopped" && row.instruction === null && row.restart_at === undefined ? row : null;
+  };
+  for (const { session_id, repositories } of mark.broken ?? []) {
+    const row = await waiting(session_id);
+    if (row !== null) await write(db, patched(row, { problem: { code: "repository_broken", text: repositories.join("\n").slice(0, SESSION_PROBLEM_TEXT_MAX) } }, now));
+  }
+  let instructed = false;
+  for (const sessionId of mark.sessions) {
+    const row = await waiting(sessionId);
+    if (row === null) continue;
     const allowed = await allowedRepository(db, machine, row.project_id, row.repository);
     const patch = afterRestartStop(row, { state: "stopped" }, allowed, now) as Patch;
     await write(db, patched(row, patch, now));

@@ -998,7 +998,7 @@ describe("ハートビート", () => {
       await at.change("stop", wasStopped);
       await at.report(wasStopped, { kind: "stopped" });
 
-      expect(await restedResumes(at.db, at.machineRow(), [wasRunning], at.now.ms)).toBe(true);
+      expect(await restedResumes(at.db, at.machineRow(), { sessions: [wasRunning] }, at.now.ms)).toBe(true);
 
       expect(await at.instructions()).toEqual([expect.objectContaining({ session_id: wasRunning, kind: "start" })]);
       const states = Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["state"]]));
@@ -1008,10 +1008,10 @@ describe("ハートビート", () => {
     it("同じ印を 2 回受けても、指示を重ねない。休ませる間に人が削除したものは起こさない", async () => {
       const at = setup();
       const session = await rested(at);
-      await restedResumes(at.db, at.machineRow(), [session], at.now.ms);
+      await restedResumes(at.db, at.machineRow(), { sessions: [session] }, at.now.ms);
       const once = await at.instructions();
 
-      expect(await restedResumes(at.db, at.machineRow(), [session, `ses_${uuid(0x77)}`], at.now.ms)).toBe(false);
+      expect(await restedResumes(at.db, at.machineRow(), { sessions: [session, `ses_${uuid(0x77)}`] }, at.now.ms)).toBe(false);
       expect(await at.instructions()).toEqual(once);
     });
 
@@ -1020,8 +1020,21 @@ describe("ハートビート", () => {
       const session = await rested(at);
       await at.unseat(TEAM, OWNER);
 
-      expect(await restedResumes(at.db, at.machineRow(), [session], at.now.ms)).toBe(false);
+      expect(await restedResumes(at.db, at.machineRow(), { sessions: [session] }, at.now.ms)).toBe(false);
       expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "resume_refused" } }]);
+    });
+
+    it("壊れたリポジトリのあるセッションは起こさず、停止中のままリポジトリの名前を理由に残す。起こせるものは起こす（#1770）", async () => {
+      const at = setup();
+      const broken = (await at.running()) as Id<"ses">;
+      const sound = (await at.running()) as Id<"ses">;
+      await containersHeartbeat(at.db, OWNED, [{ session_id: broken, state: "stopped" }, { session_id: sound, state: "stopped" }], T0);
+
+      expect(await restedResumes(at.db, at.machineRow(), { sessions: [sound], broken: [{ session_id: broken, repositories: ["web", "web/tools"] }] }, at.now.ms)).toBe(true);
+
+      const rows = Object.fromEntries((await at.list()).map((row) => [row["session_id"], row]));
+      expect(rows[broken]).toMatchObject({ state: "stopped", problem: { code: "repository_broken", text: "web\nweb/tools" } });
+      expect(rows[sound]).toMatchObject({ state: "resuming" });
     });
 
     it("HTTP の経路で、戻している途中の印を Docker の状態とともに受けたら世代を返し、Docker を読めない回と休ませている間は返さない", async () => {

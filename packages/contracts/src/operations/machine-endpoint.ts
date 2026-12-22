@@ -684,8 +684,14 @@ export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
 // 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
 // kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
-// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前
+// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前。
+// 操作せずに止まった（突然の停止・Docker の終了・OS の終了）後の再開も、from が os の starting で頼む。broken は、起こす前の確かめで壊れたリポジトリが見つかり、起こさないセッション（写しだけが持つ）
 export const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
+/** 壊れたリポジトリの一覧の上限と、作業場所からの相対の場所の長さの上限 */
+export const BROKEN_REPOSITORIES_MAX = 16;
+export const BROKEN_REPOSITORY_NAME_MAX = 200;
+export const brokenSession = z.strictObject({ session_id: idOf("ses"), repositories: z.array(z.string().min(1).max(BROKEN_REPOSITORY_NAME_MAX)).min(1).max(BROKEN_REPOSITORIES_MAX) });
+export type BrokenSession = z.infer<typeof brokenSession>;
 export const machineStopMark = z.strictObject({
   kind: z.enum(["rest", "quit", "detach"]),
   generation: z.int().min(1),
@@ -694,6 +700,7 @@ export const machineStopMark = z.strictObject({
   sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
   phase: z.enum(["stopping", "stopped", "starting"]),
   left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
+  broken: z.array(brokenSession).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type MachineStopMark = z.infer<typeof machineStopMark>;
 

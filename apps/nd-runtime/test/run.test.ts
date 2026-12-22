@@ -19,7 +19,8 @@ import { DEV_DOCUMENT_PLACE_FILE } from "../src/shared-documents.ts";
 import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
-import { readStopMark, STOP_FILE } from "../src/pc-stops.ts";
+import { readRunning, readStopMark, STOP_FILE } from "../src/pc-stops.ts";
+import { APPLY_PENDING_FILE } from "../src/install.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, startServer, TOKEN, type FakeServer } from "./support.ts";
 
@@ -2855,5 +2856,119 @@ describe("runCommand: 休ませた PC の印の写し（#1721）", () => {
 
     for (const beat of h.server.heartbeats) expect(beat.stop).toMatchObject({ phase: "stopped", generation: 2 });
     expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped" });
+  });
+});
+
+describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）", () => {
+  const logged = (harness: Harness, msg: string): number => harness.io.err.filter((line) => line.includes(`"${msg}"`)).length;
+
+  it("スリープから戻ると（壁時計が 1 時間進む）、異常にせず、WebSocket をつなぎ直してすぐハートビートを送る", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(10_000);
+    const [beats, connects] = [heartbeatCount(h), ws.connects.length];
+
+    h.clock.advance(3_600_000);
+    const woke = h.clock.now();
+    await h.runUntil(() => ws!.connects.length > connects && heartbeatCount(h!) > beats);
+
+    expect(h.clock.now() - woke).toBeLessThan(10_000);
+    expect(logged(h, "clock_jumped")).toBe(1);
+    expect(logged(h, "run_error")).toBe(0);
+  });
+
+  it("時計のずれ（clock_skew）で断られたら、止まらずに、OS が時計を合わせるのを待って送り直す", async () => {
+    const skew = { status: 401, body: { reason: "dpop_invalid", detail: "clock_skew" } };
+    let skewed = 1;
+    h = await createHarness({ server: { interval: 60, respondWith: (kind) => (kind === "heartbeat" && skewed-- > 0 ? skew : undefined) } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    const [first, second] = h.times;
+    expect(second! - first!).toBeGreaterThanOrEqual(10_000);
+    expect(logged(h, "clock_skew_waiting")).toBe(1);
+  });
+
+  it("時計のずれが 60 秒を過ぎても直らなければ、時計を合わせるよう出して止まる", async () => {
+    const skew = { status: 401, body: { reason: "dpop_invalid", detail: "clock_skew" } };
+    h = await createHarness({ server: { interval: 60, respondWith: (kind) => (kind === "heartbeat" ? skew : undefined) } });
+    h.start();
+    const tried = (): number[] => h!.times.filter((_, i) => h!.server.paths[i]?.endsWith("heartbeats/create"));
+    // 最初の 1 回と、10 秒ずつ 5 回の送り直しの間は止まらない
+    await h.runUntil(() => tried().length === 6);
+    expect(tried().at(-1)! - tried()[0]!).toBe(50_000);
+    // 6 回目の送り直しでも断られたら止まる
+    h.clock.advance(10_000);
+    expect(await h.finished()).toBe(1);
+    expect(h.server.paths.filter((p) => p.endsWith("heartbeats/create"))).toHaveLength(7);
+    expect(h.io.err.join("\n")).toContain("PC の時計を合わせてください");
+  });
+
+  /** 動いているセッション A のある Docker */
+  const SESSION = "ses_01890a5d-ac96-774b-bcce-0000000000b1";
+  const withSession = () => {
+    const calls: string[][] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      calls.push([...args]);
+      const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+      if (args[0] === "version") return ok("27.0.0\n");
+      if (args[0] === "ps" && args.some((a) => a.includes("role=session"))) return ok(args.includes("--all") ? `${SESSION} running\n` : `${SESSION} acme/web\n`);
+      return ok("");
+    };
+    return { calls, sessionDocker };
+  };
+
+  it("OS の終了（SIGTERM）では、動いているセッションを強制で止め、次の起動で再開するよう記録に残す", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const docker = withSession();
+    const term = new AbortController();
+    h.start({ sessionDocker: docker.sessionDocker, signal: term.signal });
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+
+    term.abort("SIGTERM");
+    h.clock.advance(1);
+    expect(await h.finished()).toBe(0);
+
+    expect(docker.calls.filter((c) => c[0] === "exec" && c.includes("stop")).map((c) => [c[1], c.at(-1)])).toEqual([[`nd-${SESSION}`, "force"]]);
+    expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
+    expect(await readRunning(h.dir)).toEqual([SESSION]);
+  });
+
+  it("OS の終了では、セッションを止め終えるのを待たずに、止まる理由を載せた最後のハートビートを送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const docker = withSession();
+    const term = new AbortController();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const sessionDocker: CommandRunner = async (args, opts) => {
+      if (args[0] === "exec" && args.includes("stop")) await held;
+      return await docker.sessionDocker(args, opts);
+    };
+    h.start({ sessionDocker, signal: term.signal, powerWatch: () => () => undefined });
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+
+    term.abort("SIGTERM");
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.offline_reason === "shutdown");
+    expect(docker.calls.filter((c) => c[0] === "stop")).toEqual([]);
+    release();
+    expect(await h.finished()).toBe(0);
+    expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
+  });
+
+  it("インストールの入れ替えの止める合図と、Ctrl+C（SIGINT）では、セッションを止めない", async () => {
+    for (const [reason, pending] of [["SIGTERM", true], ["SIGINT", false]] as const) {
+      h = await createHarness({ server: { interval: 60 } });
+      if (pending) await writeFile(join(h.dir, APPLY_PENDING_FILE), "");
+      const docker = withSession();
+      const term = new AbortController();
+      h.start({ sessionDocker: docker.sessionDocker, signal: term.signal });
+      await h.runUntil(() => heartbeatCount(h!) >= 1);
+      term.abort(reason);
+      h.clock.advance(1);
+      expect(await h.finished()).toBe(0);
+      expect(docker.calls.filter((c) => c[0] === "stop" || (c[0] === "exec" && c.includes("stop")))).toEqual([]);
+      await h.cleanup();
+    }
   });
 });
