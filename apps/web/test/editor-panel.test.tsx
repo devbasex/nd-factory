@@ -20,7 +20,7 @@ const machine = (over: Record<string, unknown> = {}) => ({ machine_id: "mch_1", 
 const container = (over: Record<string, unknown> = {}) => ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", state: "running", ...over }) as unknown as ContainerRow;
 
 const reply = (result: unknown) => ({ kind: "response", status: 200, result: { ok: true, results: [result] }, date: null, retryAfter: null });
-const opened = (n = 1) => reply({ ok: true, item: { editor_id: `edt_${n}`, session_id: "ses_1", relay_url: RELAY_URL, editor_origin: "https://editor.example.com", ticket: TICKET, ticket_expires_at: "2026-01-03T00:01:00.000Z" } });
+const opened = (n = 1) => reply({ ok: true, item: { editor_id: `edt_${n}`, session_id: "ses_1", relay_url: RELAY_URL, ticket: TICKET, ticket_expires_at: "2026-01-03T00:01:00.000Z" } });
 const refusedWith = (reason: string) => reply({ ok: false, status: 409, reason });
 
 function clientWith(...replies: unknown[]) {

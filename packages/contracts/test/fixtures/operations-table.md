@@ -114,6 +114,8 @@
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
+| `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auths.update` | `/v1/ndf_auths/update` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
@@ -194,6 +196,7 @@
 | `/v1/machine/secret_transfers/deliver` |
 | `/v1/machine/secret_transfer_plans/create` |
 | `/v1/machine/run_talk_messages/create` |
+| `/v1/machine/github_requests/update` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -208,6 +211,7 @@
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
+| F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |

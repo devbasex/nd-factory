@@ -1,0 +1,172 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+import { assembledFindings } from "../checks/src/assembled-docs.ts";
+import { fragmentsOf } from "./support/docs-index.ts";
+import { requireBinary } from "./support/require-binary.ts";
+import { useTempTree, write } from "./support/temp-tree.ts";
+
+// 断片からの組み立てと、並行する 2 本のブランチの合わせと、まとめの文書を直に変えたかの検査を、本物の ndf と git で確かめる結合テスト（#1825・#1838）。
+// ndf は PATH から起こす。ci.yml の check が固定の点（ndf-pin.json）の NDF を置いてから打つ
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const DOCS = "docs/nd-factory";
+const DOCUMENTS = [
+  "README",
+  "design",
+  "mock/README",
+  "detail/machines",
+  "detail/local-conversation",
+  "detail/web-screens",
+  "detail/web-routes",
+  "detail/web-foundation",
+  "detail/decisions",
+];
+
+const { tempDir } = useTempTree("assembled-docs-");
+
+/** コマンドを起こし、0 で終わったことを確かめる */
+function run(root: string, command: string, ...args: string[]): void {
+  const result = spawnSync(command, args, { cwd: root, encoding: "utf8" });
+  expect(result.status, `${command} ${args.join(" ")}\n${result.stdout}${result.stderr}`).toBe(0);
+}
+
+/** 作り物の名前とメールで git を打つ（CI のランナーは git の利用者の設定を持たない） */
+const git = (root: string, ...args: string[]) => run(root, "git", "-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args);
+
+/** 今の文書と NDF の設定を写した、1 つ目のコミットを持つリポジトリ */
+function repo(): string {
+  const root = tempDir("assembled-docs-");
+  for (const path of [DOCS, ".ndf/glossary.json", ".ndf/project.json"]) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    cpSync(join(ROOT, path), join(root, path), { recursive: true });
+  }
+  git(root, "init", "-q", "-b", "develop");
+  commit(root, "base");
+  return root;
+}
+
+function commit(root: string, message: string): void {
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", message);
+}
+
+/** develop から 2 本のブランチを切り、それぞれにファイルを 1 つ足して、順に develop へ合わせる */
+function mergeBoth(root: string, files: Record<string, string>): void {
+  const branches = Object.entries(files).map(([path, body], i) => ({ name: `run/${i + 1}`, path, body }));
+  for (const { name, path, body } of branches) {
+    git(root, "checkout", "-q", "-b", name, "develop");
+    write(root, path, body);
+    commit(root, name);
+  }
+  git(root, "checkout", "-q", "develop");
+  for (const { name } of branches) git(root, "merge", "-q", "--no-ff", "-m", name, name);
+}
+
+const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
+
+/** `root` の git で、ブランチ `branch` が develop から直に変えたまとめの文書 */
+function findings(root: string, branch: string): string[] {
+  return assembledFindings(
+    (args) => {
+      const got = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      return { status: got.status, stdout: got.stdout };
+    },
+    "develop",
+    branch,
+    branch,
+  );
+}
+
+/** develop から `branch` を切り、ファイルを書いてコミットする */
+function branchWith(root: string, branch: string, files: Record<string, string>): void {
+  git(root, "checkout", "-q", "-b", branch, "develop");
+  for (const [path, body] of Object.entries(files)) write(root, path, body);
+  commit(root, branch);
+}
+
+const term = (name: string) => `${JSON.stringify({ term: name, context: "platform", meaning: "作り物の語", source: `${DOCS}/design.md` }, null, 2)}\n`;
+
+describe("断片からの組み立て", () => {
+  beforeAll(() => {
+    requireBinary(spawnSync("ndf", ["--version"], { encoding: "utf8" }), "ndf が PATH に無い");
+  });
+
+  it("どの断片の中身もまとめの文書に入り、2 回打っても差分が出ない", () => {
+    const root = repo();
+    // まとめの文書が無くても、断片だけから作り直せる
+    for (const document of DOCUMENTS) rmSync(join(root, DOCS, `${document}.md`));
+    run(root, "ndf", "records", "docs", "build");
+    const once = DOCUMENTS.map((document) => read(root, `${DOCS}/${document}.md`));
+    for (const [i, document] of DOCUMENTS.entries()) {
+      const fragments = fragmentsOf(join(root, DOCS), document);
+      expect(fragments).not.toEqual([]);
+      expect(fragments.filter(({ text }) => !once[i]?.includes(text)).map(({ name }) => name)).toEqual([]);
+    }
+    run(root, "ndf", "records", "docs", "build");
+    expect(DOCUMENTS.map((document) => read(root, `${DOCS}/${document}.md`))).toEqual(once);
+  });
+
+  it("索引の同じ場所に行を足した 2 本のブランチが衝突せずに合わさり、パスの順に並ぶ", () => {
+    const root = repo();
+    mergeBoth(root, {
+      [`${DOCS}/fragments/README/00400-new-b.md`]: "| 新しい機能 B | [B](new-b.md) |\n",
+      [`${DOCS}/fragments/README/00400-new-a.md`]: "| 新しい機能 A | [A](new-a.md) |\n",
+    });
+    run(root, "ndf", "records", "docs", "build");
+    expect(read(root, `${DOCS}/README.md`)).toContain("| 新しい機能 A | [A](new-a.md) |\n| 新しい機能 B | [B](new-b.md) |\n");
+  });
+
+  it("語を 1 つずつ足した 2 本のブランチが、用語集のもとのデータで衝突せずに合わさり、用語集の文書に両方が載る", () => {
+    const root = repo();
+    mergeBoth(root, {
+      [`${DOCS}/glossary/terms/作り物の語 A.json`]: term("作り物の語 A"),
+      [`${DOCS}/glossary/terms/作り物の語 B.json`]: term("作り物の語 B"),
+    });
+    expect(existsSync(join(root, DOCS, "glossary/terms/作り物の語 A.json"))).toBe(true);
+    run(root, "ndf", "records", "glossary", "render");
+    const rendered = read(root, `${DOCS}/glossary/platform.md`);
+    expect(rendered).toContain("作り物の語 A");
+    expect(rendered).toContain("作り物の語 B");
+  });
+});
+
+describe("まとめの文書を直に変えたかの検査（#1838）", () => {
+  beforeAll(() => {
+    requireBinary(spawnSync("ndf", ["--version"], { encoding: "utf8" }), "ndf が PATH に無い");
+  });
+
+  it("語を足すブランチと、詳細設計書に段落と表の行を足すブランチは、まとめのファイルを変えずに通り、版上げで組み立てると両方が入る", () => {
+    const root = repo();
+    const paragraph = "作り物の段落。断片だけを足す。\n";
+    branchWith(root, "run/1", {
+      [`${DOCS}/glossary/terms/作り物の語 C.json`]: term("作り物の語 C"),
+      [`${DOCS}/fragments/detail/machines/00150-1838.md`]: paragraph,
+    });
+    expect(findings(root, "run/1")).toEqual([]);
+    git(root, "checkout", "-q", "develop");
+    git(root, "merge", "-q", "--no-ff", "-m", "run/1", "run/1");
+    // 版上げの PR の段階 prepare（.ndf/release.json）と同じ 2 つのコマンドで組み立てる
+    run(root, "ndf", "records", "docs", "build");
+    run(root, "ndf", "records", "glossary", "render");
+    expect(read(root, `${DOCS}/detail/machines.md`)).toContain(paragraph);
+    expect(read(root, `${DOCS}/glossary/platform.md`)).toContain("作り物の語 C");
+    git(root, "checkout", "-q", "-b", "release/v2026.12.22-0000");
+    commit(root, "版上げ");
+    expect(findings(root, "release/v2026.12.22-0000")).toEqual([]);
+  });
+
+  it("ふだんのブランチがまとめの文書と用語集の文書を直に変えたら挙げ、同じ変更でも版上げと main を戻すブランチでは挙げない", () => {
+    const root = repo();
+    const direct = {
+      [`${DOCS}/detail/machines.md`]: `${read(root, `${DOCS}/detail/machines.md`)}直に足した行\n`,
+      [`${DOCS}/glossary.md`]: `${read(root, `${DOCS}/glossary.md`)}直に足した行\n`,
+    };
+    for (const branch of ["run/1", "release/v2026.12.22-0000", "main"]) branchWith(root, branch, direct);
+    expect(findings(root, "run/1")).toEqual([`${DOCS}/detail/machines.md`, `${DOCS}/glossary.md`]);
+    expect(findings(root, "release/v2026.12.22-0000")).toEqual([]);
+    expect(findings(root, "main")).toEqual([]);
+  });
+});

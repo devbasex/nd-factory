@@ -30,9 +30,8 @@ export const API_ENV_NAMES = Object.freeze({
   responseChainBucket: "RESPONSE_CHAIN_BUCKET",
   // サービスのバージョンとコミットの番号。応答のヘッダで返す
   serviceVersion: "SERVICE_VERSION",
-  // セッションのエディターの接続チケットの表の名前とエディターのオリジン。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む
+  // セッションのエディターの接続チケットの表の名前。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む
   editorTable: "EDITOR_TABLE",
-  editorOrigin: "EDITOR_ORIGIN",
   // 中継の WebSocket の URL（wss://）と、接続の管理の端点（https://）。中継の関数は要求から組むので持たない
   editorRelayUrl: "EDITOR_RELAY_URL",
   editorRelayEndpoint: "EDITOR_RELAY_ENDPOINT",

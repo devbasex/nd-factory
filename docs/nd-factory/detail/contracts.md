@@ -13,6 +13,7 @@ covers:
   - "packages/contracts/src/local-question.ts"
   - "packages/contracts/src/local-session-status.ts"
   - "packages/contracts/src/tables.ts"
+  - "packages/contracts/src/web-config.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
   - "packages/contracts/src/operations/fields.ts"
@@ -57,7 +58,7 @@ nd-factory の部品の間でやり取りする形を、1 か所で決める。A
 | 値の形 | `src/` の下の部品 | 日時・金額・ID・エラーの形 |
 | 手元の問いの読み方 | `src/local-question.ts` | 問いの読み方と中身の要約値、問いの ID から読む開いた時刻。nd ランタイムとフロントが同じ計算を使い、同じ問いだと見分ける。選択肢の説明・見本と問いの見出しは読むが、要約値には入れない。入れると、それらを読まない版の nd ランタイムと同じ問いに違う値が出る |
 | 文に添えた画像のパスの行 | `src/image-lines.ts` | 文の後ろに 1 枚 1 行で添える [画像のパスの行](machine-inputs.md#会話の文に画像を添える) の書き方と読み分け方。nd ランタイムが書き、フロントが、文と分けて読む |
-| フロントから送った文の読み方 | `src/hook-notice.ts` | フロントから送った文の[頭の 1 行](machine-inputs.md#フロントから会話へ文を送る)の付け方と、会話ログの中の hook が渡した文（応答の終わりに渡した知らせの包みと、応答の途中に渡した追加の文脈の行）と頭の 1 行の読み方。付ける nd ランタイムと読む側が同じ形を使い、フロントの表示が、同じ文を人の発言とみなし、入力の出所の付いた文を人の発言から外す。付けるのは今の印だけで、読むときは前の印（「画面から」）も人の印として受ける。送った文と会話ログの文を照らす形（Claude Code が足す `\` を除く）も持ち、[渡したことの確かめ](machine-inputs.md#渡したことの確かめ)とフロントの照合が同じ形で比べる |
+| フロントから送った文の読み方 | `src/hook-notice.ts` | フロントから送った文の[頭の 1 行](machine-inputs.md#フロントから会話へ文を送る)の付け方と、会話ログの中の hook が渡した文（応答の終わりに渡した知らせの包みと、応答の途中に渡した追加の文脈の行）と頭の 1 行の読み方。付ける nd ランタイムと読む側が同じ形を使い、フロントの表示が、同じ文を人の発言とみなし、入力の出所の付いた文を人の発言から外す。入力の出所の付いた文と、nd ランタイムが組んだ文（ストレージの片付けの依頼）は、同じエージェントの文の印を付ける。付けるのは今の印だけで、読むときは前の印（「画面から」）も人の印として受ける。送った文と会話ログの文を照らす形（Claude Code が足す `\` を除く）も持ち、[渡したことの確かめ](machine-inputs.md#渡したことの確かめ)とフロントの照合が同じ形で比べる |
 | 会話で使える命令 | `src/session-commands.ts` | 会話ごとの [使える命令](machine-inputs.md#一覧を送る)（Skill の名前と説明、[許す命令](machine-inputs.md#許す命令)）の形と上限と、文を許す命令として読む形と端末へ打つ 1 行の組み方。作る nd ランタイム・持つ API・候補を出すフロントが同じ形を使い、許す命令をここ 1 か所に置く。API が命令の印を付ける判断と nd ランタイムが打つ文が食い違わない |
 | 中継の指示の印 | `src/relay-prompt.ts` | nd ランタイムの hook が会話ログに残す、[中継の指示の印](machine-conversations.md#中継の指示の印)の形と見分け方 |
 | 今の会話の決め方 | `src/rows/local.ts` | セッションのコンテナの会話のうち、どれを [今の会話](local-conversation.md#セッションの一覧) にするか。フロントの一覧と、サーバーが仕組みの依頼を送る先が同じ決め方を使い、フロントで見ている会話と依頼の届く会話を食い違わせない |
@@ -67,7 +68,7 @@ nd-factory の部品の間でやり取りする形を、1 か所で決める。A
 | バージョンの形 | `src/version.ts`・`scripts/git-version.ts` | [日付と時刻のバージョン](repository.md#バージョン) の、比べる値と見せる形の作り方と、Git の履歴からの決め方。フロント・nd ランタイム・インフラが同じ決め方を使う。履歴を読む部品は組み立てのときだけ使うので、`src/` に置かない |
 | nd ランタイムが使える機能 | `src/operations/machine-endpoint.ts` | 要求のヘッダーで知らせる [機能の名前](runtime-update.md#使える機能の知らせ) の一覧。nd ランタイムが知らせる名前と、API が見る名前が食い違わない |
 | 言い換えた前の語 | `src/wording.ts` | 利用者に見える文で使わない語と、代わりの語の一覧。フロントの文言・通知の文・nd ランタイムの出力のテストが読む（[語](web-foundation.md#語)） |
-| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。[モック](../mock/README.md#オンボーディングのモックを見る) も同じファイルを読む |
+| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。[モック](../mock/onboarding/README.md) も同じファイルを読む |
 | 呼び出す側 | `src/client.ts` | 操作の表から作る API のクライアント。送り方は外から差し替える |
 | 書き込みの後の見本の選び方 | `src/after-pool.ts` | 書き込みの要素から、どの見本を読み出しに反映するかと、返せる成功の結果を決める。見本の送り手・フロントの[見本のデータ](web-foundation.md#見本で作り切る)・生成の検査が同じ規則を使い、検査を通った見本がフロントで当たらないことを防ぐ |
 | 一覧の値 | `data/*.json` | 終了コード・配布物の一覧・[登録で選べるツール](secrets.md#登録で選べるツール) などの決まった値。読み込むときに形を照合する |

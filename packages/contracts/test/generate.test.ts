@@ -128,6 +128,8 @@ const GENERATED = [
   `${DUMMY_DIR}/session_editors.open.json`,
   `${DUMMY_DIR}/session_editors.close.json`,
   `${DUMMY_DIR}/session_editors.extend.json`,
+  `${DUMMY_DIR}/github_requests.list.json`,
+  `${DUMMY_DIR}/github_requests.answer.json`,
   `${DUMMY_DIR}/ndf_auths.get.json`,
   `${DUMMY_DIR}/ndf_auths.delete.json`,
   `${DUMMY_DIR}/ndf_auths.update.json`,

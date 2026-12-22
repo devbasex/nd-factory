@@ -22,7 +22,7 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts)"
+  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts|document-tabs.ts)"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
   - "apps/web/src/ui/app-frame.tsx"
@@ -48,8 +48,6 @@ covers:
 | 生成と検査 | `scripts/` の一部 | 色の CSS・Service Worker を作り、本番の束から操作の定義の見本（`examples`）を外し、見本の混入を調べる |
 
 本番の束は、操作の定義（`packages/contracts/src/operations/`）を読む。定義は生成とテストのための見本を持つので、本番のビルドでは見本の値を `null` に置き換え、見本だけが使う作り物の値を最適化で落とす（`scripts/strip-examples-plugin.ts`）。ビルドの後の検査（`scripts/check-dummy-free.ts`）は、ダミーのモジュール・残った書き出し・目印に加えて、見本の文字列のうち形に特徴のあるもの（空白・`/`・`#`・`:` を含む日時・リポジトリ・URL・文など）が成果物に文字列のまま残っていないかを見る。列挙の値や短い語は、本番のコードと翻訳の文にも現れるので照らさない。
-
-画面のビルドは、[エディターのページ](session-editor.md#エディターのページ) も `dist/editor/` に出す。画面のオリジンで開けないよう、スタックはこれを画面の置き場に載せず、エディターのオリジンの置き場だけに載せる。
 
 ## 流れ
 
@@ -226,7 +224,7 @@ flowchart TB
 
 ### パネルの配置
 
-[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview のパネルに置き（会話はセッションごとのチャットのタブ、会話のほかのルートはページのタブ）、ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。タブの形の作りは [タブの形](panel-layout.md#タブの形) にある。
+[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・文書・補助パネルを Dockview のパネルに置く（会話はセッションごとのチャットのタブ、文書は [文書のパネル](panel-layout.md#文書のパネル)、ほかのルートはページのタブ）。ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。タブの形の作りは [タブの形](panel-layout.md#タブの形) にある。
 
 ## 国際化
 
@@ -242,7 +240,7 @@ flowchart TB
 
 機能の画面は、見本のデータで全部のルートを操作できるところまで作り、その後に API をつなぐ（決定 39）。差し替えるのは起動の組み立ての 1 か所だけで、画面のコードは変えない。
 
-見本の URL の `scenario`（正常・空・エラー・遅い・見つからない）・`connection`（つながる・つながらない・確定待ち）・`role`・`failure` で状態を選ぶ。状態を URL で再現できれば、e2e と人が同じ画面を見られる。e2e は、すべてのルートを 3 つの幅（360・768・1280 px）とすべての組で開く。主な画面は、スマートフォンの機種の枠でも崩れを調べ、スクリーンショットを比べる（[CI のスマートフォンの枠と崩れの検査](ci.md#スマートフォンの枠と崩れの検査)）。書いた後の見本も変わり、暗号化して `sessionStorage` に置くので、始めから終わりまでを続けて試せる。見本のサインインした利用者は SaaS オーナーにして、設定の「SaaS 管理」（R26）も開けるようにする。
+見本の URL の `scenario`（正常・空・エラー・遅い・見つからない）・`connection`（つながる・つながらない・確定待ち）・`role`・`failure` で状態を選ぶ。状態を URL で再現できれば、e2e と人が同じ画面を見られる。e2e は、すべてのルートを 3 つの幅（360・768・1280 px）とすべての組で開く。主な画面は、スマートフォンの機種の枠でも崩れを調べ、スクリーンショットを比べる（[CI のスマートフォンの枠と崩れの検査](ci.md#スマートフォンの枠と崩れの検査)）。書いた後の見本も変わり、暗号化して `sessionStorage` に置くので、始めから終わりまでを続けて試せる。
 
 本番の mode の配信物を試す e2e は、利用者プールの認可と token・API・`config.json` を、ブラウザーのネットワークの手前で偽物に差し替える（`e2e/support/network.ts`）。製品のコードは本物の URL を `config.json` から読むだけで、試験のための分岐を持たない。[検証環境のフロントの確かめ](verify-browser.md#テスト)の部品の試験も、同じ偽物を使う。
 
@@ -292,7 +290,7 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 | `launch_handler.client_mode` | アプリで開くとき、窓を新しく作るか、開いている窓を使うか | `navigate-existing`、知らないブラウザーは `auto` |
 | `scope_extensions` | 別のオリジンを範囲に入れる | 使わない |
 
-`navigate-existing` を選んだのは、`focus-existing` は窓を前に出すだけで URL への移動を画面のコードに書く必要があり、`navigate-new` は通知やリンクのたびに窓が増えるからである。読み込み直しても、次の節のとおり画面とサインインは戻る。`scope_extensions` を使わないのは、画面が 1 つのオリジンで足り、[エディター](session-editor.md) のオリジンを入れると、そちらに関連付けのファイルが要り、画面とオリジンを分けた意味も薄れるからである。
+`navigate-existing` を選んだのは、`focus-existing` は窓を前に出すだけで URL への移動を画面のコードに書く必要があり、`navigate-new` は通知やリンクのたびに窓が増えるからである。読み込み直しても、次の節のとおり画面とサインインは戻る。`scope_extensions` を使わないのは、画面が 1 つのオリジンで足りるからである。
 
 ### 窓を移しても引き継ぐもの
 
@@ -340,7 +338,7 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 
 ### 画面の作り直し
 
-手本は [新しいモック](../mock/README.md#新しいモックを見る) である。見た目の値と部品は、[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) の開始のページも同じものを使う。見た目を Claude のチャットに寄せ、会話の読み方と入力のしかたを覚え直さずに済むようにする。配色・枠・押せる大きさは [上の決まり](#見た目の値) のとおりにできている。会話の見た目は [手元の会話のページ](local-conversation.md#ページの置き方) のとおりにできていて、ルートは [ルートの作り直し](web-routes.md#画面の作り直し) にある。
+手本は [新しいモック](../mock/ui-v12/README.md) である。見た目の値と部品は、[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) の開始のページも同じものを使う。見た目を Claude のチャットに寄せ、会話の読み方と入力のしかたを覚え直さずに済むようにする。配色・枠・押せる大きさは [上の決まり](#見た目の値) のとおりにできている。会話の見た目は [手元の会話のページ](local-conversation.md#ページの置き方) のとおりにできていて、ルートは [ルートの作り直し](web-routes.md#画面の作り直し) にある。
 
 #### 見直した決まり
 
