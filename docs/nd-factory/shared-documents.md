@@ -2,7 +2,7 @@
 
 AI が作った報告・比較・図・モックを、URL で渡して直し続けるための設計である。nd-factory が回す開発（B）と [ndf-home](mission-work.md) の、どちらの会話からも使う。依頼は [#842](https://github.com/devbasex/nd-factory/issues/842) にある。
 
-**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/users-and-teams.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションのコンテナ](detail/session-containers.md#共有文書を出す) と [開発コンテナ](detail/session-containers.md#開発コンテナから出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/README.md#共有文書のモックを見る) にある。
+**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/users-and-teams.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションのコンテナ](detail/session-containers.md#共有文書を出す) と [開発コンテナ](detail/session-containers.md#開発コンテナから出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/documents/README.md) にある。
 
 ## 承認で決めたこと
 
@@ -206,7 +206,7 @@ AI がコマンドを知るように、[セッションの Claude への案内](
 
 ## 一覧・検索・片付け
 
-- 文書ビューアの左の列で、「共有文書」と「リポジトリの文書」を切り替える。入口は、検索・コマンドの「プロジェクト名の共有文書」と、会話に書かれた URL である
+- 文書ビューアの一覧で、「共有文書」と「リポジトリの文書」を節に分けて並べる。入口は、検索・コマンドの「プロジェクト名の共有文書」と、会話に書かれた URL である
 - 更新の新しい順に並べ、題・更新の時刻を出す。題は、HTML の `<title>` か、本文の最初の見出しから取る。**90 日直していないものは「古い文書」に畳む。** 検索には出す
 - 検索は、今の `documents.search` を共有文書にも使う
 - 自動では消さない。URL を貼った Issue や会話から、後で読めなくなるためである。大きさは GitHub の勧める 10 GB まで余裕がある（月に 200 MB なら 4 年）

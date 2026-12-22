@@ -25,6 +25,17 @@ export type Draft = {
   idempotencyKey: string | null;
 };
 
+/**
+ * 結果の分からない直の送信を確かめ直して、対象から読めたこと（web-data.md の「結果の分からない送信の確かめ直し」）。
+ * answered は別の回答で確定した、withdrawn は依頼が取り下げられた、waiting はまだ待っている（回答が届いていない）、
+ * unreadable は対象を読めなかった。title は読めた対象の題で、読めなければ null
+ */
+export type HeldCheck = {
+  state: "answered" | "withdrawn" | "waiting" | "unreadable";
+  title: string | null;
+  answer: { word: string; option: string | null; reason: string | null; step: number | null; answered_by_name: string; answered_at: string } | null;
+};
+
 /** 暗号文の中の項目（#12 の設計書の「送る列の 1 件の中身」）。#28 より前に置いた旧形式の件は item と localId を持たない */
 export type OutboxBody = Omit<Draft, "pressedFloor" | "item" | "localId" | "idempotencyKey"> & {
   idempotencyKey: string | null;
@@ -41,6 +52,8 @@ export type OutboxBody = Omit<Draft, "pressedFloor" | "item" | "localId" | "idem
   sentItemId?: string;
   // 送信中に利用者が理由を添えて取り下げた件の、その理由。投稿の成功の後に組む取り下げのアイテムへ渡す
   withdrawReason?: string;
+  // フロントから直に送った記録を確かめ直した結果。直の送信の記録だけが持つ
+  checked?: HeldCheck;
 };
 
 export type OutboxItem = OutboxBody & Pick<OutboxRow, "answerTag" | "targetTag" | "kind" | "projectTag" | "iv">;

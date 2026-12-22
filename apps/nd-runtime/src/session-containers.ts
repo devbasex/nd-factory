@@ -85,8 +85,8 @@ const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
 export const REPOSITORY_LABEL = `${LABEL}.repository`;
-/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話とエディターの道具が起動する */
-const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V && /opt/code-server/bin/code-server --version';
+/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
+const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
 /** session.sh の project-dockerfile の答え */

@@ -2,7 +2,7 @@
 
 利用者が、所有PC の nd-factory をいつでも安全に止め、戻し、切り離せるようにする設計である。スリープ・通信の切断・OS の終了など、操作せずに止まるときの扱いも決める。設計は 2026-12-21 にオーナーが承認した（[#1724](https://github.com/devbasex/nd-factory/pull/1724)）。作った所は [作った所](#作った所) にある。
 
-nd-factory が回す開発（B）のための製品の機能である。Issue は [#1721](https://github.com/devbasex/nd-factory/issues/1721)、見た目は [モック](mock/README.md#pc-を休ませるモックを見る) にある。ディスクの片付けと満杯からの復旧は [#1715](https://github.com/devbasex/nd-factory/issues/1715)、仕事が無いときの [待機モード](detail/session-restarts.md#待機モード) は [#1568](https://github.com/devbasex/nd-factory/issues/1568)、nd ランタイムの分割は [#1718](https://github.com/devbasex/nd-factory/issues/1718) が扱い、ここでは決めない。
+nd-factory が回す開発（B）のための製品の機能である。Issue は [#1721](https://github.com/devbasex/nd-factory/issues/1721)、見た目は [モック](mock/pc-stop/README.md) にある。ディスクの片付けと満杯からの復旧は [#1715](https://github.com/devbasex/nd-factory/issues/1715)、仕事が無いときの [待機モード](detail/session-restarts.md#待機モード) は [#1568](https://github.com/devbasex/nd-factory/issues/1568)、nd ランタイムの分割は [#1718](https://github.com/devbasex/nd-factory/issues/1718) が扱い、ここでは決めない。
 
 所有PC は、利用者がふだん使う MacBook であることが多い。重い作業をしたい・電池で使いたい・持ち出したい・PC を再起動したい・買い替えたい、のように、トラブルが無くても止めたい場面は普通にある。
 

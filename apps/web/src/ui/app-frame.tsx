@@ -3,15 +3,17 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
+import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { Icon } from "./button.tsx";
 import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
-import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
+import type { PanelLayout as PanelLayoutComponent, PanelLayoutProps } from "../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../screens/local/panel-width.ts";
 import { PANELS_MEDIA, type SessionIds, type TalkTarget } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
+import { PageTitleContext } from "./top-bar.tsx";
 
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
@@ -40,6 +42,9 @@ export type AppFrameProps = {
   // チャットのタブ（パネルの配置で描く幅だけで使う）。current は会話の組で見ている会話で、会話のほかのルートでは null。設定のパネルにフォーカスがある間は、前に見ていた会話のままにする。
   // render は 1 つの会話を描き、nameOf はタブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く。pageTitle はページのタブの題
   sessions?: { current: SessionIds | null; render: (ids: SessionIds) => ReactNode; nameOf: (ids: SessionIds) => string | null; pageTitle: string };
+  // 文書のパネル（パネルの配置で描く幅だけで使う）。current は見ている文書か一覧の URL で、ほかのルートでは null。設定のパネルにフォーカスがある間は、前に見ていた文書のままにする。render は 1 つの文書を、list は一覧を描く。list の to はリポジトリの節に出すリポジトリと版の URL、
+  // onGone はプロジェクトを見られなくなったときに呼ぶ
+  documents?: { current: string | null; render: (projectId: string) => ReactNode; list: (projectId: string, to: string, onGone: () => void) => ReactNode };
   children: ReactNode;
 };
 
@@ -47,11 +52,11 @@ export type AppFrameProps = {
 type SettingsPanel = {
   // 中身。閉じていれば null
   body: ReactNode;
-  // 今の URL が指すパネル
+  // 今の URL が指すパネル。talk は会話の組か文書のパネル
   focus: "talk" | "settings";
   // 人がタブを選んだ。target は選んだタブ
   onFocus: (target: TalkTarget | "settings") => void;
-  // 設定のタブを閉じた。next は、その後に見る会話の組のタブ
+  // 設定のタブを閉じた。next は、その後に見るタブ
   onClose: (next: TalkTarget) => void;
 };
 
@@ -63,13 +68,118 @@ const loadPanelLayout = () => (panelLayoutModule ??= import("../screens/frame/pa
 if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
 const PanelLayout = lazy(loadPanelLayout);
 
+// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・アカウント欄と、一覧の外では一覧へ戻るリンクと「新しいセッション」を並べる
+function FrameHeader({ teams, search, waiting, account, newSession }: Pick<AppFrameProps, "teams" | "search" | "waiting" | "account" | "newSession">) {
+  const { t } = useI18n();
+  const onList = useLocation().pathname === routePath("R2");
+  return (
+    <header className="nd-header">
+      <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
+        <svg viewBox="0 0 512 512" aria-hidden="true">
+          <rect width="512" height="512" rx="96" />
+          <path d="M128 384V160l64 64v-64l64 64v-64h128v224z" />
+        </svg>
+        <span>{t("app.name")}</span>
+      </Link>
+      {teams}
+      {search}
+      {waiting}
+      {account}
+      {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
+      {onList ? null : (
+        <>
+          <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
+          <Icon>
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </Icon>
+          <span data-label="long">{t("nav.list")}</span>
+          {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
+          <span data-label="short">{t("nav.listShort")}</span>
+        </Link>
+        {newSession}
+        </>
+      )}
+    </header>
+  );
+}
+
+type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onClose" | "documentUrl" | "bodies" | "onPlaced"> & Pick<AppFrameProps, "sidePane" | "sessions" | "settings"> & { paneled: boolean; onSettingsShown: (shown: boolean) => void };
+
+// 左ペインと会話（と補助パネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）。
+// パネルの配置では、左ペインを閉じている間は、開くボタンだけの細い列を配置の外に置く
+function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings, onSettingsShown, onClose, documentUrl, bodies, onPlaced }: FrameHostsProps) {
+  const { t } = useI18n();
+  if (!paneled) {
+    return (
+      <>
+        <HostSlot host={hosts.session} />
+        {/* 並べない幅では、URL が指す中身の描き先だけを付ける。設定も同じ描き先に描くので、幅が 1024 px を跨いでも入力の途中の欄を作り直さない */}
+        {settings?.focus === "settings" ? <HostSlot key="settings" host={hosts.settings} /> : <HostSlot key="page" host={hosts.page} />}
+      </>
+    );
+  }
+  return (
+    <>
+      {sidePane.open ? null : <HostSlot host={hosts.session} />}
+      {/* 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま） */}
+      <Suspense fallback={null}>
+        <PanelLayout
+          hosts={hosts}
+          dock={dock}
+          sessionOpen={sidePane.open}
+          widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
+          onClose={onClose}
+          session={sessions?.current ?? null}
+          pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
+          documentUrl={documentUrl}
+          bodies={bodies}
+          settingsOpen={settings?.body != null}
+          focus={settings?.focus ?? "talk"}
+          onFocus={(target) => settings?.onFocus(target)}
+          onCloseSettings={(next) => settings?.onClose(next)}
+          onSettingsShown={onSettingsShown}
+          onSessionWidth={sidePane.setWidth}
+          onPlaced={onPlaced}
+        />
+      </Suspense>
+    </>
+  );
+}
+
+type FrameSideProps = Pick<AppFrameProps, "side" | "sideControls" | "sidePane"> & { paneled: boolean; width: number; onDrag: (width: number | null) => void };
+
+// 左ペイン。上端に開閉する操作を置き、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
+function FrameSide({ side, sideControls, sidePane, paneled, width, onDrag }: FrameSideProps) {
+  return (
+    <div className="nd-side" id="side">
+      <div className="nd-side-controls">{sideControls}</div>
+      {side}
+      {paneled ? null : (
+        <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={onDrag} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+      )}
+    </div>
+  );
+}
+
+// 設定のパネルの本文。会話の本文と同じ形の欄でパネルの中をスクロールする。同じ組の選んでいないタブは文書から外れる（Dockview の onlyWhenVisible）ので、
+// 文書にある main は組を分けない限り 1 つである。本文へ飛ぶリンクの先（id）・知らせの帯・ページの題（h1）は、URL が設定を指す間だけ持つ
+function FrameSettings({ body, focused, banner }: { body: ReactNode; focused: boolean; banner: ReactNode }) {
+  return (
+    <div className="nd-body">
+      {focused ? banner : null}
+      <main id={focused ? "main" : undefined} tabIndex={-1} data-panel-main="settings">
+        <PageTitleContext value={focused}>{body}</PageTitleContext>
+      </main>
+    </div>
+  );
+}
+
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, settings = null, sessions, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, settings = null, sessions, documents, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
-  const onList = useLocation().pathname === routePath("R2");
   const paneled = useMedia(PANELS_MEDIA);
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
@@ -98,123 +208,71 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
     </div>
   );
   const drawn = !paneled || placed;
-  // パネルの配置では、URL が指す会話はチャットのタブが描くので、ページに描かない
+  // パネルの配置では、URL が指す会話はチャットのタブが、文書は文書のパネルが描くので、ページに描かない
   const tabbed = paneled && sessions !== undefined;
-  const onChat = tabbed && sessions.current !== null && !settingsFocused;
-  // ページの描き先が、パネルの配置に付いているか。会話を開いている間はページのタブを外すので、会話からほかのルートへ移るたびに、付け直すまで描かない
+  const documentUrl = paneled && documents !== undefined && documents.current !== null ? documentUrlOf(documents.current) : null;
+  const onTab = !settingsFocused && (documentUrl !== null || (tabbed && sessions.current !== null));
+  // ページの描き先が、パネルの配置に付いているか。会話か文書を開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない
   const [pagePlaced, setPagePlaced] = useState(false);
-  if (onChat && pagePlaced) setPagePlaced(false);
-  const pageBody = onChat || (paneled && !pagePlaced) ? null : body;
-  // チャットのタブの中身。本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すチャットのタブだけが持つ
-  const chatBody = (ids: SessionIds, focused: boolean) => (
-    <SidePanelHostContext value={sideSlot}>
-      <div className="nd-body">
-        {focused ? banner : null}
-        <main id={focused ? "main" : undefined} tabIndex={-1}>
-          {sessions?.render(ids)}
-        </main>
-      </div>
-    </SidePanelHostContext>
+  if (onTab && pagePlaced) setPagePlaced(false);
+  const pageBody = onTab || (paneled && !pagePlaced) ? null : body;
+  // チャットのタブと文書のパネルの中身。本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すタブだけが持つ
+  const tabBody = (owner: boolean, content: ReactNode) => (
+    <div className="nd-body">
+      {owner ? banner : null}
+      <main id={owner ? "main" : undefined} tabIndex={-1}>
+        {content}
+      </main>
+    </div>
   );
+  const bodies = {
+    // 補助パネルは、会話の組で見ているチャットのタブだけが出す
+    chat: (ids: SessionIds, owner: boolean) => <SidePanelHostContext value={sideSlot}>{tabBody(owner, sessions?.render(ids))}</SidePanelHostContext>,
+    nameOf: sessions?.nameOf ?? (() => null),
+    // 文書のパネルの題は、URL が指すタブだけがページの題（h1）になる
+    document: (projectId: string, owner: boolean) => <PageTitleContext value={owner}>{tabBody(owner, documents?.render(projectId))}</PageTitleContext>,
+    documentList: (projectId: string, to: string, owner: boolean, gone: () => void) => <PageTitleContext value={owner}>{tabBody(owner, documents?.list(projectId, to, gone))}</PageTitleContext>,
+  };
   return (
     <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
-      <header className="nd-header">
-        <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
-          <svg viewBox="0 0 512 512" aria-hidden="true">
-            <rect width="512" height="512" rx="96" />
-            <path d="M128 384V160l64 64v-64l64 64v-64h128v224z" />
-          </svg>
-          <span>{t("app.name")}</span>
-        </Link>
-        {teams}
-        {search}
-        {waiting}
-        {account}
-        {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
-        {onList ? null : (
-          <>
-          <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
-            <Icon>
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </Icon>
-            <span data-label="long">{t("nav.list")}</span>
-            {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
-            <span data-label="short">{t("nav.listShort")}</span>
-          </Link>
-          {newSession}
-          </>
-        )}
-      </header>
+      <FrameHeader teams={teams} search={search} waiting={waiting} account={account} newSession={newSession} />
       {
         // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
-          {paneled ? (
+          <FrameHosts
+            paneled={paneled}
+            hosts={hosts}
+            dock={dock}
+            sidePane={sidePane}
+            sessions={sessions}
+            settings={settings}
+            onSettingsShown={setSettingsShown}
+            onClose={closePanel}
+            documentUrl={documentUrl}
+            bodies={bodies}
+            onPlaced={(kind) => {
+              setPlaced(true);
+              if (kind === "page") setPagePlaced(true);
+            }}
+          />
+          {drawn ? (
             <>
-              {/* 左ペインを閉じている間は、開くボタンだけの細い列を配置の外に置く */}
-              {sidePane.open ? null : <HostSlot host={hosts.session} />}
-              {/* 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま） */}
-              <Suspense fallback={null}>
-                <PanelLayout
-                  hosts={hosts}
-                  dock={dock}
-                  sessionOpen={sidePane.open}
-                  widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
-                  settingsOpen={settings?.body != null}
-                  focus={settings?.focus ?? "talk"}
-                  onFocus={(target) => settings?.onFocus(target)}
-                  onCloseSettings={(next) => settings?.onClose(next)}
-                  onSettingsShown={setSettingsShown}
-                  onClose={closePanel}
-                  session={tabbed ? sessions.current : null}
-                  pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
-                  chatBody={chatBody}
-                  nameOf={sessions?.nameOf ?? (() => null)}
-                  onSessionWidth={sidePane.setWidth}
-                  onPlaced={(kind) => {
-                    setPlaced(true);
-                    if (kind === "page") setPagePlaced(true);
-                  }}
-                />
-              </Suspense>
+              {createPortal(<FrameSide side={side} sideControls={sideControls} sidePane={sidePane} paneled={paneled} width={width} onDrag={setDragging} />, hosts.session)}
+              {paneled || !settingsFocused
+                ? createPortal(
+                    <SidePanelHostContext value={paneled ? sideSlot : null}>
+                      <PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>
+                    </SidePanelHostContext>,
+                    hosts.page,
+                  )
+                : null}
+              {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
             </>
-          ) : (
-            <>
-              <HostSlot host={hosts.session} />
-              {/* 並べない幅では、URL が指す中身の描き先だけを付ける。設定も同じ描き先に描くので、幅が 1024 px を跨いでも入力の途中の欄を作り直さない */}
-              {settingsFocused ? <HostSlot key="settings" host={hosts.settings} /> : <HostSlot key="page" host={hosts.page} />}
-            </>
-          )}
-          {drawn
-            ? createPortal(
-                <div className="nd-side" id="side">
-                  <div className="nd-side-controls">{sideControls}</div>
-                  {side}
-                  {/* パネルの配置では、幅は配置の境目で変える */}
-                  {paneled ? null : (
-                    <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
-                  )}
-                </div>,
-                hosts.session,
-              )
-            : null}
-          {drawn && (paneled || !settingsFocused) ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{pageBody}</SidePanelHostContext>, hosts.page) : null}
-          {/* 設定の本文は、会話の本文と同じ形の欄でパネルの中をスクロールする。同じ組の選んでいないタブは文書から外れる（Dockview の onlyWhenVisible）ので、
-              文書にある main は 1 つで、本文へ飛ぶリンクの先（id）は URL が指すパネルの main に付ける */}
-          {drawn && settings?.body != null && (settingsFocused || (paneled && settingsShown))
-            ? createPortal(
-                <div className="nd-body">
-                  {settingsFocused ? banner : null}
-                  <main id={settingsFocused ? "main" : undefined} tabIndex={-1} data-panel-main="settings">
-                    {settings.body}
-                  </main>
-                </div>,
-                hosts.settings,
-              )
-            : null}
+          ) : null}
         </>
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}

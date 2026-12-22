@@ -81,7 +81,8 @@ export function showPage(api: DockviewApi, last: DockviewGroupPanel | null, titl
   api.addPanel({ id: "page", component: "page", title, ...sizeOf("page"), ...(position === undefined ? {} : { position }) });
 }
 
-function removePage(api: DockviewApi): void {
+/** ページのタブを外す。会話か文書を開いている間は、ページに描く中身が無い */
+export function removePage(api: DockviewApi): void {
   const page = api.getPanel("page");
   if (page !== undefined) api.removePanel(page);
 }

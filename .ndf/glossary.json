@@ -2,6 +2,7 @@
   "version": 1,
   "format": "json",
   "source": "docs/nd-factory/glossary.json",
+  "terms_dir": "docs/nd-factory/glossary/terms",
   "document": "docs/nd-factory/glossary.md",
   "check": {
     "paths": [
@@ -11,7 +12,8 @@
       "issues/*/design-detail.md",
       "docs/nd-factory/*.md",
       "docs/nd-factory/detail/*.md",
-      "docs/nd-factory/mock/README.md",
+      "docs/nd-factory/fragments/**/*.md",
+      "docs/nd-factory/mock/*/README.md",
       "docs/nd-factory/mock/ui-v12/index.html",
       "docs/nd-factory/mock/mission/index.html",
       "docs/nd-factory/mock/documents/index.html",
@@ -99,7 +101,10 @@
       ],
       "exclude": [
         "docs/nd-factory/mock/project/**",
-        "docs/nd-factory/glossary.md"
+        "docs/nd-factory/glossary.md",
+        "docs/nd-factory/README.md",
+        "docs/nd-factory/design.md",
+        "docs/nd-factory/mock/README.md"
       ]
     }
   }

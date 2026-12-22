@@ -31,6 +31,7 @@ import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
 import { showTheme } from "../ui/color-theme.ts";
+import { urlTextOf } from "../screens/documents/document-url.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
@@ -43,7 +44,8 @@ import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
-import { HeldListDialog } from "../screens/held-list.tsx";
+import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
+import { recheckHeld } from "../screens/shared/held-recheck.ts";
 import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
 import { SetupEntry, SetupScreen } from "../screens/setup/setup.tsx";
@@ -52,13 +54,12 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { chatPanelId, PANELS_MEDIA } from "../ui/panels.ts";
+import { chatPanelId, PANELS_MEDIA, type SessionIds } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
-import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -95,6 +96,7 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
+const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
@@ -173,8 +175,9 @@ function AllowFailedBanner() {
 const noSubscribe = () => () => {};
 const noSnapshot = () => EMPTY_DEVICE;
 
-// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い
-function Banner({ online }: { online: boolean }) {
+// 帯の件数と保留の一覧。端末のデータを開いていなければ、確定待ちと保留の件は無い。
+// 結果の分からない直の送信の記録は、ページを開いたとき・つながったとき・一覧を開いたときに確かめ直す（held-recheck.ts）
+function Banner({ online, io, send, places }: { online: boolean; io: ScreenIo; send: ApiSender; places: HeldPlaces }) {
   const view = useContext(DeviceContext);
   const problem = useContext(DeviceProblemContext);
   const signout = useContext(SignoutContext);
@@ -182,6 +185,21 @@ function Banner({ online }: { online: boolean }) {
   const [open, setOpen] = useState(false);
   const changed = useCallback(() => void view?.refresh(), [view]);
   const { t } = useI18n();
+  const { pathname, search } = useLocation();
+  // このタブで確かめ直している間は、重ねて始めない
+  const checking = useRef<Promise<void> | null>(null);
+  const recheck = useCallback((): Promise<void> => {
+    if (view === undefined || io.device === null) return Promise.resolve();
+    checking.current ??= recheckHeld({ io, send, list: view.heldItems, locks: navigator.locks, blind: window.localStorage, returnTo: `${pathname}${search}` })
+      .catch(() => {})
+      .finally(() => {
+        checking.current = null;
+      });
+    return checking.current;
+  }, [view, io, send, pathname, search]);
+  useEffect(() => {
+    if (online) void recheck();
+  }, [online, recheck]);
   // 取り下げは拒まれると送る列から消え、保留の件にも残らないので、画面を離れていても分かるように帯に理由を出す
   const notices = (view === undefined ? [] : state.results)
     .filter((r) => r.kind === "rejected" && r.operation === WITHDRAW)
@@ -207,6 +225,8 @@ function Banner({ online }: { online: boolean }) {
           quarantined={state.quarantined}
           open={open}
           read={view.readHeld}
+          recheck={recheck}
+          places={places}
           authzMark={state.authzMark}
           onClose={() => setOpen(false)}
           onChanged={changed}
@@ -457,8 +477,10 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
+        // 承認の依頼の答えに出る名前は、表示名、無ければ利用者の ID（API の answered_by_name と同じ決め方）
+        selfName: () => (state.self.kind === "ok" ? state.self.user.display_name || state.self.user.id : null),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm, state.self],
   );
 }
 
@@ -508,6 +530,26 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
       {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
+// 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
+const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
+
+/** 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」）の 1 つのタブ。list があれば一覧を、無ければ 1 つの文書を描く */
+function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps; state: ReadyState; io: ScreenIo; projectId: string; list?: { list: string; onGone: () => void } }) {
+  const [client] = useState(() => routeClientOf("R22", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { projectId };
+  const frame: FrameState = { ...frameStateOf(source, "R22", params), deviceOpening };
+  return (
+    <GuardedScreen route={DOCUMENTS_ROUTE} io={io} reload={deps.reload}>
+      {(used) => {
+        const props = { client, io: used, role: frame.role(null), frame, self: selfIdOf(state), params };
+        return <Suspense fallback={<Loading />}>{list === undefined ? <DocumentsScreen {...props} /> : <DocumentListScreen {...props} {...list} />}</Suspense>;
+      }}
     </GuardedScreen>
   );
 }
@@ -562,6 +604,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
+  // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
+  const [bannerSend] = useState(() => deps.sender(state.api));
+  const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
+  const heldPlaces = { projectNames, projectTeams };
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   // 1024 px 以上では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
@@ -588,11 +634,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       </PanelLocation>
     );
   };
-  const chatRoute = panels.chat?.route.id ?? route.id;
   // 会話の組で見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
-  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが描くので、ページには描かない
-  const pageShown = paneled && talk !== null ? null : panels.chat;
+  // 会話の組で見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
+  const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
+  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが描くので、ページには描かない
+  const pageShown = paneled && (talk !== null || documentTo !== null) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   const teamId = seatedTeam(feed, choice.teamId);
@@ -653,7 +700,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={
-        chatRoute === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
+        // パネルの配置では、文書の一覧は文書のパネルに出すので、左の列はセッションの一覧のまま
+        route.id === "R22" && !paneled ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
           teamId={teamId}
           onAllTeams={() => choice.setTeam(null)}
@@ -677,11 +725,16 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
         pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
       }}
+      documents={{
+        current: documentTo,
+        render: (projectId) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} />,
+        list: (projectId, to, onGone) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} list={{ list: to, onGone }} />,
+      }}
       banner={
         <>
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
-          <Banner online={online} />
+          <Banner online={online} io={io} send={bannerSend} places={heldPlaces} />
         </>
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
