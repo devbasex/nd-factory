@@ -13,8 +13,8 @@ import { isErrno } from "./state.ts";
 /** 公式の配布物の OS と CPU の名前（`node-v<版>-<名前>.tar.gz`）。WSL2 は Linux のものを使う */
 export const NODE_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"] as const;
 export type NodePlatform = (typeof NODE_PLATFORMS)[number];
-/** 同梱する Node.js の版と、OS と CPU ごとの配布物の SHA-256 */
-export type NodeDist = { version: string; sha256: Readonly<Record<NodePlatform, string>> };
+/** 同梱する Node.js の版と、OS と CPU ごとの配布物の SHA-256 と、同じ版の公式のイメージ（nd ランタイムのコンテナ。要約値で固定する） */
+export type NodeDist = { version: string; sha256: Readonly<Record<NodePlatform, string>>; image: string };
 
 /** 束ねるとき（scripts/bundle.ts）に、`.node-version` の版と公式の SHASUMS256.txt から入れる。束ねていないテストでは無い */
 declare const __ND_NODE_DIST__: NodeDist | undefined;

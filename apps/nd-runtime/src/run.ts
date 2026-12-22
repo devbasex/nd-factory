@@ -179,6 +179,8 @@ import {
   type SnapshotContainer,
   type SnapshotSession,
 } from "./status.ts";
+import { RUNNING_NODE } from "./node-switch.ts";
+import { createRuntimeContainer, RUNTIME_CONTAINER } from "./runtime-container.ts";
 import { isMachineStopped, type StopMark } from "./pc-stops.ts";
 import { createInterruptions } from "./interruptions.ts";
 import { APPLY_PENDING_FILE } from "./install.ts";
@@ -255,7 +257,7 @@ export type RunDeps = KeyDeps & {
   updateWatch?: RuntimeUpdaterDeps["watch"];
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
   node?: RuntimeUpdaterDeps["node"];
-  /** セッションのエディターの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */
+  /** セッションのエディターと、nd ランタイムのコンテナの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
@@ -402,7 +404,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let reserveKeeper: ReserveKeeper | null = typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null;
   const containersAllowed = (): boolean => reserveKeeper?.allowed() === true;
   const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
-  const collector = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed) };
+  const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
+  const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   const signal = deps.signal;
   const waker = createWaker(sleep);
   signal?.addEventListener("abort", () => waker.wake(), { once: true });
@@ -419,6 +422,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   const startedAtIso = new Date(now()).toISOString();
   logger.info("run_started", { version: deps.version });
+  /** 会話の収集を受け持つ nd ランタイムのコンテナ（runtime-container.ts）。動かない間は、収集コンテナへ `docker exec` を打つ */
+  const runtimeContainer = await createRuntimeContainer({
+    dir,
+    machineId: initial.machine_id ?? "",
+    version: deps.version,
+    image: (deps.node ?? RUNNING_NODE).dist?.image,
+    docker: sessionDocker,
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
+    removeCollector: async () => await sessionContainers.removeCollector(),
+    restoreCollector: async () => await sessionContainers.restoreCollector(),
+    now,
+    log: (kind, fields) => log(kind, fields),
+  });
+  const collector: CollectorContext = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed), part: runtimeContainer };
   // ファイルの変化では切り上げず、止める合図だけで切り上げる待ち
   const updateWaker = createWaker(sleep);
   signal?.addEventListener("abort", () => updateWaker.wake(), { once: true });
@@ -432,6 +450,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     signal,
     watch: deps.updateWatch,
     node: deps.node,
+    container: runtimeContainer,
     log,
   });
   let runtimeUpdateDue = await updater.begin();
@@ -763,8 +782,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
-  const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
-  const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
   const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, ...(deps.settingsCat === undefined ? {} : { cat: deps.settingsCat }), now, logger, offline: () => lastHeartbeatAtMs === null || now() - lastHeartbeatAtMs > OFFLINE_AFTER_MS });
   /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
@@ -783,6 +800,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     machineId: initial.machine_id ?? "",
     docker: sessionDocker,
     collectorName: collector.name,
+    collectorReplaced: runtimeContainer.open,
     bundlePath: collector.bundlePath,
     signal,
     now,
@@ -1383,7 +1401,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     handoffSender.keep(new Set(sessions.map((s) => s.session_id)));
     let changed = false;
     for (const { session_id } of sessions.filter((s) => s.state === "running")) {
-      const read = await readHandoffNote(collector.docker, collector.name, session_id, signal);
+      const read = await readHandoffNote(collector.docker, runtimeContainer.open() ? RUNTIME_CONTAINER : collector.name, session_id, signal);
       if (read === null || !handoffSender.update(session_id, read.handoffs)) continue;
       changed = true;
       // 本文と名前は残さない。上限を超えた文書の数だけを残す
@@ -1525,7 +1543,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       secretTransfersDue: !paused && secretTransfersDue,
       secretDeliveriesDue: !paused && secretDeliveries.length > 0,
       approvalDue: !paused && nextApproval() !== null,
-      runtimeUpdateDue,
+      runtimeUpdateDue: runtimeUpdateDue || updater.due(),
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
       resumesDue: !paused && resumes.due(),
@@ -2012,6 +2030,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       collectorKeptFor = startable;
       await sessionContainers.keepCollector();
     }
+    // サービスの応答を受けてから開く。起きられない新しい版の本体が、収集コンテナを消してから前の版へ戻ることを防ぐ
+    if (lastOkAtMs !== null) void runtimeContainer.keep();
     const containers = read === undefined ? undefined : { ...read, state: keeper.hostState(read.state) };
     if (containers?.state === "ready") {
       ndfAuths.refresh();
@@ -2782,6 +2802,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   } finally {
     socket.handle?.close();
     editorLinks.closeAll();
+    runtimeContainer.close();
     githubLinks.follow([]);
     stopWatching();
     stopPowerWatch?.();

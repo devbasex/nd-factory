@@ -1,0 +1,6 @@
+{
+  "term": "取り決めの版",
+  "context": "local",
+  "meaning": "nd ランタイムの本体と nd ランタイムのコンテナの通り道の形を表す整数。Docker の決めた操作を足すか形を変えたら 1 つ上げ、本体は今と 1 つ前の版を受ける。合わなければ本体を先に更新する",
+  "source": "docs/nd-factory/runtime-split.md"
+}

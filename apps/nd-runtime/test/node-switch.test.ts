@@ -40,7 +40,7 @@ async function fakeNodeArchive(version: string): Promise<{ url: string; sha256: 
   return { url, sha256: createHash("sha256").update(content).digest("hex") };
 }
 
-const distOf = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 } });
+const distOf = (version: string, sha256: string): NodeDist => ({ version, sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 }, image: "" });
 const unitPath = (): string => join(h.fake.home, ".config", "systemd", "user", "nd-runtime.service");
 const marker = async (): Promise<unknown> => JSON.parse(await readFile(join(h.dir, UPDATE_FILE), "utf8").catch(() => "null"));
 
