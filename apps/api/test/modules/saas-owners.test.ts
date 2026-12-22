@@ -120,7 +120,7 @@ describe("最初の SaaS オーナー", () => {
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
     expect(w.markOwners()).toBe(1);
     // 新しい環境は、通知のトグルの導入を終えた印を初めから持ち、既定の Off で始まる
-    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }]);
+    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }]);
     expect(w.saasRecords().map((r) => [r.actor.kind, r.actor.user_id, r.operation, r.saas])).toEqual([["human", first.item?.["user_id"], "sessions.create", [{ kind: "owner", user_id: first.item?.["user_id"], action: "add" }]]]);
   });
 
@@ -401,6 +401,7 @@ describe("フラグの値を変える", () => {
     expect(listed.items).toEqual([
       { name: "notice.web_push", kind: "ops", remove_by: null, global: { on: false, version: 2 }, users: [] },
       { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [{ user_id: B, display_name: "name-2", on: true, version: 1 }] },
+      { name: "onboarding", kind: "release", remove_by: "2027-03-21", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

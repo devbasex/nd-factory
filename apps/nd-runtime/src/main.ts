@@ -10,6 +10,7 @@ import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
+import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
@@ -75,6 +76,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
+  onboarding start|next|answer|finish        ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -320,6 +322,7 @@ const COMMANDS = new Map<string, Command>([
       return await sessionDockerfileCommand(rest[0], io);
     },
   ],
+  ["onboarding", async (rest, io) => await onboardingCommand(rest, io)],
   [
     "editor-files",
     async (rest, io, deps) => {

@@ -103,6 +103,71 @@ test("ミッションのセッションの開始のページに、前回の続�
   expect(w.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
+// オンボーディング（#1813。docs/nd-factory/onboarding.md の「入口」）。トグル onboarding が On のときだけ、新しく考えはじめる所を「新しく作る」に広げる
+const onboardingOn = (w: LocalWorld) => {
+  w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "onboarding", on: true }] } };
+  w.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e813" } };
+};
+const sentTexts = (w: LocalWorld) => w.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
+
+test("「新しく作る」のシナリオを押すと、作りたいものと一緒にすぐ会話へ送り、入力欄には入れない", async ({ page }) => {
+  const w = world();
+  opened(w);
+  onboardingOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const making = page.locator('[data-part="new-making"]');
+  await expect(making).toBeVisible();
+  await expect(page.locator('[data-part="new-thinking"]')).toHaveCount(0);
+  await expect(making.locator("[data-scenario]")).toHaveCount(3);
+  await expect(making.locator('[data-scenario="phone-game"]')).toContainText("スマホのゲーム");
+  // 「作りたいもの」は書かなくても始められる。書けば、AI はそこに答えのある問いを飛ばす
+  await making.getByLabel("作りたいもの（書かなくてもよい）").fill("上から落ちる岩をよけるゲーム");
+  await making.getByRole("button", { name: "ブラウザのゲーム" }).click();
+  await expect.poll(() => sentTexts(w)).toEqual([expect.objectContaining({ question_id: null, answers: ["シナリオ「ブラウザのゲーム」（browser-game）で始める\n作りたいもの: 上から落ちる岩をよけるゲーム"] })]);
+  await expect(page.locator(".nd-composer textarea")).toHaveValue("");
+});
+
+test("作りたいものを書かずにシナリオを押すと、シナリオだけを送る。考えはじめる道も残る", async ({ page }) => {
+  const w = world();
+  opened(w);
+  onboardingOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const making = page.locator('[data-part="new-making"]');
+  await making.getByRole("button", { name: "この会話で考えはじめる" }).click();
+  await expect(page.locator(".nd-composer textarea")).toHaveValue("新しいテーマを考えはじめます。まず、ねらいを一緒に決めてください");
+  expect(sentTexts(w)).toEqual([]);
+  await making.getByRole("button", { name: "自由" }).click();
+  await expect.poll(() => sentTexts(w)).toEqual([expect.objectContaining({ answers: ["シナリオ「自由」（free）で始める"] })]);
+});
+
+test("会話が消えても、新しいミッションのセッションの「前回の続き」から、そのテーマの続きを頼める", async ({ page }) => {
+  // 答えは theme.md と同じフォルダの requirements.md にあり、AI は案内に従って答えていない問いから続ける（会話の記録には頼らない）
+  const w = world();
+  opened(w);
+  onboardingOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const start = page.locator('[data-part="mission-start"]');
+  await expect(start.locator('[data-part="new-making"]')).toBeVisible();
+  await start.getByRole("button", { name: "続きを考える" }).click();
+  await expect(page.locator(".nd-composer textarea")).toHaveValue(CONTINUE);
+  expect(sentTexts(w)).toEqual([]);
+});
+
+test("トグル onboarding が Off なら、「新しく作る」を出さず、今の「新しく考えはじめる」のまま", async ({ page }) => {
+  const w = world();
+  opened(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+  await expect(page.locator('[data-part="new-thinking"]')).toBeVisible();
+  await expect(page.locator('[data-part="new-making"]')).toHaveCount(0);
+});
+
 test("テーマのページは文書を読む所だけで、「このテーマで続ける」でミッションのセッションを始め、続きを頼む文が会話の入力欄に入る", async ({ page }) => {
   const w = world();
   w.replies["consultations.create"] = { ok: true, item: { session_id: SESSION, state: "preparing" } };

@@ -21,7 +21,7 @@ NDF の設定を、スコープ（ユーザー・所有PC・リポジトリ）�
 | 値の変更 | `apps/web/src/screens/ndf-settings-edit.tsx` | 入力欄・削除の後に効く値と「元に戻す」・反映の様子・ためたリポジトリの変更・最近の変更 |
 | 書けるかの規則 | `packages/core/src/ndf-setting.ts` | フロント・API・nd ランタイムが同じ関数で断る |
 | 操作の形 | `packages/contracts/src/operations/ndf-settings.ts` | `ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create` の入力と応答 |
-| 行の形 | `packages/contracts/src/rows/local.ts` | [保存するもの](#保存するもの) の行 |
+| 行の形 | `packages/contracts/src/rows/local/ndf-settings.ts`・`ndf-setting-changes.ts` | [保存するもの](#保存するもの) の行 |
 | API の読む処理 | `apps/api/src/modules/local/ndf-settings.ts` | フロントへ返す・見ている場所を覚える・届いた値を残す |
 | API の変える処理 | `apps/api/src/modules/local/ndf-setting-changes.ts` | 変更を残す・取り下げる・PC へ渡す・結果を受ける |
 | API のリポジトリの変更 | `apps/api/src/modules/local/ndf-setting-pulls.ts` | 変更のまとまりを残す・PC へ渡す・Pull Request の番号と状態を受ける |
@@ -212,6 +212,7 @@ sequenceDiagram
 - PC で `ndf settings` を打つか手で直した `pc.json` の値も、動いているコンテナへ渡す。PC に初めからファイルの無いスコープは渡さず、コンテナにある値に触れない。渡した後にファイルが消えたら、コンテナの値も空にする
 - **一時停止の間は、変更を受け取らず、動いているコンテナへの受け渡しも読み取りもしない**。再開すると反映する。会話と同じく、止めている間は手元のことを外へ出さない
 - **PC の `user.json` は、届いた全体で置き換える**。手で書いた値は、ユーザーの設定を初めて保存したときに消える。フロントは、保存の前に、そのキーの PC にだけある値を見せる
+- **SaaS 管理ページで決めた NDF のフラグ（`features.<名前>`）も、ユーザーのスコープで渡す**。届く全体には、本人の値と合わせたフラグが入る。ハートビートで届いたときは、`user.json` のうちそのフラグだけを書き換える。正本には足さないので、ndf設定のページの「ユーザー」には本人が書いた値だけが出る（[NDF のフラグ](saas-admin.md#ndf-のフラグ)）
 - PC のファイルの場所は、`install` を打ったときの [`XDG_CONFIG_HOME`](machines.md#道具とログイン) に従う
 
 ### リポジトリの変更

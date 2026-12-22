@@ -1,6 +1,7 @@
-import { localSessionKey, SESSION_NAME_MAX, type LocalSessionRow, type SessionContainerRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { localSessionKey, SESSION_NAME_MAX, type SessionContainerRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import type { ListedSessionRow } from "./rows.ts";
 
 // セッションの名前の決め方（docs/nd-factory/detail/local-conversation.md の「名前と短いセッション ID」）。
 // 人が名前を決めずに始めたセッションには、リポジトリの名前と始めた時刻を一度だけ付け、その後は自動で変えない
@@ -21,7 +22,7 @@ export function startedName(repository: string, startedAt: string, timeZone: str
  * 人が決めた名前としてそのまま使う。会話の行が無いかタイトルが無ければ、始めたときの名前にする。
  * タイトルはもう形に無いので、会話の行を保存の形のまま読む
  */
-export async function legacyName(db: Db, row: SessionContainerRow, conversations: readonly LocalSessionRow[], timeZone: string): Promise<string> {
+export async function legacyName(db: Db, row: SessionContainerRow, conversations: readonly ListedSessionRow[], timeZone: string): Promise<string> {
   const organizers = conversations
     .filter((c) => c.container_id === row.session_id && c.role === "organizer" && c.agent_id === undefined)
     .sort((a, b) => b.started_at.localeCompare(a.started_at));

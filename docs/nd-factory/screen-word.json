@@ -1772,7 +1772,7 @@
       ]
     },
     "apps/web/src/ui/app-frame.tsx": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -2229,7 +2229,7 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 4,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2256,14 +2256,13 @@
       ]
     },
     "docs/nd-factory/detail/contracts.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "old_mark",
-        "pending"
+        "old_mark"
       ]
     },
     "docs/nd-factory/detail/decisions.md": {
-      "lines": 87,
+      "lines": 84,
       "reasons": [
         "pending"
       ]
@@ -2353,10 +2352,9 @@
       ]
     },
     "docs/nd-factory/detail/users-and-teams.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "physical",
-        "pending"
+        "physical"
       ]
     },
     "docs/nd-factory/detail/verify-browser.md": {
@@ -2365,16 +2363,11 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/web-data.md": {
-      "lines": 46,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 77,
+      "lines": 13,
       "reasons": [
-        "pending"
+        "pending",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/web-routes.md": {
@@ -2384,9 +2377,10 @@
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 50,
+      "lines": 6,
       "reasons": [
-        "pending"
+        "pending",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/work-repository.md": {
@@ -3192,8 +3186,98 @@
         "pending"
       ]
     },
-    "packages/contracts/src/rows/local.ts": {
-      "lines": 46,
+    "packages/contracts/src/rows/local/consultations.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/conversation-ids.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/conversations.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/dev-containers.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/inputs.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/machines.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-auths.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-setting-changes.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-settings.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/registrations.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/runtime-updates.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-containers.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-handoffs.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-numbers.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-problems.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local/session-queues.ts": {
+      "lines": 6,
       "reasons": [
         "pending"
       ]

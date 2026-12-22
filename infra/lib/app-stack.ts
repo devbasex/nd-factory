@@ -63,7 +63,7 @@ import {
   applyTags,
   idpResponseUrl,
   loginDomainUrl,
-  ndRuntimeDownloadName,
+  ndRuntimeContainerDownloadName, ndRuntimeDownloadName,
   ndSetupDownloadName,
   resourceName as resourceNameOf,
   secretName,
@@ -109,6 +109,9 @@ const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/d
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
 const ND_SETUP_FILE = "nd-setup.sh";
+// 同じ隣に書く、nd ランタイムのコンテナの部分（#1765）と、その 1 行目のバージョンと取り決めの版
+const ND_RUNTIME_CONTAINER_FILE = "nd-runtime-container.mjs";
+const ND_RUNTIME_CONTAINER_VERSION_LINE = /^\/\/ nd-runtime-container (\d+\.\d+\.\d+) protocol (\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 // まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
@@ -143,7 +146,7 @@ const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUse
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
 // チケットの表（セッションのエディター）の読み書き。索引を持たず、行を鍵で読み書きするだけ
 const EDITOR_TABLE_ACTIONS = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
-const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
+const TABLE_ACTIONS = ["GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 // 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
 const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
 
@@ -352,6 +355,8 @@ export class AppStack extends Stack {
       entry: API_ENTRY,
       // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      // 256 MB では使用量が上限に近く、割り当ての CPU も足りずに表の応答を期限までに受けきれない（#1901）
+      memorySize: 512,
       environment: {
         ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
         [env.userPoolId]: userPool.userPoolId,
@@ -811,7 +816,7 @@ export class AppStack extends Stack {
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない。
-  // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）も同じ決まりで置く
+  // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）と、コンテナの部分（#1765）も同じ決まりで置く
   private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string } } {
     let content: Buffer;
     try {
@@ -825,12 +830,19 @@ export class AppStack extends Stack {
     } catch {
       throw new Error(`登録のスクリプトが無い: ${join(dirname(props.bundlePath), ND_SETUP_FILE)}（npm run build:web を打ってからやり直す）`);
     }
+    let containerContent: Buffer;
+    try {
+      containerContent = readFileSync(join(dirname(props.bundlePath), ND_RUNTIME_CONTAINER_FILE));
+    } catch {
+      throw new Error(`nd ランタイムのコンテナの部分が無い: ${join(dirname(props.bundlePath), ND_RUNTIME_CONTAINER_FILE)}（npm run build:web を打ってからやり直す）`);
+    }
     const sha256 = createHash("sha256").update(content).digest("hex");
     const name = ndRuntimeDownloadName(sha256);
+    const containerSha256 = createHash("sha256").update(containerContent).digest("hex");
     const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
     const setupName = ndSetupDownloadName(setupSha256);
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
+      sources: [Source.data(name, content.toString("utf8")), Source.data(ndRuntimeContainerDownloadName(containerSha256), containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
@@ -839,7 +851,9 @@ export class AppStack extends Stack {
     // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
     const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
     if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
-    this.addMetadata(RELEASE_METADATA, { version, sha256 });
+    const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
+    if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
+    this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
     return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 } };
   }
 

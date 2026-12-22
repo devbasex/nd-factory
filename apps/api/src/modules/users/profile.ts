@@ -24,6 +24,15 @@ function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "l
   return (CONVERSATION_LANGUAGES as readonly string[]).includes(locale) ? (locale as ConversationLanguage) : DEFAULT_LOCALE;
 }
 
+/** 利用者の設定の値。選んでいないものは読み出しの既定で補う */
+export const profileOf = (user: UserRow) => ({
+  display_name: user.display_name,
+  locale: user.language ?? DEFAULT_LOCALE,
+  conversation_language: conversationLanguageOf(user),
+  time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
+  color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+});
+
 // 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。session-containers.md の「対話の言語」）
 export async function conversationLanguageOfUser(db: Db, userId: string): Promise<ConversationLanguage | null> {
   const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
@@ -88,11 +97,7 @@ export const usersGetHandler =
         ok: true,
         item: {
           user_id: user.user_id,
-          display_name: user.display_name,
-          locale: user.language ?? DEFAULT_LOCALE,
-          conversation_language: conversationLanguageOf(user),
-          time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
-          color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+          ...profileOf(user),
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,

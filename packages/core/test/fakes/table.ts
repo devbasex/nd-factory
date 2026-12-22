@@ -155,6 +155,11 @@ export function fakeTable() {
       const row = tableOf(table).get(rowKey(key));
       return row === undefined ? null : (structuredClone(row) as StoredRow);
     },
+    async getMany(table, keys, consistent, columns) {
+      if (new Set(keys.map(rowKey)).size !== keys.length) throw validationError("Provided list of item keys contains duplicates");
+      const rows = await Promise.all(keys.map((key) => db.get(table, key, consistent)));
+      return rows.flatMap((row) => (row === null ? [] : [Object.fromEntries(columns.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])))]));
+    },
     async query(table, keyCond, opts) {
       const items = [...tableOf(table).values()].filter((row) => matchesKey(row, keyCond)).sort(bySortKey(keyCond.sort?.column ?? "sk"));
       if (opts.descending === true) items.reverse();

@@ -1,1 +1,1 @@
-| 業務の画面 | [detail/web-screens.md](detail/web-screens.md) |
+| 業務のページ | [detail/web-screens.md](detail/web-screens.md) |

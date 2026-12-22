@@ -12,6 +12,8 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
+import { reasonText, scopeName } from "../ndf-settings-scope.ts";
+import { valueText } from "../ndf-settings-view.ts";
 import { SettingsFrame } from "../settings/settings-frame.tsx";
 import { classifyRead, handleAuthReply, type ReadSpec, type ScreenReadView, useScreenRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
@@ -33,6 +35,7 @@ const ITEMS: readonly { id: Item; key: MessageKey }[] = [
   { id: "owners", key: "settings.saas.items.owners" },
   { id: "history", key: "settings.saas.items.history" },
 ];
+const KIND_KEYS: Readonly<Record<Flag["kind"], MessageKey>> = { ops: "settings.saas.flags.kind.ops", release: "settings.saas.flags.kind.release", ndf: "settings.saas.flags.kind.ndf" };
 const RETURN_TO = "/admin";
 const onOff = (on: boolean) => (on ? "On" : "Off");
 // 呼び名が空の利用者は、ID で見分ける
@@ -146,12 +149,17 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
   const [open, setOpen] = useState(false);
   const [who, setWho] = useState("");
   const [value, setValue] = useState<"on" | "off">("on");
-  // 定義に無い名前（新しい版が足したフラグ）は、名前だけを出す
+  // NDF のフラグの説明は、マシンの NDF の定義のまま。定義に無い名前（新しい版が足したフラグ）は、名前だけを出す
   const definition = (FEATURE_FLAGS as Readonly<Record<string, { descriptionKey: string }>>)[flag.name];
-  const text = definition === undefined ? flag.name : t(definition.descriptionKey as MessageKey);
+  const { ndf } = flag;
+  const text = ndf !== undefined ? ((i18n.locale === "en" ? ndf.description_en : null) ?? ndf.description) || flag.name : definition === undefined ? flag.name : t(definition.descriptionKey as MessageKey);
+  // どのマシンの NDF の定義にも無いフラグは、値を外すことだけができる
+  const locked = ndf?.editable === false;
   const on = flag.global?.on ?? false;
   const update = (values: { level: "global" | "user"; value: "on" | "off" | "unset"; user_id?: string }, version: number | null, done: Parameters<SettingsAction["run"]>[3], onDone?: () => void) =>
     action.run("saas_flags.update", { level: values.level, value: values.value }, { ids: { name: flag.name, ...(values.user_id === undefined ? {} : { user_id: values.user_id }) }, check: { version } }, done, onDone);
+  const setGlobal = (next: "on" | "off" | "unset") =>
+    update({ level: "global", value: next }, flag.global?.version ?? null, next === "unset" ? { key: "settings.saas.flags.ndf.unsetDone", params: { name: text } } : { key: "settings.saas.flags.switched", params: { name: text, value: onOff(next === "on") } });
   const add = async () => {
     const user = await findUser(client, io, action, who);
     if (user === null) return;
@@ -164,24 +172,45 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
         <div>
           <strong>{text}</strong> <code>{flag.name}</code>
           <p className="nd-note">
-            <span data-part="kind">{t(flag.kind === "ops" ? "settings.saas.flags.kind.ops" : "settings.saas.flags.kind.release")}</span>
+            <span data-part="kind">{t(KIND_KEYS[flag.kind])}</span>
             {" ・"}
             {t("settings.saas.flags.usersCount", { count: flag.users.length })}
             {flag.remove_by === null ? null : ` ・${t("settings.saas.flags.removeBy", { date: formatDate(flag.remove_by, i18n) })}`}
           </p>
         </div>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={on}
-          disabled={!online || action.busy}
-          aria-label={t("settings.saas.flags.globalOf", { name: text })}
-          onChange={(event) => {
-            const next = event.target.checked;
-            update({ level: "global", value: next ? "on" : "off" }, flag.global?.version ?? null, { key: "settings.saas.flags.switched", params: { name: text, value: onOff(next) } });
-          }}
-        />
+        {ndf !== undefined ? null : (
+          <input
+            type="checkbox"
+            role="switch"
+            checked={on}
+            disabled={!online || action.busy}
+            aria-label={t("settings.saas.flags.globalOf", { name: text })}
+            onChange={(event) => setGlobal(event.target.checked ? "on" : "off")}
+          />
+        )}
       </div>
+      {ndf === undefined ? null : (
+        <>
+          {/* 「決めない」と Off は違う（Off はほかのスコープの On も止める）ので、2 択のスイッチにしない */}
+          <SelectField
+            label={t("settings.saas.flags.globalOf", { name: flag.name })}
+            value={flag.global === null ? "unset" : flag.global.on ? "on" : "off"}
+            options={[
+              { value: "unset", label: t("settings.saas.flags.ndf.unset") },
+              { value: "on", label: "On", disabled: locked },
+              { value: "off", label: "Off", disabled: locked },
+            ]}
+            disabled={!online || action.busy || (locked && flag.global === null)}
+            onChange={(v) => setGlobal(v === "on" ? "on" : v === "off" ? "off" : "unset")}
+          />
+          {locked ? (
+            <p className="nd-note" data-part="ndf-locked">
+              {t("settings.saas.flags.ndf.locked")}
+            </p>
+          ) : null}
+          <NdfReadings readings={ndf.readings} />
+        </>
+      )}
       {/* 運用のトグル（外へ出るもの）は、切り替えに確認を出さない代わりに、取り消せないことをいつも書く */}
       {flag.kind === "ops" ? (
         <p className="nd-note" data-part="ops-warning">
@@ -214,12 +243,33 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
         <TextField label={t("settings.saas.who")} value={who} onChange={setWho} />
         <SelectField label={t("settings.saas.flags.value")} value={value} options={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} onChange={(v) => setValue(v === "off" ? "off" : "on")} />
         <p>
-          <Button needsConnection={!online} disabled={action.busy || who.trim() === ""} onClick={() => void add()}>
+          <Button needsConnection={!online} disabled={action.busy || locked || who.trim() === ""} onClick={() => void add()}>
             {t("settings.saas.flags.add")}
           </Button>
         </p>
       </div>
     </li>
+  );
+}
+
+/** 自分のマシンごとの、NDF が答えた今の値・決めたスコープ・使わなかった値。ここでは計算しない */
+function NdfReadings({ readings }: { readings: NonNullable<Flag["ndf"]>["readings"] }) {
+  const { t } = useI18n();
+  if (readings.length === 0) return null;
+  return (
+    <ul className="nd-note" data-part="ndf-readings">
+      {readings.map(({ machine_id, machine_name, setting }) => (
+        <li key={machine_id}>
+          {t("settings.saas.flags.ndf.reading", { machine: machine_name, value: valueText(t, setting, null), scope: scopeName(t, setting.scope) })}
+          {setting.unused.map((unused, index) => (
+            <span key={index} data-part="unused">
+              {" ・"}
+              {t("settings.saas.flags.ndf.unused", { scope: scopeName(t, unused.scope), value: valueText(t, unused, null), reason: reasonText(t, unused.reason) })}
+            </span>
+          ))}
+        </li>
+      ))}
+    </ul>
   );
 }
 

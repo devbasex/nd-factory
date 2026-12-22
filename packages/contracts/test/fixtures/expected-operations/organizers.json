@@ -1,0 +1,14 @@
+{
+  "operations": {
+    "organizers.list": {},
+    "organizers.get": {},
+    "organizers.create": { "sameTarget": "item" },
+    "organizers.close": { "sameTarget": ["organizer_id"] },
+    "organizers.resume": { "sameTarget": ["organizer_id"] },
+    "organizer_messages.list": {},
+    "organizer_messages.create": { "sameTarget": "item" },
+    "organizer_messages.withdraw": { "sameTarget": ["message_id"] },
+    "issue_requests.create": { "pending": true },
+    "machine.organizer_wipes.create": { "pending": true }
+  }
+}

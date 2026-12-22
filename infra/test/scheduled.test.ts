@@ -27,7 +27,7 @@ describe("addLocalPurgeSchedule", () => {
   const template = build();
 
   it("rate 10 分のスケジュールが、定期ジョブの関数を指す", () => {
-    // もう 1 つは、まとめて受け取る通知先へ送る関数のスケジュール（app-stack.test.ts が確かめる）
+    // もう 1 つは、まとめて受け取る通知先へ送る関数のスケジュール（app-stack/ のテストが確かめる）
     const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] !== "acme-test-notify-digest");
     expect(schedules).toHaveLength(1);
     const schedule = schedules[0]!.Properties ?? {};

@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type MachineStopMark, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
@@ -12,7 +12,6 @@ import {
   DISMISSED_RUNS_MAX,
   FAILURE_TEXT_MAX,
   type LocalInputRow,
-  type LocalSessionRow,
   type MachineRow,
   missionBranch,
   QUEUE_REASON_MAX,
@@ -27,6 +26,7 @@ import {
   ndfValuesKey,
   sessionQueueCodec,
   sessionQueueKey,
+  type MachineStopMark,
   type SessionQueue,
   type SessionQueueRow,
   type UnsavedWork,
@@ -39,6 +39,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
+import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
@@ -49,7 +50,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
-import { ANY, readSessions } from "./rows.ts";
+import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -130,6 +131,8 @@ async function startable(ctx: CheckContext, machine: MachineRow, projectId: stri
   const allowed = await allowedRepository(ctx.db, machine, projectId, repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
   const { teamId } = allowed;
+  // 休ませている PC は、つながっていなくても、戻せば始められる
+  if (isResting(machine)) return refuse(409, "machine_stopped");
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
@@ -666,7 +669,7 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
   // 席を失ったチームのエディターも閉じる
   if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
-  let conversations: readonly LocalSessionRow[] | undefined;
+  let conversations: readonly ListedSessionRow[] | undefined;
   for (const row of sessions === undefined ? [] : rows) {
     if (seatless.has(row.session_id) || row.instruction !== null) continue;
     const reported = sessions?.find((s) => s.session_id === row.session_id);
@@ -681,7 +684,7 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
 /**
  * nd ランタイムが頼んだ、満杯で Docker が止まる前に動いていたセッションの再開（#1762。storage-reserve.md の「止まる前のセッションの再開」）。containersHeartbeat で行を合わせた後に呼ぶ。
  * 人が再開を押したときと同じ照らしを、今渡している組のまま通す。断ったら停止中のまま理由を残す。人が止めたか、ほかの指示の出たセッションは再開しない。
- * settled は済んだもので、載せないもの（コンテナを使えない・書き込みが外れた）は nd ランタイムが頼み直す。started は始める指示を出したか
+ * settled は済んだもので、載せないもの（コンテナを使えない・PC を休ませている・書き込みが外れた）は nd ランタイムが頼み直す。started は始める指示を出したか
  */
 export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessionIds: readonly string[]): Promise<{ readonly settled: string[]; readonly started: boolean }> {
   const settled: string[] = [];
@@ -697,7 +700,8 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
       continue;
     }
     const { result, writes } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
-    if (!result.ok && result.reason === "containers_unavailable") continue;
+    // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
+    if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) continue;
     const items = result.ok ? writes : [patched(row, { problem: { code: "resume_refused", text: String(result.reason) } }, ctx.clock.iso(), ["fell_at"])];
     if (!(await writeAtomically(ctx.db, items)).ok) continue;
     settled.push(sessionId);
@@ -739,7 +743,7 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
  * 失敗の行は、コンテナが動いていて今の会話も動いているときだけ動いている扱いに戻し、失敗の理由は知らせとして残す（#1602）。
  * 止まっているか消えたか、会話が起きていなければ、失敗のままにする
  */
-function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly LocalSessionRow[], nowMs: number): Patch | null {
+function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly ListedSessionRow[], nowMs: number): Patch | null {
   if (row.state === "failed") return actual === "running" && isConversationLive(row, conversations, nowMs) ? { state: "running" } : null;
   if ((row.state !== "running" && row.state !== "stopped") || actual === row.state) return null;
   return actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual, ...(actual === "stopped" ? { fell_at: new Date(nowMs).toISOString() } : {}) };
@@ -749,7 +753,7 @@ function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | u
 const standbyPatch = (row: SessionContainerRow, reported: string | null | undefined): Patch | null => (reported === undefined || (row.standby_at ?? null) === reported ? null : { standby_at: reported });
 
 // 今の会話が、最後に始めるか再開した後に始まり、終わっていないか。止める前の会話は数えない
-function isConversationLive(row: SessionContainerRow, conversations: readonly LocalSessionRow[], nowMs: number): boolean {
+function isConversationLive(row: SessionContainerRow, conversations: readonly ListedSessionRow[], nowMs: number): boolean {
   const conversation = conversationOf({ ...row, state: "running" }, conversations, nowMs);
   return conversation !== null && conversation.state?.kind !== "ended" && conversation.started_at >= (row.resumed_at ?? row.created_at);
 }
@@ -882,7 +886,7 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
     triaged.push({ container, queue: (await readQueue(db, machineId, container.session_id, nowMs))?.queue ?? null });
   }
   // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
-  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
+  let read: { sessions: readonly ListedSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
   for (const { container, queue } of triaged) {
     const failing = queue !== null && queueFailures(queue, nowMs).length > 0;
     if (failing) read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };

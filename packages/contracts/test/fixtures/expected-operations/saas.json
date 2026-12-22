@@ -1,0 +1,14 @@
+{
+  "features": {
+    "F47": "SaaS 管理の操作（#1751）"
+  },
+  "operations": {
+    "saas_users.get": {},
+    "saas_flags.list": {},
+    "saas_flags.update": { "sameTarget": ["name", "level", "user_id"] },
+    "saas_owners.list": {},
+    "saas_owners.add": { "sameTarget": ["user_id"] },
+    "saas_owners.remove": { "sameTarget": ["user_id"] },
+    "saas_audit_records.list": {}
+  }
+}

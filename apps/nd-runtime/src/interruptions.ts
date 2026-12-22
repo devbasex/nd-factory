@@ -1,5 +1,5 @@
-import { BROKEN_REPOSITORIES_MAX, BROKEN_REPOSITORY_NAME_MAX, type HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
-import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
+import { BROKEN_REPOSITORIES_MAX, BROKEN_REPOSITORY_NAME_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import type { Logger } from "@nd-factory/core/log";
 import type { CommandRunner } from "./command.ts";
 import { forceStopSessions, isMachineStopped, readRunning, readStopMark, type SessionStopDeps, settleStart, type StopMark, writeRunning } from "./pc-stops.ts";
@@ -56,8 +56,8 @@ export type Interruptions = {
   instructed(instructions: readonly { readonly session_id: string; readonly kind: string }[]): void;
   /** ハートビートに載せる印の写し。休ませた印があればそのまま、起こすセッションがあれば、確かめを済ませてから starting の写しにする。無ければ null */
   copy(reading: HeartbeatContainers | undefined): Promise<StopMark | null>;
-  /** サーバーが、送った写しの再開を受けた（応答の stop_seen） */
-  settled(seen: number): Promise<void>;
+  /** サーバーが、送った写しの再開を受けた（応答の stop_seen）。印か写しを消し、次のハートビートで知らせる必要があれば真 */
+  settled(seen: number): Promise<boolean>;
   /** OS が終わる。動いているセッションを `deadline` までに強制で止める。利用者が休ませていれば何もしない */
   osEnding(deadline: Promise<void>): Promise<void>;
 };
@@ -188,10 +188,11 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       return sent;
     },
     settled: async (seen) => {
-      await settleStart(dir, seen);
-      if (sent?.generation !== seen) return;
+      const removed = await settleStart(dir, seen);
+      if (sent?.generation !== seen) return removed;
       for (const id of [...sent.sessions, ...(sent.broken ?? []).map((b) => b.session_id)]) forget(id);
       sent = null;
+      return true;
     },
     osEnding: async (deadline) => {
       if (await isMachineStopped(dir)) return;

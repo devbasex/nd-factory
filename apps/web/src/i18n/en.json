@@ -1963,7 +1963,12 @@
         "openTheme": "Open theme",
         "dismiss": "Not now"
       },
-      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together"
+      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together",
+      "makeTitle": "Make something new",
+      "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
+      "wish": "What you want to make (optional)",
+      "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
+      "wishLine": "What I want to make: {{text}}"
     }
   },
   "fields": {
@@ -4274,7 +4279,8 @@
         "empty": "There are no feature toggles",
         "kind": {
           "release": "Release",
-          "ops": "Ops"
+          "ops": "Ops",
+          "ndf": "NDF"
         },
         "usersCount": "{{count}} per-user settings",
         "removeBy": "Remove by {{date}}",
@@ -4290,7 +4296,14 @@
         "add": "Add",
         "switched": "Turned {{name}} {{value}} for everyone.",
         "added": "Added {{value}} for {{name}}.",
-        "removed": "Deleted the per-user setting. The value for everyone applies."
+        "removed": "Deleted the per-user setting. The value for everyone applies.",
+        "ndf": {
+          "unset": "Not set (NDF default or another scope)",
+          "unsetDone": "Cleared the value for everyone of {{name}}.",
+          "locked": "No NDF on your PCs defines this flag, so it can only be cleared.",
+          "reading": "{{machine}}: now {{value}} (decided by {{scope}})",
+          "unused": "{{scope}} {{value}}: {{reason}}"
+        }
       },
       "owners": {
         "empty": "There are no SaaS Owners",
