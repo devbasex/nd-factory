@@ -1039,7 +1039,7 @@
       ]
     },
     "apps/web/src/i18n/ja.json": {
-      "lines": 19,
+      "lines": 16,
       "reasons": [
         "physical",
         "other_product"
@@ -1049,6 +1049,12 @@
       "lines": 1,
       "reasons": [
         "pending"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/settings/machines.json": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
       ]
     },
     "apps/web/src/offline/authz-generation.ts": {

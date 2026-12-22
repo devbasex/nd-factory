@@ -1,0 +1,12 @@
+{
+  "settings": {
+    "tabs": {
+      "label": "設定の区分",
+      "me": "アカウント",
+      "machines": "所有PC",
+      "team": "チーム",
+      "ndf": "ndf設定",
+      "saas": "SaaS 管理"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "settings": {
+    "me": {
+      "profile": "一般",
+      "noName": "表示名なし",
+      "logins": "サインイン方法",
+      "notifications": "通知",
+      "notificationsNone": "フロントを開いていないときも、承認の依頼などを受け取れます",
+      "notificationsCount_one": "通知先 {{count}} 件",
+      "notificationsCount_other": "通知先 {{count}} 件",
+      "domains": "許可されたドメイン",
+      "domainsNone": "外部のリンクは、開く前に毎回行き先を確認します",
+      "domainsCount_one": "{{count}} 件のドメインを確認せずに開きます",
+      "domainsCount_other": "{{count}} 件のドメインを確認せずに開きます",
+      "delegations": "Personal Access Token",
+      "delegationsCount_one": "有効な Personal Access Token {{count}} 件",
+      "delegationsCount_other": "有効な Personal Access Token {{count}} 件",
+      "teams": "所属チーム",
+      "teamsLead": "チームを作成するか、招待リンクから参加してください。",
+      "manage": "管理",
+      "view": "表示",
+      "leave": "抜ける",
+      "leaveTitle": "チームから抜ける",
+      "leaveBody": "{{name}} から抜けます。チームのプロジェクトとセッションは見えなくなります。戻るには、もう一度招待してもらってください。最後のオーナーは抜けられません。",
+      "left": "チームから抜けました",
+      "work": "ndf-home",
+      "workNone": "未登録",
+      "workRegistered": "登録済み",
+      "deleteAccount": "退会",
+      "deleteAccountValue": "アカウントと個人のデータを消します",
+      "deleteLead": "退会すると、次のものを消します。元に戻せません。",
+      "deleteItems": {
+        "profile": "表示名・言語・タイムゾーンなどの設定",
+        "logins": "サインイン方法と、受け取ったメールアドレス（{{labels}}）",
+        "teams": "所属チームのメンバーの登録（{{names}}）",
+        "noTeams": "所属チームのメンバーの登録（ありません）",
+        "machines": "登録した PC と、PC の会話の記録",
+        "others": "通知先・許可されたドメイン・シークレット"
+      },
+      "deleteKept": "チームのプロジェクトと監査ログは残ります。監査ログからは、あなたの名前とメールアドレスを読めなくなります。",
+      "deleteOwned": "オーナーが自分だけのチームがあると退会できません。{{names}} は、先に別の人をオーナーにするか、チームを消してください。",
+      "deleteAction": "退会する",
+      "deleteTitle": "退会する",
+      "deleteBody": "次のものを消します。元に戻せません。同じアカウントでサインインし直すと、新しい利用者として始まり、前のチームと PC は見えません。",
+      "deleted": "退会しました。サインアウトします"
+    }
+  }
+}
