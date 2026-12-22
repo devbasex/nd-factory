@@ -15234,6 +15234,7 @@
                             "project_image",
                             "container",
                             "repository",
+                            "sidecar",
                             "handoff",
                             "secrets",
                             "claude",

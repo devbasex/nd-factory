@@ -2816,6 +2816,7 @@
           "project_image": "プロジェクトのイメージを用意",
           "container": "コンテナを作成",
           "repository": "リポジトリをクローン",
+          "sidecar": "Docker のサイドカーを起動",
           "handoff": "引継ぎ文書を置く",
           "secrets": "シークレットを受け取り",
           "claude": "Claude を起動",

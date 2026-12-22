@@ -81,6 +81,8 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** 前の版を片付けるイメージの名前 */
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
+/** セッションの利用者（イメージの USER）。作業場所の持ち主 */
+const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
@@ -974,11 +976,17 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- 短いセッション ID の一覧 ----
 
-  /** root で、コンテナの中の読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
-  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => {
+  /**
+   * `user` で、コンテナの中のファイルを `text` にする。空の文字列なら消す。置けたら真。
+   * セッションのコンテナは `--cap-drop ALL` で動くので、0 番でも能力が無く、root の持つ場所にしか書けない。セッションの利用者の持つ場所（作業場所）は、その利用者で書く（#1886）
+   */
+  const writeFileAs = async (user: string, container: string, path: string, text: string): Promise<CommandResult | null> => {
     const command = text === "" ? ["rm", "-f", path] : ["sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))];
-    return await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    return await docker(["exec", "--interactive", "--user", user, container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   };
+
+  /** root で、コンテナの中の読むだけのファイル（root の持つ場所にあるもの）を `text` にする。空の文字列なら消す。置けたら真 */
+  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => (await writeFileAs("0", container, path, text))?.code === 0;
 
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
@@ -1225,7 +1233,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
     if (found?.running !== true) {
       // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
-      if (!(await writeRootFile(names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG))) throw new SessionFailure("container_failed", "");
+      // 置き場（/work/.nd/run）はセッションの利用者のものなので、その利用者で置く
+      const placed = await writeFileAs(SESSION_USER, names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
+      if (placed?.code !== 0) throw new SessionFailure("container_failed", placed === null ? "" : textOf(placed));
       await deps.beforeSidecar?.(sessionId);
       await must("container_failed", ["start", names.sidecar]);
       // 強制終了の数は、起動のたびに 0 から始まる
@@ -1606,6 +1616,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
     const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
     if (cloned.includes("docker: yes")) {
+      step("sidecar");
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
     }
