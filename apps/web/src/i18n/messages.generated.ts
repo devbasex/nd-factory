@@ -1,6 +1,5 @@
 // 翻訳のファイルから scripts/build-messages.ts が作る。手で直さない
 
-import enRest from "./en.json";
 import enCommonAccount from "./messages/en/common/account.json";
 import enCommonCommon from "./messages/en/common/common.json";
 import enCommonDocuments from "./messages/en/common/documents.json";
@@ -15,6 +14,24 @@ import enCommonSignin from "./messages/en/common/signin.json";
 import enCommonStorage from "./messages/en/common/storage.json";
 import enCommonTeam from "./messages/en/common/team.json";
 import enCommonWrite from "./messages/en/common/write.json";
+import enLocalApproval from "./messages/en/local/approval.json";
+import enLocalAsk from "./messages/en/local/ask.json";
+import enLocalControl from "./messages/en/local/control.json";
+import enLocalEditor from "./messages/en/local/editor.json";
+import enLocalGithub from "./messages/en/local/github.json";
+import enLocalList from "./messages/en/local/list.json";
+import enLocalMachines from "./messages/en/local/machines.json";
+import enLocalMessage from "./messages/en/local/message.json";
+import enLocalOutline from "./messages/en/local/outline.json";
+import enLocalPanel from "./messages/en/local/panel.json";
+import enLocalQueue from "./messages/en/local/queue.json";
+import enLocalRender from "./messages/en/local/render.json";
+import enLocalSafety from "./messages/en/local/safety.json";
+import enLocalSessionActions from "./messages/en/local/session-actions.json";
+import enLocalSession from "./messages/en/local/session.json";
+import enLocalStart from "./messages/en/local/start.json";
+import enLocalStatus from "./messages/en/local/status.json";
+import enLocalVerify from "./messages/en/local/verify.json";
 import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json";
 import enScreensApprovals from "./messages/en/screens/approvals.json";
 import enScreensAudit from "./messages/en/screens/audit.json";
@@ -103,7 +120,6 @@ import jaSettingsTabs from "./messages/ja/settings/tabs.json";
 import jaSettingsTeam from "./messages/ja/settings/team.json";
 
 export const en = {
-  ...enRest,
   ...enCommonAccount,
   ...enCommonCommon,
   ...enCommonDocuments,
@@ -118,6 +134,24 @@ export const en = {
   ...enCommonStorage,
   ...enCommonTeam,
   ...enCommonWrite,
+  ...enLocalApproval,
+  ...enLocalAsk,
+  ...enLocalControl,
+  ...enLocalEditor,
+  ...enLocalGithub,
+  ...enLocalList,
+  ...enLocalMachines,
+  ...enLocalMessage,
+  ...enLocalOutline,
+  ...enLocalPanel,
+  ...enLocalQueue,
+  ...enLocalRender,
+  ...enLocalSafety,
+  ...enLocalSessionActions,
+  ...enLocalSession,
+  ...enLocalStart,
+  ...enLocalStatus,
+  ...enLocalVerify,
   ...enScreensApprovalDetail,
   ...enScreensApprovals,
   ...enScreensAudit,
@@ -186,6 +220,26 @@ export const en = {
     ...enCommonSecrets["fields"],
     ...enCommonSessions["fields"],
     ...enCommonTeam["fields"],
+  },
+  "local": {
+    ...enLocalApproval["local"],
+    ...enLocalAsk["local"],
+    ...enLocalControl["local"],
+    ...enLocalEditor["local"],
+    ...enLocalGithub["local"],
+    ...enLocalList["local"],
+    ...enLocalMachines["local"],
+    ...enLocalMessage["local"],
+    ...enLocalOutline["local"],
+    ...enLocalPanel["local"],
+    ...enLocalQueue["local"],
+    ...enLocalRender["local"],
+    ...enLocalSafety["local"],
+    ...enLocalSessionActions["local"],
+    ...enLocalSession["local"],
+    ...enLocalStart["local"],
+    ...enLocalStatus["local"],
+    ...enLocalVerify["local"],
   },
   "screens": {
     ...enScreensApprovalDetail["screens"],

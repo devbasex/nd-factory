@@ -1,0 +1,46 @@
+{
+  "local": {
+    "github": {
+      "origin": "Writing to GitHub",
+      "grantTitle": "Allow writing to {{repository}}?",
+      "grantNote": "Only during this session, it can write branches, pull requests, and issues. It never pushes to the default branch or merges",
+      "allow": "Allow",
+      "allowLabel": "Allow: {{repository}}",
+      "deny": "Don't allow",
+      "revoke": "Revoke",
+      "revokeLabel": "Revoke permission: {{repository}}",
+      "publicTitle": "Text to post to the public repository {{repository}}",
+      "publicNote": "Anyone can read it. It is posted exactly as is, without changing a single character",
+      "internalTitle": "Text to post to the internal repository {{repository}}",
+      "internalNote": "Everyone in the organization can read it. It is posted exactly as is, without changing a single character",
+      "asIssue": "Posted as a new issue",
+      "asComment": "Posted as a comment on #{{number}}",
+      "title": "Title",
+      "body": "Body",
+      "read": "I read it to check that nothing must be kept private",
+      "publish": "Post this text",
+      "discard": "Don't post",
+      "settled": "Answered GitHub writes ({{count}})",
+      "grantRow": "Writing to {{repository}}",
+      "publicationRow": "Text for {{repository}}",
+      "open": "Open on GitHub",
+      "failed": "Could not send the answer. Try again",
+      "allowedNote": "Allowed",
+      "deniedNote": "Declined",
+      "publishNote": "Sent to the PC. The PC posts it to GitHub",
+      "states": {
+        "asked": "Waiting for your answer",
+        "allowed": "Allowed",
+        "denied": "Declined",
+        "sending": "Sending",
+        "sent": "Posted",
+        "failed": "Could not post"
+      },
+      "problems": {
+        "repository_changed": "Not posted, because the repository or its visibility changed after you read it. Ask the AI again",
+        "failed": "GitHub did not accept it. Check the permissions of the GitHub account on the PC, then ask the AI again",
+        "unknown": "Could not confirm whether it was posted. To avoid posting twice, it is not retried automatically. Check on GitHub"
+      }
+    }
+  }
+}
