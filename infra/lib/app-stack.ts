@@ -143,7 +143,7 @@ const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUse
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
 // チケットの表（セッションのエディター）の読み書き。索引を持たず、行を鍵で読み書きするだけ
 const EDITOR_TABLE_ACTIONS = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
-const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
+const TABLE_ACTIONS = ["GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 // 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
 const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
 
@@ -347,6 +347,8 @@ export class AppStack extends Stack {
       entry: API_ENTRY,
       // 形の正本の定数で指定する。core のリースの長さ（IDEMPOTENCY_LEASE_MS・LOGIN_DELETE_LEASE_MS）が同じ値から導かれる（#106 の決定 5）
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      // 256 MB では使用量が上限に近く、割り当ての CPU も足りずに表の応答を期限までに受けきれない（#1901）
+      memorySize: 512,
       environment: {
         ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
         [env.userPoolId]: userPool.userPoolId,

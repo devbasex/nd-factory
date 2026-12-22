@@ -477,7 +477,7 @@ export function currentConversationOf<T extends ConversationFacts>(rows: readonl
     candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
   return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
 }
-export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
+export const localSessionKey = (row: Pick<LocalSessionRow, "machine_id" | "container_id" | "session_id" | "agent_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
 export const CHUNK_SEQ_DIGITS = 16;

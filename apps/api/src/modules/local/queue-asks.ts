@@ -1,5 +1,5 @@
 import { againAskFixText, autoAskFixText, failureReasonText, failureStage, handOverText, isAskAbout, isAskFixFor, isEscalated, type QueueFailureFact, queueFailures, type QueueStop, queueStops, raiseAskFixText, UNHANDLED_TODO } from "@nd-factory/contracts/queue-failures";
-import { currentConversationOf, type EscalatedFailure, FAILURE_TEXT_MAX, type FailureAsk, type InputOrigin, localInputCodec, type LocalInputRow, type LocalRole, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { currentConversationOf, type EscalatedFailure, FAILURE_TEXT_MAX, type FailureAsk, type InputOrigin, localInputCodec, type LocalInputRow, type LocalRole, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import type { Triager } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
@@ -7,7 +7,7 @@ import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/co
 import { type Id, newId } from "@nd-factory/core/ids";
 import { sha256Hex } from "../machines/rows.ts";
 import { INPUT_TTL_SECONDS } from "./inputs.ts";
-import { isExpired } from "./rows.ts";
+import { isExpired, type ListedSessionRow } from "./rows.ts";
 
 // キューの失敗を、人に聞かずにそのセッションのバトラー（いなければオーガナイザー）の会話へ対処を頼む（#1084・#1507・#1656。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
 // nd ランタイムが失敗を載せたキューを送ってきたときと、段の期限を過ぎたときに、会話への文（「会話に対処を頼む」と同じ文の後ろに、人へ回すコマンドを添えたもの）を作り、
@@ -24,7 +24,7 @@ export const isAskFor = (input: LocalInputRow, containerId: string, text: string
  * 対処を頼める会話。動いているセッションのコンテナの、その役の会話（既定は人が話す会話）のうちの今の会話（決め方は currentConversationOf で、フロントと同じ）。無ければ null。
  * バトラーの会話は role に butler を渡して引く
  */
-export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number, role: LocalRole = "organizer"): LocalSessionRow | null {
+export function conversationOf(container: SessionContainerRow, sessions: readonly ListedSessionRow[], nowMs: number, role: LocalRole = "organizer"): ListedSessionRow | null {
   if (container.state !== "running") return null;
   return currentConversationOf(sessions.filter((row) => row.container_id === container.session_id && row.role === role && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs)));
 }
@@ -33,7 +33,7 @@ export function conversationOf(container: SessionContainerRow, sessions: readonl
  * 頼む先。バトラーの会話があればバトラー、無くオーガナイザーの会話があればオーガナイザー、どちらも無ければ null。
  * バトラーの端末が閉じられない選択画面（許可・信頼の確認など）で止まっている間は、バトラーがいないものとする（#1473）
  */
-export function triagerOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): Triager | null {
+export function triagerOf(container: SessionContainerRow, sessions: readonly ListedSessionRow[], nowMs: number): Triager | null {
   const butler = conversationOf(container, sessions, nowMs, "butler");
   if (butler !== null && butler.state?.terminal_waiting !== true) return "butler";
   return conversationOf(container, sessions, nowMs) === null ? null : "organizer";
@@ -52,7 +52,7 @@ const isDeliverable = (input: LocalInputRow): boolean => input.state !== "withdr
  * 失敗を頼む会話。同じ Issue か項目を前に頼んだ会話が残っていれば、1 つの失敗を 2 つの会話へ頼まないよう、同じ会話へ頼む。
  * 無ければ、レフェリーが直せずに上げたものはオーガナイザー（#1330）、ほかはバトラーへ頼み、その会話が無ければもう一方へ頼む
  */
-function askTargetOf(fact: QueueStop, container: SessionContainerRow, sessions: readonly LocalSessionRow[], inputs: readonly LocalInputRow[], nowMs: number): { readonly conversation: LocalSessionRow; readonly triager: Triager } | null {
+function askTargetOf(fact: QueueStop, container: SessionContainerRow, sessions: readonly ListedSessionRow[], inputs: readonly LocalInputRow[], nowMs: number): { readonly conversation: ListedSessionRow; readonly triager: Triager } | null {
   const triager = triagerOf(container, sessions, nowMs);
   if (triager === null) return null;
   const organizer = conversationOf(container, sessions, nowMs);
@@ -74,7 +74,7 @@ type AskInput = {
   readonly container: SessionContainerRow;
   readonly queue: SessionQueue;
   // このマシンの会話の行と、会話への文の行（読み終えた値）
-  readonly sessions: readonly LocalSessionRow[];
+  readonly sessions: readonly ListedSessionRow[];
   readonly inputs: readonly LocalInputRow[];
   readonly clock: Clock;
   readonly audit: AskAudit;
@@ -96,7 +96,7 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
   const now = clock.iso();
   const triager = triagerOf(container, sessions, nowMs);
   const organizer = conversationOf(container, sessions, nowMs);
-  const sends = new Map<string, LocalSessionRow>();
+  const sends = new Map<string, ListedSessionRow>();
   const marks: EscalatedFailure[] = [];
   let due: string | null = null;
   for (const fact of queueFailures(queue, nowMs)) {
@@ -129,7 +129,7 @@ function unhandledMark(fact: QueueStop, asks: readonly FailureAsk[], at: string)
 }
 
 /** 会話へ仕組みが組んだ文（出所の既定は ask_conversation）を送る、会話への文の行と操作の記録の行 */
-export function askConversationWrites({ machineId, conversation, text, origin = "ask_conversation", clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: LocalSessionRow; readonly text: string; readonly origin?: InputOrigin; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
+export function askConversationWrites({ machineId, conversation, text, origin = "ask_conversation", clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: ListedSessionRow; readonly text: string; readonly origin?: InputOrigin; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
   const input_id = newId("inp", clock);
   const row = rowToCreate(localInputCodec, {
     version: 1,
@@ -151,7 +151,7 @@ export function askConversationWrites({ machineId, conversation, text, origin = 
  * 同じ失敗へ会話へ頼んだ時刻と役の並び（頼んだ順）と、最後に頼んだ会話の ID。会話へ渡らなかった文（取り下げた・渡せなかった）は頼んだことにしない。
  * 役は、会話の行がもう無ければ無い
  */
-function asksOf(containerId: string, fact: QueueFailureFact, inputs: readonly LocalInputRow[], sessions: readonly LocalSessionRow[]): { readonly asks: FailureAsk[]; readonly last: string | null } {
+function asksOf(containerId: string, fact: QueueFailureFact, inputs: readonly LocalInputRow[], sessions: readonly ListedSessionRow[]): { readonly asks: FailureAsk[]; readonly last: string | null } {
   const found = inputs.filter((input) => isFailureAsk(input, containerId, fact) && isDeliverable(input)).toSorted((a, b) => a.created_at.localeCompare(b.created_at));
   const asks = found.map((input): FailureAsk => {
     const role = sessions.find((row) => row.container_id === containerId && row.session_id === input.session_id && (row.agent_id ?? null) === null)?.role;
@@ -161,7 +161,7 @@ function asksOf(containerId: string, fact: QueueFailureFact, inputs: readonly Lo
 }
 
 /** 会話へ対処を頼んだ失敗と、頼んだ時刻と役の並び。フロントは同じ failureStage で段を決め、受け持つ者がいる間は人に出さない */
-export function askedFailures(containerId: string, stops: readonly QueueStop[], inputs: readonly LocalInputRow[], sessions: readonly LocalSessionRow[]): { repo: string; name: string; reason: string | null; asks: FailureAsk[] }[] {
+export function askedFailures(containerId: string, stops: readonly QueueStop[], inputs: readonly LocalInputRow[], sessions: readonly ListedSessionRow[]): { repo: string; name: string; reason: string | null; asks: FailureAsk[] }[] {
   return stops.flatMap((fact) => {
     const { asks } = asksOf(containerId, fact, inputs, sessions);
     return asks.length === 0 ? [] : [{ repo: fact.repo, name: fact.name, reason: fact.reason, asks }];
