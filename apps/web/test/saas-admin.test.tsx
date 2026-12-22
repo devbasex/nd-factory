@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json" with { type: "json" };
+import { ja } from "../src/i18n/messages.generated.ts";
 import { environmentKey, SaasAdminContext } from "../src/screens/admin/saas-admin.ts";
 import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
 import { SettingsFrame } from "../src/screens/settings/settings-frame.tsx";

@@ -15,7 +15,8 @@
           "packages/contracts/schema/settings.schema.json",
           "infra/settings.example.json",
           "apps/web/src/ui/tokens.generated.css",
-          "apps/web/src/routes/route-operations.generated.ts"
+          "apps/web/src/routes/route-operations.generated.ts",
+          "apps/web/src/i18n/messages.generated.ts"
         ],
         "command": "npm run generate"
       }

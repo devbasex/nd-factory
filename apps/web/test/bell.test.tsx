@@ -1,6 +1,6 @@
 import { askFixText, failureTitle } from "@nd-factory/contracts/queue-failures";
 import { afterEach, describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";

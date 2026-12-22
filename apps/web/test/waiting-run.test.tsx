@@ -5,7 +5,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { ItemWaiting } from "../src/screens/waiting-detail.tsx";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 「承認待ち・問い合わせ」の止まった行の操作（#974）。どの行にも利用者ができる操作があり、続きがまた止まったら、そのことと同じ理由かが分かる
