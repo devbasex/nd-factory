@@ -12,6 +12,7 @@ import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
+import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
@@ -168,6 +169,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   const devRequests = keptDevRequests(row, request);
   const set = machineSet(auth, request, context, devRequests, nowMs);
+  const stopped = stopColumns(row, request, new Date(nowMs).toISOString());
+  Object.assign(set, stopped.set);
   const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   const storage = storageHeartbeat(row, request, nowMs);
@@ -178,7 +181,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", set, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", set, remove: stopped.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
     also,
     context.log,
   );
@@ -240,6 +243,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...approvalsReply,
       ...flagged("has_session_instructions", hasSessionInstructions || resumes.started || resumed === true),
       ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
+      ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),

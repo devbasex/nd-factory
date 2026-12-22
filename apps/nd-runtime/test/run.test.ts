@@ -2859,14 +2859,53 @@ describe("runCommand: 休ませた PC の印の写し（#1721）", () => {
     expect(await readStopMark(h.dir)).toBeNull();
   });
 
+  it("フロントで押した「戻す」は、押したときの世代が今の印と違えば行わず、受けたと返して指示を消してもらう（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
+    const order = "0193a000-0000-7000-8000-000000000001";
+    server.stopWanted = { kind: "start", order_id: order, generation: 1 };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped", generation: 2 });
+  });
+
+  it("フロントで押した「休ませる」は、印を書いてから受けたと返し、以後のハートビートにフロントから止めた印を載せる（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    const order = "0193a000-0000-7000-8000-000000000002";
+    server.stopWanted = { kind: "rest", order_id: order, force: false };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    const taken = server.heartbeats.find((beat) => beat.stop_taken === order);
+    expect(taken?.stop).toMatchObject({ kind: "rest", from: "front" });
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ kind: "rest", from: "front" });
+  });
+
   it("休ませている間は毎回印を載せ、印を消さない", async () => {
     h = await createHarness({ server: { interval: 60 } });
     await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
     h.start();
     await h.runUntil(() => h!.server.heartbeats.length >= 2, 200);
 
-    for (const beat of h.server.heartbeats) expect(beat.stop).toMatchObject({ phase: "stopped", generation: 2 });
+    // 理由 user_stopped で、サーバーは連絡の途絶えの知らせを出さない
+    for (const beat of h.server.heartbeats) expect(beat).toMatchObject({ stop: { phase: "stopped", generation: 2 }, offline_reason: "user_stopped" });
     expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped" });
+  });
+
+  it("常駐が止まる前の最後のハートビートにも印を載せる。載せないと、サーバーが休ませていないとみなして写しを消す（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify({ ...mark("stopped", 2), kind: "quit" }), { mode: 0o600 });
+    h.start({ powerWatch: () => () => undefined });
+    await h.runUntil(() => h!.server.heartbeats.length >= 1);
+    const count = h.server.heartbeats.length;
+    await h.stop();
+
+    expect(h.server.heartbeats.slice(count)).toEqual([expect.objectContaining({ offline_reason: "user_stopped", stop: expect.objectContaining({ kind: "quit", phase: "stopped", generation: 2 }) })]);
   });
 });
 

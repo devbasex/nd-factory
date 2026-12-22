@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type MachineStopMark, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
@@ -26,6 +26,7 @@ import {
   ndfValuesKey,
   sessionQueueCodec,
   sessionQueueKey,
+  type MachineStopMark,
   type SessionQueue,
   type SessionQueueRow,
   type UnsavedWork,
@@ -38,6 +39,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
+import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
@@ -129,6 +131,8 @@ async function startable(ctx: CheckContext, machine: MachineRow, projectId: stri
   const allowed = await allowedRepository(ctx.db, machine, projectId, repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
   const { teamId } = allowed;
+  // 休ませている PC は、つながっていなくても、戻せば始められる
+  if (isResting(machine)) return refuse(409, "machine_stopped");
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
@@ -680,7 +684,7 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
 /**
  * nd ランタイムが頼んだ、満杯で Docker が止まる前に動いていたセッションの再開（#1762。storage-reserve.md の「止まる前のセッションの再開」）。containersHeartbeat で行を合わせた後に呼ぶ。
  * 人が再開を押したときと同じ照らしを、今渡している組のまま通す。断ったら停止中のまま理由を残す。人が止めたか、ほかの指示の出たセッションは再開しない。
- * settled は済んだもので、載せないもの（コンテナを使えない・書き込みが外れた）は nd ランタイムが頼み直す。started は始める指示を出したか
+ * settled は済んだもので、載せないもの（コンテナを使えない・PC を休ませている・書き込みが外れた）は nd ランタイムが頼み直す。started は始める指示を出したか
  */
 export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessionIds: readonly string[]): Promise<{ readonly settled: string[]; readonly started: boolean }> {
   const settled: string[] = [];
@@ -696,7 +700,8 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
       continue;
     }
     const { result, writes } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
-    if (!result.ok && result.reason === "containers_unavailable") continue;
+    // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
+    if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) continue;
     const items = result.ok ? writes : [patched(row, { problem: { code: "resume_refused", text: String(result.reason) } }, ctx.clock.iso(), ["fell_at"])];
     if (!(await writeAtomically(ctx.db, items)).ok) continue;
     settled.push(sessionId);

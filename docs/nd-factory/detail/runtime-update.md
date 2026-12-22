@@ -77,6 +77,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `handover` | 相談から [既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`。知らせないマシンでは、渡さず `runtime_outdated` で断る | なし |
 | `handoff` | [前のセッションから続ける](session-handoffs.md) の、引継ぎ文書の写しと、始める段階 `handoff`。知らせないマシンでは、ダイアログが更新を案内する | なし |
 | `mission` | [ミッションのセッション](work-repository.md#ミッションのセッション) の、セッションのブランチと Pull Request でのマージ。知らせないマシンでは、始めず `runtime_outdated` で断る | なし |
+| `machine_stop` | フロントから [休ませる・戻す](../pc-stop.md#作った所) 指示の受け取り。知らせないマシンには、指示を渡せない | なし |
 | `runtime_container` | [nd ランタイムのコンテナ](../runtime-split.md#2-で作った形) の部分の受け取り。知らせないマシンには、更新の受け渡しの応答に自動の更新の値を載せない | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す

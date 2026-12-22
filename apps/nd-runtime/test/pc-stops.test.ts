@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { isMachineStopped, type PcStopDeps, quitMachine, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine, writeRunning } from "../src/pc-stops.ts";
+import { createStopOrders, isMachineStopped, type PcStopDeps, quitMachine, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine, type StopMark, writeRunning } from "../src/pc-stops.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「テストで確かめること」）。偽の Docker で、止める順と、触れるコンテナを確かめる
@@ -254,6 +254,118 @@ describe("休ませた PC を戻す（start）", () => {
 
     expect(await startMachine(depsOf(fakeDocker()))).toBe(0);
     await expect(readFile(join(dir, STOP_FILE), "utf8")).rejects.toThrow();
+  });
+});
+
+describe("フロントから受けた休ませる・戻す（#1769）", () => {
+  const ORDER = "0193a000-0000-7000-8000-000000000001";
+  const LATER = "0193a000-0000-7000-8000-000000000002";
+  const markOf = (over: Partial<StopMark>): StopMark => ({ kind: "rest", generation: 5, stopped_at: "2026-12-21T03:30:00.000Z", from: "front", sessions: [], phase: "stopping", left: [], ...over });
+  const writeMark = async (mark: StopMark) => await writeFile(join(dir, STOP_FILE), JSON.stringify(mark), { mode: 0o600 });
+  /** 受けた指示を行い終えるまで待つ */
+  const settled = async (orders: { busy: () => boolean }) => {
+    while (orders.busy()) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+  const ordersOf = (docker: FakeDocker, over: Partial<PcStopDeps> = {}) => {
+    const failed: string[] = [];
+    const seen: unknown[] = [];
+    // 知らせを受けたその時の進み。印は止めている途中の形（中身は進みに効かない）
+    const orders = createStopOrders(
+      depsOf(docker, over),
+      () => void seen.push(orders.progress(markOf({ phase: "stopping" }))),
+      (kind) => void failed.push(kind),
+    );
+    return { orders, failed, seen };
+  };
+
+  it("休ませる指示は、止め終えると受けたと返す ID になり、サーバーが受けたら消える。同じ指示は 2 回行わない", async () => {
+    const docker = fakeDocker();
+    const { orders, failed } = ordersOf(docker);
+
+    orders.accept({ kind: "rest", order_id: ORDER, force: false });
+    orders.accept({ kind: "rest", order_id: ORDER, force: false });
+    await settled(orders);
+
+    expect(failed).toEqual([]);
+    expect(await readStopMark(dir)).toMatchObject({ kind: "rest", from: "front", phase: "stopped" });
+    expect(prepared(docker).sort()).toEqual([`nd-${RUNNING_A}`, `nd-${RUNNING_B}`]);
+    expect(orders.taken()).toBe(ORDER);
+    // 止め終えたら、進みは写しに添えない
+    expect(orders.progress(await readStopMark(dir))).toBeNull();
+    orders.sent(ORDER);
+    expect(orders.taken()).toBeUndefined();
+  });
+
+  it("止めている間は、セッションごとの段と、待っている Git を写しに添える", async () => {
+    const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 2 });
+    const { orders, seen } = ordersOf(docker);
+
+    orders.accept({ kind: "rest", order_id: ORDER, force: false });
+    await settled(orders);
+
+    expect(seen).toContainEqual({ sessions: expect.arrayContaining([expect.objectContaining({ session_id: RUNNING_A, step: expect.any(String) })]), failed: false });
+  });
+
+  it("止めている途中に今すぐ止めるを受けると、Git の書き込みを待たずに強制へ切り替える", async () => {
+    const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 1_000_000 });
+    const { orders } = ordersOf(docker);
+
+    orders.accept({ kind: "rest", order_id: ORDER, force: false });
+    // 止める順が Git を待ち始めるまで進める
+    while (!docker.calls.some((c) => c.includes("pgrep"))) await new Promise((resolve) => setTimeout(resolve, 1));
+    orders.accept({ kind: "rest", order_id: LATER, force: true });
+    await settled(orders);
+
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+    expect(orders.taken()).toBe(LATER);
+  });
+
+  it("戻す指示は、押したときの世代が今の印と同じときだけ行い、古い世代なら何もせずに受けたと返す", async () => {
+    const docker = fakeDocker();
+    await stopMachine(depsOf(docker), { force: false });
+    const generation = (await readStopMark(dir))?.generation ?? 0;
+    const { orders } = ordersOf(docker);
+
+    orders.accept({ kind: "start", order_id: ORDER, generation: generation - 1 });
+    await settled(orders);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopped", generation });
+    expect(orders.taken()).toBe(ORDER);
+
+    orders.accept({ kind: "start", order_id: LATER, generation });
+    await settled(orders);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "starting", generation: generation + 1 });
+    expect(orders.taken()).toBe(LATER);
+  });
+
+  it("Docker を呼べずに止められなければ、失敗を知らせ、写しの進みに失敗を添える", async () => {
+    const docker = fakeDocker();
+    docker.unplug();
+    const { orders, failed } = ordersOf(docker);
+
+    orders.accept({ kind: "rest", order_id: ORDER, force: false });
+    await settled(orders);
+
+    expect(failed).toEqual(["rest"]);
+    expect(orders.progress(await readStopMark(dir))).toEqual({ sessions: [], failed: true });
+  });
+
+  it("フロントから止めている途中で常駐が落ちても、起きたときに続きから止める。PC で打った途中の印は続けない", async () => {
+    const docker = fakeDocker();
+    await writeMark(markOf({}));
+    const { orders } = ordersOf(docker);
+
+    await orders.recover();
+    await settled(orders);
+
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopped" });
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+
+    const other = fakeDocker();
+    await writeMark(markOf({ generation: 9, from: "pc" }));
+    const fromPc = ordersOf(other);
+    await fromPc.orders.recover();
+    await settled(fromPc.orders);
+    expect(other.calls).toEqual([]);
   });
 });
 
