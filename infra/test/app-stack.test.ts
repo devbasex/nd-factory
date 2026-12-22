@@ -66,7 +66,7 @@ function onlyResource(template: Template, type: string): FoundResource {
   return soleResource(template, type, (r) => r.Type === type);
 }
 
-// フロントの配信（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）と分ける
+// フロントの配信（説明が <prefix>-<environment>-web）
 function webDistribution(template: Template): FoundResource {
   return soleResource(template, "フロントの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown } | undefined)?.Comment === "acme-test-web");
 }
@@ -362,13 +362,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しと GitHub への書き込みの依頼の 58 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しと、SaaS 管理の 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しと GitHub への書き込みの依頼とストレージの通知の確認の 59 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しと、SaaS 管理の 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 58 + 29 + 4 + 7 + 3 + 8 + 1 + 7);
+    expect(expected).toHaveLength(21 + 59 + 29 + 4 + 7 + 3 + 8 + 1 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -669,7 +669,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     ).length;
   // 次の機能の許可を足す余裕を残す上限
   const ROOMY_POLICY_SIZE = 7_500;
-  const TABLE_ACTIONS = ["ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
+  const TABLE_ACTIONS = ["BatchGetItem", "ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"];
   let built: Built;
   let policies: { id: string; document: { Statement: PolicyStatementJson[] } }[];
   beforeAll(() => {
@@ -688,7 +688,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   // 関数が表に対して持つ操作。索引の ARN だけの許可は数えない
   const tableActions = (fn: string, table: string): string[] => {
     const arn = JSON.stringify({ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] });
-    const all = [...TABLE_ACTIONS, "BatchGetItem", "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
+    const all = [...TABLE_ACTIONS, "BatchWriteItem", "DescribeTable", "GetRecords", "GetShardIterator", "Scan"];
     return all.filter((action) =>
       statementsFor(built.template, functionNamed(built.template, fn), `dynamodb:${action}`).some((s) => [s["Resource"]].flat().some((r) => JSON.stringify(r) === arn)),
     );
@@ -821,14 +821,14 @@ function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeB
 describe("AppStack の手元のマシンと手元の会話の資源", () => {
   const built = buildLocal();
 
-  it("表 local は TTL と索引 purge-pending を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
+  it("表 local は TTL と索引 purge-pending・local-sessions を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
     const { id, resource } = tableNamed(built.template, "acme-test-db-local");
     expect(id.startsWith("DbLocal")).toBe(true);
     expect(resource.DeletionPolicy).toBe("Retain");
     const props = resource.Properties as Record<string, unknown>;
     expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
     const indexes = props["GlobalSecondaryIndexes"] as { IndexName: string }[];
-    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending"]);
+    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending", "local-sessions"]);
     const replica = (props["Replicas"] as { SSESpecification?: { KMSMasterKeyId: unknown } }[])[0]!;
     expect(JSON.stringify(replica.SSESpecification?.KMSMasterKeyId)).toContain("LocalKey");
     expect(props["SSESpecification"]).toEqual({ SSEEnabled: true, SSEType: "KMS" });
@@ -874,8 +874,8 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのオリジンだけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 3);
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 2);
   });
 
   // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machine-inputs.md の「画像で守ること」
@@ -985,6 +985,9 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(JSON.stringify(variables["ND_SETUP_URL"])).toContain(`/downloads/nd-setup-${setupSha.slice(0, 12)}.sh`);
     const setupFile = join(out, readdirSync(out).find((d) => existsSync(join(out, d, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`)))!, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`);
     expect(readFileSync(setupFile)).toEqual(setup);
+    // コンテナの部分も同じ決まりで置く（#1765）
+    const containerSha = createHash("sha256").update(readFileSync(join(dirname(tempNdRuntimeBundle(content)), "nd-runtime-container.mjs"))).digest("hex");
+    expect(readdirSync(out).some((d) => existsSync(join(out, d, "downloads", `nd-runtime-container-${containerSha.slice(0, 12)}.mjs`)))).toBe(true);
     // フロント・nd ランタイムの配布物の 2 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
     expect(deployments).toHaveLength(2);
@@ -1074,34 +1077,18 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
   });
 
-  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数はフロントのオリジンを受ける", () => {
-    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
-    const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
-    expect(config.Aliases).toBeUndefined();
-    expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
-    const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
-    expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
+  it("中継の関数はフロントのオリジンを受け、エディターのオリジンを受けない", () => {
     // エディターのパネルはフロントのオリジンから中継へつなぐ（session-editor.md の「決めたこと」のオリジン）
     expect(variablesOf(relay())["WEB_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toBeUndefined();
   });
 
-  it("エディターのオリジンの応答には、viewer response の関数がフロントのオリジンと中継の URL を入れた CSP を付ける", () => {
-    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
-    const associations = (editor.props["DistributionConfig"] as { DefaultCacheBehavior: { FunctionAssociations?: { EventType: string; FunctionARN: unknown }[] } }).DefaultCacheBehavior.FunctionAssociations ?? [];
-    const fn = soleResource(built.template, "ヘッダーの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.["Name"] === "acme-test-editor-headers");
-    expect(associations).toEqual([{ EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
-    const code = JSON.stringify(fn.props["FunctionCode"]);
-    expect(code).toContain("frame-ancestors https://");
-    expect(code).toContain(webDistribution(built.template).id);
-    expect(code).toContain(relayApi().id);
-    expect(code).toContain("https://open-vsx.org");
-  });
-
-  it("エディターのオリジンの置き場には何も載せない", () => {
-    const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments.length).toBeGreaterThan(0);
-    expect(deployments.filter((r) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
+  it("エディターのオリジンの資源（配信・置き場・ヘッダーの関数・出力）は合成の結果に無い（#1740）", () => {
+    const all = Object.entries(resources(built.template));
+    expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([id]) => id)).toEqual([webDistribution(built.template).id]);
+    expect(all.filter(([id]) => id.startsWith("EditorBucket") || id.startsWith("EditorOriginAccess") || id.startsWith("EditorHeaders") || id.startsWith("EditorDistribution"))).toEqual([]);
+    expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Function" && String(r.Properties?.["Name"]).endsWith("-editor-headers"))).toEqual([]);
+    expect(Object.keys((built.template.toJSON() as { Outputs?: Record<string, unknown> }).Outputs ?? {}).filter((key) => key.startsWith("EditorOrigin"))).toEqual([]);
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {

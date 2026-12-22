@@ -5,12 +5,15 @@ import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { AskAudit } from "../local/queue-asks.ts";
+import { languageOf } from "../notices/deliver.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
+import { stopColumns, stopOrderFor } from "./machine-stops.ts";
+import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -101,6 +104,7 @@ function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: Hea
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
     // PC 本体のストレージは一時停止の間も受ける。載せない前の版の nd ランタイムからは、前の値を保つ
     ...(request.storage === undefined ? {} : { storage: request.storage }),
+    storage_unmeasured: request.storage_unmeasured ?? false,
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
@@ -165,15 +169,19 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   const devRequests = keptDevRequests(row, request);
   const set = machineSet(auth, request, context, devRequests, nowMs);
+  const stopped = stopColumns(row, request, new Date(nowMs).toISOString());
+  Object.assign(set, stopped.set);
   const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
-  also.push(context.audit);
+  const storage = storageHeartbeat(row, request, nowMs);
+  Object.assign(set, storage.set);
+  also.push(...storage.writes, context.audit);
 
   const outcome = await commitMachineRequest(
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", set, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", set, remove: stopped.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
     also,
     context.log,
   );
@@ -196,7 +204,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
   // 書けなければ受けたと返さず、nd ランタイムは印を残して次の回に送り直す
   const stop = request.stop;
-  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop.sessions, nowMs)) : null;
+  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
@@ -208,6 +216,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
   const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
+  // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
+  const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
@@ -235,6 +245,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...approvalsReply,
       ...flagged("has_session_instructions", hasSessionInstructions || resumes.started || resumed === true),
       ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
+      ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
@@ -246,6 +257,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_github_requests", hasGithubRequests),
       ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
+      ...flagged("storage_log_seen", request.storage_log !== undefined),
+      ...given("storage_acknowledged", acknowledgedLevelOf(row, storage.set)),
+      ...given("owner", language === null ? null : { language, machine_name: row.name }),
       ...given("feature_flags", featureFlags),
       ...given("ndf_features", ndfFeatures),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },

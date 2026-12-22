@@ -27,7 +27,7 @@ import { isErrno } from "./state.ts";
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
 export const LABEL = "dev.nd-factory";
-const RELAY_VOLUME = "nd-relay";
+export const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
 export const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
@@ -159,6 +159,8 @@ export type SessionManagerDeps = {
   docker: CommandRunner;
   /** 収集コンテナの名前 */
   collectorName: string;
+  /** nd ランタイムのコンテナが収集コンテナに代わっているか。代わっていれば、収集コンテナを作らない（runtime-container.ts） */
+  collectorReplaced?: () => boolean;
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
@@ -317,6 +319,10 @@ export type SessionManager = {
    * 無ければ作らない（最初のセッションが作る）。起こすのは通常のコンテナを動かしてよいときだけにする（呼び手が判定を通す）。投げない
    */
   keepCollector(): Promise<void>;
+  /** nd ランタイムのコンテナが動かないときに、収集コンテナを作り直す。投げない */
+  restoreCollector(): Promise<void>;
+  /** nd ランタイムのコンテナに置き換えたので、nd ランタイムが作った収集コンテナを消す。投げない */
+  removeCollector(): Promise<void>;
 };
 
 class SessionFailure extends Error {
@@ -345,6 +351,29 @@ export const isImageFailure = (error: unknown): boolean => error instanceof Erro
 export function stopScript(container: string, repository: string, force: boolean): { readonly args: string[]; readonly timeoutMs: number } {
   return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
 }
+
+/** 止める手順の出力の「step: <段階>」の行を、出るたびに `step` へ渡す読み手。`step` が投げても、出力の読みは続ける */
+export function stepsOut(step: (step: NonNullable<z.infer<typeof sessionStep>>) => void): (text: string) => void {
+  let rest = "";
+  return (text) => {
+    const lines = `${rest}${text}`.split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
+      try {
+        if (at?.success === true) step(at.data);
+      } catch {
+        // 新しい世代の指示に替わった。手順が終わった後に打ち切る
+      }
+    }
+  };
+}
+
+/** 止める前の支度の打ち切りの印を置く手順（session.sh の interrupt）を打つ `docker` の引数 */
+export const interruptScript = (container: string): string[] => ["exec", container, ...SCRIPT, "interrupt"];
+
+/** 動いているコンテナの中で、保存していないものを数える手順（session.sh の unsaved）を打つ `docker` の引数。読むだけで何も変えない */
+export const unsavedScript = (container: string): string[] => ["exec", container, ...SCRIPT, "unsaved"];
 
 /** 手順の出力の「standby_at: <時刻>」の行から、待機モードに入った時刻。無ければ null */
 function standbyAtOf(stdout: string): string | null {
@@ -1132,6 +1161,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /** 収集コンテナを用意する。nd ランタイムが作った収集コンテナが、取った最新と違うイメージなら作り直す（収集は、置いた配布物が消えても置き直す） */
   const ensureCollector = async (): Promise<void> => {
+    if (deps.collectorReplaced?.() === true) return;
     const { collectorName: name } = deps;
     const latest = await pullLatest(COLLECTOR_IMAGE, "collector_image_not_pulled");
     const state = await run(["container", "inspect", "--format", "{{.State.Running}} {{.Image}} {{.Config.Image}}", name]);
@@ -1146,6 +1176,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } else if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
     const made = await launch(["run", "--detach", "--name", name, "--restart", "no", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  /** 収集コンテナを消す。利用者が別のイメージで作ったものは残す */
+  const removeCollector = async (): Promise<void> => {
+    const state = await run(["container", "inspect", "--format", "{{.Config.Image}}", deps.collectorName]);
+    const from = state.stdout.trim();
+    if (state.code !== 0 || (from !== COLLECTOR_IMAGE && from !== FORMER_COLLECTOR_IMAGE)) return;
+    if ((await run(["rm", "--force", deps.collectorName])).code !== 0) deps.onProblem("collector_not_removed");
   };
 
   const keepCollector = async (): Promise<void> => {
@@ -1655,23 +1693,6 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /** 止める手順の出力を行ごとに読み、「step: <段階>」の行を支度の段階として知らせる */
-  const stepsOut = (step: Step): ((text: string) => void) => {
-    let rest = "";
-    return (text) => {
-      const lines = `${rest}${text}`.split("\n");
-      rest = lines.pop() ?? "";
-      for (const line of lines) {
-        const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
-        try {
-          if (at?.success === true) step(at.data);
-        } catch {
-          // 新しい世代の指示に替わった。手順が終わった後に打ち切る
-        }
-      }
-    };
-  };
-
   /** 新しい世代の指示が来ていれば、この指示を打ち切る */
   const superseded = (i: SessionInstruction): void => {
     if ((latest.get(i.session_id) ?? 0) > i.generation) throw new Superseded();
@@ -1881,7 +1902,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         latest.set(i.session_id, i.generation);
         // 前の世代の止める手順が支度をしていれば、打ち切りの印を置く。置けなければ、支度が終わるのを待ってから新しい指示に進む
         const prep = preparing.get(i.session_id);
-        if (prep !== undefined && prep.generation < i.generation) void run(["exec", prep.container, ...SCRIPT, "interrupt"]).catch(() => undefined);
+        if (prep !== undefined && prep.generation < i.generation) void run(interruptScript(prep.container)).catch(() => undefined);
         working.add(key);
         const before = tails.get(i.session_id) ?? Promise.resolve();
         tails.set(
@@ -2017,6 +2038,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     keepCollector: async () => {
       await keepCollector().catch(() => undefined);
+    },
+    restoreCollector: async () => {
+      await ensureCollector().catch(() => deps.onProblem("collector_not_restored"));
+    },
+    removeCollector: async () => {
+      await removeCollector().catch(() => undefined);
     },
     checkSidecars: async () => {
       if (checkingSidecars) return;

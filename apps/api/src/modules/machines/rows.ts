@@ -188,6 +188,8 @@ export type MachineRowPatch = {
   readonly expectState: "pending" | "online";
   // 経路ごとに書く列（状態・最後のハートビートの時刻・要求の数の窓など）
   readonly set?: Readonly<Record<string, unknown>>;
+  // 経路ごとに消す列
+  readonly remove?: readonly string[];
   readonly rotation: TokenRotation;
   // rotation が replace のとき、新しい送った未使用の値の要約値
   readonly newSha256?: string;
@@ -222,12 +224,14 @@ export async function commitMachineRequest(db: Db, row: MachineRow, accept: Mach
   if (patch.advanceNonce) sets["server_nonce"] = accept.nextServerNonce;
   if (patch.rotation !== "keep") sets["token_sha256"] = rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256);
   Object.assign(sets, patch.set ?? {});
-  if (!machineRow.safeParse({ ...row, ...sets, version: row.version + 1 }).success) {
+  const removed = patch.remove ?? [];
+  const next = Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path)));
+  if (!machineRow.safeParse(next).success) {
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
   const update: UpdateAction[] = Object.entries(sets).map(([path, value]): UpdateAction => ({ kind: "set", path, value }));
-  update.push({ kind: "increment", path: "version", by: 1 });
+  update.push(...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 });
   const machine: TransactItem = {
     table: "local",
     op: "update",

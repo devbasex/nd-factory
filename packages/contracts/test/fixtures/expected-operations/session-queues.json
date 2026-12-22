@@ -1,0 +1,14 @@
+{
+  "features": {
+    "F31": "セッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と順番待ちの並び順の操作（#1580）と実行の会話の履歴を読む操作（#1458）"
+  },
+  "operations": {
+    "session_queues.list": {},
+    "run_talk_messages.list": {},
+    "session_runs.continue": { "sameTarget": ["session_id", "issue"] },
+    "session_runs.dismiss": { "sameTarget": ["session_id", "issue"] },
+    "session_queue_items.dismiss": { "sameTarget": ["session_id", "repo", "name"] },
+    "session_queue_order.update": { "sameTarget": ["session_id", "repo"] },
+    "machine.run_talk_messages.create": { "pending": true }
+  }
+}

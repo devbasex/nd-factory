@@ -3,7 +3,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import { createConnectionApi } from "../modules/local/wake.ts";
-import { buildRetire } from "../modules/machines/index.ts";
+import { buildRetire, noticeSilentMachines } from "../modules/machines/index.ts";
 import { closeMachineApprovals } from "../modules/decisions/index.ts";
 import { settleTransfers } from "../modules/projects/index.ts";
 import { purgeMovedProjectSecrets } from "../modules/secrets/purge.ts";
@@ -36,6 +36,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     closeEditors: async (machineId) => {
       await closeEditors(editorAccessOf(env, client).editors, db, machineId, () => true, log);
     },
+    noticeSilentMachines: (watched, outOfTime) => noticeSilentMachines({ db, clock, log }, watched, outOfTime),
     settleTransfers: (outOfTime) => settleTransfers({ db, clock, log }, outOfTime),
     purgeMovedSecrets: (outOfTime) => purgeMovedProjectSecrets({ db, log }, outOfTime),
     closeConnection: async (connectionId) => {

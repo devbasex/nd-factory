@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, Stack, Tags } from "aws-cdk-lib";
 import { Construct, type IConstruct } from "constructs";
@@ -95,15 +96,11 @@ export function appResourceNames(s: Naming) {
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
     // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
     machineSocketStage: resourceName(s, "ws"),
-    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表・エディターのオリジンの配信。
+    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表。
     // 中継のステージの名前は machineSocketStage と同じにし、権限の境界の接続の管理の許可に収める
     editorRelayApi: resourceName(s, "editor-relay"),
     editorRelayFunction: resourceName(s, "editor-relay"),
     editorTable: resourceName(s, "editor-tickets"),
-    editorOriginAccess: resourceName(s, "editor"),
-    editorDistributionComment: resourceName(s, "editor"),
-    // エディターのオリジンの応答に CSP などのヘッダーを付ける CloudFront の関数
-    editorHeadersFunction: resourceName(s, "editor-headers"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
@@ -205,6 +202,9 @@ function downloadName(stem: string, extension: string, sha256Hex: string): strin
 
 // nd ランタイムの配布物
 export const ndRuntimeDownloadName = (sha256Hex: string): string => downloadName("nd-runtime", "mjs", sha256Hex);
+
+// nd ランタイムのコンテナの部分の配布物（#1765）。nd ランタイムの本体が、署名したマニフェストの SHA-256 から同じ名前を作る
+export const ndRuntimeContainerDownloadName = (sha256Hex: string): string => `downloads/${runtimeContainerFileName(sha256Hex)}`;
 
 // 登録のコマンドが取るスクリプト nd-setup.sh（#1718）
 export const ndSetupDownloadName = (sha256Hex: string): string => downloadName("nd-setup", "sh", sha256Hex);

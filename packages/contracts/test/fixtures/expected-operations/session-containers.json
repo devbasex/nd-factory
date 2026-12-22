@@ -1,0 +1,19 @@
+{
+  "features": {
+    "F30": "セッションのコンテナの操作（#617）"
+  },
+  "operations": {
+    "session_containers.list": {},
+    "session_handoffs.list": {},
+    "session_containers.create": { "sameTarget": "item" },
+    "session_containers.stop": { "sameTarget": ["session_id"] },
+    "session_containers.resume": { "sameTarget": ["session_id"] },
+    "session_containers.restart": { "sameTarget": ["session_id"] },
+    "session_containers.rename": { "sameTarget": ["session_id"] },
+    "session_containers.delete": { "sameTarget": ["session_id"] },
+    "machine.session_instructions.list": { "pending": true },
+    "machine.session_reports.create": { "pending": true },
+    "machine.session_handoffs.create": { "pending": true },
+    "machine.session_handoffs.get": { "pending": true }
+  }
+}

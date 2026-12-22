@@ -65,6 +65,7 @@ import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
+import { StorageBanner } from "../screens/local/storage-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
@@ -621,6 +622,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
   const [bannerSend] = useState(() => deps.sender(state.api));
+  // ストレージの通知の帯は、所有PC と同じ確認の操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
+  const [storageClient] = useState(() => routeClientOf("R19", deps.sender(state.api)));
+  const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
   const heldPlaces = { projectNames, projectTeams };
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
@@ -750,6 +754,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} io={io} send={bannerSend} places={heldPlaces} />
+          <StorageBanner machines={feed.kind === "ready" ? feed.machines : []} client={storageClient} targets={targetsClient} io={io} reload={feed.reload} />
         </>
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}

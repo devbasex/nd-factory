@@ -264,6 +264,139 @@ describe("計測と推移の記録", () => {
     await monitor.tick();
     expect(monitor.stage()).toBe("stop");
   });
+
+  describe("macOS の Docker Desktop の設定", () => {
+    const macDesktop = JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" });
+    const settings = () => join(root, "Library/Group Containers/group.com.docker/settings-store.json");
+    const DATA = "Library/Containers/com.docker.docker/Data/vms/0/data";
+    type Reply = Awaited<ReturnType<CommandRunner>>;
+    const allowed: Reply = { code: 0, stdout: JSON.stringify({ DataFolder: "/Volumes/ext/docker" }), stderr: "" };
+    const denied: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: Operation not permitted" };
+    const missing: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: No such file or directory" };
+    // 許可を待つ `cat` は、answer を呼ぶまで戻らない。計測の待つ上限は、待たずに来たことにする
+    const macOf = (over: { reply?: Reply; info?: string; platform?: NodeJS.Platform } = {}) => {
+      const fake: Fake = { now: T0, free: new Map([["/Volumes/ext/docker", 70 * GB], [join(root, DATA), 90 * GB], [root, 50 * GB], ["/var/lib/docker", 40 * GB]]), info: over.info ?? macDesktop, df };
+      const reads: string[] = [];
+      let signal: AbortSignal | undefined;
+      let answer = (_reply: Reply): void => undefined;
+      const state = { reply: over.reply };
+      const made = monitorOf(fake, {
+        io: { platform: over.platform ?? "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
+        cat: async (args, opts) => {
+          reads.push(...args);
+          signal = opts?.signal;
+          return state.reply ?? (await new Promise<Reply>((resolve) => (answer = resolve)));
+        },
+        // 答えが決まっている cat は、この待ちより先に戻る
+        settingsWait: async () => await new Promise<void>((resolve) => setImmediate(resolve)),
+      });
+      const free = async () => (await history()).filter((r) => r["type"] === "sample").map((r) => r["free_bytes"]);
+      return { ...made, fake, state, reads, free, answer: async (reply: Reply) => (answer(reply), await new Promise<void>((resolve) => setImmediate(resolve))), signal: () => signal };
+    };
+
+    it("設定にあるデータの置き場を測り、許可を求めているとはしない", async () => {
+      const m = macOf({ reply: allowed });
+      expect(m.monitor.dockerSettingsBlocked()).toBeNull();
+      await m.monitor.tick();
+      expect((await history())[0]).toMatchObject({ kind: "docker_desktop_mac", free_bytes: 70 * GB });
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+    });
+
+    it("設定を開く所で許可を待って止まっても、既定の置き場を測って記録し続け、開き直さずに許可の待ちを知らせる（#1902・#1907）", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      m.fake.now = T0 + 5 * MIN;
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB, 90 * GB]);
+      expect(m.reads).toEqual([settings()]);
+      expect(m.warns.filter((msg) => msg === "storage_docker_settings_blocked")).toHaveLength(1);
+      expect(m.monitor.unmeasured()).toBe(false);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
+    });
+
+    it("後から許可されたら、待ちが消え、起き直さなくても次の見回りで設定の置き場を測る（#1907）", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      await m.answer(allowed);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      m.state.reply = allowed;
+      m.fake.now = T0 + MIN;
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB, 70 * GB]);
+    });
+
+    it("断られたら知らせ続け、1 日の間は読み直さず、その後に読めたら消える（#1907）", async () => {
+      const m = macOf({ reply: denied });
+      await m.monitor.tick();
+      m.fake.now = T0 + 23 * HOUR;
+      await m.monitor.tick();
+      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
+      expect(m.reads).toEqual([settings()]);
+      m.state.reply = allowed;
+      m.fake.now = T0 + 24 * HOUR;
+      await m.monitor.tick();
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      expect((await m.free()).at(-1)).toBe(70 * GB);
+    });
+
+    it("設定のファイルが無いだけなら、既定の置き場を測り、許可の待ちとしない", async () => {
+      const m = macOf({ reply: missing });
+      await m.monitor.tick();
+      expect(await m.free()).toEqual([90 * GB]);
+      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+    });
+
+    it("macOS でない PC と、Docker Desktop を使わない Mac では、設定を開かず、許可の待ちとしない（#1907）", async () => {
+      for (const over of [{ platform: "linux" as const, info: linuxEngine }, { platform: "linux" as const }, { info: JSON.stringify({ OperatingSystem: "OrbStack" }) }]) {
+        const m = macOf(over);
+        await m.monitor.tick();
+        expect(m.reads).toEqual([]);
+        expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+      }
+    });
+
+    it("止めるときは、答えを待つ子プロセスを止める", async () => {
+      const m = macOf();
+      await m.monitor.tick();
+      m.monitor.close();
+      expect(m.signal()?.aborted).toBe(true);
+    });
+  });
+
+  it("15 分を過ぎても測り終えられなければ、測れていないとして 1 回だけログに出し、測れたら戻す（#1902）", async () => {
+    let release = (): void => undefined;
+    const blocked = new Promise<void>((resolve) => (release = resolve));
+    const fake: Fake = { now: T0, free: new Map(), info: linuxEngine, df };
+    const { monitor, warns } = monitorOf(fake, {
+      statfs: async () => {
+        await blocked;
+        return { bavail: (100 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 };
+      },
+    });
+    const first = monitor.tick();
+    fake.now = T0 + 15 * MIN;
+    await monitor.tick();
+    expect(monitor.unmeasured()).toBe(false);
+    expect(warns).toEqual([]);
+    fake.now = T0 + 16 * MIN;
+    await monitor.tick();
+    await monitor.tick();
+    expect(monitor.unmeasured()).toBe(true);
+    expect(warns).toEqual(["storage_unmeasured"]);
+    release();
+    await first;
+    expect(monitor.unmeasured()).toBe(false);
+  });
+
+  it("PC のスリープなどで計測の間が空いただけでは、測れていないとしない", async () => {
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: linuxEngine, df };
+    const { monitor, warns } = monitorOf(fake);
+    await monitor.tick();
+    fake.now = T0 + 8 * HOUR;
+    expect(monitor.unmeasured()).toBe(false);
+    await monitor.tick();
+    expect(warns).toEqual([]);
+  });
 });
 
 describe("内訳・ハートビート・NDF への受け渡し", () => {

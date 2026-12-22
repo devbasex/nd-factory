@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fragmentsOf } from "../../../tools/test/support/docs-index.ts";
+import { documentOf } from "../scripts/docs-fragments.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 
 // 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
@@ -34,14 +34,14 @@ function uncovered(row: ScreenRow): string[] {
   return row.features.filter((f) => !covered.has(f));
 }
 
-const ROWS = screenRows(fragmentsOf(DOCS, "detail/web-routes").map((f) => f.text).join(""));
+const ROWS = screenRows(documentOf(DOCS, "detail/web-routes"));
 
 describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("15 本のルートの行を読み、画面が呼ぶ 142 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+  it("15 本のルートの行を読み、画面が呼ぶ 143 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
     // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）。R3〜R5 はやめた（#632）。R18 はセットアップ（#630）、R20 はマシンの登録（#668）、R25 は過去のセッション（#991）。R17・R24 にエディターの開閉を足した（#682）。R17 に動いているセッションへシークレットを渡す操作を足した（#1440）。R14 に ndf-home の候補を読む操作を足した（#1595）。R17 に進捗パネルから AI の会話の履歴を読む操作を足した（#1458）。R24 のテーマのページから、書く前の差分と伝える・文書に書くの 3 つの操作を外した（#1596）。R2 に自分に効くフィーチャートグルを読む操作を足した。R17 に GitHub への書き込みの依頼を読む・答える 2 つの操作を足した。R26 は SaaS 管理（#1752）
     expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20", "R22", "R23", "R24", "R25", "R26"]);
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(142);
+    expect(used.size).toBe(143);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 
