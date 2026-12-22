@@ -422,6 +422,7 @@
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
+      "restart_cancelled": "The restart was canceled and the session stopped, so it will not start by itself. Select Resume to start it",
       "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
       "repository_broken": "Did not resume automatically, because the following Git repositories may have been damaged when the PC stopped. Press \"Resume\" to continue as is",
       "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
@@ -3557,11 +3558,14 @@
       "forceRestart": "Force restart",
       "forceStop": "Force stop",
       "forceDelete": "Force delete",
+      "cancelRestart": "Cancel restart and stop",
       "stopSent": "Stop requested",
+      "restartCancelSent": "Restart canceled and stop requested. The session will not start again after it stops. To start it, select Resume once it has stopped",
       "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
       "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
       "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
+      "unreachable": "Waiting because the nd runtime on the PC is not responding. It continues from where it left off once the PC reconnects",
       "forceDeleteSent": "Switched to force delete. Stopping without waiting for development to reach a checkpoint, then deleting",
       "cancelSent": "Stop canceled. The preparation before stopping is cut short and the session keeps running",
       "state": {
@@ -3574,6 +3578,7 @@
       "progress": {
         "preparing": "Preparing the session",
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restartCancelled": "Restart canceled. Stopping. The session will not start again after it stops. To start it, select Resume once it has stopped",
         "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
       },
@@ -3582,6 +3587,7 @@
         "handoff": "Preparing to stop: asking each running conversation to bring its handoff document up to date (up to 120 seconds per conversation)",
         "push": "Preparing to stop: pushing unpushed commits to their own branches (up to 60 seconds per repository)",
         "overdue": "Preparation has passed its time limit. Keep waiting, or switch to force",
+        "forceRestartNow": "Keep restarting, but switch to force",
         "forceNow": "Switch to force",
         "cancel": "Cancel"
       },

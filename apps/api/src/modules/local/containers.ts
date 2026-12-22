@@ -36,6 +36,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Logger } from "@nd-factory/core/log";
 import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
@@ -57,7 +58,7 @@ import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor, secretsGivenText, wantsSecrets } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
-import { afterRestartStop, isRestarting, restartStart } from "./session-restarts.ts";
+import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { markQueueViewed } from "./queue-views.ts";
@@ -92,7 +93,7 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: r
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "resumed_at" | "restart_at" | "force">, now: string): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "resumed_at" | "restart_at" | "force" | "problem">, now: string): HandlerOutput {
   // push の間に別の指示を出すと、push の知らせは受けない。終わっていても、同じコミットの push はやり直せる
   const interrupted = row.instruction === "push" && row.push !== undefined ? { push: { ...row.push, state: "failed" as const, problem: { code: "push_failed" as const, text: "" } } } : {};
   const run = row.instruction === "run" && row.continued_run !== undefined ? { continued_run: { ...row.continued_run, state: "failed" as const, problem: { code: "run_not_started" as const, text: "" }, at: now } } : {};
@@ -335,10 +336,11 @@ const forced = (force: true | undefined): Pick<Patch, "force"> => (force === tru
 
 const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutput => {
   if (row.state === "deleting") return STATE_MISMATCH;
+  // 再起動の途中に停止を押したら、止めるだけにして再開しない。取りやめたことは、止まった後も理由として残す
+  const cancelled = isRestarting(row) || isRestartCancelled(row) ? { problem: RESTART_CANCELLED } : {};
   // 支度の途中に強制停止を押したら、強制に切り替える（session-restarts.md の「支度の進みと切り替え」）。再起動の途中なら、再開もしない
-  if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force }, now);
-  // 再起動の途中に停止を押したら、止めるだけにして再開しない
-  if (isRestarting(row)) return accepted(row, [patched(row, {}, now, ["restart_at"])]);
+  if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force, ...cancelled }, now);
+  if (isRestarting(row)) return accepted(row, [patched(row, cancelled, now, ["restart_at"])]);
   if (row.state === "stopping" || row.state === "stopped") return accepted(row);
   return instruct(row, { state: "stopping", step: "stop", instruction: "stop", ...forced(force) }, now);
 };
@@ -991,7 +993,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
       return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }) };
     case "stopped":
-      return { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }) };
+      return { ...ENDED, state: "stopped", problem: isRestartCancelled(row) ? row.problem : null, unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }) };
     case "deleted":
       return "deleted";
     case "unsaved":
@@ -1053,7 +1055,7 @@ async function restartChecked(db: Db, row: SessionContainerRow, after: Patch, us
 }
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
-export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice): Promise<("recorded" | "closed")[]> {
+export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger): Promise<("recorded" | "closed")[]> {
   const results: ("recorded" | "closed")[] = [];
   const now = new Date(nowMs).toISOString();
   for (const report of reports) {
@@ -1085,6 +1087,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
           ]
         : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at === undefined ? [] : ["restart_at" as const])])];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
+    const ended = after === "deleted" ? null : restartEnd(row, after);
+    if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
     // 止まった・消えた・動かなくなったセッションのエディターを閉じる（停止の経路によらない）
     if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeEditors(editors, db, machineId, (row) => row.session_id === report.session_id);
     results.push("recorded");

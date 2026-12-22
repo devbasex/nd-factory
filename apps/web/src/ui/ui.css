@@ -2102,6 +2102,15 @@ main > [data-part="signout"] {
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* スマートフォンの幅で入力欄の上に出す、再起動の進みと理由 */
+.nd-dock-restart {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-dock-restart p {
+  margin: 0;
+}
 /* 停止中の案内と、その横の「再開」 */
 .nd-composer-resume {
   display: flex;

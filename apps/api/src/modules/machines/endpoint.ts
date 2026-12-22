@@ -328,12 +328,12 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
 }
 
 async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, auditOf, nowMs, log } = exchange;
   const reports = sessionReportsRequest.safeParse(json);
   if (!reports.success) return problem(400, "body_invalid");
   // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
   const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
-  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice) }));
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
 }
 
 // セッションに渡すシークレットと、クラウドの 1 時間の証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
