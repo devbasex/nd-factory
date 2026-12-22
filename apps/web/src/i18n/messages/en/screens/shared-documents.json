@@ -1,0 +1,31 @@
+{
+  "screens": {
+    "sharedDocuments": {
+      "title": "Location for shared documents",
+      "lead": "A dedicated private repository where the team reads reports and diagrams made by AI",
+      "none": "Not set yet",
+      "open": "Choose a repository",
+      "change": "Change the repository",
+      "remove": "Remove the setting",
+      "keepNote": "The documents stay on GitHub even if you change or remove the setting",
+      "transferNote": "The location for shared documents is not carried over. The documents stay on GitHub",
+      "choose": "Dedicated private repository",
+      "notPrivate": "Not private, so it cannot be chosen",
+      "registered": "Already registered in the project, so it cannot be chosen",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "full": "At least {{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",
+        "unknown": "We could not check how many people can read this repository on GitHub. Anyone who can read it can read the documents even if they are not on the team. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "save": "Use this repository",
+      "saved": "Set the location for shared documents",
+      "removed": "Removed the location for shared documents",
+      "noRepositories": "There are no repositories to choose yet. Connect the GitHub App",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub"
+    }
+  }
+}

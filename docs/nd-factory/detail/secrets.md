@@ -192,7 +192,7 @@ flowchart LR
 **ツールを 1 件足すときは、次の 2 つを直す。** フロントのコードは変えない。
 
 1. `secret-tools.json` に 1 行足す。`url` は発行の場所で、場所が利用者ごとに違うものは公式の手順にする。`aliases` には、検索で当てたい別の呼び方を書く
-2. `messages/ja/screens/secrets.json` と `en.json` の `screens.secrets.tools.items` に、同じ `id` で名前・発行の手順（`how`）・勧める権限（`scope`）を書く。`refused` は `scope` の代わりに理由（`reason`）を書き、`login` は名前だけを書く。値の例に、本物らしい値を書かない
+2. `messages/ja/screens/secrets.json` と `messages/en/screens/secrets.json` の `screens.secrets.tools.items` に、同じ `id` で名前・発行の手順（`how`）・勧める権限（`scope`）を書く。`refused` は `scope` の代わりに理由（`reason`）を書き、`login` は名前だけを書く。値の例に、本物らしい値を書かない
 
 [断る名前](#登録する操作) に当たる名前を入れるか、文を足し忘れると、テストが落ちる。初期値のルールに合うかはテストで決められないので、`always` とファイルのツールの並びをテストに書き、変えるときに見直す。
 

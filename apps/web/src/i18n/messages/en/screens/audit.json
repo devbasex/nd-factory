@@ -1,0 +1,42 @@
+{
+  "screens": {
+    "audit": {
+      "sections": {
+        "filters": "Filters"
+      },
+      "filters": {
+        "all": "All",
+        "period": "Period"
+      },
+      "periods": {
+        "all": "Any time",
+        "day": "Last 24 hours",
+        "week": "Last 7 days",
+        "month": "Last 30 days"
+      },
+      "entries": {
+        "screen": "Screen",
+        "api": "API",
+        "mcp": "MCP",
+        "runner": "Runner",
+        "machine": "Your machine",
+        "github": "GitHub",
+        "scheduled": "Scheduled job",
+        "db_setup": "DB setup"
+      },
+      "outcomes": {
+        "ok": "Succeeded",
+        "partial": "Partly succeeded",
+        "rejected": "Rejected"
+      },
+      "items": {
+        "system": "Service",
+        "noName": "No display name",
+        "delegation": "{{name}}'s personal access token ({{client}})"
+      },
+      "actions": {
+        "older": "Read older records"
+      }
+    }
+  }
+}

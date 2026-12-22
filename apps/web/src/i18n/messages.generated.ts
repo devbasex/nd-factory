@@ -15,6 +15,25 @@ import enCommonSignin from "./messages/en/common/signin.json";
 import enCommonStorage from "./messages/en/common/storage.json";
 import enCommonTeam from "./messages/en/common/team.json";
 import enCommonWrite from "./messages/en/common/write.json";
+import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json";
+import enScreensApprovals from "./messages/en/screens/approvals.json";
+import enScreensAudit from "./messages/en/screens/audit.json";
+import enScreensCloudFederation from "./messages/en/screens/cloud-federation.json";
+import enScreensDecision from "./messages/en/screens/decision.json";
+import enScreensDocumentPlaces from "./messages/en/screens/document-places.json";
+import enScreensDocuments from "./messages/en/screens/documents.json";
+import enScreensHome from "./messages/en/screens/home.json";
+import enScreensMe from "./messages/en/screens/me.json";
+import enScreensMission from "./messages/en/screens/mission.json";
+import enScreensProjectNew from "./messages/en/screens/project-new.json";
+import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
+import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json";
+import enScreensSecrets from "./messages/en/screens/secrets.json";
+import enScreensSetup from "./messages/en/screens/setup.json";
+import enScreensSharedDocuments from "./messages/en/screens/shared-documents.json";
+import enScreensTeam from "./messages/en/screens/team.json";
+import enScreensUsage from "./messages/en/screens/usage.json";
+import enScreensWork from "./messages/en/screens/work.json";
 import enSettingsAuthSetup from "./messages/en/settings/auth-setup.json";
 import enSettingsCommon from "./messages/en/settings/common.json";
 import enSettingsMachines from "./messages/en/settings/machines.json";
@@ -99,6 +118,25 @@ export const en = {
   ...enCommonStorage,
   ...enCommonTeam,
   ...enCommonWrite,
+  ...enScreensApprovalDetail,
+  ...enScreensApprovals,
+  ...enScreensAudit,
+  ...enScreensCloudFederation,
+  ...enScreensDecision,
+  ...enScreensDocumentPlaces,
+  ...enScreensDocuments,
+  ...enScreensHome,
+  ...enScreensMe,
+  ...enScreensMission,
+  ...enScreensProjectNew,
+  ...enScreensProjectSettings,
+  ...enScreensSecretTransfer,
+  ...enScreensSecrets,
+  ...enScreensSetup,
+  ...enScreensSharedDocuments,
+  ...enScreensTeam,
+  ...enScreensUsage,
+  ...enScreensWork,
   ...enSettingsAuthSetup,
   ...enSettingsCommon,
   ...enSettingsMachines,
@@ -148,6 +186,27 @@ export const en = {
     ...enCommonSecrets["fields"],
     ...enCommonSessions["fields"],
     ...enCommonTeam["fields"],
+  },
+  "screens": {
+    ...enScreensApprovalDetail["screens"],
+    ...enScreensApprovals["screens"],
+    ...enScreensAudit["screens"],
+    ...enScreensCloudFederation["screens"],
+    ...enScreensDecision["screens"],
+    ...enScreensDocumentPlaces["screens"],
+    ...enScreensDocuments["screens"],
+    ...enScreensHome["screens"],
+    ...enScreensMe["screens"],
+    ...enScreensMission["screens"],
+    ...enScreensProjectNew["screens"],
+    ...enScreensProjectSettings["screens"],
+    ...enScreensSecretTransfer["screens"],
+    ...enScreensSecrets["screens"],
+    ...enScreensSetup["screens"],
+    ...enScreensSharedDocuments["screens"],
+    ...enScreensTeam["screens"],
+    ...enScreensUsage["screens"],
+    ...enScreensWork["screens"],
   },
   "settings": {
     ...enSettingsAuthSetup["settings"],

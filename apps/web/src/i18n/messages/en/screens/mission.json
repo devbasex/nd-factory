@@ -1,0 +1,27 @@
+{
+  "screens": {
+    "mission": {
+      "continue": "Pick up where you left off",
+      "open": "Continue thinking",
+      "others": "Other themes",
+      "allThemes": "All themes",
+      "newTitle": "Start thinking about something new",
+      "newLead": "Start thinking about a new theme in this conversation",
+      "newAction": "Start in this conversation",
+      "material": {
+        "title": "Something to think about",
+        "projectIdle": "\"{{name}}\" has open issues, but nothing has moved for 7 days or more.",
+        "themeIdle": "The next question in \"{{name}}\" has not changed for 14 days or more: {{next}}",
+        "openProject": "Open progress",
+        "openTheme": "Open theme",
+        "dismiss": "Not now"
+      },
+      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together",
+      "makeTitle": "Make something new",
+      "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
+      "wish": "What you want to make (optional)",
+      "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
+      "wishLine": "What I want to make: {{text}}"
+    }
+  }
+}

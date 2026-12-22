@@ -1,0 +1,37 @@
+{
+  "screens": {
+    "usage": {
+      "sections": {
+        "usage": "This month's usage",
+        "cap": "Change the monthly cap",
+        "records": "Cost records"
+      },
+      "items": {
+        "plan": "Plan",
+        "month": "Month (UTC)",
+        "used": "Spent this month",
+        "cap": "Current cap",
+        "noCap": "No cap",
+        "start": "Monthly cap check",
+        "startable": "Below the cap",
+        "currency": "Currency: {{currency}} (the team's currency cannot be changed)",
+        "unread": "Could not read"
+      },
+      "actions": {
+        "save": "Save the cap",
+        "older": "Read older records"
+      },
+      "below": {
+        "body": "Work paid for by the service cannot start for the rest of this month. Sessions on your own machines continue"
+      },
+      "empty": {
+        "cap": "No monthly cap yet",
+        "records": "No cost records yet"
+      },
+      "states": {
+        "saved": "Saved the cap",
+        "failed": "Could not save"
+      }
+    }
+  }
+}
