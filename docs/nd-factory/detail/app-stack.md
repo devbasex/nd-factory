@@ -6,11 +6,11 @@ covers:
   - "infra/bin/app.ts"
   - "infra/lib/api-operations.ts"
   - "infra/lib/api-routes.ts"
-  - "infra/**/app-stack*.ts"
-  - "infra/**/naming*.ts"
+  - "infra/lib/app-stack*.ts"
+  - "infra/lib/naming*.ts"
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
-  - "infra/**/web-rewrite*.ts"
+  - "infra/lib/web-rewrite*.ts"
 ---
 # AWS のスタック
 
@@ -91,6 +91,14 @@ flowchart LR
 - マシンの API の関数と受け取りの関数に許したテーブルと操作が、`packages/contracts/test/fixtures/machine-tables.ts` の関数ごとの表と同じである。API のテストは、この表の外に触ると本番と同じ例外で拒む偽のテーブルを使う。権限の無いテーブルに触って要求が失敗するコードは、反映の前にテストで落ちる
 - マシンの API の関数に、必須の環境変数がすべてあり、使わないものが無い。必須か、設置によって渡すか、`api-fn` だけが使うかは、`packages/contracts/test/fixtures/machine-env.ts` の表で分ける。マシンの API の関数は `api-fn` と同じ起点を使うので、`api-fn` だけの値もこの表に並べる。起点が読む名前とこの表が同じことを、API のテストが確かめる。読む環境変数を足してスタックで渡し忘れると、反映の前にテストで落ちる
 - 名前を持つ Lambda の論理 ID・名前・実行環境・メモリ・時間切れ・環境変数の名前が、決めた表のとおりである。論理 ID が変わると、反映で関数が作り直される
+
+アプリのスタックのテストは、`infra/test/app-stack/` に領域（基盤・API・ログイン・通知・手元のマシンなど）ごとのファイルで置く。資源を足すたびに伸びる一覧は、テストのコードに書かない。1 つの一覧を共有すると、並んで進む Pull Request が同じ行を変えて衝突するためである。
+
+| 一覧 | 置き場所 | 足すとき |
+| --- | --- | --- |
+| テーブル | `infra/test/fixtures/app-stack/tables/` に 1 つのテーブルで 1 ファイル | ファイルを足す |
+| テーブルの名前のほかに `api-fn` が受ける環境変数 | `infra/test/fixtures/app-stack/api-fn-env/` に領域ごとのファイル | その領域のファイルを変える。新しい領域ならファイルを足す |
+| 人が呼ぶ経路 | 一覧を持たず、contracts の経路の一覧から作る | テストは変えない。処理がまだ無い操作は、contracts の一覧（`UNSERVED_OPERATIONS`）で期待から除かれる |
 
 ## 秘密を読める関数
 

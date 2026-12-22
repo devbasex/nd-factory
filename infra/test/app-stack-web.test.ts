@@ -226,7 +226,7 @@ function describeWeb(title: string, settings: () => Settings): void {
     });
 
     it("フロントの反映は置き場とディストリビューションを指し、旧いファイルを消さず全体を無効にする", () => {
-      // フロントの反映（config.json を持つ）。nd ランタイムの配布物の反映は app-stack.test.ts が確かめる
+      // フロントの反映（config.json を持つ）。nd ランタイムの配布物の反映は app-stack/ のテストが確かめる
       const deployments = Object.values(b.resources).filter((r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
       expect(deployments).toHaveLength(1);
       const props = deployments[0]!.Properties!;
