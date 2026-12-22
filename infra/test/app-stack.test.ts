@@ -821,14 +821,14 @@ function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeB
 describe("AppStack の手元のマシンと手元の会話の資源", () => {
   const built = buildLocal();
 
-  it("表 local は TTL と索引 purge-pending を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
+  it("表 local は TTL と索引 purge-pending・local-sessions を持ち、専用のカスタマーマネージドキーで暗号化し、残る", () => {
     const { id, resource } = tableNamed(built.template, "acme-test-db-local");
     expect(id.startsWith("DbLocal")).toBe(true);
     expect(resource.DeletionPolicy).toBe("Retain");
     const props = resource.Properties as Record<string, unknown>;
     expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
     const indexes = props["GlobalSecondaryIndexes"] as { IndexName: string }[];
-    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending"]);
+    expect(indexes.map((i) => i.IndexName)).toEqual(["purge-pending", "local-sessions"]);
     const replica = (props["Replicas"] as { SSESpecification?: { KMSMasterKeyId: unknown } }[])[0]!;
     expect(JSON.stringify(replica.SSESpecification?.KMSMasterKeyId)).toContain("LocalKey");
     expect(props["SSESpecification"]).toEqual({ SSEEnabled: true, SSEType: "KMS" });
