@@ -22,6 +22,11 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
@@ -37,6 +42,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: null,
+  storage_unmeasured: false,
   places: [],
   ...over,
 });
@@ -149,6 +155,8 @@ describe("machineNotices", () => {
     expect(keys({ response_unverified_at: undefined as never })).toEqual([]);
     expect(keys({ collector_state: "not_running" })).toEqual([["collector", "local.notices.collectorNotRunning", "warn"]]);
     expect(keys({ collector_state: "docker_unavailable" })).toEqual([["collector", "local.notices.dockerUnavailable", "warn"]]);
+    expect(keys({ storage_unmeasured: true })).toEqual([["storage", "local.notices.storageUnmeasured", "warn"]]);
+    expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {

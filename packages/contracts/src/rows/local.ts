@@ -188,6 +188,44 @@ export const machineStorage = z.strictObject({
 });
 export type MachineStorage = z.infer<typeof machineStorage>;
 
+// ストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。段階は後ろほど悪い。reserve_missing は予備タンクが無い。
+// notified_at は最後に知らせた時刻、acknowledged_at は利用者が確認した時刻（段階が上がれば null に戻す）、normal_since は平常に戻ってからの時刻（平常でなければ null）
+export const STORAGE_ALERT_LEVELS = ["attention", "throttle", "stop", "reserve_missing"] as const;
+export const storageAlertLevel = z.enum(STORAGE_ALERT_LEVELS);
+export type StorageAlertLevel = z.infer<typeof storageAlertLevel>;
+export const storageAlert = z.object({ level: storageAlertLevel, notified_at: utcDateTime, acknowledged_at: utcDateTime.nullable(), normal_since: utcDateTime.nullable() });
+export type StorageAlert = z.infer<typeof storageAlert>;
+// PC からの連絡が途絶える前に、nd ランタイムが送る理由
+export const offlineReason = z.enum(["user_stopped", "sleep", "shutdown"]);
+export type OfflineReason = z.infer<typeof offlineReason>;
+// 途絶えの知らせ。since は最後のハートビートの時刻。つながり直したら ended_at と、届いた推移から分かった理由を入れる（後ろほど確か）
+export const STORAGE_SILENCE_CAUSES = ["unknown", "connection", "sleep", "storage"] as const;
+export const storageSilenceCause = z.enum(STORAGE_SILENCE_CAUSES);
+export type StorageSilenceCause = z.infer<typeof storageSilenceCause>;
+export const storageSilence = z.object({ since: utcDateTime, notified_at: utcDateTime, ended_at: utcDateTime.nullable(), cause: storageSilenceCause, acknowledged_at: utcDateTime.nullable() });
+export type StorageSilence = z.infer<typeof storageSilence>;
+
+// 推移の記録のうち、nd ランタイムがハートビートで送る行。sample はサーバーに届かない間の空きだけを送る（つながっている間は storage の最新の値で足りる）。
+// どれも量・時刻・決まった語だけを持つ
+const logAt = { at: utcDateTime };
+export const STORAGE_LOG_MAX = 300;
+// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped"]);
+export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
+// PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
+export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
+export type OsNoticeResult = z.infer<typeof osNoticeResult>;
+export const storageLogLine = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("sample"), ...logAt, free_bytes: z.int().min(0), total_bytes: z.int().min(0), stage: storageStage }),
+  z.object({ type: z.literal("stage"), ...logAt, from: storageStage, to: storageStage, reasons: z.array(storageReason).max(storageReason.options.length), free_bytes: z.int().min(0) }),
+  // 判断の要らない片付けの 1 回。消したテスト用コンテナの数と、片付けられなかったセッションの数
+  z.object({ type: z.literal("cleaned"), ...logAt, sessions: z.int().min(0), test_containers: z.int().min(0), failed: z.int().min(0) }),
+  z.object({ type: z.literal("os_notice"), ...logAt, notice: storageNoticeKind, result: osNoticeResult }),
+  // 時計の飛びから分かった、スリープしていた間（from から at まで）
+  z.object({ type: z.literal("asleep"), ...logAt, from: utcDateTime }),
+]);
+export type StorageLogLine = z.infer<typeof storageLogLine>;
+
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
@@ -226,6 +264,17 @@ export const machineRow = overwriteRow(1, {
   free_memory_bytes: z.int().min(0).optional(),
   // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
   storage: machineStorage.optional(),
+  // 最後のハートビートの値。予備タンクを作れていないか、Docker を起こせずに止めている
+  reserve_missing: z.boolean().optional(),
+  // 最後のハートビートが送った、これから途絶える理由。次のハートビートで消える（null）
+  offline_reason: offlineReason.nullable().optional(),
+  // 今のストレージの通知と、最後の途絶えの知らせ（docs/nd-factory/disk-space.md の「知らせ方」）。知らせごとの記録は通知の行、確認の記録は storageRecordRow が持つ
+  storage_alert: storageAlert.nullable().optional(),
+  storage_silence: storageSilence.nullable().optional(),
+  // 途絶えを見張る行（storageWatchRow）を置いてあるか
+  storage_watched: z.boolean().optional(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていない（#1902）。知らせない前の版では偽
+  storage_unmeasured: z.boolean().optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
@@ -523,7 +572,7 @@ const inputImages = z
 // 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
 // secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）。
 // secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan"] as const;
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
@@ -564,8 +613,9 @@ export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（session-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
+// sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
 // 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
-export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
+export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "sidecar", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -601,7 +651,7 @@ export const sessionProblemCode = z.enum([
   "visibility_changed",
   "hand_failed",
   "hand_unknown",
-  // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
+  // 再起動の停止の後か、満杯で Docker が止まった後の再開を、再開の照らしで断った。text は断った理由
   "resume_refused",
   // PC が止まった後の確かめで、壊れた Git のリポジトリが見つかったので再開しなかった（pc-stop.md の「操作せずに止まるとき」）。text は壊れたリポジトリ
   "repository_broken",
@@ -828,6 +878,9 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 指示の無いまま、マシンのコンテナが止まったと分かった時刻（Docker が落ちたなど。#1762）。人が止めたセッションには無い。
+  // nd ランタイムが頼む再開は、この印のある停止中のセッションにだけ当てる。次の指示か、動いていると分かったときに消す
+  fell_at: utcDateTime.optional(),
   // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
   // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
   standby_at: utcDateTime.nullable().optional(),
@@ -976,6 +1029,9 @@ export const queueRun = z.strictObject({
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
+  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue を計画が待たせているか（NDF が付ける条件待ちのラベル `ndf: waiting` か、切り出した Issue のラベル
+  // `ndf: watch` がある）。settled と同じ読み方で読めて、ラベルがあるときだけ付く。前の nd ランタイムは送らない（#1864）
+  held: z.literal(true).optional(),
   // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
   since: utcDateTime.optional(),
   ...queueSlotShape,
@@ -1480,6 +1536,52 @@ export type SecretScanRow = z.infer<typeof secretScanRow>;
 export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
 
 
+// ---- GitHub の仲立ち（#1597。docs/nd-factory/mission-work.md の「読み書きの範囲と守り」） ----
+
+/** GitHub のリポジトリの数値の ID。名前と持ち主が変わっても変わらない */
+export const githubRepositoryId = z.int().min(1);
+export const githubVisibility = z.enum(["private", "internal", "public"]);
+export type GithubVisibility = z.infer<typeof githubVisibility>;
+export const PUBLICATION_BODY_MAX = 20_000;
+const publicationBody = z.string().min(1).max(PUBLICATION_BODY_MAX);
+/** 公開か internal のリポジトリへ出す文。Issue を作るか、Issue か Pull Request にコメントする */
+export const githubPublication = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("issue"), title: z.string().trim().min(1).max(HANDOVER_TITLE_MAX), body: publicationBody }),
+  z.strictObject({ action: z.literal("comment"), number: z.int().min(1), body: publicationBody }),
+]);
+export type GithubPublication = z.infer<typeof githubPublication>;
+
+// 依頼の進み。asked 仲立ちが頼んだ → allowed 本人が許した / denied 断った。公開の文は、許した後に sending マシンへ 1 回だけ渡した → sent 出した / failed 出せなかった
+export const githubRequestState = z.enum(["asked", "allowed", "denied", "sending", "sent", "failed"]);
+export type GithubRequestState = z.infer<typeof githubRequestState>;
+/** 出せなかった理由。repository_changed は宛先か公開の範囲が読んだときと違う、unknown は出せたか分からない */
+export const githubSendProblem = z.enum(["repository_changed", "failed", "unknown"]);
+export type GithubSendProblem = z.infer<typeof githubSendProblem>;
+/** 依頼と許可を残す長さ（秒）。最後に変わってから 7 日 */
+export const GITHUB_REQUEST_TTL_SECONDS = 7 * 86_400;
+
+// ミッションのセッションが GitHub へ書く前の、本人への依頼 1 件（MACHINE#<マシン> / GITHUB#<セッション>#<依頼の ID>）。上書き。
+// publication が null なら書き込み先の許可で、許可はこのセッションの間だけ効き、取り消せる
+export const githubRequestRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  request_id: uuid,
+  repository: githubRepo,
+  repository_id: githubRepositoryId,
+  visibility: githubVisibility,
+  publication: githubPublication.nullable(),
+  state: githubRequestState,
+  // 本人の答えを、マシンへ渡したか
+  delivered: z.boolean(),
+  url: issueUrl.nullable(),
+  problem: githubSendProblem.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GithubRequestRow = z.infer<typeof githubRequestRow>;
+export const githubRequestKey = (row: Pick<GithubRequestRow, "machine_id" | "session_id" | "request_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `GITHUB#${row.session_id}#${row.request_id}` });
+
 // 候補 1 件の結果。registered は新しく登録した、replaced は登録済みの値を置き換えた、refused は登録しなかった（reason に理由）
 export const secretTransferStatus = z.enum(["registered", "replaced", "refused"]);
 // 登録しなかった理由。断る名前と値の 3 つはフロントからの登録と同じコード。name_taken は置き換えを選ばずに同じ名前があった、
@@ -1541,6 +1643,39 @@ export const purgeMarkRow = versionlessRow(1, {
 export type PurgeMarkRow = z.infer<typeof purgeMarkRow>;
 export const purgeMarkKey = (row: PurgeMarkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "PURGE" });
 
+// 段階が注意以上のマシンの見張り（MACHINE#<マシン> / STORAGE_WATCH）。定期ジョブが、連絡の途絶えたマシンを探す候補にする。段階が平常に戻ると消す。
+// 定期ジョブが拾う行だけのスパースインデックス purge-pending に相乗りし、ソートキーで削除待ちと見分ける（索引を増やさない）
+export const storageWatchRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  user_id: idOf("usr"),
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type StorageWatchRow = z.infer<typeof storageWatchRow>;
+export const storageWatchKey = (row: Pick<StorageWatchRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "STORAGE_WATCH" });
+
+// ストレージの記録（MACHINE#<マシン> / STORAGE_LOG#<時刻>#<書き手>）。追記だけで、90 日で TTL。書き手は、推移と出来事を送った nd ランタイム（machine）・
+// 知らせを確認した持ち主（owner）・途絶えの知らせを直したサーバー（server）
+export const STORAGE_RECORD_TTL_SECONDS = 90 * 86_400;
+export const storageRecordRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  at: utcDateTime,
+  source: z.enum(["machine", "owner", "server"]),
+  lines: z
+    .array(
+      z.union([
+        storageLogLine,
+        // だれがどの入口（フロントのログインか、委任）で、どの知らせを確認したか。level は途絶えの知らせだけなら null
+        z.object({ type: z.literal("acknowledged"), ...logAt, user_id: idOf("usr"), via: z.enum(["human", "delegation"]), level: storageAlertLevel.nullable(), silence: z.boolean() }),
+        z.object({ type: z.literal("silence_explained"), ...logAt, since: utcDateTime, cause: storageSilenceCause }),
+      ]),
+    )
+    .min(1)
+    .max(STORAGE_LOG_MAX),
+  expire_at: expireAt,
+});
+export type StorageRecordRow = z.infer<typeof storageRecordRow>;
+export const storageRecordKey = (row: Pick<StorageRecordRow, "machine_id" | "at" | "source">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STORAGE_LOG#${row.at}#${row.source}` });
+
 // 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクション（users.delete）が作り、定期ジョブが消し終えたら消す
 export const userPurgeMarkRow = versionlessRow(1, {
   user_id: idOf("usr"),
@@ -1571,6 +1706,8 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const storageWatchCodec = rowCodec({ latest: { version: 1, schema: storageWatchRow }, writeVersion: 1, keyOf: storageWatchKey });
+export const storageRecordCodec = rowCodec({ latest: { version: 1, schema: storageRecordRow }, writeVersion: 1, keyOf: storageRecordKey });
 export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
 export const sessionNumberCodec = rowCodec({ latest: { version: 1, schema: sessionNumberRow }, writeVersion: 1, keyOf: sessionNumberKey });
@@ -1616,6 +1753,7 @@ export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndf
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
+export const githubRequestCodec = rowCodec({ latest: { version: 1, schema: githubRequestRow }, writeVersion: 1, keyOf: githubRequestKey });
 export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
 export const secretTransferCodec = rowCodec({ latest: { version: 1, schema: secretTransferRow }, writeVersion: 1, keyOf: secretTransferKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });

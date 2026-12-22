@@ -46,8 +46,12 @@ export type InterruptionDeps = {
 export type Interruptions = {
   /** Docker を呼べなかった。次に見られたときに、止まったセッションを探す */
   dockerLost(): void;
-  /** 止まる前に動いていたと分かっているセッションを、再開する対象に足す（満杯からの復旧） */
+  /** 満杯からの復旧で、止まる前に動いていたセッション。確かめた後の再開は `resume_sessions` で頼むので、写しには壊れていたものだけを載せる */
   add(sessionIds: readonly string[]): void;
+  /** `add` したもののうち、確かめが済んで壊れておらず、`resume_sessions` で頼んでよいもの */
+  checkedOf(sessionIds: readonly string[]): string[];
+  /** サーバーが `resume_sessions` を済ませた（応答の resumes_settled） */
+  resumed(sessionIds: readonly string[]): void;
   /** 人が止めるか消すセッション。止まっても再開しない。始める指示を受けたら、また数える */
   instructed(instructions: readonly { readonly session_id: string; readonly kind: string }[]): void;
   /** ハートビートに載せる印の写し。休ませた印があればそのまま、起こすセッションがあれば、確かめを済ませてから starting の写しにする。無ければ null */
@@ -64,6 +68,8 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
   let missed = true;
   let ending = false;
   const lost = new Set<string>();
+  /** lost のうち、満杯からの復旧で止まったもの */
+  const fromFull = new Set<string>();
   const stoppedByUser = new Set<string>();
   /** 確かめたセッションと、壊れていたリポジトリ */
   const checked = new Map<string, readonly string[]>();
@@ -96,19 +102,33 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
     deps.onChecked();
   };
 
+  /** 止まったセッションとして追うのをやめる */
+  const forget = (sessionId: string): void => {
+    lost.delete(sessionId);
+    fromFull.delete(sessionId);
+    checked.delete(sessionId);
+  };
+
   return {
     dockerLost: () => {
       missed = true;
     },
     add: (sessionIds) => {
-      for (const id of sessionIds) lost.add(id);
+      for (const id of sessionIds) {
+        lost.add(id);
+        fromFull.add(id);
+      }
+    },
+    checkedOf: (sessionIds) => sessionIds.filter((id) => fromFull.has(id) && checked.get(id)?.length === 0),
+    resumed: (sessionIds) => {
+      for (const id of sessionIds) forget(id);
     },
     instructed: (instructions) => {
       for (const { session_id, kind } of instructions) {
         if (kind === "start") stoppedByUser.delete(session_id);
         if (kind !== "stop" && kind !== "delete") continue;
         stoppedByUser.add(session_id);
-        lost.delete(session_id);
+        forget(session_id);
       }
     },
     copy: async (reading) => {
@@ -123,6 +143,7 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       if (mark !== null && mark.phase !== "starting") {
         // 利用者が止めた。戻すときに起こすのは、印のセッションだけ
         lost.clear();
+        fromFull.clear();
         checked.clear();
         await writeRunning(dir, []);
         return mark;
@@ -139,7 +160,13 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       if (missed) for (const id of await readRunning(dir)) lost.add(id);
       missed = false;
       const running = new Set(reading.sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
-      for (const id of running) lost.delete(id);
+      for (const id of running) forget(id);
+      // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
+      const present = new Set<string>(reading.sessions.map((s) => s.session_id));
+      for (const id of [...fromFull]) {
+        if (!present.has(id)) forget(id);
+        else if (mark?.sessions.some((marked) => marked === id) === true) fromFull.delete(id);
+      }
       await writeRunning(dir, [...running, ...lost].filter((id) => !stoppedByUser.has(id)));
 
       const wanted = [...new Set([...(mark?.sessions ?? []), ...lost])].slice(0, SESSION_CONTAINERS_MAX);
@@ -153,15 +180,17 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
         const repositories = [...(checked.get(session_id) ?? [])];
         return repositories.length === 0 ? [] : [{ session_id, repositories }];
       });
+      const sound = wanted.filter((id) => !fromFull.has(id) && !broken.some((b) => b.session_id === id));
+      // 写しで頼むものが無い（満杯からの復旧の分だけで、壊れていない）
+      if (mark === null && sound.length === 0 && broken.length === 0) return null;
       const base = mark ?? { kind: "rest", generation: 1, stopped_at: new Date(deps.now()).toISOString(), from: "os", phase: "starting", left: [] };
-      sent = { ...base, sessions: wanted.filter((id) => !broken.some((b) => b.session_id === id)), ...(broken.length === 0 ? {} : { broken }) };
+      sent = { ...base, sessions: sound, ...(broken.length === 0 ? {} : { broken }) };
       return sent;
     },
     settled: async (seen) => {
       await settleStart(dir, seen);
       if (sent?.generation !== seen) return;
-      for (const id of [...sent.sessions, ...(sent.broken ?? []).map((b) => b.session_id)]) lost.delete(id);
-      checked.clear();
+      for (const id of [...sent.sessions, ...(sent.broken ?? []).map((b) => b.session_id)]) forget(id);
       sent = null;
     },
     osEnding: async (deadline) => {

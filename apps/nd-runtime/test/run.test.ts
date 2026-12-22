@@ -2176,6 +2176,16 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("PC 本体のストレージの空きを 15 分を過ぎても測れなければ、ハートビートで知らせる（#1902）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    // Docker が応えないので、測る場所が決まらない
+    h.start({ sessionDocker: async () => ({ code: 1, stdout: "", stderr: "" }) });
+    await h.runFor(10 * 60_000);
+    expect(h.server.heartbeats.some((beat) => beat.storage_unmeasured !== undefined)).toBe(false);
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.storage_unmeasured === true);
+    expect(h.server.invalid).toBe(0);
+  });
+
   const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
   const DIALOG ="メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
   /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */
@@ -2923,6 +2933,27 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
     expect(docker.calls.filter((c) => c[0] === "exec" && c.includes("stop")).map((c) => [c[1], c.at(-1)])).toEqual([[`nd-${SESSION}`, "force"]]);
     expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
     expect(await readRunning(h.dir)).toEqual([SESSION]);
+  });
+
+  it("OS の終了では、セッションを止め終えるのを待たずに、止まる理由を載せた最後のハートビートを送る", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const docker = withSession();
+    const term = new AbortController();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const sessionDocker: CommandRunner = async (args, opts) => {
+      if (args[0] === "exec" && args.includes("stop")) await held;
+      return await docker.sessionDocker(args, opts);
+    };
+    h.start({ sessionDocker, signal: term.signal, powerWatch: () => () => undefined });
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+
+    term.abort("SIGTERM");
+    await h.runUntil(() => h!.server.heartbeats.at(-1)?.offline_reason === "shutdown");
+    expect(docker.calls.filter((c) => c[0] === "stop")).toEqual([]);
+    release();
+    expect(await h.finished()).toBe(0);
+    expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
   });
 
   it("インストールの入れ替えの止める合図と、Ctrl+C（SIGINT）では、セッションを止めない", async () => {

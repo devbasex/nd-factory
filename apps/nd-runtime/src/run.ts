@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { imageLineOf } from "@nd-factory/contracts/image-lines";
@@ -26,6 +27,7 @@ import {
   type SecretScanResult,
   secretScanResultsResponse,
   secretScansResponse,
+  githubRequestsResponse,
   secretTransferDeliverResponse,
   secretTransferPlanResponse,
   type SecretTransferOrder,
@@ -57,6 +59,7 @@ import { commandLineOf, parseBuiltinCommand, type SessionCommands, type SessionS
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
+import { newId } from "@nd-factory/core/ids";
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import type { z } from "zod";
 import {
@@ -128,8 +131,13 @@ import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
+import { createJudgeRunner, createStorageActions, createStorageAsks, readStorageAnswers, writeStorageOutcome } from "./storage-asks.ts";
+import { createStorageLogSender } from "./storage-log.ts";
+import { createStorageNotifier } from "./storage-notices.ts";
+import type { OsNotifier } from "./os-notice.ts";
+import type { PowerEvent, PowerWatchDeps } from "./power-watch.ts";
 import { createReserve } from "./storage-reserve.ts";
-import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper } from "./storage-recovery.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, type ReserveKeeperDeps } from "./storage-recovery.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
@@ -138,7 +146,9 @@ import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type 
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
-import { createEditorLinks, type EditorLinkDeps, organizerStates } from "./editor.ts";
+import { createGithubGate, GITHUB_WRITES_FILE } from "./github-gate.ts";
+import { createGithubLinks } from "./github-links.ts";
+import { createEditorLinks, type EditorLinkDeps } from "./editor.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
@@ -155,7 +165,7 @@ import { scanSecretCandidates } from "./secret-scan.ts";
 import { createSecretPlanQueue, readSecretPlanRequests, writeSecretPlanOutcome } from "./secret-transfer-plans.ts";
 import { loginShellReader, readTransferValues, type ShellReader } from "./secret-read.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, orMissing, readState, readTextOrNull, updateState, withoutHostRecords, writeFileAtomic, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -200,6 +210,12 @@ const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
 const SNAPSHOT_SESSIONS_MAX = 200;
+/** 最後に届いたハートビートからこれを過ぎたら、サーバーに届かない間とみる。その間に測った空きは、つながり直した後に送る */
+const OFFLINE_AFTER_MS = 3 * 60_000;
+/** 止まる理由（スリープ・シャットダウン）を送るのは、受けてからこの間だけ。送れずに過ぎたら、ふつうの途絶えとして扱う */
+const OFFLINE_REASON_MS = 60_000;
+/** 止める合図の後の、最後のハートビートを待つ長さ */
+const GOODBYE_WAIT_MS = 5_000;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 /** 1 周の間に壁時計がこれより動いたら、PC がスリープしていたか、時計が直されたとみる（ハートビートの間隔の 3 倍） */
@@ -241,10 +257,19 @@ export type RunDeps = KeyDeps & {
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
+  /** GitHub の仲立ちが GitHub を呼ぶ fetch（テストは差し替える） */
+  githubFetch?: typeof fetch;
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
   secretShell?: ShellReader;
   /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */
-  reserveKeeper?: ReserveKeeper;
+  reserveKeeper?: ReserveKeeper | ((deps: ReserveKeeperDeps) => ReserveKeeper);
+  /** PC の OS の通知を出す（disk-space.md の「PC の OS の通知」。`main` が OS の標準のコマンドで出すものを渡す）。無ければ出さず、出せなかったと残す */
+  osNotice?: OsNotifier;
+  /**
+   * スリープとシャットダウンの見張りを始め、止める関数を返す（disk-space.md の「連絡が途絶えたとき」。`main` が OS の標準の仕組みで受けるものを渡す）。
+   * 渡したときは、止める合図の後にも、シャットダウンを理由にした最後のハートビートを 1 回送る
+   */
+  powerWatch?: (watch: Pick<PowerWatchDeps, "onEvent" | "onSlept" | "logger">) => () => void;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -372,7 +397,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sleep,
   };
   /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
-  let reserveKeeper: ReserveKeeper | null = deps.reserveKeeper ?? null;
+  let reserveKeeper: ReserveKeeper | null = typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null;
   const containersAllowed = (): boolean => reserveKeeper?.allowed() === true;
   const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
   const collector = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed) };
@@ -584,9 +609,19 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     void (async () => {
       const found: PlacedTriage[] = [];
       let planned = false;
+      const missions = await sessionContainers.missions();
+      // 読んでいる間に止めたら、張り直さない
+      githubLinks.follow(paused || signal?.aborted === true ? [] : missions);
+      if (missions.some((mission) => !knownMissions.has(mission.sessionId))) {
+        githubRequestsDue = true;
+        planned = true;
+      }
+      for (const mission of missions) knownMissions.add(mission.sessionId);
       for (const place of await sessionPlaces()) {
         found.push(...(await readTriages(place, signal)));
         if (secretPlans.add(await readSecretPlanRequests(place, signal))) planned = true;
+        // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
+        for (const answer of await readStorageAnswers(place, signal)) await writeStorageOutcome(place, answer.request_id, await storageAsks.receive(place.container_id, answer), signal);
       }
       if (triages.add(found) || planned) waker.wake();
     })()
@@ -729,7 +764,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger });
+  const storage = createStorageMonitor({ dir, io, docker: rawSessionDocker, now, logger, offline: () => lastHeartbeatAtMs === null || now() - lastHeartbeatAtMs > OFFLINE_AFTER_MS });
+  /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
+  const storageLog = createStorageLogSender({ dir, now });
+  /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
+  const storageNotifier = createStorageNotifier({ dir, now, show: deps.osNotice ?? null, note: storage.note, hostname: () => hostname(), logger });
+  /** これから止まる理由（スリープ・シャットダウン）。送り終えたら解く */
+  let goingOffline: { readonly reason: PowerEvent; readonly atMs: number; readonly sent: () => void } | null = null;
+  /** 止まる理由の待ちを解く（送れた・次の知らせが来た・止める） */
+  const releaseOffline = (): void => {
+    goingOffline?.sent();
+    goingOffline = null;
+  };
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
@@ -763,9 +809,43 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     now,
     sessions: async () => (await sessionContainers.state()).sessions ?? [],
     logger,
+    onCleaned: (summary) => void storage.note({ type: "cleaned", at: new Date(now()).toISOString(), ...summary }),
+  });
+  /** 判断の要る片付け（disk-space.md の「判断する AI」）。動いているセッションのオーガナイザーに先に頼み、返事が無ければ片付けの判断のコンテナに回す */
+  const storageActions = createStorageActions({ docker: sessionDocker, machineId: initial.machine_id ?? "", runnerOf: (sessionId, command) => sessionContainers.runnerOf(sessionId, command) });
+  const storageAsks = createStorageAsks({
+    now,
+    logger,
+    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    facts: storageActions.facts,
+    execute: storageActions.execute,
+    // セッションのオーガナイザーの会話へ、フロントの文と同じ道で置く。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
+    send: async (sessionId, text) => {
+      const organizer = lastOrganizerOf(sessionId);
+      if (organizer === undefined) return false;
+      const inputId = newId("inp", clock);
+      const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
+      return state !== null && (state.message === inputId || state.handed === inputId);
+    },
+    // Claude Code の入ったイメージは、このマシンのセッションのコンテナのイメージを使う
+    judge: createJudgeRunner({
+      docker: sessionDocker,
+      machineId: initial.machine_id ?? "",
+      image: async () => {
+        for (const { session_id } of (await sessionContainers.state()).sessions ?? []) {
+          const found = await sessionDocker(["container", "inspect", "--format", "{{.Image}}", sessionNames(session_id, initial.machine_id ?? "").container], { timeoutMs: 30_000 }).catch(() => null);
+          if (found?.code === 0 && found.stdout.trim() !== "") return found.stdout.trim();
+        }
+        return null;
+      },
+    }),
+    record: async (line) => await storage.record(line),
+    causes: () => storage.causes(),
   });
   const dockerHost = createDockerHost(io.platform);
-  reserveKeeper ??= createReserveKeeper({
+  /** 満杯で Docker が止まる前に動いていたセッションの再開を、ハートビートで頼む */
+  const resumes = createSessionResumes();
+  const keeperDeps: ReserveKeeperDeps = {
     reserve: createReserve({ dir }),
     measure: storage.measureNow,
     dockerAlive: async () => (await rawSessionDocker(["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 }).catch(() => null))?.code === 0,
@@ -773,13 +853,20 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     restartDocker: dockerHost.restartDocker,
     cleanup: sessionContainers.cleanup,
     runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
-    // 利用者が Docker を終了した後と同じく、確かめてからサーバーに再開を頼む
-    resume: async (ids) => interruptions.add(ids),
+    // 予備タンクを確かめた後に呼ばれる。次の間隔を待たずにハートビートを送り、利用者が Docker を終了した後と同じく、作業場所を確かめてからサーバーに再開を頼む
+    resume: async (ids) => {
+      logger.info("storage_sessions_resume_asked", { count: ids.length });
+      interruptions.add(ids);
+      resumes.ask(ids);
+      waker.wake();
+    },
+    // 「休ませる」「終了する」で止めている間は、予備タンクを消さない（pc-stop.md）
     userStopped: async () => await isMachineStopped(dir),
     now,
     wait: async (ms) => await sleep(ms, signal),
     logger,
-  });
+  };
+  reserveKeeper ??= typeof deps.reserveKeeper === "function" ? deps.reserveKeeper(keeperDeps) : createReserveKeeper(keeperDeps);
   const keeper = reserveKeeper;
   /** 操作せずに止まったセッションの見分けと再開（pc-stop.md の「操作せずに止まるとき」） */
   const interruptions = createInterruptions({
@@ -814,8 +901,28 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const editorLinks = createEditorLinks({
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
-    docker: sessionDocker,
     container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
+    log: (kind, fields) => log(kind, fields),
+  });
+  /** ミッションのセッションの git と gh を通す、GitHub の仲立ち（work-repository.md の「GitHub の仲立ち」）。*/
+  const githubGate = await createGithubGate({
+    ...(deps.githubFetch === undefined ? {} : { fetch: deps.githubFetch }),
+    readToken: () => sessionContainers.githubToken(),
+    now,
+    store: {
+      load: async () => JSON.parse((await readTextOrNull(join(dir, GITHUB_WRITES_FILE))) ?? "[]") as unknown,
+      save: async (writes) => await writeFileAtomic(join(dir, GITHUB_WRITES_FILE), JSON.stringify(writes), 0o600),
+    },
+    onDue: () => waker.wake(),
+    log: (kind, fields) => log(kind, fields),
+  });
+  let githubRequestsDue = false;
+  // 起こしてから見つけたミッションのセッション。初めて見つけたら、効いている許可を受け取る
+  const knownMissions = new Set<string>();
+  const githubLinks = createGithubLinks({
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
+    handle: (session, call) => githubGate.handle(session, call),
     log: (kind, fields) => log(kind, fields),
   });
   const ndfAuths = createNdfAuthManager({
@@ -845,6 +952,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let hostDiskDelivered: string | null = null;
   const tickStorage = async (): Promise<void> => {
     await storage.tick();
+    // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
+    const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
+    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
     if (key === hostDiskDelivered) return;
@@ -1374,6 +1484,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devContainersDue() ||
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
+      goingOffline !== null ||
       endedSessions().length > 0 ||
       reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId));
     return {
@@ -1396,6 +1507,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answersDue: !paused && answersDue,
       answerResultsDue: !paused && answerRunner.results().length > 0,
       triagesDue: !paused && triages.next().length > 0,
+      githubRequestsDue: !paused && (githubRequestsDue || githubGate.next() !== null),
       secretPlansDue: !paused && secretPlans.next() !== null,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
@@ -1414,6 +1526,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
       settingsAsked: !paused && settingsAsked,
+      resumesDue: !paused && resumes.due(),
       settingChangesDue: !paused && settingChangesDue,
       settingResultsDue: !paused && settingResults() !== null,
       runTalkDue: !paused && !muted && runTalks.due(),
@@ -1585,6 +1698,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       ...(unverified ? { reports: ["response_unverified"] } : {}),
       // PC 本体のストレージは、一時停止の間も載せる（disk-space.md の「サービスの側」）
       ...(storageReport === null ? {} : { storage: storageReport }),
+      ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
     });
   };
 
@@ -1816,6 +1930,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response.has_approval_answers === true) answersDue = true;
     if (response.has_session_instructions === true) sessionInstructionsDue = true;
     if (response.has_auth_logins === true) authLoginsDue = true;
+    if (response.has_github_requests === true) githubRequestsDue = true;
     if (response.has_secret_scans === true) secretScansDue = true;
     if (response.has_secret_transfers === true) secretTransfersDue = true;
     if (response.has_runtime_update === true) runtimeUpdateDue = true;
@@ -1847,6 +1962,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     runTalks.accept(response.run_talk_viewed);
     wantedApprovals = response.approvals_wanted ?? [];
     if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
+    resumes.settled(response.resumes_settled ?? []);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     featureFlags.accept(response.feature_flags);
     placeInSessions(response, sessions);
@@ -1859,12 +1975,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** ハートビートの要求。変わったものと、送っていない結果だけを足す */
-  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], stop: StopMark | null): HeartbeatRequest => ({
+  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], resuming: readonly string[], stop: StopMark | null): HeartbeatRequest => ({
     ...base,
     ...(stop === null ? {} : { stop }),
     ...(containers === undefined ? {} : { containers }),
     ...(queues.length === 0 ? {} : { queues }),
     ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }),
+    ...(resuming.length === 0 ? {} : { resume_sessions: [...resuming] }),
     ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}),
   });
 
@@ -1903,6 +2020,25 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return containers;
   };
 
+  /** ハートビートに足す、ストレージの通知の欄（disk-space.md の「サービスの側」）。止まる理由は、休ませた印・スリープ・シャットダウンの順に見る */
+  const storageFields = (stopMark: StopMark | null, lines: HeartbeatRequest["storage_log"] & object): Partial<HeartbeatRequest> => {
+    const soon = goingOffline !== null && now() - goingOffline.atMs < OFFLINE_REASON_MS ? goingOffline.reason : null;
+    const reason = stopMark !== null && stopMark.phase !== "starting" ? "user_stopped" : soon;
+    return {
+      ...(reason === null ? {} : { offline_reason: reason }),
+      ...(keeper.reserveMissing() ? { reserve_missing: true as const } : {}),
+      ...(lines.length === 0 ? {} : { storage_log: lines }),
+      ...(storageNotifier.wantsOwner() ? { owner_wanted: true as const } : {}),
+    };
+  };
+  /** サーバーが受けたハートビートの、ストレージの通知の欄の後始末 */
+  const storageReplied = async (body: HeartbeatRequest, response: HeartbeatResponse | undefined, cursor: Parameters<typeof storageLog.seen>[0] | null): Promise<void> => {
+    if (goingOffline !== null && body.offline_reason === goingOffline.reason) releaseOffline();
+    if (response?.storage_log_seen === true && cursor !== null) await storageLog.seen(cursor);
+    if (response?.storage_acknowledged !== undefined) await storageNotifier.acknowledged(response.storage_acknowledged);
+    if (response?.owner !== undefined) await storageNotifier.owner(response.owner);
+  };
+
   const doHeartbeat = async (): Promise<Step> => {
     const places = await heartbeatPlaces();
     if (!muted && !paused) await checkProcesses(places ?? []);
@@ -1910,9 +2046,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await interruptions.copy(containers));
-    // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
-    editorLinks.follow(organizerStates(body.sessions));
+    const stopMark = await interruptions.copy(containers);
+    const resuming = interruptions.checkedOf(resumes.next(containers));
+    const logBatch = await storageLog.next().catch(() => null);
+    const body = { ...heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, resuming, stopMark), ...storageFields(stopMark, logBatch?.lines ?? []) };
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1928,7 +2065,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const response = heartbeatResponse.safeParse(result.body).data;
     // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
     if (response?.stop_seen !== undefined) await interruptions.settled(response.stop_seen);
+    interruptions.resumed(response?.resumes_settled ?? []);
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
+    await storageReplied(body, response, logBatch?.cursor ?? null);
     markHeartbeatSent(body, orderResults);
     await persist();
     await afterOk();
@@ -2213,6 +2352,22 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(null);
   };
 
+  /** GitHub の仲立ちの依頼・結果・扱った書き込みを送り、本人の答えを受け取る。公開の文は、受け取った 1 回だけ出す（work-repository.md の「GitHub の仲立ち」） */
+  const doGithubRequests = async (): Promise<Step> => {
+    githubRequestsDue = false;
+    const sent = githubGate.next() ?? { asks: [], results: [], writes: [] };
+    const { data, failed } = await exchange("github_requests", "github_requests/update", sent, githubRequestsResponse);
+    if (failed !== null) {
+      githubRequestsDue = isUnanswered(failed);
+      return handleFailure(failed);
+    }
+    // 数だけを残す。宛先と文は書かない
+    log("github_requests_exchanged", { asks: sent.asks.length, results: sent.results.length, writes: sent.writes.length, grants: data.grants.length, publications: data.publications.length });
+    // 公開の文を出すのは待たず、会話の送信を止めない
+    void githubGate.settle(sent, data).catch(() => log("github_gate_failed", { reason: "settle" }));
+    return await finish(null);
+  };
+
   /** 探した候補を返す。閉じたと返った依頼（期限切れ・もう受けたもの）も片付ける */
   const doSecretScanResults = async (): Promise<Step> => {
     const scans = secretScanResults.slice(0, SECRET_SCAN_BATCH_MAX);
@@ -2309,6 +2464,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     answer_results: doAnswerResults,
     triages: doTriages,
     secret_plans: doSecretPlans,
+    github_requests: doGithubRequests,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
@@ -2422,6 +2578,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (nowPaused && !paused) {
       socket.handle?.close();
       socket.handle = null;
+      githubLinks.follow([]);
       logger.info("paused");
     } else if (!nowPaused && paused) {
       if (socketUrlKnown && !muted) wsRetryAtMs = now();
@@ -2522,6 +2679,29 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 止める合図の後に、止まる理由を載せた最後のハートビートを 1 回送る（disk-space.md の「連絡が途絶えたとき」）。送れなくても待ちすぎない */
+  const sayGoodbye = async (): Promise<void> => {
+    try {
+      const body: HeartbeatRequest = { ...heartbeatBody(undefined, false), offline_reason: (await isMachineStopped(dir)) ? "user_stopped" : "shutdown" };
+      const sent = await Promise.race([sendSigned("heartbeats/create", body, ctx).then((result) => result.kind), new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), GOODBYE_WAIT_MS).unref())]);
+      if (sent !== "ok") log("goodbye_not_sent", { reason: sent });
+    } catch {
+      log("goodbye_not_sent", { reason: "error" });
+    }
+  };
+  /** スリープ・シャットダウンの見張り。受けたら、理由を載せたハートビートをすぐ送り、送り終えるまで待つ */
+  const stopPowerWatch =
+    deps.powerWatch?.({
+      onEvent: async (event) =>
+        await new Promise<void>((resolve) => {
+          releaseOffline();
+          goingOffline = { reason: event, atMs: now(), sent: resolve };
+          waker.wake();
+        }),
+      onSlept: (fromMs, atMs) => void storage.note({ type: "asleep", from: new Date(fromMs).toISOString(), at: new Date(atMs).toISOString() }),
+      logger,
+    }) ?? null;
+
   // ---- 繰り返し ----
   let exitCode = 0;
   try {
@@ -2539,7 +2719,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           .catch(() => {
             if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
           })
-          .then(async () => await storageCleaner.tick(storage.stage()));
+          .then(async () => {
+            await storageCleaner.tick(storage.stage());
+            await storageAsks.tick(storage.stage());
+          });
         void keeper.tick();
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
@@ -2593,10 +2776,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       exitCode = await updater.awaitUpdate(EXIT_OUTDATED);
     }
   } finally {
-    await Promise.all(endings);
     socket.handle?.close();
     editorLinks.closeAll();
+    githubLinks.follow([]);
     stopWatching();
+    stopPowerWatch?.();
+    releaseOffline();
+    // OS の終了では、セッションを止める間（始めてある）に送る。止め終えてからでは、SIGKILL に間に合わないことがある
+    if (stopPowerWatch !== null && signal?.aborted === true) await sayGoodbye();
+    await Promise.all(endings);
     await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
     logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
   }

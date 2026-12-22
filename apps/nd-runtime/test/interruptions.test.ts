@@ -264,3 +264,52 @@ describe("Git の確かめの手順（本物の git）", () => {
     expect((await check()).split("\n").sort()).toEqual(["", "broken: api", "broken: web", "checked: 0"]);
   });
 });
+
+describe("満杯からの復旧で止まったセッション（#1762・#1770）", () => {
+  const stopped = ready({ [A]: "stopped", [B]: "stopped", [C]: "stopped" });
+  /** 確かめが済み、頼んでよいものが決まるまで待つ */
+  const untilChecked = async (w: ReturnType<typeof world>, count: number) => {
+    for (let i = 0; w.logs.filter((l) => l === "session_checked").length < count && i < 200; i += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+
+  it("確かめが済むまで頼まず、済んだら resume_sessions だけで頼む。サーバーが済ませたら忘れる", async () => {
+    const w = world();
+    await w.interruptions.copy(ready({ [A]: "running", [B]: "running" }));
+    w.interruptions.dockerLost();
+    w.interruptions.add([A]);
+
+    // B は利用者が Docker を終了したときと同じに写しで頼み、A は写しに載せない
+    expect(await w.interruptions.copy(stopped)).toBeNull();
+    expect(w.interruptions.checkedOf([A, B])).toEqual([]);
+    await untilChecked(w, 2);
+    expect(await w.interruptions.copy(stopped)).toMatchObject({ phase: "starting", sessions: [B] });
+    expect(w.interruptions.checkedOf([A, B])).toEqual([A]);
+
+    // 写しを受けた後も、済んだと返るまで A は残り、常駐が止まっても記録から続けられる
+    await w.interruptions.settled(1);
+    expect(await w.interruptions.copy(stopped)).toBeNull();
+    expect(w.interruptions.checkedOf([A])).toEqual([A]);
+    expect(await readRunning(dir)).toEqual([A]);
+    w.interruptions.resumed([A]);
+    expect(w.interruptions.checkedOf([A])).toEqual([]);
+    expect(await w.interruptions.copy(stopped)).toBeNull();
+    expect(await readRunning(dir)).toEqual([]);
+  });
+
+  it("リポジトリが壊れていれば resume_sessions で頼まず、写しの broken で知らせる", async () => {
+    const w = world({ checks: { [A]: "broken: web\nchecked: 0\n" } });
+    w.interruptions.add([A]);
+    expect(await w.copyAfterChecks(stopped)).toMatchObject({ phase: "starting", sessions: [], broken: [{ session_id: A, repositories: ["web"] }] });
+    expect(w.interruptions.checkedOf([A])).toEqual([]);
+  });
+
+  it("人が止めたか、コンテナが消えたか、もう動いているものは頼まない", async () => {
+    const w = world();
+    w.interruptions.add([A, B, C]);
+    await w.interruptions.copy(stopped);
+    await untilChecked(w, 3);
+    w.interruptions.instructed([{ session_id: A, kind: "stop" }]);
+    expect(await w.interruptions.copy(ready({ [A]: "stopped", [B]: "running" }))).toBeNull();
+    expect(w.interruptions.checkedOf([A, B, C])).toEqual([]);
+  });
+});

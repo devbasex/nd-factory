@@ -173,12 +173,6 @@
         "pending"
       ]
     },
-    "apps/nd-runtime/src/editor.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/nd-runtime/src/hook-settings.ts": {
       "lines": 3,
       "reasons": [
@@ -367,12 +361,6 @@
     },
     "apps/nd-runtime/test/dev-container-relay.test.ts": {
       "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/editor-page.integration.test.ts": {
-      "lines": 5,
       "reasons": [
         "pending"
       ]
@@ -906,12 +894,6 @@
         "pending"
       ]
     },
-    "apps/web/scripts/build-editor.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/scripts/build-route-operations.ts": {
       "lines": 5,
       "reasons": [
@@ -1004,48 +986,6 @@
     },
     "apps/web/src/dummy/dummy-client.ts": {
       "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/frame.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/loader-page.ts": {
-      "lines": 6,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/loader.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/protocol.ts": {
-      "lines": 15,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/relay-websocket.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/service-worker.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/editor-page/sw-rules.ts": {
-      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -1886,7 +1826,7 @@
       ]
     },
     "apps/web/src/ui/ui.css": {
-      "lines": 24,
+      "lines": 22,
       "reasons": [
         "pending"
       ]
@@ -1946,18 +1886,6 @@
       ]
     },
     "apps/web/test/documents-screen.test.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/test/editor-page.test.ts": {
-      "lines": 10,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/test/editor-panel.test.tsx": {
       "lines": 1,
       "reasons": [
         "pending"
@@ -2407,9 +2335,8 @@
       ]
     },
     "docs/nd-factory/detail/session-editor.md": {
-      "lines": 13,
+      "lines": 4,
       "reasons": [
-        "physical",
         "other_product"
       ]
     },
@@ -2439,13 +2366,13 @@
       ]
     },
     "docs/nd-factory/detail/web-data.md": {
-      "lines": 47,
+      "lines": 46,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 78,
+      "lines": 77,
       "reasons": [
         "pending"
       ]
@@ -2457,7 +2384,7 @@
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 52,
+      "lines": 50,
       "reasons": [
         "pending"
       ]
@@ -2482,7 +2409,7 @@
       ]
     },
     "docs/nd-factory/glossary.json": {
-      "lines": 11,
+      "lines": 10,
       "reasons": [
         "definition",
         "physical",
@@ -2565,12 +2492,24 @@
       ]
     },
     "docs/nd-factory/mock/README.md": {
-      "lines": 36,
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/account-auth/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/mock/account-auth/index.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/documents/README.md": {
       "lines": 3,
       "reasons": [
         "pending"
@@ -2584,6 +2523,12 @@
     },
     "docs/nd-factory/mock/documents/index.html": {
       "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/README.md": {
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2606,8 +2551,20 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/layout/README.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/layout/index.html": {
       "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/mission/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
@@ -2620,6 +2577,12 @@
     },
     "docs/nd-factory/mock/mission/index.html": {
       "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/progress/README.md": {
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -2822,6 +2785,12 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/project/README.md": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/project/Redirects.dc.html": {
       "lines": 1,
       "reasons": [
@@ -2852,8 +2821,20 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/session-head/README.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/session-head/index.html": {
       "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
@@ -2912,12 +2893,6 @@
       "lines": 10,
       "reasons": [
         "other_product"
-      ]
-    },
-    "docs/operations/editor-relay-measurement.md": {
-      "lines": 1,
-      "reasons": [
-        "physical"
       ]
     },
     "docs/operations/idp-and-apps.md": {
@@ -3284,7 +3259,7 @@
       ]
     },
     "packages/contracts/src/web-config.ts": {
-      "lines": 10,
+      "lines": 6,
       "reasons": [
         "pending"
       ]

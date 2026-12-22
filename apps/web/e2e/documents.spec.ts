@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { showDocumentList } from "./support/document-panel.ts";
 import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
@@ -132,20 +133,22 @@ test("本文が読める幅で出て、幅の広い表とコードがあって�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("スマートフォンでは一覧と本文を 1 つずつ出し、ほかの幅では並べる", async ({ page }, info) => {
+test("スマートフォンでは一覧と本文を 1 つずつ出し、タブレットの幅では並べ、パネルの配置で描く幅ではタブで切り替える", async ({ page }, info) => {
   await openDocument(page);
   const list = page.getByRole("navigation", { name: "文書の一覧" });
   const body = page.locator(".nd-docs-body");
   if (info.project.name !== "phone") {
-    await expect(list).toBeVisible();
     await expect(body).toBeVisible();
+    await showDocumentList(page);
+    await expect(list).toBeVisible();
+    await expect(body).toBeVisible({ visible: info.project.name === "tablet" });
     return;
   }
   await expect(list).toBeHidden();
   await page.getByRole("link", { name: "文書の一覧" }).click();
   await expect(list).toBeVisible();
   await expect(body).toBeHidden();
-  await list.getByRole("link", { name: "設計", exact: true }).click();
+  await list.locator('[data-section="repository"]').getByRole("link", { name: "設計", exact: true }).click();
   await expect(body).toBeVisible();
   await expect(list).toBeHidden();
 });

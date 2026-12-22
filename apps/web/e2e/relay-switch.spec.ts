@@ -112,6 +112,25 @@ test("前の ID の URL でも、切り替わった後の ID の URL でも、�
   }
 });
 
+test("前の会話へ巻き戻って起動し直されると、開いたままでも、どの ID の URL でも、今動いている会話が出る（#1901）", async ({ page }) => {
+  const world = started();
+  switchOver(world, "organizer-1", "next-1", 1, [handover(11), reply("a-1", "巻き戻る前の応答")]);
+  await open(page, world);
+  await expect(flow(page)).toContainText("巻き戻る前の応答", READ);
+
+  // 同じ ID のまま --resume で起動し直され、続きを書く
+  const at = "2026-01-02T03:00:00.000Z";
+  world.session = { ...world.session, started_at: at, last_chunk_at: at, state: { kind: "working", at } };
+  world.others = world.others.map((other) => ({ ...other, state: { kind: "ended", at } }));
+  pushLines(world, [reply("a-2", "巻き戻った後の応答")]);
+  await expect(flow(page)).toContainText("巻き戻った後の応答", READ);
+  await expect(page).toHaveURL(new RegExp(`${urlOf()}$`));
+
+  await page.goto(urlOf().replace("organizer-1", "next-1"));
+  await expect(flow(page)).toContainText("巻き戻った後の応答", READ);
+  await expect(page.locator(".nd-composer-box textarea")).toBeEnabled();
+});
+
 test("つながりの分からない会話を開くと、停止中や再開と出さず、同じセッションで動いている会話へ移れる（#885）", async ({ page }) => {
   const SES = "ses_01935b4e-7c2a-7d10-8f3e-000000000c01";
   const world = started();

@@ -22,8 +22,8 @@ covers:
   - "apps/nd-runtime/src/socket.ts"
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
+  - "apps/nd-runtime/src/pc-stops.ts"
   - "apps/nd-runtime/src/storage.ts"
-  - "apps/nd-runtime/src/storage-cleanup.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
   - "apps/nd-runtime/src/ndf-setting-pulls.ts"
@@ -62,6 +62,7 @@ covers:
 | フロントからの認証 | [フロントからの認証](machine-auth.md) |
 | フロントからの更新 | [フロントからの更新](runtime-update.md) |
 | セッションのエディター | [セッションのエディター](session-editor.md) |
+| PC の片付け・抑制・停止と、片付けの判断のコンテナ | [PC のストレージの片付け](storage-cleanup.md) |
 
 ## モジュールの構成
 
@@ -69,7 +70,7 @@ covers:
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) のフロントへ届け、フロントで変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
-| PC を休ませる・終了する・戻す | `src/status.ts` ほか | `status` の表示。作りは [PC を休ませる・終了する・操作せずに止まるときの作り](pc-stops.md) |
+| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts` | PC で打つ `stop`・`start` ・止めた印・`status` の表示。決まりは [PC を休ませる](../pc-stop.md#作った所) |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・フロントの 3 つの側。前の手順のフロントは `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -86,7 +87,7 @@ covers:
 
 systemd の設定に `KillMode=process` を書く。既定（`control-group`）では、サービスを止めたり起こし直したりすると、サービスが起こしたものをすべて止めてしまう。0.1 台の nd ランタイムがホストで起こした `ndf run` が残るマシンでも、入れ替えで作業を止めないためである。
 
-`uninstall` は、[PC に残る hook](machine-conversations.md#pc-に残る-hook-の外し方) とサービスを外す。コンテナとボリュームは消さない。`quit` は [常駐を止める](pc-stops.md)。
+`uninstall` は、[PC に残る hook](machine-conversations.md#pc-に残る-hook-の外し方) とサービスを外す。コンテナとボリュームは消さない。
 
 ### 道具とログイン
 
@@ -118,6 +119,8 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `queue_orders_wanted` | 持ち主が進捗のパネルで決め、まだ結果の無い [順番待ちの並び順](session-queues.md#順番待ちの並び順)。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。一時停止の間は載せない |
 | 要求 | `containers.sessions` の `standby_at` | 動いているセッションが [待機モード](session-restarts.md#待機モード) に入った時刻。入っていなければ null、nd ランタイムがまだ確かめていなければ載せない（API は前の値を残す） |
 | 要求 | `queue_order_results` | 並び順を打った結果（NDF が受けたか・理由）。API が受けるまで送り直し、一時停止の間も載せる |
+| 要求 | `resume_sessions` | 満杯で Docker が止まる前に動いていて、[再開](storage-reserve.md#止まる前のセッションの再開) してほしいセッション。応答の `resumes_settled` に載るまで毎回載せる。一時停止の間は載せない |
+| 応答 | `resumes_settled` | `resume_sessions` のうち、済んだもの（再開を指示した・断って理由を残した・再開しなくてよい） |
 | 要求 | `stop` | [止めた印](../pc-stop.md#止めた印) の写し。印がある間は毎回載せるので、届かない間に休ませても戻しても、つながった回に届く |
 | 応答 | `stop_seen` | 戻している途中の印を受け、止めたセッションの再開を書き終えた印の世代。コンテナを起こせる（Docker の状態が `ready`）回にだけ返す。nd ランタイムは自分の印と同じ世代なら印を消し、違えば（休ませ直した）残す |
 | 要求 | `storage` | [PC 本体のストレージ](#pc-本体のストレージを測る) の最後に測った値（段階・注意に入った理由・空き・大きさ・測る場所の種類・仮想ディスクの使用量・停止の下限までの見込み・内訳の上位 5 つ・測った時刻）。まだ測っていなければ載せない。毎回載せ、一時停止の間も載せる。API はマシンの行に最新の値だけを残し、載せない前の版の nd ランタイムからは前の値を保つ。項目を知らない前の版の API は読み飛ばす（要求の形が知らない項目で断らない） |
@@ -148,17 +151,6 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
 - 起こし直した後も見込み時間を続けられるよう、直近の空きは推移の記録から読み直す。記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
 - 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、書けないときは `storage_history_write_failed` でログに残す
 - 知らせ・前回からの出来事（段階の変わり目など）をハートビートで送ること・フロントの表示はまだ無い（[作る順](../disk-space.md#作る順)）
-
-### 判断の要らない片付けと抑制と停止
-
-nd ランタイムは、決めた段階に応じて、判断の要らないものを片付け、同時実行の上限を下げ、新しい作業を止める（[消し方](../disk-space.md#消し方)・[段階と動き](../disk-space.md#段階と動き)）。AI は使わず、サーバーに届かなくても続ける。
-
-- **ビルドキャッシュの上限**: [サイドカー](session-images.md#コンテナの中の-docker) の BuildKit のガベージコレクション（`builder.gc` の `defaultMaxUsedSpace`）で 10 GB までに保つ。設定のファイルは作業場所の `/work/.nd/run/docker-daemon.json` に置き、サイドカーは `--config-file` で読む。セッションの中から書き換えられても戻るよう、起こすたびにセッションのコンテナの中から root で置き直す。設定を入れたサイドカーにはラベル `dev.nd-factory.docker-config` に設定の版を付け、版の違う止まっているサイドカーは、次に始めるときに作り直す（中で取ったイメージはボリュームにあるので残る）
-- **平常の片付け**: 1 時間ごとと、段階が前の片付けより悪くなったときすぐに、このマシンのラベルのセッションごとに、サイドカーの中で `docker builder prune --max-used-space` を打つ（平常は 10 GB、注意以上は 2 GB まで）。止まっていて、NDF のラベル `ndf.issue` の Issue が閉じているテスト用コンテナも消す。Issue の状態は、セッションの作業場所と認証ボリュームの `gh` を読むだけでマウントした一時のコンテナで、ラベル `ndf.records` の場所から読み、読めなければ閉じていないとみなす。`docker rm` に `--force` を付けないので、消す直前に動き出したものは Docker が断る。ボリューム・ラベルの無いコンテナ・nd-factory が作っていないものには触れない
-- **止まっているセッション**: サイドカーが止まっていれば、セッションを起こさず、サイドカーのデータのボリュームだけをマウントしたネットワークの無い一時のサイドカー（`<サイドカーの名前>-cleanup`）で同じ片付けをし、終われば消す。片付けの途中で本物のサイドカーを起こすときは、先に一時のサイドカーを消す
-- **`/tmp`**: 止まっていたセッションを [再開](session-containers.md#作る止める再開する削除する) するとき、`docker start` の直後、Claude Code とスーパーバイザーを起こす前に、セッションの利用者で中身を消す（[始め直すときに `/tmp` を空にする](../disk-space.md#始め直すときに-tmp-を空にする)）。消せなかったものは件数と量をログの `session_tmp_not_cleared` に残し、止めずに始める
-- **抑制と停止**: 抑制の間は、マシン全体の [同時実行の上限](runner.md#同時実行の上限) を半分（切り上げ）にする。停止の間は 0 を渡し、割り振りは動いている実行を止めないので、上限は今動いている数に固定され、新しい Issue の着手だけが止まる。停止の間は、新しいセッションと再開の [指示](session-containers.md#指示と知らせ) も、段階に進まず `storage_low` の失敗にする。空きが戻って段階が良くなれば、どちらも人の操作なしに元へ戻る
-- 片付けの結果は `storage_cleaned`、片付けられなかったものは `storage_cleanup_failed` でログに残す。量・名前・Issue の番号だけを書く
 
 ## 設定の値
 
@@ -277,7 +269,7 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 | 決まり | 理由 |
 | --- | --- |
 | 要求の間を 2 秒以上空ける。本人が直近 30 秒にフロントで読んでいれば 2 秒、いなければ 60 秒ごと | 見ていない間の費用を抑える。間隔はサーバーが応答で決める |
-| 承認の答えとその結果・[オーガナイザーの返し](decisions.md#オーガナイザーが先に捌く)・「ndf-home」のセッションの中の [転送の候補を探す依頼と案](../secret-transfer.md#相談しながら送る)・セッションのコンテナの知らせ・[シークレットの受け取り](secrets.md#コンテナへの展開)・[クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え・[引継ぎ文書](session-handoffs.md) の受け取り・セッションのコンテナの指示・NDF の認証の知らせと指示・[PC から転送](../secret-transfer.md) の候補を探す依頼と候補の返し・確定の受け取りと確定した値の送り・求められた承認資料・[新しい版の受け取り](runtime-update.md)・[ndf設定](ndf-settings.md) の変更と値の受け渡し・相談の [書く前の差分](work-repository.md#書く前の差分)・引継ぎ文書の写し・答えと文の受け渡し・人が開いている [実行の会話](session-queues.md#実行の会話の履歴) の会話ログを、この順で会話のチャンクより先に送る | フロントの人が待っている。オーガナイザーの返しと転送の候補を探す依頼と案は、コンテナの中のコマンドが結果を 60 秒まで待っている。承認資料が届くまで、人は答えられない。PC から転送の値は、確定から 10 分を過ぎると受けられない。書く前の差分が届くまで、人は文書に書けない。引継ぎ文書の写しは人が待っていないので、人が待つものの後に送る |
+| 承認の答えとその結果・[オーガナイザーの返し](decisions.md#オーガナイザーが先に捌く)・「ndf-home」のセッションの中の [転送の候補を探す依頼と案](../secret-transfer.md#相談しながら送る)・[GitHub の仲立ち](work-repository.md#github-の仲立ち) の依頼と結果と本人の答え・セッションのコンテナの知らせ・[シークレットの受け取り](secrets.md#コンテナへの展開)・[クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え・[引継ぎ文書](session-handoffs.md) の受け取り・セッションのコンテナの指示・NDF の認証の知らせと指示・[PC から転送](../secret-transfer.md) の候補を探す依頼と候補の返し・確定の受け取りと確定した値の送り・求められた承認資料・[新しい版の受け取り](runtime-update.md)・[ndf設定](ndf-settings.md) の変更と値の受け渡し・相談の [書く前の差分](work-repository.md#書く前の差分)・引継ぎ文書の写し・答えと文の受け渡し・人が開いている [実行の会話](session-queues.md#実行の会話の履歴) の会話ログを、この順で会話のチャンクより先に送る | フロントの人が待っている。オーガナイザーの返しと転送の候補を探す依頼と案は、コンテナの中のコマンドが結果を 60 秒まで待っている。GitHub の仲立ちでは、書き込みを断られた会話と、答えた人の両方が待っている。承認資料が届くまで、人は答えられない。PC から転送の値は、確定から 10 分を過ぎると受けられない。書く前の差分が届くまで、人は文書に書けない。引継ぎ文書の写しは人が待っていないので、人が待つものの後に送る |
 | API から応答はあったが送れなかったとき（5xx・409・422 などの拒む応答・検証できない応答）は、その種類の要求だけを待たせる。待ちは 4 秒から倍ずつ 60 秒まで延ばし、通ったら元に戻す。ほかの種類は上の順で送り続ける | 1 つの種類が失敗し続けても、会話とハートビートを止めない |
 | API につながらないときと、要求の数の上限（429）に達したときは、すべての要求を待たせる | どの種類を送っても通らない |
 | WebSocket が切れている間は、15 秒まで縮める | 起こす合図が届かなくても気づける |

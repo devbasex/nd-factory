@@ -1,19 +1,7 @@
-# 土台のイメージに、Codex・Claude Code の CLI と NDF と code-server の、組み立てた時点の最新の版を重ねる層。セッションの間で共有する。
+# 土台のイメージに、Codex・Claude Code の CLI と NDF の、組み立てた時点の最新の版を重ねる層。セッションの間で共有する。
 # Kiro は再配布を許さないので入れず、入口（kiro.sh）だけを置く。初めて使うときに配布元から入れる（session-images.md の「Kiro は初めて使うときに入れる」）
 # /work の中身は、セッションのボリュームを最初にマウントしたときに Docker が写す
 ARG BASE
-# セッションのエディターの code-server（docs/nd-factory/detail/session-editor.md の「配り方とメモリ」）。配布元（GitHub のリリース）の最新の版を、
-# リリースの資産の SHA-256（digest）と照合して入れ、合わなければ組み立てを止める。別の段で入れて最後に写す
-FROM ${BASE} AS code-server
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN case "$(uname -m)" in aarch64) arch=arm64 ;; x86_64) arch=amd64 ;; *) echo "code-server の無い CPU: $(uname -m)" >&2 && exit 1 ;; esac \
-  && release=$(curl -fsSL https://api.github.com/repos/coder/code-server/releases/latest) \
-  && version=$(jq -er '.tag_name | ltrimstr("v")' <<< "$release") && name="code-server-${version}-linux-${arch}.tar.gz" \
-  && sha256=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")' <<< "$release") \
-  && curl -fsSLo /tmp/code-server.tar.gz "https://github.com/coder/code-server/releases/download/v${version}/${name}" \
-  && echo "$sha256  /tmp/code-server.tar.gz" | sha256sum -c - \
-  && mkdir -p /opt/code-server && tar -xzf /tmp/code-server.tar.gz -C /opt/code-server --strip-components 1 && rm -f /tmp/code-server.tar.gz \
-  && /opt/code-server/bin/code-server --version
 FROM ${BASE}
 # 全画面の表示を使わない。使うかを聞く選択画面が会話の入力を塞ぐため（#764）。
 # Claude Code は、セッションの中で更新しない（DISABLE_UPDATES）。動いている会話の途中では替えず、nd ランタイムが始めるときと再開するときに最新にする
@@ -35,7 +23,6 @@ RUN claude plugin marketplace add /opt/ai-plugins && claude plugin install ndf@a
 COPY tmux.conf /etc/tmux.conf
 # nd ランタイムの配布物は入れない。コンテナを起動するたびに、nd ランタイムが今の版を /opt/nd-session/nd-runtime.mjs へ置く
 COPY session.sh nd-relay-container-setup.sh /opt/nd-session/
-COPY --from=code-server /opt/code-server /opt/code-server
 WORKDIR /work
 ENTRYPOINT []
 CMD ["sleep", "infinity"]

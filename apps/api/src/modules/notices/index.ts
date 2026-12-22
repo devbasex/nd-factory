@@ -39,13 +39,17 @@ async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) =>
   return out.slice(0, limit);
 }
 
+// 一覧に並べる通知。所有PC のストレージの通知（storage）はプロジェクトを持たず、フロントの帯と所有PC に出す
+type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], "storage"> };
+const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && row.kind !== "storage";
+
 const listHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page;
     const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row);
+    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
     const items = rows.slice(0, limit);
     const last = items.at(-1);
     return {

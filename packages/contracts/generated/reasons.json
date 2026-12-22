@@ -2188,6 +2188,29 @@
       }
     ],
 
+    "machine_storage_alerts.acknowledge": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "machine_registrations.get": [
       {
         "code": "item_invalid",
@@ -3216,6 +3239,52 @@
       }
     ],
 
+    "github_requests.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "github_requests.answer": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "read_changed",
+        "status": 409
+      },
+      {
+        "code": "publication_blocked",
+        "status": 409
+      }
+    ],
+
     "ndf_auths.get": [
       {
         "code": "item_invalid",
@@ -3968,6 +4037,21 @@
     ],
 
     "feature_flags.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "saas_users.get": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5032,6 +5116,29 @@
     ],
 
     "machine.run_talk_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.github_requests.update": [
       {
         "code": "item_invalid",
         "status": 400
