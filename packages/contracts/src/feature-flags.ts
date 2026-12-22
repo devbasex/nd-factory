@@ -35,6 +35,8 @@ export const FEATURE_FLAGS = {
   "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
   // Slack の通知。送る関数での評価は通知のトグル化の Issue で足す
   "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
+  // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
+  onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

@@ -1,9 +1,12 @@
-import { useContext, useMemo } from "react";
+import { SCENARIOS, textIn } from "@nd-factory/contracts/onboarding";
+import { useContext, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { myWorkPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { TextField } from "../../ui/text-field.tsx";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import type { ThemeSet } from "../work/theme-list.tsx";
@@ -11,7 +14,8 @@ import { Unread } from "../work/work-notes.tsx";
 import { MaterialLine } from "./material-line.tsx";
 
 // ミッションのセッションの開始のページ（docs/nd-factory/mission-work.md の「今のページの扱い」）。会話にまだ人の発言が無い間、入力欄の上に出す。
-// 前回の続き・ほかのテーマ・考える材料・新しく考えはじめるを並べる。押すと頼む文を入力欄に入れるだけで、送らない
+// 前回の続き・ほかのテーマ・考える材料・新しく考えはじめるを並べる。押すと頼む文を入力欄に入れるだけで、送らない。
+// トグル onboarding が On なら、新しく考えはじめる所を「新しく作る」に広げてシナリオを並べ、押すとすぐ会話へ送る（docs/nd-factory/onboarding.md の「入口」）
 
 /** 前回の続きの下に並べるテーマの数 */
 const OTHER_THEMES = 5;
@@ -21,11 +25,13 @@ type Theme = ThemeSet["themes"][number];
 // 最後に触った新しい順。中身を読めないテーマ（problem のあるもの）は後ろに置く
 const byTouched = (a: Theme, b: Theme): number => Number(a.problem !== null) - Number(b.problem !== null) || (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
 
-type StartProps = { client: RouteClient<"R17">; io: ScreenIo; projectId: string; onFill: (text: string) => void };
+// onSend は会話へすぐ送る。送れなければ、送る文を入力欄へ戻す
+type StartProps = { client: RouteClient<"R17">; io: ScreenIo; projectId: string; onFill: (text: string) => void; onSend: (text: string) => void; busy: boolean };
 
-export function MissionStartPanel({ client, io, projectId, onFill }: StartProps) {
+export function MissionStartPanel({ client, io, projectId, onFill, onSend, busy }: StartProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
+  const making = useContext(FeatureFlagsContext).get("onboarding") === true;
   const spec = useMemo(
     (): ReadSpec<"R17", ThemeSet | null> => ({
       reads: [{ op: "themes.list", item: { project_id: projectId } }],
@@ -79,11 +85,48 @@ export function MissionStartPanel({ client, io, projectId, onFill }: StartProps)
         <Link to={myWorkPath}>{t("screens.mission.allThemes")}</Link>
       </p>
       <MaterialLine feed={feed} themes={set?.themes ?? null} workProjectId={projectId} now={io.clock.epochMs()} />
-      <section aria-label={t("screens.mission.newTitle")} data-part="new-thinking">
-        <h3>{t("screens.mission.newTitle")}</h3>
-        <p className="nd-note">{t("screens.mission.newLead")}</p>
-        <Button onClick={() => onFill(t("screens.mission.newPrompt"))}>{t("screens.mission.newAction")}</Button>
-      </section>
+      {making ? (
+        <NewMaking online={io.online()} busy={busy} onSend={onSend} onThink={() => onFill(t("screens.mission.newPrompt"))} />
+      ) : (
+        <section aria-label={t("screens.mission.newTitle")} data-part="new-thinking">
+          <h3>{t("screens.mission.newTitle")}</h3>
+          <p className="nd-note">{t("screens.mission.newLead")}</p>
+          <Button onClick={() => onFill(t("screens.mission.newPrompt"))}>{t("screens.mission.newAction")}</Button>
+        </section>
+      )}
+    </section>
+  );
+}
+
+type MakingProps = { online: boolean; busy: boolean; onSend: (text: string) => void; onThink: () => void };
+
+/** 「新しく作る」。シナリオを押すと、シナリオの名前と ID と、書いてあれば作りたいものを、その場で会話へ送る。新しい API は使わない */
+function NewMaking({ online, busy, onSend, onThink }: MakingProps) {
+  const { t, locale } = useI18n();
+  const [wish, setWish] = useState("");
+  const start = (name: string, id: string) => {
+    const head = t("screens.mission.scenarioPrompt", { name, id });
+    onSend(wish.trim() === "" ? head : `${head}\n${t("screens.mission.wishLine", { text: wish.trim() })}`);
+  };
+  return (
+    <section aria-label={t("screens.mission.makeTitle")} data-part="new-making">
+      <h3>{t("screens.mission.makeTitle")}</h3>
+      <p className="nd-note">{t("screens.mission.makeLead")}</p>
+      <TextField label={t("screens.mission.wish")} value={wish} onChange={setWish} multiline />
+      <ul className="nd-queue">
+        {SCENARIOS.map((scenario) => {
+          const name = textIn(scenario.name, locale);
+          return (
+            <li key={scenario.id} className="nd-queue-row" data-scenario={scenario.id}>
+              <Button variant="primary" needsConnection={!online} disabled={busy} onClick={() => start(name, scenario.id)}>
+                {name}
+              </Button>
+              <span className="nd-note">{textIn(scenario.summary, locale)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <Button onClick={onThink}>{t("screens.mission.newAction")}</Button>
     </section>
   );
 }
