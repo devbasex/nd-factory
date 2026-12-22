@@ -2,6 +2,24 @@
 
 import enRest from "./en.json";
 import jaRest from "./ja.json";
+import jaLocalApproval from "./messages/ja/local/approval.json";
+import jaLocalAsk from "./messages/ja/local/ask.json";
+import jaLocalControl from "./messages/ja/local/control.json";
+import jaLocalEditor from "./messages/ja/local/editor.json";
+import jaLocalGithub from "./messages/ja/local/github.json";
+import jaLocalList from "./messages/ja/local/list.json";
+import jaLocalMachines from "./messages/ja/local/machines.json";
+import jaLocalMessage from "./messages/ja/local/message.json";
+import jaLocalOutline from "./messages/ja/local/outline.json";
+import jaLocalPanel from "./messages/ja/local/panel.json";
+import jaLocalQueue from "./messages/ja/local/queue.json";
+import jaLocalRender from "./messages/ja/local/render.json";
+import jaLocalSafety from "./messages/ja/local/safety.json";
+import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
+import jaLocalSession from "./messages/ja/local/session.json";
+import jaLocalStart from "./messages/ja/local/start.json";
+import jaLocalStatus from "./messages/ja/local/status.json";
+import jaLocalVerify from "./messages/ja/local/verify.json";
 import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json";
 import jaScreensApprovals from "./messages/ja/screens/approvals.json";
 import jaScreensAudit from "./messages/ja/screens/audit.json";
@@ -36,6 +54,24 @@ export const en = {
 
 export const ja = {
   ...jaRest,
+  ...jaLocalApproval,
+  ...jaLocalAsk,
+  ...jaLocalControl,
+  ...jaLocalEditor,
+  ...jaLocalGithub,
+  ...jaLocalList,
+  ...jaLocalMachines,
+  ...jaLocalMessage,
+  ...jaLocalOutline,
+  ...jaLocalPanel,
+  ...jaLocalQueue,
+  ...jaLocalRender,
+  ...jaLocalSafety,
+  ...jaLocalSessionActions,
+  ...jaLocalSession,
+  ...jaLocalStart,
+  ...jaLocalStatus,
+  ...jaLocalVerify,
   ...jaScreensApprovalDetail,
   ...jaScreensApprovals,
   ...jaScreensAudit,
@@ -63,6 +99,26 @@ export const ja = {
   ...jaSettingsSaas,
   ...jaSettingsTabs,
   ...jaSettingsTeam,
+  "local": {
+    ...jaLocalApproval["local"],
+    ...jaLocalAsk["local"],
+    ...jaLocalControl["local"],
+    ...jaLocalEditor["local"],
+    ...jaLocalGithub["local"],
+    ...jaLocalList["local"],
+    ...jaLocalMachines["local"],
+    ...jaLocalMessage["local"],
+    ...jaLocalOutline["local"],
+    ...jaLocalPanel["local"],
+    ...jaLocalQueue["local"],
+    ...jaLocalRender["local"],
+    ...jaLocalSafety["local"],
+    ...jaLocalSessionActions["local"],
+    ...jaLocalSession["local"],
+    ...jaLocalStart["local"],
+    ...jaLocalStatus["local"],
+    ...jaLocalVerify["local"],
+  },
   "screens": {
     ...jaScreensApprovalDetail["screens"],
     ...jaScreensApprovals["screens"],

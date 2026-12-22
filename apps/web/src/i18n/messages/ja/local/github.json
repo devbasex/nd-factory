@@ -1,0 +1,46 @@
+{
+  "local": {
+    "github": {
+      "origin": "GitHub への書き込み",
+      "grantTitle": "{{repository}} に書いてよいですか",
+      "grantNote": "このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。既定のブランチへの push とマージはしません",
+      "allow": "許可する",
+      "allowLabel": "許可する: {{repository}}",
+      "deny": "許可しない",
+      "revoke": "取り消す",
+      "revokeLabel": "許可を取り消す: {{repository}}",
+      "publicTitle": "公開のリポジトリ {{repository}} へ出す文",
+      "publicNote": "だれでも読めます。この文のまま 1 文字も変更せずに出します",
+      "internalTitle": "組織内に公開のリポジトリ {{repository}} へ出す文",
+      "internalNote": "組織の人が全員読めます。この文のまま 1 文字も変更せずに出します",
+      "asIssue": "新しい Issue として出します",
+      "asComment": "#{{number}} へのコメントとして出します",
+      "title": "タイトル",
+      "body": "本文",
+      "read": "人に見せてはいけないことが無いか、読みました",
+      "publish": "この文で出す",
+      "discard": "出さない",
+      "settled": "回答した GitHub への書き込み（{{count}} 件）",
+      "grantRow": "{{repository}} への書き込み",
+      "publicationRow": "{{repository}} へ出す文",
+      "open": "GitHub で開く",
+      "failed": "回答を送れませんでした。もう一度押してください",
+      "allowedNote": "許可しました",
+      "deniedNote": "断りました",
+      "publishNote": "PC へ送りました。PC が GitHub へ出します",
+      "states": {
+        "asked": "回答待ち",
+        "allowed": "許可済み",
+        "denied": "断りました",
+        "sending": "送信中",
+        "sent": "出しました",
+        "failed": "出せませんでした"
+      },
+      "problems": {
+        "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。もう一度 AI に頼んでください",
+        "failed": "GitHub が受け付けませんでした。PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
+        "unknown": "出せたかを確認できませんでした。二重に出さないよう、自動ではやり直しません。GitHub で確認してください"
+      }
+    }
+  }
+}
