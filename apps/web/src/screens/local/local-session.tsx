@@ -23,7 +23,6 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { DevContainerInputNote, isInputRefused } from "../shared/dev-container-input.tsx";
-import type { DisplaySettings } from "../me.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
@@ -39,7 +38,6 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { SettingPlans } from "./setting-plans.tsx";
 import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { isWide, panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import type { EditorRequest } from "./editor-panel.tsx";
@@ -240,12 +238,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; gone: boolean; linked: boolean }>({
+  // tip は、読んだ分の最後の会話の ID。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tip: string; gone: boolean; linked: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
+    tip: sessionId,
     gone: !exists,
     linked: false,
   });
@@ -297,6 +296,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           setCacheChecked(true);
           if (found === null) return;
           setCachedAt(found.receivedAt);
+          pos.tip = found.rows.session.session_id;
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
@@ -380,10 +380,11 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     await cache.prepare(device.current);
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
-    if (known !== null) {
-      reader.update(known);
-      // 初めてつながりを受けたときに、開いた会話より後の会話があれば、今の会話の最新のページから読む
-      if (!pos.linked && reader.hasAfter(pos.newest)) pos.loaded = false;
+    // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
+    if (known !== null && known.length > 0) {
+      const moved = reader.update(known);
+      // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
+      if (moved || (!pos.linked && pos.tip !== reader.currentId())) pos.loaded = false;
       pos.linked = true;
     }
     const [current, ...others] = reader.readIds();
@@ -610,10 +611,10 @@ function openedRun(search: string): { repo: string; issue: number } | null {
   return repo === null || issue === undefined ? null : { repo, issue: Number(issue) };
 }
 
-type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
+type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null };
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
-export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings }: LocalSessionProps) {
+export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
   const { t } = useI18n();
   // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む。補助パネルを開くなどの操作は自分のパスへ移り、
   // そのタブへフォーカスを移す（docs/nd-factory/panel-layout.md の「URL と戻る」）
@@ -717,8 +718,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       choose: (text) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids }, "local.safety.sent"),
     };
   }, [answers, stopped, s.inputs, online, action, machineId, containerId, currentId]);
-  // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
-  const [planKey, setPlanKey] = useState("");
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
@@ -1109,7 +1108,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text) => sendMessage(text, [], () => onFill(text))} sending={busy || sending !== null} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>
@@ -1119,7 +1118,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
                 dataState="messages"
-                followKey={tailKeys === "" && planKey === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys} ${planKey}`}
+                followKey={tailKeys === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys}`}
                 onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
@@ -1162,7 +1161,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
-                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} onShown={setPlanKey} onSettings={onSettings} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
               </ConversationFlow>
@@ -1223,11 +1221,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 }
 
 /** ルートの値から R17 の画面を組む */
-export function LocalSessionScreen({ client, io, frame, self, params, onSettings }: RouteScreenProps<"R17"> & Pick<LocalSessionProps, "onSettings">) {
+export function LocalSessionScreen({ client, io, frame, self, params }: RouteScreenProps<"R17">) {
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
   // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
   if (containerId === sessionId && containerId.startsWith("ses_")) return <SessionPreparing key={`${machineId}/${sessionId}`} client={client} io={io} machineId={machineId} sessionId={sessionId} />;
-  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} onSettings={onSettings} />;
+  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} />;
 }

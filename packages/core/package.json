@@ -30,7 +30,8 @@
     "./usage-limit": "./src/usage-limit.ts",
     "./feature-flags": "./src/feature-flags.ts",
     "./dispatch": "./src/dispatch/dispatch.ts",
-    "./requirements-file": "./src/requirements-file.ts"
+    "./requirements-file": "./src/requirements-file.ts",
+    "./onboarding-answers": "./src/onboarding-answers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

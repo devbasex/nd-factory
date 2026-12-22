@@ -19,6 +19,16 @@ describe("配布のマニフェスト", () => {
     expect(await verifyRuntimeManifest("", pinned)).toBeNull();
   });
 
+  it("コンテナの部分の版と SHA-256 と取り決めの版も署名し、読めない形のコンテナの部分は無いものとして本体だけを受ける", async () => {
+    const key = await makeSigner();
+    const pinned = await fingerprintOf(key.jwk);
+    const container = { version: "0.5.1", sha256: "cd".repeat(32), protocol: 2 };
+    expect(await verifyRuntimeManifest(await signRuntimeManifest(key, { ...MANIFEST, container }), pinned)).toEqual({ ...MANIFEST, container });
+    for (const broken of [{ ...container, sha256: "cd" }, { ...container, protocol: "2" }, "0.5.1"]) {
+      expect(await verifyRuntimeManifest(await signJws("nd-runtime-manifest+jwt", key.jwk, { ...MANIFEST, container: broken }, key.sign), pinned)).toEqual(MANIFEST);
+    }
+  });
+
   it("同じ配布キーの署名でも、ほかの用途のものと、版か要約値の形の違うものを受けない", async () => {
     const key = await makeSigner();
     const pinned = await fingerprintOf(key.jwk);

@@ -1772,7 +1772,7 @@
       ]
     },
     "apps/web/src/ui/app-frame.tsx": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "pending"
       ]

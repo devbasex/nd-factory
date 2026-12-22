@@ -2188,6 +2188,29 @@
       }
     ],
 
+    "machine_storage_alerts.acknowledge": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "machine_registrations.get": [
       {
         "code": "item_invalid",
@@ -2595,6 +2618,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -2673,6 +2700,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -2721,6 +2752,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -2818,6 +2853,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -2953,6 +2992,10 @@
         "status": 409
       },
       {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
         "code": "repo_not_in_project",
         "status": 409
       },
@@ -3009,6 +3052,10 @@
       },
       {
         "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
         "status": 409
       },
       {
@@ -4012,14 +4059,6 @@
       {
         "code": "repository_is_document_place",
         "status": 409
-      },
-      {
-        "code": "runtime_outdated",
-        "status": 409
-      },
-      {
-        "code": "not_copyable",
-        "status": 400
       }
     ],
 
@@ -4123,6 +4162,21 @@
     ],
 
     "feature_flags.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "saas_users.get": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5164,29 +5218,6 @@
     ],
 
     "machine.secret_transfer_plans.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.setting_plans.create": [
       {
         "code": "item_invalid",
         "status": 400

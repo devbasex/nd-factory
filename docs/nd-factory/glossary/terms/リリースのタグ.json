@@ -1,0 +1,6 @@
+{
+  "term": "リリースのタグ",
+  "context": "platform",
+  "meaning": "本番へ出すと承認されたコミットに、GitHub Release と一緒に付ける Git のタグ。名前は日付と時刻のバージョン（`2026.12.16-2230` の形）。付けた後は動かすことも消すこともできない",
+  "source": "docs/nd-factory/release-from-main.md"
+}

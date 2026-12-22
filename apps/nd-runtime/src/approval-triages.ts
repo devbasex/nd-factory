@@ -248,7 +248,7 @@ export type PlacedTriage = ApprovalTriage;
 
 /**
  * コンテナの中の共有の場所の置き場 dirName の、まだ結果の無い依頼（`<依頼の ID>.request`）を、形 schema で読む。依頼の ID とファイルの名前が違うものと、読めないものは飛ばす。
- * コンテナの中のコマンドが共有の場所へ書いた依頼を nd ランタイムが受ける、ほかの置き場（secret-transfer-plans.ts・setting-plans.ts）も使う
+ * コンテナの中のコマンドが共有の場所へ書いた依頼を nd ランタイムが受ける、ほかの置き場（secret-transfer-plans.ts）も使う
  */
 export async function readRelayRequests<T extends { readonly request_id: string }>(place: SessionPlace, dirName: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T[]> {
   const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", `${RELAY_ROOT}/${place.container_id}/${dirName}`], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
@@ -293,26 +293,6 @@ export async function retractAsk(place: SessionPlace, path: string, questionId: 
   const result = await place.run("ndf")(ndfAskRetractArgs(questionId, reason), { cwd: path, timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   if (result === null) return "ndf を起動できなかった";
   return result.code === 0 ? null : failureOf(result).text;
-}
-
-/** コンテナの依頼の並び。1 件ずつ送り、同じ依頼を 2 回送らない */
-export function createRelayQueue<T extends { readonly request_id: string }>() {
-  let queue: T[] = [];
-  const done = new Set<string>();
-  return {
-    /** 読めた依頼を足す。新しく足したものがあれば真 */
-    add(found: readonly T[]): boolean {
-      const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
-      queue = [...queue, ...added];
-      return added.length > 0;
-    },
-    next: (): T | null => queue[0] ?? null,
-    /** 結果を書き終えた依頼を外す */
-    settle(item: T): void {
-      done.add(item.request_id);
-      queue = queue.filter((q) => q.request_id !== item.request_id);
-    },
-  };
 }
 
 /** 受け取った返しの並びと、送り終えたもの。同じ返しを 2 回送らない */

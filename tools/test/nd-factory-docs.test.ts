@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
-import { fragmentsOf, indexFindings, indexRows, linkOf, type Fragment } from "./support/docs-index.ts";
+import { fragmentsOf, type Fragment } from "@nd-factory/contracts/docs-fragments";
+import { indexFindings, indexRows, linkOf } from "./support/docs-index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DOCS = join(ROOT, "docs", "nd-factory");

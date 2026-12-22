@@ -21,9 +21,8 @@ import type { TransferRegister } from "../secrets/index.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownerMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
-import { readScan } from "./secret-scans.ts";
+import { ownerMachine, readScan } from "./secret-scans.ts";
 import { wakeMachines } from "./wake.ts";
 
 // PC の認証情報の転送の確定と、確定した値の受け取り（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」「操作と行」）。

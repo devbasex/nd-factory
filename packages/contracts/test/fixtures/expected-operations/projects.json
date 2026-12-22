@@ -1,0 +1,25 @@
+{
+  "operations": {
+    "projects.list": {},
+    "projects.get": {},
+    "projects.create": { "ownerOnly": true, "sameTarget": "item" },
+    "projects.update": { "ownerOnly": true, "sameTarget": ["project_id"] },
+    "shared_document_places.update": { "ownerOnly": true, "sameTarget": ["project_id"] },
+    "cloud_federations.update": { "ownerOnly": true, "sameTarget": ["project_id"] },
+    "github_installations.list": {},
+    "github_installations.start": { "ownerOnly": true, "sameTarget": "item" },
+    "github_installations.verify": { "ownerOnly": true, "sameTarget": "item" },
+    "github_installations.link": { "ownerOnly": true, "sameTarget": "item" },
+    "repositories.list": {},
+    "repositories.get": {},
+    "repositories.add": { "ownerOnly": true, "sameTarget": "item" },
+    "repositories.update": { "ownerOnly": true, "sameTarget": ["repo_id"] },
+    "repositories.remove": { "ownerOnly": true, "sameTarget": ["repo_id"] },
+    "project_transfers.list": {},
+    "project_transfers.create": { "ownerOnly": true, "sameTarget": ["project_id"] },
+    "project_transfers.accept": { "ownerOnly": true, "sameTarget": ["transfer_id"] },
+    "project_transfers.delete": { "ownerOnly": true, "sameTarget": ["transfer_id"] },
+    "projects.archive": { "ownerOnly": true, "sameTarget": ["project_id"] },
+    "issue_candidates.list": {}
+  }
+}

@@ -5,6 +5,7 @@ import {
   NDF_PC_PLACE,
   type NdfSettingDefinition,
   type NdfSettingRule,
+  type NdfSettingValue,
   ndfSchemaCodec,
   ndfSchemaKey,
   type NdfSchemaRow,
@@ -52,6 +53,12 @@ export async function readDefinitions(db: Db, machineId: string, place: string, 
   const values = await readValues(db, machineId, place);
   if (values === null || values.expire_at * 1000 <= nowMs || values.definitions_digest === null) return null;
   return (await readSchema(db, machineId, values.definitions_digest))?.definitions ?? null;
+}
+
+// その場所の、最後に届いた値。期限を過ぎたか、まだ届いていなければ空
+export async function readSettingValues(db: Db, machineId: string, place: string, nowMs: number): Promise<readonly NdfSettingValue[]> {
+  const row = await readValues(db, machineId, place);
+  return row === null || row.expire_at * 1000 <= nowMs ? [] : row.values;
 }
 
 // ---- フロント（ndf_settings.list） ----

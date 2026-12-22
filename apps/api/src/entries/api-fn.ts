@@ -7,6 +7,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
@@ -43,7 +44,7 @@ import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
-import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf } from "../modules/saas/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -328,11 +329,12 @@ export function createApiHandlers(
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
   notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
+  environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
     // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
-    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf } }),
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (db, userId) => saasAdminOf(db, userId, environmentKind) } }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
@@ -489,6 +491,8 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
       notices,
       { encrypt, isPrivateRepository },
+      // 書いていないか形が違えば null（種類が分からないことをページに出す）
+      environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
     ),
     ...createMachineHandlers(endpoint),
     ...createLocalHandlers(localDeps),

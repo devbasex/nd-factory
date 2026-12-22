@@ -133,7 +133,7 @@ describe("相談しながら送る転送の案", () => {
     if (over.conversation !== false) at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
     const plan = (entries: ReturnType<typeof planEntry>[], sessionId: string = SES) =>
-      secretTransferPlansCreate(at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com" });
+      secretTransferPlansCreate(at.db, { machine_id: MCH }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com" });
     const inputs = () => at.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "secret_transfer_plan") as Record<string, unknown>[];
     return { ...at, plan, inputs };
   };
@@ -150,7 +150,7 @@ describe("相談しながら送る転送の案", () => {
     expect(input!["answers"]).toEqual([planNoticeText("https://app.example.com")]);
     expect(String(input!["answers"])).toContain("https://app.example.com/me?item=secrets");
     for (const text of ["ACME_API_TOKEN", "SSH_PRIVATE_KEY_FILE", "~/.zshrc", "id_ed25519"]) expect(String(input!["answers"])).not.toContain(text);
-    // 案は何も送らない。確定はフロントの setting_plans.apply だけ（T2・T3）
+    // 案は何も送らない。確定はフロントの secret_transfers.create だけ（T2・T3）
     expect((await at.read(human(OWNER), "secret_transfers.list", { machine_id: MCH })).items).toEqual([]);
   });
 

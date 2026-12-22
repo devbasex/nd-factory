@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "usage.get": {},
+    "usage_records.list": {},
+    "spend_caps.update": { "ownerOnly": true, "sameTarget": ["team_id"] }
+  }
+}

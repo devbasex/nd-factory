@@ -59,13 +59,11 @@ import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scan
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
-import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
-import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
-import settingPlansRevert from "@nd-factory/contracts/generated/dummy/setting_plans.revert.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
+import machineStorageAlertsAcknowledge from "@nd-factory/contracts/generated/dummy/machine_storage_alerts.acknowledge.json";
 import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_runtime.update.json";
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
@@ -147,6 +145,13 @@ import teamsUpdate from "@nd-factory/contracts/generated/dummy/teams.update.json
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
+import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
+import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
+import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
+import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
+import saasOwnersRemove from "@nd-factory/contracts/generated/dummy/saas_owners.remove.json";
+import saasUsersGet from "@nd-factory/contracts/generated/dummy/saas_users.get.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -245,6 +250,13 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
   "users.get": usersGet as DummyDoc,
+  "saas_users.get": saasUsersGet as DummyDoc,
+  "saas_flags.list": saasFlagsList as DummyDoc,
+  "saas_flags.update": saasFlagsUpdate as DummyDoc,
+  "saas_owners.list": saasOwnersList as DummyDoc,
+  "saas_owners.add": saasOwnersAdd as DummyDoc,
+  "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
@@ -291,6 +303,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,
   "machine_auto_update.update": machineAutoUpdateUpdate as DummyDoc,
+  "machine_storage_alerts.acknowledge": machineStorageAlertsAcknowledge as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,
@@ -306,9 +319,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secret_scans.create": secretScansCreate as DummyDoc,
   "secret_transfers.list": secretTransfersList as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
-  "setting_plans.list": settingPlansList as DummyDoc,
-  "setting_plans.apply": settingPlansApply as DummyDoc,
-  "setting_plans.revert": settingPlansRevert as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auths.update": ndfAuthsUpdate as DummyDoc,
@@ -690,8 +700,8 @@ const CONFIG = {
   idps: ["google", "github"],
 };
 
-// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
-const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH };
+// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする。設定の「SaaS 管理」を見られるよう、SaaS オーナーにする
+const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH, saas_admin: { environment_kind: "development" } };
 
 // 起動が読むログインのキャッシュのダミー。いつもサインイン済みで、端末には何も置かない
 const DUMMY_LOGIN: BootDeps["loginStore"] = {

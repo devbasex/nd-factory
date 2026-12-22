@@ -8,26 +8,30 @@ import { parseArgs } from "node:util";
 import { createClock } from "@nd-factory/core/clock";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
-import { ndSettingsCommand } from "./setting-plans.ts";
 import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
+import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
-import { type PcStopDeps, startMachine, stopMachine } from "./pc-stops.ts";
+import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { installCommand, uninstallCommand } from "./install.ts";
+import { disableService, enableService, installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
-import { EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
+import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
+import { pcOsOf } from "./storage.ts";
+import { createOsNotifier } from "./os-notice.ts";
+import { startPowerWatch } from "./power-watch.ts";
+import { createCommandRunner, createStreamRunner } from "./command.ts";
 import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
@@ -53,7 +57,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
-  start                                      休ませた PC を戻す
+  quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
+  start                                      休ませた PC と、終了した nd-factory を戻す
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
@@ -68,10 +73,10 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
-  nd-settings show|plan                      ミッションのセッションのコンテナの中で、今の設定を読み、設定の案を出す（確定はブラウザーで本人が行う）
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
+  onboarding start|next|answer|finish        ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -150,6 +155,16 @@ const noArgs =
   (run: (io: Io, deps: MainDeps) => Promise<number>): Command =>
   async (rest, io, deps) =>
     parseOrNull(rest, {}, io) === null ? EXIT_USAGE : await run(io, deps);
+
+/** `stop` と `quit`。どちらも `--now` で、区切りと Git の書き込みを待たずに止める */
+const stopping =
+  (stop: (deps: PcStopDeps, opts: { force: boolean }) => Promise<number>): Command =>
+  async (rest, io) => {
+    const args = parseOrNull(rest, { now: { type: "boolean" } }, io);
+    if (args === null) return EXIT_USAGE;
+    const deps = await pcStopDepsOrNull(io);
+    return deps === null ? EXIT_FAILURE : await stop(deps, { force: args.now === true });
+  };
 
 /** `--version`・`hook`・`statusline` のほかのコマンドの振り分け。root で動いていないかは、振り分けの前に確かめる */
 const COMMANDS = new Map<string, Command>([
@@ -244,9 +259,17 @@ const COMMANDS = new Map<string, Command>([
   [
     "run",
     noArgs(async (io) => {
-      const code = await withStopSignal((signal) => runCommand(stateDirOf(io), io, { version: ND_RUNTIME_VERSION, signal }));
-      // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
-      if (code === EXIT_RESTART) process.exit(code);
+      const os = await pcOsOf(io.platform);
+      const code = await withStopSignal((signal) =>
+        runCommand(stateDirOf(io), io, {
+          version: ND_RUNTIME_VERSION,
+          signal,
+          // PC の OS の通知と、スリープ・シャットダウンの見張り（disk-space.md の「PC の OS の通知」「連絡が途絶えたとき」）
+          osNotice: createOsNotifier(os, (command) => createCommandRunner(command)),
+          powerWatch: (watch) => startPowerWatch({ ...watch, os, streamOf: createStreamRunner, now: createClock().epochMs }),
+        }),
+      );
+      if (code === EXIT_RESTART) endForRestart();
       return code;
     }),
   ],
@@ -260,15 +283,8 @@ const COMMANDS = new Map<string, Command>([
       return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
     },
   ],
-  [
-    "stop",
-    async (rest, io) => {
-      const args = parseOrNull(rest, { now: { type: "boolean" } }, io);
-      if (args === null) return EXIT_USAGE;
-      const deps = await pcStopDepsOrNull(io);
-      return deps === null ? EXIT_FAILURE : await stopMachine(deps, { force: args.now === true });
-    },
-  ],
+  ["stop", stopping(stopMachine)],
+  ["quit", stopping(quitMachine)],
   [
     "start",
     noArgs(async (io) => {
@@ -295,7 +311,6 @@ const COMMANDS = new Map<string, Command>([
   ["nd-doc", async (rest, io) => await ndDocCommand(rest, io)],
   ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
   ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
-  ["nd-settings", async (rest, io, deps) => await ndSettingsCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
     "session-dockerfile",
@@ -307,6 +322,7 @@ const COMMANDS = new Map<string, Command>([
       return await sessionDockerfileCommand(rest[0], io);
     },
   ],
+  ["onboarding", async (rest, io) => await onboardingCommand(rest, io)],
   [
     "editor-files",
     async (rest, io, deps) => {
@@ -322,7 +338,7 @@ const COMMANDS = new Map<string, Command>([
   ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
 ]);
 
-/** `stop`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
+/** `stop`・`quit`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
 async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const dir = stateDirOf(io);
   const machineId = (await readState(dir))?.machine_id;
@@ -332,13 +348,13 @@ async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   }
   const clock = createClock();
   const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
-  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, out: io.out, now: clock.epochMs, wait: sleep };
+  return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, disableService: async () => await disableService(io), enableService: async () => await enableService(io), out: io.out, now: clock.epochMs, wait: sleep };
 }
 
-/** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */
+/** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる）。`run` は、合図の種類（signal.reason）で OS の終了を見分ける */
 async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Promise<number> {
   const abort = new AbortController();
-  const stop = (): void => abort.abort();
+  const stop = (name: NodeJS.Signals): void => abort.abort(name);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {

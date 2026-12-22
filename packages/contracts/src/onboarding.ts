@@ -38,6 +38,11 @@ export const ONBOARDING_LIMITS = z
 const slug = z.string().regex(/^[a-z][a-z0-9-]*$/);
 
 /** 言語のコード（ja・en・pt-BR など）を鍵に持つ文。言語を足すときにコードを変えない（Value 5） */
+export type LocalizedText = Readonly<Record<string, string>>;
+
+/** 言語 lang の文。無ければ日本語、それも無ければ最初の言語の文（定義の文は 1 つ以上の言語を持つ） */
+export const textIn = (text: LocalizedText, lang: string): string => text[lang] ?? text["ja"] ?? Object.values(text)[0] ?? "";
+
 const localized = z.record(z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/), z.string().min(1)).refine((text) => Object.keys(text).length > 0, { message: "言語の文が 1 つも無い" });
 
 /** モードごとの問いの文。beginner が無い問いは、ビギナーモードでは聞かない */

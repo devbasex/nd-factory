@@ -198,3 +198,45 @@ test("覚えた配置の文書が見られなくなっていたら、読み直�
   await expect(flow(page)).toContainText("発言 1");
   await expect(tabs(page)).toHaveCount(0);
 });
+
+test("文書を見ている間に設定を開いても、文書のタブが残り、タブを選ぶとその文書へ、設定を閉じると前に見ていた文書へ戻る", async ({ page, baseURL }) => {
+  await serveLocal(page, worldOf(baseURL));
+  await signIn(page, DESIGN);
+  await expect(shownBody(page)).toContainText("設計の題");
+  const settingsTab = page.locator('.nd-panels [data-layout-tab="settings"]');
+  const openSettings = async () => {
+    const account = page.locator(".nd-account:visible");
+    await account.getByRole("button").first().click();
+    await account.locator('a[href="/me"]').click();
+    await expect(page).toHaveURL(/\/me$/);
+    await expect(page.locator('.nd-panels [data-panel-host="settings"] .nd-settings')).toBeVisible();
+  };
+  await openSettings();
+  await expect(tabOf(page, "設計")).toHaveCount(1);
+  await expect(page.locator('.nd-panels [data-layout-tab="page"]')).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+
+  // 文書のタブを選ぶと URL は文書へ戻り、設定は開いたまま残る。設定のタブでまた設定へ戻る
+  await tabOf(page, "設計").click();
+  await expect(page).toHaveURL(new RegExp(`${DESIGN.replace(/[?]/g, "\\?")}$`));
+  await expect(shownBody(page)).toContainText("設計の題");
+  await settingsTab.click();
+  await expect(page).toHaveURL(/\/me$/);
+
+  await settingsTab.locator(".dv-default-tab-action").click();
+  await expect(settingsTab).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`${DESIGN.replace(/[?]/g, "\\?")}$`));
+  await expect(shownBody(page)).toContainText("設計の題");
+
+  // 設定を見ている間に文書のパネルを全部閉じたら、案内のページを置き、設定を閉じても閉じた文書を開き直さない
+  await openSettings();
+  await tabOf(page, "設計").click({ button: "middle" });
+  await expect(tabs(page)).toHaveCount(0);
+  await page.locator('.nd-panels [data-layout-tab="documents"]').click({ button: "middle" });
+  await expect(page.locator('.nd-panels [data-layout-tab="page"]')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/me$/);
+  await settingsTab.locator(".dv-default-tab-action").click();
+  await expect(settingsTab).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(tabs(page)).toHaveCount(0);
+});

@@ -11,7 +11,6 @@ import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SCAN = "scn_01935b4e-7c2a-7d10-8f3e-00000000e901";
 const TRANSFER = "stf_01935b4e-7c2a-7d10-8f3e-00000000e911";
-const PLAN_ID = "spl_01935b4e-7c2a-7d10-8f3e-00000000f601";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 
@@ -43,10 +42,9 @@ type State = { scanned: boolean; results?: Record<string, Row>; secrets?: Row[];
 
 // 確定した転送。確定の呼び出しの入力から作る
 function transferOf(world: LocalWorld, state: State): Row[] {
-  const call = world.calls.find((c) => c.name === "secret_transfers.create" || c.name === "setting_plans.apply");
+  const call = world.calls.find((c) => c.name === "secret_transfers.create");
   if (call === undefined) return [];
-  const sent = (call.item["change"] ?? call.item) as Row;
-  const entries = (sent["entries"] as Row[]).map((target) => {
+  const entries = ((call.item as Row)["entries"] as Row[]).map((target) => {
     const found = CANDIDATES[target["candidate"] as number] ?? {};
     return { target, kind: found["kind"], location: found["location"], source_name: found["name"], result: state.results?.[String(target["name"])] ?? null };
   });
@@ -88,9 +86,6 @@ async function serve(page: Page, state: State): Promise<LocalWorld> {
     },
     get "secret_transfers.create"() {
       return { ok: true, item: transferOf(world, state)[0] };
-    },
-    get "setting_plans.apply"() {
-      return { ok: true, item: { plan_id: PLAN_ID, index: 0, transfer_id: TRANSFER } };
     },
     get "secret_scans.list"() {
       if (state.plan !== undefined) return listOf([scan(true, state.plan)]);
@@ -225,7 +220,6 @@ test("登録先と結果の欄は、幅が狭くても横にはみ出さず、�
 
 // 「ndf-home」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
 const PLAN = {
-  plan_id: PLAN_ID,
   session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
   entries: [{ candidate: 1, holder: "user", team_id: null, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", replace: false, note: "acme-web の反映に使う" }],
   created_at: CREATED_AT,
@@ -251,7 +245,6 @@ test("「ndf-home」の会話で AI が作った案を読み、直して確定�
   await expect(part(page).locator("textarea")).toHaveCount(0);
   await expect(part(page).locator('input:not([type="checkbox"])')).toHaveCount(1);
   expect(callsOf(world, "secret_transfers.create")).toEqual([]);
-  expect(callsOf(world, "setting_plans.apply")).toEqual([]);
   expect(callsOf(world, "secret_scans.create")).toEqual([]);
 
   // 人が直して（案に無い候補を足し、渡し方を変え）確定すると、ページに出した行の明示だけを送る
@@ -259,19 +252,13 @@ test("「ndf-home」の会話で AI が作った案を読み、直して確定�
   await copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方").selectOption({ label: "開始時に選んだ回だけ渡す" });
   await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
   await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
-  expect(callsOf(world, "setting_plans.apply")).toEqual([
+  expect(callsOf(world, "secret_transfers.create")).toEqual([
     expect.objectContaining({
-      plan_id: PLAN_ID,
-      index: 0,
-      change: {
-        kind: "secret_transfer",
-        machine_id: MACHINE,
-        scan_id: SCAN,
-        entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })],
-      },
+      machine_id: MACHINE,
+      scan_id: SCAN,
+      entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })],
     }),
   ]);
-  expect(callsOf(world, "secret_transfers.create")).toEqual([]);
 });
 
 test("AI の案は、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {

@@ -26,7 +26,7 @@ const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.from
 
 describe("feature_flags.get", () => {
   it("値の無い環境では、定義のどのフラグも Off で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false });
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {
@@ -35,8 +35,8 @@ describe("feature_flags.get", () => {
     putGlobal(w, "notice.slack", true);
     putUser(w, OWNER, "notice.web_push", true);
     putUser(w, OWNER, "notice.slack", false);
-    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false });
-    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true });
+    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false });
+    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true, onboarding: false });
   });
 
   it("返すのは名前と真偽だけで、ほかの利用者の On/Off と利用者の ID を含まない", async () => {
@@ -44,7 +44,7 @@ describe("feature_flags.get", () => {
     putUser(w, MEMBER, "notice.web_push", true);
     putUser(w, MEMBER, "unknown.flag", true);
     const result = await flagsOf(w);
-    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false });
+    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false });
     for (const flag of result.flags) expect(Object.keys(flag).sort()).toEqual(["name", "on"]);
     expect(JSON.stringify(result)).not.toContain(MEMBER);
   });
@@ -64,6 +64,7 @@ describe("feature_flags.get", () => {
     expect(await flags.valuesFor(OWNER)).toEqual([
       { name: "notice.web_push", on: false },
       { name: "notice.slack", on: false },
+      { name: "onboarding", on: false },
     ]);
     expect(lines.join("\n")).toContain("フィーチャートグルの値を読めず");
   });
@@ -105,6 +106,7 @@ describe("ハートビートの応答の feature_flags", () => {
     expect(bodyOf(response)["feature_flags"]).toEqual([
       { name: "notice.web_push", on: true },
       { name: "notice.slack", on: false },
+      { name: "onboarding", on: false },
     ]);
   });
 

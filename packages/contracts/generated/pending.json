@@ -116,10 +116,6 @@
     "owner": "#1505"
   },
   {
-    "operation": "machine.setting_plans.create",
-    "owner": "#1598"
-  },
-  {
     "operation": "machine.run_talk_messages.create",
     "owner": "#1458"
   },

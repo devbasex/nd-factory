@@ -188,9 +188,87 @@ export const machineStorage = z.strictObject({
 });
 export type MachineStorage = z.infer<typeof machineStorage>;
 
+// ストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。段階は後ろほど悪い。reserve_missing は予備タンクが無い。
+// notified_at は最後に知らせた時刻、acknowledged_at は利用者が確認した時刻（段階が上がれば null に戻す）、normal_since は平常に戻ってからの時刻（平常でなければ null）
+export const STORAGE_ALERT_LEVELS = ["attention", "throttle", "stop", "reserve_missing"] as const;
+export const storageAlertLevel = z.enum(STORAGE_ALERT_LEVELS);
+export type StorageAlertLevel = z.infer<typeof storageAlertLevel>;
+export const storageAlert = z.object({ level: storageAlertLevel, notified_at: utcDateTime, acknowledged_at: utcDateTime.nullable(), normal_since: utcDateTime.nullable() });
+export type StorageAlert = z.infer<typeof storageAlert>;
+// PC からの連絡が途絶える前に、nd ランタイムが送る理由
+export const offlineReason = z.enum(["user_stopped", "sleep", "shutdown"]);
+export type OfflineReason = z.infer<typeof offlineReason>;
+// 途絶えの知らせ。since は最後のハートビートの時刻。つながり直したら ended_at と、届いた推移から分かった理由を入れる（後ろほど確か）
+export const STORAGE_SILENCE_CAUSES = ["unknown", "connection", "sleep", "storage"] as const;
+export const storageSilenceCause = z.enum(STORAGE_SILENCE_CAUSES);
+export type StorageSilenceCause = z.infer<typeof storageSilenceCause>;
+export const storageSilence = z.object({ since: utcDateTime, notified_at: utcDateTime, ended_at: utcDateTime.nullable(), cause: storageSilenceCause, acknowledged_at: utcDateTime.nullable() });
+export type StorageSilence = z.infer<typeof storageSilence>;
+
+// 推移の記録のうち、nd ランタイムがハートビートで送る行。sample はサーバーに届かない間の空きだけを送る（つながっている間は storage の最新の値で足りる）。
+// どれも量・時刻・決まった語だけを持つ
+const logAt = { at: utcDateTime };
+export const STORAGE_LOG_MAX = 300;
+// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う。
+// docker_settings_blocked は、macOS が Docker Desktop の設定を読む許可を利用者に求めている（#1907）
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped", "docker_settings_blocked"]);
+export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
+// PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
+export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
+export type OsNoticeResult = z.infer<typeof osNoticeResult>;
+export const storageLogLine = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("sample"), ...logAt, free_bytes: z.int().min(0), total_bytes: z.int().min(0), stage: storageStage }),
+  z.object({ type: z.literal("stage"), ...logAt, from: storageStage, to: storageStage, reasons: z.array(storageReason).max(storageReason.options.length), free_bytes: z.int().min(0) }),
+  // 判断の要らない片付けの 1 回。消したテスト用コンテナの数と、片付けられなかったセッションの数
+  z.object({ type: z.literal("cleaned"), ...logAt, sessions: z.int().min(0), test_containers: z.int().min(0), failed: z.int().min(0) }),
+  z.object({ type: z.literal("os_notice"), ...logAt, notice: storageNoticeKind, result: osNoticeResult }),
+  // 時計の飛びから分かった、スリープしていた間（from から at まで）
+  z.object({ type: z.literal("asleep"), ...logAt, from: utcDateTime }),
+]);
+export type StorageLogLine = z.infer<typeof storageLogLine>;
+
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
+
+// 1 台のマシンに作れるセッションのコンテナの数の上限
+export const SESSION_CONTAINERS_MAX = 64;
+// 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
+// kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
+// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前。
+// 操作せずに止まった（突然の停止・Docker の終了・OS の終了）後の再開も、from が os の starting で頼む。broken は、起こす前の確かめで壊れたリポジトリが見つかり、起こさないセッション（写しだけが持つ）
+const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
+/** 壊れたリポジトリの一覧の上限と、作業場所からの相対の場所の長さの上限 */
+export const BROKEN_REPOSITORIES_MAX = 16;
+export const BROKEN_REPOSITORY_NAME_MAX = 200;
+const brokenSession = z.strictObject({ session_id: idOf("ses"), repositories: z.array(z.string().min(1).max(BROKEN_REPOSITORY_NAME_MAX)).min(1).max(BROKEN_REPOSITORIES_MAX) });
+export const machineStopMark = z.strictObject({
+  kind: z.enum(["rest", "quit", "detach"]),
+  generation: z.int().min(1),
+  stopped_at: utcDateTime,
+  from: z.enum(["front", "pc", "os"]),
+  sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
+  phase: z.enum(["stopping", "stopped", "starting"]),
+  left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
+  broken: z.array(brokenSession).max(SESSION_CONTAINERS_MAX).optional(),
+});
+export type MachineStopMark = z.infer<typeof machineStopMark>;
+// 止める途中の進み（pc-stop.md の「安全に止める順」）。step は支度の段階、git は終わるのを待っている Git のコマンド（引数は秘密を含みうるので、サブコマンドまで）、
+// commits は止め始めに数えた push していないコミットの数（まだか、数えられなければ null）。failed は、最後に受けた操作を終えられなかった（Docker を呼べないなど）
+export const machineStopStep = z.enum(["settle", "handoff", "push", "stop"]);
+export const machineStopProgress = z.strictObject({
+  sessions: z
+    .array(z.strictObject({ session_id: idOf("ses"), step: machineStopStep, git: z.string().regex(/^git( [a-z][a-z0-9-]{0,39})?$/).nullable(), commits: z.int().min(0).nullable() }))
+    .max(SESSION_CONTAINERS_MAX),
+  failed: z.boolean(),
+});
+export type MachineStopProgress = z.infer<typeof machineStopProgress>;
+// フロントから受けた操作。rest は休ませる（force は今すぐ止める）、start は戻す。start は、押したときに見えていた印の世代（generation）を持ち、PC の印と同じときだけ行う
+export const machineStopOrder = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("rest"), order_id: uuid, force: z.boolean() }),
+  z.strictObject({ kind: z.literal("start"), order_id: uuid, generation: z.int().min(1) }),
+]);
+export type MachineStopOrder = z.infer<typeof machineStopOrder>;
 
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
@@ -226,6 +304,19 @@ export const machineRow = overwriteRow(1, {
   free_memory_bytes: z.int().min(0).optional(),
   // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
   storage: machineStorage.optional(),
+  // 最後のハートビートの値。予備タンクを作れていないか、Docker を起こせずに止めている
+  reserve_missing: z.boolean().optional(),
+  // 最後のハートビートが送った、これから途絶える理由。次のハートビートで消える（null）
+  offline_reason: offlineReason.nullable().optional(),
+  // 今のストレージの通知と、最後の途絶えの知らせ（docs/nd-factory/disk-space.md の「知らせ方」）。知らせごとの記録は通知の行、確認の記録は storageRecordRow が持つ
+  storage_alert: storageAlert.nullable().optional(),
+  storage_silence: storageSilence.nullable().optional(),
+  // 途絶えを見張る行（storageWatchRow）を置いてあるか
+  storage_watched: z.boolean().optional(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていない（#1902）。知らせない前の版では偽
+  storage_unmeasured: z.boolean().optional(),
+  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）。まだ知らせていなければ無い
+  docker_settings_blocked: z.boolean().optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
@@ -241,6 +332,10 @@ export const machineRow = overwriteRow(1, {
   runtime_auto_update: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）
   runtime_update: runtimeUpdate.optional(),
+  // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す
+  stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻
+  stop_wanted: z.strictObject({ order: machineStopOrder, at: utcDateTime }).optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -425,7 +520,7 @@ export function currentConversationOf<T extends ConversationFacts>(rows: readonl
     candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
   return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
 }
-export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
+export const localSessionKey = (row: Pick<LocalSessionRow, "machine_id" | "container_id" | "session_id" | "agent_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
 export const CHUNK_SEQ_DIGITS = 16;
@@ -555,9 +650,7 @@ export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inp
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 
-// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。
-// 1 台のマシンに作れる数の上限
-export const SESSION_CONTAINERS_MAX = 64;
+// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
 // failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
@@ -604,6 +697,8 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後か、満杯で Docker が止まった後の再開を、再開の照らしで断った。text は断った理由
   "resume_refused",
+  // PC が止まった後の確かめで、壊れた Git のリポジトリが見つかったので再開しなかった（pc-stop.md の「操作せずに止まるとき」）。text は壊れたリポジトリ
+  "repository_broken",
   // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
   "machine_stopped",
   // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）
@@ -1475,7 +1570,7 @@ export const secretScanRow = overwriteRow(1, {
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: utcDateTime.nullable(),
-  // 前の版が書いた、「ndf-home」のセッションの AI の案。今は設定の案の行（settingPlanRow）に書き、この列は期限で消えるまで読むだけ
+  // 「ndf-home」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
   plan: secretTransferPlan.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
@@ -1572,16 +1667,15 @@ export const secretTransferKey = (row: Pick<SecretTransferRow, "machine_id" | "t
 
 // ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
 
-// 1 つの案の変更の数の上限と、案を残す秒数
+// 1 つの案の変更の数の上限
 export const SETTING_PLAN_CHANGES_MAX = 10;
-export const SETTING_PLAN_TTL_SECONDS = 86_400;
 // プロジェクトに足すサブのリポジトリの数の上限（projects.create と同じ）
-export const SETTING_SUB_REPOSITORIES_MAX = 10;
+const SETTING_SUB_REPOSITORIES_MAX = 10;
 const settingName = z.string().min(1).max(100);
 
-// 会話の AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
+// 案に書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
 // 移し・席・招待・削除・PC の登録と解除・シークレットの値の種類は無い（人に限ったままにするもの）
-export const SESSION_SETTING_CHANGES = [
+export const settingChange = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("team_create"), name: settingName }),
   z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName }),
   z.strictObject({ kind: z.literal("project_create"), team_id: idOf("team"), name: settingName, primary_repository: githubRepo, sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional() }),
@@ -1596,18 +1690,7 @@ export const SESSION_SETTING_CHANGES = [
   }),
   z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
   z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
-] as const;
-export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
-export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
-// PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは nd-secret-transfer の経路だけ。note は案の行ごとの理由の文で、確定では送らない
-export const secretTransferChange = z.strictObject({
-  kind: z.literal("secret_transfer"),
-  machine_id: idOf("mch"),
-  scan_id: idOf("scn"),
-  entries: z.array(secretTransferTarget.extend({ note: z.string().min(1).max(SECRET_PLAN_NOTE_MAX).optional() })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
-});
-export type SecretTransferChange = z.infer<typeof secretTransferChange>;
-export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange]);
+]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
@@ -1624,7 +1707,7 @@ const settingBefore = z.strictObject({
   machine: settingBeforeValue,
 });
 
-// 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
+// 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものは空）、names は対象の呼び名（フロントに出す）
 export const settingPlanChange = z.strictObject({
   change: settingChange,
   before: settingBefore,
@@ -1672,6 +1755,39 @@ export const purgeMarkRow = versionlessRow(1, {
 export type PurgeMarkRow = z.infer<typeof purgeMarkRow>;
 export const purgeMarkKey = (row: PurgeMarkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "PURGE" });
 
+// 段階が注意以上のマシンの見張り（MACHINE#<マシン> / STORAGE_WATCH）。定期ジョブが、連絡の途絶えたマシンを探す候補にする。段階が平常に戻ると消す。
+// 定期ジョブが拾う行だけのスパースインデックス purge-pending に相乗りし、ソートキーで削除待ちと見分ける（索引を増やさない）
+export const storageWatchRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  user_id: idOf("usr"),
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type StorageWatchRow = z.infer<typeof storageWatchRow>;
+export const storageWatchKey = (row: Pick<StorageWatchRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "STORAGE_WATCH" });
+
+// ストレージの記録（MACHINE#<マシン> / STORAGE_LOG#<時刻>#<書き手>）。追記だけで、90 日で TTL。書き手は、推移と出来事を送った nd ランタイム（machine）・
+// 知らせを確認した持ち主（owner）・途絶えの知らせを直したサーバー（server）
+export const STORAGE_RECORD_TTL_SECONDS = 90 * 86_400;
+export const storageRecordRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  at: utcDateTime,
+  source: z.enum(["machine", "owner", "server"]),
+  lines: z
+    .array(
+      z.union([
+        storageLogLine,
+        // だれがどの入口（フロントのログインか、委任）で、どの知らせを確認したか。level は途絶えの知らせだけなら null
+        z.object({ type: z.literal("acknowledged"), ...logAt, user_id: idOf("usr"), via: z.enum(["human", "delegation"]), level: storageAlertLevel.nullable(), silence: z.boolean() }),
+        z.object({ type: z.literal("silence_explained"), ...logAt, since: utcDateTime, cause: storageSilenceCause }),
+      ]),
+    )
+    .min(1)
+    .max(STORAGE_LOG_MAX),
+  expire_at: expireAt,
+});
+export type StorageRecordRow = z.infer<typeof storageRecordRow>;
+export const storageRecordKey = (row: Pick<StorageRecordRow, "machine_id" | "at" | "source">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STORAGE_LOG#${row.at}#${row.source}` });
+
 // 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクション（users.delete）が作り、定期ジョブが消し終えたら消す
 export const userPurgeMarkRow = versionlessRow(1, {
   user_id: idOf("usr"),
@@ -1702,6 +1818,8 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const storageWatchCodec = rowCodec({ latest: { version: 1, schema: storageWatchRow }, writeVersion: 1, keyOf: storageWatchKey });
+export const storageRecordCodec = rowCodec({ latest: { version: 1, schema: storageRecordRow }, writeVersion: 1, keyOf: storageRecordKey });
 export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
 export const sessionNumberCodec = rowCodec({ latest: { version: 1, schema: sessionNumberRow }, writeVersion: 1, keyOf: sessionNumberKey });

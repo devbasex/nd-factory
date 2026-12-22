@@ -5,9 +5,8 @@ import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { activeSessions } from "../local/project-sessions.ts";
 import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
-import { isPlanning } from "../operate.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type AllowedRepository, allowedRepositories, hasLinkedRepositories } from "./installations.ts";
+import { type AllowedRepository, allowedRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
 import { isDocumentPlaceIn, loadProject, ownedProject, ownedTeam, workRepositoryNameOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
@@ -96,20 +95,12 @@ export const projectsCreateHandler =
     if (item.primary_repository === undefined) return refuse(409, "primary_repository_missing");
     const names = [item.primary_repository, ...(item.sub_repositories ?? [])].map((name) => name.toLowerCase());
     if (new Set(names).size !== names.length) return refuse(409, "repository_already_added");
-    // 設定の案を受けるマシンの API の関数は、GitHub App の秘密を持たない。そこではリポジトリの名前を確かめず、確定のときにこの操作が確かめる
-    const deferred = deps.github === null && isPlanning(ctx) && (await hasLinkedRepositories(ctx.db, item.team_id, owned.person));
     const allowed = await allowedRepositories(deps, ctx, item.team_id, owned.person);
     const found = names.flatMap((name) => allowed.get(name) ?? []);
-    if (!deferred && found.length !== names.length) return refuse(409, "repository_not_allowed");
+    if (found.length !== names.length) return refuse(409, "repository_not_allowed");
 
     if (names.includes((await workRepositoryNameOf(ctx.db, owned.person)) ?? "")) return refuse(409, "repository_is_work");
     if (await isDocumentPlaceIn(ctx.db, await deps.visibleProjects(ctx.principal), names)) return refuse(409, "repository_is_document_place");
-    if (deferred) {
-      const projectId = newId("prj", deps.clock);
-      const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: item.primary_repository, projectId });
-      // 確かめていないリポジトリの行は組まない
-      return claim === null ? refuse(409, "primary_repository_taken") : { result: { ok: true, item: { project_id: projectId, team_id: item.team_id } }, writes: [] };
-    }
     const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: item.name, repositories: found });
     if (created === null) return refuse(409, "primary_repository_taken");
     return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, owned.seatCheck] };

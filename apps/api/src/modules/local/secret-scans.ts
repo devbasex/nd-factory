@@ -1,10 +1,10 @@
 import type { SecretScanResultsRequest, SecretTransferPlanOutcome, SecretTransferPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_SCAN_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
-import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, secretTransferPlan, type SessionContainerRow, type SettingPlanRow } from "@nd-factory/contracts/rows/local";
+import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { load, loadAll } from "../projects/rows.ts";
@@ -13,8 +13,7 @@ import { readContainer } from "./containers.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownerMachine } from "./inputs.ts";
-import { openPlansOf, planWrites } from "./setting-plans.ts";
+import { ownMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -30,26 +29,20 @@ export const readScan = async (db: Db, machineId: string, scanId: string): Promi
 // マシンが候補を返すのを待っている、期限の内の依頼
 const isDue = (row: SecretScanRow, nowMs: number): boolean => row.state === "requested" && !isExpired(row.expire_at, nowMs);
 
-/** 探した結果の案。設定の案の行から引き、無ければ、前の版が探した結果の行に書いた案を返す */
-function planOf(row: Omit<SecretScanRow, "incarnation" | "schema_version">, plans: readonly SettingPlanRow[]) {
-  for (const { plan_id, session_id, created_at, changes } of plans) {
-    for (const { change, state } of changes) {
-      if (change.kind !== "secret_transfer" || change.scan_id !== row.scan_id) continue;
-      return { ...secretTransferPlan.parse({ session_id, entries: change.entries, created_at }), plan_id: state === "open" ? plan_id : null };
-    }
-  }
-  return row.plan === undefined ? null : { ...row.plan, plan_id: null };
+// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
 }
 
 // フロントに出す探した結果
-function scanView(row: Omit<SecretScanRow, "incarnation" | "schema_version">, plans: readonly SettingPlanRow[] = []) {
+function scanView(row: Omit<SecretScanRow, "incarnation" | "schema_version">) {
   return {
     scan_id: row.scan_id,
     machine_id: row.machine_id,
     state: row.state,
     candidates: row.candidates,
     scanned_at: row.scanned_at,
-    plan: planOf(row, plans),
+    plan: row.plan ?? null,
     created_at: row.created_at,
     expires_at: new Date(row.expire_at * 1000).toISOString(),
   };
@@ -61,8 +54,7 @@ const listHandler: Handler = async (raw, ctx) => {
   if (machine === null) return NOT_FOUND;
   const nowMs = ctx.clock.epochMs();
   const scans = (await readScans(ctx.db, machine.machine_id)).filter((row) => !isExpired(row.expire_at, nowMs)).sort((a, b) => (a.scan_id < b.scan_id ? 1 : -1));
-  const plans = await openPlansOf(ctx.db, machine.user_id, nowMs);
-  return { result: { ok: true, items: scans.map((row) => scanView(row, plans)), next_cursor: null }, writes: [] };
+  return { result: { ok: true, items: scans.map(scanView), next_cursor: null }, writes: [] };
 };
 
 // 探す依頼を作り、マシンを起こす。まだ候補を返していない依頼があれば、新しく作らずにそれを返す（押し直しで依頼を積まない）
@@ -156,9 +148,9 @@ const allowedProjects = (row: SessionContainerRow): ReadonlySet<string> => new S
 
 /**
  * 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を、探した結果の行として残す。案の行は「写す」で名前のある候補だけを指せる。
- * 案があれば、設定の案の行（種類は secret_transfer）を同じトランザクションで作り、そのセッションの会話へ、フロントで読んで確定するよう 1 行を送る。案は何も送らず、確定はフロントの setting_plans.apply だけが行う
+ * 案があれば、そのセッションの会話へ、フロントで読んで確定するよう 1 行を送る。案は何も送らず、確定はフロントの secret_transfers.create だけが行う
  */
-export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SecretTransferPlanRequest, nowMs: number, notice: PlanNotice): Promise<SecretTransferPlanOutcome> {
+export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow, "machine_id">, request: SecretTransferPlanRequest, nowMs: number, notice: PlanNotice): Promise<SecretTransferPlanOutcome> {
   const row = await readContainer(db, machine.machine_id, request.session_id);
   if (row === null || row.state !== "running") return { result: "refused", reason: "not_found" };
   if (!(await isSolo(db, row.team_id as Id<"team">))) return { result: "refused", reason: "not_solo" };
@@ -176,16 +168,12 @@ export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow
     state: "scanned",
     candidates: request.candidates,
     scanned_at: now,
+    ...(request.entries.length === 0 ? {} : { plan: { session_id: request.session_id, entries: request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) })), created_at: now } }),
     created_at: now,
     updated_at: now,
     expire_at: Math.floor(nowMs / 1000) + SECRET_SCAN_TTL_SECONDS,
   };
   const writes: TransactItem[] = [putIfAbsent({ table: "local", item: rowToCreate(secretScanCodec, scan), onConflict: "fail" })];
-  if (request.entries.length > 0) {
-    const entries = request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) }));
-    const change = { change: { kind: "secret_transfer" as const, machine_id: machine.machine_id, scan_id: scan.scan_id, entries }, before: {}, names: { team: null, project: null, machine: null }, state: "open" as const };
-    writes.push(...(await planWrites(db, { machine, sessionId: request.session_id, changes: [change], direct: false }, notice.clock)).writes);
-  }
   const conversation = request.entries.length === 0 ? null : conversationOf(row, await readSessions(db, machine.machine_id as Id<"mch">), nowMs);
   if (conversation !== null) writes.push(...askConversationWrites({ machineId: machine.machine_id as Id<"mch">, conversation, text: planNoticeText(notice.webOrigin), origin: "secret_transfer_plan", clock: notice.clock, audit: notice.audit }));
   if (!(await writeAtomically(db, writes)).ok) throw new Error("PC の認証情報の転送の案の行の書き込みが外れた");

@@ -519,6 +519,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_storage_alerts/acknowledge",
+    "operation": "machine_storage_alerts.acknowledge",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"
@@ -988,6 +995,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/saas_users/get",
+    "operation": "saas_users.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/saas_flags/list",
     "operation": "saas_flags.list",
     "endpoint": "user"
@@ -1284,13 +1298,6 @@
     "method": "POST",
     "path": "/v1/machine/secret_transfer_plans/create",
     "operation": "machine.secret_transfer_plans.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/setting_plans/create",
-    "operation": "machine.setting_plans.create",
     "endpoint": "machine"
   },
 

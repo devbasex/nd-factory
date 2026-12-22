@@ -76,6 +76,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const db: Db = {
     ...table.db,
     async queryIndex(name, index, key) {
+      if (index === "local-sessions") return table.db.queryIndex(name, index, key, {});
       const column = KEYS[index];
       const { partition, sort } = key;
       return { items: table.rows(name).filter((r) => column === partition.column && r[column] === partition.value && (sort === undefined || (sort.op === "=" && r[sort.column] === sort.value)) && (index !== "waiting" || r["waiting_since"] !== undefined)) as never, lastKey: null };
@@ -165,7 +166,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
-  return { operate, machineDb, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
+  return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });
