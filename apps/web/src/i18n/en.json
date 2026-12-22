@@ -1961,7 +1961,12 @@
         "openTheme": "Open theme",
         "dismiss": "Not now"
       },
-      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together"
+      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together",
+      "makeTitle": "Make something new",
+      "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
+      "wish": "What you want to make (optional)",
+      "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
+      "wishLine": "What I want to make: {{text}}"
     }
   },
   "fields": {

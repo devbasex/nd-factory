@@ -13,6 +13,7 @@ import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
+import { onboardingDefinitions } from "./onboarding-command.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -82,6 +83,8 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** 前の版を片付けるイメージの名前 */
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
+/** オンボーディングのシナリオの定義と上限を置くファイル（session.sh の onboarding）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
+const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
 /** セッションの利用者（イメージの USER）。作業場所の持ち主 */
 const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
@@ -1574,6 +1577,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
     // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
     const mission = missionBranchOf(i);
+    // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
+    if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
     await refreshHook(i.session_id);

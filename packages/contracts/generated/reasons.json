@@ -3992,6 +3992,107 @@
       }
     ],
 
+    "setting_plans.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "setting_plans.apply": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "primary_repository_missing",
+        "status": 409
+      },
+      {
+        "code": "primary_repository_taken",
+        "status": 409
+      },
+      {
+        "code": "repository_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "repository_already_added",
+        "status": 409
+      },
+      {
+        "code": "repository_is_work",
+        "status": 409
+      },
+      {
+        "code": "repository_is_document_place",
+        "status": 409
+      }
+    ],
+
+    "setting_plans.revert": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      }
+    ],
+
     "usage.get": [
       {
         "code": "item_invalid",
