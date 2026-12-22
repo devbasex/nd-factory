@@ -7,7 +7,7 @@ import type { Readable, Writable } from "node:stream";
 import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileError, type EditorFileEvent, type EditorFileReply, type EditorFileRequest, editorFileRequest, isSecretFile } from "@nd-factory/core/editor-files";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 
-// セッションのエディターのファイルの操作の、コンテナの中の側（docs/nd-factory/detail/session-editor.md の「軽いエディターに替える」の「決めたこと」）。
+// セッションのエディターのファイルの操作の、コンテナの中の側（docs/nd-factory/detail/session-editor-files.md）。
 // nd ランタイムがエディターの接続ごとに docker exec -i で 1 本だけ打ち（session.sh の editor-files）、標準入出力で 1 行 1 つの JSON をやり取りする。
 // 要求は `{"id":<番号>, ...EditorFileRequest}`、答えは `{"id":<番号>, ...EditorFileReply}`、変わった知らせは `{...EditorFileEvent}`（id なし）。
 // 届く範囲は、パスの実体（リンクをたどった先）がリポジトリの作業場所（メインと .worktrees/）の中にあるものだけで、`.git` の中は出さない。

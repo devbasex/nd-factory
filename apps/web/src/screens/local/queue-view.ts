@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { failureStage, isEscalated, isGaveUpStop, isLoginStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
+import { failureStage, isEscalated, isGaveUpStop, isLoginStop, isPlanWaitStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { isOrderable } from "@nd-factory/contracts/queue-order";
 import type { FailureAsk } from "@nd-factory/contracts/rows/local";
@@ -260,7 +260,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
 
 /** キューに無い実行の行 */
 function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry {
-  const known = RUN_RESULTS[run.result];
+  // 計画が待たせている止まった実行は、揃えば NDF が流し直すので、失敗でなく着手の条件待ちに出す（#1864）
+  const known = isPlanWaitStop(run) ? ITEM_RESULTS["waiting_on"] : RUN_RESULTS[run.result];
   return {
     key: `${run.repo}/#${run.issue}`,
     repo: run.repo,

@@ -91,6 +91,7 @@ const SHAPED: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_storage_alerts.acknowledge",
   "machine_registrations.get",
   "machine_registrations.create",
   "machine_registrations.confirm_code",
@@ -123,6 +124,8 @@ const SHAPED: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "github_requests.list",
+  "github_requests.answer",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -151,6 +154,13 @@ const SHAPED: readonly string[] = [
   "spend_caps.update",
   "audit_records.list",
   "feature_flags.get",
+  "saas_users.get",
+  "saas_flags.list",
+  "saas_flags.update",
+  "saas_owners.list",
+  "saas_owners.add",
+  "saas_owners.remove",
+  "saas_audit_records.list",
 ];
 
 // 操作の表を、人が読める期待の表（fixtures/operations-table.md）と照らす
@@ -225,12 +235,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 145 と自分向けの 30 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(145);
-    expect(SELF_ROUTES).toHaveLength(30);
-    expect(userOps).toHaveLength(145);
-    expect(selfOps).toHaveLength(30);
-    expect(OPERATIONS).toHaveLength(175);
+  it("利用者向けの 155 と自分向けの 31 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(155);
+    expect(SELF_ROUTES).toHaveLength(31);
+    expect(userOps).toHaveLength(155);
+    expect(selfOps).toHaveLength(31);
+    expect(OPERATIONS).toHaveLength(186);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -270,11 +280,11 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F17 も廃した（#1226）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と順番待ちの並び順の操作（#1580）と実行の会話の履歴を読む操作（#1458）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は ndf-home のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）、F46 はフィーチャートグルの操作（#1750）
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F17 も廃した（#1226）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と順番待ちの並び順の操作（#1580）と実行の会話の履歴を読む操作（#1458）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は ndf-home のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）、F46 はフィーチャートグルの操作（#1750）、F47 は SaaS 管理の操作（#1751）
   it("やめた F9・F10・F13・F17 を除く F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 18, 19, 20, 24, 25]) expect(features.has(`F${n}`)).toBe(true);
-    expect([...features].every((f) => /^F([1-8]|1[1245689]|20|24|25|27|28|30|31|33|34|35|38|39|40|43|44|46)$/.test(f))).toBe(true);
+    expect([...features].every((f) => /^F([1-8]|1[1245689]|20|24|25|27|28|30|31|33|34|35|38|39|40|43|44|46|47)$/.test(f))).toBe(true);
   });
 
   it("読み出しのツールは表にある、`human_only` でない読む操作を指す", () => {
@@ -389,6 +399,9 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "approvals.answer": ["approval_id"],
   "delegations.revoke": ["delegation_id"],
   "spend_caps.update": ["team_id"],
+  "saas_flags.update": ["name", "level", "user_id"],
+  "saas_owners.add": ["user_id"],
+  "saas_owners.remove": ["user_id"],
   "local_inputs.create": "item",
   "local_input_images.create": "item",
   "local_inputs.withdraw": ["input_id"],
@@ -397,6 +410,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "machine_concurrency.update": ["machine_id"],
   "machine_runtime.update": ["machine_id"],
   "machine_auto_update.update": ["machine_id"],
+  "machine_storage_alerts.acknowledge": ["machine_id"],
   "dev_containers.update": ["machine_id", "docker_container_id"],
   "session_containers.create": "item",
   "machine_registrations.create": "item",
@@ -475,6 +489,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "secrets.update": ["secret_id"],
   "secrets.delete": ["secret_id"],
   "secret_scans.create": ["machine_id"],
+  "github_requests.answer": ["request_id"],
   "secret_transfers.create": ["machine_id"],
 };
 
@@ -495,9 +510,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 90 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 95 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(90);
+    expect(shapedWrites).toHaveLength(95);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

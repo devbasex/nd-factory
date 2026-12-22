@@ -20,7 +20,7 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 判断の基準 | `.ndf/mvv.md`・`.ndf/mvv.json` | 何を大事にするか、人の承認が要る操作は何か |
 | 指針 | `.ndf/policy.md`（プロジェクトの指針） | 繰り返し当たる判断の基準とやってよいこと。NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない |
 | オーガナイザーの Skill | `.claude/skills/nd-factory-dev-guidelines/` | オーガナイザーが使う手順と文書の書き方。判断の基準は置かない |
-| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・マージの後に確かめる環境・オーガナイザーの目録に足す手段 |
+| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段・版上げの Pull Request で打つ手順（`.ndf/release.json`）。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
 | 公開の取り決め | `LICENSE`・`SECURITY.md` | 使ってよい条件と、脆弱性の知らせ方 |
 
 ## どこに何を書くか
@@ -35,9 +35,34 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 確定前の要件と設計 | `issues/`。確定したら、決まったことと理由をこの一式へ写し、元を消す |
 | まだ作っていないものの設計 | 受け持つ詳細設計書の「これから作るもの」。受け持つコードが 1 つも無い機能の置き場所は [文書の入口](../README.md#機能の一覧) にある |
 | 何をどの順で作るか、並行開発をどう流すか | 一式の [実装計画](../plan.md)。指針と Skill は順番を持たず、ここを指す |
-| 用語 | `docs/nd-factory/glossary.json`。読む側の `.ndf/glossary.json` が場所を指す |
+| 進み具合と、設計の承認の状態 | 受け持つ文書の先頭の 1 か所だけ。詳細設計書にまだ無い部分は「これから作るもの」に書く。索引の表（[文書の入口](../README.md)・[設計書の主題ごとの設計](../design.md#主題ごとの設計)・[モックの一覧](../mock/README.md)）には書かない |
+| モックの中身・見方・今の扱い | モックごとの `docs/nd-factory/mock/<モック>/README.md` |
+| 用語 | 新しい語は 1 語 1 ファイルで `docs/nd-factory/glossary/terms/<語>.json`（中身は `glossary.json` の `terms` の 1 件と同じ形）。前からある語は `docs/nd-factory/glossary.json` にあり、直すときはそこを直す。場所は `.ndf/glossary.json` が指し、NDF が 2 つを合わせて読む |
 
 AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI だけが知っている決まりは、次の AI に届かないためである。
+
+## まとめの文書と断片
+
+どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は版上げの Pull Request だけが組み立てて入れる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `release` にして、NDF のこの形を使う。
+
+| まとめの文書（直に変えない） | 断片（ふだん変える） |
+| --- | --- |
+| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
+| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | `docs/nd-factory/glossary.json` と `docs/nd-factory/glossary/terms/<語>.json` |
+
+- 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
+- **書き足すときは、既存の断片に行を足さず、前後の順番の間の数で `<順番>-<Issue の番号>.md` を足す**。直す・消すときは、その断片を直す・消す
+- **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
+- 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
+- **断片に分けた文書は、2 週間で 100 回以上変わった文書である**（2026-12-21 に履歴で数えた。`detail/contracts.md` などの次の文書は 90 回に届かない）。ほかの文書も、衝突が多くなったら `ndf records docs split <文書>` で分け、この表に足す
+- まとめの文書は、次の版上げまで断片より古い。検査は断片を読み、古いことでは落とさない。最新の全体は、手元で `ndf records docs build` と `ndf records glossary render` を打って読み、変わったまとめの文書をコミットせずに戻す。GitHub Pages へは、公開の前にその場で組み立てて出す（[文書の公開](ci.md#文書の公開)）
+- **組み立ては、版上げの Pull Request に入る**。`.ndf/release.json` の段階 `prepare` に `ndf records docs build` と `ndf records glossary render` を置き、NDF の `ndf run --release` がバージョンと同じコミットに入れる。手で組み立てる Pull Request は出さない。`main` を `develop` へ戻す Pull Request で、`develop` のまとめの文書も新しくなる
+- 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す
+
+まとめの文書を直に変えた Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。版上げ（`release/v…`）と `main` を戻す Pull Request は、ブランチの名前で見分けて除く。
+
+作り直しだけで解ける生成物の衝突は、[マージで作り直すファイル](#マージで作り直すファイル) のとおり NDF が解く。
 
 ## バージョン
 
@@ -77,6 +102,20 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | nd ランタイムもマージのたびに変える | 関係の無い直しでも PC が更新をくり返し、常駐のプロセスが起動し直す |
 | 変わったファイルの置き場だけで見分ける | nd ランタイムと API が同じ契約のファイルを使うので、API だけの変更でも PC に更新が出る |
 
+## マージで作り直すファイル
+
+`.ndf/project.json` の `workflow.regenerate` に、生成するファイルと作り直すコマンドの組を置く。NDF は作業ブランチへ宛て先のブランチをマージして衝突したとき、衝突したファイルがすべてどれかの組に当たれば、AI を呼ばずにそのコマンドで作り直す。
+
+| 生成するファイル | 作り直すコマンド |
+| --- | --- |
+| `package-lock.json` | `npm install --package-lock-only` |
+| 契約の生成物（`packages/contracts/generated/**`・設定の JSON Schema・`infra/settings.example.json`）と、フロントの色の CSS・経路と操作の対応表 | `npm run generate` |
+
+- **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
+- **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）
+- **手で書いた文を含むファイルは載せない**。`docs/operations/setup.md` のように一部だけを生成するファイルは、作り直しても手で書いた文の衝突が解けない
+- **用語集の文書と、断片から組み立てる文書は載せない**。ふだんの Pull Request は変えず、版上げの Pull Request だけが入れるので、マージで衝突しない（[まとめの文書と断片](#まとめの文書と断片)）
+
 ## マージの後に確かめる環境
 
 `.ndf/settings.json` の `verify.environments` に、オーガナイザーがマージの後の確かめに使える環境を置く。オーガナイザーは、ここに書いた環境と届き方で確かめる。
@@ -84,8 +123,8 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 環境 | 何を確かめるか | 届き方 |
 | --- | --- | --- |
 | `staging-screen` | 検証環境のフロント。検証用の利用者でサインインして操作する | Playwright。サインインの値は環境変数が指すファイルにだけ置く。詳しくは [検証環境のフロントの確かめ](verify-browser.md) |
-| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
-| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(4)・まとめの `e2e` などのジョブの結果と、続けて push したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
+| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ。マージの後は `develop` の定期か手動の回で確かめる（`develop` と `main` への push では `ci` が動かない。[develop の定期の全体の実行](ci.md#develop-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
+| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`develop` への push で動く `leak-check-push` などのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
 | `session-approvals` | nd ランタイムがセッションのコンテナからフロントへ送る承認待ち・問い合わせの行の数と重なりを、フロントの「承認待ち・問い合わせ」と照らす。`nd-approvals answer`・`escalate`・`withdraw` の返しが `docker exec` と共有の場所 `/nd-relay` を通って API に届いたかも確かめる。サーバーの側の重ね合わせとフロントの描き方は見えない | 動いているセッションのコンテナの中で [`nd-approvals`](session-containers.md#承認の行を確かめる) を打って読むだけ。返しが届いたかは、`nd-approvals stats --days 7` の返しの種類ごとの数と、[捌きの控え](decisions.md#バトラーに替える)（`/work/.nd/triage/ledger.jsonl`）の各行の `action` と `at` を読んで確かめる。期間の中に行の無い返しは通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない。コンテナが無い・`nd-approvals` が見つからない（nd ランタイムが古い）・`nd-approvals` が 1 で終わるときは、届く手段が無いとして止める |
 | `session-container` | 検証用の利用者の PC（arm64 と x86_64）で動くセッションのコンテナの中で起きること。[動いているセッションへ後から渡した](secrets.md#動いているセッションへ後から渡す) シークレットと、それで本物の配布元から入る [クラウドの CLI](session-images.md#クラウドの-cli) を確かめる | `staging-screen` と同じログインでフロントからセッション（名前の頭が `ndf-verify-`）を始め、作り物の値のシークレットを「シークレットを渡す」で渡し、会話で Claude にコマンドを打たせて出力を読む。「シェルを開く」のコマンドは、会話の環境変数を引き継がない対話のシェル（`env -i … bash -i`）を作業フォルダーで起こさせて再現する。終わりに始めたセッションと登録したシークレットを消す。PC がつながっていない・2 つのアーキテクチャがそろわない・会話が答えないときは、届く手段が無いとして止める |
 | `github-leak-check` | 非公開の検査の成功のステータスと、それが無ければ `main` へマージできないこと（[main へのマージの条件](leak-check.md#main-へのマージの条件)） | `gh`。非公開リポジトリの名前は環境変数 `VERIFY_LEAK_CHECK_REPO` から受ける。書く操作は起動のワークフローの手での起動だけ |
@@ -124,7 +163,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 用語集の各語の `deprecated`（替える語がある語） | `.ndf/glossary.json` の `check.paths`。一式の文書・新しいフロントの[モック](../mock/README.md)（チャットモード・ミッションモード・共有文書）・フロントのコード |
 | `.ndf/glossary.json` の `check.banned.words` | 同じ設定の `check.banned.paths` |
 
-どちらも、`check.banned.exclude` のファイルは見ない。挙げるのは、用語集から作る表（使わない語の列を持つ）と、もう直さない前のモックだけである。新しく作るファイルは挙げない。新しいフロントのモックを足したら、`check.paths` と `check.banned.paths` の両方に足す。モックは場所を 1 つずつ書いているので、足し忘れると検査されない。
+どちらも、`check.banned.exclude` のファイルは見ない。挙げるのは、用語集から作る表（使わない語の列を持つ）と、もう直さない前のモックと、断片の側で見るまとめの文書だけである。新しく作るファイルは挙げない。新しいフロントのモックを足したら、`check.paths` と `check.banned.paths` の両方に足す。モックは場所を 1 つずつ書いているので、足し忘れると検査されない。
 
 ## 決めたことと理由
 
@@ -138,5 +177,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **NDF と nd-factory が使うツールとイメージは、常に最新を使う**。特に AI のエージェントが開発しているツール（Claude Code・Codex・Kiro）は、固定すると書き換えるまで古くなり続ける。npm のライブラリ（`package-lock.json`）は対象にしない。最新の保ち方は使う場所で 2 つに分ける
   - セッションのコンテナ: 版・SHA-256・ダイジェストをコードに書かず、配布元の署名か要約値で照合して、入れるたびに最新を入れる。系列（メジャー版）も既定では指定せず、残すときは理由を設計書に書く（[セッションのイメージ](session-images.md#版を固定しない)）
   - CI と開発の道具・イメージ・GitHub Actions・Node.js・照らす NDF: 版を固定し、Renovate が新しい版の Pull Request で上げる。人は値を書き換えない。使うたびに最新を解くと、新しい版で検査が落ちたときに関係の無い Pull Request がすべて止まるためである（[CI の道具とイメージの版](ci.md#道具とイメージの版)）
+- **索引の専用の組み立てを作らない**。NDF の `ndf records docs split`・`build` は表の 1 行も 1 つの断片にするので、索引の行を足す Pull Request どうしが衝突しない。まとめの文書を Git に残すのは、GitHub の上のリンクと [公開の文書](ci.md#文書の公開) を切らないためである。2026-12-19 から 21 までの取り込みのマージ 129 回のうち 107 回が衝突し、67 回は文書と用語集だけの衝突だった（[#1825](https://github.com/devbasex/nd-factory/issues/1825)）
+  - 断片に分けた後の測り直し（[#1874](https://github.com/devbasex/nd-factory/issues/1874)）は、分けた Pull Request（#1845、2026-12-21 21:50 UTC）の後に起こしたブランチの取り込みのマージ 30 回で、同じ方法（取り込みのマージの 2 つの親を `git merge-tree --write-tree --name-only` に渡す）で行う。2026-12-21 23:35 UTC の時点では、#1845 の後の取り込みのマージ 2 回と、開いている Pull Request 19 本へ今の `develop` を取り込む形の 21 回のうち 20 回が衝突し、8 回は文書と用語集だけの衝突だった。多いファイルは `design.md` 15 回・`README.md` 10 回・`mock/README.md` 7 回・`apps/nd-runtime/src/run.ts` 6 回。21 回とも #1845 の前に起こしたブランチで、断片に分ける前の Pull Request の移しの衝突なので、分けた効果の値には数えない
 - **使わない語の一覧を持つ**。同じものを違う語で呼ぶと、AI は別のものとして作る
 - **フロントの確かめは人の確認の条件（`human:`）にせず、同じ Pull Request の e2e で確かめる**。見え方・幅ごとの配置・操作の流れは e2e が assert できる。人へ回すと、確認の Issue とオーナーの確認の一覧が持ち主の手元に溜まり続ける。人に残す条件の線引きは [プロジェクトの指針](../../../.ndf/policy.md) に、e2e の置き方は [CI と手元の検査](ci.md) にある

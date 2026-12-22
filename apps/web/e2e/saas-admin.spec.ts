@@ -1,0 +1,197 @@
+import { expect, type Page, test } from "@playwright/test";
+import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
+import { smallTargets } from "./support/measure.ts";
+import { CREATED_AT, SELF, signIn, stubNetwork, USER_ID } from "./support/network.ts";
+
+// 設定の「SaaS 管理」（R26。#1752。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」、モックは docs/nd-factory/mock/feature-toggles/）。
+// API は、フラグ・SaaS オーナー・操作の記録を持つ作り物で答え、書いた結果を次の読み出しへ返す
+
+const ALICE = "usr_01935b4e-7c2a-7d10-8f3e-00000000b0a1";
+const BOB = "usr_01935b4e-7c2a-7d10-8f3e-00000000b0b0";
+const PEOPLE: Record<string, string> = { [USER_ID]: "acme", [ALICE]: "Alice", [BOB]: "Bob" };
+// 確認済みのメールアドレス。作り物の API は、ここに無いアドレスには当てない
+const EMAILS: Record<string, string> = { "alice@example.com": ALICE };
+
+type UserValue = { user_id: string; display_name: string; on: boolean; version: number };
+type Flag = { name: string; kind: "ops" | "release"; remove_by: string | null; global: { on: boolean; version: number } | null; users: UserValue[] };
+type Server = { flags: Flag[]; owners: string[]; records: unknown[] };
+type Item = Record<string, unknown>;
+
+const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
+
+function serverOf(owners: string[]): Server {
+  return {
+    flags: [
+      { name: "notice.web_push", kind: "ops", remove_by: null, global: null, users: [] },
+      { name: "notice.slack", kind: "ops", remove_by: null, global: { on: true, version: 1 }, users: [] },
+    ],
+    owners,
+    records: [{ record_id: "aud_01935b4e-7c2a-7d10-8f3e-00000000c001", occurred_at: CREATED_AT, actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: USER_ID, display_name: "acme", action: "add" }] }],
+  };
+}
+
+// 作り物の API。書く操作は状態を変え、操作の記録に 1 件足す
+function replies(server: Server, environment: "development" | "production" | null): LocalWorld["replies"] {
+  const record = (operation: string, change: Item) =>
+    server.records.unshift({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-${(0xc100 + server.records.length).toString(16).padStart(12, "0")}`, occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation, changes: [change] });
+  const owner = server.owners.includes(USER_ID);
+  return {
+    "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" }]),
+    "users.get": { ok: true, item: { ...SELF, ...(owner ? { saas_admin: { environment_kind: environment } } : {}) } },
+    "saas_users.get": (item: Item) => {
+      const id = typeof item["user_id"] === "string" ? item["user_id"] : EMAILS[String(item["email"])];
+      return id !== undefined && id in PEOPLE ? { ok: true, item: { user_id: id, display_name: PEOPLE[id] } } : NOT_FOUND;
+    },
+    "saas_flags.list": () => listOf(server.flags),
+    "saas_flags.update": (item: Item) => {
+      const flag = server.flags.find((f) => f.name === item["name"])!;
+      const on = item["value"] === "unset" ? null : item["value"] === "on";
+      if (item["level"] === "global") {
+        record("saas_flags.update", { kind: "flag", name: flag.name, level: "global", before: flag.global?.on ?? null, after: on });
+        flag.global = on === null ? null : { on, version: (flag.global?.version ?? 0) + 1 };
+        return { ok: true, item: { name: flag.name, level: "global", on, version: flag.global?.version ?? null } };
+      }
+      const userId = String(item["user_id"]);
+      const before = flag.users.find((u) => u.user_id === userId);
+      flag.users = flag.users.filter((u) => u.user_id !== userId);
+      if (on !== null) flag.users.push({ user_id: userId, display_name: PEOPLE[userId]!, on, version: (before?.version ?? 0) + 1 });
+      record("saas_flags.update", { kind: "flag", name: flag.name, level: "user", user_id: userId, display_name: PEOPLE[userId], before: before?.on ?? null, after: on });
+      return { ok: true, item: { name: flag.name, level: "user", user_id: userId, on, version: on === null ? null : (before?.version ?? 0) + 1 } };
+    },
+    "saas_owners.list": () => listOf(server.owners.map((id) => ({ user_id: id, display_name: PEOPLE[id], added_at: CREATED_AT }))),
+    "saas_owners.add": (item: Item) => {
+      const id = String(item["user_id"]);
+      if (server.owners.includes(id)) return { ok: false, status: 409, reason: "already_saas_owner" };
+      server.owners.push(id);
+      record("saas_owners.add", { kind: "owner", user_id: id, display_name: PEOPLE[id], action: "add" });
+      return { ok: true, item: { user_id: id } };
+    },
+    "saas_owners.remove": (item: Item) => {
+      const id = String(item["user_id"]);
+      if (server.owners.length === 1) return { ok: false, status: 409, reason: "last_saas_owner" };
+      server.owners = server.owners.filter((o) => o !== id);
+      record("saas_owners.remove", { kind: "owner", user_id: id, display_name: PEOPLE[id], action: "remove" });
+      return { ok: true, item: { user_id: id } };
+    },
+    "saas_audit_records.list": () => listOf(server.records),
+  };
+}
+
+async function open(page: Page, path: string, server: Server, environment: "development" | "production" | null = "development"): Promise<LocalWorld> {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  const world = newWorld();
+  world.replies = replies(server, environment);
+  await serveLocal(page, world);
+  await signIn(page, path);
+  return world;
+}
+
+// 押せる要素が下限の大きさ以上で、横にはみ出さない（PC とスマートフォンの幅で同じ操作ができる。Value 3）
+async function expectFits(page: Page): Promise<void> {
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+test("フィーチャートグル: 全体の On/Off を確認なしで変え、運用のトグルには取り消せないことを出し、利用者を ID か確認済みのメールアドレスで足して外す", async ({ page }) => {
+  const server = serverOf([USER_ID, BOB]);
+  const world = await open(page, "/admin", server);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
+  await expect(page.getByRole("navigation", { name: "設定の区分" }).getByRole("link", { name: "SaaS 管理" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('[data-part="environment"]')).toHaveText("この環境: 開発");
+  const row = page.locator('[data-flag="notice.web_push"]');
+  await expect(row).toContainText("Web Push の通知を送る");
+  await expect(row.locator('[data-part="ops-warning"]')).toHaveText("On の間に送った通知は取り消せません。");
+  await expectFits(page);
+
+  // 確認のダイアログを出さずに、押すとすぐ変わる
+  const toggle = row.getByRole("switch", { name: "Web Push の通知を送る（全体）" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(page.getByRole("status").filter({ hasText: "Web Push の通知を送るを全体で On にしました。" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  expect(world.calls.filter((c) => c.name === "saas_flags.update").map((c) => c.item)).toEqual([{ name: "notice.web_push", level: "global", value: "on", version: null }]);
+
+  await row.getByRole("button", { name: "利用者ごとの設定" }).click();
+  await expect(row.getByText("ありません。全体の値が効きます。")).toBeVisible();
+  // 当たらないアドレスは「見つかりません」とだけ出す
+  await row.getByLabel("ユーザー ID かメールアドレス").fill("nobody@example.com");
+  await row.getByRole("button", { name: "追加" }).click();
+  await expect(page.locator('[data-part="note"][role="alert"]')).toHaveText("見つかりません。ユーザー ID か、確認済みのメールアドレスを入力してください。");
+  // 確認済みのメールアドレスの完全一致で当てる
+  await row.getByLabel("ユーザー ID かメールアドレス").fill("alice@example.com");
+  await row.getByLabel("値").selectOption("off");
+  await row.getByRole("button", { name: "追加" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Alice に Off を追加しました。" })).toBeVisible();
+  await expect(row.locator(`[data-user="${ALICE}"]`)).toContainText("Alice: Off");
+  await expect(row).toContainText("利用者ごとの設定 1 件");
+  // ID でも当てる
+  await row.getByLabel("ユーザー ID かメールアドレス").fill(BOB);
+  await row.getByRole("button", { name: "追加" }).click();
+  await expect(row.locator(`[data-user="${BOB}"]`)).toContainText("Bob: Off");
+  await expectFits(page);
+
+  await row.getByRole("button", { name: "Alice の設定を削除" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "利用者の設定を削除しました。全体の値が効きます。" })).toBeVisible();
+  await expect(row.locator(`[data-user="${ALICE}"]`)).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "saas_users.get").map((c) => c.item)).toEqual([{ email: "nobody@example.com" }, { email: "alice@example.com" }, { user_id: BOB }]);
+});
+
+test("SaaS オーナー: 一覧に自分の印を出し、利用者を足し、もう SaaS オーナーの人はそう知らせ、最後の 1 人は理由を出して外せない", async ({ page }) => {
+  const server = serverOf([USER_ID]);
+  await open(page, "/admin?item=owners", server);
+  const owners = page.locator('[data-part="owners"]');
+  await expect(owners.locator(`[data-owner="${USER_ID}"]`)).toContainText("acme ・あなた");
+  await expect(page.getByRole("button", { name: "SaaS オーナー", exact: true })).toHaveAttribute("aria-current", "true");
+  await expectFits(page);
+
+  await owners.getByRole("button", { name: "acme を SaaS オーナーから削除" }).click();
+  await expect(page.locator('[data-part="note"][role="alert"]')).toHaveText("SaaS オーナーが 0 人になるため、操作できません。先に別の人を SaaS オーナーにしてください");
+  expect(server.owners).toEqual([USER_ID]);
+
+  await owners.getByLabel("ユーザー ID かメールアドレス").fill("unknown@example.com");
+  await owners.getByRole("button", { name: "SaaS オーナーにする" }).click();
+  await expect(page.locator('[data-part="note"][role="alert"]')).toHaveText("見つかりません。ユーザー ID か、確認済みのメールアドレスを入力してください。");
+  await owners.getByLabel("ユーザー ID かメールアドレス").fill("alice@example.com");
+  await owners.getByRole("button", { name: "SaaS オーナーにする" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Alice を SaaS オーナーにしました。" })).toBeVisible();
+  await expect(owners.locator(`[data-owner="${ALICE}"]`)).toContainText("Alice");
+  await owners.getByLabel("ユーザー ID かメールアドレス").fill(ALICE);
+  await owners.getByRole("button", { name: "SaaS オーナーにする" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Alice はもう SaaS オーナーです。" })).toBeVisible();
+
+  // 自分を外すと、区分が消えて設定の「アカウント」へ移る
+  await owners.getByRole("button", { name: "acme を SaaS オーナーから削除" }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(page.getByRole("navigation", { name: "設定の区分" }).getByRole("link", { name: "SaaS 管理" })).toHaveCount(0);
+});
+
+test("操作の記録: 本番の種類を出し、新しい順に、何を・前と後の値・誰が（移行と人）を出す", async ({ page }) => {
+  const server = serverOf([USER_ID]);
+  await open(page, "/admin", server, "production");
+  await expect(page.locator('[data-part="environment"]')).toHaveText("この環境: 本番");
+  await page.locator('[data-flag="notice.slack"]').getByRole("switch").click();
+  await expect(page.getByRole("status").filter({ hasText: "Slack の通知を送るを全体で Off にしました。" })).toBeVisible();
+  await page.getByRole("button", { name: "監査ログ", exact: true }).click();
+  await expect(page).toHaveURL(/item=history/);
+  const rows = page.locator('[data-part="history"] li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("notice.slack: 全体を On → Off");
+  await expect(rows.nth(0)).toContainText("acme");
+  await expect(rows.nth(1)).toContainText("acme を SaaS オーナーにした");
+  await expect(rows.nth(1)).toContainText("初回の自動設定");
+  await expectFits(page);
+});
+
+test("SaaS オーナーでない人には区分が出ず、URL を直に開くと最初のページ（R2）へ移る", async ({ page }) => {
+  const world = await open(page, "/me", serverOf([BOB]));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
+  const tabs = page.getByRole("navigation", { name: "設定の区分" });
+  await expect(tabs.getByRole("link", { name: "アカウント" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "SaaS 管理" })).toHaveCount(0);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
+  expect(new URL(page.url()).pathname).toBe("/");
+  // SaaS 管理の操作を 1 つも呼ばない
+  expect(world.calls.filter((c) => c.name.startsWith("saas_"))).toEqual([]);
+});

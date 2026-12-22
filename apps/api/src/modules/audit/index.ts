@@ -29,7 +29,8 @@ type ListItem = {
 const ROWS_PER_READ = 500;
 const MAX_READS = 10;
 
-const ENTRY_OF: Record<AuditChannel, string> = { screen: "screen", api: "api", mcp: "mcp", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
+// 移行の記録は区切り SAAS にだけ置き、プロジェクトの区切りに無い
+const ENTRY_OF: Record<Exclude<AuditChannel, "migration">, string> = { screen: "screen", api: "api", mcp: "mcp", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
 
 // 並びの鍵の頭（<時刻>#<記録の ID>）。同じ要求の要約の行と要素の行がそろって持つ。カーソルにもこの値を使い、プロジェクトの ID を載せない
 const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;
@@ -96,7 +97,7 @@ function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>, c
     record_id: row.audit_id,
     occurred_at: row.at,
     actor: userId === null ? { kind: "system" } : row.actor.kind === "human" ? person : { ...person, delegation_id: delegationId, client_name: clients.get(delegationId ?? "") ?? delegationId },
-    entry: ENTRY_OF[row.channel as AuditChannel],
+    entry: ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">],
     operation: row.operation,
     target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
     result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
@@ -125,7 +126,7 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   const self = ctx.authz.role === "owner" ? null : personOf(ctx);
   const wanted = (row: AuditRow): boolean => {
     const user = userOf(row);
-    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as AuditChannel] === item.entry);
+    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === item.entry);
   };
 
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;

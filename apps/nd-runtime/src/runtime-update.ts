@@ -4,22 +4,33 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
 import type { RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
+import { createClock } from "@nd-factory/core/clock";
 import { verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
+import { openLog } from "./logs.ts";
 import { nodeMarker, nodeSwitchDue, type NodeEnv, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
-import { isErrno, readState, writeFileAtomic } from "./state.ts";
+import { isErrno, isProcessAlive, readState, writeFileAtomic } from "./state.ts";
 
 // nd ランタイムが自分を新しい版へ入れ替える（#700。docs/nd-factory/detail/runtime-update.md の「フロントからの更新」）。
 // サーバーの応答は信じず、固定した配布キー（state.json の response_trust）が署名したマニフェストの版と SHA-256 だけを信じる。
-// 入れ替えたら終了コード 5 で終わり、常駐サービスに起こし直させる。コンテナと ndf run は別のプロセスなので止まらない。
+// 入れ替えたら run が終了コード 5 を返し、プロセスはすぐに終わって（endForRestart）、常駐サービスに起こし直させる。コンテナと ndf run は別のプロセスなので止まらない。
 // 新しい版が起きられなければ、切り離して残した前の版の見張り（watchUpdate）が、前の版へ戻して起こし直す
 
-/** 入れ替えて起き直すための終了コード。常駐サービスは 3・4・0 以外で終わると起こし直す */
+/** 入れ替えて起き直すための、`run` の終了コード。プロセスは `endForRestart` で終わる */
 export const EXIT_RESTART = 5;
+
+/**
+ * 新しい版で起き直すために、記録を書き終えた常駐をすぐに終える。
+ * `process.exit` は libuv の作業スレッドの終わりを待つので、ファイルを開く所で止まったスレッドが 1 本でもあると終われない。
+ * 待たずに終わるよう自分に SIGKILL を送る。launchd（SuccessfulExit が偽）と systemd（on-failure）は、シグナルで終わった常駐も起こし直す
+ */
+export function endForRestart(): void {
+  process.kill(process.pid, "SIGKILL");
+}
 /** 見張りを起こすコマンドの名前 */
 export const WATCH_COMMAND = "update-watch";
 /** 見張りに、書き替えた常駐サービスの設定を読み直させる引数（同梱の Node.js へ移るとき） */
@@ -40,8 +51,11 @@ const NO_RELEASE_POLL_MS = 600_000;
 /** 自動の更新を、進めている作業の終わりまで待つ上限 */
 const BUSY_WAIT_MS = 30 * 60_000;
 
-/** 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方 */
-const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), node: nodeMarker.optional() });
+/**
+ * 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方。
+ * pid は入れ替えた古い常駐のプロセス（前の版が書いた印には無い）
+ */
+const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), pid: z.int().min(1).optional(), node: nodeMarker.optional() });
 type UpdateMarker = z.infer<typeof updateMarker>;
 
 async function readMarker(dir: string): Promise<UpdateMarker | null> {
@@ -183,7 +197,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     await report({ phase: "replacing", version });
     const previous = join(dir, PREVIOUS_FILE);
     await writeFileAtomic(previous, await readFile(current), 0o600);
-    await writeMarker(dir, { state: "restarting", from: ctx.version, to: version });
+    await writeMarker(dir, { state: "restarting", from: ctx.version, to: version, pid: process.pid });
     await writeFileAtomic(current, content, 0o600);
     (deps.watch ?? spawnWatch)(io.nodePath, previous, []);
     await report({ phase: "restarting", version });
@@ -218,7 +232,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason });
       return false;
     }
-    await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, node: switched.marker });
+    await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, pid: process.pid, node: switched.marker });
     // 見張りは今動いている Node.js の実体で起こす（`current` はもう新しい版を指す）
     (deps.watch ?? spawnWatch)(io.execPath, io.scriptPath, switched.marker.service === undefined ? [] : [WATCH_RELOAD]);
     deps.log("node_switched", { node: switched.marker.version, service: switched.marker.service !== undefined });
@@ -277,6 +291,12 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   };
 }
 
+/** 前の版へ戻す理由。古い常駐がまだ残っていれば、新しい版は起こされてもいない */
+function rollbackReason({ pid }: UpdateMarker): "old_not_exited" | "new_not_started" | "unknown" {
+  if (pid === undefined) return "unknown";
+  return isProcessAlive(String(pid)) ? "old_not_exited" : "new_not_started";
+}
+
 /**
  * 見張り（`update-watch`）。新しい版が要求を送れて印を消すまで待ち、消えなければ前の版へ戻して常駐サービスを起こし直す。
  * `reload` なら、先に書き替えた常駐サービスの設定を読み直させる（同梱の Node.js へ移るとき。常駐の中からは読み直せない）
@@ -293,15 +313,21 @@ export async function watchUpdate(dir: string, io: Io, sleep: (ms: number) => Pr
   }
   const marker = await readMarker(dir);
   if (marker?.state !== "restarting") return 0;
+  // 戻して起こし直すと古い常駐も終わるので、理由は先に見分ける
+  const reason = rollbackReason(marker);
+  const logRolledBack = (): void =>
+    openLog(dir, createClock().epochMs).warn("runtime_rolled_back", { from: marker.from, to: marker.to, reason, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   if (marker.node !== undefined) {
     await rollbackNode(dir, marker.node);
     await writeMarker(dir, { ...marker, state: "rolled_back" });
+    logRolledBack();
     if (marker.node.service !== undefined) return (await reloadService(io, sleep)) ? 0 : 1;
     const [command, args] = restartCommand(io.platform, io.uid);
     return (await io.exec(command, args)).code === 0 ? 0 : 1;
   }
   await writeFileAtomic(join(dir, RUNTIME_FILE), await readFile(join(dir, PREVIOUS_FILE)), 0o600);
   await writeMarker(dir, { ...marker, state: "rolled_back" });
+  logRolledBack();
   const [command, args] = restartCommand(io.platform, io.uid);
   return (await io.exec(command, args)).code === 0 ? 0 : 1;
 }

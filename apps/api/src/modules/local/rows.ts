@@ -26,10 +26,6 @@ export const WATCHING_WINDOW = 30_000;
 // 1 つの本体の下に返すサブエージェントの会話の数
 const SUBAGENT_LIST_MAX = 200;
 
-// ラッパーの ID・コンテナの ID・エージェントの ID に使える文字（英数字と _ . -）はどれも # より後に並ぶ。
-// 「~」は、それらのどの文字より後に並ぶ（0x7e）
-const AFTER_DESCENDANTS = "#~";
-
 const partitionOf = (machineId: Id<"mch">): string => `MACHINE#${machineId}`;
 
 // 本体の手元の会話の行のソートキー。サブエージェントの会話なら、本体の後ろに #SUB#<エージェントの ID> を付ける
@@ -52,40 +48,44 @@ export async function readSession(db: Db, machineId: Id<"mch">, containerId: str
   return read.ok ? read.row : null;
 }
 
-// 先頭の 1 行、その行の子孫（チャンクとサブエージェントの会話）を飛ばした次の 1 行、を繰り返して、条件に合う行だけを読む。
-// 1 つの手元の会話につき問い合わせ 1 回で、30 日分のチャンクを読まない。sort の範囲 [from, to] は両端を含む。
-// nowMs があれば、TTL を過ぎてまだ消えていない行を数えずに飛ばし、期限内の行を max 件まで読み進める
-async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: string, depth: number, max: number, nowMs: number | null): Promise<LocalSessionRow[]> {
-  const rows: LocalSessionRow[] = [];
-  let from = first;
-  while (rows.length < max) {
-    const page = await db.query("local", { partition: { column: "pk", value: partitionOf(machineId) }, sort: { column: "sk", op: "between", low: from, high: to } }, { limit: 1, consistent: true });
-    const raw: StoredRow | undefined = page.items[0];
-    if (raw === undefined) break;
-    const sk = String(raw["sk"]);
-    const parts = sk.split("#");
-    // 区切りの数が深い行（本体の行が無いまま残ったチャンクの行など）も、先頭の depth 区切りの行の子孫として飛ばす
-    from = `${parts.slice(0, depth).join("#")}${AFTER_DESCENDANTS}`;
-    if (parts.length !== depth) continue;
-    const read = readRow(localSessionCodec, raw);
-    if (read.ok && (nowMs === null || !isExpired(read.row.expire_at, nowMs))) rows.push(read.row);
-  }
-  return rows;
+// 手元の会話の行だけが載る索引（tables.ts）。マシンの区切りの起動の時刻を持つ行は、会話の行だけである
+const SESSIONS_INDEX = "local-sessions";
+
+// ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。索引で候補のキーを引き、行は本体を並べて強整合で読む。
+// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話は候補から落とす
+async function readListed(db: Db, machineId: Id<"mch">, prefix: string, depth: number): Promise<LocalSessionRow[]> {
+  const sorts: string[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("local", SESSIONS_INDEX, { partition: { column: "pk", value: partitionOf(machineId) } }, { startKey });
+    for (const raw of page.items) {
+      const sk = String(raw["sk"]);
+      if (sk.startsWith(prefix) && sk.split("#").length === depth && raw["container_id"] !== HOST_CONTAINER_ID) sorts.push(sk);
+    }
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  const found = await Promise.all(sorts.sort().map((sk) => db.get("local", { pk: partitionOf(machineId), sk }, true)));
+  return found.flatMap((raw) => {
+    const read = raw === null ? null : readRow(localSessionCodec, raw);
+    return read?.ok === true ? [read.row] : [];
+  });
 }
 
-// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。1 台 50 本までなので、問い合わせは会話の数 + 1 回
+// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）
 export async function readSessions(db: Db, machineId: Id<"mch">): Promise<readonly LocalSessionRow[]> {
   // 本体の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID> の 3 区切り
-  return (await readSkipping(db, machineId, "SESSION#", "SESSION$", 3, Number.POSITIVE_INFINITY, null)).filter((row) => !isPcConversation(row));
+  return readListed(db, machineId, "SESSION#", 3);
 }
 
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
 // 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
 export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly LocalSessionRow[]> {
-  const prefix = `${sessionSortOf(containerId, sessionId, null)}#SUB#`;
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readSkipping(db, machineId, prefix, `${prefix}~`, 5, SUBAGENT_LIST_MAX, nowMs);
-  return [...rows].sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
+  const rows = await readListed(db, machineId, `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
+  return rows
+    .filter((row) => !isExpired(row.expire_at, nowMs))
+    .slice(0, SUBAGENT_LIST_MAX)
+    .sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
 }
 
 // セッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く

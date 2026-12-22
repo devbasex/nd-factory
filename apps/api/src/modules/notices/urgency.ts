@@ -24,7 +24,7 @@ function nothingElseMoves(queue: SessionQueue, waiting: { readonly repo: string;
 
 /** 通知が今急ぎか。答えを待っている承認の依頼で、出したセッションのキューにほかに進められる Issue が無いときだけ真 */
 export async function isUrgent(db: Db, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<boolean> {
-  if (!notice.target_id.startsWith("apr_")) return false;
+  if (!notice.target_id.startsWith("apr_") || notice.project_id === undefined) return false;
   const approval = (await loadApproval(db, notice.project_id, notice.target_id))?.row;
   if (approval?.state !== "waiting" || approval.origin === undefined || approval.issue === undefined) return false;
   const queue = (await load(db, sessionQueueCodec, sessionQueueKey({ machine_id: approval.origin.machine_id, session_id: approval.origin.container_id }), "local"))?.row.queue;
@@ -35,7 +35,7 @@ export async function isUrgent(db: Db, notice: Pick<NoticeRow, "project_id" | "t
 
 /** 通知がまだ答えを待つものか。承認の依頼は、答えるか取り消すと待たない。ほかの通知（廃止したスプリント・上限額）は依頼を持たないので、待つものとして数える */
 export async function stillWaiting(db: Db, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<boolean> {
-  if (!notice.target_id.startsWith("apr_")) return true;
+  if (!notice.target_id.startsWith("apr_") || notice.project_id === undefined) return true;
   const approval = (await loadApproval(db, notice.project_id, notice.target_id))?.row;
   return approval !== undefined && stateOf(approval) === "waiting";
 }

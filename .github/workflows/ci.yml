@@ -1,15 +1,20 @@
 name: ci
 
-# AWS の資格情報を持たない。合成は作り物のアカウント・リージョン・設定のファイルで行う
+# AWS の資格情報を持たない。合成は作り物のアカウント・リージョン・設定のファイルで行う。
+# develop と main への push では流さず、既定のブランチ（develop）の全体を 1 日 3 回の定期と手動で流す（#1824）。
+# main へ入る中身は、main 宛ての Pull Request で最新の main に対して確かめ済みなので、push でもう一度流さない（#1841）。
+# push の漏れの検査は leak-check-push.yml が main と develop への push ごとに流す
 on:
-  push:
-    branches: [main, develop]
   pull_request:
+  schedule:
+    # UTC の 0・5・10 時台。毎時 0 分は GitHub の定期の起動が混むので避ける
+    - cron: "23 0,5,10 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# Pull Request は新しい push で古い実行を取り消す。main・develop への push は動いている実行を取り消さず
+# Pull Request は新しい push で古い実行を取り消す。develop の定期・手動の実行は動いている実行を取り消さず
 # （取り消すと、そのコミットの e2e が失敗に見え、デフォルトブランチの結果が定まらない）、
 # まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（続けてマージしても列に溜めない。#1779）
 concurrency:
@@ -17,7 +22,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # 定期の回だけで動く。先頭のコミットで定期か手動の全体の回が既に成功していれば full=false を出し、ほかのジョブを飛ばす（#1824）。
+  # Pull Request・手動では飛ばされ、出力が空なので、ほかのジョブは動く。落ちたときも出力が空になり、ほかのジョブは動く
+  schedule-scope:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: このコミットで全体の回が成功したかを読む
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/checks/src/ci-schedule.ts scope "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -46,6 +77,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # まとめの文書の検査が、基点と先端の分岐点からの差を読む
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -70,8 +103,27 @@ jobs:
         run: npm run deps-check
       - name: 使っていないファイル・書き出し・依存
         run: npm run knip
+      # 先端のブランチの名前は、このリポジトリの枝からの Pull Request だけ渡す（フォークの枝の名前では除かない）
+      - name: まとめの文書を直に変えていないか
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+          DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
+          DIFF_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+        run: node tools/checks/src/assembled-docs.ts "$DIFF_BASE" "$DIFF_HEAD" "$DIFF_BRANCH"
+      - name: NDF を固定の点で置く
+        run: |
+          dir="$RUNNER_TEMP/ndf"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
+          git -C "$dir" checkout -q FETCH_HEAD
+          echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
+      - name: 文書の断片と用語集の結合のテスト
+        run: npm run test:integration -- assembled-docs
 
   synth:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -91,9 +143,14 @@ jobs:
       - name: 作り物の値で合成する
         run: npm run synth
 
-  # e2e を打つかを決める。文書だけの Pull Request では false にし、シャードを動かさない（#1779）。
-  # 落ちたときは出力が空になり、シャードが飛ばされ、まとめのジョブ `e2e` が失敗にする
+  # e2e を打つかを決める。e2e に関わらない変更だけの Pull Request では false にし、シャードを動かさない（#1779・#1824）。
+  # 落ちたときは出力が空になり、シャードが飛ばされ、まとめのジョブ `e2e` が失敗にする。
+  # main を develop へ戻す Pull Request（宛て先が develop、元の枝がこのリポジトリ自身の main）では、このジョブごと飛ばし、
+  # e2e の 3 つのジョブ（e2e-shard・e2e・e2e-screens）を動かさない。中身は main 宛ての Pull Request で確かめ済みである（#1841）。
+  # フォークの main という名前の枝からの Pull Request は外さない
   e2e-scope:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' && !(github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -106,7 +163,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      # push では基点が空になり、いつも打つ
+      # 定期・手動では基点が空になり、いつも打つ
       - name: 変わったファイルから e2e を打つかを決める
         id: scope
         env:
@@ -116,9 +173,11 @@ jobs:
 
   # e2e を 14 のシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する。
   # 3 つでは 1 つが 14 分ほどかかり、遅いランナーで時間切れになった。4 つでもスマートフォンの機種の枠を足して 1 つが 11 分を超え、表示の速さの e2e が時間切れで取り消された（#1306）。5 つでも 1 つが 10.7 分ほどになり、時間切れの 3 分の 2 を超えた（#1404）。7 つでも、遅い desktop の spec が集まった 1 つが 10 分ほどになった（#1531）。9 つでも 1 つの中央値が 10.4 分になった（#1744）。足すときは、1 つが時間切れの 3 分の 2 ほどに収まるように分ける
+  # if に状態の関数が無いと GitHub が暗黙の success() を掛け、先祖の schedule-scope が飛ばされた回（Pull Request・手動）でいつも飛ぶ。
+  # !cancelled() を付ける。e2e-scope が落ちたときは出力が空なので、シャードは動かず、まとめのジョブ `e2e` が落ちる
   e2e-shard:
     needs: [e2e-scope]
-    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}
+    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -164,11 +223,12 @@ jobs:
           retention-days: 7
 
   # 必須のチェック `e2e`。シャードが失敗・取り消し・スキップでも必ず動き、最初の手順で成功でなければ落ちる。
-  # 例外は文書だけの Pull Request（e2e-scope が false）で、このジョブごと飛ばす。GitHub と NDF は飛ばしたジョブを成功と数える。
+  # 例外は e2e に関わらない変更だけの Pull Request（e2e-scope が false）と、全体の回が既に成功したコミットの定期の回と main を develop へ戻す Pull Request（e2e-scope が飛ばされた）で、
+  # このジョブごと飛ばす。GitHub と NDF は飛ばしたジョブを成功と数える。
   # どの手順にも条件と continue-on-error を付けない（tools/test/ci-definition.test.ts が確かめる）
   e2e:
     needs: [e2e-scope, e2e-shard]
-    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}
+    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -201,8 +261,12 @@ jobs:
 
   # フロントの主なページのスマートフォンの機種の枠でのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、前のスクリーンショットを撮ったのと同じ
   # Playwright のイメージ（要約値で固定）の中で打つ。イメージの版は apps/web/package.json の @playwright/test と同じにし、Renovate が両方を 1 つの Pull Request で上げる。
-  # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」
+  # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」。
+  # e2e-scope が飛ばされた回（全体の回が成功したコミットの定期の回と、main を develop へ戻す Pull Request）で飛ぶ。e2e-scope の出力は読まず、
+  # e2e に関わらない変更だけの Pull Request でも動かす。e2e-scope が落ちても動く
   e2e-screens:
+    needs: [e2e-scope]
+    if: ${{ !cancelled() && needs.e2e-scope.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -232,6 +296,8 @@ jobs:
           retention-days: 7
 
   ref-check:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -245,8 +311,8 @@ jobs:
         env:
           # 照合の語は秘密から受ける。リポジトリのファイルに置かない
           REF_CHECK_TERMS: ${{ secrets.REF_CHECK_TERMS }}
-          # 語を必須にするのは、変数で有効にした正本のリポジトリの中の実行（main と develop への push と同じリポジトリの枝からの PR）だけ
-          REF_CHECK_REQUIRE_TERMS: ${{ (vars.REF_CHECK_REQUIRE_TERMS == '1' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '' }}
+          # 語を必須にするのは、変数で有効にした正本のリポジトリの中の実行（develop の定期と手動の実行と、同じリポジトリの枝からの PR）だけ
+          REF_CHECK_REQUIRE_TERMS: ${{ (vars.REF_CHECK_REQUIRE_TERMS == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '1' || '' }}
         run: npm run ref-check
 
   # Pull Request の漏れの検査。秘密と環境を持たず、既定の規則と .gitleaks.toml だけで探す（#96 #101 の決定 3）。
@@ -284,37 +350,9 @@ jobs:
       - name: gitleaks の設定と手元の検査の結合のテスト
         run: npm run test:integration -- leak-scan staged-covers
 
-  # main と develop への push の漏れの検査。環境 leak-scan（使えるブランチは main と develop だけ）の秘密で実際の値の規則を重ね、
-  # nd-real-value の当たりは件数だけを出す（#96 #101 の決定 8・9）。必須のチェックではない。
-  # 依存を入れない（環境の秘密を持つジョブで依存の導入の処理を動かさない。結合のテストは Pull Request の leak-check が打つ）
-  leak-check-push:
-    if: github.event_name == 'push'
-    environment: leak-scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      # 版と要約値は install-gitleaks.sh だけが持つ
-      - name: gitleaks を固定の版と要約値で置く
-        run: tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
-      # 今の木と、到達できるすべてのコミットを探す。push の前後（before..after）に絞らない: 打ち消された実行・強制の push・
-      # 同じ並びの待ちの打ち切りで飛ばした push の間のコミットも漏らさないため。1 回目が失敗しても 2 回目を打つ
-      - name: 今の木と履歴のコミットを探す
-        env:
-          # 実際の値の正規表現は環境の秘密から受ける。リポジトリのファイルに置かない
-          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}
-          # 変数で必須にすると、秘密が空なら落ちる
-          LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN == '1' && '1' || '' }}
-        run: |
-          status=0
-          tools/checks/leak-scan-secret.sh dir --count-only || status=1
-          tools/checks/leak-scan-secret.sh git --count-only || status=1
-          exit "$status"
-
   workflow-audit:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -340,3 +378,26 @@ jobs:
       - run: npm ci
       - name: zizmor の設定の結合のテスト
         run: npm run test:integration -- workflow-audit
+
+  # 定期の回が落ちたら Issue で知らせる（#1824）。題は NDF の ndf supervisor が定期実行で落ちたチェックに使う題と同じにし、
+  # 同じ題の開いた Issue があればコメントを足す（同じ失敗で Issue を 2 件にしない）。issues: write はこのジョブにだけ与える
+  schedule-notify:
+    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]
+    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: 落ちたジョブ・実行・コミットの範囲を Issue に書く
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/checks/src/ci-schedule.ts notify "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL"

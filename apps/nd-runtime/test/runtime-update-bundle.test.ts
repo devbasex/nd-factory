@@ -32,7 +32,7 @@ const until = async (condition: () => boolean | Promise<boolean>, what: string):
   }
 };
 
-it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を受けて終了コード 5 で終わり、起こし直すと新しい版で会話を送り始める。見張りも終わる", { timeout: 90_000 }, async () => {
+it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を受けて、作業スレッドが止まっていてもすぐに終わり、起こし直すと新しい版で会話を送り始める。見張りも終わる", { timeout: 90_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "nd-runtime-update-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, "xdg", "nd-runtime");
@@ -63,9 +63,14 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
   await writeFile(join(dir, SEND_AT_FILE), "", { mode: 0o600 });
 
   const env = { HOME: root, XDG_STATE_HOME: join(root, "xdg"), PATH: join(root, "bin") };
-  const start = () => {
-    const child = spawn(process.execPath, [script, "run"], { env, stdio: "ignore" });
-    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  // 書き手のいない FIFO を開いて、run の作業スレッドを 1 本止める（macOS の許可を待つ open() の代わり。#1902）
+  const fifo = join(root, "blocked");
+  expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+  const preload = join(root, "block-thread.mjs");
+  await writeFile(preload, `import { readFile } from "node:fs";\nif (process.argv[2] === "run") readFile(${JSON.stringify(fifo)}, () => undefined);\n`);
+  const start = (nodeArgs: readonly string[] = []) => {
+    const child = spawn(process.execPath, [...nodeArgs, script, "run"], { env, stdio: "ignore" });
+    const exited = new Promise<number | string | null>((resolve) => child.on("exit", (code, signal) => resolve(code ?? signal)));
     cleanups.push(async () => {
       child.kill("SIGKILL");
       await exited;
@@ -75,7 +80,8 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
   const versions = (): unknown[] => server.http.requests.filter((r) => r.path.endsWith("/heartbeats/create")).map((r) => r.headers["nd-runtime-version"]);
   const watching = (): boolean => spawnSync("pgrep", ["-f", `${join(dir, "nd-runtime.previous.mjs")} update-watch`]).status === 0;
 
-  expect(await start().exited).toBe(5);
+  // 常駐サービスは、シグナルで終わった常駐も起こし直す（launchd の SuccessfulExit・systemd の on-failure）
+  expect(await start(["--import", preload]).exited).toBe("SIGKILL");
   expect(server.updateReports.map((r) => r.phase)).toEqual(["fetching", "verifying", "replacing", "restarting"]);
   expect(await readFile(script, "utf8")).toBe(updated);
   expect(watching()).toBe(true);

@@ -86,6 +86,8 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
   await expect(steps(page).filter({ hasText: "コンテナを作成" })).toHaveAttribute("data-step-state", "done");
   await expect(steps(page).filter({ hasText: "リポジトリをクローン" })).toHaveAttribute("data-step-state", "running");
+  // Docker のサイドカーの段階は、その段階にいるときだけ出す（Docker を使わないリポジトリでは通らない）
+  await expect(page.locator('[data-step="sidecar"]')).toHaveCount(0);
 
   // 準備が終わり、Claude の会話ができたら、会話へ移る
   world.replies["session_containers.list"] = listOf([container({ state: "running", step: null })]);
@@ -215,6 +217,18 @@ test("準備に失敗したら、段階と直し方とやり直すボタンを�
   await expect(page.locator('[data-part="prep-problem"]')).toContainText("PC の GitHub のログインが必要です");
   await page.getByRole("button", { name: "やり直す" }).click();
   await expect.poll(() => world.calls.some((c) => c.name === "session_containers.resume")).toBe(true);
+});
+
+test("Docker のサイドカーを起こせなければ、リポジトリのクローンでなく、サイドカーの段階の失敗として出す（#1886）", async ({ page }) => {
+  const world = newWorld();
+  world.replies["session_containers.list"] = listOf([container({ state: "failed", step: "sidecar", problem: { code: "container_failed", text: "sh: 1: cannot create /work/.nd/run/docker-daemon.json.1: Permission denied" } })]);
+  await serveLocal(page, world);
+  await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/${SES}`);
+  await expect(page.getByRole("heading", { name: "準備に失敗しました" })).toBeVisible();
+  await expect(steps(page).filter({ hasText: "リポジトリをクローン" })).toHaveAttribute("data-step-state", "done");
+  await expect(steps(page).filter({ hasText: "Docker のサイドカーを起動" })).toHaveAttribute("data-step-state", "failed");
+  await page.locator('[data-part="prep-problem"] summary').click();
+  await expect(page.locator('[data-part="prep-problem"]')).toContainText("docker-daemon.json");
 });
 
 // 元のセッションがあるのに作った、空のセッション（#868）

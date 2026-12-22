@@ -22,7 +22,7 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts)"
+  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts|document-tabs.ts)"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
   - "apps/web/src/ui/app-frame.tsx"
@@ -48,8 +48,6 @@ covers:
 | 生成と検査 | `scripts/` の一部 | 色の CSS・Service Worker を作り、本番の束から操作の定義の見本（`examples`）を外し、見本の混入を調べる |
 
 本番の束は、操作の定義（`packages/contracts/src/operations/`）を読む。定義は生成とテストのための見本を持つので、本番のビルドでは見本の値を `null` に置き換え、見本だけが使う作り物の値を最適化で落とす（`scripts/strip-examples-plugin.ts`）。ビルドの後の検査（`scripts/check-dummy-free.ts`）は、ダミーのモジュール・残った書き出し・目印に加えて、見本の文字列のうち形に特徴のあるもの（空白・`/`・`#`・`:` を含む日時・リポジトリ・URL・文など）が成果物に文字列のまま残っていないかを見る。列挙の値や短い語は、本番のコードと翻訳の文にも現れるので照らさない。
-
-画面のビルドは、[エディターのページ](session-editor.md#エディターのページ) も `dist/editor/` に出す。画面のオリジンで開けないよう、スタックはこれを画面の置き場に載せず、エディターのオリジンの置き場だけに載せる。
 
 ## 流れ
 
@@ -226,7 +224,7 @@ flowchart TB
 
 ### パネルの配置
 
-[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview のパネルに置き（会話はセッションごとのチャットのタブ、会話のほかのルートはページのタブ）、ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
+[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・文書・補助パネルを Dockview のパネルに置く（会話はセッションごとのチャットのタブ、文書は [文書のパネル](panel-layout.md#文書のパネル)、ほかのルートはページのタブ）。ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。タブの形の作りは [タブの形](panel-layout.md#タブの形) にある。
 
 ## 国際化
 
@@ -292,7 +290,7 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 | `launch_handler.client_mode` | アプリで開くとき、窓を新しく作るか、開いている窓を使うか | `navigate-existing`、知らないブラウザーは `auto` |
 | `scope_extensions` | 別のオリジンを範囲に入れる | 使わない |
 
-`navigate-existing` を選んだのは、`focus-existing` は窓を前に出すだけで URL への移動を画面のコードに書く必要があり、`navigate-new` は通知やリンクのたびに窓が増えるからである。読み込み直しても、次の節のとおり画面とサインインは戻る。`scope_extensions` を使わないのは、画面が 1 つのオリジンで足り、[エディター](session-editor.md) のオリジンを入れると、そちらに関連付けのファイルが要り、画面とオリジンを分けた意味も薄れるからである。
+`navigate-existing` を選んだのは、`focus-existing` は窓を前に出すだけで URL への移動を画面のコードに書く必要があり、`navigate-new` は通知やリンクのたびに窓が増えるからである。読み込み直しても、次の節のとおり画面とサインインは戻る。`scope_extensions` を使わないのは、画面が 1 つのオリジンで足りるからである。
 
 ### 窓を移しても引き継ぐもの
 
@@ -340,7 +338,7 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 
 ### 画面の作り直し
 
-手本は [新しいモック](../mock/README.md#新しいモックを見る) である。見た目の値と部品は、[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) の開始のページも同じものを使う。見た目を Claude のチャットに寄せ、会話の読み方と入力のしかたを覚え直さずに済むようにする。配色・枠・押せる大きさは [上の決まり](#見た目の値) のとおりにできている。会話の見た目は [手元の会話のページ](local-conversation.md#ページの置き方) のとおりにできていて、ルートは [ルートの作り直し](web-routes.md#画面の作り直し) にある。
+手本は [新しいモック](../mock/ui-v12/README.md) である。見た目の値と部品は、[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) の開始のページも同じものを使う。見た目を Claude のチャットに寄せ、会話の読み方と入力のしかたを覚え直さずに済むようにする。配色・枠・押せる大きさは [上の決まり](#見た目の値) のとおりにできている。会話の見た目は [手元の会話のページ](local-conversation.md#ページの置き方) のとおりにできていて、ルートは [ルートの作り直し](web-routes.md#画面の作り直し) にある。
 
 #### 見直した決まり
 

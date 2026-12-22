@@ -43,15 +43,15 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "secret_scan", "secret_transfer", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_transfer", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "answered_digest"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
-// フィーチャートグルの値（#1750）
-const SAAS_ROWS = ["global_flag", "user_flag"];
+// フィーチャートグルの値（#1750）と SaaS オーナー（#1751）
+const SAAS_ROWS = ["global_flag", "user_flag", "saas_owner_mark", "saas_owner"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -386,7 +386,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
     expect(usageKind.options).toEqual(["compute", "inference", "machine_time"]);
-    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification"]);
+    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
   });
@@ -428,9 +428,10 @@ describe("TABLES", () => {
     expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
-  it("8 つの索引の鍵と写す列が詳細設計と一致する", () => {
+  it("10 の索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
+      { table: "users", name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] },
       { table: "teams", name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] },
       { table: "projects", name: "team-projects", partitionKey: "current_team_id", sortKey: "project_id", projection: ["name", "current_assign_id"] },
       { table: "projects", name: "transfers", partitionKey: "transfer_pending", sortKey: "transfer_to_team_id", projection: ["project_id", "transfer_in_progress"] },
@@ -439,6 +440,7 @@ describe("TABLES", () => {
       { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] },
       { table: "notices", name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] },
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
+      { table: "local", name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
     ]);
   });
 
@@ -447,9 +449,14 @@ describe("TABLES", () => {
       for (const index of spec.indexes) {
         const columns = spec.rows.flatMap((r) => Object.keys((ROW_CASES[r.name]?.schema as z.ZodObject).shape));
         // 表の鍵の列（pk・sk）は行の形に持たない（行の種類ごとの keyOf が組む）
-        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) if (column !== "sk") expect(columns).toContain(column);
+        for (const column of [index.partitionKey, index.sortKey, ...index.projection]) if (column !== "sk" && column !== "pk") expect(columns).toContain(column);
       }
     }
+  });
+
+  it("db-local で started_at の列を持つのは手元の会話の行だけ（索引 local-sessions にチャンクの行が載らない）", () => {
+    const holders = TABLES.local.rows.filter((r) => "started_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name);
+    expect(holders).toEqual(["local_session"]);
   });
 
   it("db-teams で user_id の列を持つのは席の行だけ", () => {
@@ -459,7 +466,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "secret_scan", "secret_transfer", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail", "talk_chunk", "talk_view"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "secret_scan", "secret_transfer", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
   });
 
   const base = Object.values(TABLES);

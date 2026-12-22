@@ -6,7 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
-import { globalFlagKey, globalFlagRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
+import { globalFlagKey, globalFlagRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -37,6 +37,10 @@ import {
   ndfViewRow,
   queueViewKey,
   talkChunkKey,
+  storageRecordKey,
+  storageRecordRow,
+  storageWatchKey,
+  storageWatchRow,
   talkChunkRow,
   talkViewKey,
   talkViewRow,
@@ -52,7 +56,7 @@ import {
   sessionQueueKey,
   sessionQueueRow,
   sessionHandoffKey,
-  sessionEditorKey, sessionEditorRow, sessionHandoffRow, consultationDiffKey, consultationDiffRow,
+  sessionEditorKey, sessionEditorRow, sessionHandoffRow, consultationDiffKey, githubRequestKey, githubRequestRow, consultationDiffRow,
   localSessionKey,
   localSessionRow,
   machineCountKey,
@@ -234,6 +238,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: userFlagKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: USR, on: false, updated_at: AT },
+  },
+  saas_owner_mark: {
+    schema: saasOwnerMarkRow,
+    keyOf: saasOwnerMarkKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, owners: 1, assigned_at: AT },
+  },
+  saas_owner: {
+    schema: saasOwnerRow,
+    keyOf: saasOwnerKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, user_id: USR, added_at: AT },
   },
   delegation_used: {
     schema: delegationUsedRow,
@@ -513,6 +529,30 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       expire_at: 1_900_000_000,
     },
   },
+  github_request: {
+    schema: githubRequestRow,
+    keyOf: githubRequestKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      session_id: id("ses", 1),
+      request_id: "01890a5d-ac96-474b-8cce-000000000001",
+      repository: "acme/oss-kit",
+      repository_id: 7,
+      visibility: "public",
+      publication: { action: "issue", title: "README の手順が古い", body: "使い方のコマンドが動きません。" },
+      state: "asked",
+      delivered: false,
+      url: null,
+      problem: null,
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
   consultation_diff: {
     schema: consultationDiffRow,
     keyOf: consultationDiffKey,
@@ -675,6 +715,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: talkViewKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), talk: "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f", viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  storage_watch: {
+    schema: storageWatchRow,
+    keyOf: storageWatchKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, machine_id: id("mch", 9), user_id: USR, purge_pending: "1" },
+  },
+  storage_record: {
+    schema: storageRecordRow,
+    keyOf: storageRecordKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, machine_id: id("mch", 9), at: AT, source: "machine", lines: [{ type: "sample", at: AT, free_bytes: 9_000_000_000, total_bytes: 500_000_000_000, stage: "stop" }], expire_at: 1_900_000_000 },
   },
   talk_chunk: {
     schema: talkChunkRow,

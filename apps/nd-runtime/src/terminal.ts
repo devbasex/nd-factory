@@ -86,6 +86,18 @@ export async function settleTerminal(tmux: CommandRunner, role: TerminalRole, wa
   return after === null || awaitsChoice(after);
 }
 
+/**
+ * 会話のプロセス（$2）が `session` の端末の下に無ければ、終了コード 1 で抜ける。下にあれば、端末をさかのぼって読んでいる間はキーが届かないので、先に抜ける。
+ * 応答を止める手順と命令を打つ手順の頭に置く（同じ会話のプロセスを、同じ決まりで確かめる）
+ */
+const UNDER_SESSION_PANE = `t() { tmux -L ndf-lanes "$@"; }
+pane=$(t display-message -p -t session '#{pane_pid}') && [ -n "$pane" ] || exit 1
+p=$2
+while [ "$p" != "$pane" ]; do
+  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit 1
+done
+t send-keys -t session -X cancel 2> /dev/null`;
+
 /** 会話の作業の印が無いときの、下の手順の終了コード */
 const IDLE = 3;
 /**
@@ -94,13 +106,7 @@ const IDLE = 3;
  */
 const INTERRUPT = `
 was=$(cat "$1" 2> /dev/null) || exit ${IDLE}
-t() { tmux -L ndf-lanes "$@"; }
-pane=$(t display-message -p -t session '#{pane_pid}') && [ -n "$pane" ] || exit 1
-p=$2
-while [ "$p" != "$pane" ]; do
-  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit 1
-done
-t send-keys -t session -X cancel 2> /dev/null
+${UNDER_SESSION_PANE}
 t send-keys -t session Escape || exit 1
 for _ in 1 2 3 4 5 6; do
   [ "$(cat "$1" 2> /dev/null)" = "$was" ] || exit 0
@@ -157,13 +163,7 @@ const HALF = 4;
  */
 const TYPE_COMMAND = `
 [ -e "$1" ] && exit ${BUSY}
-t() { tmux -L ndf-lanes "$@"; }
-pane=$(t display-message -p -t session '#{pane_pid}') && [ -n "$pane" ] || exit 1
-p=$2
-while [ "$p" != "$pane" ]; do
-  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit 1
-done
-t send-keys -t session -X cancel 2> /dev/null
+${UNDER_SESSION_PANE}
 t send-keys -t session -l -- "$3" || exit 1
 sleep 0.3
 t send-keys -t session Enter || exit ${HALF}`;

@@ -2,7 +2,7 @@
 
 セッションのコンテナのシェルを、フロントのパネルの 1 つとして開き、コマンドを打てるようにする設計である（[#1591](https://github.com/devbasex/nd-factory/issues/1591)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロント・API・nd ランタイムの話で、オーナーの承認を待つ設計である。承認を受けるまで作らない。** パネルの土台は [パネルの配置](panel-layout.md)、運ぶ道は [セッションのエディター](detail/session-editor.md) の中継にある。
 
-押して試せるモックは [mock/terminal/](mock/README.md#ターミナルパネルのモックを見る) にある。
+押して試せるモックは [mock/terminal/](mock/terminal/README.md) にある。
 
 ## 承認で決めること
 
