@@ -206,6 +206,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
+  // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
+  const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
@@ -245,6 +247,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
       ...given("feature_flags", featureFlags),
+      ...given("ndf_features", ndfFeatures),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),

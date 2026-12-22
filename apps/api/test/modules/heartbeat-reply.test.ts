@@ -49,6 +49,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "session_numbers",
       "session_projects",
       "feature_flags",
+      "ndf_features",
       "concurrency",
     ]);
     expect(body).toMatchObject({
@@ -69,6 +70,6 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
   it("どの印も立たないときは、印の欄を載せない", async () => {
     const e = await newEnv({ machine: { owner_name: "acme-owner" } });
     const body = bodyOf(await send(withFlags(e, false), { body: heartbeatBody({}, e.key) }));
-    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "feature_flags", "concurrency"]);
+    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "feature_flags", "ndf_features", "concurrency"]);
   });
 });
