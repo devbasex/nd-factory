@@ -5,7 +5,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
-import { consultationOf, materialChoices, newThemeFolder } from "../src/screens/work/consult.tsx";
+import { fillOf } from "../src/screens/work/mission-start.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -172,25 +172,12 @@ describe("テーマ", () => {
   });
 });
 
-describe("テーマの相談（#819）", () => {
-  const at = new Date(2026, 0, 2, 9).getTime();
-  it("新しいテーマのフォルダは themes/<日付>-<短い名前> で、空白と区切りはハイフンにし、使える名前が無ければ作らない", () => {
-    expect(newThemeFolder(" 請求の 分け方 ", at)).toBe("themes/2026-01-02-請求の-分け方");
-    expect(newThemeFolder("a/b\\c", at)).toBe("themes/2026-01-02-a-b-c");
-    expect(newThemeFolder("../..", at)).toBeNull();
-    expect(newThemeFolder("   ", at)).toBeNull();
-  });
-  it("「材料を足す」で選べるのは、一覧に出る（今の自分に見える）プロジェクトのうち、ndf-home のリポジトリのほかだけ（#820）", () => {
-    expect(materialChoices([{ project_id: PROJECT, name: "ndf-home" }, { project_id: "prj_web", name: "acme-web" }, { project_id: "prj_api" }], PROJECT)).toEqual([
-      { project_id: "prj_web", name: "acme-web" },
-      { project_id: "prj_api", name: "prj_api" },
-    ]);
-  });
-
-  it("テーマの相談は、同じプロジェクトの同じテーマの相談のコンテナだけ", () => {
-    const row = (project_id: string, theme_id: string | null) => ({ project_id, consultation: theme_id === null ? null : { theme_id, web: false, push: null } }) as never;
-    const THEME = "thm_01935b4e-7c2a-7d10-8f3e-00000000c001";
-    expect(consultationOf([row(PROJECT, null), row("prj_other", THEME)], PROJECT, THEME)).toBeNull();
-    expect(consultationOf([row(PROJECT, THEME)], PROJECT, THEME)).toMatchObject({ project_id: PROJECT });
+describe("ミッションのセッションへ渡す文（#1596）", () => {
+  it("準備の場所へ渡した文だけを、会話の入力欄へ入れる。無いか形が違えば入れない", () => {
+    expect(fillOf({ fill: "テーマの続きを考えます" })).toBe("テーマの続きを考えます");
+    expect(fillOf({ fill: "" })).toBeNull();
+    expect(fillOf({ fill: 1 })).toBeNull();
+    expect(fillOf(null)).toBeNull();
+    expect(fillOf({ showList: true })).toBeNull();
   });
 });

@@ -60,8 +60,8 @@
 | 処理中の印 | — | マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 独自のドメイン | — | 設定のファイルの `domain` に書いた、フロントを開くドメイン名。書いた設置はフロントをこの名前で配り、CloudFront の既定の名前で開いたフロントをこの名前へ移す | — | — | `docs/nd-factory/detail/app-stack.md` |
 | 照合できない間 | — | 端末のデータを使えないタブか、ほかのタブが端末のデータを使わずに送った結果の分からない操作が残る間。冪等キーつきで版の照合を持たない操作を押すと、前に送った同じ操作が残っていないかを端末で照合できないので、フロントが操作の扱い（聞かずに送る・一覧を読み直してから送る・聞く）に従って、送ってよいかを決める | — | — | `docs/nd-factory/detail/web-data.md` |
-| ミッションモード | — | 利用者の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませるフロントの並べ方。プロジェクト MVV の Mission とは別のもの | — | — | `docs/nd-factory/mission-mode.md` |
-| チャットモード | — | Claude セッションの会話を中心にしたフロントの並べ方。セッションの一覧・会話・補助パネルからなる | — | — | `docs/nd-factory/mission-mode.md` |
+| ミッションモード | — | 利用者の仕事の続きを主役にする使い方。「新しいセッション」のプロジェクトの欄の「ミッションモード」で、ミッションのセッションとして始める。プロジェクト MVV の Mission とは別のもの | — | — | `docs/nd-factory/mission-mode.md` |
+| チャットモード | — | Claude セッションの会話を中心にしたフロントの並べ方。セッションの一覧・会話・補助パネルからなる。今のフロントの並べ方はこれ 1 つで、ミッションモードとの切り替えは無い | — | — | `docs/nd-factory/mission-mode.md` |
 | タッチの端末 | — | 指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 固定の SHA | — | 漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する | — | — | `docs/nd-factory/detail/leak-check.md` |
 | 検査用の GitHub App | — | 漏れの検査の非公開の検査が成功したときだけ、公開のリポジトリの Pull Request の head に成功のステータス leak-check-secret を付ける GitHub App。持ち主が作り、公開のリポジトリにだけ入れる。main のルールセットは、この App が付けたステータスだけを必須に数える。nd-factory の GitHub App とは別のもの | — | — | `docs/nd-factory/detail/leak-check.md` |

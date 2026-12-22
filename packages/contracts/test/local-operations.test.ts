@@ -322,6 +322,18 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, heartbeat({ statuses }))).toBe(false);
   });
 
+  it("PC 本体のストレージの段階と空きを載せたハートビートは、一時停止の間も通り、storage を知らない前の版の API も断らずに読み飛ばす", () => {
+    const storage = { stage: "stop", reasons: ["free"], kind: "docker_engine_linux", free_bytes: 19_000_000_000, total_bytes: 460_000_000_000, forecast_seconds: 0, top: [{ name: "session:ses_x:work", bytes: 3_000_000_000 }], measured_at: AT };
+    const { places: _p, ...paused } = heartbeat({ paused: true, sessions: [], storage });
+    expect([ok(heartbeatRequest, heartbeat({ storage })), ok(heartbeatRequest, paused)]).toEqual([true, true]);
+    expect([ok(heartbeatRequest, heartbeat({ storage: { ...storage, stage: "full" } })), ok(heartbeatRequest, heartbeat({ storage: { ...storage, top: Array.from({ length: 6 }, () => storage.top[0]) } }))]).toEqual([false, false]);
+    // 前の版の API の形（storage の項目が無い z.object）。知らない項目を落として受ける
+    const { storage: _storage, ...olderShape } = heartbeatRequest.shape;
+    const olderApi = z.object(olderShape);
+    const read = olderApi.safeParse(heartbeat({ storage }));
+    expect([read.success, read.data !== undefined && "storage" in read.data]).toEqual([true, false]);
+  });
+
   it("socketMessage は wake と input だけ", () => {
     expect(ok(socketMessage, { type: "wake" })).toBe(true);
     expect(ok(socketMessage, { type: "input" })).toBe(true);

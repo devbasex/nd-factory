@@ -27,7 +27,7 @@ beforeEach(async () => {
   hour = 9;
   repo = await mkdtemp(join(tmpdir(), "nd-runtime-version-"));
   for (const path of ["apps/nd-runtime", "packages/contracts", "packages/core"]) await cp(join(REPO, path), join(repo, path), { recursive: true, filter: (source) => !/\/(node_modules|dist|test|generated)$/.test(source) });
-  for (const file of ["package-lock.json", "tsconfig.base.json"]) await cp(join(REPO, file), join(repo, file));
+  for (const file of ["package-lock.json", "tsconfig.base.json", ".node-version"]) await cp(join(REPO, file), join(repo, file));
   await symlink(join(REPO, "node_modules"), join(repo, "node_modules"));
   await writeFile(join(repo, ".gitignore"), "node_modules\n");
   git("init", "-q");
@@ -56,6 +56,9 @@ it("束ねた中身の変わらない変更ではバージョンが変わらず�
     return JSON.stringify(lock);
   });
   expect(await runtimeVersion(repo)).toBe("2026.1216.1600");
+  // 同梱する Node.js のバージョン
+  await change(".node-version", () => "99.0.0\n");
+  expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
   await change("apps/web.ts", () => "画面の直し");
-  expect(await runtimeVersion(repo)).toBe("2026.1216.1600");
+  expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
 });

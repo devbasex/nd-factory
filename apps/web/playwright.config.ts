@@ -13,7 +13,7 @@ const WIDTHS = [
 ];
 
 /** 表示の速さの上限を見る spec。ほかのテストと並べず、playwright.speed.config.ts で流す */
-export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts", "**/panel-layout-bundle.spec.ts"];
+export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts", "**/panel-layout-bundle.spec.ts", "**/session-tabs-speed.spec.ts"];
 
 /** スマートフォンの機種の枠だけで打つ spec。3 つの幅の枠では打たない */
 export const MOBILE_SPECS = ["**/mobile-layout.spec.ts"];

@@ -16,10 +16,12 @@ import { createDpopProof } from "@nd-factory/core/dpop";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import type { JWK } from "jose";
+import { installBundledNode, nodePlatformOf, switchBundledNode } from "./bundled-node.ts";
 import { REQUEST_NONCE_HEADER } from "./client.ts";
 import { installCommand } from "./install.ts";
 import type { Io } from "./io.ts";
 import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
+import { type NodeEnv, RUNNING_NODE } from "./node-switch.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
 import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
@@ -48,6 +50,8 @@ export type SetupDeps = RegisterDeps &
     procVersion?: string;
     /** 常駐サービスを入れる（テストが差し替える）。既定は install */
     install?: (io: Io) => Promise<number>;
+    /** 束ねた同梱の Node.js の版と CPU（テストが差し替える） */
+    node?: NodeEnv;
   };
 
 /** setup が求める Node.js の最小の版（配布物は Node.js 24 向けに束ねる） */
@@ -194,6 +198,10 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.out("登録済みの PC です。常駐サービスをインストールし直します");
   }
 
+  if (!(await placeBundledNode(dir, io, deps))) {
+    io.err("登録は完了しています。フロントのコマンドをもう一度実行してください");
+    return 1;
+  }
   // 起こした常駐から要求が届くまで確かめる。届かなければ終わったと言わない（#1129）
   const install = deps.install ?? ((target: Io) => installCommand({ yes: true }, target, { confirmReached: (stateDir, sinceMs) => confirmServiceReached(stateDir, sinceMs, target) }));
   const installed = await install(io);
@@ -205,14 +213,31 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   return 0;
 }
 
+/**
+ * nd-setup.sh が取って SHA-256 を確かめた Node.js の配布物（環境変数 ND_RUNTIME_NODE_ARCHIVE）を、状態ディレクトリに置く（#1718）。
+ * nd-setup.sh から打たれていなければ何もしない。置けなければ理由を出して false（nd-setup.sh の Node.js は終われば消えるので、それを常駐に書かない）
+ */
+async function placeBundledNode(dir: string, io: Io, deps: SetupDeps): Promise<boolean> {
+  const archive = io.env.ND_RUNTIME_NODE_ARCHIVE;
+  if (archive === undefined || archive === "") return true;
+  const { dist, arch } = deps.node ?? RUNNING_NODE;
+  const platform = nodePlatformOf(io.platform, arch);
+  const placed = dist === null || platform === null ? null : await installBundledNode(dir, dist, platform, { archive }, io);
+  if (dist === null || placed?.ok !== true) {
+    io.err(`同梱の Node.js を置けませんでした（${placed === null ? "unsupported" : placed.ok ? "" : placed.reason}）`);
+    return false;
+  }
+  await switchBundledNode(dir, dist.version);
+  return true;
+}
+
 /** 足りないもの（Node.js の版）と直し方。足りていれば空 */
 function missingPrerequisites(io: Io, deps: SetupDeps): string[] {
   const lines: string[] = [];
   const major = Number((deps.nodeVersion ?? process.versions.node).split(".")[0]);
-  const mac = io.platform === "darwin";
   if (io.platform !== "darwin" && io.platform !== "linux") return [`この OS では動きません: ${io.platform}。macOS・Linux・Windows の WSL2 で実行してください`];
   if (!Number.isFinite(major) || major < NODE_MAJOR_MIN) {
-    lines.push(`Node.js ${NODE_MAJOR_MIN} 以上が必要です（今は ${deps.nodeVersion ?? process.versions.node}）。${mac ? "brew install node" : "https://nodejs.org/ の手順"} でインストールしてください`);
+    lines.push(`この Node.js（${deps.nodeVersion ?? process.versions.node}）では動きません。フロントに出たコマンドをそのまま実行してください（決まったバージョンの Node.js を一緒に取ります）`);
   }
   return lines;
 }

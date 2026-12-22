@@ -19,12 +19,7 @@
     "list": "セッションの一覧",
     "listShort": "一覧",
     "waitingList": "承認待ち・問い合わせ",
-    "team": "チーム {{name}} の管理",
-    "mode": {
-      "label": "フロントのモード",
-      "mission": "ミッション",
-      "chat": "チャット"
-    }
+    "team": "チーム {{name}} の管理"
   },
   "frame": {
     "side": {
@@ -354,6 +349,7 @@
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
+      "storage_reserving": "PC のディスクの空き容量を確保しているため、コンテナを起動しませんでした。確保が終わってから、やり直してください",
       "image_failed": "イメージを用意できませんでした。PC のネットワークとディスクの空きを確認してから、やり直してください",
       "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
       "repo_not_writable": "PC の GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
@@ -414,6 +410,7 @@
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
     }
@@ -492,9 +489,7 @@
         "continueRun": "続きから実行",
         "dismissRun": "一覧から削除",
         "askConversation": "会話に対処を頼む",
-        "markDone": "対処済みにする",
-        "sendAsk": "この文で頼む",
-        "cancelAsk": "頼むのをキャンセル"
+        "markDone": "対処済みにする"
       },
       "items": {
         "waiting": "あなたの回答や対処を待っているもの",
@@ -592,7 +587,6 @@
           "stopped": "続きから実行しましたが、また止まりました。止まった時刻:",
           "same": "前と同じ工程で、同じ理由で止まりました。原因が残っています。会話に対処を頼んでください"
         },
-        "askDraft": "会話に送る文（直してから送れます）",
         "resume": {
           "why": "このセッションには失敗を捌く会話がありません",
           "todo": "セッションを再開すると、バトラーかオーガナイザーが失敗を捌きます",
@@ -932,7 +926,7 @@
           "token_reused": "登録トークンが盗まれた兆候があるため、停止しました",
           "owner_reported": "盗難・紛失・不正利用の疑いがあるため、停止しました"
         },
-        "suspendedHelp": "使い続けるには、登録を解除してから、PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、登録し直してください",
+        "suspendedHelp": "使い続けるには、登録を解除してから、PC で状態ディレクトリの `bin/nd-runtime init --new-key` を実行してキーを再作成し、登録し直してください",
         "statusHelp": "会話が出ないときは、PC で `nd-runtime status` を実行すると、見えているセッションと読めないセッションの理由が出ます",
         "runtimeVersion": "nd ランタイムのバージョン: {{version}}",
         "autoUpdate": {
@@ -997,11 +991,6 @@
           "linux": "登録する PC のターミナルで実行してください（SSH で接続しても実行できます）。",
           "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで実行してください。"
         },
-        "prereq": {
-          "macos": "Node.js 24 以上が必要です。無ければ brew install node でインストールしてください。管理者の権限（sudo）は使いません。",
-          "linux": "Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。",
-          "wsl": "WSL の中に Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。"
-        },
         "monitoring": "Netskope など、通信を監視するツールが PC で動いている場合は、登録から最初のセッションが始まるまでオフにしてください。オンのままだと、セッションの準備に必要なファイルを取得できず、失敗することがあります。",
         "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
@@ -1016,6 +1005,8 @@
         "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
         "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
+        "storageReserving": "は動いています。PC のディスクに予備の領域を作っています。空き容量が足りなければ、ほかのファイルを片付けてください。",
+        "dockerNotRestarted": "がディスクの満杯で止まり、自動では起動できませんでした。ほかのファイルを片付けてから、Docker を起動してください。",
         "dockerFix": {
           "macos": "Docker Desktop をインストールして起動してください。",
           "linux": "Docker Engine をインストールし、自分の OS ユーザーで docker を実行できるようにしてください（sudo usermod -aG docker $USER の後にログインし直す）。",
@@ -1602,133 +1593,22 @@
       "documents": "文書",
       "noDocuments": "このテーマの文書はまだありません",
       "documentsOmitted": "ほかに {{omitted}} 件の文書があります",
-      "consult": {
-        "title": "AI と相談",
-        "sides": "出す側",
-        "sideDoc": "文書",
-        "sideTalk": "相談",
-        "lead": "このテーマを AI と相談します。AI は theme.md と文書を読んでから始め、決まったことを文書の変更として用意します。GitHub に書くのは、あなたが差分を読んで「文書に書く」を押したときだけです",
-        "stopped": "相談は止まっています。始め直すと、AI は theme.md と文書を読み直して続きから相談します",
-        "machine": "相談に使う PC",
-        "machines": "PC の設定を開く",
-        "noMachine": "相談に使える PC がありません。",
-        "web": "相談で Web の検索と閲覧を使う",
-        "webNote": "検索の語と開いた URL は外へ出ます。人の名前・社内の名前・金額を含めないよう、AI に伝えます",
-        "kept": "会話は PC の中だけに残ります。決まったことは theme.md に書くので、会話が消えても続きから相談できます",
-        "unwritten": "このテーマの theme.md はまだありません。相談で AI が出した案を読み、「文書に書く」を押すと、ここに出ます",
-        "start": "相談を始める",
-        "resume": "相談を始め直す",
-        "started": "相談の準備を始めました",
-        "failed": "相談を始められませんでした。時間をおいて、もう一度試してください",
-        "preparing": "相談の準備をしています",
-        "opening": "会話を開いています",
-        "diff": "書く前の差分",
-        "diffLead": "文書に書く前の差分",
-        "noDiff": "まだ文書に書く変更はありません",
-        "behind": "GitHub の文書が、この差分の元より先へ進んでいます。相談で「GitHub の変更を取り込んで」と頼み、再作成した差分を読んでから押してください",
-        "incomplete": "差分が大きく、全部を出せていません。相談で変更を分けてもらってから押してください",
-        "binary": "中身を文として出せないファイルです",
-        "cut": "差分が大きいため、ここから先は出していません",
-        "change": {
-          "added": "新しいファイル",
-          "modified": "変更",
-          "deleted": "削除"
-        },
-        "write": "文書に書く",
-        "notYet": "まだ決めない",
-        "held": "この差分はまだ書きません。相談を続けると、新しい差分が出ます",
-        "readAgain": "差分を読み直す",
-        "pushSent": "文書に書くよう、PC へ伝えました",
-        "pushing": "GitHub に書いています",
-        "pushed": "文書に書きました",
+      "material": "ミッションのセッションの開始のページに、考える材料を 1 日 1 行だけ出す（この端末）",
+      "mission": {
+        "continue": "このテーマで続ける",
+        "continuePrompt": "テーマ「{{name}}」（{{path}}）の続きを考えます。theme.md と同じフォルダの文書を読んでから始めてください",
         "makeTheme": "テーマにする",
+        "makeThemePrompt": "フォルダ {{folder}} をテーマにします。中の文書を読み、theme.md の案を作ってください",
         "begin": "新しく考えはじめる",
-        "beginLead": "短い名前を付けると、日付と名前のフォルダを作り、AI が theme.md の案を書きます。案を読んでから文書に書きます",
+        "beginLead": "短い名前を付けると、ミッションのセッションを始めます。AI がテーマのフォルダと theme.md を作り、Pull Request で ndf-home に書きます",
         "name": "短い名前",
-        "folder": "作成するフォルダ: {{folder}}",
-        "beginStart": "相談を始める",
-        "materials": "材料を追加",
-        "materialsNote": "選んだプロジェクトの Issue・進み・文書・MVV のコピーを、AI が読めるようにします（{{max}} 件まで）。選ばないプロジェクトは読めません。相手のプロジェクトには何も書きません",
-        "materialsRead": "材料: {{names}}（{{at}} に読んだコピーです。相談を始め直すと読み直します）"
-      },
-      "material": "ミッションモードの最初のページに、考える材料を 1 日 1 行だけ出す（この端末）",
-      "hand": {
-        "title": "既存のプロジェクトへ伝える",
-        "lead": "決めたことを、既存のプロジェクトの Issue にします。相手のプロジェクトに必要なことだけを書き、テーマの文書をコピーしないでください。Issue には、ndf-home のリポジトリもテーマも書きません。渡すのは、あなたが読んで押した文だけです",
-        "draft": "AI に渡す文の案を頼む",
-        "draftAsk": "このテーマから、{{project}} へ渡す Issue の案を作成してください。相手のプロジェクトに必要なことだけを書き、ndf-home のリポジトリの名前・テーマ・フォルダのパス・人の名前・金額は書かないでください。タイトルと本文を分けて、1 件ずつ出してください（5 件まで）。方針（MVV）の見直しが必要なら、その案も別に出してください",
-        "anyProject": "既存のプロジェクト",
-        "asked": "相談へ頼みました",
-        "askFailed": "相談へ頼めませんでした。時間をおいて、もう一度試してください",
-        "destination": "送信先",
-        "choose": "選んでください",
-        "noDestination": "送信先にできるプロジェクトがありません。チームのプロジェクトにリポジトリを登録してください",
-        "checking": "送信先の公開の範囲を確認しています",
-        "readers": "読める人: チーム「{{team}}」の人と、GitHub でこのリポジトリを読める人",
-        "public": "このリポジトリは公開されています。だれでも読めます",
-        "issue": "Issue {{n}}",
-        "issueTitle": "タイトル",
-        "issueBody": "本文",
-        "remove": "この Issue を削除",
-        "add": "Issue を追加",
-        "mvv": "方針（MVV）の見直しも頼む",
-        "mvvLegend": "方針の見直しの Issue",
-        "mvvNote": "この Issue を先に作成し、ほかの Issue の末尾に、これを前提にする行を付けます。行の番号の所だけが、作成した Issue の番号に替わります",
-        "blocked": "渡せないものがあります。消すまで渡せません",
-        "review": "人が見て決めるもの。渡してよいかを確認してください",
-        "where": "（Issue {{n}}）",
-        "whereMvv": "（方針の見直し）",
-        "finding": {
-          "work_repository": "ndf-home のリポジトリの名前",
-          "work_url": "ndf-home のリポジトリの URL",
-          "theme_id": "テーマの ID",
-          "path": "テーマのフォルダか文書のパス",
-          "secret": "秘密の形をした文字",
-          "repository_name": "ndf-home のリポジトリと同じ名前",
-          "amount": "金額",
-          "ratio": "割合",
-          "email": "メールアドレス",
-          "honorific": "敬称の付いた名前"
-        },
-        "preview": "渡す文（このまま Issue になります）",
-        "read": "人に見せてはいけないことが無いか、読みました",
-        "send": "Issue にする",
-        "sent": "Issue を作成するよう、PC へ伝えました",
-        "failed": "渡せませんでした。時間をおいて、もう一度試してください",
-        "creating": "{{count}} 件の Issue を作成しています",
-        "created": "{{count}} 件の Issue を作成しました",
-        "handed": "テーマの「渡したもの」に追加する案を頼む",
-        "handedAsk": "既存のプロジェクトへ Issue を渡しました。theme.md の「渡したもの」に、次の URL を追加する案を作成してください。\n{{urls}}"
-      },
-      "newProject": {
-        "title": "新しいプロジェクトにする",
-        "lead": "決めたことから、新しいプロジェクトと最初の Issue を 1 件作成します。リポジトリは先に GitHub で作成し、チームの GitHub App の対象に追加してください。そこから先の要求と設計は NDF が進めます。Issue には、ndf-home のリポジトリもテーマも書きません",
-        "team": "チーム",
-        "noTeam": "プロジェクトを作成できるチームがありません。オーナーのチームが必要です",
-        "repository": "メインリポジトリ",
-        "reading": "チームのリポジトリを読んでいます",
-        "noRepository": "選べるリポジトリがありません。GitHub でリポジトリを作成し、チームの GitHub App の対象に追加してください",
-        "issue": "最初の Issue",
-        "whereName": "（プロジェクトの名前）",
-        "send": "プロジェクトと Issue を作成",
-        "retry": "Issue だけを再作成",
-        "created": "プロジェクトを作りました。Issue を作成しています",
-        "made": "プロジェクト「{{name}}」（{{repository}}）は作成済みです。Issue の結果は「既存のプロジェクトへ伝える」に出ます。作成できなかったときは、ここから Issue だけを再作成できます",
-        "failed": "作成できませんでした。時間をおいて、もう一度試してください"
-      },
-      "brief": {
-        "title": "説明の資料にする",
-        "lead": "読む人を選ぶと、AI がこのテーマから資料の案を Markdown で作成し、テーマのフォルダに追加します。案は、上の差分を読んで「文書に書く」を押すまで文書に入りません",
-        "reader": "読む人",
-        "readers": {
-          "boss": "上司",
-          "team": "チームの人",
-          "customer": "お客様",
-          "executive": "経営者"
-        },
-        "draft": "資料の案を頼む",
-        "ask": "このテーマから、{{reader}} に向けた説明の資料の案を Markdown で作成してください。theme.md と同じフォルダに新しい文書として置き、theme.md からリンクして、コミットしてください。読む人に通じない内輪の言葉は言い換え、決めたことは理由と一緒に記し、まだ決めていないことは決めていないと記してください。人の名前・金額・秘密は、資料に必要と確認できるまで書かないでください。資料をほかの所へ送ったり置いたりしないでください",
-        "handing": "nd-factory は資料を人に送りません。文書に書いた後、文書ビューアで本文をコピーするか、GitHub からファイルを取って、あなたが渡してください"
+        "beginStart": "考えはじめる",
+        "beginPrompt": "「{{name}}」を新しいテーマとして考えはじめます。themes/ の下にフォルダを作り、まずねらいを一緒に決めてください",
+        "machine": "使う PC",
+        "machines": "PC の設定を開く",
+        "noMachine": "ミッションのセッションに使える PC がありません。",
+        "started": "ミッションのセッションの準備を始めました",
+        "failed": "ミッションのセッションを始められませんでした。時間をおいて、もう一度試してください"
       }
     },
     "secrets": {
@@ -2040,55 +1920,13 @@
       "transferNote": "クラウドの連携の設定は引き継がれません。クラウド側のロールと信頼の設定は残ります"
     },
     "mission": {
-      "title": "ndf-home",
       "continue": "前回の続き",
-      "open": "続きを開く",
+      "open": "続きを考える",
       "others": "ほかのテーマ",
       "allThemes": "すべてのテーマ",
-      "noRepository": "ndf-home のリポジトリを選ぶか作成すると、ここに前回の続きが出ます",
-      "chooseRepository": "ndf-home のリポジトリを選ぶ",
       "newTitle": "新しく考えはじめる",
-      "newLead": "テーマの相談ができるまでは、新しいセッションで始めます",
-      "newAction": "新しいセッションを始める",
-      "side": "動いているもの",
-      "calm": "今は任せて大丈夫です",
-      "nothing": "動いているものはありません",
-      "unknown": "今の状態が分かりません",
-      "lastReceived": "最後に届いた時刻: {{time}}",
-      "neverReceived": "まだ何も届いていません",
-      "lastContact": "最後に通信した時刻: {{time}}",
-      "abnormal": "異常",
-      "urgent": "急ぎ",
-      "later": "まとめて回答すればよいもの",
-      "steady_one": "順調 {{count}} 件",
-      "steady_other": "順調 {{count}} 件",
-      "runs": "任せているもの",
-      "openRuns": "開く",
-      "closeRuns": "閉じる",
-      "noRuns": "任せているものはありません",
-      "band": "急ぎの判断: {{title}}",
-      "bandMore": "ほか {{count}} 件",
-      "unknownBlocks": "何が止まるかは分かりません",
-      "anomaly": {
-        "happened": "起きたこと",
-        "ifLeft": "放っておくと",
-        "recommend": "推奨する対策",
-        "openDetail": "詳しく開く",
-        "recommends": {
-          "failure": "理由を読み、原因が直っていれば続きから実行してください。原因が分からなければ、会話に調べて直すよう頼んでください",
-          "interrupted": "続きから実行してください。セッションが止まっていれば、先に再開してください",
-          "login": "準備のページの手順で、PC で Claude か GitHub にログインし直してください",
-          "loginExpired": "「NDF の認証」か、理由に書かれた手順でログインし直してください",
-          "unreachable": "PC の電源が入っているか、nd ランタイムが動いているかを確認してください。接続すると、この知らせは自動で消えます",
-          "resume": "セッションを再開してください。バトラーかオーガナイザーが失敗を捌きます"
-        },
-        "unreachable": {
-          "title": "{{machine}} と接続できません",
-          "happened": "動いているものがあるのに、{{machine}} から 3 分を超えて届いていません",
-          "blocks": "このPCの実行が進んでいるかが分かりません。止まっていれば、どれも進みません",
-          "open": "所有PC を開く"
-        }
-      },
+      "newLead": "新しいテーマを、この会話で考えはじめます",
+      "newAction": "この会話で考えはじめる",
       "material": {
         "title": "考える材料",
         "projectIdle": "「{{name}}」に開いた Issue がありますが、7 日以上動いていません。",
@@ -2096,7 +1934,8 @@
         "openProject": "進み具合を開く",
         "openTheme": "テーマを開く",
         "dismiss": "今は出さない"
-      }
+      },
+      "newPrompt": "新しいテーマを考えはじめます。まず、ねらいを一緒に決めてください"
     }
   },
   "fields": {
@@ -2752,7 +2591,12 @@
       "actionFailed": "送れませんでした",
       "ask": "質問する",
       "askDraft": "「{{question}}」について質問です。",
-      "onTerminal": "回答は PC のターミナルで行います"
+      "onTerminal": "回答は PC のターミナルで行います",
+      "delegate": "おまかせ",
+      "delegated": "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）",
+      "step": "{{index}} / {{total}}",
+      "back": "1 つ戻る",
+      "next": "次へ"
     },
     "safety": {
       "title": "守りの検査の結果",
@@ -2841,8 +2685,8 @@
         "fetch_failed": "{{version}} を取得できませんでした。PC のネットワークを確認してから、もう一度更新してください",
         "signature_invalid": "{{version}} の署名を確認できなかったため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
         "digest_mismatch": "{{version}} の中身が、署名された値（SHA-256）と違うため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
-        "node_missing": "{{version}} に更新できませんでした。PC の Node.js の場所が変わっています。次の手順で、PC でインストールし直してください",
-        "start_failed": "{{version}} がこのPCの Node.js で動かなかったため、更新しませんでした。PC の Node.js を新しくしてから、次の手順でインストールし直してください",
+        "node_missing": "{{version}} に更新できませんでした。nd ランタイムが使う Node.js が見つかりません。次の手順で、PC でインストールし直してください（決まったバージョンの Node.js を一緒に取ります）",
+        "start_failed": "{{version}} がこのPCで動かなかったため、更新しませんでした。次の手順で、PC でインストールし直してください（決まったバージョンの Node.js を一緒に取ります）",
         "replace_failed": "{{version}} のファイルを置けませんでした。PC のディスクの空きを確認してから、もう一度更新してください",
         "rolled_back": "{{version}} に更新した後、起動か接続ができなかったため、前のバージョンに戻しました。自動ではもう一度更新しません",
         "not_installed": "決まった場所にインストールした nd ランタイムで動いていないため、{{version}} に更新できません。次の手順で、PC でインストールし直してください",
@@ -2929,6 +2773,8 @@
         "dockerUnknown": "動作環境が分かりません。nd ランタイムを更新してください",
         "dockerUnavailable": "Docker を使えません",
         "dockerTooOld": "Docker が古いです（26 以降が必要です）",
+        "storageReserving": "ディスクの空き容量を確保しています",
+        "dockerNotRestarted": "Docker がディスクの満杯で止まり、自動では起動できませんでした",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
         "teamOff": "このチームでの使用がオフです"
@@ -3137,6 +2983,8 @@
       "placeholder": "Claude に返信",
       "placeholderQueued": "返信（区切りで読まれます）",
       "placeholderQueuedShort": "返信（次の区切りで）",
+      "placeholderTo": "{{name}} へ送る",
+      "placeholderToQueued": "{{name}} へ送る（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
       "image": {
@@ -3268,7 +3116,9 @@
         "waitingUnknown": "順番待ち 不明",
         "blocked": "前工程待ち {{count}}",
         "none": "実行はありません",
-        "approvalsUnreadable": "承認を読めません（更新が必要）"
+        "approvalsUnreadable": "承認を読めません（更新が必要）",
+        "standby": "待機モード（{{time}} から）",
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります"
       },
       "group": {
         "failed": "失敗",
@@ -3633,7 +3483,8 @@
         "preparing": "準備しています",
         "stopping": "停止しています",
         "deleting": "削除しています",
-        "unsaved": "未保存の変更があります"
+        "unsaved": "未保存の変更があります",
+        "standby": "待機モード"
       },
       "progress": {
         "preparing": "セッションを準備しています",

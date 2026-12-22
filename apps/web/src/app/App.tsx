@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, ROUTES } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -26,7 +26,7 @@ import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -35,10 +35,6 @@ import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
-import { useMissionStatus } from "../screens/mission/mission-home.tsx";
-import { frameModeOf, ModeContext, useMode } from "../screens/mission/mode.ts";
-import { ModeSwitch } from "../screens/mission/mode-switch.tsx";
-import { UrgentBand } from "../screens/mission/urgent-band.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
@@ -58,6 +54,7 @@ import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -333,9 +330,8 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
 
 // 最初の画面（R2）。一覧は枠が読む。席を持つチームが 0 件のときに開くチームの作成（teams.create）は、R9 のクライアントで送る
 function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
-  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
-  return <HomeScreen client={client} teamClient={teamClient} io={io} frame={frame} online={online} />;
+  return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
 // 過去のセッション（R25）。一覧は枠が読み、左の列と同じチームで絞る
@@ -492,6 +488,26 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
   );
 }
 
+// 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く
+const SESSION_ROUTE = ROUTES.find((route) => route.id === "R17")!;
+
+/**
+ * チャットのタブ（パネルの配置で描く幅。docs/nd-factory/panel-layout.md の「セッションのタブ」）の 1 つの会話。
+ * URL の会話を描く R17 の部品と同じクライアント・枠の値・読み直しの境目で、タブの会話を描く
+ */
+function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: ReadyState; io: ScreenIo; ids: SessionIds }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
+  const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
 // 左ペインを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
@@ -527,9 +543,10 @@ function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; stat
 }
 
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+  const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { pathname, search } = useLocation();
+  const { search } = useLocation();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
@@ -544,14 +561,6 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
-  const modeChoice = useContext(ModeContext);
-  const frameMode = frameModeOf(modeChoice.mode, route.id);
-  const mission = frameMode === "mission";
-  const status = useMissionStatus(feed, io.clock.epochMs());
-  // 会話からミッションモードへ戻すときに開く、ミッションモードの枠で最後に開いた画面
-  useEffect(() => {
-    if (mission) modeChoice.lastMission.current = `${pathname}${search}`;
-  }, [mission, modeChoice.lastMission, pathname, search]);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
@@ -575,7 +584,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       projects={source.projects}
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
-      place={paned && !mission ? "side" : "header"}
+      place={paned ? "side" : "header"}
     />
   );
   return (
@@ -583,9 +592,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <NewSessionWriterContext value={writer}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={!mission && (route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
-      mode={frameMode}
-      modeSwitch={<ModeSwitch frameMode={frameMode} route={route.id} />}
+      view={(route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
       sideControls={
         <>
@@ -593,9 +600,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
         </>
       }
-      // ミッションモードはチームで絞らない。判断を待つものを、絞ったまま忘れて見落とさないため
       teams={
-        mission ? null : <TeamSwitch
+        <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
           selected={teamId}
           onSelect={pickTeam}
@@ -613,10 +619,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く。並べる幅では左ペインだけに置く
-      // ミッションモードは左ペインを置かないので、どの幅でもヘッダーに置く
-      waiting={paned && !mission ? null : <WaitingLink items={feed.bell} place="header" showUnknown={mission} />}
+      waiting={paned ? null : <WaitingLink items={feed.bell} place="header" />}
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
-      account={paned && !mission ? null : account}
+      account={paned ? null : account}
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
@@ -629,12 +634,16 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           account={paned ? account : null}
         />
       }
-      // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
-      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
+      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
+      sessions={{
+        current: openConversationOf(route.id, params),
+        render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
+        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        pageTitle: i18n.t(route.titleKey),
+      }}
       banner={
         <>
-          {mission ? <UrgentBand items={status.urgent} /> : null}
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} />
@@ -681,7 +690,6 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const marks = useSessionMarks(device?.screen ?? null);
   const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
   const side = useSidePane();
-  const modeChoice = useMode();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
@@ -731,7 +739,6 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
-                  <ModeContext value={modeChoice}>
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
                       <SessionCleanupProvider deps={deps} state={state}>
@@ -745,7 +752,6 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                       </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>
-                  </ModeContext>
                 </FrameChoiceContext>
               </SetupContext>
             </SessionFeedContext>
