@@ -2,7 +2,7 @@ import type { EditorFilePlace } from "@nd-factory/core/editor-relay";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
-// セッションのエディターのパネル（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）の、開けないときの理由と次の操作の決め方。
+// セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）の、開けないときの理由と次の操作の決め方。
 // 描く側（editor-panel.tsx）は、ここで決めた理由を出すだけにする
 
 type MachineRow = ListRow<"machines.list">;

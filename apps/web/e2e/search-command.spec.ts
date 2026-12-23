@@ -5,7 +5,7 @@ import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf }
 import { smallTargets } from "./support/measure.ts";
 import { goOffline, signInSaved, stubNetwork } from "./support/network.ts";
 
-// 検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）
+// 検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）
 
 const DUMMY = "http://localhost:4174";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";

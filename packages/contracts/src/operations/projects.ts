@@ -38,7 +38,7 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
-  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/projects.md の「共有文書の置き場」）。決めていなければ null。
   // リポジトリを選ぶページが、登録できないものを選ぶ前に示すために読む
   shared_document_repository: githubRepo.nullable(),
 });
@@ -90,7 +90,7 @@ type RepositoryListRow = z.infer<typeof repositoryListRow>;
 export const READERS_MAX = 100;
 
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
-// （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
+// （docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
 const installationRow = z.strictObject({
   installation_id: z.int().min(1),
   team_id: idOf("team"),
@@ -428,7 +428,7 @@ export const PROJECT_OPERATIONS = [
       edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [], private_repositories: [], readers: 100 }])],
     },
   }),
-  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。
   // start は取引を作り、App を入れる URL と、もう入れてある App を結ぶための認可の URL を返す。state はどちらの URL にも入っている
   human("github_installations.start", ["F5"], "github_installations.list", OWNER_ONLY_IDEMPOTENT, {
     item: z.strictObject({ team_id: idOf("team"), idempotency_key: uuidValue }),

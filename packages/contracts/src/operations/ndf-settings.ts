@@ -112,7 +112,7 @@ const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof 
   updated_at: "2026-01-02T23:58:30.000Z",
   ...over,
 });
-// changes（ndf設定の値）と dockerfile（主リポジトリのプロジェクトの Dockerfile。session-images.md の「編集のしかた」）の、少なくともどちらかを変える
+// changes（ndf設定の値）と dockerfile（主リポジトリのプロジェクトの Dockerfile。project-images.md の「編集のしかた」）の、少なくともどちらかを変える
 const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });

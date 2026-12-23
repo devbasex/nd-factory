@@ -31,7 +31,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } from "./waiting-detail.tsx";
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
-// （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこのページがプロジェクトごとに読み
+// （docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこのページがプロジェクトごとに読み
 // （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだ一覧（入口の件数と同じ値）を使う
 
 /** 種類の文言と色 */

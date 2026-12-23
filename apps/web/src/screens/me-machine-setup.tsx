@@ -19,7 +19,7 @@ import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// R20 マシンの登録（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
+// R20 マシンの登録（machine-setup.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
 // URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこのページの状態だけが持ち、
 // 読み直して消えた確認コードは出し直す。

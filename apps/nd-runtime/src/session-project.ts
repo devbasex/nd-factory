@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
 
-// セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。
+// セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
 // 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-containers.ts）。session.sh はそれを読んでサブリポジトリを取得し、
 // ndf supervisor の計画へ加える。hook はそれを読み、要約を会話の文脈（additionalContext）として渡す。秘密の値は写しにも要約にも入らない
 

@@ -153,7 +153,7 @@ describe("settings-pull", () => {
     expect(await prs()).toEqual([]);
   });
 
-  describe("プロジェクトの Dockerfile（session-images.md の「編集のしかた」）", () => {
+  describe("プロジェクトの Dockerfile（project-images.md の「編集のしかた」）", () => {
     const TEXT = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
     const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
     const fileOn = async (branch: string): Promise<string> => await sh(`git -C origin.git show ${branch}:.ndf/session.Dockerfile`);
@@ -192,7 +192,7 @@ describe("settings-pull", () => {
   });
 });
 
-// プロジェクトの Dockerfile を読む手順（session.sh の project-dockerfile。docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。
+// プロジェクトの Dockerfile を読む手順（session.sh の project-dockerfile。docs/nd-factory/detail/project-images.md の「プロジェクトのイメージ」）。
 // 設定の Pull Request と同じ取り出し方と宛て先のブランチを使うので、同じ手元の bare のリポジトリと偽の ndf で打つ
 describe("project-dockerfile", () => {
   const DOCKERFILE = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y postgresql-client\n";

@@ -42,7 +42,7 @@ export const withdrawnPull = (row: NdfPullRow, nowMs: number): TransactItem => p
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly place: string; readonly changes: readonly NdfRepositoryChange[]; readonly dockerfile?: NdfDockerfileChange };
 
-// プロジェクトの Dockerfile を変える Pull Request を断る理由（session-images.md の「編集のしかた」）。主リポジトリのセッションに限り、守りの検査を通ったものだけを受ける
+// プロジェクトの Dockerfile を変える Pull Request を断る理由（project-images.md の「編集のしかた」）。主リポジトリのセッションに限り、守りの検査を通ったものだけを受ける
 function dockerfileRefusal(machine: Pick<MachineRow, "runtime_version" | "runtime_features">, primary: boolean, dockerfile: NdfDockerfileChange): HandlerOutput | null {
   if (!supportsFeature(machine, "session_dockerfile")) return refuse(409, "runtime_outdated");
   if (!primary) return refuse(409, "ndf_setting_invalid");

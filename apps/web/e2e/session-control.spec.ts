@@ -762,7 +762,7 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     expect(boxes.name.right).toBeLessThanOrEqual(boxes.view);
     expect(boxes.actions.right).toBeLessThanOrEqual(boxes.view);
     // ボタンは「再開」「⋯」「エディター」・補助パネルの開閉の 4 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出し、
-    // エディターは開かないのでボタンを出さない（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）
+    // エディターは開かないのでボタンを出さない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
     expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 4);
     expect(new Set(boxes.buttons.map((b) => Math.round(b.top))).size).toBe(1);
     expect(await smallTargets(page)).toEqual([]);

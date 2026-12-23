@@ -2,7 +2,7 @@ import { useState } from "react";
 import { clampWidth, PANEL_WIDTH } from "../../ui/side-width.ts";
 import type { PanelKind } from "./side-panel.tsx";
 
-// 補助パネルの幅（docs/nd-factory/detail/web-screens.md の「補助パネル」）。進捗と実行の詳細は細く、承認資料と判断資料とエディターは広く使うので、2 つに分けて覚える。
+// 補助パネルの幅（docs/nd-factory/detail/web-panels.md の「補助パネル」）。進捗と実行の詳細は細く、承認資料と判断資料とエディターは広く使うので、2 つに分けて覚える。
 // 「承認待ち・問い合わせ」の右のパネル（waiting）は、会話の横ではなく一覧の横に並ぶので、別に覚える。
 // 端末ごとの見え方だけの値で秘密を含まないので、左ペインの幅と同じく localStorage に置き、サインアウトでも消さない
 

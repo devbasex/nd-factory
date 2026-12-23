@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { keepSide, type KeptSide, keptSide } from "./kept-layout.ts";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。覚える所は、パネルの配置と同じ値（kept-layout.ts）
+// 左ペインの開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。覚える所は、パネルの配置と同じ値（kept-layout.ts）
 
 export type SidePane = KeptSide & { toggle: () => void; setWidth: (width: number) => void };
 

@@ -1,6 +1,6 @@
 # 配色テーマの元のライセンス
 
-このディレクトリの配色テーマの色は、Visual Studio Code（microsoft/vscode の `extensions/theme-*`）に入っているテーマの定義から写し、文字と地の対比を WCAG 2.2 の AA に届くよう一部を直したものである。直した色は `docs/nd-factory/detail/web-foundation.md` の「配色テーマ」にある。
+このディレクトリの配色テーマの色は、Visual Studio Code（microsoft/vscode の `extensions/theme-*`）に入っているテーマの定義から写し、文字と地の対比を WCAG 2.2 の AA に届くよう一部を直したものである。直した色は `docs/nd-factory/detail/web-ui.md` の「配色テーマ」にある。
 
 | テーマ | 元 |
 | --- | --- |

@@ -9,7 +9,7 @@ import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
+// 補助パネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
 const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;

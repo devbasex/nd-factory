@@ -5,7 +5,7 @@ import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-r
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
+// セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 会話の横と広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
 // モックの 6 つの場面（開いて編集する・ファイルの中を探す・AI が同じファイルを変えた・差分を見て選ぶ・AI が作業中・停止中）が
 // どの幅（phone・tablet・desktop の project）でもライトとダークで動き、はみ出さないこと・AI が変えたファイルを黙って上書きしないこと・

@@ -5,7 +5,7 @@ import { overwriteRow, type RowKey } from "../common.ts";
 
 // セッションの短い番号の行
 
-// 短いセッション ID（session-containers.md の「短いセッション ID」）。持ち主ごとの連番で、フロントと会話では S<番号> と書く。
+// 短いセッション ID（session-claude.md の「短いセッション ID」）。持ち主ごとの連番で、フロントと会話では S<番号> と書く。
 // 一度付けたら変えず、削除したセッションの番号も使い回さない
 export const SESSION_NUMBER_MAX = 999_999_999;
 export const sessionNumber = z.int().min(1).max(SESSION_NUMBER_MAX);

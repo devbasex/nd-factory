@@ -53,7 +53,7 @@ export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
 // text は、打ったコマンドの出力の末尾
 export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z.string().max(SESSION_PROBLEM_TEXT_MAX) });
-// プロジェクトのイメージを用意できず、共通のイメージで始めた理由（docs/nd-factory/detail/session-images.md の「組み立ての失敗」）。invalid は守りの検査に外れた（text は外れた行と決まり）、
+// プロジェクトのイメージを用意できず、共通のイメージで始めた理由（docs/nd-factory/detail/project-images.md の「組み立ての失敗」）。invalid は守りの検査に外れた（text は外れた行と決まり）、
 // build_failed は組み立てが落ちた（text は出力の末尾）、timed_out は上限の時間を過ぎた、check_failed は起動の確かめに外れた、unreadable は Dockerfile を読めなかった
 export const projectImageProblemCode = z.enum(["invalid", "build_failed", "timed_out", "check_failed", "unreadable"]);
 export type ProjectImageProblemCode = z.infer<typeof projectImageProblemCode>;

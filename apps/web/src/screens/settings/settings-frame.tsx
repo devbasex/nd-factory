@@ -11,7 +11,7 @@ import { includesWords } from "../frame/search-candidates.ts";
 import { itemServed } from "./served-items.ts";
 import { MACHINE_ITEMS, ME_ITEMS, TEAM_ITEMS } from "./settings-index.ts";
 
-// 設定の区分（アカウント・自分のマシン・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-screens.md の「設定」）。
+// 設定の区分（アカウント・自分のマシン・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-settings.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
 // 「対応する」と通知からも同じ項目を開けるようにする
 
