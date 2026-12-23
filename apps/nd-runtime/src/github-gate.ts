@@ -1,4 +1,4 @@
-import { GITHUB_ASK_BATCH_MAX, GITHUB_WRITE_BATCH_MAX, type GithubAsk, type GithubRequestsRequest, type GithubRequestsResponse, type GithubSend, type GithubSendResult, githubWrite, type GithubWrite } from "@nd-factory/contracts/machine-endpoint";
+import { GITHUB_ASK_BATCH_MAX, GITHUB_WRITE_BATCH_MAX, type GithubAsk, type GithubCheck, type GithubRequestsRequest, type GithubRequestsResponse, type GithubSend, type GithubSendResult, githubWrite, type GithubWrite } from "@nd-factory/contracts/machine-endpoint";
 import { githubVisibility, issueUrl } from "@nd-factory/contracts/rows/local";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
@@ -71,14 +71,19 @@ const repositoryShape = z.object({ id: z.int().min(1), full_name: githubRepo, pr
 const nodeShape = z.object({ data: z.object({ node: z.object({ number: z.int().min(1).optional(), nameWithOwner: z.string().optional(), repository: z.object({ nameWithOwner: z.string() }).optional(), issue: z.object({ number: z.int().min(1) }).optional() }).nullable() }) });
 const NODE_QUERY = "query($id:ID!){node(id:$id){... on Repository{nameWithOwner} ... on Issue{number repository{nameWithOwner}} ... on PullRequest{number repository{nameWithOwner}} ... on IssueComment{repository{nameWithOwner}}}}";
 const createdShape = z.object({ html_url: issueUrl });
+/** 出ているかを探すときに、GitHub の一覧から 1 回に読む件数 */
+const POSTED_PAGE = 100;
+const postedShape = z.array(z.object({ html_url: issueUrl, title: z.string().optional(), body: z.string().nullish(), created_at: z.string(), pull_request: z.unknown().optional() }));
+/** 改行の形と前後の空白の違いを除いた本文 */
+const plain = (body: string): string => body.replaceAll("\r\n", "\n").trim();
 
 export type GithubGate = {
   /** 要求 1 つに答える */
   handle(session: GateSession, call: GateCall): Promise<GateAnswer>;
   /** 次にサーバーへ送るもの。無ければ null */
   next(): GithubRequestsRequest | null;
-  /** next の値を送り終えた。サーバーの答えの許可に置き換え、渡された公開の文を出す */
-  settle(sent: GithubRequestsRequest, answer: Pick<GithubRequestsResponse, "grants" | "publications">): Promise<void>;
+  /** next の値を送り終えた。サーバーの答えの許可に置き換え、渡された公開の文を出し、結果の届かない文を GitHub で探す */
+  settle(sent: GithubRequestsRequest, answer: Pick<GithubRequestsResponse, "grants" | "publications" | "checks">): Promise<void>;
 };
 
 export async function createGithubGate(deps: GithubGateDeps): Promise<GithubGate> {
@@ -90,6 +95,8 @@ export async function createGithubGate(deps: GithubGateDeps): Promise<GithubGate
   let asks: GithubAsk[] = [];
   let results: GithubSendResult[] = [];
   let grants: ReadonlySet<string> = new Set();
+  /** 出しているか探している途中の文。出し終える前に探して「無い」と答えたり、重ねて出したりしない */
+  const handling = new Set<string>();
   let token: { readonly value: string; readonly atMs: number } | null = null;
 
   const grantKey = (sessionId: string, repositoryId: number): string => `${sessionId}#${repositoryId}`;
@@ -203,24 +210,49 @@ export async function createGithubGate(deps: GithubGateDeps): Promise<GithubGate
     }
   };
 
-  /** 本人が確定した文を出す。出す直前に、宛先と公開の範囲が読んだときのままかを確かめる。送ったか分からなければ unknown にし、送り直さない */
-  const publish = async ({ session_id, request_id, repository, repository_id, visibility, publication }: GithubSend): Promise<void> => {
-    const finish = async (outcome: "done" | "failed" | "refused", result: Pick<GithubSendResult, "url" | "problem">): Promise<void> => {
-      results = [...results, { session_id, request_id, ...result }];
-      await record({ session_id, repository_id, kind: "publication", outcome });
-      deps.onDue();
-    };
+  /** 公開の文の結果を残す */
+  const finish = async ({ session_id, request_id, repository_id }: GithubSend, outcome: "done" | "failed" | "refused", result: Pick<GithubSendResult, "url" | "problem">): Promise<void> => {
+    results = [...results, { session_id, request_id, ...result }];
+    await record({ session_id, repository_id, kind: "publication", outcome });
+    deps.onDue();
+  };
+
+  /** 本人が確定した文を出す。出す直前に、宛先と公開の範囲が読んだときのままかを確かめる。送ったか分からなければ結果を送らず、送り直さない（API が check に回す） */
+  const publish = async (one: GithubSend): Promise<void> => {
+    const { session_id, repository, repository_id, visibility, publication } = one;
     const now = await repositoryAt(`/repositories/${repository_id}`).catch(() => null);
-    if (now === null) return await finish("failed", { url: null, problem: "failed" });
-    if (now.id !== repository_id || now.visibility !== visibility || now.name.toLowerCase() !== repository.toLowerCase()) return await finish("refused", { url: null, problem: "repository_changed" });
+    if (now === null) return await finish(one, "failed", { url: null, problem: "failed" });
+    if (now.id !== repository_id || now.visibility !== visibility || now.name.toLowerCase() !== repository.toLowerCase()) return await finish(one, "refused", { url: null, problem: "repository_changed" });
     const { path, body } = publication.action === "issue" ? { path: "issues", body: { title: publication.title, body: publication.body } } : { path: `issues/${publication.number}/comments`, body: { body: publication.body } };
     const forward: Forward = { service: "api", method: "POST", path: (name) => `/repos/${name}/${path}`, body: Buffer.from(JSON.stringify(body)) };
     const response = await send(forward, now.name, { accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "nd-runtime" }, REPOSITORY_TIMEOUT_MS, "manual").catch(() => undefined);
     // 送った後に答えが無いか、GitHub の側の失敗なら、出ているかもしれない
-    if (response === undefined || (response !== null && response.status >= 500)) return await finish("failed", { url: null, problem: "unknown" });
-    if (response?.ok !== true) return await finish("failed", { url: null, problem: "failed" });
+    if (response === undefined || (response !== null && response.status >= 500)) return await record({ session_id, repository_id, kind: "publication", outcome: "failed" });
+    if (response?.ok !== true) return await finish(one, "failed", { url: null, problem: "failed" });
     const created = createdShape.safeParse(await response.json().catch(() => null));
-    await finish("done", { url: created.success ? created.data.html_url : null, problem: null });
+    await finish(one, "done", { url: created.success ? created.data.html_url : null, problem: null });
+  };
+
+  /** 渡した後に、同じ題と本文で出たものの URL。1 件に決まらないか、読めなければ null。ほかの Issue とコメントの中身は、ここで照らすだけで残さない */
+  const find = async ({ repository_id, publication, since }: GithubCheck): Promise<string | null> => {
+    const now = await repositoryAt(`/repositories/${repository_id}`);
+    if (now === null) return null;
+    const path = publication.action === "issue" ? "issues?state=all&sort=created&direction=desc&" : `issues/${publication.number}/comments?`;
+    const read = postedShape.safeParse(await readJson(get(`/repos/${now.name}/${path}per_page=${POSTED_PAGE}&since=${encodeURIComponent(since)}`)));
+    // 1 ページに収まらなければ、ほかにもあるかもしれないので決めない
+    if (!read.success || read.data.length >= POSTED_PAGE) return null;
+    // GitHub の時刻は秒まで
+    const fromMs = Math.floor(Date.parse(since) / 1000) * 1000;
+    const found = read.data.filter((one) => one.pull_request === undefined && Date.parse(one.created_at) >= fromMs && (publication.action !== "issue" || one.title === publication.title) && plain(one.body ?? "") === plain(publication.body));
+    return found.length === 1 ? (found[0]?.html_url ?? null) : null;
+  };
+
+  /** 結果の届かない文を GitHub で探す。見つからなければ unknown を返し、本人に確かめてもらう */
+  const check = async (one: GithubCheck): Promise<void> => {
+    const url = await find(one).catch(() => null);
+    if (url !== null) return await finish(one, "done", { url, problem: null });
+    results = [...results, { session_id: one.session_id, request_id: one.request_id, url: null, problem: "unknown" }];
+    deps.onDue();
   };
 
   return {
@@ -247,14 +279,24 @@ export async function createGithubGate(deps: GithubGateDeps): Promise<GithubGate
       return { asks: asks.slice(0, GITHUB_ASK_BATCH_MAX), results: results.slice(0, GITHUB_ASK_BATCH_MAX), writes: writes.slice(0, GITHUB_WRITE_BATCH_MAX) };
     },
     settle: async (sent, answer) => {
-      asks = asks.filter((one) => !sent.asks.includes(one));
-      results = results.filter((one) => !sent.results.includes(one));
-      if (sent.writes.length > 0) {
-        writes = writes.filter((one) => !sent.writes.includes(one));
-        await deps.store.save(writes);
+      const isFresh = ({ request_id }: GithubSend): boolean => !handling.has(request_id) && !results.some((one) => one.request_id === request_id);
+      const publications = answer.publications.filter(isFresh);
+      const checks = (answer.checks ?? []).filter(isFresh);
+      const taken = [...publications, ...checks].map((one) => one.request_id);
+      for (const id of taken) handling.add(id);
+      try {
+        asks = asks.filter((one) => !sent.asks.includes(one));
+        results = results.filter((one) => !sent.results.includes(one));
+        if (sent.writes.length > 0) {
+          writes = writes.filter((one) => !sent.writes.includes(one));
+          await deps.store.save(writes);
+        }
+        grants = new Set(answer.grants.map((grant) => grantKey(grant.session_id, grant.repository_id)));
+        for (const one of publications) await publish(one);
+        for (const one of checks) await check(one);
+      } finally {
+        for (const id of taken) handling.delete(id);
       }
-      grants = new Set(answer.grants.map((grant) => grantKey(grant.session_id, grant.repository_id)));
-      for (const one of answer.publications) await publish(one);
     },
   };
 }

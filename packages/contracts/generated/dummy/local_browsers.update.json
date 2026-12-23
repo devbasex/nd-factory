@@ -1,0 +1,58 @@
+{
+  "operation": "local_browsers.update",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+        "name": "acme の Chrome",
+        "os": "macos",
+        "public_key": "B11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "origins": [
+          "https://staging.example.com"
+        ],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": "2026-01-02T00:00:00.000Z",
+        "version": 2
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

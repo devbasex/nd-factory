@@ -249,9 +249,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
 // repository_prepare はプロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）。
 // current_settings は「設定の案」の今の設定に足した値の読み取り（#2183。知らせない版は知らない項目で応答の全体を読めないので、足した値を載せない）。
+// github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -992,10 +993,15 @@ export type GithubRequestsRequest = z.infer<typeof githubRequestsRequest>;
 /** 本人が読んで確定した文。1 回だけ渡し、応答が届かなくても渡し直さない（二重に出さない） */
 export const githubSend = z.strictObject({ ...githubTarget.shape, publication: githubPublication });
 export type GithubSend = z.infer<typeof githubSend>;
+/** 渡した後に結果が届かない文。GitHub を読むだけで、送り直さない。since は文を渡した時刻で、これより前からあるものは数えない */
+export const githubCheck = z.strictObject({ ...githubSend.shape, since: utcDateTime });
+export type GithubCheck = z.infer<typeof githubCheck>;
 export const githubRequestsResponse = z.strictObject({
   // このマシンで今効いている、書き込み先の許可の全部。nd ランタイムは持っている許可をこれに置き換える
   grants: z.array(z.strictObject({ session_id: idOf("ses"), repository_id: githubRepositoryId })),
   publications: z.array(githubSend).max(GITHUB_ASK_BATCH_MAX),
+  // github_check を知らせた nd ランタイムにだけ載せる。結果が届くまで、同じ文を何度でも渡す
+  checks: z.array(githubCheck).max(GITHUB_ASK_BATCH_MAX).optional(),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type GithubRequestsResponse = z.infer<typeof githubRequestsResponse>;

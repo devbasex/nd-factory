@@ -3,7 +3,7 @@ import { answerCodec, answeredDigestCodec, approvalCodec, approvalRefCodec, mate
 import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
@@ -119,6 +119,7 @@ export const TABLES = defineTables([
       // 委任の最後に使った時刻（委任の行と分ける。決定 10）
       { name: "delegation_used", skPattern: new RegExp(`^DELEGATION_USED#${ID}$`), codec: delegationUsedCodec, writes: "overwrite" },
       { name: "allowed_domain", skPattern: /^ALLOWED_DOMAIN#.+$/, codec: allowedDomainCodec, writes: "overwrite" },
+      { name: "local_browser", skPattern: new RegExp(`^LOCAL_BROWSER#${ID}$`), codec: localBrowserCodec, writes: "overwrite" },
     ],
   }),
   table("teams", {

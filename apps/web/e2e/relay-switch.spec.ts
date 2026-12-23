@@ -190,3 +190,41 @@ test("つながりの分からない会話を開くと、停止中や再開と�
   await expect(composer).toContainText("停止中のセッションです", READ);
   await expect(link).toHaveCount(0);
 });
+
+test.describe("切り替わった会話のタブ（#1962）", () => {
+  test.skip(({ viewport }) => viewport!.width < 1024, "会話のタブを並べられる幅だけで見る");
+
+  const chatTabs = (page: Page) => page.locator('.nd-panels [data-layout-tab="chat"]');
+  const listed = (page: Page, id: string) => page.locator(`.nd-sessions [data-local-session="${id}"]`).getByRole("link");
+  const composer = (page: Page) => page.locator("main .nd-composer-box textarea");
+
+  test("前に開いたタブがあれば、一覧でも、前と今のどちらの会話の URL でも、そのタブへ移るだけで、固定・位置・書きかけが残る。進捗のパネルも同じ会話を出す", async ({ page }) => {
+    const world = started();
+    world.others = [sessionRow({ session_id: "other-1", name: "別の仕事" })];
+    await open(page, world);
+    await composer(page).fill("書きかけの指示");
+    await listed(page, "other-1").click();
+    await expect(chatTabs(page)).toHaveText(["請求の直し", "別の仕事"]);
+
+    switchOver(world, "organizer-1", "next-1", 1, [handover(11), reply("a-1", "続きの応答")]);
+    await expect(listed(page, "next-1")).toBeVisible(READ);
+    await listed(page, "next-1").click();
+    await expect(page).toHaveURL(/\/sessions\/next-1$/);
+    await expect(flow(page)).toContainText("続きの応答", READ);
+    await expect(composer(page)).toHaveValue("書きかけの指示");
+    await expect(chatTabs(page)).toHaveText(["請求の直し", "別の仕事"]);
+    await expect(chatTabs(page).first()).not.toHaveAttribute("data-preview");
+
+    // 開き直しても、どちらの会話の URL でも、覚えた配置の同じタブに出る
+    for (const id of ["next-1", "organizer-1"]) {
+      await page.goto(urlOf().replace("organizer-1", id));
+      await expect(flow(page)).toContainText("続きの応答", READ);
+      await expect(chatTabs(page)).toHaveText(["請求の直し", "別の仕事"], READ);
+      await expect(composer(page)).toHaveValue("書きかけの指示");
+    }
+    // 今の会話の URL で開いた進捗も、同じタブの会話が描く
+    await page.goto(`${urlOf().replace("organizer-1", "next-1")}?panel=queue`);
+    await expect(page.locator('[data-part="progress-of"]')).toContainText("請求の直し", READ);
+    await expect(chatTabs(page)).toHaveText(["請求の直し", "別の仕事"]);
+  });
+});

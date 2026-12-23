@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e421";
-const URL = "https://github.com/acme/oss-kit/issues/12";
+const ISSUE_URL = "https://github.com/acme/oss-kit/issues/12";
 const GRANT = "01935b4e-7c2a-7d10-8f3e-00000000f501";
 const PUBLISH = "01935b4e-7c2a-7d10-8f3e-00000000f502";
 
@@ -60,6 +60,8 @@ function world(rows: Row[], mission = true): LocalWorld {
   w.replies["github_requests.answer"] = (item: Row) => {
     const row = rows.find((one) => one["request_id"] === item["request_id"])!;
     const read = item["read"] as Row | null;
+    const checked = { posted: "sent", not_posted: "asked" }[String(item["decision"])];
+    if (checked !== undefined) return { ok: true, item: Object.assign(row, { state: checked, problem: null }) };
     Object.assign(row, { state: item["decision"] === "deny" ? "denied" : read === null ? "allowed" : "sending" }, read === null ? {} : { publication: read["publication"] });
     return { ok: true, item: row };
   };
@@ -117,7 +119,7 @@ test("書き込み先を許可すると確認なしで効き、後から取り�
 });
 
 test("出せた文と断った依頼だけの会話では、末尾に何も出さず、「⋯」から見返せる", async ({ page }) => {
-  const w = world([publicationRow({ state: "sent", url: URL }), requestRow(GRANT, { state: "denied" })]);
+  const w = world([publicationRow({ state: "sent", url: ISSUE_URL }), requestRow(GRANT, { state: "denied" })]);
   await open(page, w);
   await expect(page.locator(".nd-chat")).toBeVisible();
   await readOnce(w);
@@ -125,7 +127,7 @@ test("出せた文と断った依頼だけの会話では、末尾に何も出�
   const settled = dialog.locator('[data-part="github-settled"]');
   await expect(settled).toContainText("出しました");
   await expect(settled).toContainText("断りました");
-  await expect(settled.getByRole("link", { name: "GitHub で開く" })).toHaveAttribute("href", URL);
+  await expect(settled.getByRole("link", { name: "GitHub で開く" })).toHaveAttribute("href", ISSUE_URL);
   await expect(tail(page)).toHaveCount(0);
 });
 
@@ -136,11 +138,11 @@ for (const [problem, text] of [
   test(`出せなかった行（${problem}）は「閉じる」まで残り、閉じると読み直しても別の端末でも出ず、「⋯」から見返せる`, async ({ page, browser }) => {
     const w = world([publicationRow({ state: "failed", problem })]);
     await open(page, w);
-    const row = tail(page).getByRole("region", { name: "acme/oss-kit へ出す文" });
+    const row = tail(page).getByRole("region", { name: "acme/oss-kit へ出す Issue「README の手順が古い」" });
     await expect(row).toContainText(text);
     await page.reload();
     await expect(row).toContainText(text);
-    await row.getByRole("button", { name: "閉じる: acme/oss-kit へ出す文" }).click();
+    await row.getByRole("button", { name: "閉じる: acme/oss-kit へ出す Issue「README の手順が古い」" }).click();
     await expect(row).toHaveCount(0);
 
     // 同じ端末の再読み込みと、何も持たない別の端末。どちらも、一覧を読み終えた印にダイアログの中身を待つ
@@ -182,16 +184,60 @@ test("公開のリポジトリへ出す文は、読んだ印を付けるまで�
   await expect(card).toHaveCount(0);
   expect(answers(w)).toEqual([expect.objectContaining({ request_id: PUBLISH, decision: "allow", read: { visibility: "public", publication: { action: "issue", title: "README の手順が古い", body } } })]);
 
-  await expect(tail(page).getByRole("region", { name: "acme/oss-kit へ出す文" })).toContainText("送信中");
+  await expect(tail(page).getByRole("region", { name: "acme/oss-kit へ出す Issue「README の手順が古い」" })).toContainText("送信中");
 
   // PC が出し終えると、GitHub で開くリンクが出て、しばらくすると末尾から外れる
-  Object.assign(rows[0]!, { state: "sent", url: URL });
+  Object.assign(rows[0]!, { state: "sent", url: ISSUE_URL });
   await page.clock.runFor(6_000);
-  const sent = tail(page).getByRole("region", { name: "acme/oss-kit へ出す文" });
+  const sent = tail(page).getByRole("region", { name: "acme/oss-kit へ出す Issue「README の手順が古い」" });
   await expect(sent).toContainText("出しました");
-  await expect(sent.getByRole("link", { name: "GitHub で開く" })).toHaveAttribute("href", URL);
+  await expect(sent.getByRole("link", { name: "GitHub で開く" })).toHaveAttribute("href", ISSUE_URL);
   await page.clock.runFor(70_000);
   await expect(tail(page)).toHaveCount(0);
+});
+
+test("同じリポジトリへの文が並んでも、題か番号で見分けられる", async ({ page }) => {
+  const sent = { state: "sent", url: ISSUE_URL };
+  await open(page, world([publicationRow(sent), publicationRow({ ...sent, request_id: `${PUBLISH.slice(0, -1)}3`, publication: { action: "issue", title: "リンクが切れている", body: "a" } }), publicationRow({ ...sent, request_id: `${PUBLISH.slice(0, -1)}4`, publication: { action: "comment", number: 7, body: "b" } })]));
+  const settled = (await openDialog(page, "GitHub への書き込み")).locator('[data-part="github-settled"]');
+  for (const name of ["acme/oss-kit へ出す Issue「README の手順が古い」", "acme/oss-kit へ出す Issue「リンクが切れている」", "acme/oss-kit の #7 へ出すコメント"]) await expect(settled.getByRole("listitem").filter({ hasText: name })).toHaveCount(1);
+});
+
+test("出せたか分からない文は、確かめる先のリンクと 2 つの操作を会話の末尾に出し、答えると片付くか、もう一度出せる", async ({ page }) => {
+  const unknown = { state: "failed", problem: "unknown" };
+  const title = `長い題 ${"a".repeat(200)}`;
+  const w = world([publicationRow({ ...unknown, publication: { action: "issue", title, body: "a" } }), publicationRow({ ...unknown, request_id: `${PUBLISH.slice(0, -1)}4`, publication: { action: "comment", number: 7, body: "b" } })]);
+  await open(page, w);
+  const issue = tail(page).getByRole("region", { name: "へ出す Issue" });
+  const comment = tail(page).getByRole("region", { name: "#7 へ出すコメント" });
+  await expect(issue).toBeVisible();
+  await expect(issue).toContainText("出せたか不明");
+  await expect(tail(page)).not.toContainText("出せませんでした");
+  expect(await tail(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const href = new URL((await issue.getByRole("link", { name: "GitHub で確認する" }).getAttribute("href"))!);
+  expect(href.origin + href.pathname).toBe("https://github.com/acme/oss-kit/issues");
+  expect(href.searchParams.get("q")).toBe(`is:issue in:title "${title.slice(0, 200)}"`);
+  await expect(comment.getByRole("link", { name: "GitHub で確認する" })).toHaveAttribute("href", "https://github.com/acme/oss-kit/issues/7");
+
+  await comment.getByRole("button", { name: /^出ていた/ }).click();
+  await expect(comment).toContainText("出しました");
+  await expect(comment.getByRole("button")).toHaveCount(0);
+  await issue.getByRole("button", { name: /^出ていなかった/ }).click();
+  const card = page.getByRole("region", { name: "公開のリポジトリ acme/oss-kit へ出す文" });
+  await expect(card.getByLabel("タイトル")).toHaveValue(title);
+  await expect(card.getByRole("button", { name: "この文で出す" })).toBeDisabled();
+  expect(answers(w)).toMatchObject([{ decision: "posted", read: null }, { decision: "not_posted", read: null }]);
+});
+
+test("出せたか分からない文を閉じた後も、「⋯」から確かめた答えを選べる", async ({ page }) => {
+  const w = world([publicationRow({ state: "failed", problem: "unknown", dismissed: true })]);
+  await open(page, w);
+  const settled = (await openDialog(page, "GitHub への書き込み")).locator('[data-part="github-settled"]');
+  await expect(settled).toContainText("出せたか不明");
+  await expect(settled.getByRole("link", { name: "GitHub で確認する" })).toBeVisible();
+  await settled.getByRole("button", { name: /^出ていた/ }).click();
+  await expect(settled).toContainText("出しました");
+  expect(answers(w)).toMatchObject([{ decision: "posted", read: null }]);
 });
 
 test("ミッションでないセッションでは、依頼を読まず、カードを出さない", async ({ page }) => {

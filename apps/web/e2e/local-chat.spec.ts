@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { closePanel } from "./support/panel.ts";
 
-// 会話のページの読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
+// 会話のページの読み方と入力（#618）。Enter での送信・変換中の Enter・会話の横のパネルの開閉と読んでいた位置・下へ戻るボタン
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -120,7 +120,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/panel=/);
-  // パネルの配置では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは会話の横に見えたまま（panel-layout.md の「URL と戻る」）
+  // 会話の横にパネルが並ぶ幅では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは見えたまま（panel-layout.md の「URL と戻る」）
   await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);

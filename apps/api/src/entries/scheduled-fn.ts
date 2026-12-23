@@ -370,7 +370,7 @@ async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: (
     }
     if (pending) return "partial";
     const pk = `USER#${userId}`;
-    // 表 users（委任・許可されたドメイン・つなぐ流れ）・notices（通知と通知先）・secrets（利用者のシークレット）の利用者の区切りを消してから、表 local の区切りを消す
+    // 表 users（委任・許可されたドメイン・手元の Chrome・つなぐ流れ）・notices（通知と通知先）・secrets（利用者のシークレット）の利用者の区切りを消してから、表 local の区切りを消す
     if ((await purgeOwned(deps, userId, USER_TABLES, remainingMs)) === "partial") return "partial";
     if ((await purgePartition(deps, pk, "PURGE_USER", remainingMs)) === "partial") return "partial";
     // 最後に利用者の削除待ちの行を消す

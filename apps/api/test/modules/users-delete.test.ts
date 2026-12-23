@@ -1,6 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { allowedDomainCodec, cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { allowedDomainCodec, cognitoSubjectCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import type { CognitoAdmin } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
@@ -87,8 +87,12 @@ function seedUser(table: FakeTable): void {
   );
   table.seed("users", writeRow(loginSubjectCodec, { ...meta, version: 1, user_id: USER, idp: "google", subject: SUBJECT, cognito_sub: COGNITO_SUB, bound_auth_time: AT }));
   table.seed("users", writeRow(cognitoSubjectCodec, { ...meta, version: 1, cognito_sub: COGNITO_SUB, cognito_username: USERNAME, idp: "google", subject: SUBJECT, user_id: USER, bound_auth_time: AT }));
-  // 定期ジョブが消す行（許可されたドメイン・通知先・最終閲覧時刻）
+  // 定期ジョブが消す行（許可されたドメイン・手元の Chrome・通知先・最終閲覧時刻）
   table.seed("users", writeRow(allowedDomainCodec, { ...meta, version: 1, user_id: USER, domain: "example.com", created_at: AT }));
+  table.seed(
+    "users",
+    writeRow(localBrowserCodec, { ...meta, version: 1, local_browser_id: id("lbr", 1), user_id: USER, name: "macOS の Chrome", os: "macos", public_key: `B${"A".repeat(86)}`, origins: ["https://staging.example.com"], created_at: AT }),
+  );
   table.seed("notices", { pk: `USER#${USER}`, sk: "DEST#dst_1", schema_version: 1, label: EMAIL });
   table.seed("local", { pk: `USER#${USER}`, sk: "LOCAL_READ", schema_version: 1 });
   table.seed("secrets", { pk: `HOLDER#${USER}`, sk: "SECRET#sec_1", schema_version: 1 });

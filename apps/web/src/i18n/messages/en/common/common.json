@@ -104,6 +104,7 @@
   "feature_flag": {
     "notice_web_push": "Send Web Push notifications",
     "notice_slack": "Send Slack notifications",
-    "settings_backup": "Back up settings to ndf-home"
+    "settings_backup": "Back up settings to ndf-home",
+    "local_browser": "Let AI operate Chrome on your PC"
   }
 }

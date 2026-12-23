@@ -34,6 +34,7 @@ import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
+import { createLocalBrowserHandlers } from "../modules/local-browsers/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
@@ -341,6 +342,7 @@ export function createApiHandlers(
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
     ...createAllowedDomainHandlers(),
+    ...createLocalBrowserHandlers(notices.flags),
     ...createTeamHandlers({
       clock: deps.clock,
       // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
