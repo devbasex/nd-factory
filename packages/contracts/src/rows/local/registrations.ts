@@ -7,7 +7,7 @@ import { ownerName } from "./shared.ts";
 
 // マシンの登録と、止めたキーの行
 
-// コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。フロントが作り、期限の後に TTL で消える（machines.md の「コマンド 1 つの登録」）。
+// コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。フロントが作り、期限の後に TTL で消える（machine-setup.md の「コマンド 1 つの登録」）。
 // マシンの ID は作るときに決め、登録が終わればその ID でマシンの行を作る（更新では今のマシンの ID を existing_machine_id に持つ）。
 // 状態: 待っている waiting → 見つかった found → 登録した confirmed・更新した updated。断った declined・確認コードを 3 回違えた failed で閉じる。
 // 登録コードと確認コードは要約値だけを持つ
@@ -18,6 +18,8 @@ export const machineOs = z.enum(["macos", "linux", "wsl"]);
 export type MachineOs = z.infer<typeof machineOs>;
 // 確認コードを違えてよい回数
 export const CONFIRM_ATTEMPTS_MAX = 3;
+// 登録を案内しているセッション。machine_id は、そのセッションが動いているマシン
+export const registrationGuide = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses") });
 export const registrationRow = overwriteRow(1, {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
@@ -32,6 +34,8 @@ export const registrationRow = overwriteRow(1, {
   os: machineOs.optional(),
   // 登録済みのマシンで打ったときの、そのマシンの ID
   existing_machine_id: idOf("mch").optional(),
+  // ミッションのセッションの会話の案内から始めた登録の、そのセッション。最初につながったとき、その会話へ知らせる（api.md の「会話の案内で PC を追加する」）
+  guide: registrationGuide.optional(),
   failed_attempts: z.int().min(0).max(CONFIRM_ATTEMPTS_MAX),
   expires_at: utcDateTime,
   created_at: utcDateTime,

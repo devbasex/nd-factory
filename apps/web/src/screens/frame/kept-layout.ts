@@ -4,7 +4,7 @@ import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
-// 左ペインの開閉と幅と、選んだ中身も同じ値に置く（detail/web-routes.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトと「初めの配置に戻す」でも残し、版が違っても読む。
+// 左ペインの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトと「初めの配置に戻す」でも残し、版が違っても読む。
 // 覚えるのは組の木・割合・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;

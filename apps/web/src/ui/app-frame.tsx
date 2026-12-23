@@ -35,7 +35,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
+// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;

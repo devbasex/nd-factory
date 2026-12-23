@@ -48,7 +48,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
@@ -82,15 +82,15 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - 計算は `packages/contracts/scripts/git-version.ts`（コミットの時刻）と `apps/nd-runtime/scripts/bundle.ts`（中身の比べ）が行い、形は `packages/contracts/src/version.ts` の 1 か所が持つ
 - 組み立てには Git の履歴の全部が要る。取れなければ、誤ったバージョンを作らずに準備の段が失敗する
 
-サービスのバージョンとコミットの番号は、`2026.12.16-2230+0123456789ab` の形で組み立てのときに埋め、フロントは [設定のいちばん下](web-screens.md#設定) に、API は [応答のヘッダー](api.md#応答に載せるバージョン) に出す。
+サービスのバージョンとコミットの番号は、`2026.12.16-2230+0123456789ab` の形で組み立てのときに埋め、フロントは [設定のいちばん下](web-settings.md#設定) に、API は [応答のヘッダー](api.md#応答に載せるバージョン) に出す。
 
 フロントでは、nd-factory のバージョンと NDF のバージョンを、名前を付けて次の所に出す。2 つを取り違えないためである。NDF のバージョンは会話ごとの値で、最後のハートビートが載せた値を `local_sessions.list` の `ndf_version` で返す。NDF を更新した後のハートビートで新しい値に替わり、載せなくなった会話には前の値を残さない。
 
 | 置き場 | 出すもの | 理由 |
 | --- | --- | --- |
-| PC とタブレットの [下端の帯](web-routes.md#ナビゲーション) の右端 | `nd-factory 2026.12.20-1733 ・ NDF 12.4.29`。NDF は開いている会話の値で、会話を開いていないか値が届いていなければ nd-factory だけ | どのページからも、何も押さずに見える |
+| PC とタブレットの [下端の帯](web-navigation.md#ナビゲーション) の右端 | `nd-factory 2026.12.20-1733 ・ NDF 12.4.29`。NDF は開いている会話の値で、会話を開いていないか値が届いていなければ nd-factory だけ | どのページからも、何も押さずに見える |
 | [会話の状態](local-conversation.md)の「詳しく」 | その会話の NDF のバージョン | 帯の無いスマートフォンでも見られ、会話ごとの違いを確かめられる |
-| [設定のいちばん下](web-screens.md#設定) | `nd-factory 2026.12.20-1733（コミット 0123456789ab）` | 2 つのバージョンを取り違えない |
+| [設定のいちばん下](web-settings.md#設定) | `nd-factory 2026.12.20-1733（コミット 0123456789ab）` | 2 つのバージョンを取り違えない |
 
 - 帯にはコミットの番号を出さない。幅を使うわりに、ふだんは要らない
 - 帯の幅が足りなければ、バージョンを先に隠し、つながり・マシン・使用率を残す。`ui.css` の `.nd-bar` が、バージョンの文字を欄の 2 行目へ送って隠す。ほかの値と同じく、つながらない間は出さない
@@ -126,7 +126,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | `staging-screen` | 検証環境のフロント。検証用の利用者でサインインして操作する | Playwright。サインインの値は環境変数が指すファイルにだけ置く。詳しくは [検証環境のフロントの確かめ](verify-browser.md) |
 | `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ。マージの後は `main` の定期か手動の回で確かめる（`main` への push では `ci` が動かない。[main の定期の全体の実行](ci.md#main-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
 | `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`main` への push で動く `leak-check-push` などのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
-| `session-approvals` | nd ランタイムがセッションのコンテナからフロントへ送る承認待ち・問い合わせの行の数と重なりを、フロントの「承認待ち・問い合わせ」と照らす。`nd-approvals answer`・`escalate`・`withdraw` の返しが `docker exec` と共有の場所 `/nd-relay` を通って API に届いたかも確かめる。サーバーの側の重ね合わせとフロントの描き方は見えない | 動いているセッションのコンテナの中で [`nd-approvals`](session-containers.md#承認の行を確かめる) を打って読むだけ。返しが届いたかは、`nd-approvals stats --days 7` の返しの種類ごとの数と、[捌きの控え](decisions.md#バトラーに替える)（`/work/.nd/triage/ledger.jsonl`）の各行の `action` と `at` を読んで確かめる。期間の中に行の無い返しは通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない。コンテナが無い・`nd-approvals` が見つからない（nd ランタイムが古い）・`nd-approvals` が 1 で終わるときは、届く手段が無いとして止める |
+| `session-approvals` | nd ランタイムがセッションのコンテナからフロントへ送る承認待ち・問い合わせの行の数と重なりを、フロントの「承認待ち・問い合わせ」と照らす。`nd-approvals answer`・`escalate`・`withdraw` の返しが `docker exec` と共有の場所 `/nd-relay` を通って API に届いたかも確かめる。サーバーの側の重ね合わせとフロントの描き方は見えない | 動いているセッションのコンテナの中で [`nd-approvals`](session-claude.md#承認の行を確かめる) を打って読むだけ。返しが届いたかは、`nd-approvals stats --days 7` の返しの種類ごとの数と、[捌きの控え](decisions.md#バトラーに替える)（`/work/.nd/triage/ledger.jsonl`）の各行の `action` と `at` を読んで確かめる。期間の中に行の無い返しは通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない。コンテナが無い・`nd-approvals` が見つからない（nd ランタイムが古い）・`nd-approvals` が 1 で終わるときは、届く手段が無いとして止める |
 | `session-container` | 検証用の利用者の PC（arm64 と x86_64）で動くセッションのコンテナの中で起きること。[動いているセッションへ後から渡した](secrets.md#動いているセッションへ後から渡す) シークレットと、それで本物の配布元から入る [クラウドの CLI](session-images.md#クラウドの-cli) を確かめる | `staging-screen` と同じログインでフロントからセッション（名前の頭が `ndf-verify-`）を始め、作り物の値のシークレットを「シークレットを渡す」で渡し、会話で Claude にコマンドを打たせて出力を読む。「シェルを開く」のコマンドは、会話の環境変数を引き継がない対話のシェル（`env -i … bash -i`）を作業フォルダーで起こさせて再現する。終わりに始めたセッションと登録したシークレットを消す。PC がつながっていない・2 つのアーキテクチャがそろわない・会話が答えないときは、届く手段が無いとして止める |
 | `github-leak-check` | 非公開の検査の成功のステータスと、それが無ければ `main` へマージできないこと。使わなくなった検査で、[消す Pull Request](leak-check.md#使わなくなった非公開の検査) で一緒に外す | `gh`。非公開リポジトリの名前は環境変数 `VERIFY_LEAK_CHECK_REPO` から受ける。書く操作は起動のワークフローの手での起動だけ |
 

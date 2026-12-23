@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -51,6 +52,9 @@ const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: ""
 
 /** 偽の Docker のイメージの ID。タグごとに別のイメージとみなす */
 const imageId = (tag: string): string => `sha256:${tag}`;
+
+/** 版を答え、打った引数を `name` に続けて出す、偽の nd ランタイムの配布物 */
+const RUNTIME_TEXT = (name: string): string => `const args = process.argv.slice(2);\nconsole.log(args[0] === "--version" ? "1" : ["${name}", ...args].join(" "));\n`;
 
 /** 偽の Docker。コンテナ・ボリューム・イメージを持ち、本物と同じく、同じ名前の 2 つ目を拒む。session.sh の手順の結果は `scripts` で替える */
 function fakeDocker() {
@@ -414,6 +418,55 @@ describe("始める・停止・再開・削除", () => {
     // 前の版で始めたコンテナにも、足りない statusLine の設定が入る
     expect(refreshes(docker)[1]?.join(" ")).toContain("hook-install");
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
+  });
+
+  describe("入れ替えた後の写しの見回り（#2104）", () => {
+    const COPY = "/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs";
+    const IMAGE = "/opt/nd-session/nd-runtime.mjs";
+    const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+    /** 写しを今の版に入れ替えた後、写しの中身を `copy` にして（null なら消して）2 回見回る。写しを置いた回数と、記録に残した理由を返す */
+    const patrol = async (copy: string | null) => {
+      const docker = fakeDocker();
+      const files = new Map([[IMAGE, "// image"]]);
+      const problems: string[] = [];
+      const contents: (string | undefined)[] = [];
+      const runner: CommandRunner = async (args, opts) => {
+        const paths = args.slice(args.indexOf("sha256sum") + 1);
+        if (args.includes("sha256sum")) return { code: paths.every((path) => files.has(path)) ? 0 : 1, stdout: paths.flatMap((path) => (files.has(path) ? [`${sha256(files.get(path)!)}  ${path}\n`] : [])).join(""), stderr: "" };
+        if (args.includes(COPY)) {
+          contents.push(opts?.input);
+          files.set(COPY, opts?.input ?? "");
+        }
+        return await docker.runner(args, opts);
+      };
+      const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+      const beat = async () => {
+        m.refreshHooks([{ session_id: SES, state: "running" }]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      m.refreshHooks([{ session_id: SES, state: "running" }]);
+      await vi.waitFor(() => expect(contents).toEqual(["// runtime"]));
+      await beat();
+      if (copy === null) files.delete(COPY);
+      else files.set(COPY, copy);
+      await beat();
+      await vi.waitFor(() => expect(contents.length).toBe(copy === "export {};\n" ? 2 : 1));
+      await beat();
+      return { placed: contents, problems, copy: files.get(COPY) };
+    };
+
+    it("置いた版ともイメージの版とも違えば、今の版に置き直し、記録に残す", async () => {
+      expect(await patrol("export {};\n")).toEqual({ placed: ["// runtime", "// runtime"], problems: ["session_hook_broken"], copy: "// runtime" });
+    });
+
+    it.each([
+      ["置いた版のまま", "// runtime"],
+      ["イメージの版", "// image"],
+      ["まだ無い", null],
+    ])("写しが%sなら、置き直さない", async (_name, copy) => {
+      expect(await patrol(copy)).toMatchObject({ placed: ["// runtime"], problems: [] });
+    });
   });
 
   it("動いているコンテナの手順と claude の入口も、起動し直さずに今の版へ入れ替える。失敗したら次に試し直す（#1099）", async () => {
@@ -2862,7 +2915,7 @@ describe("共有文書の置き場（#862）", () => {
     expect([done.status, done.stderr]).toEqual([0, ""]);
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual(place("acme/shared"));
     expect((await stat(entry)).mode & 0o777).toBe(0o755);
-    expect(await readFile(entry, "utf8")).toBe('#!/bin/sh\nexec node "/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs" nd-doc "$@"\n');
+    expect(await readFile(entry, "utf8")).toBe('#!/bin/sh\nexec bash /opt/nd-session/session.sh runtime nd-doc "$@"\n');
   });
   it("ハートビートの応答の置き場を、動いているセッションへ置く。相談のセッションは載らないので置かない", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
@@ -3813,20 +3866,58 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const entry = join(root, "nd-approvals");
     const runtime = join(root, ".nd", "home", ".local", "state", "nd-runtime", "nd-runtime.mjs");
     await mkdir(dirname(runtime), { recursive: true });
-    await writeFile(runtime, 'console.log(process.argv.slice(2).join(" "));\n');
+    await writeFile(runtime, RUNTIME_TEXT("copy"));
     const sh = async (args: string[], cwd?: string): Promise<string> =>
       await new Promise((resolve, reject) => execFile("bash", args, { ...(cwd === undefined ? {} : { cwd }), env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_APPROVALS_ENTRY: entry } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
     await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "approvals-entry"]);
     await mkdir(join(root, "elsewhere"));
-    expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
+    expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("copy nd-approvals\n");
     // 「ndf-home」の相談で使う nd-secret-transfer も、同じ場所に置く（#1505）
-    expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("nd-secret-transfer scan\n");
+    expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("copy nd-secret-transfer scan\n");
     // ミッションのセッションで使う nd-settings も、同じ場所に置く（#2078）
-    expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("nd-settings show\n");
+    expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("copy nd-settings show\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
-    expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("nd-storage kept st-0123456789\n");
+    expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // ミッションのセッションから別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
-    expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("nd-session-message S12 --no-name\n");
+    expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
+  });
+
+  describe("入口のコマンドの切り替え（#2104）", () => {
+    /** 写しとイメージの版を置き（null なら置かない）、nd-doc・nd-approvals・nd-storage の入口をそれぞれ打つ */
+    const callEntries = async (copy: string | null, image: string | null) => {
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      const [runtime, imageRuntime, bin] = [join(root, ".nd/home/.local/state/nd-runtime/nd-runtime.mjs"), join(root, "image.mjs"), join(root, "bin")];
+      await mkdir(dirname(runtime), { recursive: true });
+      await mkdir(bin, { recursive: true });
+      if (copy !== null) await writeFile(runtime, copy);
+      if (image !== null) await writeFile(imageRuntime, image);
+      const opts = { encoding: "utf8", env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_IMAGE_RUNTIME: imageRuntime, ND_APPROVALS_ENTRY: join(bin, "nd-approvals") } } as const;
+      expect(spawnSync("bash", [script, "approvals-entry"], opts).status).toBe(0);
+      // nd-doc の入口は、nd ランタイムがコンテナへ渡す文から作る
+      const docker = fakeDocker();
+      manager(docker).placeDocuments([{ session_id: SES, place: { web_origin: "https://nd.example.com", team_id: TEAM, project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo: null } }], [{ session_id: SES, state: "running" }]);
+      const text = docker.calls.flat().find((arg) => arg.startsWith("#!/bin/sh"))!;
+      await writeFile(join(bin, "nd-doc"), text.replace("/opt/nd-session/session.sh", `"${script}"`), { mode: 0o755 });
+      return ["nd-doc", "nd-approvals", "nd-storage"].map((name) => {
+        const done = spawnSync(join(bin, name), ["a b"], opts);
+        return { name, status: done.status, stdout: done.stdout, stderr: done.stderr };
+      });
+    };
+
+    it.each([
+      ["中身の無い配布物", "export {};\n"],
+      ["途中で切れた配布物", "console.log("],
+      ["無い", null],
+    ])("写しが動かなければ（%s）、イメージの版で動く", async (_name, copy) => {
+      for (const { name, status, stdout } of await callEntries(copy, RUNTIME_TEXT("image"))) expect([status, stdout]).toEqual([0, `image ${name} a b\n`]);
+    });
+
+    it("写しもイメージの版も動かなければ、理由を出して 0 でない終了コードで終わる", async () => {
+      for (const { name, status, stdout, stderr } of await callEntries("export {};\n", "export {};\n")) {
+        expect([status, stdout]).toEqual([1, ""]);
+        expect(stderr).toContain(`${name} を実行できません`);
+      }
+    });
   });
 
   it.each([

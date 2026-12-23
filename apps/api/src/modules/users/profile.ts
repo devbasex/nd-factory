@@ -34,7 +34,7 @@ export const profileOf = (user: UserRow) => ({
   color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
 });
 
-// 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。session-containers.md の「対話の言語」）
+// 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。session-claude.md の「対話の言語」）
 export async function conversationLanguageOfUser(db: Db, userId: string): Promise<ConversationLanguage | null> {
   const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
   return user === null ? null : conversationLanguageOf(user.row);

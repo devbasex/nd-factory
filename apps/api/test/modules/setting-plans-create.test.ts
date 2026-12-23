@@ -158,12 +158,16 @@ describe("設定の案を書いて確定する", () => {
   it("変更の無い要求には、本人が見られる今の設定だけを返す", async () => {
     const w = setup();
     const id = await w.planned({ kind: "team_create", name: "acme-sales" });
+    // 会話がまだ届いていない
+    expect(await w.plan()).toMatchObject({ settings: { session: { machine_id: MCH, conversation_id: null } } });
+    w.talk();
     const result = await w.plan();
     // 経路の応答の形に合う
     expect(settingPlanResponse.safeParse({ result, request_interval_seconds: 60 }).success).toBe(true);
     expect(result).toEqual({
       result: "settings",
       settings: {
+        session: { machine_id: MCH, conversation_id: "organizer-1" },
         account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" },
         teams: [{ team_id: TEAM, name: "acme", my_role: "owner" }],
         projects: [{ project_id: PRJ, team_id: TEAM, name: "acme-web" }],

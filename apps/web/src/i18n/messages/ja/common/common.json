@@ -78,6 +78,10 @@
   "plans": {
     "unlimited": "上限なし"
   },
+  "secretField": {
+    "show": "入力した値を表示",
+    "hide": "入力した値を隠す"
+  },
   "copy": {
     "action": "コピー",
     "done": "コピーしました",
@@ -99,6 +103,7 @@
   },
   "feature_flag": {
     "notice_web_push": "Web Push の通知を送る",
-    "notice_slack": "Slack の通知を送る"
+    "notice_slack": "Slack の通知を送る",
+    "settings_backup": "設定の控えを ndf-home に書く"
   }
 }

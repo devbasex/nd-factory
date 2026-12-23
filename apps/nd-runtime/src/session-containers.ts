@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
@@ -91,7 +92,7 @@ const SESSION_USER = "node";
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
 export const REPOSITORY_LABEL = `${LABEL}.repository`;
-/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
+/** プロジェクトのイメージの起動の確かめ（project-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
@@ -112,8 +113,8 @@ const FORMER_COLLECTOR_IMAGE = "node:24-alpine";
 /** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口と、シークレットの読み込みのスクリプトを置く */
 const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && bash "$1" secrets-entry && exec bash "$1" claude-entry`;
 
-/** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
-const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
+/** `nd-doc` の入口。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、イメージの版を使う（session.sh の `runtime`） */
+const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
 
 /** `/tmp` の中身を消し、消せずに残った数と量（KB）を出す */
 const CLEAR_TMP = 'find /tmp -mindepth 1 -delete 2>/dev/null; echo "$(find /tmp -mindepth 1 2>/dev/null | wc -l) $(du -sk /tmp 2>/dev/null | cut -f1)"';
@@ -268,7 +269,8 @@ export type SessionManager = {
   /**
    * 動いているセッションのコンテナの hook と手順（session.sh）を、今の版に入れ替える。案内は、次に会話が切り替わったときから新しくなる。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
    * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
-   * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す。
+   * 入れ替えた後は、呼ばれるたびに写しの中身を確かめ、壊れていれば記録に `session_hook_broken` を残して置き直す
    */
   refreshHooks(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
@@ -294,12 +296,12 @@ export type SessionManager = {
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/session-containers.md の「短いセッション ID」）。
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/session-claude.md の「短いセッション ID」）。
    * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。
+   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
    * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。
    * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
    */
@@ -551,8 +553,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** 裏の見回りで用意した、プロジェクトのイメージの今のタグ。分からなければ null（片付けでプロジェクトのイメージに触れない） */
   let keptProjects: ReadonlySet<string> | null = null;
   let teams: readonly string[] = [];
-  /** hook を今の版に入れ替えたか、入れ替えているセッション */
-  const refreshed = new Set<string>();
+  /** hook を今の版に入れ替えたセッションと、置いた写しの SHA-256。入れ替えているか、写しを確かめている間は null */
+  const refreshed = new Map<string, string | null>();
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
   /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
@@ -788,7 +790,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  // ---- プロジェクトのイメージ（session-images.md の「プロジェクトのイメージ」） ----
+  // ---- プロジェクトのイメージ（project-images.md の「プロジェクトのイメージ」） ----
 
   /**
    * 主リポジトリ `repository` の宛て先のブランチの .ndf/session.Dockerfile を、GitHub のログインだけを渡した一時のコンテナで読む。
@@ -935,17 +937,42 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 動いているコンテナの hook ----
 
   const refreshHook = async (sessionId: string): Promise<void> => {
-    refreshed.add(sessionId);
+    refreshed.set(sessionId, null);
     try {
       const runtime = await readFile(deps.bundlePath);
       const { container } = sessionNames(sessionId, machineId);
       const result = await docker(["exec", "--interactive", container, "sh", "-c", REPLACE_HOOK, "sh", HOOK_RUNTIME, String(runtime.length)], { input: runtime.toString("utf8"), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
-      if (result.code === 0) return;
+      if (result.code === 0) {
+        settleHook(sessionId, createHash("sha256").update(runtime).digest("hex"));
+        return;
+      }
     } catch {
       // 下で、次の機会に試し直す
     }
     refreshed.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
+  };
+
+  /** 置いた写しの SHA-256 を覚える。待つ間にセッションが止まって印が消えていれば、消えたままにする */
+  const settleHook = (sessionId: string, placed: string): void => {
+    if (refreshed.has(sessionId)) refreshed.set(sessionId, placed);
+  };
+
+  /**
+   * 写しの中身が、置いたもの（SHA-256 が `placed`）ともイメージの版とも違えば、記録に残して置き直す（#2104）。
+   * イメージの版は、会話を起動する手順が写しにするので正しい。写しが無いか読めなければ、次の見回りに任せる
+   */
+  const keepHook = async (sessionId: string, placed: string): Promise<void> => {
+    refreshed.set(sessionId, null);
+    const result = await run(["exec", sessionNames(sessionId, machineId).container, "sha256sum", HOOK_RUNTIME, IMAGE_RUNTIME], SHORT_MS).catch(() => null);
+    const digestOf = (path: string) => result?.stdout.split("\n").find((line) => line.endsWith(`  ${path}`))?.split(" ")[0];
+    const copy = digestOf(HOOK_RUNTIME);
+    if (copy === undefined || copy === placed || copy === digestOf(IMAGE_RUNTIME)) {
+      settleHook(sessionId, placed);
+      return;
+    }
+    deps.onProblem("session_hook_broken");
+    await refreshHook(sessionId);
   };
 
   // ---- バトラー ----
@@ -1470,7 +1497,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /**
    * 今あるコンテナ。シークレットの置き場か相談のラベルが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
-   * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（session-images.md の「動いているセッション」）
+   * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（project-images.md の「動いているセッション」）
    */
   const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
     const found = await inspectContainer(names.container, i.session_id);
@@ -1967,8 +1994,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     refreshHooks: (sessions) => {
       for (const { session_id, state } of sessions) {
+        const placed = refreshed.get(session_id);
         if (state !== "running") refreshed.delete(session_id);
-        else if (!refreshed.has(session_id)) void refreshRunning(session_id);
+        else if (placed === undefined) void refreshRunning(session_id);
+        else if (placed !== null) void keepHook(session_id, placed);
       }
     },
     keepButlers: (sessions) => {

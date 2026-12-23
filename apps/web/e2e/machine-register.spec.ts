@@ -5,6 +5,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-s
 import { menuShape, smallTargets } from "./support/measure.ts";
 import { claudeAccounts, openNdfAuths } from "./support/mobile-screens.ts";
 import { CREATED_AT, goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
+import { checkSecretEye } from "./support/secret-eye.ts";
 
 // マシンの登録（R20）と NDF の認証（R19 の項目）を途中で読み直しても続きから進むことと、つながらないときの R19（#668）。
 // 登録と認証の進みは作り物のサーバーが持ち、答えを変えて、ターミナルとマシンの側の進みを表す。コードはどれも作り物の値
@@ -364,6 +365,8 @@ test("アカウントの「NDF の認証」は、足りない認証を続けて�
   await expect.poll(() => w.calls.filter((c) => c.name === "ndf_auth_logins.create").at(-1)?.item, { timeout: 10_000 }).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" });
   w.replies["ndf_auths.get"] = auths({ statuses: [ready("github")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", user_code: null, public_key: `B${"A".repeat(86)}` }), githubLogin({ state: "succeeded", url: null, user_code: null })] });
   await expect(setup.getByLabel("認証コード")).toBeVisible({ timeout: 10_000 });
+  // 認証コードも、目のボタンで見せて隠せる（#2118）
+  await checkSecretEye(setup, setup.getByLabel("認証コード"), "example-auth-code");
   await check("claude");
   w.replies["ndf_auths.get"] = auths({ statuses: [ready("github"), ready("claude", "main")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", state: "succeeded", url: null, user_code: null })] });
   await expect(setup).toContainText("の認証がそろいました", { timeout: 10_000 });

@@ -22,8 +22,8 @@ export type TeamSwitchProps = {
   className?: string;
 };
 
-// チームの切り替え。ヘッダーでは、選んだチームで枠のセッションの一覧を絞る（web-routes.md の「ナビゲーション」）。
-// 設定の「チーム」も同じ部品で、開くチームを選ぶ（web-screens.md の「設定」）
+// チームの切り替え。ヘッダーでは、選んだチームで枠のセッションの一覧を絞る（web-navigation.md の「ナビゲーション」）。
+// 設定の「チーム」も同じ部品で、開くチームを選ぶ（web-settings.md の「設定」）
 export function TeamSwitch({ teams, selected, onSelect, owned, createTeam, all = true, noteOf, className = "nd-teams" }: TeamSwitchProps) {
   const { t } = useI18n();
   // スマートフォンの幅のヘッダーには「すべてのチーム」が入らないので、短い名前にする。読み上げの名前も同じ文字にする

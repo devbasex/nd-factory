@@ -14,7 +14,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts"
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
-// 前の手順（init・register・install）で登録する R20 の中身と、R19 の更新の手順（machines.md の「登録とマシンの確認」）
+// 前の手順（init・register・install）で登録する R20 の中身と、R19 の更新の手順（machine-setup.md の「登録とマシンの確認」）
 
 // 登録の手順で打つコマンド
 const VERIFY_COMMANDS = [

@@ -5,7 +5,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     // 一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す
-    globalSetup: ["tools/test/support/temp-root.ts"],
+    // 本物のホームの nd ランタイムの配布物と設定が、テストの間に変わったら落とす。後片付けは逆の順に動くので、投げても一時ファイルが残らないよう先に並べる
+    globalSetup: ["tools/test/support/real-home.ts", "tools/test/support/temp-root.ts"],
     projects: [
       { test: { name: "contracts", include: ["packages/contracts/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },

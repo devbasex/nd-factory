@@ -17,7 +17,7 @@ import { codeState, goToLine, languageOf, languagePart, mergeSideExtensions, rea
 import { connectFilesLink, type FilesLink } from "./editor-files-link.ts";
 import { blockOfRefusal, EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
 
-// セッションのエディターのパネル（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
+// セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
 // 保存は読んだときの中身の要約値が今の中身と合うときだけ書き、AI が先に変えていれば書かずに、差分を見る・AI の変更を読む・自分の変更で上書きを出す。
 // ファイルの中身は端末の写しにも URL にもログにも残さない

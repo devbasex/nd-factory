@@ -2,12 +2,12 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { CONFIRM_ATTEMPTS_MAX, containerHostState, machineOs } from "../rows/local.ts";
+import { CONFIRM_ATTEMPTS_MAX, containerHostState, machineOs, registrationGuide } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
-// F33: コマンド 1 つの登録（#619。machines.md の「コマンド 1 つの登録」）。フロントが登録コードを作り、マシンが見つかるのを待つ。
+// F33: コマンド 1 つの登録（#619。machine-setup.md の「コマンド 1 つの登録」）。フロントが登録コードを作り、マシンが見つかるのを待つ。
 // 登録コードと確認コードは作った 1 回だけ返す。確認コードはフロントにだけ出し、利用者がターミナルで打つ。
 // ページを読み直して確認コードが消えたら、マシンが見つかった後に限って出し直せる（前の確認コードは使えなくなる）
 const { read, human } = ownedBy("#619");
@@ -68,7 +68,8 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
   }),
   human("machine_registrations.create", ["F33"], "machines.list", IDEMPOTENT, {
     fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, { idempotency_key: uuidValue }),
+    // guide は、会話の案内から開いたときの、案内しているセッション。本人のミッションのセッションでなければ、覚えずに登録だけを進める
+    item: itemWith(NO_FIELDS, { guide: registrationGuide.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     // 登録コード・確認コード・コマンドは 1 度だけ返す。冪等の鍵の 2 回目（送り直し）は null を返す
     result: okItem(z.strictObject({ machine_id: idOf("mch"), code: z.string().min(1).nullable(), confirm_code: confirmCode.nullable(), commands: setupCommands.nullable(), expires_at: at })),

@@ -1,7 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, matchPath, useNavigate, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey, Translator } from "../i18n/translate.ts";
@@ -19,10 +19,11 @@ import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// R20 マシンの登録（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
+// R20 マシンの登録（machine-setup.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
 // URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこのページの状態だけが持ち、
-// 読み直して消えた確認コードは出し直す
+// 読み直して消えた確認コードは出し直す。
+// ミッションのセッションの会話の案内から開くと、選んだ OS（?os=）と会話の path（?from=）が付く（api.md の「会話の案内で PC を追加する」）
 
 type Registration = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "machine_registrations.get" }>>, { ok: true }>["item"];
 type Os = "macos" | "linux" | "wsl";
@@ -38,6 +39,15 @@ const CLOSED_STEPS: Readonly<Partial<Record<Registration["step"], MessageKey>>> 
 
 // 前の手順の段（?legacy=）。付いていなければ null
 const legacyStepOf = (value: string | null): LegacyStep | null => (value === null ? null : value === "3" ? 3 : value === "2" ? 2 : 1);
+
+/** 登録を案内している会話。path はその会話へ戻る先、session はつながったことを知らせるセッション */
+type GuideTalk = { readonly path: string; readonly session: { readonly machine_id: string; readonly session_id: string } };
+
+// ?from= の会話。セッションの会話の path でなければ、案内の無い登録として扱う
+function guideTalkOf(from: string | null): GuideTalk | null {
+  const { machineId, containerId } = matchPath(routePath("R17"), from ?? "")?.params ?? {};
+  return from === null || machineId === undefined || containerId === undefined || !containerId.startsWith("ses_") ? null : { path: from, session: { machine_id: machineId, session_id: containerId } };
+}
 
 // 進みを読み直す間隔は、テストが縮める
 export type MachineRegisterProps = Pick<RouteScreenProps<"R20">, "client" | "io" | "frame"> & { pollMs?: number };
@@ -60,6 +70,8 @@ export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: M
   const read = useScreenRead(spec, client, io);
   const downloads = valueOf(read);
   const legacy = legacyStepOf(search.get("legacy"));
+  const from = search.get("from");
+  const guide = useMemo(() => guideTalkOf(from), [from]);
   const setParam = (key: "machine" | "legacy", value: string, replace: boolean) =>
     setSearch(
       (before) => {
@@ -92,6 +104,8 @@ export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: M
         }}
         onLegacy={() => setParam("legacy", "1", false)}
         ready={frame.deviceOpening !== true}
+        guide={guide}
+        firstOs={OS_LIST.find((os) => os === search.get("os"))}
         pollMs={pollMs}
       />
     );
@@ -100,8 +114,8 @@ export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: M
     <>
       <TopBar title={t(titleKeyOf("R20"))} description={t("screens.me.setup.lead")} />
       <section className="nd-setup" data-part="machine-register" data-state={downloads === null ? undefined : downloads.length === 0 ? "empty" : "rows"}>
-        <Link className="nd-link-block" to={routePath(setup.active ? "R18" : "R19")}>
-          {t(setup.active ? "screens.me.setup.backToSetup" : "screens.me.setup.backToMachines")}
+        <Link className="nd-link-block" to={guide?.path ?? routePath(setup.active ? "R18" : "R19")}>
+          {t(guide !== null ? "screens.me.setup.backToTalk" : setup.active ? "screens.me.setup.backToSetup" : "screens.me.setup.backToMachines")}
         </Link>
         {body}
       </section>
@@ -146,13 +160,17 @@ type CommandRegisterProps = {
   // 端末のデータを開き終えたか。開く前に作ると、二重に届かないかを確かめられない
   ready: boolean;
   pollMs: number;
+  // 案内している会話。会話の案内から開いたときだけある
+  guide?: GuideTalk | null;
+  // 会話で選んだ OS。無ければ、開いている端末から決める
+  firstOs?: Os | undefined;
 };
 
-function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, ready, pollMs }: CommandRegisterProps) {
+function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, ready, pollMs, guide = null, firstOs }: CommandRegisterProps) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed" });
   const online = io.online();
-  const [os, setOs] = useState<Os>(() => (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
+  const [os, setOs] = useState<Os>(() => firstOs ?? (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
   const known = codes !== null && codes.machineId === machineId ? codes : null;
 
   // 登録コードの作成と、確認コードの出し直しの結果。送り直しの成功はコードを null で返すので、消えたときと同じ表示で続ける
@@ -172,7 +190,7 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
       commands: (item["commands"] as Codes["commands"] | undefined) ?? (item["machine_id"] === known?.machineId ? known?.commands : null) ?? null,
     });
   };
-  const issue = () => action.run("machine_registrations.create", {}, { ids: {} }, "result.confirmed", onIssued);
+  const issue = () => action.run("machine_registrations.create", guide === null ? {} : { guide: guide.session }, { ids: {} }, "result.confirmed", onIssued);
   const renew = () => {
     if (machineId !== null) action.run("machine_registrations.confirm_code", {}, { ids: { machine_id: machineId } }, "result.confirmed", onIssued);
   };
@@ -194,7 +212,7 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
       <ActionNotes action={{ ...action, recheck: () => action.recheckAs("result.confirmed", onIssued) }} online={online} />
       {machineId !== null ? (
         // 登録を作り直したら、前の登録の進みを残さない
-        <SetupProgress key={machineId} client={client} io={io} machineId={machineId} codes={known} os={os} onOs={setOs} reissue={reissue} onRenew={renew} busy={action.busy} pollMs={pollMs} />
+        <SetupProgress key={machineId} client={client} io={io} machineId={machineId} codes={known} os={os} onOs={setOs} reissue={reissue} onRenew={renew} busy={action.busy} pollMs={pollMs} talkPath={guide?.path ?? null} />
       ) : action.busy || !ready ? (
         <p className="nd-note">{t("common.loading")}</p>
       ) : (
@@ -255,6 +273,8 @@ type ProgressProps = {
   onRenew: () => void;
   busy: boolean;
   pollMs: number;
+  // 案内している会話へ戻る先。無ければ null
+  talkPath: string | null;
 };
 
 // 段ごとの中身は、部品でなく描く関数にする。段が進んでも同じ要素の文が替わり、読み上げが変化を伝える
@@ -345,7 +365,7 @@ function environmentStep(t: Translator, { containers, runtimeOutdated, os, reiss
 }
 
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
-function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs }: ProgressProps) {
+function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs, talkPath }: ProgressProps) {
   const { t } = useI18n();
   const online = io.online();
   const spec = useMemo(
@@ -396,8 +416,8 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
       <div data-step="done">
         <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
         <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId, true)}>
-          {t("screens.me.setup.nextAuth")}
+        <Link className="nd-button" data-variant="primary" to={talkPath ?? authSetupPath(value.update ? undefined : machineId, true)}>
+          {t(talkPath === null ? "screens.me.setup.nextAuth" : "screens.me.setup.continueTalk")}
         </Link>
       </div>
     );

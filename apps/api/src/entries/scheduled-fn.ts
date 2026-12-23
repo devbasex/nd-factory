@@ -12,7 +12,7 @@ import type { Context } from "aws-lambda";
 // チームの削除（teams.delete）が削除待ちの行を書いたチームの区切りの残りの行（表 teams の TEAM#<チーム>）を消す
 // （docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
-// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
+// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/projects.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
 // ストレージの空きが注意以上のまま連絡の途絶えたマシンの知らせ（docs/nd-factory/disk-space.md の「連絡が途絶えたとき」）も、同じ回に作る。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
