@@ -20,7 +20,7 @@ import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { readRunning, readStopMark, STOP_FILE } from "../src/pc-stops.ts";
-import { APPLY_PENDING_FILE } from "../src/install.ts";
+import { APPLY_PENDING_FILE, restartServiceCommand } from "../src/install.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, startServer, TOKEN, type FakeServer } from "./support.ts";
 
@@ -3140,6 +3140,40 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
     release();
     expect(await h.finished()).toBe(0);
     expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
+  });
+
+  it("macOS: 案内する restart で起こし直しても、動いているセッションを止めない。その後の OS の終了では止める（#2101）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const support = join(h.root, "home/Library/Application Support");
+    await mkdir(support, { recursive: true });
+    await symlink(h.dir, join(support, "nd-runtime"));
+    /** 常駐を起こし、`end` の間に SIGTERM を送り、止めたコンテナを返す */
+    const stoppedBy = async (end: (sigterm: () => Promise<void>) => Promise<void>): Promise<(string | undefined)[]> => {
+      const docker = withSession();
+      const term = new AbortController();
+      const beats = heartbeatCount(h!);
+      h!.start({ sessionDocker: docker.sessionDocker, signal: term.signal });
+      await h!.runUntil(() => heartbeatCount(h!) > beats);
+      await end(async () => {
+        term.abort("SIGTERM");
+        h!.clock.advance(1);
+        expect(await h!.finished()).toBe(0);
+      });
+      return docker.calls.filter((c) => c[0] === "stop").map((c) => c[1]);
+    };
+
+    const restarted = await stoppedBy(async (sigterm) => {
+      const { io } = fakeIo({ home: join(h!.root, "home"), platform: "darwin" });
+      io.exec = async (_command, args) => {
+        // launchctl は、動いている常駐に SIGTERM を送り、終わるのを待つ
+        if (args[0] === "kickstart") await sigterm();
+        return { code: 0, output: "state = running" };
+      };
+      expect(await restartServiceCommand(io)).toBe(0);
+    });
+    expect(restarted).toEqual([]);
+
+    expect(await stoppedBy(async (sigterm) => await sigterm())).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
   });
 
   it("インストールの入れ替えの止める合図と、Ctrl+C（SIGINT）では、セッションを止めない", async () => {
