@@ -83,7 +83,7 @@ test.describe("会話の横に並べる幅", () => {
     await expectPanel(page, 560);
     await page.setViewportSize({ width: 1100, height: 900 });
     await expectPanel(page, 280);
-    await expect(sideSash(page)).toHaveAttribute("aria-valuenow", String(1100 - 270 - 280));
+    await expect(sideSash(page)).toHaveAttribute("aria-valuenow", String(1100 - 48 - 270 - 280));
     expect(await widthOf(page, ".nd-side")).toBe(270);
     expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
   });

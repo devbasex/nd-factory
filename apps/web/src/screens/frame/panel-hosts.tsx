@@ -23,7 +23,7 @@ export function usePanelHosts(): PanelHosts {
   return hosts;
 }
 
-// 描き先を付け替える間に外れたフォーカス。付け替えた後に、同じ要素へ戻す（左ペインを開閉すると、開閉のボタンを含む描き先が配置の中と外を移る）
+// 描き先を付け替える間に外れたフォーカス。付け替えた後に、同じ要素へ戻す（幅が 1024 px を跨ぐと、描き先が配置の中と外を移る）
 const leftFocus = new WeakMap<HTMLElement, HTMLElement>();
 
 /** 描き先を、この部品の位置へ付ける。onPlaced は、付けた後に 1 度呼ぶ */

@@ -18,7 +18,7 @@ export const PANEL_LAYOUT_VERSION = 3;
 // 幅ごとに分けて覚える（「幅ごとの形」）。640〜1023 px の配置は子の Issue 8 で足す
 type Kept = { version: typeof PANEL_LAYOUT_VERSION; desktop?: SerializedDockview; side?: KeptSide };
 
-/** 左ペインの開閉・幅（px）・選んだ中身。中身を選ぶ操作はまだ無く、いつもセッションを描く */
+/** サイドバー（左ペイン）の開閉・幅（px）・選んだ中身 */
 export type KeptSide = { open: boolean; width: number; kind: SideKindId };
 
 /** 左ペインの開閉と幅を前に置いていたキー。新しい所に無い間だけ読み、新しい所に書けたら消す @internal */
