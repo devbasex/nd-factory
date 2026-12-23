@@ -26,7 +26,7 @@ export const hasRoom = (api: DockviewApi, minWidth: number): boolean =>
 function newPlace(api: DockviewApi, talk: IDockviewPanel | undefined, form: LayoutForm): { position?: AddPanelPositionOptions; initialWidth?: number } {
   const rest = form === "tablet" ? restGroup(api) : null;
   if (rest !== null) return { position: { referenceGroup: rest } };
-  if (talk === undefined) return api.getPanel("session") === undefined ? {} : { position: { referencePanel: "session", direction: "right" } };
+  if (talk === undefined) return api.getPanel("side") === undefined ? {} : { position: { referencePanel: "side", direction: "right" } };
   const holdsChat = (group: IDockviewPanel["group"]) => group.panels.some((panel) => panel.api.component === "chat");
   if (!holdsChat(talk.group)) return { position: { referenceGroup: talk.group } };
   const other = hasRoom(api, PANEL_KINDS.document.minWidth) ? undefined : api.groups.find((group) => group !== talk.group && group.api.isVisible && holdsChat(group));

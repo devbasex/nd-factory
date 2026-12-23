@@ -42,8 +42,8 @@ test("タッチの端末で、タブを指で押さえて別の組のタブの�
   expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
   const sessionTab = '.nd-panels .dv-tab:has([data-layout-tab="session"])';
   await touchDrag(page, await center(page, sessionTab), await center(page, '.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-void-container'));
-  await expect.poll(() => groups(page)).toEqual([["chat", "session"], ["progress"]]);
+  await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat", "session"], ["progress"]]);
   const content = (await page.locator('.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-content-container').boundingBox())!;
   await touchDrag(page, await center(page, sessionTab), { x: content.x + content.width * 0.9, y: content.y + content.height / 2 });
-  await expect.poll(() => groups(page)).toEqual([["chat"], ["session"], ["progress"]]);
+  await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat"], ["session"], ["progress"]]);
 });

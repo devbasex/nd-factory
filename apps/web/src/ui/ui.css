@@ -1761,7 +1761,7 @@ a.nd-settings-head {
     padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
   }
-  .nd-frame[data-side="closed"] .nd-side,
+  .nd-frame[data-side="closed"] #side,
   .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-divider) {
     display: none;
   }
@@ -4305,6 +4305,10 @@ li[data-step-state="done"] .nd-setup-no {
     display: block;
     block-size: 100%;
   }
+  /* サイドバーの中身の描き先は箱を足さず、一覧を .nd-side の欄の中でスクロールさせる。:where で、ほかの中身の間に隠す指定（.nd-side:not(…)）を保つ */
+  .nd-panels :where(.nd-side) .nd-slot {
+    display: contents;
+  }
   .nd-panels .nd-side {
     position: static;
     block-size: 100%;
@@ -4341,7 +4345,7 @@ li[data-step-state="done"] .nd-setup-no {
   .nd-panels .dv-groupview {
     --nd-tab-ground: var(--color-ground);
   }
-  .nd-panels .dv-groupview:has(> .dv-content-container [data-panel-host="session"]) {
+  .nd-panels .dv-groupview:has(> .dv-content-container .nd-side) {
     --nd-tab-ground: var(--color-side);
   }
   .nd-panels .dv-tabs-container > .dv-tab {

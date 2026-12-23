@@ -235,7 +235,7 @@ describe("開いた面", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
     expect([labels(true), labels(false), labels(null)]).toEqual([["サイドバーを畳む"], ["サイドバーを開く"], []]);
     const toggle = vi.fn();
-    const { host, input } = show(vi.fn(), { open: true, kind: "session", toggle, select: vi.fn() });
+    const { host, input } = show(vi.fn(), { open: true, kind: "session", toggle, show: vi.fn() });
     click(host.querySelector('[data-nav="search"]'));
     typeInto(input(), "サイドバーを畳む");
     press(input()!, "Enter");
@@ -245,14 +245,14 @@ describe("開いた面", () => {
   it("サイドバーの中身を選ぶと、その中身を出す。もう出している中身は畳まない。横に並べない幅（null）では出さない", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => "side" in row.go).map((row) => row.label);
     expect([labels(false), labels(null)]).toEqual([["サイドバー: セッション", "サイドバー: 作業場所", "サイドバー: 検索"], []]);
-    // open と今の中身・選ぶ中身・select に渡るもの
-    for (const [open, picked, selected] of [[true, "workspace", [["workspace"]]], [true, "session", []], [false, "session", [["session"]]]] as const) {
-      const select = vi.fn();
-      const { host, input } = show(vi.fn(), { open, kind: "session", toggle: vi.fn(), select });
+    // 開いているか・選ぶ中身。もう出している中身でも、畳む操作（toggle）は呼ばない
+    for (const [open, picked] of [[true, "workspace"], [true, "session"], [false, "session"]] as const) {
+      const [toggle, showKind] = [vi.fn(), vi.fn()];
+      const { host, input } = show(vi.fn(), { open, kind: "session", toggle, show: showKind });
       click(host.querySelector('[data-nav="search"]'));
       typeInto(input(), "サイドバー:");
       click(host.querySelector(`[data-candidate="action:side-${picked}"]`));
-      expect(select.mock.calls).toEqual(selected);
+      expect([showKind.mock.calls, toggle.mock.calls]).toEqual([[[picked]], []]);
       expect(input()).toBeNull();
       unmountAll();
     }

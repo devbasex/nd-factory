@@ -7,8 +7,8 @@ import { keepSide, type KeptSide, keptSide } from "./kept-layout.ts";
 export type SidePane = KeptSide & {
   toggle: () => void;
   setWidth: (width: number) => void;
-  // その中身を出す。今出している中身なら畳む
-  select: (kind: SideKindId) => void;
+  // その中身を出す。畳んでいれば開く
+  show: (kind: SideKindId) => void;
 };
 
 const browserStorage = () => window.localStorage;
@@ -21,6 +21,6 @@ export function useSidePane(): SidePane {
       setPane(next);
       keepSide(browserStorage, next);
     };
-    return { ...pane, toggle: () => change({ open: !pane.open }), setWidth: (width) => change({ width }), select: (kind) => change({ open: !pane.open || kind !== pane.kind, kind }) };
+    return { ...pane, toggle: () => change({ open: !pane.open }), setWidth: (width) => change({ width }), show: (kind) => change({ open: true, kind }) };
   }, [pane]);
 }
