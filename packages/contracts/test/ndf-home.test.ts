@@ -63,6 +63,12 @@ describe("作るか、つなぐか", () => {
     expect(ndfHomePlan([found("example-user/ndf-home", { mark: "invalid" })])).toEqual({ kind: "create", name: "ndf-home-2" });
   });
 
+  it("今の ndf-home には、名前の大文字と小文字が違ってもつながず、名前は使われているものとして数える", () => {
+    const current = found("Example-User/ndf-home", { mark: "current" });
+    expect(ndfHomePlan([current], "example-user/ndf-home")).toEqual({ kind: "create", name: "ndf-home-2" });
+    expect(ndfHomePlan([current, found("example-user/ndf-home-2", { mark: "current" })], "example-user/ndf-home")).toEqual({ kind: "connect", github_repo: "example-user/ndf-home-2" });
+  });
+
   it("private でないものは、印があってもつながず、空でも使わない（I38）", () => {
     expect(ndfHomePlan([found("example-user/ndf-home", { mark: "current", private: false })])).toEqual({ kind: "create", name: "ndf-home-2" });
     expect(ndfHomePlan([found("example-user/ndf-home", { empty: true, private: false })])).toEqual({ kind: "create", name: "ndf-home-2" });

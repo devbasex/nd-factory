@@ -54,6 +54,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "repositories.update": ONLINE,
   "repositories.remove": ONLINE,
   "work_repositories.create": ONLINE,
+  "work_repositories.update": ONLINE,
   "work_repositories.delete": ONLINE,
   "notification_targets.create": ONLINE,
   "notification_targets.update": ONLINE,

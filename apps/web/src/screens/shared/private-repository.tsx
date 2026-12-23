@@ -69,7 +69,7 @@ type Props = Reading &
   Words & {
     // 名前の重ならない、選ぶ欄の名前
     name: string;
-    // もうプロジェクトに登録していて選べないリポジトリ
+    // もう登録していて選べないリポジトリ（共有文書ではプロジェクトのリポジトリ、ndf-home では今の ndf-home）
     registered?: readonly string[];
     // 選んだリポジトリを決めるボタン。読める人の数の後に出す
     children: (picked: string) => ReactNode;
@@ -85,7 +85,7 @@ export function PrivateRepositoryChoice({ words, name, registered = [], children
   const isPrivate = new Set(usable.flatMap((i) => i.private_repositories));
   const taken = new Set(registered.map((repository) => repository.toLowerCase()));
   const repositories = [...new Set(usable.flatMap((i) => i.repositories))];
-  const blockOf = (repository: string) => (!isPrivate.has(repository) ? t(`${words}.notPrivate`) : taken.has(repository.toLowerCase()) ? t("screens.sharedDocuments.registered") : null);
+  const blockOf = (repository: string) => (!isPrivate.has(repository) ? t(`${words}.notPrivate`) : taken.has(repository.toLowerCase()) ? t(`${words}.taken`) : null);
   return (
     <>
       {repositories.length === 0 ? (

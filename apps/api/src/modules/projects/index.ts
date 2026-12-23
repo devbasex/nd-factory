@@ -17,7 +17,7 @@ import { withSharedDocuments } from "./shared-documents.ts";
 import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { ndfHomesListHandler } from "./ndf-homes.ts";
-import { workRepositoriesCreateHandler, workRepositoriesDeleteHandler } from "./work-repository.ts";
+import { workRepositoriesCreateHandler, workRepositoriesDeleteHandler, workRepositoriesUpdateHandler } from "./work-repository.ts";
 
 // プロジェクトのモジュール。F4（プロジェクト）・F5（GitHub App の導入・リポジトリ）・F6（割り当てを移す・プロジェクトを永久にアーカイブする）・F8（Issue の候補）・F38（文書ビューアと共有文書）・F43（仕事のリポジトリとテーマ）・F44 のクラウドの連携の操作のハンドラーを組む
 
@@ -67,6 +67,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     ...withSharedDocuments(deps, cache, createDocumentHandlers(deps, cache)),
     "ndf_homes.list": ndfHomesListHandler(deps),
     "work_repositories.create": workRepositoriesCreateHandler(deps),
+    "work_repositories.update": workRepositoriesUpdateHandler(deps),
     "work_repositories.delete": workRepositoriesDeleteHandler(deps),
     ...createThemeHandlers(deps, cache),
   };
