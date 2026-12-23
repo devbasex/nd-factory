@@ -72,34 +72,18 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
   });
 
-  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数はフロントのオリジンを受ける", () => {
-    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
-    const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
-    expect(config.Aliases).toBeUndefined();
-    expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
-    const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
-    expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
+  it("中継の関数はフロントのオリジンを受け、エディターのオリジンを受けない", () => {
     // エディターのパネルはフロントのオリジンから中継へつなぐ（session-editor.md の「決めたこと」のオリジン）
     expect(variablesOf(relay())["WEB_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toBeUndefined();
   });
 
-  it("エディターのオリジンの応答には、viewer response の関数がフロントのオリジンと中継の URL を入れた CSP を付ける", () => {
-    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
-    const associations = (editor.props["DistributionConfig"] as { DefaultCacheBehavior: { FunctionAssociations?: { EventType: string; FunctionARN: unknown }[] } }).DefaultCacheBehavior.FunctionAssociations ?? [];
-    const fn = soleResource(built.template, "ヘッダーの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.["Name"] === "acme-test-editor-headers");
-    expect(associations).toEqual([{ EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
-    const code = JSON.stringify(fn.props["FunctionCode"]);
-    expect(code).toContain("frame-ancestors https://");
-    expect(code).toContain(webDistribution(built.template).id);
-    expect(code).toContain(relayApi().id);
-    expect(code).toContain("https://open-vsx.org");
-  });
-
-  it("エディターのオリジンの置き場には何も載せない", () => {
-    const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments.length).toBeGreaterThan(0);
-    expect(deployments.filter((r) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
+  it("エディターのオリジンの資源（配信・置き場・ヘッダーの関数・出力）は合成の結果に無い（#1740）", () => {
+    const all = Object.entries(resources(built.template));
+    expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([id]) => id)).toEqual([webDistribution(built.template).id]);
+    expect(all.filter(([id]) => id.startsWith("EditorBucket") || id.startsWith("EditorOriginAccess") || id.startsWith("EditorHeaders") || id.startsWith("EditorDistribution"))).toEqual([]);
+    expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Function" && String(r.Properties?.["Name"]).endsWith("-editor-headers"))).toEqual([]);
+    expect(Object.keys((built.template.toJSON() as { Outputs?: Record<string, unknown> }).Outputs ?? {}).filter((key) => key.startsWith("EditorOrigin"))).toEqual([]);
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {

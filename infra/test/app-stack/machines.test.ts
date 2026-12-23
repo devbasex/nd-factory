@@ -66,8 +66,8 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのオリジンだけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 3);
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 2);
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
