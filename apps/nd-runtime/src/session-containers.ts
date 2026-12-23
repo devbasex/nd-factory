@@ -23,7 +23,7 @@ import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
-// 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
+// フロントからの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
 // どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
@@ -173,7 +173,7 @@ export type SessionManagerDeps = {
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
   now?: () => number;
-  /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
+  /** 空いているメモリ（バイト）。省くと OS の値。フロントが新しいセッションのマシンを勧める順に使う */
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
@@ -466,7 +466,7 @@ export function handedUrls(stdout: string): string[] {
   return [...stdout.matchAll(/^issue: (\S+)$/gm)].map((m) => m[1]!).filter((url) => issueUrl.safeParse(url).success);
 }
 
-/** session.sh の clone の出力から、画面へ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
+/** session.sh の clone の出力から、フロントへ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
 function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
   const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];
   if (ndf === undefined) return undefined;
@@ -1506,7 +1506,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
       "--env",
       `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
-      // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
+      // `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
       // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
       ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
       ...volume(names.work, WORK),

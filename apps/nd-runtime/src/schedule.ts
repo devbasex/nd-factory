@@ -39,7 +39,7 @@ export type SendView = {
   wakePending: boolean;
   /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わったセッションのキューか承認待ちがある */
   unreported: boolean;
-  /** 画面からの入力があると知らされて、まだ受け取っていない */
+  /** フロントからの入力があると知らされて、まだ受け取っていない */
   inputsDue?: boolean;
   /** まだ返していない、入力の結果がある */
   resultsDue?: boolean;
@@ -89,7 +89,7 @@ export type SendView = {
   settingChangesDue?: boolean;
   /** まだ送っていない、ndf設定の変更の結果がある */
   settingResultsDue?: boolean;
-  /** 画面が ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
+  /** フロントが ndf設定の見る場所を開いた。どこかは、ハートビートの応答で受ける */
   settingsAsked?: boolean;
   /** 満杯で Docker が止まる前に動いていたセッションの再開を、まだ頼んでいない。ハートビートで頼む */
   resumesDue?: boolean;
@@ -124,7 +124,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["cloudTokensDue", "cloud_tokens"],
   ["sessionHandoffDue", "session_handoff"],
   ["sessionInstructionsDue", "session_instructions"],
-  // 画面の人が待っているので、承認資料より先に送る
+  // フロントの人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
   ["authLoginsDue", "auth_logins"],
   // フロントを開いている人が、候補の一覧を待っている
@@ -135,19 +135,19 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["secretTransfersDue", "secret_transfers"],
   ["approvalDue", "approval"],
   ["runtimeUpdateDue", "runtime_update"],
-  // 画面の人が待っている
+  // フロントの人が待っている
   ["settingResultsDue", "setting_results"],
   ["settingChangesDue", "setting_changes"],
   ["settingsAsked", "heartbeat"],
   ["resumesDue", "heartbeat"],
   ["settingsDue", "settings"],
-  // 画面の人が、書く前の差分を待っている
+  // フロントの人が、書く前の差分を待っている
   ["consultationDiffsDue", "consultation_diffs"],
   // 人は待っていない。前のセッションから続けるときに、最新の写しがあればよい
   ["sessionHandoffsDue", "session_handoffs"],
 ];
 
-/** 会話を送る設定のときに、画面の人が待っているので、会話のチャンクより先に送るもの */
+/** 会話を送る設定のときに、フロントの人が待っているので、会話のチャンクより先に送るもの */
 const BEFORE_CHUNKS: SendOrder = [
   ["resultsDue", "results"],
   ["inputsDue", "inputs"],
@@ -184,7 +184,7 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
 /** ハートビートの、ふつうに送る時刻と、チャンクの後に回してよい限り */
 type HeartbeatTimes = { readonly nextAt: number; readonly latestAt: number };
 
-/** 会話を送る設定のときに、つなぎ直し・ハートビート・画面からの入力・会話のチャンクから選ぶ */
+/** 会話を送る設定のときに、つなぎ直し・ハートビート・フロントからの入力・会話のチャンクから選ぶ */
 function nextForConversations(s: SendView, nowMs: number, heartbeat: HeartbeatTimes): SendDecision {
   const go = (kind: RequestKind): SendDecision => ({ kind, atMs: nowMs });
   const reconnectAt = !s.wsConnected && s.wsRetryAtMs !== null ? s.wsRetryAtMs : Number.POSITIVE_INFINITY;

@@ -36,7 +36,7 @@ import type { Mask } from "./session-secrets.ts";
 
 /** 1 回の `ndf` を待つ上限（ミリ秒） */
 const READ_TIMEOUT_MS = 30_000;
-/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、画面が詳細を開いている実行と、動いているものと止まったものだけに絞る */
+/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、フロントが詳細を開いている実行と、動いているものと止まったものだけに絞る */
 const DETAILS_MAX = 5;
 /** 終わった実行を出す長さ（ミリ秒） */
 const DONE_KEEP_MS = 7 * 86_400_000;
@@ -248,7 +248,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     repo: repoName(repo),
     name: cut(name, 64),
     result: word(result),
-    // NDF の質問の文の語を、画面の語にそろえる
+    // NDF の質問の文の語を、フロントの語にそろえる
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
@@ -599,7 +599,7 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
  * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
- * `viewed` は、持ち主が画面で詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
+ * `viewed` は、持ち主がフロントで詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
  */
 export async function readSessionQueue(
   docker: CommandRunner,

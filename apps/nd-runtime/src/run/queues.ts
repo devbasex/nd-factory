@@ -38,7 +38,7 @@ export function createQueues({ log, now, signal, status }: RunBase, { docker, se
   const sentQueues = new Map<string, string>();
   /** GitHub から読めた、Issue の題と、止まった実行が済んだか。前の回に読めなかった理由も持つ（セッションの ID ごと） */
   const issueFacts = new Map<string, IssueFacts>();
-  /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
+  /** 持ち主がフロントで詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
   let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
   /** 待機モード（session-restarts.md の「待機モード」）。一時停止の間は測らない */
   const standby = createStandby(sessionContainers);
@@ -116,7 +116,7 @@ export function createQueues({ log, now, signal, status }: RunBase, { docker, se
         queueOrders.sent(body.queue_order_results ?? []);
       },
       heard: (response) => {
-        // 開いた実行が替わったら、画面の人が待っているので、次の間隔を待たずに読む
+        // 開いた実行が替わったら、フロントの人が待っているので、次の間隔を待たずに読む
         if (response.queue_run_viewed !== undefined && JSON.stringify(response.queue_run_viewed) !== JSON.stringify(queueViewed)) readSoon();
         queueViewed = response.queue_run_viewed;
         if (!status.paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);

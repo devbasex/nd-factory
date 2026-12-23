@@ -69,7 +69,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
       if (signal?.aborted !== true) log("approval_triages_not_written", { reason: "error" });
     });
   };
-  /** 画面からの答えの受け渡し。終わりは待たず、会話の送信を止めない */
+  /** フロントからの答えの受け渡し。終わりは待たず、会話の送信を止めない */
   const answerRunner = createAnswerRunner({
     dir,
     nowMs: now,

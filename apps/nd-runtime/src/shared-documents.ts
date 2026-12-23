@@ -45,7 +45,7 @@ const USAGE = `使い方: nd-doc <コマンド>
   remove <URL>                     共有文書を削除する
 自分で作成したコンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
 
-/** 画面の枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
+/** フロントの枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [
   { pattern: /\bsrc\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の画像・スクリプトはフロントで読み込めません。ファイルの中に埋め込んでください" },
   { pattern: /<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の CSS はフロントで読み込めません。ファイルの中に埋め込んでください" },
@@ -225,7 +225,7 @@ async function filesIn({ must, head }: Clone, folder: string): Promise<StoredFil
   });
 }
 
-/** 画面と同じく、HTML と Markdown が並んでいれば HTML を選ぶ */
+/** フロントと同じく、HTML と Markdown が並んでいれば HTML を選ぶ */
 const documentIn = (files: readonly StoredFile[]): StoredFile | undefined => files.filter(({ path }) => sharedDocumentIdOf(path) !== null).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
 
 /** 文書のバージョン。フォルダの中身から決まる値で、ほかの文書の push では変わらない。文書が無ければ null */

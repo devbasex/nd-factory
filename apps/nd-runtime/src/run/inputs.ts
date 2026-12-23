@@ -44,7 +44,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   const handedSince = new Map<string, number>();
   const lostMessages = new Set<string>();
   const relayed = createRelayedSessions();
-  /** 受け取った画面からの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
+  /** 受け取ったフロントからの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
   let inputs: MachineInput[] = [];
   let ownerName: string | null = null;
   const placedInputs = new Set<string>();
@@ -125,7 +125,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     for (const input of plan.messages) {
       const paths = messageImages.pathsFor(input);
       if (paths === null) continue;
-      // この 1 行の形は、画面も会話ログから読み分ける。エージェントが組んだ文には人の印を付けない（packages/contracts/src/hook-notice.ts）
+      // この 1 行の形は、フロントも会話ログから読み分ける。エージェントが組んだ文には人の印を付けない（packages/contracts/src/hook-notice.ts）
       const from = inputMark(ownerName, input.origin);
       if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
@@ -201,7 +201,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     }
   };
 
-  /** 画面からの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
+  /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
     inputsDue = false;
     const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true }, inputsResponse);
