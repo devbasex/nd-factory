@@ -14,6 +14,7 @@ import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/typ
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
+import { FromSession } from "./from-session.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
 
 // 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
@@ -182,12 +183,17 @@ function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secre
 }
 
 // 出所ごとの、見出しに出す操作の名前（フロントのボタンの名前と同じ文言）
-const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin", session_message: "local.sessionMessage.origin" } as const satisfies Record<InputOrigin, MessageKey>;
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin" } as const satisfies Record<Exclude<InputOrigin, "session_message">, MessageKey>;
 
 /** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
-function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {
+function agentHeading(t: ReturnType<typeof useI18n>["t"], origin: keyof typeof ORIGIN_LABELS | null, by: string | null): string {
   const from = origin === null ? t("local.render.fromAgent.plain") : t("local.render.fromAgent.origin", { origin: t(ORIGIN_LABELS[origin]) });
   return by === null ? from : t("local.render.fromAgent.by", { from, by });
+}
+
+function AgentNote({ agent }: { agent: AgentSender }) {
+  const { t } = useI18n();
+  return agent.origin === "session_message" ? <FromSession shortId={agent.session ?? null} /> : <p className="nd-note">{agentHeading(t, agent.origin, agent.by)}</p>;
 }
 
 /** Claude が Read で開いた画像を、パスから引く表。送った文の「画像 1」の印から開く */
@@ -201,7 +207,7 @@ function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "hu
   return (
     <>
       {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
-      {unit.agent === undefined ? null : <p className="nd-note">{agentHeading(t, unit.agent)}</p>}
+      {unit.agent === undefined ? null : <AgentNote agent={unit.agent} />}
       {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" />}
       {paths.map((path, i) => {
         const name = t("local.message.image.name", { number: i + 1 });

@@ -43,6 +43,11 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
+// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
+}
+
 // 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）
 export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
   const machine = await ownMachine(ctx, item.machine_id);
@@ -103,8 +108,8 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, images, interrupt, origin, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, images, interrupt, origin, from_session, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };

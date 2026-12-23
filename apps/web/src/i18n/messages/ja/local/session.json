@@ -20,6 +20,7 @@
       "unit": {
         "human": "人の発言",
         "agent": "nd-factory からの依頼",
+        "session": "別のセッションからの依頼",
         "assistant": "AI の応答",
         "tool": "ツールの結果",
         "system": "システム",

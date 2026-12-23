@@ -29,7 +29,10 @@
       "applied": "変更しました",
       "direct": "AI がアカウントの設定を変更しました",
       "revert": "元に戻す",
-      "reverted": "元に戻しました"
+      "reverted": "元に戻しました",
+      "transfer": "PC から転送の案が {{count}} 件あります。登録するまで何も送りません。",
+      "transferOpen": "PC から転送を開く",
+      "transferOpenTeam": "チームの PC から転送を開く"
     }
   }
 }

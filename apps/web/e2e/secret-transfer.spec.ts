@@ -11,6 +11,7 @@ import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SCAN = "scn_01935b4e-7c2a-7d10-8f3e-00000000e901";
 const TRANSFER = "stf_01935b4e-7c2a-7d10-8f3e-00000000e911";
+const PLAN_ID = "spl_01935b4e-7c2a-7d10-8f3e-00000000f601";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 
@@ -42,9 +43,11 @@ type State = { scanned: boolean; results?: Record<string, Row>; secrets?: Row[];
 
 // 確定した転送。確定の呼び出しの入力から作る
 function transferOf(world: LocalWorld, state: State): Row[] {
-  const call = world.calls.find((c) => c.name === "secret_transfers.create");
+  const call = world.calls.find((c) => c.name === "secret_transfers.create" || c.name === "setting_plans.apply");
   if (call === undefined) return [];
-  const entries = ((call.item as Row)["entries"] as Row[]).map((target) => {
+  // 案の確定では、転送の中身が変更（change）の中にある
+  const sent = (call.item["change"] ?? call.item) as Row;
+  const entries = (sent["entries"] as Row[]).map((target) => {
     const found = CANDIDATES[target["candidate"] as number] ?? {};
     return { target, kind: found["kind"], location: found["location"], source_name: found["name"], result: state.results?.[String(target["name"])] ?? null };
   });
@@ -87,6 +90,7 @@ async function serve(page: Page, state: State): Promise<LocalWorld> {
     get "secret_transfers.create"() {
       return { ok: true, item: transferOf(world, state)[0] };
     },
+    "setting_plans.apply": { ok: true, item: { plan_id: PLAN_ID, index: 0, transfer_id: TRANSFER } },
     get "secret_scans.list"() {
       if (state.plan !== undefined) return listOf([scan(true, state.plan)]);
       return listOf(requested() ? [scan(state.scanned)] : []);
@@ -220,10 +224,13 @@ test("登録先と結果の欄は、幅が狭くても横にはみ出さず、�
 
 // 「ndf-home」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
 const PLAN = {
+  plan_id: PLAN_ID,
   session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
   entries: [{ candidate: 1, holder: "user", team_id: null, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", replace: false, note: "acme-web の反映に使う" }],
   created_at: CREATED_AT,
 };
+// 案が出るまでに、サインインと一覧の読み込みを挟む
+const OPENED = { timeout: 15_000 };
 
 test("「ndf-home」の会話で AI が作った案を読み、直して確定できる。確定の前には何も送らない", async ({ page }) => {
   const state: State = { scanned: true, plan: PLAN };
@@ -231,7 +238,7 @@ test("「ndf-home」の会話で AI が作った案を読み、直して確定�
   await signIn(page, "/me?item=secrets");
   // 案は一覧の上に出し、行の名前と理由を読める。探すよう頼まなくても、セッションの中のコマンドが探した結果を出す
   const plan = part(page).locator('[data-part="transfer-plan"]');
-  await expect(plan).toContainText("AI の案");
+  await expect(plan).toContainText("AI の案", OPENED);
   await expect(plan.locator('[data-plan="ACME_DEPLOY_KEY"]')).toContainText("acme-web の反映に使う");
   await expect(plan).toContainText("登録するまで何も送りません");
   // 案の行だけを選び、案の名前・渡し方・渡すプロジェクトを初期値にする。案に無い推す候補は選ばない
@@ -245,6 +252,7 @@ test("「ndf-home」の会話で AI が作った案を読み、直して確定�
   await expect(part(page).locator("textarea")).toHaveCount(0);
   await expect(part(page).locator('input:not([type="checkbox"])')).toHaveCount(1);
   expect(callsOf(world, "secret_transfers.create")).toEqual([]);
+  expect(callsOf(world, "setting_plans.apply")).toEqual([]);
   expect(callsOf(world, "secret_scans.create")).toEqual([]);
 
   // 人が直して（案に無い候補を足し、渡し方を変え）確定すると、ページに出した行の明示だけを送る
@@ -252,20 +260,29 @@ test("「ndf-home」の会話で AI が作った案を読み、直して確定�
   await copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方").selectOption({ label: "開始時に選んだ回だけ渡す" });
   await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
   await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
-  expect(callsOf(world, "secret_transfers.create")).toEqual([
-    expect.objectContaining({
-      machine_id: MACHINE,
-      scan_id: SCAN,
-      entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })],
-    }),
-  ]);
+  const entries = [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })];
+  expect(callsOf(world, "setting_plans.apply")).toEqual([expect.objectContaining({ plan_id: PLAN_ID, index: 0, change: { kind: "secret_transfer", machine_id: MACHINE, scan_id: SCAN, entries } })]);
+  expect(callsOf(world, "secret_transfers.create")).toEqual([]);
+  // PC が値を送ると、案の無い転送と同じく候補ごとの結果が出る
+  state.results = { ACME_API_TOKEN: { status: "registered", reason: null, secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401" }, ACME_DEPLOY_KEY: { status: "registered", reason: null, secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402" } };
+  await expect(part(page).locator('[data-result="ACME_DEPLOY_KEY"]')).toContainText("登録しました");
+});
+
+test("前の版が書いた案（plan_id が無い）は、転送の確定として直に送る", async ({ page }) => {
+  const world = await serve(page, { scanned: true, plan: { ...PLAN, plan_id: null } });
+  await signIn(page, "/me?item=secrets");
+  await expect(part(page).locator('[data-part="transfer-plan"]')).toContainText("acme-web の反映に使う", OPENED);
+  await part(page).getByRole("button", { name: "選んだ 1 件を登録する" }).click();
+  await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
+  expect(callsOf(world, "secret_transfers.create")).toEqual([expect.objectContaining({ machine_id: MACHINE, scan_id: SCAN, entries: [entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "always" })] })]);
+  expect(callsOf(world, "setting_plans.apply")).toEqual([]);
 });
 
 test("AI の案は、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await serve(page, { scanned: true, plan: PLAN });
   await signIn(page, "/me?item=secrets");
-  await expect(part(page).locator('[data-part="transfer-plan"]')).toBeVisible();
+  await expect(part(page).locator('[data-part="transfer-plan"]')).toBeVisible(OPENED);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);

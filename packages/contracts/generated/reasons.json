@@ -3313,6 +3313,21 @@
       }
     ],
 
+    "session_messages.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "ndf_auths.get": [
       {
         "code": "item_invalid",
@@ -4063,6 +4078,14 @@
       {
         "code": "repository_is_document_place",
         "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "not_copyable",
+        "status": 400
       }
     ],
 

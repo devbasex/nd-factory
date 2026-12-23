@@ -29,7 +29,10 @@
       "applied": "Changed",
       "direct": "Claude changed your account settings",
       "revert": "Undo",
-      "reverted": "Undone"
+      "reverted": "Undone",
+      "transfer": "Claude wrote a proposal to transfer secrets from a PC ({{count}}). Nothing is sent until you register them.",
+      "transferOpen": "Open Transfer from a PC",
+      "transferOpenTeam": "Open the team’s Transfer from a PC"
     }
   }
 }
