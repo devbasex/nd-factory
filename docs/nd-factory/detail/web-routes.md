@@ -5,7 +5,7 @@ covers:
 ---
 # 画面のルートと操作
 
-画面の URL と、呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、ルートごとに呼べる操作の型をここから生成する。[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) は、ほかのセッションと同じ会話（R17）で開き、ルートを持たない。開始のページの作りは [別の文書](mission-mode.md) にある。画面の作り直しの残りは [画面の作り直し](#画面の作り直し) にある。
+画面の URL と、呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、操作の型をここから生成する。[ミッションのセッション](../mission-work.md#セッションとしてのミッションモード) は、ほかのセッションと同じ会話（R17）で開き、ルートを持たない。開始のページの作りは [別の文書](mission-mode.md) にある。
 
 ## モジュールの構成
 
@@ -14,11 +14,11 @@ covers:
 | 画面マップ | `routes/route-table.ts` | ルートの URL・群・オフラインで読めるか・画面の題。ほかの所に URL を書かない |
 | ルーター | `routes/router.tsx` | 表の行からルートを作り、[枠まで描けないときの表示](web-foundation.md#描くときの失敗)を付ける |
 | 操作の対応 | `routes/route-operations.generated.ts` | 下の「画面一覧」から生成した、ルートごとの操作の名前 |
-| 生成 | `scripts/build-route-operations.ts` | 見出し「画面一覧」の直後の最初の表を読む。表が無い・ルートが欠けるときは、何も書かずに落ちる |
+| 生成 | `scripts/build-route-operations.ts` | 見出し「画面一覧」の直後の最初の表を、この文書の断片から読む。表が無いかルートが欠けると、何も書かずに落ちる |
 
 ## 画面マップ
 
-ルートは 14 本だけにする。R3〜R5・R7・R8・R10〜R13・R15 は欠番で、番号を文書とテストが引くので詰めない。R8・R10〜R13 だったプロジェクトとチームの管理の画面は、設定の「チーム」（R9）の項目にまとめた。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩く。チームを作る・Personal Access Token（委任）を発行するは、ダイアログにしてルートを足さない（決定 21）。プロジェクトのページ（R3〜R5）を持たないのは、進みを会話とキューで読むためである。サインイン直後のセットアップ（R18）とマシンの登録（R20）はルートにする。R18 は、最初の画面から移し、GitHub と NDF の認証から戻るので、直に開く URL が要る。R20 は [途中で離れて戻る](#途中で離れて戻る画面)。ndf-home のリポジトリのテーマ（R24）は、直に開き、文書から「戻る」で戻るのでルートにする。過去のセッション（R25）は、100 件を超える一覧から探すので、左ペインに収まらずルートにする。URL には ID だけを載せる。テーマの名前には事業や人事の中身を含みうるので、履歴に残さない。
+ルートは 15 本だけにする。R3〜R5・R7・R8・R10〜R13・R15 は欠番で、番号を文書とテストが引くので詰めない。R8・R10〜R13 だったプロジェクトとチームの管理は、設定の「チーム」（R9）の項目にまとめた。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩く。チームを作る・Personal Access Token（委任）を発行するは、ダイアログにしてルートを足さない（決定 21）。プロジェクトのページ（R3〜R5）を持たないのは、進みを会話とキューで読むためである。次はルートにする。サインイン直後のセットアップ（R18）は、最初の画面から移し、GitHub と NDF の認証から戻るので、直に開く URL が要る。マシンの登録（R20）は [途中で離れて戻る](#途中で離れて戻る画面)。ndf-home のリポジトリのテーマ（R24）は、直に開き、文書から「戻る」で戻る。過去のセッション（R25）は、100 件を超える一覧から探すので、左ペインに収まらない。設定の「SaaS 管理」（R26）は、SaaS オーナーだけに出す区分で、ほかの区分と同じく直に開く。URL には ID だけを載せる。テーマの名前には事業や人事の中身を含みうるので、履歴に残さない。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -65,7 +65,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 - **人の答えを待つものの入口は、どの幅でも [承認待ち・問い合わせ](#承認待ち問い合わせ) の 1 つだけにする**。640 px 以上では左ペインの上（閉じても細い列に残す）、640 px 未満ではヘッダーに置く。印は、受信箱の封筒では承認待ちの入口と伝わらなかったのでベルにし、名前は「承認待ち・問い合わせ」のまま読み上げる。件数は 0 と、読めていない間は出さない。名前は数で変えず、数は説明として読み上げる。ヘッダーに、同じものの短い一覧は持たない。短い一覧では材料を読めず、答えるのに R16 へ移ることになり、同じ件数の入口が 2 つになると、どちらを押すか迷うためである。並べるものの決め方は [待つものの決め方](#待つものの決め方) にある
 - 検索は、[検索・コマンド](web-foundation.md#検索コマンド) を開く
 - 「新しいセッション」は、始めるプロジェクトとマシンなどを選ぶダイアログを開く。決まりは [セッションを始めてから指示するまで](web-screens.md#セッションを始めてから指示するまで) にある
-- 設定は、上に「アカウント」（R14）「自分のマシン」（R19）「チーム」（R9）「[ndf設定](ndf-settings.md)」（R23）のタブを並べ、区分ごとの要対応の件数を添える。チームのタブは、ヘッダーで選んだチームか、席のある最初のチームを開く。プロジェクトの設定は、チームの「プロジェクト」の項目で開く
+- 設定は、上に「アカウント」（R14）「自分のマシン」（R19）「チーム」（R9）「[ndf設定](ndf-settings.md)」（R23）のタブを並べ、区分ごとの要対応の件数を添える。SaaS オーナーには、5 つ目に「SaaS 管理」（R26）のタブを出す。チームのタブは、ヘッダーで選んだチームか、席のある最初のチームを開く。プロジェクトの設定は、チームの「プロジェクト」の項目で開く
 - 通知の種類ごとに開く画面は、[通知の種類の表](decisions.md#通知)に従う。URL に通知の ID（`?notice=`）を添え、開いた画面が既読にする
 - 通知の一覧の画面は持たない。通知は承認待ちの行の未読の点と会話の項目に出し、開くと既読にする。同じものを 2 か所に並べない
 
@@ -81,7 +81,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 - **開閉のボタンは、ヘッダーでなく左ペインに置く**。ヘッダーに置くと、ロゴを右へ押しやるか、ロゴの隣に並ぶ。左ペインの中なら、何を閉じるボタンかも場所で分かる
 - **閉じている間は、「承認待ち・問い合わせ」の入口・開くボタン・「新しいセッション」だけの細い列を、本文の左に残す**。本文の上に重ねると見出しや会話を隠し、本文の流れに置くと長い会話を送ったときに見えなくなる。本文の左の余白を詰めて、減る幅を抑える。入口の件数は開閉によらず出す
-- **幅は 200 px から 480 px まで、既定は 270 px にする**。描く幅は画面の 40%（既定の幅より狭くはしない）でも止める。タブレットの幅で、本文が読めないほど細くなるためである。1024 px 以上で [補助パネル](web-screens.md#補助パネル)を横に並べる間は、会話とパネルの下限を残す幅でも止める。覚えた幅は変えないので、広い画面へ戻すと元の幅で出る
+- **幅は 200 px から 480 px まで、既定は 270 px にする**。描く幅は画面の 40%（既定の幅より狭くはしない）でも止める。タブレットの幅で、本文が読めないほど細くなるためである。1024 px 以上は[パネルの配置](panel-layout.md#動かす覚える)の境目で変える。覚えた幅は変えないので、広い画面へ戻すと元の幅で出る
 - **開閉と幅は、端末の localStorage（`nd-side-pane`）に置く**。最初に描くときから使えるので、開いてから閉じる動きを見せない。見え方だけの値で秘密を含まないので、サインアウトでも消さない。保存できない端末では、ページを開いている間だけ保つ
 - **開閉するときに左ペインの中にあったフォーカスは、開閉のボタンへ移す**。見えない所にフォーカスが残ると、キーボードで続きを操作できない
 - 補助パネルと本文は、`ui.css` の 1 つの値（`--nd-side`）から位置と幅を決める。下端の帯は、開閉によらず画面の幅の全体に出す
@@ -104,8 +104,9 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | 再開 | 捌く会話が無いセッションの、人へ回した印の無いキューの失敗（`session_queues.list`）。セッションごとに 1 行にまとめ、いつからかは最も古い失敗の時刻（[捌く会話が無いとき](decisions.md#捌く会話が無いとき)） | 人がすること・理由・捌かれていない失敗の数。止まったセッションには再開のボタン | そのセッションの失敗の対処。捌く会話ができれば会話へ頼み直す |
 
 - **待ち始めた古い順に並べ、種類とプロジェクトで絞れる**。行には、種類・問いの 1 文・どのセッションか・Issue・待っている時間・答えないと何が止まるかを出す。検証依頼には、かかる時間の目安も出す。急ぐかどうかを、開かずに決められるようにするためである
-- **行を選ぶと、同じ画面の右に材料と答えの欄を開く**。1024 px 未満では一覧と入れ替え、「一覧に戻る」を置く。欄の先頭には、選んだ行と同じ種類の印と問いの 1 文を出し、その下に止まるものと材料を続ける。承認資料の題は依頼の問いと違う語のことがあり、一覧と入れ替える幅では一覧も見えないので、どの行の詳細かが分からなくなるためである（[モック](../mock/layout/index.html) の 3）。PC の幅では、選んだ行に左の線と地の色の印を付ける。選んだ行は `?item=<行の鍵>` で指すので、読み直しても開いたままになる。どの行にも会話へのリンクを置く
-- **1024 px 以上では、一覧と右のパネルの境目で幅を変えられる**。承認資料は長い文や表が多く、広げて読みたいためである。分割線は [補助パネル](web-screens.md#補助パネル) と同じ部品（`ui/side-divider.tsx` の `PaneDivider`）で、ドラッグ・矢印キー・Home と End で動かし、ダブルクリックで既定に戻す。既定は一覧 2・パネル 3 の割合で、一覧もパネルも 280 px（足りなければ半分）より狭くしない。範囲の計算は `ui.css` の `.nd-waiting-detail` の 1 か所に置く。幅は補助パネルと同じ localStorage（`nd-panel-width` の `waiting`）に覚え、会話の横の補助パネルとは別の値にする。並ぶ場所の幅が違うためである
+- **1024 px 以上では、[問い合わせのパネル](panel-layout.md#進捗と問い合わせのパネル)で開く**。会話を見たまま答えるためである。1024 px 未満では 1 つのページとして出す
+- **行を選ぶと、一覧の右に材料と答えの欄を開く**。パネルの本文が 640 px より狭いときと 1024 px 未満では一覧と入れ替え、「一覧に戻る」を置く。欄の先頭には、選んだ行の印と問いの 1 文を、その下に止まるものと材料を出す。承認資料の題は依頼の問いと違う語のことがあり、一覧が見えない幅では、どの行か分からなくなるためである（[モック](../mock/layout/index.html) の 3）。PC の幅では、選んだ行に左の線と地の色の印を付ける。選んだ行は `?item=<行の鍵>` で指すので、読み直しても開いたまま。どの行にも会話へのリンクを置く
+- **一覧と材料を並べる幅では、一覧と右のパネルの境目で幅を変えられる**。承認資料は長い文や表が多く、広げて読むためである。分割線は[左ペイン](#左ペインの開閉と幅)と同じに動かす。既定は一覧 2・パネル 3 の割合で、一覧もパネルも 280 px（足りなければ半分）より狭くしない。範囲の計算は `ui.css` の `.nd-waiting-detail` に置く。幅は `nd-panel-width` の `waiting` に覚える。並ぶ場所の幅が違うので、会話の横の補助パネルとは別の値にする
 - **答えが確定すると、次の行を開く**。標準の質問は、送った時に進む。答えた承認は読み直しを待たずに一覧から外し、一覧・会話・入口の件数をすぐに読み直す。2 か所で答えても、先に確定した 1 つだけが効く（後の方は 409）
 - **ほかの人のマシンで待つ承認は、別の節に分けて件数に入れない**。読めるが、答えられるのはマシンの持ち主だけである
 - **入口は、どの画面でも見える所に 1 つだけ置き、件数を添える**。置き場は [ナビゲーション](#ナビゲーション) にある。`?open=notices` を付けた URL は、届いた古いリンクのために、この画面を開く
@@ -169,7 +170,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 「機能」は[設計書の機能一覧](../design.md#機能一覧)の番号、操作は [API の操作の一覧](contracts.md#操作の表) の名前である。画面にしか無い操作は持たない。人に限る操作かどうかは、操作の定義（`packages/contracts`）が持つ。
 
-**載せるのは、API の処理がある操作だけにする。** 処理の無い操作を呼ぶと、本番の画面がいつも「読めませんでした」と出す。今の例外は、R9 の利用量・上限額と、R14 の委任の操作である。表には載せるが、呼ぶ項目を[画面に出さない](web-screens.md#今の画面で残るもの)。
+**載せるのは、API の処理がある操作だけにする。** 処理の無い操作を呼ぶと、本番の画面がいつも「読めませんでした」と出す。今の例外は、R9 の利用量・上限額と、R14 の委任の操作である。表には載せるが、呼ぶ項目を[画面に出さない](web-screens.md#今のフロントで残るもの)。
 
 | HTTP のルート | 画面 | 機能 | 読む・書く API の操作 | オフライン |
 | --- | --- | --- | --- | --- |
@@ -181,12 +182,13 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R16 `/approvals` | 承認待ち・問い合わせ。答えを待つものを集めて答える。選んだ行は `?item=` で指す | F7・F11・F12・F14・F27・F30・F31・F44 | `approvals.list`・`approvals.get`・`approvals.answer`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`waiting_counts.get`・`session_runs.continue`・`session_runs.dismiss`・`session_queue_items.dismiss`・`session_containers.resume`・`session_containers.restart`・`session_secrets.list`・`session_clouds.list`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・進捗・実行の詳細・エディターのパネル。始めたばかりのセッションは、準備の段階と開始のページを出す。ミッションのセッションの開始のページには、ndf-home のテーマを出す（[今のページの扱い](../mission-work.md#今のページの扱い)） | F27・F28・F30・F31・F8・F44・F43 | `machines.list`・`machine_runtime.update`・`themes.list`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.restart`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_secrets.give`・`session_clouds.list`・`session_queues.list`・`session_queue_order.update`・`run_talk_messages.list`・`session_editors.open`・`session_editors.close`・`session_editors.extend`・`github_requests.list`・`github_requests.answer`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R18 `/setup` | サインイン直後のセットアップ。6 つのステップ（招待された人は 4 つ）を今の状態から出し、NDF の認証のほかはここで済ませる。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
-| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・ndfコンテナ・その他のコンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list`・`dev_containers.update` | 読める |
+| R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・ndfコンテナ・その他のコンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_storage_alerts.acknowledge`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list`・`dev_containers.update` | 読める |
 | R20 `/me/machines/new` | マシンの登録。コマンド・接続の確認・動作環境・完了の順に進み、読み直しても `?machine=<登録の ID>` の続きが出る。前の手順の登録は `?legacy=<段>` で開く | F18・F33 | `machine_downloads.list`・`machines.create`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | 読めない |
 | R22 `/p/:projectId/docs` | プロジェクトの文書と [共有文書](documents.md#共有文書)。1024 px 以上では [文書のパネル](panel-layout.md#文書のパネル) に描き、それより狭い幅では枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search`・`documents.history` | 読めない |
 | R23 `/me/ndf-settings` | 設定の「ndf設定」。スコープを先に選び、要る場所だけを選んで値を読み、変える。リポジトリの値は Pull Request で変える。中身は [ndf設定](ndf-settings.md) | F39・F30 | `ndf_settings.list`・`ndf_setting_changes.get`・`ndf_setting_changes.create`・`ndf_setting_changes.withdraw`・`ndf_setting_pulls.create`・`session_containers.restart` | 読める |
 | R24 `/p/:projectId/themes/:themeId` | テーマを読み、「このテーマで続ける」でミッションのセッションを始める。[ndf-home](work-repository.md) | F43 | `themes.get`・`consultations.create` | 読める |
 | R25 `/sessions` | 過去のセッション。停止中でコンテナが残っているセッションを 1 つ 1 行で並べ、検索と絞り込みで探し、左ペインへの固定とまとめての削除を行う。一覧は枠の読み出しを使う。中身は [過去のセッション](local-conversation.md#過去のセッション) | F30 | `session_containers.list`・`session_containers.delete` | 読める |
+| R26 `/admin` | 設定の「SaaS 管理」。3 つの項目を `?item=` で開く。SaaS オーナーでない人は R2 へ移す。中身は [SaaS 管理ページ](../feature-toggles.md#saas-管理ページ) | F47 | `saas_flags.list`・`saas_flags.update`・`saas_owners.list`・`saas_owners.add`・`saas_owners.remove`・`saas_users.get`・`saas_audit_records.list` | 読めない |
 
 ルートの行に無い操作を呼ぶと、型の検査と実行の両方で落ち、設計に無い操作を黙って増やせない。操作を足すときは、この表と contracts の定義の両方に足す。機能の列も、その行の操作が受け持つ機能と合うことをテストが確かめる。
 
@@ -208,7 +210,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 
 ### 画面の作り直し
 
-画面を、Claude セッションを中心に作り直す。手本は [新しいモック](../mock/ui-v12/README.md) で、設計書と違うときは設計書に従う。会話と仕事の続きの分担は [設計書の決定 4](../design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、見た目と語は [画面の土台](web-foundation.md#画面の作り直し)、画面ごとの振る舞いは [業務の画面](web-screens.md#画面の作り直し) にある。
+画面を、Claude セッションを中心に作り直す。手本は [新しいモック](../mock/ui-v12/README.md) で、設計書と違うときは設計書に従う。会話と仕事の続きの分担は [設計書の決定 4](../design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、見た目と語は [画面の土台](web-foundation.md#フロントの作り直し)、画面ごとの振る舞いは [業務の画面](web-screens.md#フロントの作り直し) にある。
 
 「これから作るもの」より前は、今動いている画面である。受け持つ Issue が、作った画面の行を上の表へ移し、下の表から消す。
 
@@ -219,7 +221,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | サインイン。変えない | R1 `/signin` | 読めない | — |
 | 承認資料だけの画面。会話が残っていれば R17 のパネルへ移す | R6 `/p/:projectId/approvals/:approvalId` | 読める | — |
 
-- **補助パネルは、R17 の URL の後ろの値で開く**。`?panel=queue`（進捗）・`?panel=run&repo=<リポジトリ>&issue=<番号>`（実行の詳細。Issue でない行は `issue` の代わりに `name=<行の名前>`）・`?panel=talk&talk=<会話の ID>`（[実行の会話](session-queues.md#実行の会話の履歴)。Issue のものは戻る先の `repo`・`issue` も添える）・`?panel=approval&id=<承認の依頼の ID>`・`?panel=question&id=<質問の依頼の ID>`（判断資料。`&tab=<overview・compare・evidence>&ev=<根拠の位置>` でタブと根拠を開く）・`?panel=verification&id=<検証依頼の依頼の ID>`（検証依頼の手順）・`?panel=editor`（[エディター](web-screens.md#エディターのパネル)。広げた形は `&wide=1`）の 7 つである。通知から資料を直に開け、「戻る」で閉じられる。画面の中の状態で持つと、どちらもできない
+- **補助パネルは、R17 の URL の後ろの値で開く**。1024 px 以上では、値の種類ごとに[進捗・問い合わせ・エディターのパネル](panel-layout.md#進捗と問い合わせのパネル)で開く。`?panel=queue`（進捗）・`?panel=run&repo=<リポジトリ>&issue=<番号>`（実行の詳細。Issue でない行は `issue` の代わりに `name=<行の名前>`）・`?panel=talk&talk=<会話の ID>`（[実行の会話](session-queues.md#実行の会話の履歴)。Issue のものは戻る先の `repo`・`issue` も添える）・`?panel=approval&id=<承認の依頼の ID>`・`?panel=question&id=<質問の依頼の ID>`（判断資料。`&tab=<overview・compare・evidence>&ev=<根拠の位置>` でタブと根拠を開く）・`?panel=verification&id=<検証依頼の依頼の ID>`（検証依頼の手順）・`?panel=editor`（[エディター](web-screens.md#エディターのパネル)。広げた形は `&wide=1`）の 7 つである。URL に持つので、通知から資料を直に開け、「戻る」で閉じられる
 - **設定の項目も、`?item=<項目>` で開く**。「対応する」のボタンと検索・コマンドが、開いた項目を指せる。R19 で見るマシンは `?machine=<マシンの ID>` で指す
 - **R6 を残す**。会話を読めるのはマシンの持ち主だけ（I30）だが、承認資料はチームの人も読める。持ち主が開き、セッションが残っていれば、R17 の承認資料のパネルへ移す。ほかの人と、セッションの消えた古い承認では、資料だけを 1 画面に出す。届いた通知の URL も、そのまま開ける
 
@@ -279,7 +281,8 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | 自分: 許可されたドメイン | R14 | `allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete` | — | 読めない |
 | 自分: シークレット | R14 | `secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`secret_scans.*`・`secret_transfers.*` | — | 読めない |
 | 自分: 所属チーム | R14 | `teams.list`・`teams.create`・`seats.leave`（自分で抜ける。最後の持ち主は抜けられない） | — | 読める |
-| 自分のマシン: 動作環境 | R19 | `machines.list`・`machine_runtime.update`・`machine_auto_update.update` | 足りないものと直し方。今は R20 にだけ出る | 読める |
+| ストレージの通知の帯 | 枠 | `machines.list`・`notification_targets.list`・`machine_storage_alerts.acknowledge` | — | 出さない |
+| 自分のマシン: 動作環境 | R19 | `machines.list`・`machine_runtime.update`・`machine_auto_update.update`・`machine_storage_alerts.acknowledge` | 足りないものと直し方。今は R20 にだけ出る | 読める |
 | 自分のマシン: 使用するチーム | R19 | `teams.list`・`machines.list`・`machine_teams.update` | — | 読める |
 | 自分のマシン: コンテナ | R19 | `local_sessions.list`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.delete` | —。画面はこれから | 読める |
 | ndf設定 | R23 | `ndf_settings.list`・`ndf_setting_changes.get` | [変更の操作](ndf-settings.md#正本と受け渡し) | 読める |
@@ -299,7 +302,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 
 | 今の決まり | 改めた後 | 改める理由 |
 | --- | --- | --- |
-| ルートは 15 本だけにする | 今は 14 本である。足すときは、直に開く必要があるかを先に見る | 15 本は、進みと管理の画面ごとに分けた数だった。承認と質問を会話の中で受け、設定を区分ごとの 1 画面にまとめると要らなくなる。画面を渡り歩かせないという狙いは変えない |
+| ルートは 15 本だけにする | 今は 15 本である。足すときは、直に開く必要があるかを先に見る | 15 本は、進みと管理の画面ごとに分けた数だった。承認と質問を会話の中で受け、設定を区分ごとの 1 画面にまとめると要らなくなる。画面を渡り歩かせないという狙いは変えない |
 | ルートは 11 本だけにする（仕事の続きのページを作るとき） | 数では決めず、直に開くか「戻る」で戻る対象が 1 つ増えるときだけ足す。足したのは、テーマの R24 の 1 本だけ | ミッションのセッションは会話（R17）で開くので、ルートを足さない |
 | 通知の一覧の画面は持たない | 終わったことの通知の一覧は持たない。人の答えを待つものは「承認待ち・問い合わせ」（R16）に集める | 承認と質問はセッションごとの会話に分かれるので、またいで見渡し、その場で答える所が要る |
 | ヘッダーのベルは、R16 と同じ値の短い一覧を開く | ベルの短い一覧は持たない。人の答えを待つものの入口は、どの幅でも「承認待ち・問い合わせ」の 1 つだけにし、印をベルにする | 短い一覧は中身も件数も R16 と同じで、ベルだけが持つ役割が無い。小さな面では材料を読めず、答えるのにもう 1 回押して移ることになる。同じ件数の入口が 2 つ並ぶと、どちらを押せばよいかが分からない。PC では、名前が出ていて閉じても残る左ペインの入口を残す |
