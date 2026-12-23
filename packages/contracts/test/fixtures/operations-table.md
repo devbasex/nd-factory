@@ -201,6 +201,7 @@
 | `/v1/machine/secret_transfer_plans/create` |
 | `/v1/machine/run_talk_messages/create` |
 | `/v1/machine/github_requests/update` |
+| `/v1/machine/session_messages/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -216,6 +217,7 @@
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
+| ミッションのセッションから別のセッションへ指示を送るルート `/v1/machine/session_messages/create` | #1983 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |

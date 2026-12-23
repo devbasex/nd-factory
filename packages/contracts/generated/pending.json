@@ -124,6 +124,10 @@
     "owner": "#1597"
   },
   {
+    "operation": "machine.session_messages.create",
+    "owner": "#1983"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

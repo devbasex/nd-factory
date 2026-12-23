@@ -2,8 +2,9 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { utcDateTime } from "../../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid } from "../common.ts";
 import { inputAnswers, questionId, wrapperId } from "./conversation-ids.ts";
+import { sessionNumber } from "./session-numbers.ts";
 import { ownerName, storedContainerId } from "./shared.ts";
 
 // 手元の入力の行
@@ -40,10 +41,14 @@ const inputImages = z
 // 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
 // 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
 // secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）。
-// secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request"] as const;
+// secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）。
+// session_message は、持ち主のミッションのセッションのオーガナイザーが書いて送った文（session-messages.md）。送り元を from_session に持つ
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "session_message"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
+
+// 別のセッションから届いた文の送り元。request_id は送る依頼の ID で、送り直した依頼を二重に残さないために持つ
+const inputFromSession = z.strictObject({ session_id: idOf("ses"), short_id: sessionNumber, request_id: uuid });
 
 const localInputColumns = {
   machine_id: idOf("mch"),
@@ -58,6 +63,8 @@ const localInputColumns = {
   command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く
   origin: inputOrigin.optional(),
+  // 別のセッションから届いた文（origin が session_message）にだけ付く
+  from_session: inputFromSession.optional(),
   // 会話の文にだけ付く、送った時点の持ち主の呼び名
   owner_name: ownerName,
   state: localInputState,

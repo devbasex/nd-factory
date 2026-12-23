@@ -43,7 +43,7 @@ import {
   handoffBody,
   handoffFacts,
   handoffName,
-  INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
+  INPUT_ANSWER_MAX, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -133,6 +133,7 @@ const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
 const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
+const { self: selfMessage } = ownedBy("#1983");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -176,6 +177,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfTalk("machine", "machine.run_talk_messages.create", "write"),
   // GitHub の仲立ちが、本人への依頼・公開の文の結果・扱った書き込みを送り、許可と出してよい文を受け取る。宛先の名前と文は記録に残さない
   selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。どのセッションからどのセッションへ送ったかを残し、文は残さない
+  selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -1074,8 +1077,9 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 export const INPUT_BATCH_MAX = 16;
 
 // messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
-// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional() });
+// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける。
+// session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -1092,6 +1096,8 @@ export const machineInput = z.strictObject({
   command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
   origin: inputOrigin.optional(),
+  // 別のセッションから届いた文にだけ付く、送り元の短いセッション ID の番号。頭の 1 行に書く
+  from_short_id: sessionNumber.optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;
@@ -1112,6 +1118,24 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- 別のセッションへ指示を送る（#1983。session-messages.md） ----
+
+// session_id は送り元のミッションのセッション。送り先は短いセッション ID の番号で指し、to_name は送り元が見ている送り先の名前（名前が無ければ null）で、今の名前と照らす。
+// request_id は送り元が文ごとに決め、送り直しても変えない
+export const sessionMessageRequest = z.strictObject({ request_id: uuid, session_id: idOf("ses"), to_short_id: sessionNumber, to_name: sessionName.nullable(), text: z.string().trim().min(1).max(INPUT_ANSWER_MAX) });
+export type SessionMessageRequest = z.infer<typeof sessionMessageRequest>;
+// 断る理由。not_mission は送り元が動いているミッションのセッションでない、not_found は無い番号（ほかの人のセッションも同じ）、same_session は送り元と同じ、
+// name_mismatch は名前が違う、not_running は止まっているか動く途中、no_organizer はオーガナイザーの会話が無い、
+// repository_not_private は送り先が相談で ndf-home を private と確かめられない、text_blocked は文に秘密の形か ndf-home の手掛かりがある
+export const sessionMessageRefusal = z.enum(["not_mission", "not_found", "same_session", "name_mismatch", "not_running", "no_organizer", "repository_not_private", "text_blocked"]);
+export type SessionMessageRefusal = z.infer<typeof sessionMessageRefusal>;
+// accepted は、渡す前の入力として残した（まだ届いていない）
+export const sessionMessageResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("accepted"), input_id: idOf("inp") }), z.strictObject({ result: z.literal("refused"), reason: sessionMessageRefusal })]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
 // update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定のページで見る場所を開いたか、設定を変えたこと、stop は休ませる・戻す操作があること、wake は見ている人が来たことだけを知らせる
