@@ -16,15 +16,18 @@ const PRIVATE_ASK: GithubAsk = { session_id: SES, request_id: rid(1), repository
 const PUBLIC_ASK: GithubAsk = { session_id: SES, request_id: rid(2), repository: "acme/oss-kit", repository_id: 9, visibility: "public", publication: ISSUE };
 const READ = { visibility: "public", publication: ISSUE } as const;
 
+const MACHINE = { machine_id: MCH, runtime_version: "2026.1223.0", runtime_features: ["github_check"] };
+const OLD_MACHINE = { ...MACHINE, runtime_features: [] };
+
 const setup = (over: { mission?: boolean } = {}) => {
   const logs: string[] = [];
   const w = world({ logSink: (line) => logs.push(line) });
   w.session({ project_id: PRJ, repository: "acme/ndf-home", consultation: { theme_id: `thm_${uuid(0x71)}`, web: true, ...(over.mission === false ? {} : { mission: true as const }) } });
   w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 30 * 86_400 }));
   const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
-  const update = (request: Partial<Parameters<typeof githubRequestsUpdate>[2]> = {}) => githubRequestsUpdate(w.db, { machine_id: MCH }, { asks: [], results: [], writes: [], ...request }, w.now.ms, { clock: w.clock, audit });
+  const update = (request: Partial<Parameters<typeof githubRequestsUpdate>[2]> = {}, machine: typeof MACHINE = MACHINE) => githubRequestsUpdate(w.db, machine, { asks: [], results: [], writes: [], ...request }, w.now.ms, { clock: w.clock, audit });
   const list = async (principal = human(OWNER)) => (await w.read(principal, "github_requests.list", { machine_id: MCH, session_id: SES })).items;
-  const answer = (n: number, decision: "allow" | "deny", read: object | null = null, principal = human(OWNER)) => w.read(principal, "github_requests.answer", { machine_id: MCH, session_id: SES, request_id: rid(n), decision, read });
+  const answer = (n: number, decision: "allow" | "deny" | "posted" | "not_posted", read: object | null = null, principal = human(OWNER)) => w.read(principal, "github_requests.answer", { machine_id: MCH, session_id: SES, request_id: rid(n), decision, read });
   const dismiss = (n: number, principal = human(OWNER)) => w.read(principal, "github_requests.dismiss", { machine_id: MCH, session_id: SES, request_id: rid(n) });
   const told = () => w.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "github_request").map((row) => String((row as Record<string, unknown>)["answers"]));
   const audits = () => w.table.rows("audit" as never) as Record<string, unknown>[];
@@ -36,14 +39,14 @@ describe("書き込み先の許可", () => {
     const at = setup();
     expect(await at.update({ asks: [PRIVATE_ASK] })).toEqual({ grants: [], publications: [] });
     expect(await at.list()).toMatchObject([{ request_id: rid(1), repository: "acme/api", visibility: "private", publication: null, state: "asked" }]);
-    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(false);
 
     expect(await at.answer(1, "allow")).toMatchObject({ ok: true, item: { state: "allowed" } });
-    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(true);
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(true);
     expect(await at.update()).toEqual({ grants: [{ session_id: SES, repository_id: 7 }], publications: [] });
     expect(at.told()).toHaveLength(1);
     expect(at.told()[0]).toContain("acme/api");
-    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(false);
   });
 
   it("許可を取り消すと、次の受け渡しから許可が無くなる。同じ答えの押し直しは何も変えない", async () => {
@@ -52,7 +55,7 @@ describe("書き込み先の許可", () => {
     await at.answer(1, "allow");
     await at.update();
     expect(await at.answer(1, "allow")).toMatchObject({ ok: true });
-    expect(await hasGithubRequests(at.db, MCH, at.now.ms)).toBe(false);
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(false);
     expect(await at.answer(1, "deny")).toMatchObject({ ok: true, item: { state: "denied" } });
     expect(await at.update()).toEqual({ grants: [], publications: [] });
   });
@@ -151,6 +154,73 @@ describe("公開の宛先へ出す文（I39）", () => {
   });
 });
 
+describe("結果の届かない文", () => {
+  const RESULT = { session_id: SES, request_id: rid(2) } as const;
+  const URL_12 = "https://github.com/acme/oss-kit/issues/12";
+  /** 文を渡した後、結果が届かないまま ms が過ぎた */
+  const lost = async (ms: number) => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    await at.answer(2, "allow", READ);
+    await at.update();
+    const since = new Date(at.now.ms).toISOString();
+    at.now.ms += ms;
+    return { ...at, since };
+  };
+
+  it("1 分たつと、渡した時刻を添えて GitHub で探させる。出し直しはさせず、見つかれば「出しました」とリンクに変わる", async () => {
+    const at = await lost(59_999);
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(false);
+    at.now.ms += 1;
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(true);
+    const handed = await at.update();
+    expect(handed.publications).toEqual([]);
+    expect(handed.checks).toEqual([{ ...PUBLIC_ASK, since: at.since }]);
+    expect(await at.update({ results: [{ ...RESULT, url: URL_12, problem: null }] })).toEqual({ grants: [], publications: [] });
+    expect(await at.list()).toMatchObject([{ state: "sent", url: URL_12, problem: null }]);
+  });
+
+  it("探す依頼を読めない版の nd ランタイムには渡さない", async () => {
+    const at = await lost(60_000);
+    expect(await hasGithubRequests(at.db, OLD_MACHINE, at.now.ms)).toBe(false);
+    expect(await at.update({}, OLD_MACHINE)).toEqual({ grants: [], publications: [] });
+  });
+
+  it("見つからなければ本人が確かめるまで待ち、AI の頼み直しも受けない。「出ていなかった」の後も、もう一度確定するまで出さない", async () => {
+    const at = await lost(60_000);
+    await at.update({ results: [{ ...RESULT, url: null, problem: "unknown" }] });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: "unknown" }]);
+    expect(await at.answer(2, "allow", READ)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.update({ asks: [{ ...PUBLIC_ASK, request_id: rid(3) }] })).toEqual({ grants: [], publications: [] });
+    expect(await at.list()).toHaveLength(1);
+
+    expect(await at.answer(2, "not_posted")).toMatchObject({ ok: true, item: { state: "asked", problem: null, publication: ISSUE } });
+    expect(await at.update()).toEqual({ grants: [], publications: [] });
+    await at.answer(2, "allow", READ);
+    expect((await at.update()).publications).toEqual([PUBLIC_ASK]);
+  });
+
+  it("「出ていた」は「出しました」にして会話へ知らせ、もう探させない。結果が 10 分届かない文にも答えられる", async () => {
+    const at = await lost(10 * 60_000);
+    expect(await at.answer(2, "posted")).toMatchObject({ ok: true, item: { state: "sent", problem: null } });
+    expect(await at.update()).toEqual({ grants: [], publications: [] });
+    expect(at.told()).toHaveLength(1);
+    expect(await at.answer(2, "posted")).toMatchObject({ ok: true });
+    expect(await hasGithubRequests(at.db, MACHINE, at.now.ms)).toBe(false);
+  });
+
+  it("出せたか分からない文のほかには、確かめた答えを受けない。委任も答えられない", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK, PUBLIC_ASK] });
+    for (const decision of ["posted", "not_posted"] as const) {
+      expect(await at.answer(1, decision)).toEqual(refusal(409, "state_mismatch"));
+      expect(await at.answer(2, decision)).toEqual(refusal(409, "state_mismatch"));
+    }
+    const unknown = await lost(10 * 60_000);
+    expect(await unknown.answer(2, "not_posted", null, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+  });
+});
+
 describe("出せなかった行を閉じる（#2044）", () => {
   const sentOut = async () => {
     const at = setup();
@@ -178,6 +248,17 @@ describe("出せなかった行を閉じる（#2044）", () => {
     at.now.ms += 10 * 60_000;
     expect(await at.dismiss(2)).toMatchObject({ ok: true, item: { state: "failed", problem: "unknown", dismissed: true } });
     expect(await at.list()).toMatchObject([{ state: "failed", problem: "unknown", dismissed: true }]);
+  });
+
+  it("閉じた後に「出ていなかった」を選ぶと印が外れ、もう一度出せなかったときは閉じていない行に戻る", async () => {
+    const at = await sentOut();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "unknown" }] });
+    await at.dismiss(2);
+    expect(await at.answer(2, "not_posted")).toMatchObject({ ok: true, item: { state: "asked", dismissed: false } });
+    await at.answer(2, "allow", READ);
+    await at.update();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "failed" }] });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: "failed", dismissed: false }]);
   });
 
   it("答えを待つもの・送信中のもの・効いている許可は閉じられない", async () => {

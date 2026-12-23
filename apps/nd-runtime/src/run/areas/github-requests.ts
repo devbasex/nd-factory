@@ -54,7 +54,7 @@ export async function createArea({ base: { deps, dir, io, log, now, signal, stat
       return handleFailure(failed);
     }
     // 数だけを残す。宛先と文は書かない
-    log("github_requests_exchanged", { asks: sent.asks.length, results: sent.results.length, writes: sent.writes.length, grants: data.grants.length, publications: data.publications.length });
+    log("github_requests_exchanged", { asks: sent.asks.length, results: sent.results.length, writes: sent.writes.length, grants: data.grants.length, publications: data.publications.length, checks: data.checks?.length ?? 0 });
     // 公開の文を出すのは待たず、会話の送信を止めない
     void githubGate.settle(sent, data).catch(() => log("github_gate_failed", { reason: "settle" }));
     return await finish(null);

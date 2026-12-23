@@ -844,7 +844,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
       const notice = box(".nd-update");
-      // パネルの配置（1024 px 以上）では、知らせも左ペインも、組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
+      // パネルの配置（1024 px 以上）では、知らせもサイドバーも、組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
       const strip = box(".nd-panels .dv-tabs-and-actions-container");
       const top = strip?.bottom ?? box(".nd-header")!.bottom;
       return {

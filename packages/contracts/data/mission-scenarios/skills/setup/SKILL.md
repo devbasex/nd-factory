@@ -31,9 +31,11 @@ metadata:
 | 1 | ndf-home | `ndf_home` が `true`。このセッションが動いていれば、いつも済んでいる |
 | 2 | 所有PC と NDF の認証 | `machines` に、`ndf_auths` の `github` と `claude` がどちらも `ready` の PC が 1 台以上ある |
 | 3 | アカウント（表示名・言語・対話の言語・時刻帯） | 値はいつもあるので、残りに入れて 1 回だけ確かめる |
-| 4 | チームとプロジェクト | `projects` が 1 つ以上ある |
+| 4 | チームとプロジェクト | ndf-home のプロジェクトを除いて、`projects` が 1 つ以上ある |
 | 5 | シークレット | `secrets` に `has_value` が `true` のものが 1 件以上ある |
 | 6 | 通知 | `has_notification_target` が `true` |
+
+ndf-home のプロジェクトは、`projects` のうち、このセッションの作業場所のリポジトリ（`git remote get-url origin` で読む `<owner>/<repo>`）を `repositories` の `github_repo` に持つものである。nd-factory が自分の設定を置くためのものなので、開発のプロジェクトに数えない。見分けられなければ、済みとせず「確かめられなかったもの」に入れる。
 
 項目そのものが出力に無いか、`ndf_auths` が `null` なら、まだ分からないという意味である。残りと決めつけず、「確かめられなかったもの」として分けて出し、設定してあるかを利用者に聞く。
 
@@ -58,7 +60,8 @@ metadata:
 
 **チームとプロジェクト**
 
-- `my_role` が `owner` のチームがあれば、[プロジェクトを追加する](/t/<team_id>?item=projects&new=1) を出す。2 つ以上あれば、どのチームに追加するかを先に聞く
+- 初めに、ndf-home のプロジェクトの `team_id` のチームを候補から除く。1 人だけのチームなので、そこにプロジェクトを作ると、人を招けず、ほかのチームへも移せない
+- 残りに `my_role` が `owner` のチームがあれば、[プロジェクトを追加する](/t/<team_id>?item=projects&new=1) を出す。2 つ以上あれば、どのチームに追加するかを先に聞く
 - 無ければ、[チームを作る](/me?item=teams) を出し、作れたら `nd-settings show` を読み直して、プロジェクトの追加へ進む
 
 **シークレット**

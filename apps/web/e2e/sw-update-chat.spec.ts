@@ -195,7 +195,7 @@ for (const width of [360, 820, 1440]) {
         const top = box.strip?.bottom ?? box.header!.bottom;
         if (box.panel !== null) expect(box.panel.top, at).toBe(top);
         if (box.notice !== null) expect(box.notice.top, at).toBe(top);
-        // スマートフォンの幅では、左ペインを出さない
+        // スマートフォンの幅では、サイドバーを出さない
         if (width >= 640) expect(box.side!.top, at).toBe(top);
         else expect(box.side, at).toBeNull();
         expect(box.wide, at).toBeLessThanOrEqual(0);
@@ -211,7 +211,7 @@ for (const width of [360, 820, 1440]) {
     await expect(notice).toBeVisible();
     await aligned("古い版の知らせ");
     if (width >= 1024) {
-      // 会話の末尾でも、パネルを開いたままでも押せる
+      // 会話の横にパネルが並ぶ幅では、会話の末尾でも、パネルを開いたままでも押せる
       await notice.getByRole("button").click({ trial: true });
     }
     await page.screenshot({ path: test.info().outputPath(`notice-${width}.png`) });

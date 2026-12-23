@@ -24,7 +24,10 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
+import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
+import { currentPlaceOf } from "../screens/local/session-chain.ts";
 import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
+import { isSameTalk } from "../screens/frame/session-tabs.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
@@ -57,7 +60,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, chatPanelId, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -703,6 +706,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   };
   // 会話の組で見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
+  const currentOf = (ids: SessionIds) => currentPlaceOf(feed.rows, ids);
   // 会話の組で見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
   // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない
@@ -788,13 +792,16 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         page: panels.chat !== null && !TAB_ROUTES.has(panels.chat.route.id),
         // 設定のパネルにフォーカスがある間も、前に見ていた会話は開いたときの URL の値のまま描く
         render: (ids) => (
-          <PanelLocation location={panels.chatKept && talk !== null && chatPanelId(talk) === chatPanelId(ids) ? panels.chat!.location : null}>
+          <PanelLocation location={panels.chatKept && talk !== null && isSameTalk(talk, ids, currentOf) ? panels.chat!.location : null}>
             <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />
           </PanelLocation>
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        currentOf,
+        linksKnown: feed.kind !== "loading",
+        hasDraft: (ids) => hasKeptDraft(window.sessionStorage, selfIdOf(state), conversationKey(ids)),
         pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
       }}
       documents={{

@@ -105,6 +105,7 @@
     "notice_web_push": "Send Web Push notifications",
     "notice_slack": "Send Slack notifications",
     "settings_backup": "Back up settings to ndf-home",
-    "mission_scenarios": "Use guided setup scenarios in mission sessions"
+    "mission_scenarios": "Use guided setup scenarios in mission sessions",
+    "local_browser": "Let AI operate Chrome on your PC"
   }
 }

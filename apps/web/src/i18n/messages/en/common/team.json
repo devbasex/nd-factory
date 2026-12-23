@@ -3,6 +3,7 @@
     "reason": {
       "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
       "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
+      "local_browser_limit": "You have reached the limit on registered Chrome browsers. Delete the ones you no longer need",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
       "last_saas_owner": "This would leave no SaaS Owner, so it cannot be done. Make someone else a SaaS Owner first",
       "invitation_accepted": "This invitation has already been accepted",

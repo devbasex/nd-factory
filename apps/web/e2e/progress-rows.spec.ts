@@ -54,9 +54,10 @@ function queueOf(repos: readonly string[]): { machine_id: string; session_id: st
 const band = (page: Page) => page.locator('[data-part="queue-band"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
 const card = (page: Page, name: string) => panel(page).locator(`section[data-card="${name}"]`);
+/** 会話の横にパネルが並ぶ幅か */
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
-/** 進捗のパネルを開く。narrowest は、補助パネルを最も狭い幅にする（広い幅だけ。狭い幅ではパネルがウィンドウの幅いっぱいに開く） */
+/** 進捗のパネルを開く。narrowest は、進捗のパネルを最も狭い幅にする（広い幅だけ。狭い幅ではパネルがウィンドウの幅いっぱいに開く） */
 async function open(page: Page, repos: readonly string[], narrowest = false, shown = queueOf(repos)): Promise<LocalWorld> {
   if (narrowest) await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });

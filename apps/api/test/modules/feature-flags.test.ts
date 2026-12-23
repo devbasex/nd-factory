@@ -34,13 +34,13 @@ const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.from
 
 describe("feature_flags.get", () => {
   it("値の無い環境では、定義のどのフラグも Off で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false });
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false, local_browser: false });
   });
 
   it("導入の時の移行が済むまでは、値の無い通知のフラグを On とみなし、SaaS オーナーが決めた値はそのまま効く", async () => {
     const w = emptyWorld();
     putGlobal(w, "notice.slack", false);
-    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false });
+    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false, local_browser: false });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {
@@ -49,8 +49,8 @@ describe("feature_flags.get", () => {
     putGlobal(w, "notice.slack", true);
     putUser(w, OWNER, "notice.web_push", true);
     putUser(w, OWNER, "notice.slack", false);
-    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false });
-    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true, onboarding: false, settings_backup: false, mission_scenarios: false });
+    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false, local_browser: false });
+    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true, onboarding: false, settings_backup: false, mission_scenarios: false, local_browser: false });
   });
 
   it("返すのは名前と真偽だけで、ほかの利用者の On/Off と利用者の ID を含まない", async () => {
@@ -58,7 +58,7 @@ describe("feature_flags.get", () => {
     putUser(w, MEMBER, "notice.web_push", true);
     putUser(w, MEMBER, "unknown.flag", true);
     const result = await flagsOf(w);
-    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false });
+    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false, settings_backup: false, mission_scenarios: false, local_browser: false });
     for (const flag of result.flags) expect(Object.keys(flag).sort()).toEqual(["name", "on"]);
     expect(JSON.stringify(result)).not.toContain(MEMBER);
   });
@@ -81,6 +81,7 @@ describe("feature_flags.get", () => {
       { name: "onboarding", on: false },
       { name: "settings_backup", on: false },
       { name: "mission_scenarios", on: false },
+      { name: "local_browser", on: false },
     ]);
     expect(lines.join("\n")).toContain("フィーチャートグルの値を読めず");
   });
@@ -126,6 +127,7 @@ describe("ハートビートの応答の feature_flags", () => {
       { name: "onboarding", on: false },
       { name: "settings_backup", on: false },
       { name: "mission_scenarios", on: false },
+      { name: "local_browser", on: false },
     ]);
   });
 

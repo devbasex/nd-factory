@@ -47,6 +47,7 @@ const runOnly = (at: number | null): { machine_id: string; session_id: string; q
 const band = (page: Page) => page.locator('[data-part="queue-band"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
 const row = (page: Page) => panel(page).locator('[data-entry="-/#569"]');
+/** 会話の横にパネルが並ぶ幅か */
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
 async function open(page: Page, at: number | null, queue: ReturnType<typeof runOnly> = runOnly(at)): Promise<LocalWorld> {

@@ -1,6 +1,6 @@
 import { connect, type ClientHttp2Session } from "node:http2";
 import { Duplex, PassThrough } from "node:stream";
-import type { GithubSend, GithubWrite } from "@nd-factory/contracts/machine-endpoint";
+import type { GithubCheck, GithubSend, GithubWrite } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EditorExec } from "../src/editor.ts";
 import { createGithubGate, GATE_WRITES_MAX, type GateCall, type GithubGateDeps } from "../src/github-gate.ts";
@@ -16,17 +16,20 @@ const REPOS: Record<string, object> = {
   "/repositories/9": { id: 9, full_name: "acme/oss-kit", private: false, visibility: "public", default_branch: "main" },
 };
 const SEND: GithubSend = { session_id: SES, request_id: "01890a5d-ac96-474b-8cce-000000000002", repository: "acme/oss-kit", repository_id: 9, visibility: "public", publication: { action: "comment", number: 3, body: "はい" } };
+const NOTHING = { asks: [], results: [], writes: [] };
 const post = (path: string, body: object = { title: "a", body: "b" }): GateCall => ({ method: "POST", host: "api.github.com", path, headers: { "content-type": "application/json", authorization: "token x", "x-http-method-override": "DELETE" }, body: Buffer.from(JSON.stringify(body)) });
 
-const setup = async (over: Partial<GithubGateDeps> & { onPost?: () => Response | Promise<Response> } = {}) => {
+const setup = async (over: Partial<GithubGateDeps> & { onPost?: () => Response | Promise<Response>; onList?: (url: URL) => Response | Promise<Response> } = {}) => {
   const calls: { method: string; path: string; headers: Headers }[] = [];
   let saved: readonly GithubWrite[] = [];
   let reads = 0;
   const clock = { ms: 0 };
   const github: typeof fetch = async (input, init) => {
-    const { pathname } = new URL(String(input));
+    const url = new URL(String(input));
+    const { pathname } = url;
     calls.push({ method: init?.method ?? "GET", path: pathname, headers: new Headers(init?.headers) });
     if (init?.method === "POST") return await (over.onPost?.() ?? new Response(JSON.stringify({ html_url: "https://github.com/acme/api/issues/9" }), { status: 201 }));
+    if (over.onList !== undefined && pathname.startsWith("/repos/acme/oss-kit/")) return await over.onList(url);
     const found = REPOS[pathname];
     return new Response(JSON.stringify(found ?? {}), { status: found === undefined ? 404 : 200 });
   };
@@ -117,13 +120,85 @@ describe("GitHub のログイン", () => {
 describe("公開の文の結果", () => {
   it.each([
     ["GitHub が拒んだ", () => new Response("{}", { status: 422 }), "failed"],
-    ["GitHub の側で失敗した", () => new Response("{}", { status: 502 }), "unknown"],
-    ["途中で切れた", () => Promise.reject(new TypeError("fetch failed")), "unknown"],
   ] as const)("%s ときは %s にし、送り直さない", async (_name, onPost, problem) => {
     const at = await setup({ onPost });
-    await at.gate.settle({ asks: [], results: [], writes: [] }, { grants: [], publications: [SEND] });
+    await at.gate.settle(NOTHING, { grants: [], publications: [SEND] });
     expect(at.gate.next()?.results).toEqual([{ session_id: SES, request_id: SEND.request_id, url: null, problem }]);
     expect(at.posts()).toHaveLength(1);
+  });
+
+  it.each([
+    ["GitHub の側で失敗した", () => new Response("{}", { status: 502 })],
+    ["途中で切れた", () => Promise.reject(new TypeError("fetch failed"))],
+  ] as const)("%s ときは、出たかもしれないので結果を決めず、送り直さない", async (_name, onPost) => {
+    const at = await setup({ onPost });
+    await at.gate.settle(NOTHING, { grants: [], publications: [SEND] });
+    expect(at.gate.next()).toMatchObject({ results: [], writes: [{ kind: "publication", outcome: "failed" }] });
+    expect(at.posts()).toHaveLength(1);
+  });
+});
+
+describe("結果の届かない文を GitHub で探す", () => {
+  const SINCE = "2026-01-03T00:00:10.500Z";
+  const ISSUE: GithubCheck = { ...SEND, publication: { action: "issue", title: "手順が古い", body: "動きません。\n\n- 手順 2" }, since: SINCE };
+  const COMMENT: GithubCheck = { ...SEND, since: SINCE };
+  const URL_12 = "https://github.com/acme/oss-kit/issues/12";
+  const posted = (over: object = {}) => ({ html_url: URL_12, title: "手順が古い", body: "動きません。\r\n\r\n- 手順 2\r\n", created_at: "2026-01-03T00:00:10Z", ...over });
+  const look = async (one: GithubCheck, onList: (url: URL) => Response | Promise<Response>) => {
+    const at = await setup({ onList });
+    await at.gate.settle(NOTHING, { grants: [], publications: [], checks: [one] });
+    return { ...at, results: at.gate.next()?.results };
+  };
+  const listed = (...rows: object[]) => () => new Response(JSON.stringify(rows));
+
+  it("渡した後に、同じ題と本文で出た Issue が 1 件だけなら、出したことにしてその URL を返す", async () => {
+    const at = await look(ISSUE, listed(posted(), posted({ html_url: `${URL_12}0`, title: "別の題" }), posted({ html_url: `${URL_12}1`, created_at: "2026-01-02T00:00:00Z" }), posted({ html_url: `${URL_12}2`, pull_request: {} })));
+    expect(at.results).toEqual([{ session_id: SES, request_id: SEND.request_id, url: URL_12, problem: null }]);
+    expect(at.posts()).toEqual([]);
+  });
+
+  it("コメントは、宛先の番号のコメントから探す", async () => {
+    const url = `${URL_12}#issuecomment-5`;
+    const paths: string[] = [];
+    const at = await look(COMMENT, ({ pathname }) => (paths.push(pathname), listed({ html_url: url, body: "はい", created_at: "2026-01-03T00:00:11Z" })()));
+    expect(paths).toEqual(["/repos/acme/oss-kit/issues/3/comments"]);
+    expect(at.results).toMatchObject([{ url, problem: null }]);
+  });
+
+  it.each([
+    ["無い", listed()],
+    ["2 件ある", listed(posted(), posted({ html_url: `${URL_12}0` }))],
+    ["1 ページに収まらない", listed(posted(), ...Array.from({ length: 99 }, () => posted({ title: "別の題" })))],
+    ["GitHub が断る", () => new Response("{}", { status: 403 })],
+    ["GitHub に届かない", () => Promise.reject(new TypeError("fetch failed"))],
+  ] as const)("%s ときは、本人に確かめてもらう unknown にし、出し直さない", async (_name, onList) => {
+    const at = await look(ISSUE, onList);
+    expect(at.results).toEqual([{ session_id: SES, request_id: SEND.request_id, url: null, problem: "unknown" }]);
+    expect(at.posts()).toEqual([]);
+  });
+
+  it("探すときに見えたほかの Issue の中身を、結果にも記録にもログにも残さない", async () => {
+    const other = posted({ html_url: "https://github.com/acme/oss-kit/issues/77", title: "ほかの人の題", body: "ほかの人の本文" });
+    for (const rows of [[posted(), other], [other]]) {
+      const at = await look(ISSUE, listed(...rows));
+      const kept = JSON.stringify([at.gate.next(), at.saved(), at.logs]);
+      for (const text of ["ほかの人", "issues/77"]) expect(kept).not.toContain(text);
+    }
+  });
+
+  it("まだ出している途中の文は、探さず、重ねて出さない", async () => {
+    let release = (_response: Response): void => undefined;
+    let begun = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const at = await setup({ onPost: () => (begun(), new Promise<Response>((resolve) => (release = resolve))), onList: listed() });
+    const first = at.gate.settle(NOTHING, { grants: [], publications: [SEND] });
+    await started;
+    await at.gate.settle(NOTHING, { grants: [], publications: [SEND], checks: [COMMENT] });
+    expect(at.gate.next()).toBeNull();
+    release(new Response(JSON.stringify({ html_url: URL_12 }), { status: 201 }));
+    await first;
+    expect(at.posts()).toHaveLength(1);
+    expect(at.gate.next()?.results).toMatchObject([{ url: URL_12, problem: null }]);
   });
 });
 

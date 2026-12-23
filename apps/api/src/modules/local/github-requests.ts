@@ -1,4 +1,4 @@
-import type { GithubAsk, GithubRequestsRequest, GithubRequestsResponse, GithubSend, GithubSendResult } from "@nd-factory/contracts/machine-endpoint";
+import type { GithubAsk, GithubCheck, GithubRequestsRequest, GithubRequestsResponse, GithubSend, GithubSendResult } from "@nd-factory/contracts/machine-endpoint";
 import { GITHUB_ASK_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
 import { GITHUB_REQUEST_TTL_SECONDS, type GithubPublication, githubRequestCodec, githubRequestKey, type GithubRequestRow, type GithubVisibility, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
@@ -7,6 +7,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { handoverFindings } from "@nd-factory/core/handover-check";
 import type { Id } from "@nd-factory/core/ids";
+import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll, workRepositoryNameOf } from "../projects/rows.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
@@ -22,6 +23,8 @@ import { wakeMachines } from "./wake.ts";
 
 /** セッション 1 つで、答えを待てる依頼の数。読んだ文の指示が依頼を積んでも、本人の会話が埋まらないようにする */
 export const GITHUB_OPEN_ASKS_MAX = 20;
+/** 出した結果がこの長さ届かなければ、GitHub に出ているかを nd ランタイムに探させる（ミリ秒） */
+const SEND_CHECK_MS = 60_000;
 /** 出した結果がこの長さ届かなければ、出せたか分からないとフロントに出す（ミリ秒）。送り直さない */
 const SEND_UNKNOWN_MS = 10 * 60_000;
 
@@ -60,13 +63,13 @@ type Change = { readonly next: GithubRequestRow; readonly write: TransactItem };
 const change = (row: GithubRequestRow, set: Partial<GithubRequestRow>, nowMs: number): Change =>
   patchRow(row, { ...set, updated_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + GITHUB_REQUEST_TTL_SECONDS });
 
-/** 読んだ版を条件に、渡した列だけを書き換える */
+/** 読んだ版を条件に、渡した列だけを書き換える。undefined の列は消す */
 function patchRow(row: GithubRequestRow, patch: Partial<GithubRequestRow>): Change {
   const write: TransactItem = {
     table: "local",
     op: "update",
     key: githubRequestKey(row),
-    update: [...Object.entries(patch).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+    update: [...Object.entries(patch).map(([path, value]) => (value === undefined ? { kind: "remove" as const, path } : { kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
     condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
     onConflict: "state_mismatch",
   };
@@ -82,7 +85,7 @@ const listHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 };
 
-type Answer = { readonly machine_id: string; readonly session_id: string; readonly request_id: string; readonly decision: "allow" | "deny"; readonly read: { readonly visibility: GithubVisibility; readonly publication: GithubPublication } | null };
+type Answer = { readonly machine_id: string; readonly session_id: string; readonly request_id: string; readonly decision: "allow" | "deny" | "posted" | "not_posted"; readonly read: { readonly visibility: GithubVisibility; readonly publication: GithubPublication } | null };
 
 /** 同じ宛先（新しい Issue か、同じ番号へのコメントか）の文か */
 const isSamePlace = (a: GithubPublication, b: GithubPublication): boolean => a.action === b.action && (a.action !== "comment" || b.action !== "comment" || a.number === b.number);
@@ -99,6 +102,16 @@ async function publicationRefusal(db: Db, userId: string, row: GithubRequestRow,
   return findings.blocked.length > 0 ? "publication_blocked" : null;
 }
 
+/** 答えの後の状態。今の状態では答えられなければ null */
+function answeredState(row: GithubRequestRow, decision: Answer["decision"], nowMs: number): "allowed" | "denied" | "sent" | "asked" | null {
+  if (decision === "allow" || decision === "deny") return row.state === "asked" || row.state === "allowed" || row.state === "denied" ? (decision === "allow" ? "allowed" : "denied") : null;
+  // 出せたか分からない文だけに、確かめた結果を受ける。出たと分かった後の posted の押し直しは、何も変えない
+  if (decision === "posted" && row.state === "sent") return "sent";
+  return shownState(row, nowMs).problem !== "unknown" ? null : decision === "posted" ? "sent" : "asked";
+}
+/** 答えを操作の記録に残す結果 */
+const ANSWER_OUTCOMES = { allow: "allowed", deny: "denied", posted: "done", not_posted: "failed" } as const;
+
 const answerHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
@@ -109,21 +122,22 @@ const answerHandler =
     const nowMs = ctx.clock.epochMs();
     const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
     if (row === null) return NOT_FOUND;
-    const state = item.decision === "allow" ? "allowed" : "denied";
-    if (row.state !== "asked" && row.state !== "allowed" && row.state !== "denied") return refuse("state_mismatch");
+    const state = answeredState(row, item.decision, nowMs);
+    if (state === null) return refuse("state_mismatch");
     if (row.publication === null && item.read !== null) return refuse("read_changed");
     if (row.publication !== null && state === "allowed") {
       const reason = await publicationRefusal(ctx.db, own.machine.user_id, row, item.read);
       if (reason !== null) return refuse(reason);
     }
-    // 許可の行は、同じ答えなら何も変えない。公開の文は、直した文を受けるために書き直す
-    if (row.state === state && row.publication === null) return { result: { ok: true, item: viewOf(row, nowMs) }, writes: [] };
+    // 許可の行と出した文は、同じ答えなら何も変えない。ほかの公開の文は、直した文を受けるために書き直す
+    if (row.state === state && (row.publication === null || state === "sent")) return { result: { ok: true, item: viewOf(row, nowMs) }, writes: [] };
     const publication = state === "allowed" && item.read !== null ? item.read.publication : row.publication;
-    const { next, write } = change(row, { state, publication, delivered: false }, nowMs);
+    // 閉じた印も外す。残すと、もう一度出した文が出せなかったときに、会話の末尾に出ない
+    const { next, write } = change(row, { state, publication, delivered: false, problem: null, dismissed: undefined }, nowMs);
     return {
       result: { ok: true, item: viewOf(next, nowMs) },
       writes: [write],
-      auditGithub: { repository_id: row.repository_id, kind: row.publication === null ? "grant" : "publication", outcome: state },
+      auditGithub: { repository_id: row.repository_id, kind: row.publication === null ? "grant" : "publication", outcome: ANSWER_OUTCOMES[item.decision] },
       afterCommit: async () => void (await wakeMachines(deps, ctx.db, own.machine.user_id as Id<"usr">, { type: "wake", machineId: own.machine.machine_id })),
     };
   };
@@ -150,12 +164,19 @@ export const githubRequestHandlers = (deps: LocalDeps): Readonly<Record<string, 
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-const isUndelivered = (row: GithubRequestRow): boolean => !row.delivered && (row.state === "allowed" || row.state === "denied");
+/** マシンの、照合と使える機能の判定に要る列 */
+type Asking = Pick<MachineRow, "machine_id" | "runtime_version" | "runtime_features">;
 
-/** まだマシンへ渡していない答えがあるか。読めなければ無いものとする（次のハートビートで知らせる） */
-export async function hasGithubRequests(db: Db, machineId: Id<"mch">, nowMs: number): Promise<boolean> {
+// 渡していない sent は、本人が GitHub で確かめて「出ていた」と答えた文
+const isUndelivered = (row: GithubRequestRow): boolean => !row.delivered && (row.state === "allowed" || row.state === "denied" || row.state === "sent");
+/** 渡した文の結果が届かず、GitHub で探させるか */
+const isLost = (row: GithubRequestRow, nowMs: number): boolean => row.state === "sending" && nowMs - Date.parse(row.updated_at) >= SEND_CHECK_MS;
+
+/** まだマシンへ渡していない答えか、GitHub で探させる文があるか。読めなければ無いものとする（次のハートビートで知らせる） */
+export async function hasGithubRequests(db: Db, machine: Asking, nowMs: number): Promise<boolean> {
   try {
-    return (await readRequests(db, machineId, nowMs)).some(isUndelivered);
+    const canCheck = supportsFeature(machine, "github_check");
+    return (await readRequests(db, machine.machine_id, nowMs)).some((row) => isUndelivered(row) || (canCheck && isLost(row, nowMs)));
   } catch {
     return false;
   }
@@ -176,20 +197,23 @@ function githubNoticeText(row: GithubRequestRow): string {
   if (row.state === "sent") return `持ち主が読んで確定した文を、${row.repository} へ出しました。${row.url ?? ""}`;
   if (row.state === "denied") return `持ち主が ${row.repository} へ文を出すのを断りました。同じ文を頼み直さず、持ち主と相談してください。`;
   if (row.problem === "repository_changed") return `${row.repository} の公開の範囲か宛先が、持ち主が読んだときから変わったので、文を出しませんでした。`;
-  return `${row.repository} へ文を出せませんでした。出せていないかを GitHub で確かめてから、頼み直してください。`;
+  if (row.problem === "unknown") return `${row.repository} へ文を出せたかを確かめられませんでした。持ち主がフロントで確かめるので、同じ文を頼み直さないでください。`;
+  return `${row.repository} へ文を出せませんでした。GitHub が受け付けなかった理由を持ち主と確かめてから、頼み直してください。`;
 }
 
 const samePublication = (a: GithubPublication | null, b: GithubPublication | null): boolean => (a === null || b === null ? a === b : isSamePlace(a, b) && a.body === b.body && (a.action !== "issue" || b.action !== "issue" || a.title === b.title));
 
-/** もう同じことを頼んでいるか。断った依頼も数え、同じことを頼み直させない（許可は、フロントで許可に替えられる）。出せなかった文だけ頼み直せる */
+/** もう同じことを頼んでいるか。断った依頼も数え、同じことを頼み直させない（許可は、フロントで許可に替えられる）。出せなかった文だけ頼み直せる。出せたか分からない文は、本人が確かめるまで頼み直させない */
 const isAsked = (rows: readonly GithubRequestRow[], ask: GithubAsk): boolean =>
-  rows.some((row) => row.session_id === ask.session_id && row.repository_id === ask.repository_id && row.state !== "failed" && samePublication(row.publication, ask.publication));
+  rows.some((row) => row.session_id === ask.session_id && row.repository_id === ask.repository_id && (row.state !== "failed" || row.problem === "unknown") && samePublication(row.publication, ask.publication));
 
 /** 依頼と、別のセッションへの文を受けるセッション。動いているミッションのセッションだけ */
 export const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
 
-/** 依頼と、出した結果を行に書き、答えを渡す。grants は今効いている許可の全部、publications は初めて渡す、本人が確定した文 */
-export async function githubRequestsUpdate(db: Db, machine: Pick<MachineRow, "machine_id">, request: GithubRequestsRequest, nowMs: number, notice: GithubNotice): Promise<Omit<GithubRequestsResponse, "request_interval_seconds">> {
+const sendOf = ({ session_id, request_id, repository, repository_id, visibility }: GithubRequestRow, publication: GithubPublication): GithubSend => ({ session_id, request_id, repository, repository_id, visibility, publication });
+
+/** 依頼と、出した結果を行に書き、答えを渡す。grants は今効いている許可の全部、publications は初めて渡す、本人が確定した文、checks は結果が届かず GitHub で探させる文 */
+export async function githubRequestsUpdate(db: Db, machine: Asking, request: GithubRequestsRequest, nowMs: number, notice: GithubNotice): Promise<Omit<GithubRequestsResponse, "request_interval_seconds">> {
   const machineId = machine.machine_id as Id<"mch">;
   const rows = await readRequests(db, machineId, nowMs);
   const sessions = await readSessions(db, machineId);
@@ -199,6 +223,8 @@ export async function githubRequestsUpdate(db: Db, machine: Pick<MachineRow, "ma
   }
   const write = (row: GithubRequestRow, set: Partial<GithubRequestRow>): Promise<GithubRequestRow | null> => settle(db, { machineId, sessions, notice, nowMs }, row, set);
   for (const result of request.results) await recordResult(rows, result, write);
+  // 読むだけなので、結果が届くまで何度渡してもよい
+  const checks: GithubCheck[] = supportsFeature(machine, "github_check") ? rows.flatMap((row) => (isLost(row, nowMs) && row.publication !== null ? [{ ...sendOf(row, row.publication), since: row.updated_at }] : [])).slice(0, GITHUB_ASK_BATCH_MAX) : [];
   const publications: GithubSend[] = [];
   for (const [at, row] of rows.entries()) {
     if (!isUndelivered(row) || (row.state === "allowed" && isPublic(row) && publications.length >= GITHUB_ASK_BATCH_MAX)) continue;
@@ -206,9 +232,9 @@ export async function githubRequestsUpdate(db: Db, machine: Pick<MachineRow, "ma
     const next = await write(row, { delivered: true, ...(row.state === "allowed" && isPublic(row) ? { state: "sending" as const } : {}) });
     if (next === null) continue;
     rows[at] = next;
-    if (next.state === "sending" && next.publication !== null) publications.push({ session_id: next.session_id, request_id: next.request_id, repository: next.repository, repository_id: next.repository_id, visibility: next.visibility, publication: next.publication });
+    if (next.state === "sending" && next.publication !== null) publications.push(sendOf(next, next.publication));
   }
-  return { grants: rows.filter((row) => row.state === "allowed" && !isPublic(row)).map(({ session_id, repository_id }) => ({ session_id, repository_id })), publications };
+  return { grants: rows.filter((row) => row.state === "allowed" && !isPublic(row)).map(({ session_id, repository_id }) => ({ session_id, repository_id })), publications, ...(checks.length === 0 ? {} : { checks }) };
 }
 
 async function createAsk(db: Db, machineId: string, ask: GithubAsk, rows: readonly GithubRequestRow[], nowMs: number): Promise<GithubRequestRow | null> {

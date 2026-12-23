@@ -41,6 +41,8 @@ export const FEATURE_FLAGS = {
   settings_backup: { descriptionKey: "feature_flag.settings_backup", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2119" },
   // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くこと
   mission_scenarios: { descriptionKey: "feature_flag.mission_scenarios", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2199" },
+  // 手元の Chrome（docs/nd-factory/local-browser.md）。登録の一覧・追加・変更・削除の操作
+  local_browser: { descriptionKey: "feature_flag.local_browser", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2206" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
