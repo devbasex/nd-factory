@@ -221,9 +221,9 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
 const E2E_SCOPE_JOB = "e2e-scope";
 /** e2e-scope は、全体の回が成功したコミットの定期の回で飛ぶ */
 const E2E_SCOPE_IF = "${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}";
-/** スクリーンショットの比べは e2e-scope が飛ばされた回だけ飛び、e2e-scope の出力（文書だけの Pull Request）では飛ばない */
+/** スクリーンショットの比べは、e2e に関わらない変更だけの Pull Request と、e2e-scope が飛ばされた回で飛ぶ。e2e-scope が落ちたときは動く */
 const E2E_SCREENS_JOB = "e2e-screens";
-const E2E_SCREENS_IF = "${{ !cancelled() && needs.e2e-scope.result != 'skipped' }}";
+const E2E_SCREENS_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 const E2E_SHARD_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}";
 const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 
@@ -322,6 +322,8 @@ function e2eScopeViolations(ci: LoadedWorkflow, shard: string): string[] {
     (run as (Step & { id?: unknown }) | undefined)?.id !== "scope" ||
     run?.env?.PR_BASE_SHA !== "${{ github.event.pull_request.base.sha }}" ||
     run.env.PR_HEAD_SHA !== "${{ github.event.pull_request.head.sha }}" ||
+    // 構文の解析に、入れた依存を使う
+    !steps.slice(0, steps.indexOf(run as Step)).some((step) => step.run === "npm ci") ||
     steps.some((step) => hasConditions(step)) ||
     checkout?.with?.["fetch-depth"] !== 0
   ) {
@@ -1576,9 +1578,9 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
     expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual(all([E2E_SCOPE_JOB, ...E2E_JOBS], "success"));
   });
 
-  it("e2e に関わらない変更だけの Pull Request では、シャードとまとめのジョブを飛ばし、スクリーンショットの比べとほかの短い検査は動き、必須のチェックに失敗が無い", () => {
+  it("e2e に関わらない変更だけの Pull Request では、e2e の 3 つのジョブを飛ばし、ほかの短い検査は動き、必須のチェックに失敗が無い", () => {
     const results = simulateRun(ci().doc, pull("main", "feature"), { "e2e-scope": { e2e: "false" } });
-    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual({ [E2E_SCOPE_JOB]: "success", "e2e-shard": "skipped", e2e: "skipped", "e2e-screens": "success" });
+    expect(resultsOf(results, [E2E_SCOPE_JOB, ...E2E_JOBS])).toEqual({ [E2E_SCOPE_JOB]: "success", ...all(E2E_JOBS, "skipped") });
     expect(resultsOf(results, SHORT_JOBS)).toEqual(all(SHORT_JOBS, "success"));
     expect(requiredResults(results).every((result) => result === "success" || result === "skipped")).toBe(true);
   });
@@ -1597,6 +1599,7 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["スクリーンショットの比べを e2e-scope に待たせない", [[/( {2}e2e-screens:\n) {4}needs: \[e2e-scope\]\n {4}if: .*\n/, "$1    needs: [schedule-scope]\n    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}\n"]], ["jobs.e2e-screens#scope"]],
+    ["e2e-scope で依存を入れない", [["      # コメントだけの変更かを、TypeScript と CSS の構文を解析して決める（#2031）\n      - run: npm ci\n", ""]], ["jobs.e2e-scope#run"]],
   ])("%s と、その印が出る", (_label, replacements, expected) => {
     expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
   });
