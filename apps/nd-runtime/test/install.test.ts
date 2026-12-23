@@ -10,6 +10,7 @@ import {
   enableService,
   installCommand,
   installPlan,
+  restartServiceCommand,
   uninstallCommand,
   type InstallPaths,
   type InstallStep,
@@ -951,6 +952,49 @@ describe("常駐サービスを止める・戻す（quit と start。#1770）", 
   });
 });
 
+describe("常駐サービスだけを起こし直す（restart。#2101）", () => {
+  const pending = async (dir: string): Promise<boolean> => await stat(join(dir, APPLY_PENDING_FILE)).then(() => true, () => false);
+
+  it.each([
+    ["linux", ".local/state/nd-runtime", "systemctl --user restart nd-runtime.service"],
+    ["darwin", "Library/Application Support/nd-runtime", "launchctl kickstart -k gui/1000/nd-factory.nd-runtime"],
+  ] as const)("%s: 起こし直す間だけ入れ替えの印を置き、失敗しても消す", async (platform, at, line) => {
+    const dir = join(home, at);
+    await mkdir(dir, { recursive: true });
+    for (const failOn of [null, line]) {
+      const f = fakeIo({ platform });
+      f.enabled.value = true;
+      f.failOn.value = failOn;
+      const seen: boolean[] = [];
+      const exec = f.io.exec;
+      f.io.exec = async (command, args) => {
+        if ([command, ...args].join(" ") === line) seen.push(await pending(dir));
+        return await exec(command, args);
+      };
+      expect(await restartServiceCommand(f.io)).toBe(failOn === null ? 0 : 1);
+      expect(real(f.calls)).toEqual([line]);
+      expect(seen).toEqual([true]);
+      expect(await pending(dir)).toBe(false);
+    }
+  });
+
+  it("前の install がやり残した印は、次の install がやり直せるよう残す", async () => {
+    await mkdir(stateDirOf(), { recursive: true });
+    await writeFile(join(stateDirOf(), APPLY_PENDING_FILE), "");
+    const f = fakeIo();
+    f.enabled.value = true;
+    expect(await restartServiceCommand(f.io)).toBe(0);
+    expect(await pending(stateDirOf())).toBe(true);
+  });
+
+  it("常駐サービスが動いていなければ、何も打たず、start と install を案内して失敗で返す", async () => {
+    const f = fakeIo();
+    expect(await restartServiceCommand(f.io)).toBe(1);
+    expect(real(f.calls)).toEqual([]);
+    expect(f.err.join("\n")).toMatch(/start.*install/);
+  });
+});
+
 describe("main", () => {
   it("--version で版を出して終了コード 0", async () => {
     const f = fakeIo();
@@ -972,6 +1016,16 @@ describe("main", () => {
     await writeFile(join(stateDirOf(), RUNTIME_STATUS_FILE), JSON.stringify({ started_at: "2999-01-01T00:00:00.000Z", last_ok_at: "2999-01-01T00:00:00.000Z" }));
     const f = fakeIo();
     expect(await main(["install", "--yes"], {}, { io: f.io, uid: 1000 })).toBe(0);
+    expect(f.out.join("\n")).toContain("常駐サービスからの要求がサービスに届きました");
+  });
+
+  it("restart を振り分け、起こし直した常駐から要求が届いたことを確かめる", async () => {
+    await writeState(stateDirOf(), registered);
+    await writeFile(join(stateDirOf(), RUNTIME_STATUS_FILE), JSON.stringify({ started_at: "2999-01-01T00:00:00.000Z", last_ok_at: "2999-01-01T00:00:00.000Z" }));
+    const f = fakeIo();
+    f.enabled.value = true;
+    expect(await main(["restart"], {}, { io: f.io, uid: 1000 })).toBe(0);
+    expect(real(f.calls)).toEqual(["systemctl --user restart nd-runtime.service"]);
     expect(f.out.join("\n")).toContain("常駐サービスからの要求がサービスに届きました");
   });
 

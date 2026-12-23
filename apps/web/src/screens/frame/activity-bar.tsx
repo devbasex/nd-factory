@@ -1,14 +1,14 @@
 import { type KeyboardEvent, useContext, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
-import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
+import { PANEL_KINDS, shownSideKind, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
 import { PanelDockContext } from "./panel-dock.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
 
 export type ActivityBarProps = Pick<NewSessionDialogProps, "feed" | "teamId" | "owned"> & {
-  side: Pick<SidePane, "open" | "kind" | "toggle" | "select">;
+  side: Pick<SidePane, "open" | "kind" | "toggle" | "show">;
   // 設定のパネルを開くか、開いていればそのタブへ移る
   onSettings: () => void;
 };
@@ -20,11 +20,13 @@ const nextIndex = (key: string, now: number, count: number): number | undefined 
 
 /**
  * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。左ペインを横に並べる幅だけで、左端に固定して出す。
- * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
+ * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。別の組へ動かした中身は、その組のタブへ移る。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
  */
 export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProps) {
   const { t } = useI18n();
   const dock = useContext(PanelDockContext);
+  // サイドバーに出している中身。すべて別の組へ動かしていれば null
+  const shown = shownSideKind(side.kind, dock?.moved ?? []);
   const bar = useRef<HTMLDivElement>(null);
   const attentionId = useId();
   // 一覧と同じく、選んでいないチームのセッションも知らせる
@@ -33,13 +35,15 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
   const [stop, setStop] = useState<Item>(side.kind);
   const shortcut = useShortcut("b", () => {
     // 畳むと消える中身にフォーカスを残さない
-    if (document.activeElement?.closest(".nd-side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${side.kind}"]`)?.focus();
+    if (document.activeElement?.closest("#side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${shown ?? side.kind}"]`)?.focus();
     side.toggle();
   });
   const pick = (kind: SideKindId) => {
-    // ほかのタブの後ろに隠れていれば、畳まずに見せる
+    if (dock?.focusMoved(kind) === true) return;
+    // 最大化した組の後ろに隠れていれば、畳まずに見せる
     const revealed = dock?.revealSide() ?? false;
-    if (!revealed || kind !== side.kind) side.select(kind);
+    if (kind !== shown) side.show(kind);
+    else if (!revealed) side.toggle();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -55,7 +59,7 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
       <div ref={bar} role="toolbar" aria-orientation="vertical" aria-label={t("frame.activity.label")} onKeyDown={onKeyDown}>
         {SIDE_KINDS.map((kind) => {
           const name = t(PANEL_KINDS[kind].title);
-          const current = kind === side.kind;
+          const current = kind === shown;
           const title = current ? t("frame.activity.toggle", { name, key: shortcut }) : name;
           const dotted = kind === "session" && attention;
           return (

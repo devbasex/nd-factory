@@ -17,11 +17,11 @@ type PanelKind = {
   // タブの題
   title: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
-  // null は描く部品がまだ無い種類で、配置に開けず、覚えた配置にあっても読まない
-  draws: "side-pane" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings" | null;
+  // soon は中身がまだ無い種類で、「これから作ります」を出す
+  draws: "side-pane" | "sessions" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
-  // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、サイドバーは今の分割線の下限、ほかは size.panel-min
+  // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、サイドバーとその中身は今の分割線の下限、ほかは size.panel-min
   minWidth: number;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
   closable: boolean;
@@ -44,13 +44,14 @@ const CHAT_ROOM = 64;
 /**
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
  * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話の組のタブの 1 つとして置く。
+ * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。その中身を別の組へ動かすと、種類ごとのパネルになる。
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
-  session: { title: "routes.home.title", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
-  // 作業場所と検索は中身がまだ無い。サイドバーには「これから作ります」を出し、パネルとしては開けない
-  workspace: { title: "frame.panels.workspace", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
-  search: { title: "frame.panels.search", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  side: { title: "frame.side.title", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false },
+  session: { title: "routes.home.title", draws: "sessions", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  workspace: { title: "frame.panels.workspace", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false, one: "panel", content: true },
   documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
@@ -64,16 +65,19 @@ export const PANEL_KINDS = {
 
 type PanelKinds = typeof PANEL_KINDS;
 
-/** 配置に開ける種類。描く部品がまだ無い種類を除く */
-export type PanelKindId = { [K in keyof PanelKinds]: PanelKinds[K]["draws"] extends null ? never : K }[keyof PanelKinds];
+/** 配置に開ける種類 */
+export type PanelKindId = keyof PanelKinds;
 
 /** サイドバーの中身の種類 */
 export type SideKindId = { [K in keyof PanelKinds]: PanelKinds[K] extends { sidebar: object } ? K : never }[keyof PanelKinds];
 
 /** サイドバーの中身。種類の表の並びのまま */
-export const SIDE_KINDS: readonly SideKindId[] = (Object.keys(PANEL_KINDS) as (keyof PanelKinds)[]).filter((id): id is SideKindId => "sidebar" in PANEL_KINDS[id]);
+export const SIDE_KINDS: readonly SideKindId[] = (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((id): id is SideKindId => "sidebar" in PANEL_KINDS[id]);
 
 export const isSideKind = (id: unknown): id is SideKindId => SIDE_KINDS.some((kind) => kind === id);
+
+/** サイドバーに出す中身。選んだ中身を別の組へ動かしていれば、残りの初めの 1 つ。すべて動かしていれば null */
+export const shownSideKind = (kind: SideKindId, moved: readonly SideKindId[]): SideKindId | null => [kind, ...SIDE_KINDS].find((id) => !moved.includes(id)) ?? null;
 
 /** 会話の横に開くパネル。足すときは同じ組のタブに並べる */
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
@@ -91,7 +95,7 @@ export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R
 /** ページのタブでなく、自分のパネルに描くルート。会話・文書・問い合わせ（一覧と承認の詳細） */
 export const TAB_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R17", "R22", "R16", "R6"]);
 
-export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id) && PANEL_KINDS[id as keyof PanelKinds].draws !== null;
+export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
 
 /** チャットのタブが指すセッションの会話（R17 の URL の 3 つの値） */
 export type SessionIds = { machine_id: string; container_id: string; session_id: string };
@@ -124,10 +128,10 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
 }
 
 /** 初めの配置に置く種類。チャットのタブと文書のパネルは、URL に合わせて後から足す */
-type PlacedKindId = "session" | "page" | "progress";
+type PlacedKindId = "side" | "page" | "progress";
 
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類。会話の横のパネルと設定は、開いたときに後から足す */
-export type HostedKindId = PlacedKindId | DockKind | "settings";
+export type HostedKindId = PlacedKindId | DockKind | "session" | "settings";
 
 /** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける。チャットのタブと文書のパネルは URL に合わせて後から足すので、初めの配置には置かない */
 // AddPanelOptions は floating と position の組み合わせの union で、Omit を掛けると崩れて addPanel へ渡せなくなる。使う項目だけを Pick で取る
@@ -141,7 +145,7 @@ type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth" | "ina
 export type InitialWidths = { session: number; dock: number };
 
 /**
- * 初めの配置。今の並びと同じく、左にセッション（サイドバー）、真ん中に会話の組、右に進捗を置く。
+ * 初めの配置。今の並びと同じく、左にサイドバー、真ん中に会話の組、右に進捗を置く。
  * 2 列の形では、進捗を会話の組の選んでいないタブにし、組をサイドバーと合わせて 2 つにする。
  * 並べた順に Dockview の addPanel へ渡す。真ん中のページを先に置き、ほかはその左右へ足す。URL が会話を指すときは、ページをチャットのタブに替える
  */
@@ -149,7 +153,7 @@ export function initialLayout(widths: InitialWidths = { session: SIDE_WIDTH.defa
   const panel = (id: InitialPanel["id"]): InitialPanel => ({ id, component: id, minimumWidth: minWidthOf(id, form) });
   return [
     panel("page"),
-    { ...panel("session"), position: { referencePanel: "page", direction: "left" }, initialWidth: widths.session },
+    { ...panel("side"), position: { referencePanel: "page", direction: "left" }, initialWidth: widths.session },
     form === "tablet"
       ? { ...panel("progress"), position: { referencePanel: "page", direction: "within" }, inactive: true }
       : { ...panel("progress"), position: { referencePanel: "page", direction: "right" }, initialWidth: widths.dock },

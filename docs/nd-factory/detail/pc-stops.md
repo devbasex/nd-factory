@@ -16,6 +16,7 @@ covers:
 | `src/pc-stops.ts` の `createStopOrders` | サーバーから受けた休ませる・戻す指示を、常駐の裏で 1 つずつ行う。止める順は PC で打つ `stop` と同じ `stopMachine` を通す。渡し方は [作った所](../pc-stop.md#作った所) |
 | `src/interruptions.ts` | 操作せずに止まったセッションの見分け、起こす前の Git の確かめ、ハートビートに載せる印の写し、OS の終了のときの止め方 |
 | `src/install.ts` の `disableService`・`enableService` | `quit` と `start` が常駐サービスを止める・戻す |
+| `src/install.ts` の `restartServiceCommand` | `restart` が、動いているセッションを止めずに常駐サービスだけを[起こし直す](#起こし直すrestart) |
 | `src/run/stops.ts`・`src/run/heartbeat.ts`・`src/run.ts` | 写しをハートビートに載せ、応答の `stop_seen` を渡す。スリープの見分けと、SIGTERM を受けたときの片付け |
 
 ## 終了する（`quit`）と戻す
@@ -24,6 +25,17 @@ covers:
 - 常駐サービスの止め方: Linux は `systemctl --user disable --now`。macOS は `launchctl disable` の後に `bootout` する。`bootout` だけでは、次のログインで LaunchAgent の plist が読み込まれて起きるためである。設定のファイルは残す
 - `start` は、印が `quit` か読めないときに、先に常駐サービスを戻す（Linux は `enable --now`、macOS は `enable` の後、読み込まれていなければ `bootstrap`）。戻せなければ印を変えずに失敗で返すので、もう一度 `start` を打てば続く。続きは休ませたときの `start` と同じである
 - `install` も、macOS で読み込まれていなければ `bootstrap` の前に `enable` を打つ。`quit` の後に入れ直しても読み込めるようにするためである
+
+## 起こし直す（`restart`）
+
+`restart` は、動いているセッションを止めずに常駐サービスだけを起こし直す。利用者に起こし直しを案内するときは、必ずこのコマンドを出す。OS のコマンド（`launchctl kickstart -k`・`systemctl --user restart`）を直に打つと、常駐は止める合図を [OS の終了](#操作せずに止まるとき) と見分けられず、動いているセッションを止めてしまう。
+
+| 決まり | 理由 |
+| --- | --- |
+| 起こし直す間だけ、入れ替えの印（`apply-pending`）を置く。起こし直しに失敗しても、Ctrl+C を受けても消す | 残すと、次の OS の終了でセッションを止めなくなる |
+| 前の `install` がやり残した印があれば、消さずに残す | 次の `install` が、この印を見て反映をやり直す |
+| 常駐サービスが動いていなければ、何もせずに `start` か `install` を案内して失敗で返す | 終了した PC を、`start` の手順を通さずに起こさない |
+| 起こし直した後の常駐の要求がサービスに届くまで待ち、届かなければ失敗で返す | 起きただけで、つながっていないことに気づける |
 
 ## サーバーから受けた指示を行う
 
@@ -56,7 +68,7 @@ covers:
 
 **確かめ。** 作業場所の clone ごとに `git fsck --connectivity-only --no-reflogs` と、`.git` の下に残った `index.lock` を見る。壊れていれば、そのセッションは写しの `sessions` から外して `broken`（リポジトリの作業場所からの場所）に載せ、サーバーは停止中のまま理由 `repository_broken` とリポジトリを行に残す。フロントでは「再開」でそのまま続けられる。止める途中の番号（`runs-stopping`）は数えてログの `session_checked` に残すだけで、続ける実行への回し方は始める手順（`settle_stopping`）が持つ。確かめの手順を打てない・時間（5 分）を過ぎたときは、ログに `session_check_failed` を残して壊れていないとみなす（再開を止め続けない）。手順の文は、前の版のイメージにも無いので nd ランタイムから渡す。
 
-**OS の終了。** 常駐が SIGTERM を受け、利用者が休ませていなければ、動いているセッションへ強制の止める手順を並べて打ち、サイドカーとコンテナを止める。macOS は 17 秒、Linux は 87 秒で切り上げる（SIGKILL までの 3 秒前）。止まる理由を載せた [最後のハートビート](storage-notices.md) は、止めている間に送る。止めたセッションは記録に残すので、次に Docker を見られた回に、上の決まりで確かめてから再開する。インストールと更新の入れ替え（`apply-pending` か `update.json` がある間）と、`uninstall`（外す間だけ `apply-pending` を置く）と、Ctrl+C（SIGINT）では止めない。印に `os` を書く案は採らなかった。記録で同じことができ、休ませた印と分ける要が無いためである。
+**OS の終了。** 常駐が SIGTERM を受け、利用者が休ませていなければ、動いているセッションへ強制の止める手順を並べて打ち、サイドカーとコンテナを止める。macOS は 17 秒、Linux は 87 秒で切り上げる（SIGKILL までの 3 秒前）。止まる理由を載せた [最後のハートビート](storage-notices.md) は、止めている間に送る。止めたセッションは記録に残すので、次に Docker を見られた回に、上の決まりで確かめてから再開する。インストールと更新の入れ替え（`apply-pending` か `update.json` がある間）と、`uninstall`（外す間だけ `apply-pending` を置く）と、[`restart`](#起こし直すrestart)と、Ctrl+C（SIGINT）では止めない。印に `os` を書く案は採らなかった。記録で同じことができ、休ませた印と分ける要が無いためである。
 
 **スリープ。** 常駐の 1 周の間に壁時計が 180 秒を超えて動いたら、スリープから戻ったとみる。異常にせず、WebSocket をつなぎ直し、すぐハートビートを送る。コンテナには何もしない。時計が戻されたときは、先の時刻で覚えた待ちを戻された分だけ早める。署名の時刻が `clock_skew` で断られたら、10 秒ごとに 6 回（60 秒）まで送り直し、合わなければ今までどおり時計を合わせるよう出して止まる。ログは `clock_jumped`・`clock_skew_waiting` である。
 

@@ -20,7 +20,7 @@ import { devContainersCommand, devContainersInputCommand } from "./dev-container
 import { editorFilesCommand } from "./editor-files.ts";
 import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { disableService, enableService, installCommand, uninstallCommand } from "./install.ts";
+import { disableService, enableService, installCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
@@ -61,6 +61,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
   quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
   start                                      休ませた PC と、終了した nd-factory を戻す
+  restart                                    動いているセッションを止めずに、常駐サービスだけを再起動する
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
@@ -294,6 +295,16 @@ const COMMANDS = new Map<string, Command>([
     noArgs(async (io) => {
       const deps = await pcStopDepsOrNull(io);
       return deps === null ? EXIT_FAILURE : await startMachine(deps);
+    }),
+  ],
+  [
+    "restart",
+    noArgs(async (io) => {
+      const restartedFrom = createClock().epochMs();
+      // Ctrl+C を受けても、置いた印を消してから終わる
+      const code = await withStopSignal(async () => await restartServiceCommand(io));
+      if (code !== 0) return code;
+      return (await confirmServiceReached(stateDirOf(io), restartedFrom, io)) ? 0 : EXIT_FAILURE;
     }),
   ],
   ["pause", noArgs(async (io) => await pauseCommand(stateDirOf(io), io))],

@@ -463,6 +463,30 @@ export async function enableService(io: Io): Promise<boolean> {
   return (await runSteps(steps, io)).ok;
 }
 
+/**
+ * `restart`: 動いているセッションを止めずに、常駐サービスだけを起こし直す（#2101）。
+ * OS のコマンドを直に打つと、常駐は止める合図を OS の終了とみてセッションを止めるので、起こし直す間だけ入れ替えの印を置く
+ */
+export async function restartServiceCommand(io: Io): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
+  const probe = await serviceProbe(io);
+  if (!probe.loaded && !probe.running) {
+    io.err("常駐サービスが動いていません。終了した nd-factory を戻すなら start、インストールしていなければ install を実行してください");
+    return 1;
+  }
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  // 前の install の反映のやり残しの印なら、次の install がやり直すまで残す
+  const unapplied = await pathExists(pendingPath);
+  if (!unapplied) await writeFileAtomic(pendingPath, "", 0o600);
+  const result = await runSteps([execStep("restart-service", "サービスを再起動する", ...restartCommand(io.platform, io.uid))], io);
+  // 失敗しても消す。残すと、次の OS の終了でセッションを止めなくなる
+  if (!unapplied) await rm(pendingPath, { force: true });
+  if (!result.ok) return 1;
+  io.out("nd ランタイムを再起動しました。動いているセッションは止めていません");
+  return 0;
+}
+
 /** 打った時の PATH にあるディレクトリ。相対パスは、サービスや hook からは別の場所になるので除く */
 const pathDirs = (io: Io): string[] => (io.env.PATH ?? "").split(delimiter).filter((dir) => isAbsolute(dir));
 
