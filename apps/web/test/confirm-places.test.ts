@@ -30,6 +30,7 @@ const KEPT = [
   "screens/team.tsx screens.team.accept.title",
   "screens/team.tsx screens.team.remove.title",
   "screens/team.tsx settings.team.deleteTitle",
+  "screens/work/ndf-home-backup.tsx screens.work.backup.overwrite.title",
   "screens/work/ndf-home-now.tsx ${words}.title",
   "ui/external-link-dialog.tsx externalLink.title",
 ];

@@ -107,6 +107,8 @@ export const STALE_READS = {
   "sessions.create": ["local_sessions.list", "session_containers.list"],
   // サインアウト。読み直すページは残らない
   "sessions.delete": [],
+  // 控えを書ける状態に戻す。断られたときも、控えの今の状態とコミットを読み直す
+  "settings_backups.overwrite": ["settings_backups.get"],
   "shared_document_places.update": ["projects.get"],
   "spend_caps.update": ["usage.get"],
   "teams.create": ["teams.list", "teams.get"],

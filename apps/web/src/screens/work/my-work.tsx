@@ -1,6 +1,7 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
@@ -8,6 +9,7 @@ import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { MATERIAL_OFF_KEY } from "../mission/material.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { NdfHomeBackup } from "./ndf-home-backup.tsx";
 import { HomeChoice } from "./ndf-home-choice.tsx";
 import { NdfHomeCreate } from "./ndf-home-create.tsx";
 import { NdfHomeNow, type NdfHomeLeft } from "./ndf-home-now.tsx";
@@ -79,9 +81,11 @@ type Left = NdfHomeLeft & { projectId: string };
 // 登録した後の表示。リポジトリの今の名前は、テーマの一覧と一緒に GitHub から読む
 function Registered({ client, io, frame, projectId, onLeft }: Omit<MyWorkProps, "projectId" | "reload"> & { projectId: string; onLeft: (left: Left) => void }) {
   const [currentName, setCurrentName] = useState<string | null>(null);
+  const isBackupOn = useContext(FeatureFlagsContext).get("settings_backup") === true;
   return (
     <>
       <NdfHomeNow {...{ client, io, projectId, currentName }} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
+      {isBackupOn ? <NdfHomeBackup {...{ client, io, projectId }} /> : null}
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>
   );

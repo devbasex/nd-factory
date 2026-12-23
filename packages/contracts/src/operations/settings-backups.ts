@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { settingsBackupState } from "../rows/local/settings-backups.ts";
 import { SETTINGS_BACKUP_FILE_REFUSALS, SETTINGS_BACKUP_ITEMS, SETTINGS_BACKUP_PATHS, SETTINGS_BACKUP_REFUSALS, type SettingsBackupFile } from "../settings-backup.ts";
 import { commitSha } from "../values.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
@@ -55,6 +56,8 @@ export const secretToRegister = z.strictObject({
 
 const settingsBackup = z.strictObject({
   project_id: idOf("prj"),
+  // このサーバーが書く控えの状態。書いた後に設定が変わっていれば pending。written_at は最後に書いた時刻で、まだ書いていないか分からなければ null
+  backup: z.strictObject({ state: settingsBackupState, written_at: at.nullable() }),
   // 読んだコミット。まだ 1 つもコミットの無いリポジトリでは null
   commit: commitSha.nullable(),
   // 控えのファイルごとの、書いたサーバーのランダムな ID と時刻。全体を受けないファイルは理由だけを返す
@@ -77,6 +80,7 @@ const FILES = Object.keys(SETTINGS_BACKUP_PATHS) as SettingsBackupFile[];
 const REPOSITORIES = [{ github_id: 2001, github_repo: "acme/web", primary: true }];
 const NORMAL: z.infer<typeof settingsBackup> = {
   project_id: PROJECT_A,
+  backup: { state: "stopped", written_at: "2026-01-01T00:00:00.000Z" },
   commit: "0123456789abcdef0123456789abcdef01234567",
   files: FILES.map((name) => ({ file: name, state: "read", ...STAMP })),
   differences: [
@@ -118,9 +122,10 @@ export const SETTINGS_BACKUP_OPERATIONS = [
     examples: {
       normal: [one(NORMAL)],
       edge: [
-        one({ ...NORMAL, commit: null, files: FILES.map((name) => ({ file: name, state: "missing" as const })), differences: [], secrets: [] }),
+        one({ ...NORMAL, backup: { state: "pending", written_at: null }, commit: null, files: FILES.map((name) => ({ file: name, state: "missing" as const })), differences: [], secrets: [] }),
         one({
           ...NORMAL,
+          backup: { state: "written", written_at: STAMP.written_at },
           files: FILES.map((name) => (name === "teams" ? { file: name, state: "refused" as const, reason: "not_json" as const } : { file: name, state: "read" as const, ...STAMP })),
           differences: [{ file: "ndf_user", index: 0, key: "notify.slack_channel", current: null, current_withheld: true, backup: '"dev"' }],
           secrets: [],

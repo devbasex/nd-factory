@@ -5,6 +5,10 @@
       "ok": true,
       "item": {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "stopped",
+          "written_at": "2026-01-01T00:00:00.000Z"
+        },
         "commit": "0123456789abcdef0123456789abcdef01234567",
         "files": [
           {
@@ -120,6 +124,10 @@
       "ok": true,
       "item": {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "pending",
+          "written_at": null
+        },
         "commit": null,
         "files": [
           {
@@ -152,6 +160,10 @@
       "ok": true,
       "item": {
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "written",
+          "written_at": "2026-01-02T00:00:00.000Z"
+        },
         "commit": "0123456789abcdef0123456789abcdef01234567",
         "files": [
           {

@@ -2,6 +2,7 @@ import { readSettingsBackup, SETTINGS_BACKUP_PATHS, type SettingsBackupFile, typ
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { userValueCheck } from "../local/ndf-setting-changes.ts";
+import { settingsBackupStatus } from "../local/settings-backups.ts";
 import { BLOB_FIELDS, blobTextOf, readingAt, recordOf, refuse, textOf } from "./documents.ts";
 import type { GithubApp, GithubContents } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
@@ -74,5 +75,8 @@ export const settingsBackupsGetHandler =
     const { project_id } = raw as { readonly project_id: string };
     const userId = personOf(ctx);
     if ((await workProjectOf(ctx.db, userId))?.row.project_id !== project_id) return refuse("not_found", 404);
-    return readingBackup(deps, ctx, { userId, projectId: project_id }, async (item) => ({ result: { ok: true, item }, writes: [] }));
+    return readingBackup(deps, ctx, { userId, projectId: project_id }, async (item) => {
+      const backup = await settingsBackupStatus(ctx.db, { userId, projectId: project_id }, ctx.clock.epochMs());
+      return { result: { ok: true, item: { ...item, backup } }, writes: [] };
+    });
   };
