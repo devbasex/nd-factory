@@ -59,12 +59,6 @@
         "physical"
       ]
     },
-    "apps/api/src/modules/secrets/index.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/api/test/modules/decisions.test.ts": {
       "lines": 3,
       "reasons": [
@@ -80,25 +74,16 @@
     "apps/nd-runtime/session/Dockerfile": {
       "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/session/base.Dockerfile": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/session/session.sh": {
-      "lines": 11,
+      "lines": 10,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/session/tmux.conf": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "old_mark",
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/docker-config.ts": {
@@ -143,88 +128,24 @@
         "other_product"
       ]
     },
-    "apps/nd-runtime/src/run/approvals.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/run/areas/ndf-settings.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/run/dev-watch.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/run/heartbeat.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/nd-runtime/src/run/inputs.ts": {
-      "lines": 4,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/run/notices.ts": {
       "lines": 5,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/run/queues.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/schedule.ts": {
-      "lines": 7,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/session-containers.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/session-project.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/session-queues.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/setup.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/shared-documents.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/state.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "apps/nd-runtime/src/status.ts": {
@@ -233,16 +154,11 @@
         "physical"
       ]
     },
-    "apps/nd-runtime/src/statusline.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/nd-runtime/src/terminal.ts": {
       "lines": 8,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/approval-answers.test.ts": {

@@ -1286,7 +1286,7 @@ start)
   echo "$theme ${5-} ${6-}" > "$consultation"
   if [ -n "${7-}" ]; then echo "$7" > "$mission"; else rm -f "$mission"; fi
   settle_stopping
-  # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
+  # フロントの置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
   printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
   # アカウントの置き場は同じ PC のセッションで共有するので、アカウントの projects は自分の置き場へのリンクにしない

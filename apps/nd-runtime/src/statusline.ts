@@ -78,7 +78,7 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
 
 const LEVEL_TEXT = { plain: "", note: "（注意）", warn: "（警告）", reached: "（上限）" } as const;
 
-/** 端末に出す 1 行。画面の入力欄の下と同じ値を、同じ並びで出す */
+/** 端末に出す 1 行。フロントの入力欄の下と同じ値を、同じ並びで出す */
 export function statusLineText(status: LocalSessionStatus): string {
   const usage = (label: string, value: number | undefined): string | null => {
     const used = usageLevel(value);
@@ -97,7 +97,7 @@ export function statusLineText(status: LocalSessionStatus): string {
     .join(" · ");
 }
 
-// 画面は GitHub へのリンクに使うので、ほかのホストは名乗らない。手元のパスを指す取得元も、ここで外れる
+// フロントは GitHub へのリンクに使うので、ほかのホストは名乗らない。手元のパスを指す取得元も、ここで外れる
 const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
 
 async function readWorkspace(io: Io, cwd: unknown): Promise<Workspace> {

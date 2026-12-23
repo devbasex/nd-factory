@@ -14,7 +14,7 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
   const { manager: sessionContainers, settingsDelivery } = sessions;
   /** ndf設定（ndf-settings.ts）。読み終わりは待たず、会話の送信を止めない */
   const ndfSettings = createNdfSettingsReader({ signal, onReading: () => waker.wake(), onProblem: () => log("ndf_settings_not_read", { reason: "error" }) });
-  /** 持ち主が画面で見ている場所（最後のハートビートの応答）と、画面が場所を開いたと知らされたか */
+  /** 持ち主がフロントで見ている場所（最後のハートビートの応答）と、フロントが場所を開いたと知らされたか */
   let settingsViewed: string | null = null;
   let settingsAsked = false;
   let settingsPollAtMs = 0;
@@ -34,7 +34,7 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
       ),
     ];
   };
-  /** 画面で変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
+  /** フロントで変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
   const settingsWriter = createNdfSettingsWriter({
     pathOf: (scope) => pcSettingsPath(io.env, io.home, scope),
     runnerOf: async (files) => {
@@ -107,7 +107,7 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
     return await finish(failed);
   };
 
-  /** 画面で変えた ndf設定を受け取り、裏で書く */
+  /** フロントで変えた ndf設定を受け取り、裏で書く */
   const doSettingChanges = async (): Promise<Step> => {
     settingChangesDue = false;
     const { data, failed } = await exchange("setting_changes", "ndf_settings/list", {}, ndfSettingsResponse);

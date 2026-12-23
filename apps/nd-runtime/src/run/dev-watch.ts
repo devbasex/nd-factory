@@ -45,7 +45,7 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
       if (rechecked_at !== devRecheckedAt) devProbes.clear();
       devRecheckedAt = rechecked_at;
       devAdded = new Set(added);
-      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う。画面で選んだものは、設置できているかを relay が決める
+      // 起動の後、収集コンテナをまだ読めていない間は、前に集めていたものを使う。フロントで選んだものは、設置できているかを relay が決める
       const relayed = new Set(relay.choices().flatMap((c) => c.installed?.docker_container_id ?? []));
       const collected = (readings.collectorLast?.containers.flatMap((c) => c.docker_container_id ?? []) ?? seenDevContainers.flatMap((c) => (c.shown ? [c.docker_container_id] : []))).filter((id) => !relayed.has(id));
       const hints = { added: devAdded, known: new Set(seenDevContainers.map((c) => c.docker_container_id)), collected: new Set(collected) };
@@ -82,7 +82,7 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
     },
     heard: (response) => {
       if (!muted && response.dev_container_document_places !== undefined) void relay.placeDocuments(devAdded, response.dev_container_document_places);
-      // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
+      // フロントの人が待っているので、次の間隔を待たずに調べて、置くか消す
       if (response.dev_containers_wanted !== undefined && relay.want(response.dev_containers_wanted)) {
         pollSoon();
         waker.wake();
@@ -95,9 +95,9 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
   const dev = {
     relay,
     added: (): ReadonlySet<string> => devAdded,
-    /** 画面で選んだ開発コンテナを読む。その会話は、収集コンテナの状態によらずに扱う */
+    /** フロントで選んだ開発コンテナを読む。その会話は、収集コンテナの状態によらずに扱う */
     used: (): boolean => relay.choices().length > 0,
-    /** 開発コンテナの会話への、画面からの送信と回答を、持ち主が PC で許しているか。最後に 2xx を受けた値と違えば、待たずに知らせる */
+    /** 開発コンテナの会話への、フロントからの送信と回答を、持ち主が PC で許しているか。最後に 2xx を受けた値と違えば、待たずに知らせる */
     input: devChoices.input,
     /** 持ち主の選び直しを読む。繰り返しの 1 回ごとに呼ぶ */
     readInput: async (): Promise<void> => {

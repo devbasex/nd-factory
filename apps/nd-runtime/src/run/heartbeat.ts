@@ -57,7 +57,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
   const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
     // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
     if (muted || status.paused || readings.containerScan === null) return undefined;
-    // 画面で選んだ開発コンテナがあれば、収集コンテナを読めない回も、前に読めた置き場と合わせて載せる。収集コンテナをまだ読めていなければ、その置き場が消えたと伝えないよう載せない
+    // フロントで選んだ開発コンテナがあれば、収集コンテナを読めない回も、前に読めた置き場と合わせて載せる。収集コンテナをまだ読めていなければ、その置き場が消えたと伝えないよう載せない
     if (!readings.collectorOk && !(dev.used() && (readings.collectorLast !== null || readings.collectorState === "not_used"))) return undefined;
     const states = await dockerContainerStates(collector);
     if (states === null) return undefined;
