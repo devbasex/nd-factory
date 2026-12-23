@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionDockerfileCommand } from "../src/session-dockerfile-check.ts";
 
-// コンテナの中の AI が Pull Request の前に打つ、プロジェクトの Dockerfile の守りの検査（session-images.md の「編集のしかた」）
+// コンテナの中の AI が Pull Request の前に打つ、プロジェクトの Dockerfile の守りの検査（project-images.md の「編集のしかた」）
 
 let root: string;
 beforeEach(async () => {

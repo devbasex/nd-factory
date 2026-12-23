@@ -661,7 +661,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const paneled = useMedia(PANELS_MEDIA);
   const panels = usePanelRoutes(route, params, paneled);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
-  // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
+  // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-navigation.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
   // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
   const screenOf = (shown: Shown, kept: boolean) => {

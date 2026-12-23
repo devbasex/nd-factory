@@ -18,7 +18,7 @@ import { isOpenAsk } from "./queue-ask.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
 import { type MaterialPanel, panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話の回答待ちの並びと、補助パネルの承認資料・判断資料・検証依頼と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話の回答待ちの並びと、補助パネルの承認資料・判断資料・検証依頼と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-panels.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;

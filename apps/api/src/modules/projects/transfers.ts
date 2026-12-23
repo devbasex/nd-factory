@@ -15,7 +15,7 @@ import { primaryClaim } from "./primary-repository.ts";
 import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
 // project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
-// 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
+// 流れは docs/nd-factory/detail/projects.md の「割り当てを変える流れ」にある
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 

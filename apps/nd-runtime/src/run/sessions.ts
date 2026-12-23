@@ -68,7 +68,7 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
     machineStopped: async () => await isMachineStopped(dir),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
-    // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（session-images.md の「守り」）
+    // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（project-images.md の「守り」）
     onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),

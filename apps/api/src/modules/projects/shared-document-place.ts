@@ -6,7 +6,7 @@ import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { isRegisteredIn, ownedProject, workRepositoryNameOf } from "./rows.ts";
 
-// shared_document_places.update。共有文書の置き場を決める・外す（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）
+// shared_document_places.update。共有文書の置き場を決める・外す（docs/nd-factory/detail/projects.md の「共有文書の置き場」）
 
 const refuse = (reason: string): HandlerOutput => ({ result: failed(409, reason), writes: [] });
 

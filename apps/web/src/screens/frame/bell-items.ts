@@ -14,7 +14,7 @@ import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
-// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」のページ・その入口の件数・
+// 自分の答えを待つもの（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」のページ・その入口の件数・
 // 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;

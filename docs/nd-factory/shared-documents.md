@@ -2,7 +2,7 @@
 
 AI が作った報告・比較・図・モックを、URL で渡して直し続けるための設計である。nd-factory が回す開発（B）と [ndf-home](mission-work.md) の、どちらの会話からも使う。依頼は [#842](https://github.com/devbasex/nd-factory/issues/842) にある。
 
-**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/users-and-teams.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションのコンテナ](detail/session-containers.md#共有文書を出す) と [開発コンテナ](detail/session-containers.md#開発コンテナから出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/documents/README.md) にある。
+**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/projects.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションの中の Claude に渡すもの](detail/session-claude.md#共有文書を出す) と [開発コンテナ](detail/session-claude.md#開発コンテナから出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/documents/README.md) にある。
 
 ## 承認で決めたこと
 
@@ -119,7 +119,7 @@ API の書き込みは、置き場を決める操作だけである。文書は 
 
 ## 出す・直す
 
-コマンドは nd ランタイムが持ち、会話のコンテナに `nd-doc` の名前で置く。できた作りは [共有文書を出す](detail/session-containers.md#共有文書を出す) にある。NDF に置かないのは、どのプロジェクトの、どの置き場かを知っているのが nd-factory の側だからである。
+コマンドは nd ランタイムが持ち、会話のコンテナに `nd-doc` の名前で置く。できた作りは [共有文書を出す](detail/session-claude.md#共有文書を出す) にある。NDF に置かないのは、どのプロジェクトの、どの置き場かを知っているのが nd-factory の側だからである。
 
 | コマンド | すること |
 | --- | --- |
@@ -147,7 +147,7 @@ API の書き込みは、置き場を決める操作だけである。文書は 
 | 会話を表示している [開発コンテナ](detail/dev-containers.md#開発コンテナを作り直さずに表示する) | 持ち主が見られる、使用するチームのプロジェクトの分。どれを使うかは、今いるリポジトリの `origin` で選ぶ。1 つに決まらなければ止めて、`--project` を求める |
 | [相談のコンテナ](mission-work.md#相談のコンテナ) | 渡さない。文書は「文書に書く」でテーマに残す |
 
-AI がコマンドを知るように、[セッションの Claude への案内](detail/session-containers.md#セッションの-claude-への案内) に 1 行足す。「人に見せる報告・比較・図は `nd-doc publish` で出し、URL を会話に書く。artifact は使わない」とする。
+AI がコマンドを知るように、[セッションの Claude への案内](detail/session-claude.md#セッションの-claude-への案内) に 1 行足す。「人に見せる報告・比較・図は `nd-doc publish` で出し、URL を会話に書く。artifact は使わない」とする。
 
 ## 見られる人
 
@@ -280,7 +280,7 @@ AI がコマンドを知るように、[セッションの Claude への案内](
 | 出してから URL が返るまでの時間。目標は 10 秒以内。公開リポジトリの浅い clone だけは 0.6〜0.9 秒 だった（手元で 3 回）。push は測っていない | 遅いと、小さな直しをためらう | 順 3 を検証環境へ反映した後。検証機で測る |
 | 実機の Safari（iPhone・Mac）での隔離。試したのは、Linux で動く Playwright の WebKit である | 文書が外のページへ移り、中身を送りうる。届いたら、Safari で「動かす」を出さない | 検証環境へ反映した後 |
 | 無限ループで固まるのが、利用者の Chrome でも同じか。試験用の Chromium とは、枠を分ける設定が違いうる | 固まらなければ、守りに余裕が出るだけである | 使い始めた後 |
-| 読み取りだけの GitHub App で、読める人の数を数えられるか。GitHub の文書では数えられるが、本物の App では試していない（[調べたこと](detail/users-and-teams.md#共有文書の置き場)） | 人数の代わりに、GitHub の設定を見る案内になる | 順 1 を検証環境へ反映した後 |
+| 読み取りだけの GitHub App で、読める人の数を数えられるか。GitHub の文書では数えられるが、本物の App では試していない（[調べたこと](detail/projects.md#共有文書の置き場)） | 人数の代わりに、GitHub の設定を見る案内になる | 順 1 を検証環境へ反映した後 |
 | 見込みの量（月 100 件・1 件 10 回） | 一覧の上限（1,000 件）に早く当たる | 使い始めて 1 か月後 |
 
 ## 出典

@@ -839,7 +839,7 @@ export class AppStack extends Stack {
     return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 } };
   }
 
-  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、
   // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
   // 消したものが残らないようバージョニングは使わない。CORS はフロントのオリジンからの POST（期限付きの送り先への送信）だけを許す。
   // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す

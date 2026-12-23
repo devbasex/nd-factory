@@ -809,7 +809,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const narrow = useMedia("(max-width: 1023px)");
   // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
-  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-screens.md の「エディターのパネル」）
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);

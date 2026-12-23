@@ -31,10 +31,10 @@ AI が作った報告や比較を URL で開く [共有文書](#共有文書) �
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 操作 | `packages/contracts/src/operations/documents.ts`・`document-outline.ts` | 入力と結果の形、目次のファイルの形 |
-| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts`・`packages/core/src/document-title.ts`（形式と題と、見出しの節の取り出し。[`nd-doc`](session-containers.md#共有文書を出す) も使う） | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
+| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts`・`packages/core/src/document-title.ts`（形式と題と、見出しの節の取り出し。[`nd-doc`](session-claude.md#共有文書を出す) も使う） | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
 | フロント | `apps/web/src/screens/documents/` | R22 の本文、文書の一覧・版の選択・検索、Markdown・HTML・mermaid の図の描画、リンクの判定 |
 
-token の発行と GitHub の呼び出しは、[利用者とチーム](users-and-teams.md) の GitHub App の部品を使う。版の解決・一覧・本文のまとめ読み・題の取り出しと、Markdown の描画は、[ndf-home のリポジトリとテーマ](work-repository.md) も使う。テーマの文書を開く先も R22 である。
+token の発行と GitHub の呼び出しは、[プロジェクトの登録と割り当て](projects.md) の GitHub App の部品を使う。版の解決・一覧・本文のまとめ読み・題の取り出しと、Markdown の描画は、[ndf-home のリポジトリとテーマ](work-repository.md) も使う。テーマの文書を開く先も R22 である。
 
 ```mermaid
 sequenceDiagram
@@ -111,7 +111,7 @@ R22 `/p/:projectId/docs?repo=<リポジトリ>&ref=<版>&path=<パス>&view=sour
 - **GitHub で読めないメンバーも、チームの席があれば読める**。Issue の候補や承認資料の差分と同じ扱いである。見せたくない文書のあるリポジトリは、登録しないか置き場を絞る
 - 操作の記録はプロジェクトと操作の名前だけを残し、リポジトリ・コミット・パス・本文・検索の語は残さない
 
-App には Contents の読み取りが要る（[GitHub App の権限](users-and-teams.md#github-app-の権限)）。Pull requests の読み取りが無いと、Pull Request の版だけが開けない。
+App には Contents の読み取りが要る（[GitHub App の権限](projects.md#github-app-の権限)）。Pull requests の読み取りが無いと、Pull Request の版だけが開けない。
 
 ## GitHub を読む量
 
@@ -144,7 +144,7 @@ App には Contents の読み取りが要る（[GitHub App の権限](users-and-
 | 同じ文書の見出し | その場へ送る |
 | 一覧にある文書（相対） | 同じ版のまま R22 で開く |
 | リポジトリのほかのファイル | GitHub の同じコミットのファイルを新しいタブで開く |
-| 外の `https:` | [確認のダイアログ](web-foundation.md#共通の部品)を挟んで新しいタブで開く。[許可されたドメイン](users-and-teams.md#許可されたドメイン)なら確認を挟まない |
+| 外の `https:` | [確認のダイアログ](web-ui.md#共通の部品)を挟んで新しいタブで開く。[許可されたドメイン](users-and-teams.md#許可されたドメイン)なら確認を挟まない |
 | それ以外 | 文字だけにする |
 
 画像は、代わりの文と GitHub で開くリンクにする。private のリポジトリの画像は、バイナリーを渡す道を別に作らないと読めない。
@@ -156,7 +156,7 @@ mermaid は文書の文字から SVG を作るので、フロントの中で動�
 - 枠は `allow-same-origin` を付けない `sandbox` の iframe にし、CSP で nd-factory が配る mermaid のほかを読ませない。Cookie・ストレージ・API に届かない
 - **受け取った SVG は `<img>` で出す**。スクリプトも外への読み込みも動かない。図の中の文字は選べないので、「ソースを表示」で読める
 - 見えていないタブでは描き始めず、見えるようになってから描く。見えないまま描くと、図が縮んだまま直らないことがあるためである。待つ時間は、次の 10 秒に数えない
-- 図の明暗は、利用者が選んだ [配色テーマ](web-foundation.md#配色テーマ) の明暗に合わせる（標準なら OS の設定）。OS の設定を直に読むと、ダークのテーマで明るい図が出る
+- 図の明暗は、利用者が選んだ [配色テーマ](web-ui.md#配色テーマ) の明暗に合わせる（標準なら OS の設定）。OS の設定を直に読むと、ダークのテーマで明るい図が出る
 - 描けない図と 10 秒で終わらない図は、ソースを出して理由を添える。1 枚の失敗でほかを止めない
 - mermaid の部品は gzip で約 1.7 MB ある。図のある文書を開いたときだけ読み、端末に事前に保存しない（[流れ](web-foundation.md#流れ)）
 
@@ -186,7 +186,7 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 
 ## 共有文書
 
-[共有文書](../shared-documents.md) を、R22 で読む。出す・直すのは [セッションのコンテナの `nd-doc`](session-containers.md#共有文書を出す) である。[置き場](users-and-teams.md#共有文書の置き場) は、プロジェクトの設定で決めた 1 つだけである。
+[共有文書](../shared-documents.md) を、R22 で読む。出す・直すのは [セッションのコンテナの `nd-doc`](session-claude.md#共有文書を出す) である。[置き場](projects.md#共有文書の置き場) は、プロジェクトの設定で決めた 1 つだけである。
 
 | URL | 開くもの |
 | --- | --- |
@@ -246,4 +246,4 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 
 - 文書の編集・コメント。直すのは Pull Request で行う
 - 画像・PDF のファイルの表示と、リポジトリをまたぐ検索
-- フロントの全体の CSP。サインインや Web Push にも効くので、別に決める。フロントから [画像の一時置き場](machine-inputs.md#会話の文に画像を添える) へ直に送るので、`connect-src` にバケットの端点が要る
+- フロントの全体の CSP。サインインや Web Push にも効くので、別に決める。フロントから [画像の一時置き場](machine-messages.md#会話の文に画像を添える) へ直に送るので、`connect-src` にバケットの端点が要る

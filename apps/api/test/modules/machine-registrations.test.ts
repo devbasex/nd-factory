@@ -8,7 +8,7 @@ import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
-// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。フロントの 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
+// コマンド 1 つの登録（machine-setup.md の「コマンド 1 つの登録」）。フロントの 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
 // エンドポイント machine の処理へ要求を組んで送る。値はすべてテストの中で作った作り物
 
 const CLAIM_PATH = "/v1/machine/registrations/create";

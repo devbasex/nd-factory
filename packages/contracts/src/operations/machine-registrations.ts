@@ -7,7 +7,7 @@ import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
-// F33: コマンド 1 つの登録（#619。machines.md の「コマンド 1 つの登録」）。フロントが登録コードを作り、マシンが見つかるのを待つ。
+// F33: コマンド 1 つの登録（#619。machine-setup.md の「コマンド 1 つの登録」）。フロントが登録コードを作り、マシンが見つかるのを待つ。
 // 登録コードと確認コードは作った 1 回だけ返す。確認コードはフロントにだけ出し、利用者がターミナルで打つ。
 // ページを読み直して確認コードが消えたら、マシンが見つかった後に限って出し直せる（前の確認コードは使えなくなる）
 const { read, human } = ownedBy("#619");

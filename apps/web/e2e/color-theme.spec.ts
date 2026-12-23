@@ -4,7 +4,7 @@ import { resetDevice, settled } from "./support/combos.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
-// 配色テーマ（#1586、docs/nd-factory/detail/web-foundation.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウント欄から選び、
+// 配色テーマ（#1586、docs/nd-factory/detail/web-ui.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウント欄から選び、
 // アカウントの設定（users.update の color_theme）へ保存する。サーバーの値は、この試験の中の作り物のアカウントが持つ
 
 // 地の色（tokens.json・tokens.dark.json・themes/*.json の color.ground）

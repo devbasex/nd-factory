@@ -9,7 +9,7 @@ covers:
 
 # PC のストレージの通知
 
-[PC のストレージの見張りと片付け](../disk-space.md) のうち、ひっ迫と連絡の途絶えを、フロントの帯・Web Push・Slack・PC の OS の通知で利用者に知らせる部分の作りを書く。測り方と段階は [手元のマシンと nd ランタイム](machines.md#pc-本体のストレージを測る)、予備タンクは [予備タンクと Docker の復旧](storage-reserve.md) にある。
+[PC のストレージの見張りと片付け](../disk-space.md) のうち、ひっ迫と連絡の途絶えを、フロントの帯・Web Push・Slack・PC の OS の通知で利用者に知らせる部分の作りを書く。測り方と段階は [マシンの用意と登録](machine-setup.md#pc-本体のストレージを測る)、予備タンクは [予備タンクと Docker の復旧](storage-reserve.md) にある。
 
 サービスの側の作り（`apps/api/src/modules/machines/storage-alerts.ts`）は [手元のマシンの守り](machine-security.md) の `covers:` が、帯と所有PC の欄（`apps/web/src/screens/local/storage-notice.ts`・`storage-banner.tsx`）は [手元の会話のページ](local-conversation.md) の `covers:` が受け持つ。中身はこの文書に書く。
 
@@ -90,7 +90,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 ## macOS の許可の案内
 
-macOS は、nd ランタイムが Docker Desktop の設定を読むとき、利用者に許可を求める窓を PC に出す（[PC 本体のストレージを測る](machines.md#pc-本体のストレージを測る)）。答えるまでは既定の置き場を測るので、気づけるように案内を出す。どのページにも出る帯には出さない。
+macOS は、nd ランタイムが Docker Desktop の設定を読むとき、利用者に許可を求める窓を PC に出す（[PC 本体のストレージを測る](machine-setup.md#pc-本体のストレージを測る)）。答えるまでは既定の置き場を測るので、気づけるように案内を出す。どのページにも出る帯には出さない。
 
 | 経路 | 出し方 |
 | --- | --- |
