@@ -56,6 +56,7 @@ const APP_PATHS = [
   "apps/runner/src/sample.ts",
   "apps/nd-runtime/src/sample.ts",
   "apps/db-prep/src/sample.ts",
+  "apps/browser-extension/src/sample.ts",
 ];
 // 横断の部品の規則を掛けない置き場
 const NON_APP_PATHS = [

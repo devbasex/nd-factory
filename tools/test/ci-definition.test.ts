@@ -1742,6 +1742,10 @@ describe("CI の定義", () => {
     expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
+  it("check は、拡張機能を束ねる（#2214）", () => {
+    expect((ci?.doc.jobs?.["check"]?.steps ?? []).some((step) => step.run === "npm run build -w apps/browser-extension" && step.if === undefined)).toBe(true);
+  });
+
   it("synth は、Pull Request でマージ先も合成し、データを持つ資源が消えるか置き換わるかを先端と比べる（#1931）", () => {
     const steps = ci?.doc.jobs?.["synth"]?.steps ?? [];
     expect(steps.find((step) => String(step.uses).startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(2);

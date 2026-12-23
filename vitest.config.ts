@@ -13,6 +13,7 @@ export default defineConfig({
       { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
       { test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      { test: { name: "browser-extension", include: ["apps/browser-extension/test/**/*.test.ts"], environment: "jsdom" } },
       {
         test: {
           name: "infra",
