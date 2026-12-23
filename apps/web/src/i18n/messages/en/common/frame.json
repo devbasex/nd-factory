@@ -1,7 +1,5 @@
 {
   "nav": {
-    "list": "Session list",
-    "listShort": "List",
     "waitingList": "Waiting for you",
     "team": "Manage team {{name}}"
   },

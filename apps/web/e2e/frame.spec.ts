@@ -134,7 +134,7 @@ test("スマートフォンの幅では、ヘッダーが 1 行に収まり、�
     await expect(teams(page)).toBeVisible();
     const text = teams(page).locator(".nd-menu-text");
     await text.evaluate((e) => (e.textContent = "長".repeat(80)));
-    const tops = await page.locator(".nd-header > *:visible").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2)));
+    const tops = await page.locator(".nd-header > :not(.nd-band):visible").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2)));
     expect(Math.max(...tops) - Math.min(...tops), `幅 ${width}px ${tops.join("・")}`).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `幅 ${width}px`).toBe(width);
   }

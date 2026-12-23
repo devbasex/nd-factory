@@ -196,10 +196,10 @@ test("ロゴはヘッダーの先頭にあって開閉で動かず、マウス�
   }
 });
 
-test("スマートフォンの幅では、一覧へ戻るボタンを画面の下端に留め、入力欄に重ねない。高さが低ければヘッダーの右端に置く（#750）", async ({ page }) => {
+test("スマートフォンの幅では、「セッション」を画面の下端の帯に留め、入力欄に重ねない。高さが低ければヘッダーの右端に置く（#750）", async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
   await openConversation(page);
-  const list = page.getByRole("link", { name: "セッションの一覧" });
+  const list = page.getByRole("link", { name: "セッション", exact: true });
   const box = (await list.boundingBox())!;
   // 会話では、モデルとコンテキストの行の左に並べて 1 行にする（#951）
   expect([box.x, box.y + box.height]).toEqual([0, 780]);
@@ -224,8 +224,8 @@ test("スマートフォンの幅では、一覧へ戻るボタンを画面の�
 
   await list.click();
   await expect(sessions(page)).toBeVisible();
-  // 一覧の上では、一覧へ戻るボタンを出さない
-  await expect(page.locator('[data-nav="list"]')).toHaveCount(0);
+  // 一覧の上でも帯を残し、今いる所の印を付ける
+  await expect(list).toHaveAttribute("aria-current", "page");
 });
 
 for (const [name, saved] of [
