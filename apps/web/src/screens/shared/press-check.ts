@@ -129,6 +129,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // 渡した結果が届くまで、同じ相談からの次の渡しは断られる（作ったかを確かめられなければ作り直さない）
   "consultations.hand": REPEATABLE,
   "allowed_domains.create": REPEATABLE,
+  // 同じ公開鍵の Chrome は 1 つなので、2 回目は今ある登録を返す
+  "local_browsers.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,
   // 既に SaaS オーナーの人を足し直すと 409 already_saas_owner で、印の行は増えない
