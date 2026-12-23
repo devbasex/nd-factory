@@ -128,8 +128,13 @@ function unhandledMark(fact: QueueStop, asks: readonly FailureAsk[], at: string)
   return { repo: fact.repo, name: fact.name, reason: fact.reason, why: [...failureReasonText(fact.reason)].slice(0, FAILURE_TEXT_MAX).join(""), todo: UNHANDLED_TODO, at, kind: "unhandled", asks: [...asks] };
 }
 
+type MessageOf = { readonly machineId: Id<"mch">; readonly conversation: ListedSessionRow; readonly text: string; readonly clock: Clock; readonly audit: AskAudit };
+
 /** 会話へ仕組みが組んだ文（出所の既定は ask_conversation）を送る、会話への文の行と操作の記録の行 */
-export function askConversationWrites({ machineId, conversation, text, origin = "ask_conversation", clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: ListedSessionRow; readonly text: string; readonly origin?: InputOrigin; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
+export const askConversationWrites = ({ origin = "ask_conversation", ...message }: MessageOf & { readonly origin?: InputOrigin }): TransactItem[] => messageWrites({ ...message, columns: { origin } });
+
+/** 会話への文の行と操作の記録の行。columns は、仕組みが組んだ文なら出所、人の文なら持ち主の呼び名 */
+export function messageWrites({ machineId, conversation, text, columns, clock, audit }: MessageOf & { readonly columns: Pick<LocalInputRow, "origin" | "owner_name"> }): TransactItem[] {
   const input_id = newId("inp", clock);
   const row = rowToCreate(localInputCodec, {
     version: 1,
@@ -139,7 +144,7 @@ export function askConversationWrites({ machineId, conversation, text, origin = 
     session_id: conversation.session_id,
     question_id: null,
     answers: [text],
-    origin,
+    ...columns,
     state: "pending",
     created_at: clock.iso(),
     expire_at: Math.floor(clock.epochMs() / 1000) + INPUT_TTL_SECONDS,

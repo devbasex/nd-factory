@@ -271,6 +271,7 @@
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
 | — | `clouds` | 配列（列挙（`"aws"`・`"gcp"`）） | 任意 | 2 件まで |
 | — | `continue_from` | オブジェクト | 任意 | — |
+| — | `first_message` | 文字列 | 任意 | 1〜4000 字 |
 
 ## `session_containers.stop`
 
