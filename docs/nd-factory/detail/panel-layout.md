@@ -14,7 +14,7 @@ covers:
 ---
 # パネルの配置の作り
 
-承認を受けた設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。チャットモードの枠で 1024 px 以上に限り、左ペイン・会話・文書・進捗・問い合わせ・エディターを Dockview のパネルに置き、設定のルートを開くと設定のパネルを会話の組のタブに足す。利用者はドラッグ・「⋯」・キーボードで動かせる。1024 px 未満は Dockview を描かず、今の枠（[フロントの土台](web-foundation.md#パネルの配置)）のまま描く。
+設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。チャットモードの枠で 1024 px 以上に限り、左ペイン・会話・文書・進捗・問い合わせ・エディターを Dockview のパネルに置き、設定のルートを開くと設定のパネルを会話の組のタブに足す。利用者はドラッグ・「⋯」・キーボードで動かせる。1024 px 未満は Dockview を描かず、今の枠（[フロントの土台](web-foundation.md#パネルの配置)）のまま描く。
 
 ## モジュールの構成
 
@@ -22,7 +22,7 @@ covers:
 | --- | --- | --- |
 | 種類の表と初めの配置 | `apps/web/src/ui/panels.ts` | パネルの種類・下限の幅・閉じられるか・初めの配置 |
 | 配置 | `apps/web/src/screens/frame/panel-layout.tsx` | Dockview を描き、タブ・「⋯」・境目のキーボード・閉じ方・覚えた配置の読み書きをつなぐ |
-| 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（開いている会話のタブへ移る・初めの配置に戻す）。枠は 1024 px 未満でも使うので Dockview の型だけを使い、Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)） |
+| 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（開いている会話のタブへ移る・初めの配置に戻す）。枠は 1024 px 未満でも使うので Dockview の型だけを使い、Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout-build.md#束ねた-js-の量)） |
 | 横のパネルの場所 | `apps/web/src/screens/frame/dock-places.ts` | 進捗・問い合わせ・エディターのパネルが、それぞれどの URL の中身を出しているかを覚え、開く・閉じる・固定する（[進捗と問い合わせのパネル](#進捗と問い合わせのパネル)） |
 | 中身の場所 | `apps/web/src/screens/shared/place.tsx` | パネルの中身が、URL の代わりに自分の場所を読み、自分のパスで進むリンクを作る |
 | 描き先 | `apps/web/src/screens/frame/panel-hosts.tsx` | 中身を portal で描く要素と、それを付け替える部品 |
@@ -36,13 +36,13 @@ covers:
 
 ## 入れた版と境目のキーボード
 
-`apps/web` の依存に `dockview-react` を版 8.11.1 に固定して入れている（2026-12-20 の npm の最新版）。依存は同じ版の `dockview` と `dockview-core` だけで、3 つとも MIT である。保守の状況は[ライブラリ](../panel-layout.md#ライブラリ)の表のとおり（2026-12-20 に push）で、版は Renovate が上げる。配置の土台は次の 3 つである。
+`apps/web` の依存に `dockview-react` を版 8.11.1 に固定して入れている（2026-12-20 の npm の最新版）。依存は同じ版の `dockview` と `dockview-core` だけで、3 つとも MIT である。保守の状況は[ライブラリ](../panel-layout-build.md#ライブラリ)の表のとおり（2026-12-20 に push）で、版は Renovate が上げる。配置の土台は次の 3 つである。
 
 | 置いたもの | 場所 | 中身 |
 | --- | --- | --- |
 | パネルの種類の表 | `apps/web/src/ui/panels.ts` の `PANEL_KINDS` | 種類の id（Dockview の部品の名前にも使う）・題（翻訳のキー）・今どの部品を描くか・開ける幅（phone・tablet・desktop）。今は左ペイン（`session`）・チャットのタブ（`chat`。セッションごと）・ページ（`page`。会話・文書・問い合わせ・設定のほかのルートの中身）・文書の一覧（`documents`）・文書のタブ（`document`。文書ごと）・進捗（`progress`）・問い合わせ（`waiting`）・エディター（`editor`）・設定（`settings`）の 9 つで、[パネルの種類](../panel-layout.md#パネルの種類) の残りはまだ無い。設定のパネルに描くルート（R14・R19・R9・R23・R26）は同じファイルの `SETTINGS_ROUTES` に、会話・文書・問い合わせのパネルに描くルートは `TAB_ROUTES` に、配置で描く幅の条件（1024 px 以上）は `PANELS_MEDIA` に置く |
 | 初めの配置 | 同じファイルの `initialLayout` | Dockview の `addPanel` へ順に渡す定義。会話を置き、その左にセッション（今の左ペインの幅。既定は 270 px）、右に進捗（今の進捗の幅。既定は `size.panel` の 360 px）を足す。単体テスト（`apps/web/test/panels.test.ts`）が本物の Dockview に置き、左から 3 つの組の並びを assert する |
-| 色の当て方 | `apps/web/src/ui/ui.css` の `.nd-panels` | Dockview の色の CSS の変数を今の色のトークン（`--color-*`）へ当てる（[色](../panel-layout.md#色)） |
+| 色の当て方 | `apps/web/src/ui/ui.css` の `.nd-panels` | Dockview の色の CSS の変数を今の色のトークン（`--color-*`）へ当てる（[色](../panel-layout-build.md#色)） |
 
 Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame/panel-layout.tsx`）が読み込む。
 
@@ -111,6 +111,8 @@ e2e（`e2e/panel-settings.spec.ts`・`e2e/document-panel.spec.ts`）が、アカ
 ## 進捗と問い合わせのパネル
 
 1024 px 以上では、今の 1 つの [補助パネル](web-screens.md#補助パネル) を、進捗・問い合わせ・エディターの 3 つのパネルに分ける。会話を見たまま問い合わせを開き、進捗と資料を並べて読めるようにするためである。1024 px 未満は、今の 1 つずつの形のままである。
+
+承認待ちの一覧と詳細は、どちらも問い合わせのパネルに描く。実行の詳細は、進捗のパネルの中に描く。設計は、一覧をサイドバーへ移し、2 つの詳細をそれぞれ別のパネルに分けると決めているが、まだ作っていない（[承認待ちと実行の詳細](../panel-layout.md#承認待ちと実行の詳細)）。
 
 | パネル | 開く URL |
 | --- | --- |

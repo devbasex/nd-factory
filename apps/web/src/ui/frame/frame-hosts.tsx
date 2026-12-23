@@ -9,7 +9,7 @@ import type { SettingsPanel } from "./frame-settings.tsx";
 import type { FrameSideProps } from "./frame-side.tsx";
 
 // パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
-// （docs/nd-factory/panel-layout.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
+// （docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
 // 読み始めた 1 つの読み込みを、描くときの lazy も使う
 let panelLayoutModule: Promise<{ default: typeof PanelLayoutComponent }> | undefined;
 const loadPanelLayout = () => (panelLayoutModule ??= import("../../screens/frame/panel-layout.tsx").then((m) => ({ default: m.PanelLayout })));
