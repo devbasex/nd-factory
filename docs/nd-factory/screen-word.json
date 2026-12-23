@@ -162,141 +162,62 @@
       ]
     },
     "apps/nd-runtime/test/approval-answers.test.ts": {
-      "lines": 5,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/approvals-preview.test.ts": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/bundle-version.test.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/collect.test.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/concurrency.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/dev-container-relay.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/fixtures/machine-server.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/fixtures/run-harness.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/hook.test.ts": {
-      "lines": 9,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/ndf-auths.test.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/ndf-setting-changes.test.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/ndf-settings.test.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/relay-chain.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/run.test.ts": {
-      "lines": 20,
+      "lines": 12,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/runtime-update.test.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/schedule.test.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
+        "old_mark",
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/session-containers.test.ts": {
-      "lines": 15,
+      "lines": 9,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/session-handoffs.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/session-queues.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/shared-documents.test.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
+        "old_mark",
+        "physical",
+        "other_product"
       ]
     },
     "apps/nd-runtime/test/status.test.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/test/statusline.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "apps/nd-runtime/test/terminal.test.ts": {
       "lines": 5,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "apps/web/e2e/allowed-domains.spec.ts": {

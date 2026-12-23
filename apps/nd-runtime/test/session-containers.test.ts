@@ -2204,7 +2204,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
-  it("画面が詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
+  it("フロントが詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
     const docker = fakeDocker();
@@ -2326,7 +2326,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats.at(-1)?.reports).toBeUndefined();
   });
 
-  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
+  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、フロントの回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
     const docker = fakeDocker();
@@ -3455,7 +3455,7 @@ esac
       const butler = (await spawnedAs("butler")) as Spawned;
       expect((await readFile(join(root, "order"), "utf8")).split("\n").filter((line) => line !== "")).toEqual(["session", "butler"]);
       expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
-      // セッションの案内（画面の文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
+      // セッションの案内（フロントの文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
       expect(split(butler).guide.startsWith(split(organizer).guide)).toBe(true);
       for (const part of [BUTLER_HEAD, /nd-approvals answer・escalate・withdraw/, /butler-<リポジトリ名>\.md/, /session_id から ~\/\.claude\/projects\/\*\/<session_id>\.jsonl/, /ndf ask で人に問う/]) expect(split(butler).guide).toMatch(part);
       expect(split(organizer).guide).not.toContain(BUTLER_HEAD);
@@ -3592,7 +3592,7 @@ esac
     ["再開するとき", "--resume", []],
     ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
     ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
-  ])("start: 許可の確かめを外して起動し（#1126）、画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
+  ])("start: 許可の確かめを外して起動し（#1126）、フロントから送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
     if (how === "--resume") {
       const projects = join(root, ".claude", "projects", "web");
       await mkdir(projects, { recursive: true });
@@ -3652,7 +3652,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
 
   describe("claude の入口: 会話を切り替える中継が古い案内を渡しても、今の案内で起動する（#1099）", () => {
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
+    // 前の版の案内。1 行目だけが今の版と同じで、フロントの文の扱いが無い
     const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
     const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
@@ -4109,7 +4109,7 @@ esac
       expect(await has("fetched")).toBe(false);
     });
 
-    it("Claude アカウントは ndf relay account list の oauth と API キーの行を、同じ順で、画面に出す項目だけにして出す（#1238）", async () => {
+    it("Claude アカウントは ndf relay account list の oauth と API キーの行を、同じ順で、フロントに出す項目だけにして出す（#1238）", async () => {
       const row = { name: "main", kind: "oauth", email: "ops@example.com", org_name: "acme", state: "使える", percent: 10, five_hour: 10, seven_day: 5, five_hour_resets_at: "2026-12-18T05:00:00+00:00", seven_day_resets_at: null, pinned: true, fetched_at: "2026-12-18T00:00:00+00:00", error: null };
       const list = JSON.stringify({
         items: [
