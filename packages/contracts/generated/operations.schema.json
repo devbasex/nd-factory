@@ -55019,6 +55019,22 @@
       "not": {}
     },
 
+    "machine.settings_backups.get.item": {
+      "not": {}
+    },
+
+    "machine.settings_backups.get.result": {
+      "not": {}
+    },
+
+    "machine.settings_backups.update.item": {
+      "not": {}
+    },
+
+    "machine.settings_backups.update.result": {
+      "not": {}
+    },
+
     "machine.organizer_wipes.create.item": {
       "not": {}
     },
