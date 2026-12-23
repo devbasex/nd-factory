@@ -9,7 +9,7 @@ import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } f
 
 // F24・F25: オーガナイザーと会話、手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
 // #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
-// 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く
+// R2・R15 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human, self } = ownedBy("#10");
 
 // ---- 形 ----
@@ -26,7 +26,7 @@ const stopReason = z.enum([
   "machine_offline",
 ]);
 
-// オーガナイザーの行。docs/nd-factory/detail/organizer.md の状態と理由に、一覧の行の中身（画面の「オーガナイザー（一覧と会話）」）の
+// オーガナイザーの行。docs/nd-factory/detail/organizer.md の状態と理由に、一覧の行の中身（フロントの「オーガナイザー（一覧と会話）」）の
 // 最後の項目の要約と時刻・承認待ちの数・終わった時刻を足す
 const organizerRow = z.strictObject({
   organizer_id: idOf("org"),
@@ -34,7 +34,7 @@ const organizerRow = z.strictObject({
   title: z.string().min(1).max(200),
   state: organizerState,
   stop_reason: stopReason.nullable(),
-  // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
+  // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかをフロントが照らす
   created_by: idOf("usr"),
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
   inflight_message_id: idOf("msg").nullable(),
@@ -140,7 +140,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
 });
 
 // 一覧の見本。止まったもの・動いているもの（応答中・入力待ち・休止中・立てた人でない）・終わったもの（7 日以内と、それより前）。
-// 並びは API の返す順のままにせず、画面が区画ごとに並べ直すことを確かめられるよう混ぜる
+// 並びは API の返す順のままにせず、フロントが区画ごとに並べ直すことを確かめられるよう混ぜる
 const ORGANIZERS: OrganizerRow[] = [
   organizer(1, { title: "ログイン画面の課題を進める", inflight_message_id: `msg_${uuid(0xe008)}`, waiting_count: 1, last_message: { summary: "設計の承認を待っています", at: "2026-01-02T02:50:00.000Z" } }),
   organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),

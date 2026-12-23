@@ -86,7 +86,7 @@ const SHARED_SET: z.infer<typeof documentSet> = {
 
 const BODY = `# acme-web の設計
 
-nd-factory の画面で読む見本の文書である。
+nd-factory のフロントで読む見本の文書である。
 
 ## 流れ
 
@@ -149,7 +149,7 @@ const FOUND: z.infer<typeof searchResult> = {
   project_id: PROJECT_A,
   repository: REPOSITORY,
   commit: COMMIT,
-  matches: [{ title: "acme-web の設計", path: "docs/design.md", format: "markdown", excerpt: { before: "nd-factory の画面で読む", hit: "見本", after: "の文書である。" } }],
+  matches: [{ title: "acme-web の設計", path: "docs/design.md", format: "markdown", excerpt: { before: "nd-factory のフロントで読む", hit: "見本", after: "の文書である。" } }],
   truncated: false,
   unsearched: 0,
 };

@@ -72,7 +72,7 @@ export const OPERATIONS = [
 export type Operation = (typeof OPERATIONS)[number];
 export type OperationName = Operation["name"];
 
-// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。画面はこれを呼ぶ項目と入口を出さない（#958）。
+// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。フロントはこれを呼ぶ項目と入口を出さない（#958）。
 // 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
 export const UNSERVED_OPERATIONS = [
   "delegations.list",

@@ -43,7 +43,7 @@ const NOTICES: NoticeListRow[] = [
   notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: `spr_${uuid(0xd001)}`, read_at: "2026-01-02T00:30:00.000Z" }),
 ];
 
-// 通知先の行。宛先の値は返さない。画面は fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
+// 通知先の行。宛先の値は返さない。フロントは fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
 const targetRow = z.strictObject({
   destination_id: idOf("dst"),
   kind: destinationKind,

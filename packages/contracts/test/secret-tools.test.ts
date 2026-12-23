@@ -21,7 +21,7 @@ describe("SECRET_TOOLS", () => {
     expect(idsIn("refused")).toEqual(["aws_access_key", "gcp_service_account_key"]);
   });
 
-  it("どの分類にもツールがあり、画面の「その他」と同じ id を使わない", () => {
+  it("どの分類にもツールがあり、フロントの「その他」と同じ id を使わない", () => {
     expect(SECRET_TOOL_GROUPS.filter((group) => idsIn(group).length === 0)).toEqual([]);
     expect(SECRET_TOOLS.map((tool) => tool.id)).not.toContain("other");
   });
