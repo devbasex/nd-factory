@@ -1,7 +1,8 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { chatPanelId, type DockKind, type LayoutForm, type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import { type DockKind, type LayoutForm, type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
+import { type CurrentOf, tabOfTalk } from "./session-tabs.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
 // Dockview は配置を使う幅でだけ遅れて読み込む（docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）
@@ -12,7 +13,7 @@ const storage = () => window.localStorage;
 export type PanelDock = {
   // 初めの配置に戻す。パネルの配置を描いていない幅では何もしない
   reset: () => void;
-  // そのチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
+  // その会話か、つながる会話のチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
   focusSession: (ids: SessionIds) => boolean;
   // サイドバーが最大化した組の後ろに隠れていれば、見せて真を返す
   revealSide: () => boolean;
@@ -24,8 +25,8 @@ export type PanelDock = {
   readonly bound: () => boolean;
 };
 
-// form は、描いている配置の形
-export type DockState = { api: DockviewApi | null; form: LayoutForm; layout: (api: DockviewApi) => void };
+// form は、描いている配置の形。currentOf は、つながる会話の今の会話を引く口
+export type DockState = { api: DockviewApi | null; form: LayoutForm; currentOf: CurrentOf; layout: (api: DockviewApi) => void };
 
 /** パネルを選ぶ。最大化したほかの組の後ろに隠れていれば、最大化をやめる */
 function reveal(api: DockviewApi, panel: IDockviewPanel): void {
@@ -35,7 +36,7 @@ function reveal(api: DockviewApi, panel: IDockviewPanel): void {
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, form: "desktop", layout: () => {} };
+  const state: DockState = { api: null, form: "desktop", currentOf: (ids) => ids, layout: () => {} };
   return {
     state,
     reset() {
@@ -44,7 +45,7 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       state.layout(state.api);
     },
     focusSession(ids) {
-      const panel = state.api?.getPanel(chatPanelId(ids));
+      const panel = state.api === null ? undefined : tabOfTalk(state.api, ids, state.currentOf);
       if (panel === undefined) return false;
       panel.api.setActive();
       return true;

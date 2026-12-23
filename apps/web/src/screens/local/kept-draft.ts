@@ -32,10 +32,20 @@ export function forgetKeptDrafts(storage: Pick<Storage, "removeItem">): void {
   storage.removeItem(KEPT_DRAFT_KEY);
 }
 
+/** 書きかけを分ける、会話の鍵 */
+export const conversationKey = (ids: { machine_id: string; container_id: string; session_id: string }): string => `${ids.machine_id}/${ids.container_id}/${ids.session_id}`;
+
+const keyOf = (conversation: string, name: string) => `${conversation}\u0000${name}`;
+
+/** owner の、conversation（会話の鍵）の書きかけが、どれかの欄に残っているか */
+export function hasKeptDraft(storage: DraftStorage, owner: string | null, conversation: string): boolean {
+  const stored = readStored(storage);
+  return stored !== null && stored.owner === owner && Object.keys(stored.drafts).some((key) => key.startsWith(keyOf(conversation, "")));
+}
+
 /** owner の、conversation（会話の鍵）の書きかけの置き場。owner が null なら何も残さない */
 export function keptDrafts(storage: DraftStorage, owner: string | null, conversation: string): KeptDrafts {
   if (owner === null || owner === "") return NO_KEPT_DRAFTS;
-  const keyOf = (name: string) => `${conversation}\u0000${name}`;
   // 前の持ち主の書きかけは、読まずに消す
   const mine = (): Stored => {
     const stored = readStored(storage);
@@ -44,12 +54,12 @@ export function keptDrafts(storage: DraftStorage, owner: string | null, conversa
     return { owner, drafts: {} };
   };
   return {
-    read: (name) => mine().drafts[keyOf(name)] ?? null,
+    read: (name) => mine().drafts[keyOf(conversation, name)] ?? null,
     write(name, value) {
       const stored = mine();
       const drafts = { ...stored.drafts };
-      if (value === null) delete drafts[keyOf(name)];
-      else drafts[keyOf(name)] = value;
+      if (value === null) delete drafts[keyOf(conversation, name)];
+      else drafts[keyOf(conversation, name)] = value;
       try {
         if (Object.keys(drafts).length === 0) forgetKeptDrafts(storage);
         else storage.setItem(KEPT_DRAFT_KEY, JSON.stringify({ owner, drafts } satisfies Stored));

@@ -32,7 +32,7 @@ import { Icon } from "../../ui/button.tsx";
 import { SideApprovals, SideSoon } from "../../ui/frame/frame-side.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
-import { chatPanelId, DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, SIDE_KINDS, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
+import { DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, SIDE_KINDS, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
 import { clampWidth, PANEL_WIDTH, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, type DocumentUrl, documentUrlOf, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -45,7 +45,7 @@ import { keepLayout, keptLayout } from "./kept-layout.ts";
 import { type DockState, hidePanel, type PanelDock } from "./panel-dock.ts";
 import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
 import { SessionTabContext } from "./session-tab.ts";
-import { chatTabs, holdsTalk, isPreview, pinTab, removePage, restGroup, showPage, showSession, talkGroup } from "./session-tabs.ts";
+import { chatTabs, type CurrentOf, dropPreviews, holdsTalk, isPreview, isSameTalk, mergeTabs, pinTab, removePage, restGroup, showPage, showSession, tabOfTalk, talkGroup } from "./session-tabs.ts";
 
 // パネルの配置（docs/nd-factory/panel-layout.md）。1024 px 以上で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルに描き、
 // ドラッグ・「⋯」の項目・キーボードで分ける・まとめる・大きさを変える・閉じる・最大化する（「動かし方」）。配置は端末に覚える（kept-layout.ts）。
@@ -83,6 +83,11 @@ function MovedSideSlot({ api }: IDockviewPanelProps) {
 type TabBodies = {
   chat: (ids: SessionIds, owner: boolean) => ReactNode;
   nameOf: (ids: SessionIds) => string | null;
+  // 中継の切り替えでつながる会話の、今の会話
+  currentOf: CurrentOf;
+  // 会話のつながりが分かっているか。一覧を初めて読み終えるまでは偽
+  linksKnown: boolean;
+  hasDraft: (ids: SessionIds) => boolean;
   document: (projectId: string, owner: boolean) => ReactNode;
   // list は、リポジトリの節に出すリポジトリと版の URL。gone は、プロジェクトが見つからないか、見る権限が無くなったときに呼ぶ
   documentList: (projectId: string, list: string, owner: boolean, gone: () => void) => ReactNode;
@@ -138,17 +143,23 @@ function ChatSlot({ api, containerApi }: IDockviewPanelProps) {
   const tabs = useContext(TabBodiesContext)!;
   const { placed } = useContext(HostsContext)!;
   const ids = sessionOfPanel(api.id)!;
-  const path = sessionPath(ids);
-  const owner = tabs.talk === path;
+  // URL と会話の組は、つながる会話のどれで開いても、このタブを指す。中継が会話を切り替えても、開いたときの URL のまま続きを出す
+  const own = (path: string): boolean => {
+    const at = idsOfPath(path);
+    return at !== null && isSameTalk(at, ids, tabs.currentOf);
+  };
+  const owner = tabs.talk !== null && own(tabs.talk);
+  const path = owner ? tabs.talk! : sessionPath(tabs.currentOf(ids));
   const focused = owner && !tabs.settings;
   // URL がほかのパネルかほかの会話を指している間は、後ろの値の無い自分のパスを読む
   const routed = useLocation();
-  const here = routed.pathname === path ? routed : path;
+  const pointed = own(routed.pathname);
+  const here = pointed ? routed : path;
   const place = useMemo((): Place => (typeof here === "string" ? { pathname: here, search: "", state: null, key: "" } : here), [here]);
   const { shown, box, onScroll } = useShownBody(api);
   // 同じ会話の中の移動（進捗や問い合わせのパネルを開くなど）では動かさない。URL がこの会話を指していなければ（ページから問い合わせの一覧を開き、
   // ページの後ろで隠れていたこのタブが見えるようになったときなど）フォーカスを移さない。移すと会話の組が選ばれ、URL が会話へ戻る
-  useFocusOnOpen(owner && routed.pathname === path, shown, box, path);
+  useFocusOnOpen(owner && pointed, shown, box, api.id);
   useLayoutEffect(() => placed("chat"), []);
   const name = tabs.nameOf(ids);
   return (
@@ -567,8 +578,8 @@ export function PanelLayout({
   const location = useLocation();
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
-  const { nameOf } = bodies;
-  const now = { sideOpen, sideKind, widths, t, onPlaced, onSideWidth, onReturnSide, onMovedSide, panels, session, documentUrl, page, pageTitle, nameOf, location, navigate, settingsOpen, focus, onFocus, onSettingsShown };
+  const { nameOf, currentOf, linksKnown, hasDraft } = bodies;
+  const now = { sideOpen, sideKind, widths, t, onPlaced, onSideWidth, onReturnSide, onMovedSide, panels, session, documentUrl, page, pageTitle, nameOf, currentOf, linksKnown, location, navigate, settingsOpen, focus, onFocus, onSettingsShown };
   const latest = useRef(now);
   latest.current = now;
   // 設定のパネルが見えているかを、変わったときだけ知らせる
@@ -653,7 +664,7 @@ export function PanelLayout({
       showDocument(api, url, talkPanel(api), { list: text(PANEL_KINDS.documents.title), document: text(PANEL_KINDS.document.title) }, form);
       removePage(api);
     } else if (ids === null) removePage(api);
-    else showSession(api, ids, lastTalk.current, latest.current.nameOf(ids) ?? latest.current.t(PANEL_KINDS.chat.title), shown.places.url === null, form);
+    else showSession(api, ids, lastTalk.current, latest.current.nameOf(ids) ?? latest.current.t(PANEL_KINDS.chat.title), shown.places.url === null, form, latest.current.currentOf, latest.current.linksKnown);
     // 会話の組が無い所（問い合わせだけを開いていた）へ足したら、サイドバーと横のパネルを覚えた幅に戻し、残りを会話にする
     if (alone && talkPanel(api) !== undefined) {
       api.getPanel("side")?.group.api.setSize({ width: latest.current.widths.session });
@@ -664,6 +675,13 @@ export function PanelLayout({
   const isDocumentOwner = (panel: IDockviewPanel): boolean => {
     const url = latest.current.documentUrl;
     return latest.current.focus !== "settings" && url !== null && (url.id ?? "documents") === panel.id;
+  };
+  // チャットのタブが指す会話のパス。会話の組で見ている会話なら開いたときのまま、ほかは今の会話
+  const pathOf = (panel: IDockviewPanel): string => {
+    const { panels: shown, currentOf: current } = latest.current;
+    const ids = sessionOfPanel(panel.id)!;
+    const talk = shown.places.talk === null ? null : idsOfPath(shown.places.talk);
+    return sessionPath(talk !== null && isSameTalk(talk, ids, current) ? talk : current(ids));
   };
   const followTalk = (path: string, replace: boolean) => {
     const { location: now, panels: shown, navigate } = latest.current;
@@ -690,8 +708,7 @@ export function PanelLayout({
       return;
     }
     const replace = inSettings || !onPage;
-    const ids = sessionOfPanel(panel.id);
-    if (ids !== null) followTalk(sessionPath(ids), replace);
+    if (kind === "chat") followTalk(pathOf(panel), replace);
     else if (kind === "document") {
       if (!isDocumentOwner(panel)) void latest.current.navigate(documentUrlOfPanel(panel), { replace, state: FOCUS_MOVED });
     } else if (isDockKind(kind) && !onPage) followDock(kind);
@@ -699,7 +716,7 @@ export function PanelLayout({
   // 開いているチャットのタブのうち、代わりに見る会話のパス
   const nextTalk = (api: DockviewApi): string | null => {
     const active = [lastTalk.current?.activePanel, chatTabs(api)[0]].find((panel) => panel?.api.component === "chat" && api.getPanel(panel.id) !== undefined);
-    return active === undefined ? null : sessionPath(sessionOfPanel(active.id)!);
+    return active === undefined ? null : pathOf(active);
   };
   // 閉じた会話の中身を出していた横のパネルを、残った会話か一覧に替える
   const settle = (api: DockviewApi) => {
@@ -707,7 +724,7 @@ export function PanelLayout({
     const paths = new Set([places.talk, ...DOCK_KINDS.map((kind) => places[kind]?.pathname)]);
     for (const path of paths) {
       const ids = path == null ? null : idsOfPath(path);
-      if (ids !== null && api.getPanel(chatPanelId(ids)) === undefined) leave(path!, nextTalk(api));
+      if (ids !== null && tabOfTalk(api, ids, latest.current.currentOf) === undefined) leave(path!, nextTalk(api));
     }
   };
   // 設定を見ている間に、会話の組と文書のパネルの最後のタブを閉じたら、案内のページを置き、設定のタブを選んだままにする
@@ -720,15 +737,12 @@ export function PanelLayout({
   };
   // チャットのタブを閉じる。URL の会話を閉じたら、残ったチャットのタブへ移り（URL は置き換える）、無ければ R2 の一覧へ移る
   const closeChat = (api: DockviewApi, panel: IDockviewPanel) => {
-    const path = sessionPath(sessionOfPanel(panel.id)!);
-    const onUrl = latest.current.location.pathname === path;
+    const at = idsOfPath(latest.current.location.pathname);
+    const onUrl = at !== null && isSameTalk(at, sessionOfPanel(panel.id)!, latest.current.currentOf);
     quietly(() => api.removePanel(panel));
     const next = nextTalk(api);
-    if (!onUrl) {
-      settle(api);
-      return keepTalk(api);
-    }
-    latest.current.panels.leave(path, next);
+    settle(api);
+    if (!onUrl) return keepTalk(api);
     if (next === null) void latest.current.navigate(routePath("R2"), { replace: true, state: { showList: true } });
     else void latest.current.navigate(next, { replace: true });
   };
@@ -738,9 +752,8 @@ export function PanelLayout({
     quietly(() => api.removePanel(panel));
     if (!owner) return keepTalk(api);
     const next = [api.activePanel, ...chatTabs(api), ...documentTabs(api)].find((left) => left?.api.component === "chat" || left?.api.component === "document");
-    const ids = next === undefined ? null : sessionOfPanel(next.id);
     if (next === undefined) void latest.current.navigate(routePath("R2"), { replace: true, state: { showList: true } });
-    else if (ids !== null) void latest.current.navigate(sessionPath(ids), { replace: true });
+    else if (next.api.component === "chat") void latest.current.navigate(pathOf(next), { replace: true });
     else {
       quietly(() => next.api.setActive());
       void latest.current.navigate(documentUrlOfPanel(next), { replace: true, state: FOCUS_MOVED });
@@ -749,13 +762,13 @@ export function PanelLayout({
   // 設定のタブを閉じた後に見るタブ。前に見ていたページか文書か会話が開いていればそれ、無ければ問い合わせ・ページ・残ったチャットか文書のタブの順
   const afterSettings = (api: DockviewApi): TalkTarget => {
     const { session: ids, documentUrl: url, page: onPage, panels: shown } = latest.current;
-    const before = onPage ? "page" : url !== null ? (url.id ?? "documents") : ids !== null ? chatPanelId(ids) : null;
     const { waiting } = shown.places;
-    const kept = before === null ? undefined : api.getPanel(before);
+    const kept = onPage ? api.getPanel("page") : url !== null ? api.getPanel(url.id ?? "documents") : ids !== null ? tabOfTalk(api, ids, latest.current.currentOf) : undefined;
     if (kept === undefined && waiting !== null) return { to: `${waiting.pathname}${waiting.search}`, state: BY_FOCUS };
     const next = [kept, api.getPanel("page"), ...chatTabs(api), ...documentTabs(api), api.getPanel("documents")].find((panel) => panel !== undefined);
     if (next === undefined || next.id === "page") return "page";
-    return sessionOfPanel(next.id) ?? { to: documentUrlOfPanel(next), state: next.id === "documents" ? { showList: true } : FOCUS_MOVED };
+    if (next.api.component === "chat") return idsOfPath(pathOf(next))!;
+    return { to: documentUrlOfPanel(next), state: next.id === "documents" ? { showList: true } : FOCUS_MOVED };
   };
   const closePanel = (panel: IDockviewPanel) => {
     const api = dock.state.api;
@@ -841,7 +854,8 @@ export function PanelLayout({
     if (progress !== undefined && pinOf(progress) !== pin) progress.api.updateParameters({ pin });
     // 固定した進捗の会話のタブは、次に開いた会話と入れ替えない
     const pinnedIds = pin === null ? null : idsOfPath(pin);
-    if (pinnedIds !== null) pinPanel(api, chatPanelId(pinnedIds));
+    const pinnedTab = pinnedIds === null ? undefined : tabOfTalk(api, pinnedIds, latest.current.currentOf);
+    if (pinnedTab !== undefined) pinTab(pinnedTab);
   };
   // 会話と文書を並べた所で、横のパネルが下限の幅で並ばない（窓の外へはみ出す）ときは、文書のある組のタブにする
   const fitDocks = (api: DockviewApi) => {
@@ -886,6 +900,7 @@ export function PanelLayout({
     api.getPanel("page")?.api.setActive();
   };
   dock.state.form = form;
+  dock.state.currentOf = currentOf;
   dock.state.layout = (api) =>
     quietly(() => {
       const hadPage = api.getPanel("page") !== undefined;
@@ -976,6 +991,16 @@ export function PanelLayout({
     reportShown(api);
     quiet.current = false;
   }, [ready, urlKey, panels.places]);
+  // 会話のつながりは一覧が届いてから分かり、後から変わるので、描くたびに、つながる会話のタブを 1 つにまとめる
+  useLayoutEffect(() => {
+    const api = dock.state.api;
+    if (ready && api !== null) quietly(() => mergeTabs(api, currentOf, hasDraft));
+  });
+  // つながりが分かる前に足したタブが、開いていたタブの続きでなければ、ここでプレビューのタブを入れ替える
+  useLayoutEffect(() => {
+    const api = dock.state.api;
+    if (ready && linksKnown && api !== null && session !== null) quietly(() => dropPreviews(api, session, currentOf));
+  }, [ready, linksKnown]);
   useEffect(() => {
     const api = dock.state.api;
     if (api === null) return;

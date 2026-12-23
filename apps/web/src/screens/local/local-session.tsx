@@ -43,7 +43,7 @@ import { DockLoading, isWide, type PanelKind, panelOf, panelTabs, PanelToggle, P
 import type { EditorRequest } from "./editor-panel.tsx";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
-import { keptDrafts } from "./kept-draft.ts";
+import { conversationKey, keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
@@ -488,7 +488,8 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const agents = useMemo(() => [...agentsOf.values()].flat(), [agentsOf]);
   // 読んだ分より前に、切り替わる前の会話がある
   const olderConversation = reader.hasBefore(transcript.oldestSeq);
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: olderMore || olderConversation, olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  // 端末の写しを先に出した間は、つながりを受けるまで古い分があると言わない。頼んでも空が返り、流れは同じ並びでもう一度は頼まない
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -633,17 +634,22 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const navigate = useNavigate();
   // パネルの配置で描く幅では、進捗・問い合わせ・エディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指す補助パネルを 1 つ描く
   const dock = useContext(DockPanelsContext);
-  const placeOf = (kind: (typeof DOCK_KINDS)[number]) => (dock?.places[kind]?.pathname === location.pathname ? dock.places[kind] : null);
+  const feed = useContext(SessionFeedContext);
+  // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
+  const linked = useMemo(() => conversationWith(feed.rows, { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, machineId, containerId, sessionId]);
+  const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
+  // 横のパネルは、切り替わる前の会話の URL で開いたままのことがあるので、つながるどの会話を指していても、この会話のものとして描く
+  const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
+  const placeOf = (kind: (typeof DOCK_KINDS)[number]) => {
+    const place = dock?.places[kind] ?? null;
+    return place !== null && ownPaths.has(place.pathname) ? place : null;
+  };
   const progressPlace = placeOf("progress");
   const editorPlace = placeOf("editor");
   const requested = dock === null ? panelOf(location.search) : null;
   // 進捗と実行の詳細の、URL の後ろの値
   const progressSearch = dock === null ? location.search : (progressPlace?.search ?? "");
   const progressKind = panelOf(progressSearch);
-  const feed = useContext(SessionFeedContext);
-  // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
-  const linked = useMemo(() => conversationWith(feed.rows, { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, machineId, containerId, sessionId]);
-  const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
   // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
@@ -707,7 +713,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 開始のページで選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
-  const kept = useMemo(() => keptDrafts(window.sessionStorage, self, `${machineId}/${containerId}/${sessionId}`), [self, machineId, containerId, sessionId]);
+  const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId })), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer" || refused) return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };

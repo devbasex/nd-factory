@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { forgetKeptDrafts, KEPT_DRAFT_KEY, keptDrafts } from "../src/screens/local/kept-draft.ts";
+import { forgetKeptDrafts, hasKeptDraft, KEPT_DRAFT_KEY, keptDrafts } from "../src/screens/local/kept-draft.ts";
 
 // 会話の書きかけの置き場（#1040）
 
@@ -34,5 +34,17 @@ describe("keptDrafts", () => {
     keptDrafts(window.sessionStorage, "usr_example-a", "m/c/s").write("message", "残す");
     forgetKeptDrafts(window.sessionStorage);
     expect(keptDrafts(window.sessionStorage, "usr_example-a", "m/c/s").read("message")).toBeNull();
+  });
+
+  it("その人のその会話に書きかけが残っている間だけ、あると答える", () => {
+    const has = (owner: string | null, conversation: string) => hasKeptDraft(window.sessionStorage, owner, conversation);
+    const kept = keptDrafts(window.sessionStorage, "usr_example-a", "m/c/s-1");
+    kept.write("message", "途中");
+    expect(has("usr_example-a", "m/c/s-1")).toBe(true);
+    expect(has("usr_example-a", "m/c/s")).toBe(false);
+    expect(has("usr_example-b", "m/c/s-1")).toBe(false);
+    expect(has(null, "m/c/s-1")).toBe(false);
+    kept.write("message", null);
+    expect(has("usr_example-a", "m/c/s-1")).toBe(false);
   });
 });
