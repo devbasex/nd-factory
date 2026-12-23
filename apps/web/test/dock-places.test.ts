@@ -105,4 +105,22 @@ describe("覚えた配置を開き直す", () => {
     const opened = restored(visit(`${B}?panel=queue`), kept);
     expect([opened.pinned, shown(opened, "progress")]).toEqual([false, `${B}?panel=queue`]);
   });
+
+  it("前の形から引き継いだ進捗は、覚えた配置に依らず、固定しているかを前の形のままにする", () => {
+    const now = visit(`${A}?panel=queue`);
+    const kept = { progress: true, waiting: false, talk: A };
+    expect(restored({ ...now, pinned: true }, { ...kept, pin: null }, { focus: null }).pinned).toBe(true);
+    expect(restored(now, { ...kept, pin: A }, { focus: null }).pinned).toBe(false);
+  });
+
+  it("前の形から引き継いだパネルは、フォーカスのあったものだけがフォーカスを受ける", () => {
+    const now = visit(`${A}?panel=queue`, `${A}?panel=approval&id=acme-app/1`);
+    const kept = { progress: true, pin: null, waiting: true, talk: A };
+    const stays = (focus: "progress" | "waiting" | null) => {
+      const { progress, waiting } = restored(now, kept, { focus });
+      return [progress, waiting].map((place) => (place?.state as { stay?: boolean }).stay);
+    };
+    expect(stays("waiting")).toEqual([true, false]);
+    expect(stays(null)).toEqual([true, true]);
+  });
 });

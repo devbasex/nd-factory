@@ -16,10 +16,10 @@ import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { PANELS_MEDIA, shownSideKind, SIDE_KINDS, type SideKindId } from "./panels.ts";
+import { PANELS_MEDIA, STACKED_MEDIA, shownSideKind, SIDE_KINDS, type SideKindId } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・左ペイン・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 const NONE_MOVED: readonly SideKindId[] = [];
@@ -37,7 +37,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
+// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、広い幅（PANELS_MEDIA）では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
@@ -46,6 +46,7 @@ export function AppFrame(props: AppFrameProps) {
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
   const paneled = useMedia(PANELS_MEDIA);
+  const form = useMedia(STACKED_MEDIA) ? "tablet" : "desktop";
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
   const tabbed = paneled && sessions !== undefined;
@@ -104,10 +105,11 @@ export function AppFrame(props: AppFrameProps) {
       <FrameHeader {...props} />
       {activity}
       {
-        // 左ペインと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
+        // サイドバーと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           <FrameHosts
             paneled={paneled}
+            form={form}
             hosts={hosts}
             dock={dock}
             sidePane={sidePane}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType } from "react-router";
 import { routePath } from "../../routes/route-table.ts";
-import type { DockKind } from "../../ui/panels.ts";
+import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
 import { PROGRESS_CLOSED_KEY } from "../local/progress-pane.ts";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { type PanelKind, panelOf, withPanel } from "../local/side-panel.tsx";
@@ -11,7 +11,7 @@ import { approvalKey, waitingPath } from "./bell-items.ts";
 // 会話の横のパネル（進捗・問い合わせ・エディター）が、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の
 // 「進捗と問い合わせのパネル」）。URL はフォーカスのあるパネルだけを指すので、ほかのパネルの場所をここで覚える
 
-/** 補助パネルの種類ごとの、パネルの配置で出すパネル */
+/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル */
 const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, DockKind>;
 
 /** 会話のページ（R17）のパスか */
@@ -90,15 +90,29 @@ export function withoutSession(places: DockPlaces, pathname: string, next: strin
 /** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話の組で選んでいた会話のパス */
 type KeptPlaces = { progress: boolean; pin: string | null; waiting: boolean; talk: string | null };
 
-/** 覚えた配置で開いていたパネルを開き直す。URL が指すものを先にする @internal */
-export function restored(places: DockPlaces, kept: KeptPlaces): DockPlaces {
+/** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */
+type CarriedFocus = { focus: DockKind | null };
+
+/** 引き継いだパネルの場所。中身の部品が作り直されて開いたときと同じに動くので、フォーカスのあったパネルだけがフォーカスを受けるようにする */
+function carriedPlaces(places: DockPlaces, { focus }: CarriedFocus): DockPlaces {
+  const next = { ...places };
+  for (const kind of DOCK_KINDS) {
+    const place = places[kind];
+    if (place !== null) next[kind] = { ...place, state: { ...(place.state as object | null), stay: kind !== focus, tab: false } };
+  }
+  return next;
+}
+
+/** 覚えた配置で開いていたパネルを開き直す。URL が指すものを先にする。carried は、配置の形が替わり、前の形で開いていたパネルを引き継ぐときだけ渡す。引き継いだ進捗は、固定しているかも前の形のままにする @internal */
+export function restored(before: DockPlaces, kept: KeptPlaces, carried: CarriedFocus | null = null): DockPlaces {
+  const places = carried === null ? before : carriedPlaces(before, carried);
   const talk = places.talk ?? kept.talk;
   const progress = places.progress ?? (kept.progress ? following(kept.pin ?? talk) : null);
   return {
     ...places,
     talk,
     progress,
-    pinned: kept.pin !== null && progress?.pathname === kept.pin,
+    pinned: carried !== null && places.progress !== null ? places.pinned : kept.pin !== null && progress?.pathname === kept.pin,
     waiting: places.waiting ?? (kept.waiting ? { pathname: waitingPath(), search: "", state: { stay: true }, key: "" } : null),
   };
 }
@@ -112,10 +126,10 @@ export type DockPanels = {
   // 進捗を今のセッションに固定するか、固定を外して今の会話に合わせる
   togglePin: () => void;
   leave: (pathname: string, next: string | null) => void;
-  restore: (kept: KeptPlaces) => void;
+  restore: (kept: KeptPlaces, carried: CarriedFocus | null) => void;
 };
 
-/** 会話の横のパネルの場所を覚える。enabled は、パネルの配置で描く幅（1024 px 以上）か */
+/** 会話の横のパネルの場所を覚える。enabled は、パネルの配置で描く幅か */
 export function useDockPanels(enabled: boolean): DockPanels {
   const location = useLocation();
   const navigate = useNavigate();
@@ -136,7 +150,7 @@ export function useDockPanels(enabled: boolean): DockPanels {
 
   const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed]);
   const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), []);
-  const restore = useCallback((kept: KeptPlaces) => setPlaces((p) => restored(p, kept)), []);
+  const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), []);
   const { talk, url, progress } = now;
   const close = useCallback(
     (kind: DockKind) => {

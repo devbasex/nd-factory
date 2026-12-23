@@ -3,7 +3,7 @@ import type { HostedKindId } from "../../ui/panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 
 // パネルの中身の描き先（docs/nd-factory/detail/panel-layout.md の「入れた版と境目のキーボード」）。中身は React の portal でこの要素へ描き、
-// 描き先の要素だけを枠か Dockview のパネルへ付け替える。幅が 1024 px を跨いで並べ方が替わっても、中身の部品を作り直さない（会話の状態とフォーカスを保つ）
+// 描き先の要素だけを枠か Dockview のパネルへ付け替える。幅を跨いで並べ方が替わっても、中身の部品を作り直さない（会話の状態とフォーカスを保つ）
 
 // チャットのタブと文書のパネルは、パネルの中に直に描くので描き先を持たない（screens/frame/panel-layout.tsx の ChatSlot・DocumentSlot）
 export type PanelHosts = Readonly<Record<HostedKindId, HTMLElement>>;
@@ -23,7 +23,7 @@ export function usePanelHosts(): PanelHosts {
   return hosts;
 }
 
-// 描き先を付け替える間に外れたフォーカス。付け替えた後に、同じ要素へ戻す（幅が 1024 px を跨ぐと、描き先が配置の中と外を移る）
+// 描き先を付け替える間に外れたフォーカス。付け替えた後に、同じ要素へ戻す（幅を跨ぐと、描き先が配置の中と外か、配置の形の間を移る）
 const leftFocus = new WeakMap<HTMLElement, HTMLElement>();
 
 /** 描き先を、この部品の位置へ付ける。onPlaced は、付けた後に 1 度呼ぶ */
@@ -50,6 +50,6 @@ export function HostSlot({ host, onPlaced }: { host: HTMLElement; onPlaced?: () 
 
 /**
  * 会話の横のパネルの描き先と、それぞれが出している場所（screens/frame/dock-places.ts）。会話の部品が、自分の会話を指すパネルの中身を描く。
- * パネルの配置で描く幅（1024 px 以上）だけ渡し、ほかの幅では null（補助パネルを会話の中に描く）
+ * パネルの配置で描く幅だけ渡し、ほかの幅では null（URL が指すパネルを 1 つ、会話の中に描く）
  */
 export const DockPanelsContext = createContext<(DockPanels & { hosts: PanelHosts }) | null>(null);

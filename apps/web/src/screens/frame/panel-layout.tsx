@@ -39,6 +39,7 @@ import { sessionPath } from "../local/session-nav.tsx";
 import { isWide } from "../local/side-panel.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../shared/place.tsx";
+import { addCarried, type CarriedPanels, carriedFrom, dockGroup, focusCarried, focusedDock, holdsSide, isDockKind, selectCarried } from "./carried-panels.ts";
 import { BY_FOCUS, type DockPanels, isSessionPath } from "./dock-places.ts";
 import { documentTabs, documentUrlOfPanel, hasRoom, showDocument } from "./document-tabs.ts";
 import { keepLayout, keptLayout } from "./kept-layout.ts";
@@ -47,9 +48,9 @@ import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
 import { SessionTabContext } from "./session-tab.ts";
 import { chatTabs, holdsTalk, isPreview, pinTab, removePage, restGroup, showPage, showSession, talkGroup } from "./session-tabs.ts";
 
-// パネルの配置（docs/nd-factory/panel-layout.md）。1024 px 以上で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルに描き、
+// パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルに描き、
 // ドラッグ・「⋯」の項目・キーボードで分ける・まとめる・大きさを変える・閉じる・最大化する（「動かし方」）。配置は端末に覚える（kept-layout.ts）。
-// 2 列の形（640〜1023 px）では、サイドバーと、ほかのすべてをまとめた 1 つの組だけにし、分ける・別の組へ移す操作を出さない（「幅ごとの形」）。フロントからはまだ渡していない。
+// 2 列の形（640〜1023 px）では、サイドバーと、ほかのすべてをまとめた 1 つの組だけにし、分ける・別の組へ移す操作を出さない（「幅ごとの形」）。どちらの形で描くかは枠が選ぶ（ui/app-frame.tsx）。
 // 会話はセッションごとの、文書は文書ごとのタブで開き、URL はフォーカスのあるパネルの中身を指す（「セッションのタブ」「文書のパネル」「URL と戻る」）
 
 // 色は ui/ui.css の .nd-panels が今のトークンへ当てる。Dockview の持つテーマの色は使わない
@@ -382,8 +383,6 @@ type SideActions = {
 };
 const SideContext = createContext<SideActions>({ kind: null, detach: () => {}, restore: () => {} });
 
-const holdsSide = (group: IDockviewPanel["group"]): boolean => group.panels.some((panel) => panel.id === "side");
-
 /** 別の組へ動かした、サイドバーの中身 */
 const movedKinds = (api: DockviewApi): SideKindId[] => SIDE_KINDS.filter((kind) => api.getPanel(kind) !== undefined);
 
@@ -480,8 +479,8 @@ function dragSash(sash: HTMLElement, delta: number, across: boolean): void {
 }
 
 export type PanelLayoutProps = {
-  // 配置の形。既定は自由に分けられる形。描いている間は替えない（形を替えるときは、部品を作り直して、その形で覚えた配置から始める）
-  form?: LayoutForm;
+  // 配置の形。描いている間は替えない（形を替えるときは、部品を作り直して、その形で覚えた配置から始め、前の形で開いていたパネルを引き継ぐ）
+  form: LayoutForm;
   hosts: PanelHosts;
   dock: PanelDock & { state: DockState };
   // サイドバーを開いているか。畳んでいる間は配置から外す
@@ -528,11 +527,6 @@ export type PanelLayoutProps = {
 const talkPanel = (api: DockviewApi): IDockviewPanel | undefined =>
   [api.activePanel, ...chatTabs(api), api.getPanel("page")].find((panel) => panel?.api.component === "chat" || panel?.api.component === "page");
 
-const isDockKind = (kind: string): kind is DockKind => DOCK_KINDS.some((dock) => dock === kind);
-
-/** 見えている、会話の横のパネルだけの組。ほかの横のパネルは、この組のタブに足す */
-const dockGroup = (api: DockviewApi) => DOCK_KINDS.map((kind) => api.getPanel(kind)?.group).find((group) => group?.panels.every((panel) => isDockKind(panel.api.component)) === true);
-
 const idsOfPath = (pathname: string): SessionIds | null => {
   const params = matchPath(routePath("R17"), pathname)?.params;
   return params === undefined ? null : { machine_id: params["machineId"]!, container_id: params["containerId"]!, session_id: params["sessionId"]! };
@@ -540,7 +534,7 @@ const idsOfPath = (pathname: string): SessionIds | null => {
 
 /** パネルの配置 */
 export function PanelLayout({
-  form = "desktop",
+  form,
   hosts,
   dock,
   sideOpen,
@@ -896,7 +890,11 @@ export function PanelLayout({
     });
 
   const [ready, setReady] = useState(false);
+  // 前に描いた形が違えば、そこで開いていたパネルを引き継ぐ。初めて URL に合わせるまで持つ
+  const carried = useRef<CarriedPanels | null>(null);
   const onReady = ({ api }: DockviewReadyEvent) => {
+    carried.current = dock.state.carried?.form === form ? null : dock.state.carried;
+    dock.state.carried = null;
     const kept = keptLayout(storage, form);
     let restored = false;
     if (kept !== null) {
@@ -908,13 +906,16 @@ export function PanelLayout({
       }
     }
     quietly(() => {
-      if (!restored) return place(api);
+      if (restored) syncSide(api);
+      else place(api);
+      const { page: onPage, focus: target } = latest.current;
+      if (carried.current !== null) addCarried(api, form, carried.current, { restored, places: panels.places, keepsPage: onPage || target === "settings" });
       retitle(api);
-      syncSide(api);
+      if (!restored && carried.current === null) return;
       const shown = (kind: DockKind) => api.getPanel(kind)?.group.api.isVisible === true;
       const pin = pinOf(api.getPanel("progress"));
       lastTalk.current = api.groups.find(holdsTalk) ?? null;
-      panels.restore({ progress: shown("progress"), pin: pin !== null && isSessionPath(pin) ? pin : null, waiting: shown("waiting"), talk: nextTalk(api) });
+      panels.restore({ progress: shown("progress"), pin: pin !== null && isSessionPath(pin) ? pin : null, waiting: shown("waiting"), talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
     });
     dock.state.api = api;
     reportShown(api);
@@ -973,6 +974,10 @@ export function PanelLayout({
     const opened = syncedKey.current !== urlKey;
     syncedKey.current = urlKey;
     sync(api, opened);
+    const before = carried.current;
+    carried.current = null;
+    const focused = before === null ? undefined : selectCarried(api, before, location.key);
+    if (focused !== undefined) focusCarried(focused, before!.focused);
     reportShown(api);
     quiet.current = false;
   }, [ready, urlKey, panels.places]);
@@ -985,6 +990,14 @@ export function PanelLayout({
     if (root.current !== null) decorateSashes(root.current, t("frame.panels.resize"));
   }, [t]);
   useEffect(() => () => void (dock.state.api = null), [dock]);
+  // Dockview が片付く前で、中のフォーカスも残っている、外れる直前に残す
+  useLayoutEffect(
+    () => () => {
+      const { api } = dock.state;
+      if (api !== null) dock.state.carried = carriedFrom(api, form, latest.current.location.key, root.current);
+    },
+    [dock],
+  );
 
   // 人が境目を動かした後か。ドラッグとキー（moveSash がポインターの事象に置き換える）のどちらも境目の pointerdown で立て、窓の大きさが変わったら戻す
   const sashMoved = useRef(false);
