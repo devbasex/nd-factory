@@ -1,6 +1,6 @@
 # 配色テーマの色
 
-VS Code（microsoft/vscode の `extensions/theme-*`、2026-12-20 の `main`）のテーマの定義から写した色の組である。決まりは `docs/nd-factory/detail/web-foundation.md` の「配色テーマ」に、元のライセンスは [NOTICE.md](NOTICE.md) にある。
+VS Code（microsoft/vscode の `extensions/theme-*`、2026-12-20 の `main`）のテーマの定義から写した色の組である。決まりは `docs/nd-factory/detail/web-ui.md` の「配色テーマ」に、元のライセンスは [NOTICE.md](NOTICE.md) にある。
 
 ## AA に届かず直した色
 

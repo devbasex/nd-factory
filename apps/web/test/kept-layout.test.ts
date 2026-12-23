@@ -40,6 +40,8 @@ describe("パネルの配置を覚える", () => {
     expect(of("{")).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, terminal: { id: "terminal", contentComponent: "terminal" } } } }))).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { progress: LAYOUT.panels.progress } } }))).toBeNull();
+    // 種類の表にあっても、まだ開けない種類を含む配置は読まない
+    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).toBeNull();
     expect(keptLayout(memoryStorage().storage)).toBeNull();
   });
 
@@ -71,25 +73,25 @@ describe("パネルの配置を覚える", () => {
   });
 });
 
-describe("左ペインの開閉と幅を、配置と同じ値に覚える", () => {
-  const INITIAL = { open: true, width: 270 };
+describe("左ペインの開閉・幅・選んだ中身を、配置と同じ値に覚える", () => {
+  const INITIAL = { open: true, width: 270, kind: "session" as const };
   const OLD = JSON.stringify({ open: false, width: 320 });
   const kept = (value: object) => JSON.stringify({ version: PANEL_LAYOUT_VERSION, ...value });
 
   it("前のキーの値を引き継ぎ、配置を書いたときに同じ値へ移して前のキーを消す", () => {
     const { storage, values } = memoryStorage({ [OLD_SIDE_KEY]: OLD });
-    expect(keptSide(storage)).toEqual({ open: false, width: 320 });
+    expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "session" });
     keepLayout(storage, LAYOUT);
     expect([...values.keys()]).toEqual([PANEL_LAYOUT_KEY]);
     expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toMatchObject({ side: { open: false, width: 320 } });
-    expect(keptSide(storage)).toEqual({ open: false, width: 320 });
+    expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "session" });
   });
 
   it("前からある配置（side の無い値）を、左ペインを変えても失わない", () => {
     const { storage } = memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ desktop: LAYOUT }), [OLD_SIDE_KEY]: OLD });
-    keepSide(storage, { open: true, width: 400 });
+    keepSide(storage, { open: true, width: 400, kind: "session" });
     expect(keptLayout(storage)).toEqual(LAYOUT);
-    expect(keptSide(storage)).toEqual({ open: true, width: 400 });
+    expect(keptSide(storage)).toEqual({ open: true, width: 400, kind: "session" });
   });
 
   it("新しい所に書けなければ、前のキーを残す", () => {
@@ -105,13 +107,13 @@ describe("左ペインの開閉と幅を、配置と同じ値に覚える", () =
   });
 
   it("新しい所の値を、前のキーより先に読む。版が違っても開閉と幅は読む", () => {
-    const side = { open: true, width: 400 };
+    const side = { open: true, width: 400, kind: "session" as const };
     expect(keptSide(memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ side }), [OLD_SIDE_KEY]: OLD }).storage)).toEqual(side);
     expect(keptSide(memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ version: PANEL_LAYOUT_VERSION + 1, side }) }).storage)).toEqual(side);
   });
 
   it.each([PANEL_LAYOUT_KEY, OLD_SIDE_KEY])("%s の無い・壊れた・読めない値は、開いた既定の幅にする", (key) => {
-    const wrong = { open: "no", width: "1" };
+    const wrong = { open: "no", width: "1", kind: 1 };
     for (const value of ["{", "null", "1", "[]", JSON.stringify(wrong), kept({ side: wrong }), kept({ side: null })]) {
       expect(keptSide(memoryStorage({ [key]: value }).storage), value).toEqual(INITIAL);
     }
@@ -126,18 +128,26 @@ describe("左ペインの開閉と幅を、配置と同じ値に覚える", () =
   it("範囲の外の幅は、下限と上限に収める", () => {
     const widthOf = (width: number) => keptSide(memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ side: { open: false, width } }) }).storage);
     expect([widthOf(1), widthOf(9999)]).toEqual([
-      { open: false, width: 200 },
-      { open: false, width: 480 },
+      { open: false, width: 200, kind: "session" },
+      { open: false, width: 480, kind: "session" },
     ]);
   });
 
-  it("配置を消しても、開閉と幅は残る", () => {
+  it("選んだ中身を覚えて読み直す。無い・知らない・サイドバーに出さない種類は、セッションにする", () => {
+    const { storage } = memoryStorage();
+    keepSide(storage, { open: false, width: 320, kind: "search" });
+    expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "search" });
+    const kindOf = (kind?: unknown) => keptSide(memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ side: { open: false, width: 320, kind } }) }).storage);
+    for (const kind of [undefined, null, "terminal", "progress", "toString"]) expect(kindOf(kind), String(kind)).toEqual({ open: false, width: 320, kind: "session" });
+  });
+
+  it("配置を消しても、開閉・幅・選んだ中身は残る", () => {
     const { storage, values } = memoryStorage();
     keepLayout(storage, LAYOUT);
-    keepSide(storage, { open: false, width: 320 });
+    keepSide(storage, { open: false, width: 320, kind: "workspace" });
     forgetLayout(storage());
     expect(keptLayout(storage)).toBeNull();
-    expect(keptSide(storage)).toEqual({ open: false, width: 320 });
+    expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "workspace" });
     expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("mch_1");
   });
 });

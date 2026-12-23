@@ -10,7 +10,7 @@ export default defineConfig({
   outputDir: "./test-results/screens",
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  globalSetup: "../../tools/test/support/temp-root.ts",
+  globalSetup: ["../../tools/test/support/real-home.ts", "../../tools/test/support/temp-root.ts"],
   reporter: "list",
   use: base.use ?? {},
   projects: [MOBILE_PROJECT],

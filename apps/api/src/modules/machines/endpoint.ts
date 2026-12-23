@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -58,6 +58,8 @@ const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
+const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
+const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -223,7 +225,7 @@ async function commitAndReply(
 }
 
 async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, auditOf, log }: Exchange): Promise<HttpResponse> {
-  // キューの失敗を会話へ自動で頼んだ文は、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
+  // キューの失敗を会話へ自動で頼んだ文と、案内した PC がつながった知らせは、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
   const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
@@ -475,6 +477,30 @@ async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
   });
 }
 
+// 設定の控えの中身の受け渡し（detail/work-repository.md の「控えの状態」）。トグルが Off なら、中身を組まずに null を返す。中身は、ログにも操作の記録にも出さない
+async function settingsBackupsGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  if (!settingsBackupGetRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => {
+    if ((await deps.featureFlags?.isOn("settings_backup", auth.userId)) !== true) return { backup: null };
+    const given = await local.settingsBackupGet(deps.db, auth.row, nowMs);
+    log.info("設定の控えの中身を求められた", { machine_id: auth.machineId, given: given.backup !== null, ...(given.backup === null ? { reason: given.reason } : { skipped: given.skipped }) });
+    return { backup: given.backup };
+  });
+}
+
+// 控えを書いた結果の受け取り。渡した後にトグルを Off にしても受ける。捨てると、On に戻したときに、自分の書いた控えをほかの変更と取り違える
+async function settingsBackupsUpdate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = settingsBackupUpdateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => {
+    const result = await local.settingsBackupUpdate(deps.db, auth.row, request.data, nowMs);
+    log.info("設定の控えの結果を受けた", { machine_id: auth.machineId, state: request.data.outcome.state, result });
+    return { result };
+  });
+}
+
 // ミッションのセッションから別のセッションへ送る文の受け取り（detail/session-messages.md）。文の行は、要求の照合と記録と 1 回のトランザクションで書く。
 // 同じマシンの要求はマシンの行の版で 1 つずつ確定するので、送り直した依頼が並んでも二重に残らない。文はログにも操作の記録にも出さない
 async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> {
@@ -591,6 +617,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
+  [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
+  [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
 ]);
 

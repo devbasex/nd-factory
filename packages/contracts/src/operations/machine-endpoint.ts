@@ -109,6 +109,7 @@ import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secre
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
+import { SETTINGS_BACKUP_PATHS } from "../settings-backup.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { colorTheme, commitSha, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../values.ts";
@@ -136,6 +137,7 @@ const { self: selfSetting } = ownedBy("#1598");
 const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
 const { self: selfMessage } = ownedBy("#1983");
+const { self: selfBackup } = ownedBy("#2119");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -183,6 +185,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
   // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。どのセッションからどのセッションへ送ったかを残し、文は残さない
   selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
+  // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
+  selfBackup("machine", "machine.settings_backups.get", "write"),
+  selfBackup("machine", "machine.settings_backups.update", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -844,6 +849,8 @@ export const heartbeatResponse = z.object({
   has_github_requests: z.literal(true).optional(),
   // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
   has_secret_transfers: z.literal(true).optional(),
+  // 設定の控えをまだ書いていない（#2119）。トグル settings_backup が On の持ち主にだけ載せる。nd ランタイムは machine.settings_backups.get を呼ぶ
+  has_settings_backup: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
@@ -1050,6 +1057,8 @@ export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), chan
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 const currentSettings = z.strictObject({
+  // 読んだセッションが動いているマシンと、人が話す今の会話（まだ届いていなければ null）。会話へ戻るリンクに使う
+  session: z.strictObject({ machine_id: idOf("mch"), conversation_id: wrapperId.nullable() }),
   account: z.strictObject({ display_name: z.string(), locale: z.enum(["ja", "en"]), conversation_language: conversationLanguage, time_zone: timeZone, color_theme: colorTheme }),
   teams: z.array(z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: z.enum(["owner", "member"]) })),
   projects: z.array(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team"), name: z.string() })),
@@ -1166,6 +1175,34 @@ export const sessionMessageResponse = z.strictObject({
   request_interval_seconds: requestIntervalSeconds,
 });
 export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
+
+// ---- 設定の控え（#2119。work-repository.md の「控えの状態」） ----
+
+export const settingsBackupGetRequest = z.strictObject({});
+// 書く中身。digest は中身の要約値で、結果に添えて返す。repository は ndf-home の今の名前。commit は、このサーバーが前に控えを書いたコミットで、
+// 1 度も書いていなければ null。nd ランタイムは、そこから控えのファイルが変わっていればマージしない
+export const settingsBackupHanded = z.strictObject({
+  digest: sha256Hex,
+  repository: githubRepo,
+  commit: commitSha.nullable(),
+  files: z.array(z.strictObject({ path: z.enum(Object.values(SETTINGS_BACKUP_PATHS)), text: z.string().min(1) })).min(1),
+});
+export type SettingsBackupHanded = z.infer<typeof settingsBackupHanded>;
+// backup が null なら、書くものが無いか、ほかのマシンが書いているか、書いてはいけない
+export const settingsBackupGetResponse = z.strictObject({ backup: settingsBackupHanded.nullable(), request_interval_seconds: requestIntervalSeconds });
+export type SettingsBackupGetResponse = z.infer<typeof settingsBackupGetResponse>;
+
+const pullNumber = z.int().min(1);
+// written は既定のブランチへ入った（commit はそのコミット。リポジトリの控えが既に同じ中身なら、pull_number は null）、stopped はほかで変わっていたので Pull Request を開いたまま止めた。
+// 書けなかったときは送らない。待つ時間が過ぎると、サーバーがもう一度指示を出す
+export const settingsBackupUpdateRequest = z.strictObject({
+  digest: sha256Hex,
+  outcome: z.discriminatedUnion("state", [z.strictObject({ state: z.literal("written"), commit: commitSha, pull_number: pullNumber.nullable() }), z.strictObject({ state: z.literal("stopped"), pull_number: pullNumber })]),
+});
+export type SettingsBackupUpdateRequest = z.infer<typeof settingsBackupUpdateRequest>;
+// closed は、最後に渡したマシンと中身の結果でないので残さなかった
+export const settingsBackupUpdateResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+export type SettingsBackupUpdateResponse = z.infer<typeof settingsBackupUpdateResponse>;
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
 // update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定のページで見る場所を開いたか、設定を変えたこと、stop は休ませる・戻す操作があること、wake は見ている人が来たことだけを知らせる

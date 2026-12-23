@@ -14,6 +14,7 @@ import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
+import { connectedNotice } from "./registrations.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -61,7 +62,7 @@ export type HeartbeatContext = {
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行（同じトランザクションで書く）
   readonly audit: TransactItem;
-  // キューの失敗を会話へ自動で頼んだときの、操作の記録の行を作る（#1084）
+  // 会話へ仕組みが組んだ文を送ったとき（キューの失敗・案内した PC がつながった知らせ）の、操作の記録の行を作る（#1084）
   readonly askAudit: AskAudit;
   readonly log: Logger;
 };
@@ -175,7 +176,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
-  also.push(...storage.writes, context.audit);
+  // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
+  const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
+  also.push(...storage.writes, ...(connected?.writes ?? []), context.audit);
 
   const outcome = await commitMachineRequest(
     deps.db,
@@ -191,6 +194,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   const settle: Settle = (message, fallback, work) => afterCommit(context.log, auth.machineId, message, fallback, work);
+  const notified = connected?.notified ?? null;
+  if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
   const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
     approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
   );
@@ -216,6 +221,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
+  // 設定の控えを書かせるか（#2119）。トグルが Off か、一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
+  const isBackupOn = !request.paused && featureFlags?.some(({ name, on }) => name === "settings_backup" && on) === true;
+  const hasSettingsBackup = isBackupOn && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
   // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
   const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
   // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
@@ -258,6 +266,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_secret_scans", hasSecretScans),
       ...flagged("has_github_requests", hasGithubRequests),
       ...flagged("has_secret_transfers", hasSecretTransfers),
+      ...flagged("has_settings_backup", hasSettingsBackup),
       ...activeReply,
       ...flagged("storage_log_seen", request.storage_log !== undefined),
       ...given("storage_acknowledged", acknowledgedLevelOf(row, storage.set)),

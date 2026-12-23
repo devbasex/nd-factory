@@ -85,6 +85,7 @@ import {
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
+import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
   allowedDomainKey,
@@ -675,6 +676,26 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       created_at: AT,
       updated_at: AT,
       expire_at: 1_900_000_000,
+    },
+  },
+  settings_backup: {
+    schema: settingsBackupRow,
+    keyOf: settingsBackupKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      user_id: id("usr", 9),
+      project_id: id("prj", 9),
+      server_id: "01890a5d-ac96-474b-8cce-000000000001",
+      state: "pending",
+      digest: "a".repeat(64),
+      commit: "b".repeat(40),
+      pull_number: 12,
+      checked_at: AT,
+      handed: { machine_id: id("mch", 9), digest: "c".repeat(64), handed_at: AT },
+      updated_at: AT,
     },
   },
   dev_containers: {

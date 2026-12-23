@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { CONFIRM_ATTEMPTS_MAX, containerHostState, machineOs } from "../rows/local.ts";
+import { CONFIRM_ATTEMPTS_MAX, containerHostState, machineOs, registrationGuide } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
@@ -68,7 +68,8 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
   }),
   human("machine_registrations.create", ["F33"], "machines.list", IDEMPOTENT, {
     fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, { idempotency_key: uuidValue }),
+    // guide は、会話の案内から開いたときの、案内しているセッション。本人のミッションのセッションでなければ、覚えずに登録だけを進める
+    item: itemWith(NO_FIELDS, { guide: registrationGuide.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     // 登録コード・確認コード・コマンドは 1 度だけ返す。冪等の鍵の 2 回目（送り直し）は null を返す
     result: okItem(z.strictObject({ machine_id: idOf("mch"), code: z.string().min(1).nullable(), confirm_code: confirmCode.nullable(), commands: setupCommands.nullable(), expires_at: at })),

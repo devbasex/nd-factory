@@ -2,7 +2,7 @@
 
 AI が作った報告・比較・図・モックを、URL で渡して直し続けるための設計である。nd-factory が回す開発（B）と [ndf-home](mission-work.md) の、どちらの会話からも使う。依頼は [#842](https://github.com/devbasex/nd-factory/issues/842) にある。
 
-**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/projects.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションの中の Claude に渡すもの](detail/session-claude.md#共有文書を出す) と [開発コンテナ](detail/session-claude.md#開発コンテナから出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/documents/README.md) にある。
+**設計はオーナーが 2026-12-16 に承認した。** できているのは、[置き場を決める所](detail/projects.md#共有文書の置き場) と [URL で読む所](detail/documents.md#共有文書) と [セッションの中の Claude に渡すもの](detail/session-claude.md#共有文書を出す) と [開発コンテナ](detail/dev-containers.md#開発コンテナから共有文書を出す) から出す・直す所と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす) で、[最初の版](#最初の版と後に回すもの) の機能がそろっている。見た目は [モック](mock/documents/README.md) にある。
 
 ## 承認で決めたこと
 
