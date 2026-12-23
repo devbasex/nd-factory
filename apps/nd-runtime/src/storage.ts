@@ -736,7 +736,10 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     },
     report: () => {
       if (latest === null) return null;
-      const top = [...(breakdowns.at(-1)?.items ?? [])].sort((a, b) => b.bytes - a.bytes).slice(0, STORAGE_TOP_MAX);
+      const sorted = [...(breakdowns.at(-1)?.items ?? [])].sort((a, b) => b.bytes - a.bytes);
+      // PC の Docker のビルドキャッシュは自動で消し切れない（利用者の分に触れない）ので、上位に入らなくても、最後の 1 件として量を見せる
+      const cache = sorted.slice(STORAGE_TOP_MAX).filter((item) => item.name === "docker:Build Cache");
+      const top = [...sorted.slice(0, STORAGE_TOP_MAX - cache.length), ...cache];
       const parsed = machineStorage.safeParse({
         stage: memory.stage,
         reasons: memory.reasons,

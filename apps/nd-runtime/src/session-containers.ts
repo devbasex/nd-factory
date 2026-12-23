@@ -11,6 +11,7 @@ import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import type { GateSession } from "./github-gate.ts";
 import { RELAY_ROOT } from "./collect.ts";
+import { dropOwnBuildCache } from "./build-cache.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
@@ -688,6 +689,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
     }
   };
+  /** 組み立てが PC の Docker に残したビルドキャッシュを消す。消せなくても、組み立てたイメージは使えるので、理由だけを残して進める */
+  const dropBuildCache = async (): Promise<void> => {
+    const dropped = await dropOwnBuildCache(run).catch(() => false);
+    if (!dropped && signal?.aborted !== true) deps.onProblem("build_cache_not_dropped");
+  };
   const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
   /** イメージを組み立てた時刻（ミリ秒）。無いか読めなければ null */
   const created = async (tag: string): Promise<number | null> => {
@@ -751,6 +757,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await build(args.session, { offset, total });
     } finally {
       await rm(context, { recursive: true, force: true });
+      await dropBuildCache();
     }
     return tags.session;
   };
@@ -771,6 +778,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await build(args.session);
     } finally {
       await rm(context, { recursive: true, force: true });
+      await dropBuildCache();
     }
   };
   /** 同時に始めた 2 つのセッションが、同じイメージを 2 回組み立てない */
@@ -847,6 +855,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } finally {
       await rm(context, { recursive: true, force: true });
       await run(["rmi", stage]).catch(() => undefined);
+      await dropBuildCache();
     }
     if (problem !== null) projectFailures.set(tag, { at: now(), problem });
     return problem;
