@@ -30,6 +30,8 @@ const GH_CONFIG = `${WORK}/.nd/home/.config/gh`;
 const CLEANUP_TRIES = 60;
 const SHORT_MS = 60_000;
 const PRUNE_MS = 10 * 60_000;
+/** release が戻ってから本物のサイドカーが起き終わるまでの上限（session-containers.ts の ensureSidecar の `docker start` の待ちの上限と同じ長さ） */
+const RESUMING_MS = 60_000;
 /** Issue の状態を読む。閉じていれば CLOSED を出す。読めなければ 0 でない終了コード */
 const ISSUE_STATE = 'cd "$1" && exec gh issue view "$2" --json state --jq .state';
 
@@ -70,9 +72,12 @@ export type StorageCleanerDeps = {
 export type StorageCleaner = {
   /** 片付けの時刻が来ているか、段階が前の片付けより悪くなっていれば片付ける。前の回が終わっていなければ何もしない */
   tick(stage: StorageStage | null): Promise<void>;
-  /** そのセッションの一時のサイドカーを止める。本物のサイドカーを起こす前に呼ぶ（同じボリュームを 2 つの Docker が使わないため） */
+  /** そのセッションの一時のサイドカーを止め、起動の途中なら終わりを待って消す。本物のサイドカーを起こす前に呼ぶ（同じボリュームを 2 つの Docker が使わないため） */
   release(sessionId: string): Promise<void>;
 };
+
+/** 片付け中のセッション。`released` は片付けをやめる印、`settled` は一時のサイドカーを作る・消す操作の終わり（release はこれを待ってから消す） */
+type Borrow = { released: boolean; settled: Promise<unknown> };
 
 type Inner = (args: readonly string[], timeoutMs?: number) => Promise<CommandResult>;
 
@@ -83,8 +88,9 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
   let running = false;
   let lastAtMs: number | null = null;
   let lastRank = 0;
-  /** 一時のサイドカーを動かしているセッションと、片付けをやめる印 */
-  const borrowed = new Map<string, { released: boolean }>();
+  const borrowed = new Map<string, Borrow>();
+  /** セッションごとの、最後に release が終わった時刻 */
+  const releasedAtMs = new Map<string, number>();
 
   const run = async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | null> => await docker(args, { timeoutMs }).catch(() => null);
 
@@ -173,15 +179,14 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       (await run(["exec", container, "docker", "--host", host, ...args], timeoutMs)) ?? { code: 1, stdout: "", stderr: "" };
 
   /** 止まっているサイドカーのデータのボリュームだけを持つ、ネットワークの無い一時のサイドカーで片付ける。セッションは起こさない */
-  const cleanStopped = async (sessionId: string, tight: boolean): Promise<void> => {
+  const cleanStopped = async (sessionId: string, mark: Borrow, tight: boolean): Promise<void> => {
     const names = sessionNames(sessionId, machineId);
     const name = cleanupSidecarName(sessionId, machineId);
-    const mark = { released: false };
-    borrowed.set(sessionId, mark);
-    try {
+    const start = async (): Promise<CommandResult | null> => {
       // 前の回に消し損ねたものがあれば消してから作る
       await run(["rm", "--force", name]);
-      const started = await run(
+      if (mark.released) return null;
+      return await run(
         [
           "run",
           "--detach",
@@ -207,6 +212,12 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
         ],
         PRUNE_MS,
       );
+    };
+    try {
+      const starting = start();
+      mark.settled = starting;
+      const started = await starting;
+      if (mark.released) return;
       if (started === null || started.code !== 0) {
         failed();
         deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
@@ -224,19 +235,38 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       }
       if (!mark.released) await cleanInside(sessionId, inner, tight);
     } finally {
-      if (borrowed.get(sessionId) === mark) borrowed.delete(sessionId);
-      if (!mark.released) await run(["rm", "--force", name]);
+      // 解放済みなら release が消す
+      if (!mark.released) {
+        mark.settled = run(["rm", "--force", name]);
+        await mark.settled;
+      }
     }
   };
 
+  /** release が戻った後の、本物のサイドカーを起こしている途中かもしれない間か */
+  const resuming = (sessionId: string): boolean => {
+    const at = releasedAtMs.get(sessionId);
+    return at !== undefined && deps.now() - at < RESUMING_MS;
+  };
+
   const cleanSession = async (session: SessionState, tight: boolean): Promise<void> => {
-    const { sidecar } = sessionNames(session.session_id, machineId);
-    const sidecarRunning = await runningOf(sidecar);
-    // Docker を使わないセッション（サイドカーが無い）は、片付けるものが無い
-    if (sidecarRunning === null) return;
-    if (sidecarRunning) await cleanInside(session.session_id, innerOf(sidecar, SIDECAR_SOCKET), tight);
-    // サイドカーが止まっていれば、そのデータは使われていない。セッションが動いていても止まっていても、一時のサイドカーで片付ける
-    else await cleanStopped(session.session_id, tight);
+    const sessionId = session.session_id;
+    const { sidecar } = sessionNames(sessionId, machineId);
+    // サイドカーの状態を読む間に release が来ても分かるよう、読む前に印を置く
+    const mark: Borrow = { released: false, settled: Promise.resolve() };
+    borrowed.set(sessionId, mark);
+    try {
+      const sidecarRunning = await runningOf(sidecar);
+      // Docker を使わないセッション（サイドカーが無い）は、片付けるものが無い
+      if (sidecarRunning === null) return;
+      if (sidecarRunning) await cleanInside(sessionId, innerOf(sidecar, SIDECAR_SOCKET), tight);
+      // サイドカーが止まっていて、起こす途中でもなければ、そのデータは使われていない。セッションが動いていても止まっていても、一時のサイドカーで片付ける
+      else if (!mark.released && !resuming(sessionId)) await cleanStopped(sessionId, mark, tight);
+    } finally {
+      // release が一時のサイドカーを消し終えるまで、次の片付けに進まない
+      await mark.settled;
+      borrowed.delete(sessionId);
+    }
   };
 
   return {
@@ -265,10 +295,13 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
     },
     release: async (sessionId) => {
       const mark = borrowed.get(sessionId);
-      if (mark === undefined) return;
-      mark.released = true;
-      borrowed.delete(sessionId);
-      await run(["rm", "--force", cleanupSidecarName(sessionId, machineId)]);
+      if (mark !== undefined) {
+        mark.released = true;
+        // 作る途中の `docker run` には `rm` が効かないので、終わりを待ってから消す
+        mark.settled = mark.settled.then(async () => await run(["rm", "--force", cleanupSidecarName(sessionId, machineId)]));
+        await mark.settled;
+      }
+      releasedAtMs.set(sessionId, deps.now());
     },
   };
 }
