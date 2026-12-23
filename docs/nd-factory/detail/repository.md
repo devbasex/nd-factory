@@ -43,12 +43,12 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 ## まとめの文書と断片
 
-どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は Git に置かず、文書サイトの公開のときに組み立てる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `untracked` にして、NDF のこの形を使う。
+多くの Pull Request が変える文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は Git に置かず、文書サイトの公開のときに組み立てる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `untracked` にして、NDF のこの形を使う。
 
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
-| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
+| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
@@ -56,7 +56,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
 - 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
 - **設計の Pull Request は、設計書・モック・新しい断片・新しい語のファイルだけを足す**。承認を待つ間に `main` が進んでも、同じファイルを変えないので、衝突を解かずにマージできる
-- **断片に分けた文書は、2 週間で 100 回以上変わった文書である**（2026-12-21 に履歴で数えた。`detail/contracts.md` などの次の文書は 90 回に届かない）。ほかの文書も、衝突が多くなったら `ndf records docs split <文書>` で分け、この表に足す
+- **断片に分けるのは、並行する Pull Request がよく変える文書である**。分けていない文書は、並行する Pull Request が同じファイルを変えて衝突するためである。目安は、2 週間で 100 回以上変わった、7 日に 30 本以上の Pull Request が変えた、`ndf run` が 3 件以上の Issue で衝突した、のどれかに当たることである。当たる文書は `ndf records docs split <文書>` で分け、上の表と `.gitignore` に足す
 - **まとめの文書は `.gitignore` に挙げ、GitHub Pages へ公開する前にその場で組み立てる**（[文書の公開](ci.md#文書の公開)）。手元で読むときは `ndf records docs build` と `ndf records glossary render` を打つ。Git が追わないので、戻す手間は無い。まとめの文書へのリンクは、文書サイトと手元では開けるが、GitHub の上では開けない
 - 組み立てた文書を CI がマージの後にコミットする案は採らない。ルールセットを迂回する書き込みの権限が要る
 - 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す

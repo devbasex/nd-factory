@@ -33,6 +33,10 @@
       "state": "done",
       "ndf_version": "12.4.49"
     },
+    "split-docs": {
+      "state": "done",
+      "ndf_version": "12.7.0"
+    },
     "verify-environments": {
       "state": "done",
       "ndf_version": "12.4.49"
