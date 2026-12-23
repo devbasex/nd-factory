@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelOf, PANEL_KINDS, PANEL_MIN_WIDTH, PANEL_WIDTH_DEFAULT, sessionOfPanel } from "../src/ui/panels.ts";
-import { SIDE_WIDTH } from "../src/ui/side-width.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, PANEL_KINDS, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
+import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
 // 初めの配置を本物の Dockview に置き、出来た並びを見る（docs/nd-factory/panel-layout.md の「初めの配置」）
@@ -48,8 +48,8 @@ describe("初めの配置", () => {
 
   it("左のセッションと右の進捗は、今の既定の幅で始める", () => {
     const sizes = initialLayout().map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["progress", PANEL_WIDTH_DEFAULT]]);
-    expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH_DEFAULT}px`);
+    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["progress", PANEL_WIDTH.default]]);
+    expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH.default}px`);
   });
 
   it("覚えた左ペインと会話の横のパネルの幅を、初めの大きさに引き継ぐ", () => {
@@ -58,12 +58,23 @@ describe("初めの配置", () => {
   });
 
   it("会話は欄が 400 px（と左右の余白）、進捗は 280 px、左ペインは今の分割線の下限より狭くしない", () => {
-    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, progress: PANEL_MIN_WIDTH });
-    expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_MIN_WIDTH}px`]);
+    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, progress: PANEL_WIDTH.min });
+    expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_WIDTH.min}px`]);
   });
 
   it("置くパネルは、どれもパネルの種類の表にある", () => {
     for (const panel of initialLayout()) expect(PANEL_KINDS).toHaveProperty(panel.component);
+  });
+});
+
+describe("サイドバーの中身", () => {
+  it("セッション・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
+    expect(SIDE_KINDS).toEqual(["session", "workspace", "search"]);
+    expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false]);
+  });
+
+  it("配置に開けるのはセッションだけで、作業場所と検索はまだ開けない", () => {
+    expect(SIDE_KINDS.filter(isPanelKind)).toEqual(["session"]);
   });
 });
 

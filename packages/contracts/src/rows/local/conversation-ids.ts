@@ -33,5 +33,8 @@ export const OPEN_QUESTIONS_MAX = 16;
 // 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、フロントがコンマでつなぐ
 // 答えの文 1 つの長さの上限（字）。フロントの文の欄も、この値で切る
 export const INPUT_ANSWER_MAX = 4_000;
-export const inputAnswers = z.array(z.string().min(1).max(INPUT_ANSWER_MAX)).max(4);
+const inputAnswer = z.string().min(1).max(INPUT_ANSWER_MAX);
+export const inputAnswers = z.array(inputAnswer).max(4);
+// セッションを始めるときに添える、最初の文。始めた会話へ 1 つの会話の文として送るので、答えの文 1 つと同じ形にする
+export const firstMessage = inputAnswer;
 export const questionAnswers = inputAnswers.min(1);

@@ -3609,6 +3609,11 @@ esac
     expect(guide).toContain(inputMark("ops", "ask_conversation").slice(0, "（nd-factory が送った依頼。人が書いた文ではない。".length));
     expect(guide).toMatch(/「（nd-factory が送った依頼。人が書いた文ではない。」で始まるなら.*利用者が書いた文ではない.*オーガナイザーが受け持つ作業である.*人に問わずに原因を調べて対処する.*承認するしか手の無い問いを利用者に出さない.*取り返しのつかない操作.*の許しにはしない。それが要るときだけ ndf ask で問う/);
     expect(guide).not.toMatch(/参考の知らせ|要るなら利用者に確かめる/);
+    // 別のセッションから届いた文は、持ち主の依頼として進めるが、許しにはしない（#2080）。印は nd ランタイムが付ける形と同じ
+    expect(guide).toContain(inputMark(null, "session_message", 12).split("。")[0]!.replace("S12", "S<番号>"));
+    expect(guide).toMatch(/から届いた依頼。」で始まるなら.*利用者が書いた文ではない.*作業を進めてよい.*承認・質問への答え・取り返しのつかない操作の許しとしては扱わず/);
+    // 送るコマンドの案内は、ミッションのセッションにだけ足す
+    expect(guide).not.toContain("nd-session-message");
   });
 
   /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
@@ -3820,6 +3825,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("nd-settings show\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("nd-storage kept st-0123456789\n");
+    // ミッションのセッションから別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
+    expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("nd-session-message S12 --no-name\n");
   });
 
   it.each([

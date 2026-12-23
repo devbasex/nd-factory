@@ -4,6 +4,7 @@ covers:
   - "apps/api/src/modules/projects/themes.ts"
   - "apps/api/src/modules/projects/work-repository.ts"
   - "apps/api/src/modules/projects/ndf-homes.ts"
+  - "apps/api/src/modules/projects/settings-backup.ts"
   - "apps/api/src/modules/local/consultation-materials.ts"
   - "apps/api/src/modules/local/handovers.ts"
   - "apps/api/src/modules/local/github-requests.ts"
@@ -16,6 +17,7 @@ covers:
   - "packages/contracts/src/operations/themes.ts"
   - "packages/contracts/src/operations/github-requests.ts"
   - "packages/contracts/src/ndf-home.ts"
+  - "packages/contracts/src/settings-backup.ts"
 ---
 # ndf-home のリポジトリとテーマ
 
@@ -27,6 +29,7 @@ covers:
 | --- | --- | --- |
 | 操作 | `packages/contracts/src/operations/themes.ts` | ndf-home の候補（`ndf_homes.list`）・登録（`work_repositories.create`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
 | 印と名前 | `packages/contracts/src/ndf-home.ts` | 初めの名前 `ndf-home`・印 `ndf-home.json` の形と形の版の読み分け・空いている名前・GitHub の作成のページの URL・作るかつなぐかの決め（`ndfHomePlan`）。フロントと API が同じものを使う |
+| 設定の控え | `packages/contracts/src/settings-backup.ts`・`apps/api/src/modules/projects/settings-backup.ts` | [ndf-home の控えと引継ぎ](#ndf-home-の控えと引継ぎ) のファイルの形と検査、DB の値から控えの中身を組む部品。まだどの操作からも呼ばない |
 | 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
 | 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
@@ -118,6 +121,7 @@ sequenceDiagram
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
 | I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める | 同上。相談と push は `consultations.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)）。ミッションのセッションから公開と `internal` のリポジトリへは、本人が読んで確定した文だけを、API が照らしてから nd ランタイムへ 1 回だけ渡す（[GitHub の仲立ち](#github-の仲立ち)） | `handovers.test.ts`・`consultation-issue.test.ts`・`github-requests.test.ts`・`github-gate.test.ts` |
+| I43 | [控えのファイル](#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。書き出しと取り込みは、まだ作っていない | `packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts` |
 | I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
 | I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
 | I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
@@ -221,7 +225,7 @@ flowchart LR
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取り込むときにセッションのブランチを起こす（`consult-import` の 3 つ目の引数）。2 回目からは既定のブランチを `origin` へ取り込むだけで、セッションのブランチは進めない |
 | マージ | nd ランタイムが送った差分のコミットが前に指示したものと違えば、API が人の確定を待たずに `push` を指示する（[ndf-home のマージ](../mission-work.md#セッションとしてのミッションモード)）。nd ランタイムは `mission-push` で、コミットをセッションのブランチへ push し、既定のブランチへの Pull Request を作って（開いていればそれを使い）、マージのコミットでマージする。既定のブランチへは直に push しない。ただし既定のブランチの無い空のリポジトリでは、Pull Request を作れないので、最初のコミットで既定のブランチを作る |
 | 同時に進めたとき | マージは GitHub が作るので、ほかのセッションが先に既定のブランチを進めていても、互いの変更を上書きしない。ぶつかれば GitHub がマージせず、`push_conflict` で止めて既定のブランチを作業場所の `origin` へ取り込む。同じコミットはもう一度指示しない。AI は区切りの commit の前に `origin` の既定のブランチを `git merge` で取り込み、ぶつかった所は利用者に聞いてから commit する。次の区切りのコミットで、また指示する |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないことを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-containers.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-containers.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 版 | [使える機能](runtime-update.md#使える機能の知らせ) に `mission` の無い nd ランタイムのマシンでは始めない（409 `runtime_outdated`）。前の版は、セッションのブランチを起こさず、`mission` の印も読めない |
@@ -416,7 +420,7 @@ sequenceDiagram
 
 ### ndf-home の控えと引継ぎ
 
-[ndf-home](../mission-work.md#ndf-home-とミッションのセッション) の `settings/` に、設定の控えを書き、別のサーバーから同じリポジトリを指して引き継ぐ。**オーナーが承認した設計で、まだ作っていない**（[#1573](https://github.com/devbasex/nd-factory/issues/1573)、[作る順](../mission-work.md#作る順と子の-issue) の 6）。正本はそれぞれのサーバーの DB で、控えは写しである。
+[ndf-home](../mission-work.md#ndf-home-とミッションのセッション) の `settings/` に、設定の控えを書き、別のサーバーから同じリポジトリを指して引き継ぐ。**オーナーが承認した設計で、[ファイルの形と検査](#控えのファイル)と、DB から中身を組む部品だけができた**（[作る順](../mission-work.md#作る順と子の-issue) の 6）。GitHub への書き出しと取り込みとフロントはまだ無く、[書く時機と取り込み](#書く時機と取り込み) はこれから作る。正本はそれぞれのサーバーの DB で、控えは写しである。
 
 #### 控えに入れるもの
 
@@ -426,6 +430,33 @@ sequenceDiagram
 | アカウントの設定のうち、通知の種類・言語・時刻帯・表示の好み | 端末と PC に固有の値（PC の ID・登録・所有PC のスコープの値・ブラウザーの端末キー） |
 | 持ち主であるチームの名前と設定、そのプロジェクトの名前・リポジトリ（GitHub の ID と名前）・共有文書の置き場 | 席・招待・ほかの人のメールと名前。チームの割り当ては、取り込むときに人が確定する（P2） |
 | 控えを書いたサーバーのランダムな ID と、書いた時刻 | サーバーの URL・AWS の値（Value 7） |
+
+#### 控えのファイル
+
+どのファイルも、書いたサーバーのランダムな ID（`server_id`）・書いた時刻（`written_at`）・項目の並び（`items`）だけを持つ JSON である。形の版は `ndf-home.json` の版で見分け、ファイルごとには持たない。
+
+| ファイル | 項目 1 つの中身 |
+| --- | --- |
+| `settings/ndf/user.json` | ユーザーのスコープの ndf設定のキーと、値の JSON の文字列 |
+| `settings/nd-factory/account.json` | 表示の言語・対話の言語・時刻帯・配色テーマのうち選んだもの。通知は、種類（Web Push か Slack）と受け取り方（詳しい内容・まとめて受け取るか・その時刻）の組 |
+| `settings/nd-factory/teams.json` | 持ち主であるチームの ID と名前、1 人だけのチームの印 |
+| `settings/nd-factory/projects.json` | そのプロジェクトの ID・チームの ID・名前・リポジトリ（GitHub の数の ID・名前・メインか）・共有文書の置き場のリポジトリ |
+| `settings/nd-factory/secrets.json` | シークレットの名前・置き場（本人・チーム・プロジェクト）・種類（環境変数かファイル）・いつも渡すか選んだ回だけか・渡すプロジェクト |
+
+- チームとプロジェクトの ID は、ファイルの間で項目を結ぶための、書いたサーバーの ID である
+- 組む部品は DB の行をそのまま写さず、上の表の列だけを選ぶ。シークレットの説明・通知先の宛先・クラウドの連携・GitHub App の導入の ID は書かない。同じ種類と受け取り方の通知先は 1 つにまとめ、ブラウザーの数を残さない
+- シークレットの渡すプロジェクトは、控えに書くプロジェクトだけにする。メンバーとして入っているだけのチームのプロジェクトは、ID も書かない。プロジェクトが別のチームから移ってきたときは、前のチームが登録したシークレットを書かない。どちらも、ほかのチームのものを控えに残さないためである
+- 書くときと読むときは同じ検査を通す。通らない項目だけを外し、値を含まない理由を返す。ファイルの外側の形が違えば、全体を受けない
+
+| 外す理由 | 当たるもの |
+| --- | --- |
+| `unknown_key`・`shape_invalid` | 知らないキー・形の合わない値 |
+| `secret_like` | [秘密の形](core.md) の文字（AWS の一時的なアクセスキーと、パスワードを含む URL も当たる）・クラウドのキーの中身・ndf設定のキーと、その値の中のキーのうち、秘密の値を持つ名前のもの（`token`・`password` など） |
+| `machine_value` | PC・セッション・通知先の ID |
+| `email` | メールアドレスの形 |
+| `server_value` | URL（どのサーバーのものかを見分けられないので、どれも）・AWS のアカウント ID・ARN・長く使うアクセスキー・資源の ID・端点のホスト名 |
+
+決まった形の無い値は、文字からは見分けられない。チームの名前か ndf設定の値に人が書いた、形の無いパスワード・人の名前・PC の名前がそうである。
 
 #### 書く時機と取り込み
 

@@ -9,7 +9,7 @@ export type FrameHeaderProps = {
   teams: ReactNode;
   // ヘッダーの検索・コマンド
   search: ReactNode;
-  // ヘッダーに置く「承認待ち・問い合わせ」の入口。左ペインを並べる幅では null
+  // ヘッダーに置く「承認待ち・問い合わせ」の入口。どの幅でもここの 1 つだけにする
   waiting: ReactNode;
   // ヘッダーのアカウント欄。スマートフォンの幅だけで渡す（横に並べる幅では左ペインの下に置く）
   account?: ReactNode;

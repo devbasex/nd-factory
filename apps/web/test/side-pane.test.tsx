@@ -2,7 +2,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SideControls } from "../src/screens/frame/side-controls.tsx";
-import { savedSidePane, SIDE_PANE_KEY, useSidePane } from "../src/screens/frame/side-pane.ts";
+import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
+import { useSidePane } from "../src/screens/frame/side-pane.ts";
 import { NO_FEED } from "../src/screens/local/session-feed.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
@@ -36,29 +37,8 @@ const press = (init: KeyboardEventInit) => {
   return event.defaultPrevented;
 };
 
-describe("端末に覚えた値", () => {
-  const read = (value: string | null) => savedSidePane(() => ({ getItem: () => value, setItem: () => {} }));
-
-  it("無い・壊れた・読めない値は、開いた既定の幅にする", () => {
-    const initial = { open: true, width: 270 };
-    expect([read(null), read("{"), read("null"), read('{"open":"no","width":"1"}')]).toEqual([initial, initial, initial, initial]);
-    expect(
-      savedSidePane(() => {
-        throw new Error("使えない");
-      }),
-    ).toEqual(initial);
-  });
-
-  it("範囲の外の幅は、下限と上限に収める", () => {
-    expect([read('{"open":false,"width":1}'), read('{"open":true,"width":9999}')]).toEqual([
-      { open: false, width: 200 },
-      { open: true, width: 480 },
-    ]);
-  });
-
-  it("既定の幅は、見た目の値と同じ", () => {
-    expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
-  });
+it("既定の幅は、見た目の値と同じ", () => {
+  expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
 });
 
 describe("開閉の操作", () => {
@@ -72,6 +52,19 @@ describe("開閉の操作", () => {
     expect(host.querySelector('[data-part="side-new-session"]')).not.toBeNull();
     unmountAll();
     expect(shown(render(<Pane />).host)).toBe("false 320");
+  });
+
+  it("端末に読み書きできなくても、既定の幅で開き、開いている間は操作が効く", () => {
+    for (const method of ["getItem", "setItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error("使えない");
+      });
+    }
+    const { host } = render(<Pane />);
+    expect(shown(host)).toBe("true 270");
+    click(host.querySelector("[data-inside]"));
+    click(toggleOf(host));
+    expect(shown(host)).toBe("false 320");
   });
 
   it("Ctrl B で開閉し、閉じるときは左ペインの中のフォーカスをボタンへ移す。macOS では ⌘B だけを取る", () => {
@@ -94,6 +87,6 @@ describe("開閉の操作", () => {
 
   it("左ペインを横に並べない幅では、キーを取らず、何も覚えない", () => {
     const { host } = render(<Pane paned={false} />);
-    expect([press({ ctrlKey: true }), shown(host), window.localStorage.getItem(SIDE_PANE_KEY)]).toEqual([false, "true 270", null]);
+    expect([press({ ctrlKey: true }), shown(host), window.localStorage.getItem(PANEL_LAYOUT_KEY)]).toEqual([false, "true 270", null]);
   });
 });

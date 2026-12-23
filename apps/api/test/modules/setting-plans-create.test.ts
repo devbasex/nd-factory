@@ -1,13 +1,16 @@
 import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
-import { localInputCodec, type LocalInputRow, localSessionCodec, type LocalSessionRow } from "@nd-factory/contracts/rows/local";
+import { localInputCodec, type LocalInputRow, localSessionCodec, type LocalSessionRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { SessionSettingChange as SettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
+import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { candidateOf } from "@nd-factory/contracts/secret-sources";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { secretTransferPlansCreate } from "../../src/modules/local/secret-scans.ts";
+import { containersHeartbeat, firstMessagesHeartbeat, sessionContainersHandlers, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { readInputs } from "../../src/modules/local/inputs.ts";
 import { settingPlansCreate } from "../../src/modules/local/setting-plans.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createOperate } from "../../src/modules/operate.ts";
@@ -17,7 +20,7 @@ import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineConcurrencyUpdateHandler } from "../../src/modules/local/machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "../../src/modules/local/machine-teams.ts";
-import { bodyOf, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, OWNER as ENDPOINT_OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // ミッションのセッションからの設定の案の受け取りと、確定なしの変更（#1935。docs/nd-factory/detail/api.md の「設定の案」）。
@@ -54,7 +57,7 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?
   };
   const machineDb = grantedDb(w.db);
   // マシンの API の関数に許した表だけに触れる、マシンの経路。GitHub App の値はこの関数に渡らない（packages/contracts/test/fixtures/machine-env.ts の userOnly）
-  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler };
+  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
   const operate = createOperate({ scope: createApiScope(machineDb), handlers: () => machineHandlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
   const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit);
@@ -318,7 +321,121 @@ describe("同じ案で作るチームに、プロジェクトを作る", () => {
   });
 });
 
+describe("同じ案で作るプロジェクトの、セッションを始める", () => {
+  const PROJECT_CREATE: SettingChange = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/new-site" };
+  type SessionCreate = Extract<SettingChange, { kind: "session_create" }>;
+  const SESSION_CREATE: SessionCreate = { kind: "session_create", project_change: 0, machine_id: MCH, repository: "acme/new-site", name: "最初の版", first_message: "README を書いてください。" };
+  // 今あるプロジェクトの、セッションを始める変更
+  const ON_EXISTING: SessionCreate = { kind: "session_create", project_id: PRJ, machine_id: MCH, repository: "acme/web", name: "直し", first_message: "表示を直してください。" };
+  // 前後の空白・改行・タブ・絵文字も、送るまで変えない
+  const EDITED = "  1 行目\n\n\t- 2 行目 😀 \\n \"引用\"\n/clear \n";
+  const refused = (reason: string, index: number) => ({ result: "refused", reason, index });
+
+  const sessions = () => {
+    const w = setup();
+    w.machine(MCH, OWNER, { containers: "ready" });
+    const changesOf = async () => (await w.list()).items[0]!["changes"] as { change: Record<string, unknown>; names: object; state: string }[];
+    const started = () => (w.table.rows("local") as Record<string, unknown>[]).filter((row) => String(row["sk"]).startsWith("CONTAINER#") && row["session_id"] !== SES);
+    const beat = () => firstMessagesHeartbeat(w.machineDb, { machineId: MCH, userId: OWNER }, { clock: w.clock, audit: (targetIds) => w.audit({ operation: "local_inputs.create", targetIds }) });
+    const inputs = async () => (await readInputs(w.db, MCH, w.now.ms)).map(({ container_id, session_id, answers, question_id, state, origin, command }) => ({ container_id, session_id, answers, question_id, state, origin, command }));
+    const converse = (container_id: string, state?: LocalSessionRow["state"]) =>
+      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id, session_id: "organizer-2", name: "", role: "organizer", started_at: at(T0), files: {}, next_seq: 1, expire_at: T0 / 1000 + 86_400, ...(state === undefined ? {} : { state }) } as LocalSessionRow));
+    return { ...w, changesOf, started, beat, inputs, converse };
+  };
+
+  it("プロジェクトを確定すると、セッションの開始が作ったプロジェクトを直した名前で指す。直した名前と最初の文で始まり、会話ができたら、確定した文と 1 文字も違わずに 1 回だけ送る", async () => {
+    const w = sessions();
+    const id = await w.planned(PROJECT_CREATE, SESSION_CREATE);
+    expect((await w.changesOf())[1]).toEqual({ change: SESSION_CREATE, before: {}, names: { team: null, project: "acme-docs", machine: "acme-pc" }, state: "open" });
+    // プロジェクトを確定する前は始められない
+    expect(await w.apply(id, 1, SESSION_CREATE)).toEqual(refusal(409, "state_mismatch"));
+    const made = (await w.apply(id, 0, { ...PROJECT_CREATE, name: "acme-handbook" })) as unknown as { item: { project_id: string } };
+    const { project_id } = made.item;
+    const { project_change: _, ...rest } = SESSION_CREATE;
+    const [, planned] = await w.changesOf();
+    expect(planned).toMatchObject({ change: { ...rest, project_id }, names: { project: "acme-handbook" }, state: "open" });
+    expect(planned!.change).not.toHaveProperty("project_change");
+    expect(w.started()).toEqual([]);
+
+    const done = await w.apply(id, 1, { ...rest, project_id, name: "手引き", first_message: EDITED });
+    expect(done).toMatchObject({ ok: true, item: { index: 1, session_id: expect.stringMatching(/^ses_/) } });
+    const session_id = (done as unknown as { item: { session_id: string } }).item.session_id;
+    expect(w.started()).toMatchObject([{ session_id, project_id, team_id: TEAM, name: "手引き", state: "preparing" }]);
+    // もう確定した変更は、2 つ目のセッションを始めない
+    expect(await w.apply(id, 1, { ...rest, project_id })).toEqual(refusal(409, "state_mismatch"));
+    expect(w.started()).toHaveLength(1);
+
+    // 準備の間と、会話ができる前は送らない
+    await w.beat();
+    await sessionReportsCreate(w.db, MCH, [{ session_id, generation: 1, kind: "running" }] as never, w.now.ms);
+    await w.beat();
+    w.converse(session_id, { kind: "ended", at: at(T0) });
+    await w.beat();
+    expect(await w.inputs()).toEqual([]);
+    w.converse(session_id);
+    // 並んだハートビートでも、1 回だけ送る
+    await Promise.all([w.beat(), w.beat()]);
+    await w.beat();
+    expect(await w.inputs()).toEqual([{ container_id: session_id, session_id: "organizer-2", answers: [EDITED], question_id: null, state: "pending", origin: undefined, command: undefined }]);
+    expect(w.started()[0]).not.toHaveProperty("first_message");
+    // 文は、操作の記録とログに出さない
+    expect(w.audits().filter((row) => row["operation"] === "local_inputs.create")).toHaveLength(1);
+    expect(JSON.stringify([w.audits(), w.logs])).not.toMatch(/2 行目|README/);
+  });
+
+  it("人が直せるのは名前と最初の文だけで、PC・リポジトリ・ブランチを変えた確定は断る", async () => {
+    const w = sessions();
+    const id = await w.planned(ON_EXISTING);
+    for (const over of [{ machine_id: MEMBER_MCH }, { repository: "acme/other" }, { branch: "develop" }, { project_id: OTHER_PRJ }]) expect(await w.apply(id, 0, { ...ON_EXISTING, ...over }), JSON.stringify(over)).toEqual(refusal(409, "state_mismatch"));
+    expect(await w.apply(id, 0, { ...ON_EXISTING, first_message: "" })).toMatchObject({ ok: false, reason: "item_invalid" });
+    expect(w.started()).toEqual([]);
+  });
+
+  it("フロントがふだん呼ぶセッションの開始と同じ理由で断る。見えないものは not_found、作るプロジェクトに無いリポジトリと、指し方の誤りも受けない", async () => {
+    const w = sessions();
+    expect(await w.plan({ ...ON_EXISTING, project_id: OTHER_PRJ })).toEqual(refused("not_found", 0));
+    expect(await w.plan({ ...ON_EXISTING, machine_id: MEMBER_MCH })).toEqual(refused("not_found", 0));
+    expect(await w.plan({ ...ON_EXISTING, repository: "acme/other" })).toEqual(refused("repo_not_in_project", 0));
+    expect(await w.plan({ ...ON_EXISTING, first_message: `これを使う ${SECRET}` })).toEqual(refused("secret_like", 0));
+    expect(await w.plan(SESSION_CREATE)).toEqual(refused("item_invalid", 0));
+    expect(await w.plan(PROJECT_CREATE, { ...SESSION_CREATE, project_id: PRJ })).toEqual(refused("item_invalid", 1));
+    expect(await w.plan(PROJECT_CREATE, { ...SESSION_CREATE, repository: "acme/web" })).toEqual(refused("repo_not_in_project", 1));
+    expect(await w.plan(PROJECT_CREATE, { ...SESSION_CREATE, machine_id: MEMBER_MCH })).toEqual(refused("not_found", 1));
+    // 案の後に PC を使えなくなったら、確定で断る
+    const id = await w.planned(ON_EXISTING);
+    w.machine(MCH, OWNER, { containers: "ready", enabled_team_ids: [] });
+    expect(await w.apply(id, 0, ON_EXISTING)).toEqual(refusal(409, "team_not_enabled"));
+    expect(w.started()).toEqual([]);
+  });
+
+  it("委任とマシンの経路からは、セッションの開始を確定できない。本人の文への返事の中の案も、確定を待つ", async () => {
+    const w = sessions();
+    w.talk();
+    w.said();
+    const id = await w.planned(ON_EXISTING);
+    await containersHeartbeat(w.machineDb, { machineId: MCH, userId: OWNER }, undefined, w.now.ms);
+    await w.beat();
+    expect(await w.call(delegation(OWNER), "setting_plans.apply", { plan_id: id, index: 0, change: ON_EXISTING })).toMatchObject({ status: 403, reason: "human_only" });
+    const { kind: _, ...item } = ON_EXISTING;
+    expect(await w.call(delegation(OWNER), "session_containers.create", item)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(w.started()).toEqual([]);
+    expect((await w.changesOf())[0]).toMatchObject({ state: "open" });
+  });
+});
+
 describe("確定と許可は、マシンの経路から起きない（I47）", () => {
+  it("始めたセッションの最初の文は、会話を知らせたハートビートで送り、その応答で入力があると知らせる", async () => {
+    const e = await newEnv();
+    const first = await send(e, { body: heartbeatBody({}, e.key) });
+    const row = { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, name: "直し", short_id: 1, first_message: "表示を直してください。", state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at(T0), updated_at: at(T0) };
+    e.table.seed("local", writeRow(sessionContainerCodec, row as SessionContainerRow));
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: at(e.clock.ms), files: {}, next_seq: 1, expire_at: Math.floor(e.clock.ms / 1000) + 86_400 } as LocalSessionRow));
+    e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: ENDPOINT_OWNER, role: "owner", added_at: at(T0) } as never));
+    const second = await send(e, { body: heartbeatBody({}, e.key), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect(bodyOf(second)).toMatchObject({ has_inputs: true });
+    expect((await readInputs(e.userDb, ENDPOINT_MCH, e.clock.ms)).map(({ answers }) => answers)).toEqual([["表示を直してください。"]]);
+  });
+
   it("マシンの経路には、確定も「元に戻す」も無い。人に限ったままの操作の種類を書いた案は、形で断る", async () => {
     const logs: string[] = [];
     const e = await newEnv({ logSink: (line) => logs.push(line) });
@@ -335,7 +452,7 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
     // 経路のログには変更の種類だけが出て、値は、ログにも行にも操作の記録にも出ない
     expect(logs.join("\n")).toContain("team_create");
     expect(JSON.stringify([logs, refused, e.table.rows("local"), e.table.rows("audit")])).not.toContain(SECRET);
-    for (const path of ["/v1/machine/setting_plans/apply", "/v1/machine/setting_plans/revert", "/v1/setting_plans/apply", "/v1/machine/github_requests/answer", "/v1/machine/projects/create", "/v1/machine/github_installations/start", "/v1/machine/github_installations/verify", "/v1/machine/github_installations/link"]) expect((await post(path, body({ kind: "team_create", name: "x" }))).statusCode, path).toBe(404);
+    for (const path of ["/v1/machine/setting_plans/apply", "/v1/machine/setting_plans/revert", "/v1/setting_plans/apply", "/v1/machine/github_requests/answer", "/v1/machine/projects/create", "/v1/machine/session_containers/create", "/v1/machine/github_installations/start", "/v1/machine/github_installations/verify", "/v1/machine/github_installations/link"]) expect((await post(path, body({ kind: "team_create", name: "x" }))).statusCode, path).toBe(404);
     // プロジェクトのチームへの割り当て（P2）・席・招待・削除・PC の登録の解除・シークレットの値と、PC から転送の案
     const kinds = [
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },

@@ -42,7 +42,7 @@ import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
 import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
-import { readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
+import { ownerNameColumn, readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
@@ -50,7 +50,7 @@ import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts"
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
-import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
+import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
 import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
@@ -80,7 +80,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -255,7 +255,7 @@ export async function escalateFailure(
   return { written: ok, by, title: failureTitle(fact), repository: container.repository };
 }
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom; readonly first_message?: string };
 
 const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
@@ -269,7 +269,7 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (!clouds.ok) return refuse(409, clouds.reason);
   const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);
   if (continued !== null && "result" in continued) return continued;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }) });
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message }) });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 
@@ -284,7 +284,7 @@ async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Sta
 
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
-async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "clouds" | "continue_from">): Promise<HandlerOutput> {
+async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "clouds" | "continue_from" | "first_message">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
@@ -645,11 +645,13 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
 const write = async (db: Db, item: TransactItem): Promise<boolean> => (await writeAtomically(db, [item])).ok;
 
 // 持ち主の席が無くなったチームの、動いているか準備しているセッションの ID。渡したシークレットを使い続けさせないために止める（secrets.md の「消す・移す・外れる」）
-async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<ReadonlySet<string>> {
-  const active = rows.filter(isActive);
-  const teams = [...new Set(active.map((row) => row.team_id as Id<"team">))];
+const seatlessSessions = (db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<ReadonlySet<string>> => seatlessOf(db, userId, rows.filter(isActive));
+
+// 状態によらず、持ち主の席が無いチームのセッション
+async function seatlessOf(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<ReadonlySet<string>> {
+  const teams = [...new Set(rows.map((row) => row.team_id as Id<"team">))];
   const seats = await Promise.all(teams.map((id) => seatOf(db, id, userId)));
-  return new Set(active.filter((row) => seats[teams.indexOf(row.team_id as Id<"team">)] === null).map((row) => row.session_id));
+  return new Set(rows.filter((row) => seats[teams.indexOf(row.team_id as Id<"team">)] === null).map((row) => row.session_id));
 }
 
 // 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
@@ -820,7 +822,8 @@ export async function sessionSecretsWanted(db: Db, { machineId, userId }: { read
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
 // 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（session-containers.md の「短いセッション ID」）。
-// 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない
+// 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない。
+// ミッションのセッションには、指示を送る先を選べるように、持ち主の席のあるチームのセッションの全部を載せる（session-messages.md）
 export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
   const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
   const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
@@ -828,11 +831,12 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
     .flatMap((row) => (row.short_id === undefined || row.state === "deleting" ? [] : [{ row, shortId: row.short_id }]))
     .sort((a, b) => b.shortId - a.shortId);
   const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
-  const seatless = await seatlessSessions(db, userId, own.map(({ row }) => row));
+  const isMissionRow = (row: SessionContainerRow): boolean => row.consultation?.mission === true;
+  const seatless = await seatlessOf(db, userId, (own.some(({ row }) => isMissionRow(row)) ? all : own).map(({ row }) => row));
   return own.flatMap(({ row, shortId }) => {
     if (seatless.has(row.session_id)) return [];
     const sessions = all
-      .filter((other) => other.row.session_id !== row.session_id && numberGroupOf(other.row) === numberGroupOf(row))
+      .filter((other) => other.row.session_id !== row.session_id && (isMissionRow(row) ? !seatless.has(other.row.session_id) : numberGroupOf(other.row) === numberGroupOf(row)))
       .slice(0, SESSION_NUMBER_ENTRIES_MAX)
       .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state }));
     return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];
@@ -858,6 +862,24 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
     return { ...rest, since: same?.since ?? receivedAt };
   });
   return { ...queue, items, runs };
+}
+
+/**
+ * セッションを始めるときに添えた最初の文を、始めた会話へ送る（api.md の「最初の文」）。会話の行を書いた後に、ハートビートのたびに呼ぶ。
+ * 入力の行を作る書き込みと、文を行から消す書き込みを 1 つのトランザクションにし、読んだ版を条件にするので、2 回は送らない。
+ * 会話がまだ無いか終わっていれば、文を残して次の回に見る。文は本人が確定したものなので、出所の印を付けない。命令の印は付けず、/ で始まる文もふつうの文として送る
+ */
+export async function firstMessagesHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, { clock, audit }: { readonly clock: Clock; readonly audit: AskAudit }): Promise<void> {
+  const waiting = (await readContainers(db, machineId)).filter((row) => row.state === "running" && row.first_message !== undefined);
+  if (waiting.length === 0) return;
+  const [sessions, owner] = await Promise.all([readSessions(db, machineId), ownerNameColumn(db, userId)]);
+  for (const row of waiting) {
+    const conversation = conversationOf(row, sessions, clock.epochMs());
+    if (conversation === null || conversation.state?.kind === "ended" || row.first_message === undefined) continue;
+    const sent = messageWrites({ machineId, conversation, text: row.first_message, columns: owner, clock, audit });
+    // 書けなければ、次のハートビートで送る
+    await writeAtomically(db, [...sent, patched(row, {}, clock.iso(), ["first_message"])]);
+  }
 }
 
 /** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */

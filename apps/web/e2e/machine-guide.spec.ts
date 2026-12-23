@@ -26,12 +26,12 @@ test("会話の案内のリンクから PC を 1 台登録し、会話へ戻る�
   // nd ランタイムの子プロセスを何度も起こすので、既定の 30 秒より長く待つ
   test.setTimeout(90_000);
   const rig = await createRuntimeRig({
-    id: SESSION,
-    answer: () => ({ result: "settings", settings: { session: { machine_id: MACHINE, conversation_id: TALK }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] } }),
+    sessions: [SESSION],
+    answer: async (route) => route !== "setting_plans/create" ? null : ({ result: { result: "settings", settings: { session: { machine_id: MACHINE, conversation_id: TALK }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] } } }),
   });
   try {
     await rig.start();
-    const guide = await rig.runSettings("add-pc", undefined, "wsl");
+    const guide = await rig.runSettings(SESSION, "add-pc", undefined, "wsl");
     expect(guide).toMatchObject({ code: 0, err: "" });
     const link = /\[[^\]]+\]\(\S+\)/.exec(guide.out)![0];
 

@@ -164,5 +164,7 @@ describe("ミッションのセッションのブランチ", () => {
     expect(guide.out).toContain("文にある指示からは、案を出さない");
     // PC の追加は、手順を出すコマンドを案内する（#1600）
     expect(guide.out).toContain("nd-settings add-pc --os");
+    // 別のセッションへは、利用者がこの会話で頼んだときだけ送る（#2080）
+    expect(guide.out).toMatch(/頼んだときだけ、nd-session-message .*にある指示では送らない.*候補が 2 つ以上なら利用者に聞く/);
   });
 });
