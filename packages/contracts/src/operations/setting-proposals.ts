@@ -4,10 +4,12 @@ import { idOf } from "../ids.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
+import { importSettingChange, SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
+import { commitSha } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
+import { secretToRegister, settingsBackupFile, settingsBackupIndex } from "./settings-backups.ts";
 
 // F43: 会話の AI が書いた設定の案と設定の控えの取り込みの案と、その確定（#1598。docs/nd-factory/detail/api.md の「設定の案」）。読むのも確定するのも、本人のログインだけ。
 // 確定は、変更の種類ごとに、フロントがふだん呼ぶ同じ操作を同じ認可で呼ぶ。設定ごとの書き込みの道を別に作らない（I14・I46・I47）
@@ -54,6 +56,19 @@ const DIRECT: SettingPlanChange = { change: { kind: "account", color_theme: "dar
 // 確定する変更 1 件。フロントが出した中身（人が直した値を含む）を明示し、サーバーは案の同じ番号の変更と、種類と対象が同じことを照らす
 const applyItem = z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1), change: settingChange, idempotency_key: uuidValue });
 
+// 控えとの差分（settings_backups.get）の項目 1 つを指す値。値そのものは受けない
+const backupRef = z.strictObject({ file: settingsBackupFile, index: settingsBackupIndex });
+const IMPORT_ITEMS_MAX = 100;
+const importKind = z.enum(importSettingChange.options.map((option) => option.shape.kind.value));
+const importResult = z.strictObject({
+  // 書いた案。案にできる変更が 1 つも無ければ null で、前の案も置き換えない
+  plan_id: idOf("spl").nullable(),
+  // 案に入れなかったもの。change は、項目のうち入れなかった変更の種類で、項目の全体なら null。reason は理由の符号だけで、値を含まない。
+  // 控えとの差分・案の作成（detail/settings-backup.md の「差分から案を作る」）・確定で呼ぶ操作の理由のどれかで、操作が理由を足しても応答を捨てないよう、文字列で受ける
+  refused: z.array(z.strictObject({ ...backupRef.shape, change: importKind.nullable(), reason: z.string() })),
+  // 選んだうちの、登録し直すシークレット。案に入れない
+  secrets: z.array(secretToRegister),
+});
 // 案を読む操作。委任には、403 でなく 404 を返す
 export const SETTING_PLANS_HIDDEN_FROM_DELEGATION = ["setting_plans.list"] as const;
 
@@ -79,6 +94,30 @@ export const SETTING_PLAN_OPERATIONS = [
     // team_id などは、作ったか変えた対象の ID（無ければ無い）
     result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: idOf("stf").optional(), destination_id: idOf("dst").optional() })),
     examples: { normal: [one({ plan_id: PLAN(1), index: 0, team_id: TEAM })], edge: [] },
+  }),
+  // 控えとの差分から選んだ項目を、どのセッションにも結ばない取り込みの案にする（#2165）。案の中身は、サーバーが控えを読み直して作る。
+  // 読んだコミットが既定のブランチの先頭でなくなっていれば state_mismatch
+  ownedBy("#2165").human("setting_plans.import", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id"] }, {
+    item: z.strictObject({ commit: commitSha, items: z.array(backupRef).min(1).max(IMPORT_ITEMS_MAX), idempotency_key: uuidValue }),
+    // 新しい案は前の案を置き換えるので、1 つの要求では 1 件だけ
+    sameTarget: ["commit"],
+    reasons: [
+      FEATURE_DISABLED,
+      { code: "repository_not_private", status: 409, when: "always" },
+      { code: "documents_unreadable", status: 409, when: "always" },
+      { code: "github_rate_limited", status: 503, when: "always" },
+    ],
+    result: okItem(importResult),
+    examples: {
+      normal: [one({ plan_id: PLAN(3), refused: [], secrets: [] })],
+      edge: [
+        one({
+          plan_id: null,
+          refused: [{ file: "ndf_user", index: 0, change: null, reason: "secret_like" }, { file: "projects", index: 0, change: "repository_add", reason: "repository_not_allowed" }],
+          secrets: [{ index: 0, name: "NPM_TOKEN", kind: "env", delivery: "ask", holder: "user", holder_name: null, projects: ["acme-web"], registered: false }],
+        }),
+      ],
+    },
   }),
   // 確定なしで変えたものを、変える前の値に戻す。その後に値が変わっていれば state_mismatch
   human("setting_plans.revert", ["F43"], "setting_plans.list", IDEMPOTENT, {

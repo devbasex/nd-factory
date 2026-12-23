@@ -4,7 +4,7 @@ import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { createRuntimeRig } from "./support/nd-runtime.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 会話の案内で PC を 1 台追加する（#1600。docs/nd-factory/detail/api.md の「会話の案内で PC を追加する」）。
+// 会話の案内で PC を 1 台追加する（#1600。docs/nd-factory/detail/machine-setup.md の「会話の案内で PC を追加する」）。
 // コンテナの中の本物の `nd-settings add-pc` が出したリンクを AI の返事に置き、登録のページで登録を終えて会話へ戻るまでを通す。
 // 最初のハートビートで会話へ知らせを送るのは API で、machine-registrations.test.ts が確かめる。ここでは、その知らせが会話にどう出るかを見る
 

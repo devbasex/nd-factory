@@ -148,6 +148,7 @@
 | `secret_transfers.create` | `/v1/secret_transfers/create` | F44 | 依頼と材料の読み出しだけ（`secret_transfers.list`） | `human_only` | 書く |
 | `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
 | `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_plans.import` | `/v1/setting_plans/import` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `setting_plans.revert` | `/v1/setting_plans/revert` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
@@ -225,6 +226,7 @@
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
 | F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルート `/v1/machine/session_messages/create` | #1983 |
+| F43 の控えとの差分から選んだ項目を設定の案にする（`setting_plans.import`） | #2165 |
 | F43 の設定の控えとの差分（`settings_backups.*`） | #2120 |
 | F43 の設定の控えの中身を渡し、書いた結果を受ける 2 つのルート（`/v1/machine/settings_backups/get`・`/v1/machine/settings_backups/update`） | #2119 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |

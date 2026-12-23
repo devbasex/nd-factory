@@ -43,7 +43,7 @@ export const NO_NAMES: SettingPlanChange["names"] = { team: null, project: null,
 /** 案を受けて書く操作の記録の行。operation を渡すと、確定なしで変えた操作の名前で残す */
 export type PlanAudit = (more: { readonly itemIndex: number; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation?: OperationName }) => TransactItem;
 
-const failedWith = (code: Parameters<typeof itemFailureOf>[0]): HandlerOutput => ({ result: itemFailureOf(code), writes: [] });
+export const failedWith = (code: Parameters<typeof itemFailureOf>[0]): HandlerOutput => ({ result: itemFailureOf(code), writes: [] });
 
 // ---- 行 ----
 
@@ -216,7 +216,7 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
 type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput };
 
 /** 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す */
-async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: SettingChange): Promise<Prepared> {
+export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: SettingChange): Promise<Prepared> {
   const isEmpty = (change.kind === "account" && Object.keys(change).length === 1) || isWaitingForMade(change);
   if (isEmpty) return { ok: false, output: failedWith("item_invalid") };
   const call = await callOf(ctx.db, ctx.clock, userId, change);
@@ -225,7 +225,7 @@ async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">,
   return output.result.ok ? { ok: true, call, output } : { ok: false, output: { result: output.result, writes: [] } };
 }
 
-const operateOf = (deps: LocalDeps): Operate => {
+export const operateOf = (deps: LocalDeps): Operate => {
   if (deps.operate === undefined) throw new Error("設定の案から操作を呼ぶ部品が無い");
   return deps.operate;
 };
@@ -261,12 +261,18 @@ const subjectOf = (change: SettingChange) => {
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
 };
 
+/** トグル settings_backup が Off の利用者に、取り込みの案の作成と確定を断る。On なら null */
+export async function backupDisabled(deps: LocalDeps, userId: Id<"usr">): Promise<HandlerOutput | null> {
+  return (await deps.flags?.isOn("settings_backup", userId)) === true ? null : { result: { ok: false, status: FEATURE_DISABLED.status, reason: FEATURE_DISABLED.code }, writes: [] };
+}
+
 /**
  * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
  * ほかが案と違えば断る。案の行に、書けない種類か控えに入れない値（PC に固有の値・秘密の形の文字など）が混ざっていても、ここで止める
  */
 async function importRefused(deps: LocalDeps, userId: Id<"usr">, planned: SettingChange, given: SettingChange): Promise<HandlerOutput | null> {
-  if ((await deps.flags?.isOn("settings_backup", userId)) !== true) return { result: { ok: false, status: FEATURE_DISABLED.status, reason: FEATURE_DISABLED.code }, writes: [] };
+  const disabled = await backupDisabled(deps, userId);
+  if (disabled !== null) return disabled;
   const change = importSettingChange.safeParse(planned);
   if (!change.success || importRefusal(change.data) !== null) return failedWith("item_invalid");
   const wanted = planned.kind === "project_create" && given.kind === "project_create" ? { ...planned, team_id: given.team_id } : planned;
@@ -367,6 +373,14 @@ const isLight = (change: SettingChange): boolean => change.kind === "account" &&
 
 const hasSecretShape = (change: SettingChange): boolean => Object.values(change).flat().some((value) => typeof value === "string" && secretShapeIn(value) !== null);
 
+/** 作るプロジェクトのチームがまだ決まらないときに、チームによらず断る理由。無ければ null */
+export async function newProjectRefusal(db: Db, userId: Id<"usr">, { primary_repository, sub_repositories }: Pick<ChangeOf<"project_create">, "primary_repository" | "sub_repositories">): Promise<string | null> {
+  const names = distinctNamesOf(primary_repository, sub_repositories);
+  if (names === null) return "repository_already_added";
+  const visible = async () => (await createProjectsOfTeams(db)((await createSeatsOf(db)(userId)).map((seat) => seat.teamId))).map(({ projectId }) => projectId);
+  return await reservedReasonOf(db, userId, visible, names);
+}
+
 /**
  * 同じ案で作るチームに、プロジェクトを作る変更を確かめる。チームがまだ無いので projects.create は呼べず、チームによらない断る理由だけを見る。
  * 残り（チームの役割・導入・メインの重なり）は、チームを作った後の確定で projects.create が確かめる
@@ -374,11 +388,8 @@ const hasSecretShape = (change: SettingChange): boolean => Object.values(change)
 async function projectOfNewTeam(db: Db, userId: Id<"usr">, change: ChangeOf<"project_create">, earlier: readonly SettingChange[]): Promise<{ readonly team: string } | { readonly reason: string }> {
   const team = change.team_id === undefined && change.team_change !== undefined ? earlier[change.team_change] : undefined;
   if (team?.kind !== "team_create") return { reason: "item_invalid" };
-  const names = distinctNamesOf(change.primary_repository, change.sub_repositories);
-  if (names === null) return { reason: "repository_already_added" };
-  const visible = async () => (await createProjectsOfTeams(db)((await createSeatsOf(db)(userId)).map((seat) => seat.teamId))).map(({ projectId }) => projectId);
-  const reserved = await reservedReasonOf(db, userId, visible, names);
-  return reserved === null ? { team: team.name } : { reason: reserved };
+  const reason = await newProjectRefusal(db, userId, change);
+  return reason === null ? { team: team.name } : { reason };
 }
 
 /**

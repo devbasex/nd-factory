@@ -12,9 +12,10 @@ import { one, PROJECT_A, uuid } from "./samples.ts";
 // F43: 本人の ndf-home の設定の控えと、このサーバーの今の設定との差分（docs/nd-factory/detail/settings-backup.md の「控えとの差分」）。読むだけで、何も書かない
 const { read } = ownedBy("#2120");
 
-const file = z.enum(Object.keys(SETTINGS_BACKUP_PATHS) as [SettingsBackupFile, ...SettingsBackupFile[]]);
+export const settingsBackupFile = z.enum(Object.keys(SETTINGS_BACKUP_PATHS) as [SettingsBackupFile, ...SettingsBackupFile[]]);
 // index は、ファイルの items の中の位置（0 から）。応答の commit と合わせて、控えの項目 1 つを指す
-const index = z.int().min(0);
+export const settingsBackupIndex = z.int().min(0);
+const [file, index] = [settingsBackupFile, settingsBackupIndex];
 // このサーバーの今の値に、秘密の形などの控えに入れない文字が含まれるので、値を返さない
 const current_withheld = z.boolean();
 const { account, teams: team, projects, secrets } = SETTINGS_BACKUP_ITEMS;
@@ -39,7 +40,7 @@ const difference = z.discriminatedUnion("file", [
 ]);
 
 // 登録し直すシークレット。値は控えに無い。registered が真なら値は登録済みで、種類か渡し方だけが違う
-const secretToRegister = z.strictObject({
+export const secretToRegister = z.strictObject({
   index,
   ...secret.shape,
   holder: z.enum(["user", "team", "project"]),
