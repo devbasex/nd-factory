@@ -301,7 +301,7 @@ test("停止中のセッションの再開を選ぶと、動き始めた後に�
   world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
   world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, name: "元のセッション" })]);
   await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/claude-1$`), { timeout: 10_000 });
-  if ((page.viewportSize()?.width ?? 0) < 640) await page.locator(".nd-to-list").click();
+  if ((page.viewportSize()?.width ?? 0) < 640) await page.locator('[data-nav="list"]').click();
   await expect(page.locator(".nd-sessions [data-local-session]")).toHaveCount(1, { timeout: 10_000 });
   await expect(page.locator('[data-part="session-kept"]')).toHaveCount(0);
 });

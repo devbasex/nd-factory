@@ -118,7 +118,7 @@ export function MachineAlerts<R extends RouteId>({ notices, ...props }: Props<R>
   const handled = update !== null && (update.available_version !== null || stageOf(update.state) !== null);
   return (
     <>
-      <MachineNotices notices={notices ?? machineNotices(machine)} action={(notice) => (notice.kind === "outdated" && !handled ? steps : null)} />
+      <MachineNotices notices={notices ?? machineNotices(machine)} action={(notice) => (notice.steps === true && !(notice.kind === "outdated" && handled) ? steps : null)} />
       <RuntimeUpdate {...props} />
     </>
   );

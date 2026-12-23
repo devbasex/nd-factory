@@ -29,7 +29,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const setup = useContext(SetupContext);
   const last = useLastOpened(io.device, frame.deviceOpening === true);
   const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed" });
-  // 「一覧」から来たときは、会話へ移さない
+  // 下端の帯の「セッション」などから来たときは、会話へ移さない
   const asked = (state as { showList?: unknown } | null)?.showList === true;
 
   if (setup.active && !asked) return <Navigate to={`${routePath("R18")}${search}`} replace />;

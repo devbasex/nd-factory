@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -105,6 +105,8 @@ const machineRow = z.strictObject({
       })
       .nullable(),
   }),
+  // 最後のハートビートの値。nd ランタイムが同梱の Node.js へ移れていない理由（#2114）。移れていれば null
+  node_switch_problem: nodeSwitchProblem.nullable(),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -153,6 +155,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   input_images: true,
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
+  node_switch_problem: null,
   ...over,
 });
 

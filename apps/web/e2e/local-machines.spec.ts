@@ -187,6 +187,27 @@ test("macOS の許可を待つ PC には、所有PC の一覧と動作環境に�
   await expect(inEnvironment).toHaveCount(0);
 });
 
+test("同梱の Node.js へ移れていない PC には、動作環境に理由と次にすることを出し、移れたら消え、横にはみ出さない（#2114）", async ({ page }) => {
+  const world = threePlaces({ node_switch_problem: "rolled_back" });
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await byMachine(page);
+  await expect(page.locator('.nd-sessions [data-machine] [data-notice="node"]')).toBeVisible();
+  await page.goto("/me/machines?item=environment");
+  const notice = page.locator('[data-part="local-machines"] [data-notice="node"]');
+  await expect(notice).toContainText("起動か接続ができなかったため、元に戻しました");
+  await expect(notice.getByRole("button", { name: "更新の手順" })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  world.machine["node_switch_problem"] = "fetch_failed";
+  await page.reload();
+  await expect(notice).toContainText("PC のネットワークを確認してください");
+  await expect(notice.getByRole("button")).toHaveCount(0);
+  world.machine["node_switch_problem"] = null;
+  await page.reload();
+  await expect(page.locator('[data-part="local-machines"]').getByText(/一時停止中です/).first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
   const world = threePlaces({ key_storage: "file" });
   await serveLocal(page, world);
@@ -285,7 +306,7 @@ test("終わった会話は左ペインにも過去のセッションにも出�
   await expect(flow(page)).toContainText("発言 1");
 });
 
-test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。「一覧」を押すと一覧へ戻る", async ({ page }) => {
+test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。下端の「セッション」を押すと一覧へ戻る", async ({ page }) => {
   const world = threePlaces();
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);

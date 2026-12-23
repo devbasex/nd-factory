@@ -85,7 +85,7 @@ test("開いたまま切り替わると、操作なしで区切りの 1 行と�
   expect((await new AxeBuilder({ page }).include("main .nd-chat-flow").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
   // 狭い幅では、一覧は別のページになる
-  if (page.viewportSize()!.width < 640) await page.getByRole("link", { name: "セッションの一覧" }).click();
+  if (page.viewportSize()!.width < 640) await page.locator('[data-nav="list"]').click();
   else await expect(page.locator(".nd-session[aria-current=page]")).toHaveCount(1);
   await expect(row(page)).toHaveCount(1);
   await expect(row(page)).toContainText("請求の直し");

@@ -57,18 +57,20 @@ describe("枠", () => {
     expect([...host.querySelectorAll(".nd-frame :is(.nd-skip, .nd-header, .nd-side, .nd-body, .nd-bar)")].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
       ["home", "/"],
+      ["list", "/"],
+      ["workspace", "/"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });
 
-  // NOTE: 現状固定（#1822 のリファクタリングの前に、一覧の外のヘッダーの並びを固定する）
-  it("一覧の外では、ヘッダーのアカウント欄の後に一覧へ戻るリンクと「新しいセッション」を並べる（現状固定）", () => {
+  it("ヘッダーのアカウント欄の後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
     const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
     const header = host.querySelector(".nd-header")!;
-    expect([...header.children].map((e) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent)).toEqual(["home", "切り替え", "検索", "入口", "account", "list", "新しいセッション"]);
-    expect(header.querySelector('[data-nav="list"]')?.getAttribute("href")).toBe("/");
-    expect(render(frame({ newSession: <button type="button">新しいセッション</button> })).host.querySelector(".nd-header")?.textContent).not.toContain("新しいセッション");
+    const nameOf = (e: Element) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent;
+    expect([...header.children].map((e) => (e.className === "nd-band" ? [...e.children].map(nameOf) : nameOf(e)))).toEqual(["home", "切り替え", "検索", "入口", "account", ["list", "workspace", "新しいセッション"]]);
+    const current = (path: string) => [...render(frame(), {}, path).host.querySelectorAll(".nd-band [aria-current]")].map(nameOf);
+    expect([current("/settings"), current("/")]).toEqual([[], ["list"]]);
   });
 
   // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）

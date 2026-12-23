@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { paneled } from "./support/panel.ts";
 
 // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。1024 px 以上では、設定（R14・R19・R9・R23・R26）を
 // 会話の組のタブで開き、会話のタブを残す。URL はフォーカスのあるパネルの中身を指し、今の設定の URL も直に開ける
@@ -149,7 +150,7 @@ test("幅が 1024 px を跨いでも、設定の入力の途中の値とフォ�
   const before = (await box.elementHandle())!;
   for (const width of [900, 1280, 360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.locator(".nd-panels")).toHaveCount(width >= 1024 ? 1 : 0);
+    await expect(page.locator(".nd-panels")).toHaveCount(paneled({ width }) ? 1 : 0);
     await expect(box, `${width}`).toBeVisible();
     await expect(box, `${width}`).toHaveValue("acme-half");
     await expect(box, `${width}`).toBeFocused();

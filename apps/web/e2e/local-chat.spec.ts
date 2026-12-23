@@ -120,7 +120,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/panel=/);
-  // パネルの配置では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは閉じない（panel-layout.md の「URL と戻る」）
+  // パネルの配置では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは会話の横に見えたまま（panel-layout.md の「URL と戻る」）
   await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);

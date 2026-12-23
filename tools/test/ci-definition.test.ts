@@ -35,7 +35,7 @@ export type Job = {
   steps?: Step[] | null;
   env?: Record<string, unknown> | null;
   "continue-on-error"?: unknown;
-  container?: { image?: unknown } | null;
+  container?: { image?: unknown; options?: unknown } | null;
 };
 
 /** ワークフローの解いた値のうち、このテストが読む鍵 */
@@ -1714,12 +1714,24 @@ describe("CI の定義", () => {
     expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
   });
 
+  /** 要約値で固定した、@playwright/test と同じ版の Playwright のイメージ */
+  const playwrightImage = (): RegExp => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "web", "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+    return new RegExp(`^mcr\\.microsoft\\.com/playwright:v${String(pkg.devDependencies["@playwright/test"]).replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`);
+  };
+
+  it("分けた e2e（e2e-shard）は、ブラウザーを apt で入れず、e2e-screens と同じ Playwright のイメージの中で、root でない利用者で打つ（#2149）", () => {
+    const job = ci?.doc.jobs?.["e2e-shard"];
+    expect(job?.container?.image).toMatch(playwrightImage());
+    expect(job?.container?.image).toBe(ci?.doc.jobs?.["e2e-screens"]?.container?.image);
+    expect(job?.container?.options).toBe("--ipc=host --user 1001");
+    expect(runsOf(job).filter((run) => /playwright install|\bapt/.test(run))).toEqual([]);
+  });
+
   it("スクリーンショットの比べ（e2e-screens）は、要約値で固定した Playwright のイメージの中で、@playwright/test と同じ版で打ち、差が出たら差を上げる", () => {
     if (!ci) throw new Error("ci.yml を読めない");
     const job = ci.doc.jobs?.["e2e-screens"];
-    const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "web", "package.json"), "utf8")) as { devDependencies: Record<string, string> };
-    const version = pkg.devDependencies["@playwright/test"];
-    expect(job?.container?.image).toMatch(new RegExp(`^mcr\\.microsoft\\.com/playwright:v${String(version).replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`));
+    expect(job?.container?.image).toMatch(playwrightImage());
     const runs = (job?.steps ?? []).map((step) => step.run);
     // イメージの中では置き場の持ち主が違うので、組み立てが git の履歴を読む前に置き場を安全と登録する
     const safe = runs.indexOf('git config --global --add safe.directory "$GITHUB_WORKSPACE"');

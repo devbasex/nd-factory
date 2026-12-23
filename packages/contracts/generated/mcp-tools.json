@@ -14162,6 +14162,25 @@
                         "state"
                       ],
                       "additionalProperties": false
+                    },
+
+                    "node_switch_problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "fetch_failed",
+                            "digest_mismatch",
+                            "start_failed",
+                            "replace_failed",
+                            "service_missing",
+                            "rolled_back"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -14199,7 +14218,8 @@
                     "dev_container_input",
                     "input_images",
                     "response_unverified_at",
-                    "runtime_update"
+                    "runtime_update",
+                    "node_switch_problem"
                   ],
 
                   "additionalProperties": false
@@ -23487,22 +23507,31 @@
           "minItems": 1,
           "maxItems": 100,
           "items": {
-            "type": "object",
-            "properties": {
-              "machine_id": {
-                "type": "string",
-                "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "machine_id": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "machine_id",
+                  "session_id"
+                ],
+                "additionalProperties": false
               },
-              "session_id": {
-                "type": "string",
-                "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "machine_id",
-              "session_id"
-            ],
-            "additionalProperties": false
+            ]
           }
         }
       },
@@ -23944,6 +23973,138 @@
                                   "entries"
                                 ],
                                 "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "ndf_user_setting"
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "key",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "notification_target"
+                                  },
+                                  "destination_id": {
+                                    "type": "string",
+                                    "pattern": "^dst_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "show_details": {
+                                    "type": "boolean"
+                                  },
+                                  "digest": {
+                                    "type": "boolean"
+                                  },
+                                  "digest_hours": {
+                                    "minItems": 1,
+                                    "maxItems": 24,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 23
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "destination_id",
+                                  "show_details",
+                                  "digest",
+                                  "digest_hours"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "solo_team_create"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "repository_add"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "github_repo": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id",
+                                  "github_repo"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "shared_document_place"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "github_repo": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id",
+                                  "github_repo"
+                                ],
+                                "additionalProperties": false
                               }
                             ]
                           },
@@ -24085,6 +24246,52 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "github_repo": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "show_details": {
+                                "type": "boolean"
+                              },
+                              "digest": {
+                                "type": "boolean"
+                              },
+                              "digest_hours": {
+                                "minItems": 1,
+                                "maxItems": 24,
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 23
+                                }
                               }
                             },
                             "additionalProperties": false
@@ -24156,8 +24363,6 @@
 
                   "required": [
                     "plan_id",
-                    "machine_id",
-                    "session_id",
                     "direct",
                     "changes",
                     "created_at",

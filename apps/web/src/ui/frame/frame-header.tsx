@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../button.tsx";
+import { BAND_KINDS, bandKindOf, PANEL_KINDS } from "../panels.ts";
 
 export type FrameHeaderProps = {
   // ヘッダーのチームの切り替え
@@ -13,14 +14,16 @@ export type FrameHeaderProps = {
   waiting: ReactNode;
   // ヘッダーのアカウント欄。スマートフォンの幅だけで渡す（横に並べる幅では左ペインの下に置く）
   account?: ReactNode;
-  // スマートフォンの幅で、一覧へ戻るボタンの右に並べる「新しいセッション」。一覧へ戻るボタンを置くときだけ出す
+  // スマートフォンの幅で、下端の帯の「セッション」「作業場所」の右に並べる「新しいセッション」
   newSession: ReactNode;
 };
 
-// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・アカウント欄と、一覧の外では一覧へ戻るリンクと「新しいセッション」を並べる
+// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・アカウント欄と、スマートフォンの幅の下端の帯（「セッション」「作業場所」「新しいセッション」）を並べる
 export function FrameHeader({ teams, search, waiting, account, newSession }: FrameHeaderProps) {
   const { t } = useI18n();
-  const onList = useLocation().pathname === routePath("R2");
+  const { pathname, state } = useLocation();
+  // 帯から開いた中身。会話などのほかのページでは、どれでもない
+  const current = pathname === routePath("R2") ? bandKindOf(state) : null;
   return (
     <header className="nd-header">
       <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
@@ -35,19 +38,17 @@ export function FrameHeader({ teams, search, waiting, account, newSession }: Fra
       {waiting}
       {account}
       {/* スマートフォンだけに出す。CSS が見える範囲の下端に置き、高さの低い端末ではヘッダーの右端に並べる */}
-      {onList ? null : (
-        <>
-          <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
-          <Icon>
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </Icon>
-          <span data-label="long">{t("nav.list")}</span>
-          {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
-          <span data-label="short">{t("nav.listShort")}</span>
-        </Link>
+      <div className="nd-band">
+        {BAND_KINDS.map((kind) => (
+          <Link key={kind} className="nd-header-item" to={routePath("R2")} state={{ showList: true, side: kind }} aria-label={t(PANEL_KINDS[kind].title)} aria-current={kind === current ? "page" : undefined} data-nav={kind === "session" ? "list" : kind}>
+            <Icon>
+              <path d={PANEL_KINDS[kind].sidebar.icon} />
+            </Icon>
+            <span>{t(PANEL_KINDS[kind].title)}</span>
+          </Link>
+        ))}
         {newSession}
-        </>
-      )}
+      </div>
     </header>
   );
 }

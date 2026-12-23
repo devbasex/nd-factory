@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { paneled } from "./support/panel.ts";
 
 // パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、左ペイン・会話・進捗を
 // Dockview の 3 つのパネルに描き、パネルの間の線を今のトークンの色にする。1024 px 未満は今の並びのまま
@@ -228,7 +229,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
 });
 
 test("1024 px 未満では、パネルの配置を描かず今の並びのまま", async ({ page }) => {
-  test.skip(page.viewportSize()!.width >= 1024, "スマートフォンとタブレットの幅だけで見る");
+  test.skip(paneled(page.viewportSize()!), "スマートフォンとタブレットの幅だけで見る");
   await page.goto(`${DUMMY}/`);
   const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
   await page.goto(`${DUMMY}${href}`);

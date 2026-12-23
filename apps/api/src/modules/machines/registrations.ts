@@ -69,7 +69,7 @@ async function readRegistration(db: Db, userId: Id<"usr">, machineId: Id<"mch">)
   return read.ok ? read.row : null;
 }
 
-// ---- 会話の案内で始めた登録（api.md の「会話の案内で PC を追加する」） ----
+// ---- 会話の案内で始めた登録（machine-setup.md の「会話の案内で PC を追加する」） ----
 
 type Guide = NonNullable<RegistrationRow["guide"]>;
 

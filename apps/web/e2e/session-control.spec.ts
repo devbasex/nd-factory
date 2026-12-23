@@ -327,7 +327,7 @@ test("再起動が進まないとき、待っている理由と強制への切�
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
   expect(sent(world, "stop")).toEqual([]);
 
-  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator('[data-nav="list"]').click();
   const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
   await row.getByRole("button", { name: "acme-organizer の操作" }).click();
   const top = async (name: string) => (await row.getByRole("button", { name, exact: true }).boundingBox())?.y ?? Number.NaN;
@@ -586,7 +586,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
 test("一覧の行からも、停止・再開・削除ができる", async ({ page }) => {
   const world = await openTalk(page);
   // 狭い幅では、一覧は最初のページにある
-  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator('[data-nav="list"]').click();
   const row = page.locator(`.nd-sessions [data-local-session="claude-1"]`);
   const actions = row.getByRole("button", { name: "acme-organizer の操作" });
   await actions.click();
@@ -694,7 +694,9 @@ test("一覧の行は、短いセッション ID が付いても高さと名前�
   // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧のページにある
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  // 補足の行は、入りきらない分を折り返す。短いセッション ID が付く前も後も 1 行に収まるよう、フォルダーの名前（name）を短くする。
+  // 長いと、折り返す所がフォントの字幅で変わり、環境によって高さが変わる（#2149）
+  const world = newWorld({ session: sessionRow({ name: "web", container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
   world.replies["session_queues.list"] = listOf([]);
@@ -827,7 +829,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
 
   test("左の一覧の行でも、同じ部品の同じ形で並ぶ", async ({ page }) => {
     await openTalk(page, (at) => become(at, { short_id: 12 }));
-    if (page.viewportSize()!.width < 768) await page.locator(".nd-to-list").click();
+    if (page.viewportSize()!.width < 768) await page.locator('[data-nav="list"]').click();
     const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
     await row.getByRole("button", { name: "acme-organizer の操作" }).click();
     const panel = row.locator(".nd-menu-panel");

@@ -1,4 +1,5 @@
 import { INPUT_ANSWER_MAX, SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
+import type { SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
@@ -25,7 +26,7 @@ import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-githu
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
-type Change = Exclude<PlanChange["change"], { kind: "secret_transfer" }>;
+type Change = Extract<PlanChange["change"], { kind: SessionSettingChange["kind"] }>;
 /** 案の変更 1 件と、案の中の番号 */
 type Entry = PlanChange & { readonly index: number; readonly change: Change };
 type Values = PlanChange["before"];
@@ -33,8 +34,19 @@ type Values = PlanChange["before"];
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (entry.change.kind === "secret_transfer" ? [] : [{ ...entry, change: entry.change, index }]));
-const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ state }) => state === "open");
+/** カードで確定しない種類。PC から転送は件数だけを出す。ほかは設定の控えの取り込みの案の種類で、このカードには出さない */
+const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "hidden">> = {
+  secret_transfer: "count",
+  ndf_user_setting: "hidden",
+  notification_target: "hidden",
+  solo_team_create: "hidden",
+  repository_add: "hidden",
+  shared_document_place: "hidden",
+};
+const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE);
+
+const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
+const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
 /** 確定なしで変えて、まだ戻していないもの */
 const isRevertible = (plan: Plan): boolean => plan.direct && plan.changes.some(({ state }) => state === "applied");
 
@@ -212,7 +224,7 @@ function editedChange(change: Change, name: string | undefined, message: string 
 /** 案の変更に、人が直した値を当てる。同じ案で作るチームとプロジェクトの名前は、それを指す変更の見出しにも出す */
 function editedEntries(plan: Plan, { names, messages }: Edits): Entry[] {
   const entries = entriesOf(plan).map((entry) => (entry.state === "open" ? { ...entry, change: editedChange(entry.change, names[entry.index], messages[entry.index]) } : entry));
-  const madeBy = (index: number | undefined): Change | undefined => (index === undefined ? undefined : entries[index]?.change);
+  const madeBy = (index: number | undefined): Change | undefined => (index === undefined ? undefined : entries.find((entry) => entry.index === index)?.change);
   return entries.map((entry) => {
     const { change } = entry;
     const made = change.kind === "project_create" ? madeBy(change.team_change) : change.kind === "session_create" ? madeBy(change.project_change) : undefined;

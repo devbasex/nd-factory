@@ -15,7 +15,7 @@ const TURNS = 150;
 const LONG_TASK_LIMIT_MS = 500;
 const EXTRA_LIMIT_MS = 2500;
 
-test.skip(({ viewport }) => viewport!.width < 1024, "パネルの配置で描く幅だけで見る");
+test.skip(({ viewport }) => viewport!.width < 1024, "会話を並べられる幅だけで見る");
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });

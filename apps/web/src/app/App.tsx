@@ -57,7 +57,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { chatPanelId, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, chatPanelId, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -654,7 +654,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { search } = useLocation();
+  const { search, state: visit } = useLocation();
   const navigate = useNavigate();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
@@ -709,6 +709,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
+  // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
+  const workspace = !paned && route.id === "R2" && bandKindOf(visit) === "workspace";
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -742,7 +744,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AnsweredContext value={answered}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={(route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
+      view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
       activity={paned ? <ActivityBar side={choice.side} onSettings={openSettings} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
@@ -810,7 +812,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
-      {pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
+      {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     </AnsweredContext>
     </NewSessionWriterContext>
@@ -825,6 +827,17 @@ function SettingsOffline() {
     <>
       <TopBar title={t("settings.title")} />
       <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />
+    </>
+  );
+}
+
+// スマートフォンの幅で、下端の帯から 1 つで開く作業場所。中身はまだ無い
+function PhoneWorkspace() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t(PANEL_KINDS.workspace.title)} />
+      <p className="nd-note">{t("frame.side.soon")}</p>
     </>
   );
 }

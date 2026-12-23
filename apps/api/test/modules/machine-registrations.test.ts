@@ -255,7 +255,7 @@ describe("コマンド 1 つの登録", () => {
   });
 });
 
-describe("会話の案内で PC を追加する（#1600。api.md の「会話の案内で PC を追加する」）", () => {
+describe("会話の案内で PC を追加する（#1600。machine-setup.md の「会話の案内で PC を追加する」）", () => {
   const SES = "ses_01890a5d-ac96-774b-bcce-000000000021";
   const GUIDE = { machine_id: MCH, session_id: SES };
   const EXPIRE = Math.floor(NOW / 1000) + 86_400;

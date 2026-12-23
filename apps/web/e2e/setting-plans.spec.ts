@@ -336,6 +336,17 @@ test("PC から転送の案は件数だけを出し、登録先の置き場ご�
   await expect(page).toHaveURL(/\/me\?item=secrets$/);
 });
 
+test("設定の控えの取り込みの案の種類が混ざっても、カードは壊れず、このカードの変更だけを正しい番号で確定できる。その種類だけの案は出さない", async ({ page }) => {
+  const imported = entry({ kind: "ndf_user_setting", key: "run.repairs", value: "3" }, { before: { value: null } });
+  const state: State = { plans: [planOf(DIRECT, [imported]), planOf(PLAN, [imported, entry(TEAM_CREATE), entry({ kind: "project_create", team_change: 1, name: "acme-docs", primary_repository: "acme/docs" })])] };
+  const w = await open(page, state);
+  await expect(card(page).locator("[data-plan]")).toHaveCount(1);
+  await expect(card(page)).toContainText("チーム「acme-lab」に、プロジェクト「acme-docs」を作成");
+  await expect(card(page)).not.toContainText("run.repairs");
+  await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
+  await expect.poll(() => callsOf(w, "setting_plans.apply")).toEqual([expect.objectContaining({ plan_id: PLAN, index: 1, change: TEAM_CREATE })]);
+});
+
 test("ミッションのセッションでなければ、案を読まない", async ({ page }) => {
   const w = await open(page, { plans: [planOf(PLAN, CHANGES())] }, false);
   await expect.poll(() => callsOf(w, "local_messages.list").length).toBeGreaterThan(2);

@@ -126,7 +126,7 @@ for (const width of [360, 390]) {
             return (style.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1) || (style.overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1);
           })
           .map((e) => e.className);
-        const [list, line] = [".nd-to-list", ".nd-status-line"].map((s) => document.querySelector(s)!.getBoundingClientRect());
+        const [list, line] = [".nd-band", ".nd-status-line"].map((s) => document.querySelector(s)!.getBoundingClientRect());
         const more = document.querySelector(".nd-status-more")!.getBoundingClientRect();
         const last = [...document.querySelectorAll(".nd-status-line > .nd-status-item")].at(-1)!.getClientRects();
         const end = last[last.length - 1]!;
@@ -142,8 +142,8 @@ for (const width of [360, 390]) {
   });
 }
 
-// #1540: 下端の帯に「セッションの一覧」と「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
-// 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を左右に分ける
+// #1540・#2089: 下端の帯に「セッション」「作業場所」「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
+// 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を 3 つに分ける
 const BAND_PLACES = [
   { name: "会話", open: (page: Page) => openChat(page) },
   { name: "承認待ち", open: (page: Page) => MOBILE_SCREENS.find((s) => s.name === "承認待ち")!.open(page) },
@@ -151,27 +151,28 @@ const BAND_PLACES = [
 
 for (const width of [360, 390]) {
   for (const place of BAND_PLACES) {
-    test(`下端の帯 ${place.name} ${width}: 一覧と新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
+    test(`下端の帯 ${place.name} ${width}: セッション・作業場所・新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
       await place.open(page);
       await expect(page.locator('[data-nav="new-session"]')).toBeVisible();
       for (const colorScheme of SCHEMES) {
         await page.emulateMedia({ colorScheme });
         const band = await page.evaluate(() => {
-          const [list, add] = ['[data-nav="list"]', '[data-nav="new-session"]'].map((s) => document.querySelector<HTMLElement>(s)!);
-          const [a, b] = [list!.getBoundingClientRect(), add!.getBoundingClientRect()];
-          const cut = [list!, add!].flatMap((e) => [e, ...e.querySelectorAll<HTMLElement>("*")]).filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1);
+          const items = ["list", "workspace", "new-session"].map((nav) => document.querySelector<HTMLElement>(`[data-nav="${nav}"]`)!);
+          const boxes = items.map((e) => e.getBoundingClientRect());
+          const cut = items.flatMap((e) => [e, ...e.querySelectorAll<HTMLElement>("*")]).filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1);
           const line = document.querySelector(".nd-status-line")?.getBoundingClientRect();
           return {
-            heights: [Math.round(a.height), Math.round(b.height)],
-            sameTop: Math.round(a.top) === Math.round(b.top),
-            atBottom: Math.round(a.bottom) === window.innerHeight,
-            inside: a.left >= 0 && b.right <= document.documentElement.clientWidth && a.right <= b.left + 1,
-            clearOfLine: line === undefined || b.right <= line.left + 1,
+            heights: boxes.map((box) => Math.round(box.height)),
+            atBottom: boxes.every((box) => Math.round(box.bottom) === window.innerHeight),
+            inside: boxes.every((box, i) => box.left >= (boxes[i - 1]?.right ?? 0) - 1 && box.right <= document.documentElement.clientWidth),
+            clearOfLine: line === undefined || boxes[2]!.right <= line.left + 1,
             cut: cut.length,
+            // 名前は 1 行（12 px の文字）に収まる
+            wrapped: items.filter((e) => e.querySelector("span")!.getBoundingClientRect().height > 20).length,
           };
         });
-        expect(band).toEqual({ heights: [44, 44], sameTop: true, atBottom: true, inside: true, clearOfLine: true, cut: 0 });
+        expect(band).toEqual({ heights: [44, 44, 44], atBottom: true, inside: true, clearOfLine: true, cut: 0, wrapped: 0 });
         expect(await layoutFaults(page)).toEqual([]);
       }
     });

@@ -8,7 +8,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 // 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」、#1646）。1024 px 以上で、会話の共有文書の URL を会話の横で開く・
 // R22 の URL を直に開く・HTML の文書を別のオリジンの枠で動かす・2 つの文書をタブで並べる
 
-test.skip(({ viewport }) => viewport!.width < 1024, "パネルの配置で描く幅だけで見る");
+test.skip(({ viewport }) => viewport!.width < 1024, "会話の横に文書が並ぶ幅だけで見る");
 
 type Row = Record<string, unknown>;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";

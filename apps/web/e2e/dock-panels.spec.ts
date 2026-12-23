@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { layoutTab } from "./support/panel.ts";
+import { layoutTab, paneled } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、ベルから会話を見たまま開け、進捗がフォーカスした会話に合わせ、固定すると変わらない。
@@ -78,7 +78,7 @@ const sideRows = (page: Page) => page.locator('.nd-side-approvals [data-section=
 const MERGE_TITLE = "請求の API の本番へのマージ";
 const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-tab="chat"][data-layout-panel$="/${id}"]`);
 
-test.describe("パネルの配置で描く幅", () => {
+test.describe("会話の横にパネルが並ぶ幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上の幅だけで見る");
 
   for (const [search, kind, name] of [
@@ -305,7 +305,7 @@ test("スマートフォンの幅では、承認待ちの一覧を選んだ値�
 });
 
 test("1024 px 未満では、進捗も資料も会話の中に 1 つずつ開き、「承認待ち・問い合わせ」はページで開く", async ({ page }) => {
-  test.skip(page.viewportSize()!.width >= 1024, "スマートフォンとタブレットの幅だけで見る");
+  test.skip(paneled(page.viewportSize()!), "スマートフォンとタブレットの幅だけで見る");
   await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`);
   const tabs = page.locator("main .nd-panel-head").getByRole("tab");
   await expect(page.locator("main .nd-panel")).toHaveCount(1);

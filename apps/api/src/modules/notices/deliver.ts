@@ -1,5 +1,5 @@
 import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
-import { DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -27,6 +27,13 @@ const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "quest
 export const userPk = (userId: string): string => `USER#${userId}`;
 
 export const destinationsOf = (db: Db, userId: string): Promise<Loaded<DestinationRow>[]> => loadAll(db, destinationCodec, userPk(userId), "DEST#", "notices");
+
+/** 通知先の受け取り方。選んでいないものは既定で補う */
+export const receivingOf = ({ show_details, digest, digest_hours }: Pick<DestinationRow, "show_details" | "digest" | "digest_hours">) => ({
+  show_details: show_details ?? false,
+  digest: digest ?? false,
+  digest_hours: digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+});
 
 export const languageOf = async (db: Db, userId: string): Promise<string | undefined> => (await load(db, userCodec, { pk: userPk(userId), sk: "USER" }, "users"))?.row.language;
 

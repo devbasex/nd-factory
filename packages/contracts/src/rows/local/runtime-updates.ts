@@ -12,6 +12,11 @@ export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
 // rolled_back は入れ替えた後に起きられず前の版へ戻した、not_installed は決まった場所に置かれた nd ランタイムで動いていない
 export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
 export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
+// 同梱の Node.js へ移れなかった理由（#2114。runtime-split.md の「1 段目: 同梱の Node.js へ移る」）。fetch_failed は配布物を取得できない、
+// digest_mismatch は中身が束ねた SHA-256 と違う、start_failed は同梱の Node.js がこの PC で動かない、replace_failed はファイルを置けない、
+// service_missing は書き替える常駐サービスの設定が無い、rolled_back は移った後に応答を受けず前の形へ戻した
+export const nodeSwitchProblem = z.enum(["fetch_failed", "digest_mismatch", "start_failed", "replace_failed", "service_missing", "rolled_back"]);
+export type NodeSwitchProblem = z.infer<typeof nodeSwitchProblem>;
 // version は入れる（入れた）版。started_at はこの更新を始めた時刻、at は段階が最後に変わった時刻
 export const runtimeUpdate = z.object({
   phase: runtimeUpdatePhase,
