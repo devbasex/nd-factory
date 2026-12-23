@@ -1,3 +1,5 @@
+import { inputMark } from "@nd-factory/contracts/hook-notice";
+import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { describe, expect, it } from "vitest";
 import { lastHumanOf } from "../../src/screens/local/chunks.ts";
 import { classifyLine } from "../../src/transcript/classify.ts";
@@ -110,5 +112,8 @@ describe("裏の作業の行と人の発言の見分け", () => {
     };
     expect(lastHumanOf(rowsOf([line("見本: 本当の発言", "human"), line(command, "task-notification")]))).toBe("見本: 本当の発言");
     expect(lastHumanOf(rowsOf([line(command, "task-notification")]))).toBeNull();
+    // シークレットを渡した知らせも数えない（#2032）
+    const given = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": ${inputMark(null, "secrets_given")}\n${secretsNoticeText([{ name: "ACME_TOKEN", kind: "env", again: false }], [])}\n</system-reminder>`;
+    expect(lastHumanOf(rowsOf([line("見本: 本当の発言", "human"), line(given, "task-notification")]))).toBe("見本: 本当の発言");
   });
 });

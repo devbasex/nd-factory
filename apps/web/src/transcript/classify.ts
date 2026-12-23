@@ -1,5 +1,6 @@
-import { readHookContext, readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { readHookContext, readHookNotice, type SentText } from "@nd-factory/contracts/hook-notice";
 import { isRelayPromptMark } from "@nd-factory/contracts/relay-prompt";
+import { readSecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import type { AssistantBlock, ImageRef, LineEntry, SourceLine, TaskNoticeStatus, ToolResult, ToolResultPart, UserPart } from "./types.ts";
 
 // 1 行を写しの表（design-detail-frontend.md の「行の種類ごとの写しの表」）で 1 つの行の項目に分ける。前後の行を見ない。
@@ -60,14 +61,20 @@ function tagBody(text: string, tag: string): string | null {
   return close === -1 ? text.slice(from) : text.slice(from, close);
 }
 
-// hook の知らせの行を、フロントから送った文だけの発言にする。エージェントが組んだ文は人の印を付けず、出所を持たせる。
+// フロントから送った文と、エージェントが組んだ文の行。エージェントの文は人の印を付けず、出所を持たせる。シークレットを渡した知らせは発言にしない
+function sentEntry({ text, agent }: SentText, base: Base): LineEntry {
+  if (agent === undefined) return { ...base, kind: "human", text, fromScreen: true };
+  const notice = agent.origin === "secrets_given" ? readSecretsNotice(text) : null;
+  return notice === null ? { ...base, kind: "human", text, agent } : { ...base, kind: "secrets_notice", text, ...notice };
+}
+
+// hook の知らせの行を、フロントから送った文だけの行にする。
 // 印の無い知らせは人の発言でないので内部の行。知らせでなければ null
 function hookNotice(content: string, base: Base): LineEntry | null {
   const notice = readHookNotice(content);
   if (notice === null) return null;
   if (notice.text === null) return { ...base, kind: "internal", type: "user" };
-  if (notice.agent !== undefined) return { ...base, kind: "human", text: notice.text, agent: notice.agent };
-  return { ...base, kind: "human", text: notice.text, fromScreen: true };
+  return sentEntry({ ...notice, text: notice.text }, base);
 }
 
 const TASK_NOTICE = "task-notification";
@@ -240,7 +247,7 @@ function classifyObject(obj: Json, text: string, base: Base): LineEntry {
   if (type === "system") return classifySystem(obj, base);
   if (type === "attachment" && isRelayPromptMark(obj["attachment"])) return { ...base, kind: "internal", type, relayPrompt: true };
   const sent = type === "attachment" ? readHookContext(obj["attachment"]) : null;
-  if (sent !== null) return sent.agent === undefined ? { ...base, kind: "human", text: sent.text, fromScreen: true } : { ...base, kind: "human", text: sent.text, agent: sent.agent };
+  if (sent !== null) return sentEntry(sent, base);
   if (type !== null && (INTERNAL_TYPES.has(type) || type.startsWith(INTERNAL_TYPE_PREFIX))) return { ...base, kind: "internal", type };
   return { ...base, kind: "raw", reason: "unknown_type", type, text };
 }

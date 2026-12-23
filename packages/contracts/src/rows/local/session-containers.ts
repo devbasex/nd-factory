@@ -88,6 +88,8 @@ export const sessionContainerRow = overwriteRow(1, {
   // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
   // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
   secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
+  // 会話へ知らせたことのあるシークレットの ID（新しい SESSION_SECRETS_MAX 件）。渡す組から外れても残し、渡し直したときの知らせを人に見せない。知らせたことが無ければ無い
+  secrets_noticed: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い

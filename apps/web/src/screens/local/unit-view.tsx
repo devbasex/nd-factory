@@ -154,6 +154,33 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
+// シークレットを渡した知らせ。名前を畳んだ 1 行にし、入れられなかった CLI は畳まずに出す
+function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secrets_notice" }> }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {unit.names.length === 0 ? null : (
+        <div className="nd-task-notice">
+          <Disclosure label={t("local.render.secretsNotice.given")}>
+            <ul>
+              {unit.names.map((name) => (
+                <li key={name}>
+                  <code>{name}</code>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
+      )}
+      {unit.missing.length === 0 ? null : (
+        <p className="nd-plain">
+          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.join(t("local.render.toolGroupSeparator")) })}
+        </p>
+      )}
+    </>
+  );
+}
+
 // 出所ごとの、見出しに出す操作の名前（フロントのボタンの名前と同じ文言）
 const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin" } as const satisfies Record<InputOrigin, MessageKey>;
 
@@ -235,6 +262,8 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
       return <SystemLine unit={unit} />;
     case "task_notice":
       return <TaskNotice unit={unit} />;
+    case "secrets_notice":
+      return <SecretsNoticeLine unit={unit} />;
     case "internal":
       return (
         <Disclosure label={t("local.render.internal", { count: unit.count })}>
@@ -274,9 +303,9 @@ function copyTextOf(unit: DisplayUnit): string | null {
   return text.trim() === "" ? null : text;
 }
 
-// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・シークレットを渡した知らせ・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
+  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "secrets_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
   const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && !isQuestionCall(block)));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");

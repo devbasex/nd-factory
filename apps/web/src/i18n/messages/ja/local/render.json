@@ -40,6 +40,10 @@
         "progress": "バックグラウンドの作業の途中の知らせ",
         "line": "{{status}}: {{name}}"
       },
+      "secretsNotice": {
+        "given": "シークレットを受け取りました",
+        "missing": "{{clis}} をインストールできませんでした。シークレットの値は、SDK とほかのツールから使えます。CLI は、次の再開でもう一度インストールします"
+      },
       "internal": "内部の行 {{count}} 件",
       "sidechain": "サブエージェントの会話（{{agentId}}）",
       "rawBlock": "未対応の形式のブロック",

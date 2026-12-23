@@ -4,6 +4,7 @@ import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -91,22 +92,13 @@ const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: s
       return { ...putIfAbsent({ table: "local", item: rowToCreate(givenSecretCodec, given), onConflict: "fail" }), condition: ANY };
     });
 
-const KIND_WORDS: Readonly<Record<SessionSecret["row"]["kind"], string>> = { env: "環境変数", file: "ファイル（環境変数がパスを持つ）" };
-
 /**
  * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
  * 名前・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
- * missing は、要るのに入れられなかったクラウドの CLI で、次の再開で入れ直すことを添える（secrets.md の「クラウドの CLI」）
+ * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）
  */
-export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
+export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], noticed: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
   if (added.length === 0) return null;
   const rows = (await readSessionSecrets(db, owner)).filter(({ row }) => added.includes(row.secret_id));
-  if (rows.length === 0) return null;
-  const lines = rows.map(({ row }) => `- ${row.name}（${KIND_WORDS[row.kind]}）${row.description === undefined ? "" : `: ${row.description}`}`);
-  return [
-    "このセッションにシークレットが追加されました。値はここに書きません。",
-    ...lines,
-    "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。",
-    ...(missing.length === 0 ? [] : [`${missing.map((cli) => `\`${cli}\``).join("・")} を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。`]),
-  ].join("\n");
+  return rows.length === 0 ? null : secretsNoticeText(rows.map(({ row }) => ({ name: row.name, kind: row.kind, description: row.description, again: noticed.includes(row.secret_id) })), missing);
 }

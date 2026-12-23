@@ -40,6 +40,10 @@
         "progress": "Background task update",
         "line": "{{status}}: {{name}}"
       },
+      "secretsNotice": {
+        "given": "Secrets received",
+        "missing": "Could not install {{clis}}. SDKs and other tools can still use the secret values. The CLI will be installed again at the next resume"
+      },
       "internal": "{{count}} internal lines",
       "sidechain": "Subagent conversation ({{agentId}})",
       "rawBlock": "Block in an unknown shape",

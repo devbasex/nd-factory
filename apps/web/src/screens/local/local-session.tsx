@@ -126,6 +126,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "assistant" | "too
       return "tool";
     case "system":
     case "task_notice":
+    case "secrets_notice":
     case "gap":
     case "file_switch":
     case "relay_switch":
@@ -1067,9 +1068,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       const sent = placed.byUnit.get(unit.key);
       // 会話ログの文が書き換わっていても、打ったとおりの文を出す（#1418）
       const typed = sent?.text === undefined || unit.kind !== "human" ? unit : { ...unit, text: sent.text };
-      return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(typed, sent?.mark ?? null, true) };
+      return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(typed, unit.kind === "secrets_notice" ? null : (sent?.mark ?? null), true) };
     }
     const { row } = item;
+    // シークレットを渡した知らせは 1 行だけにし、AI に渡せなかったときだけ状態を添える
+    if (row.notice !== undefined) {
+      const unit: DisplayUnit = { kind: "secrets_notice", key: row.key, at: row.at, text: row.text, ...row.notice, source: { lines: [] } };
+      return { key: row.key, mark: () => row.key, node: rowOf(unit, row.mark.badge.tone === "failed" ? row.mark : null, false) };
+    }
     return {
       key: row.key,
       mark: () => row.key,

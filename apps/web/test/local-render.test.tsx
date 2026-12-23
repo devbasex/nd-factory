@@ -219,6 +219,24 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong")).not.toBeNull();
   });
 
+  const secretsNotice = (names: string[], missing: string[]) => view({ ...base, kind: "secrets_notice", text: "見本: AI への文", names, missing }).host;
+
+  it("シークレットを渡した知らせは 1 行に畳み、押すと名前だけを出す（#2032）", () => {
+    const host = secretsNotice(["ACME_TOKEN", "ACME_PROD"], []);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ シークレットを受け取りました");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "シークレットを受け取りました"));
+    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["ACME_TOKEN", "ACME_PROD"]);
+    expect(host.textContent).not.toContain("見本: AI への文");
+  });
+
+  it("入れられなかったクラウドの CLI は、押さなくても見える。渡し直しただけでも出す（#2032）", () => {
+    expect(secretsNotice(["AWS_CONFIG_FILE"], ["aws"]).textContent).toContain("aws をインストールできませんでした");
+    const again = secretsNotice([], ["aws", "gcloud"]);
+    expect(again.textContent).toContain("aws・gcloud をインストールできませんでした");
+    expect(again.textContent).not.toContain("シークレットを受け取りました");
+  });
+
   it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {
     const { host } = view({ ...base, kind: "relay_prompt", text: "見本: 引継ぎ文書を書き継ぐ" });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ NDF が自動で指示を送りました");

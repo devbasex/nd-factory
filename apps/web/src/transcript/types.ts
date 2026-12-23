@@ -1,6 +1,7 @@
 // 会話ログのパーサーの型（設計は docs/nd-factory/detail/local-conversation.md）。
 // Claude Code の会話ログの形式を読むのは apps/web/src/transcript/ だけにし、フロントの部品は表示単位（DisplayUnit）だけを読む
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
+import type { SecretsNotice } from "@nd-factory/contracts/secrets-notice";
 
 // 欠落範囲の理由。missing は手元に残っていない範囲、paused は送るのを止めていた範囲
 export type GapReason = "missing" | "paused";
@@ -66,6 +67,8 @@ export type DisplayUnit =
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: SourceRef }
   // 裏の作業の行。name は 1 行に出す作業の名前、summary は Claude Code が書いた要約の全文、body は開いて読む報告か途中の知らせ
   | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: SourceRef }
+  // シークレットを渡した知らせ。text は AI に届いた文で、送った文の照合だけに使い、描かない
+  | ({ kind: "secrets_notice"; key: string; at: string | null; text: string; source: SourceRef } & SecretsNotice)
   | { kind: "internal"; key: string; count: number; types: readonly string[]; source: SourceRef }
   | { kind: "sidechain"; key: string; agentId: string; units: readonly DisplayUnit[]; source: SourceRef }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
@@ -100,6 +103,7 @@ export type LineEntry = EntryBase &
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
     | { kind: "task_notice"; status: TaskNoticeStatus; name: string; summary: string; body: string | null }
+    | ({ kind: "secrets_notice"; text: string } & SecretsNotice)
     | { kind: "assistant_part"; messageId: string; model: string | null; outputTokens?: number; blocks: readonly AssistantBlock[] }
     | { kind: "compact_boundary"; preTokens: number | null }
     | { kind: "gap"; reason: GapReason }
