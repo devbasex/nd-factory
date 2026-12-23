@@ -14,7 +14,7 @@ import type { Loaded } from "./writes.ts";
 
 // 退会（users.delete。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // 1 つのトランザクションで、利用者の行・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・チームの席を消し、利用者の削除待ちの行を書く。
-// 確定の前に Cognito の利用者を消す。残りの行（委任・許可されたドメイン・通知と通知先・マシンと手元の会話）は定期ジョブ（purgeUser）が消す
+// 確定の前に Cognito の利用者を消す。残りの行（委任・許可されたドメイン・手元の Chrome・通知と通知先・マシンと手元の会話）は定期ジョブ（purgeUser）が消す
 
 // 1 回の書き込みで組む件の上限。dispatch が足す記録・冪等キー・要求元の照らしを含めて TransactWriteItems の上限 100 に収める
 export const USER_DELETE_MAX_WRITES = 80;

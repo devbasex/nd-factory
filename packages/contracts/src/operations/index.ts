@@ -8,6 +8,7 @@ import { FEATURE_FLAG_OPERATIONS } from "./feature-flags.ts";
 import { GITHUB_REQUEST_OPERATIONS } from "./github-requests.ts";
 import { SESSION_MESSAGE_OPERATIONS } from "./session-messages.ts";
 import { SAAS_OPERATIONS } from "./saas.ts";
+import { LOCAL_BROWSER_OPERATIONS, LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION } from "./local-browsers.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
@@ -32,7 +33,7 @@ import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
 // 委任には在ることも見せない操作（要素ごとの 404 で断る）
-export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION, ...SETTING_PLANS_HIDDEN_FROM_DELEGATION, ...SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION] as const;
+export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION, ...SETTING_PLANS_HIDDEN_FROM_DELEGATION, ...SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION, ...LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION] as const;
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
@@ -43,6 +44,7 @@ import { USER_OPERATIONS } from "./users.ts";
 export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...ALLOWED_DOMAIN_OPERATIONS,
+  ...LOCAL_BROWSER_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,

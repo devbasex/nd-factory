@@ -16,6 +16,7 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
+import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
@@ -120,6 +121,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
     ...createAllowedDomainHandlers(),
+    ...createLocalBrowserHandlers(flags),
     ...createSaasHandlers(flags),
     ...createLocalHandlers({ operate, flags, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),

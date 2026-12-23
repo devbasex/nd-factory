@@ -1,0 +1,65 @@
+import { LOCAL_BROWSER_PREFIX, localBrowserCodec, type LocalBrowserRow } from "@nd-factory/contracts/rows/users";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { newId } from "@nd-factory/core/ids";
+import { loadAll, personOf } from "../projects/rows.ts";
+import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
+import { failed, pageOf } from "../teams/rules.ts";
+
+// 手元の Chrome の登録（docs/nd-factory/local-browser.md の「接続の保存」）の操作のハンドラー。どれも自分の行だけを読み書きする
+
+// 1 人が登録できる数。ID で指された行も、この数までの行を読んで探す
+const MAX_BROWSERS = 20;
+
+const browsersOf = (db: Db, userId: string) => loadAll(db, localBrowserCodec, `USER#${userId}`, LOCAL_BROWSER_PREFIX, "users");
+const findOwn = async (db: Db, userId: string, id: string) => (await browsersOf(db, userId)).find((b) => b.row.local_browser_id === id);
+
+const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+const done = (item: object, writes: HandlerOutput["writes"] = []): HandlerOutput => ({ result: { ok: true, item } as HandlerOutput["result"], writes });
+
+type Shown = Pick<LocalBrowserRow, "local_browser_id" | "name" | "os" | "public_key" | "origins" | "created_at" | "last_used_at" | "version">;
+const view = ({ local_browser_id, name, os, public_key, origins, created_at, last_used_at, version }: Shown) => ({ local_browser_id, name, os, public_key, origins, created_at, last_used_at: last_used_at ?? null, version });
+
+const listHandler: Handler = async (raw, ctx) => {
+  const rows = (await browsersOf(ctx.db, personOf(ctx))).map((b) => b.row);
+  const page = pageOf(rows, (r) => r.local_browser_id, raw as { readonly limit?: number; readonly cursor?: string });
+  return { result: { ok: true, items: page.items.map(view), next_cursor: page.next_cursor }, writes: [] };
+};
+
+const createHandler: Handler = async (raw, ctx) => {
+  const { name, os, public_key } = raw as Pick<LocalBrowserRow, "name" | "os" | "public_key">;
+  const user_id = personOf(ctx);
+  const rows = await browsersOf(ctx.db, user_id);
+  const known = rows.find((b) => b.row.public_key === public_key);
+  if (known !== undefined) return done(view(known.row));
+  if (rows.length >= MAX_BROWSERS) return refused(409, "local_browser_limit");
+  const row = { version: 1, local_browser_id: newId("lbr", ctx.clock), user_id, name, os, public_key, origins: [], created_at: ctx.clock.iso() };
+  return done(view(row), [putIfAbsent({ table: "users", item: rowToCreate(localBrowserCodec, row), onConflict: "rebuild" })]);
+};
+
+const updateHandler: Handler = async (raw, ctx) => {
+  const { local_browser_id, version, name, origins } = raw as Pick<LocalBrowserRow, "local_browser_id" | "version"> & Partial<Pick<LocalBrowserRow, "name" | "origins">>;
+  const read = await findOwn(ctx.db, personOf(ctx), local_browser_id);
+  if (read === undefined) return refused(404, "not_found");
+  if (read.row.version !== version) return refused(409, "version_mismatch");
+  const next = { ...read.row, name: name ?? read.row.name, origins: origins ?? read.row.origins };
+  return done(view({ ...next, version: version + 1 }), [replaceRead({ table: "users", codec: localBrowserCodec, read, next, onConflict: "version_mismatch" })]);
+};
+
+const deleteHandler: Handler = async (raw, ctx) => {
+  const { local_browser_id } = raw as Pick<LocalBrowserRow, "local_browser_id">;
+  const read = await findOwn(ctx.db, personOf(ctx), local_browser_id);
+  if (read === undefined) return refused(404, "not_found");
+  return done({ local_browser_id }, [deleteIfVersion({ table: "users", key: { pk: String(read.raw["pk"]), sk: String(read.raw["sk"]) }, expect: read.stored, onConflict: "rebuild" })]);
+};
+
+export function createLocalBrowserHandlers(flags: Pick<FeatureFlags, "isOn">): Readonly<Record<string, Handler>> {
+  const guarded = (handler: Handler): Handler => whenFlagOn(flags, "local_browser", handler);
+  return {
+    "local_browsers.list": guarded(listHandler),
+    "local_browsers.create": guarded(createHandler),
+    "local_browsers.update": guarded(updateHandler),
+    "local_browsers.delete": guarded(deleteHandler),
+  };
+}
