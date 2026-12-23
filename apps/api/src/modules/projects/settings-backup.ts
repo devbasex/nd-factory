@@ -13,10 +13,10 @@ import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "./rows
 
 // 設定の控えの中身を DB から組む（docs/nd-factory/detail/work-repository.md の「ndf-home の控えと引継ぎ」）。
 // 行をそのまま写さず、控えに入れると決めた列だけを選ぶ。シークレットは名前の行だけを読み、値の行を読まない。
-// GitHub への書き出しと取り込みはまだ無く、テストのほかからは呼ばれない
+// 呼ぶのは、控えの中身をマシンへ渡す部品（../local/settings-backups.ts）だけ。GitHub への書き出しと取り込みはまだ無い
 
 /** 控えのファイル 1 つ */
-export type BackupFileText = { readonly path: string; readonly text: string };
+export type BackupFileText = { readonly path: (typeof SETTINGS_BACKUP_PATHS)[SettingsBackupFile]; readonly text: string };
 /** 検査に通らず、控えに書かなかった項目。値と名前は返さない */
 export type SkippedSetting = { readonly file: SettingsBackupFile; readonly reason: SettingsBackupRefusal };
 

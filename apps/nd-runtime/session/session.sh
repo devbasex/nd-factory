@@ -309,9 +309,9 @@ github_gate_setup() {
   printf '%s\n' GH_TOKEN=nd-factory-gate GH_HOST=github.localhost GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
 }
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
-# プロジェクトの Dockerfile の案内（docs/nd-factory/detail/session-images.md の「編集のしかた」）。相談には足さない
+# プロジェクトの Dockerfile の案内（docs/nd-factory/detail/project-images.md の「編集のしかた」）。相談には足さない
 dockerfile_guide='- このセッションに OS の道具（apt のパッケージなど）を足すときは、主リポジトリの .ndf/session.Dockerfile（プロジェクトの Dockerfile）を Issue から ndf run で変える。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）か前の段の名前に限り、秘密の値を書かない。Pull Request の前に node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile で、組み立ての前と同じ守りの検査を打つ。宛て先のブランチに入ると、新しいセッションと次の再開から効く。'
-# プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
+# プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
 project_image=${ND_PROJECT_IMAGE:-/opt/nd-session/project-image.json}
 project_image_guide() {
   [ -s "$project_image" ] || return 0
@@ -343,14 +343,14 @@ start_butler() {
 consultation=$work/.nd/consultation
 # ミッションのセッションのブランチ。ミッションのセッションでなければ無い。`start` が書き、相談の案内が読む
 mission=$work/.nd/mission
-# プロジェクトの設定の写し（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
+# プロジェクトの設定の写し（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
 project=${ND_PROJECT:-/opt/nd-session/project.json}
 # 写しにあるリポジトリ（主が先）。写しが無いか、相談なら何も出さない。$1 が sub なら、サブリポジトリだけ
 project_repos() {
   [ -s "$project" ] || return 0
   jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
 }
-# 対話の言語（docs/nd-factory/detail/session-containers.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
+# 対話の言語（docs/nd-factory/detail/session-claude.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
 language=${ND_LANGUAGE:-/opt/nd-session/language.json}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
@@ -468,7 +468,7 @@ clone_subs() {
 # サブリポジトリを計画へ加えるときの、流してよい Issue の範囲（ndf supervisor --scope）。新しい clone には個人設定の queue.scope が無く、
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
-# 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-containers.md の「プロジェクトの設定の写し」）。
+# 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-claude.md の「プロジェクトの設定の写し」）。
 # 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ
 join_plan() {
   local supervisor status repo dir subs scope
@@ -718,7 +718,7 @@ settings-pull-state)
   jq -cn --arg state "$state" --argjson number "$3" '{state: $state, number: $number, conflicts: []}'
   ;;
 
-# ---- プロジェクトの Dockerfile（docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
+# ---- プロジェクトの Dockerfile（docs/nd-factory/detail/project-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
 
 # リポジトリ $2 の宛て先のブランチ（.ndf/ の project.branch_strategy の branches.base。無ければ既定のブランチ）の .ndf/session.Dockerfile を読む。
 # 開いた Pull Request のブランチとフォークのものは読まない。答えは標準出力の最後の 1 行の JSON {commit, dockerfile}（無ければ dockerfile は null）
@@ -1078,7 +1078,7 @@ clone)
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
   ;;
 
-# root の一時のコンテナで、作業場所をサイドカーの中の 1000 番の利用者にも読み書きできるようにする（session-images.md の「中の利用者の番号」）。
+# root の一時のコンテナで、作業場所をサイドカーの中の 1000 番の利用者にも読み書きできるようにする（session-containers.md の「中の利用者の番号」）。
 # rootless の Docker は、中の 1000 番を外の 100999 番（subuid の始まり 100000 + 1000 - 1）にする。後から作るファイルにも効くよう、ディレクトリに既定の ACL を付ける。
 # グループの権限が無いもの（600 の鍵など）は、持ち主だけのものとみなして変えない。認証情報のある .nd にも付けない
 share)
@@ -1099,7 +1099,7 @@ EOF
   chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
   ;;
 
-# root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
+# root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-claude.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
 # 下の runtime の手順から打つ
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}

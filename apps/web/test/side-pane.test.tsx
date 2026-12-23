@@ -9,7 +9,7 @@ import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。ドラッグと並べ方は e2e/side-pane.spec.ts が見る
+// 左ペインの開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。ドラッグと並べ方は e2e/side-pane.spec.ts が見る
 
 afterEach(() => {
   unmountAll();

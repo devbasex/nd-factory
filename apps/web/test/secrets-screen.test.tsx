@@ -64,7 +64,7 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
     clock: { epochMs: () => NOW } as ScreenIo["clock"],
   };
   const { host } = render(<SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" />);
-  return { host, sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
+  return { host, called: () => calls.map((c) => c.name), sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
 }
 
 async function until(check: () => void): Promise<void> {
@@ -81,6 +81,8 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
+// 値の欄の目のボタン
+const eye = (host: HTMLElement) => host.querySelector(".nd-secret-input > button");
 const secretOf = (host: HTMLElement, name: string) => host.querySelector(`[data-secret="${name}"]`);
 const field = (host: HTMLElement, label: string) => {
   const found = [...host.querySelectorAll("label")].find((l) => l.textContent === label);
@@ -271,6 +273,29 @@ describe("シークレットの登録", () => {
     expect(stored(VALUE)).toBe(false);
   });
 
+  it("見せたまま欄を閉じても、開き直したときは伏せた状態に戻る", async () => {
+    const { host } = screen(PROJECT, [[]]);
+    await openNew(host);
+    typeInto(field(host, "値"), VALUE);
+    click(eye(host));
+    expect(field(host, "値")!.type).toBe("text");
+    click(exact(host, "キャンセル"));
+    click(exact(host, "入力に戻る"));
+    expect([field(host, "値")!.type, field(host, "値")!.value]).toEqual(["password", VALUE]);
+  });
+
+  it("見せたまま送ると、断られて値が残っても、伏せた状態に戻る", async () => {
+    const { host, sent } = screen(PROJECT, [[]], { answer: { ok: false, status: 409, reason: "name_taken" } });
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "値"), VALUE);
+    click(eye(host));
+    click(exact(host, "登録"));
+    await until(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(sent("secrets.create")).toHaveLength(1);
+    expect([field(host, "値")!.type, field(host, "値")!.value]).toEqual(["password", VALUE]);
+  });
+
   it("何も書いていない欄のキャンセルは、戻すものが無いので知らせを出さない", async () => {
     const { host } = screen(USER, [[]]);
     await openNew(host);
@@ -440,6 +465,16 @@ describe("シークレットの変更", () => {
     click(exact(host, "保存"));
     await until(() => expect(host.textContent).toContain("シークレットを変更しました"));
     expect(sent("secrets.update")).toEqual([{ ...TEAM, secret_id: secretRow()["secret_id"], version: 3, kind: "env", delivery: "ask", description: "説明", project_ids: [PROJECT_A] }]);
+  });
+
+  it("保存済みの値がある変更の欄で目のボタンを押しても、欄は空のままで、値を読みに行かない", async () => {
+    const { host, called } = screen(TEAM, [[secretRow({ has_value: true })]]);
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    click(exact(secretOf(host, "ACME_API_KEY")!, "変更"));
+    const before = called();
+    click(eye(host));
+    expect([field(host, "新しい値")!.type, field(host, "新しい値")!.value]).toEqual(["text", ""]);
+    expect(called()).toEqual(before);
   });
 
   it("先に変更されていたら理由を出し、読み直した内容と版から書き直させる", async () => {

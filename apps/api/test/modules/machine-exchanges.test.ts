@@ -35,6 +35,8 @@ const CASES: readonly Case[] = [
   { route: "auth_reports/create", body: { reports: [], statuses: [] }, reply: '{"results":[],"request_interval_seconds":60}' },
   { route: "github_requests/update", body: { asks: [], results: [], writes: [] }, reply: '{"grants":[],"publications":[],"request_interval_seconds":60}', targets: ["mch_01890a5d-ac96-774b-bcce-000000000001"] },
   { route: "session_messages/create", body: { request_id: "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c", session_id: idOf("ses"), to_short_id: 2, to_name: null, text: "見本" }, reply: '{"result":{"result":"refused","reason":"not_mission"},"request_interval_seconds":60}', reasons: ["not_mission"], targets: [idOf("ses")] },
+  { route: "settings_backups/get", body: {}, reply: '{"backup":null,"request_interval_seconds":60}' },
+  { route: "settings_backups/update", body: { digest: DIGEST, outcome: { state: "stopped", pull_number: 3 } }, reply: '{"result":"closed","request_interval_seconds":60}' },
   { route: "runtime_updates/create", body: {}, reply: '{"release":null,"wanted":null,"request_interval_seconds":60}' },
   { route: "ndf_setting_reports/create", body: { reading: READING }, reply: '{"result":"recorded","definitions_wanted":true,"request_interval_seconds":60}' },
   { route: "ndf_settings/list", body: {}, reply: '{"user":null,"changes":[],"request_interval_seconds":60}' },

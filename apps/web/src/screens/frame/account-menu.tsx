@@ -16,7 +16,7 @@ export type AccountMenuProps = {
   team?: string | null;
   // 見られるプロジェクト。「チーム」で開くチームのプロジェクトが 1 つなら、その設定まで開く。読めていなければ null
   projects?: readonly { project_id: string; team_id: string }[] | null;
-  // 設定の要対応（web-screens.md の「設定」）。件数を出し、先頭の 1 件を欄の一番上に出す
+  // 設定の要対応（web-settings.md の「設定」）。件数を出し、先頭の 1 件を欄の一番上に出す
   attention: readonly Attention[];
   // サインアウトの操作。見本のデータでは null
   signout: ReactNode;
@@ -40,7 +40,7 @@ const DIRECT_ITEMS = [
 
 // アカウント欄。設定（とその下のシークレット・通知）・マシン・ndf設定・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、欄か印と「設定」に出す。
 // 要対応があれば、一番上に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
-// 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-routes.md の「ナビゲーション」、#1558）
+// 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-navigation.md の「ナビゲーション」、#1558）
 export function AccountMenu({ name, teams, team = null, projects = null, attention, signout, place = "side" }: AccountMenuProps) {
   const { t } = useI18n();
   const { pathname, search } = useLocation();

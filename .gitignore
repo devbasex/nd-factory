@@ -29,12 +29,17 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/detail/decisions.md
 /docs/nd-factory/detail/local-conversation.md
 /docs/nd-factory/detail/machine-security.md
+/docs/nd-factory/detail/machine-setup.md
 /docs/nd-factory/detail/machines.md
 /docs/nd-factory/detail/secrets.md
 /docs/nd-factory/detail/storage-reserve.md
 /docs/nd-factory/detail/web-data.md
 /docs/nd-factory/detail/web-foundation.md
+/docs/nd-factory/detail/web-navigation.md
+/docs/nd-factory/detail/web-panels.md
 /docs/nd-factory/detail/web-routes.md
 /docs/nd-factory/detail/web-screens.md
+/docs/nd-factory/detail/web-settings.md
+/docs/nd-factory/detail/web-ui.md
 /docs/nd-factory/glossary.md
 /docs/nd-factory/glossary/*.md

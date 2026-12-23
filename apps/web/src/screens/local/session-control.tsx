@@ -359,7 +359,7 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
 
 type ProjectImage = NonNullable<ContainerRow["project_image"]>;
 
-/** プロジェクトのイメージを用意できず、共通のイメージで始めたことと理由（session-images.md の「組み立ての失敗」）。答えを待つものではないので、承認の行にはしない */
+/** プロジェクトのイメージを用意できず、共通のイメージで始めたことと理由（project-images.md の「組み立ての失敗」）。答えを待つものではないので、承認の行にはしない */
 function ProjectImageNote({ problem }: { problem: ProjectImage }) {
   const { t } = useI18n();
   return (

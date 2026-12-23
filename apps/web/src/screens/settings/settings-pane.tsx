@@ -2,7 +2,7 @@ import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
 
-// 設定の項目の中身を入れ替えて開く欄の決まり（web-screens.md の「設定」）。入力して最後に確定する欄は、確定のボタンと並べた
+// 設定の項目の中身を入れ替えて開く欄の決まり（web-settings.md の「設定」）。入力して最後に確定する欄は、確定のボタンと並べた
 // 「キャンセル」と Esc で戻る。その場で保存する欄は取り消すものが無いので、見出しの「‹ 一覧の名前」から戻る
 
 /** 一覧から欄を開くリンクに付ける state。戻るときに、開いた分の履歴を 1 つ戻せるかを見分ける */

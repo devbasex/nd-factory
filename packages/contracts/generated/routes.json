@@ -1345,6 +1345,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/settings_backups/get",
+    "operation": "machine.settings_backups.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/settings_backups/update",
+    "operation": "machine.settings_backups.update",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/organizer_wipes/create",
     "operation": "machine.organizer_wipes.create",
     "endpoint": "machine"

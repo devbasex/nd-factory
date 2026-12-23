@@ -10,7 +10,7 @@ import { z } from "zod";
 // scn は、PC の認証情報の候補を探す依頼 1 回の ID（docs/nd-factory/secret-transfer.md の「操作と行」）
 // stf は、PC の認証情報の転送の確定 1 回の ID（docs/nd-factory/secret-transfer.md の「値の届け方」）
 // spl は、設定の案 1 つの ID（docs/nd-factory/detail/api.md の「設定の案」）
-// img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）
+// img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）
 export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];

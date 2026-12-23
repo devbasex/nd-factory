@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { SESSION_DOCKERFILE_PATH, type SessionDockerfileRule, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import type { Io } from "./io.ts";
 
-// プロジェクトの Dockerfile の守りの検査を、コンテナの中の AI が Pull Request の前に打つ口（docs/nd-factory/detail/session-images.md の「編集のしかた」）。
+// プロジェクトの Dockerfile の守りの検査を、コンテナの中の AI が Pull Request の前に打つ口（docs/nd-factory/detail/project-images.md の「編集のしかた」）。
 // nd ランタイムが組み立ての前に掛ける検査と同じもの
 
 const EXIT_FAILURE = 1;

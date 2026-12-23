@@ -10,7 +10,7 @@ import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts"
 import { listSessions, teamFinder } from "../src/screens/local/session-list.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）
+// 検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）
 
 const i18n = createI18n("ja", "UTC", () => NOW);
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };

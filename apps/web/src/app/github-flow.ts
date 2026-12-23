@@ -1,7 +1,7 @@
 import { generatePath } from "react-router";
 import { routePath } from "../routes/route-table.ts";
 
-// GitHub App の導入を結ぶ流れの、GitHub へ移ってから始めた所（設定の「チーム」（R9）の GitHub との接続の項目か、セットアップ（R18））へ戻るまでに要る値（docs/nd-factory/detail/users-and-teams.md の
+// GitHub App の導入を結ぶ流れの、GitHub へ移ってから始めた所（設定の「チーム」（R9）の GitHub との接続の項目か、セットアップ（R18））へ戻るまでに要る値（docs/nd-factory/detail/projects.md の
 // 「プロジェクトとリポジトリ」）。このタブの sessionStorage にだけ置き、その項目が受け取った時に消す。
 // 認可コードは、client secret をサーバーだけが持つので、フロントに残っても token に替えられない
 

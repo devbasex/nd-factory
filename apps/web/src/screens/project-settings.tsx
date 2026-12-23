@@ -422,7 +422,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
   );
 }
 
-// 危険な操作。元に戻せない操作だけを入れ、ほかの節と枠と色で分ける（web-screens.md の「設定」）。
+// 危険な操作。元に戻せない操作だけを入れ、ほかの節と枠と色で分ける（web-settings.md の「設定」）。
 // 永久にアーカイブするは確定待ちの操作で、確定すると見えなくなるので最初のページへ移る
 function DangerSection({ read, project, action, locked }: { read: LostSecrets; project: Project; action: SettingsAction; locked: boolean }) {
   const { t } = useI18n();

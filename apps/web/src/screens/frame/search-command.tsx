@@ -13,7 +13,7 @@ import { PanelDockContext } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
 
-// ヘッダーの検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
+// ヘッダーの検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
 // ボタンか Ctrl K（macOS は ⌘K）で開き、1 つの入力で探して移る
 
 export type SearchCommandProps = {
