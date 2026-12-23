@@ -54092,6 +54092,14 @@
       "not": {}
     },
 
+    "machine.setting_plans.create.item": {
+      "not": {}
+    },
+
+    "machine.setting_plans.create.result": {
+      "not": {}
+    },
+
     "machine.run_talk_messages.create.item": {
       "not": {}
     },

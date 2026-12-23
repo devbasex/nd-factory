@@ -11,6 +11,8 @@ import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.t
 
 // 1 つの案の変更の数の上限
 export const SETTING_PLAN_CHANGES_MAX = 10;
+// 案の行を残す長さ（秒）。過ぎた案は確定できない
+export const SETTING_PLAN_TTL_SECONDS = 86_400;
 // プロジェクトに足すサブのリポジトリの数の上限（projects.create と同じ）
 const SETTING_SUB_REPOSITORIES_MAX = 10;
 const settingName = z.string().min(1).max(100);

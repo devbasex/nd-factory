@@ -6,6 +6,7 @@ import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import { isPlanning } from "../operate.ts";
 import { load, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
@@ -168,6 +169,7 @@ export const usersUpdateHandler =
       expect: { version: read.stored.version, incarnation: read.stored.incarnation },
       onConflict: "version_mismatch",
     });
-    deps.log?.info("設定を更新した", { result: "updated" });
+    // 設定の案を受けるときの確かめでは、書き込みが捨てられることがある。書いたかは、案を受けた側がログに残す
+    if (!isPlanning(ctx)) deps.log?.info("設定を更新した", { result: "updated" });
     return { result: { ok: true, item: { version: user.version + 1 } }, writes: [write] };
   };
