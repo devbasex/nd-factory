@@ -15,6 +15,7 @@
         "sub": "Sub",
         "noTransfer": "Not moving",
         "unread": "Could not read",
+        "subNote": "In sub repositories, only work you request and work the primary repository needs for development or operation is carried out",
         "removeNote": "Removing a repository from the project keeps it on GitHub",
         "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo"
       },
