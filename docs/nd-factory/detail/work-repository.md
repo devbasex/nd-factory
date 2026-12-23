@@ -40,7 +40,7 @@ covers:
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub の仲立ち | `apps/nd-runtime/src/github-rules.ts`・`github-gate.ts`・`github-links.ts`・`modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | [GitHub の仲立ち](#github-の仲立ち) の規則・送り出し・コンテナとのつなぎと、本人への依頼・答え・カード |
-| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [プロジェクトの登録と割り当て](projects.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
 
@@ -423,4 +423,4 @@ sequenceDiagram
 
 - 相談に使うマシンの「使用するチーム」に、このチームを入れるか聞く手順と、会話を残す期間・学習への利用の設定の案内
 - 最後に開いたテーマを端末に覚え、ミッションのセッションの開始のページの「前回の続き」に出す（今は最後に触った順）
-- [ndf-home の控えと引継ぎ](settings-backup.md) のうち、フロント
+- [ndf-home の控えと引継ぎ](settings-backup.md) のうち、差分から選んで取り込むフロント

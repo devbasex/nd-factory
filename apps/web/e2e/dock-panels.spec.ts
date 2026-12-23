@@ -7,8 +7,8 @@ import { signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab, paneled } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
-// 会話の資料と一覧がそれぞれのパネルで開き、ベルから会話を見たまま開け、進捗がフォーカスした会話に合わせ、固定すると変わらない。
-// 1024 px 未満は、今の 1 つずつの形のまま。承認待ちの一覧は、640 px 以上のサイドバーにも出す（#2107）
+// 会話の資料と一覧がそれぞれのパネルで開き、進捗がフォーカスした会話に合わせ、固定すると変わらない。
+// 1024 px 未満は、今の 1 つずつの形のまま。承認待ちの一覧は、640 px 以上のサイドバーにも出し（#2107）、ベルからも開く（#2169）
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -75,6 +75,13 @@ const listed = (page: Page, id: Id) => page.locator(`.nd-sessions [data-local-se
 // アクティビティバーのアイコンと、サイドバー（か、動かした先のパネル）の承認待ちの一覧
 const waitingIcon = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true });
 const sideRows = (page: Page) => page.locator('.nd-side-approvals [data-section="waiting"] [data-row]');
+const bell = (page: Page) => page.locator('.nd-header [data-nav="waiting"]');
+const groupOf = (page: Page, kind: string) => page.locator(`.dv-groupview:has([data-layout-panel^="${kind}"])`);
+// その組の「⋯」の操作を選ぶ
+async function choose(page: Page, kind: string, control: string): Promise<void> {
+  await groupOf(page, kind).locator(".nd-layout-menu > .nd-menu-button").click();
+  await groupOf(page, kind).locator(`[data-control="${control}"]`).click();
+}
 const MERGE_TITLE = "請求の API の本番へのマージ";
 const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-tab="chat"][data-layout-panel$="/${id}"]`);
 
@@ -109,19 +116,19 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL(`/p/${PROJECT}/approvals/${IDS.approval}`);
   });
 
-  test("ベルから、会話を見たまま問い合わせを開く。行を選んで一覧へ戻る間も、閉じた後も会話はそのまま", async ({ page }) => {
+  test("ベルから、会話を見たまま一覧をサイドバーに出し、行の材料を問い合わせのパネルに開く。閉じた後も会話はそのまま", async ({ page }) => {
     await open(page, `${FIRST}?panel=queue`);
     await expect(flow(page)).toContainText("発言 1");
     const composer = page.locator(".nd-composer textarea");
     await composer.fill("書きかけの指示");
-    await page.locator('[data-nav="waiting"]:visible').click();
-    await expect(page).toHaveURL("/approvals");
-    await expect(rows(page)).toHaveCount(OPEN.length);
+    await bell(page).click();
+    await expect(sideRows(page)).toHaveCount(OPEN.length);
+    await expect(page).toHaveURL(`${FIRST}?panel=queue`);
     await expect(flow(page)).toBeVisible();
     await expect(composer).toHaveValue("書きかけの指示");
 
-    // 狭いパネルでは、選んだ行の材料と一覧を入れ替えて出す
-    await rows(page).filter({ hasText: "請求の API の本番へのマージ" }).getByRole("link").click();
+    // 狭いパネルでは、一覧の代わりに選んだ行の材料を出す
+    await sideRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
     await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
     await expect(rows(page).first()).toBeHidden();
     await expect(flow(page)).toBeVisible();
@@ -142,20 +149,36 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(flow(page)).toContainText("発言 1");
   });
 
-  test("一覧を別の組へ動かしても、アイコンでその組へ移り、行を押すと材料を問い合わせのパネルに出す", async ({ page }) => {
+  test("一覧を別の組へ動かしても、アイコンとベルでその組へ移り、行を押すと材料を問い合わせのパネルに出す", async ({ page }) => {
     await open(page, FIRST);
     await waitingIcon(page).click();
     await expect(sideRows(page)).toHaveCount(OPEN.length);
-    const groupOf = (kind: string) => page.locator(`.dv-groupview:has([data-layout-panel="${kind}"])`);
-    await groupOf("side").locator(".nd-layout-menu > .nd-menu-button").click();
-    await groupOf("side").locator('[data-control="detach"]').click();
-    await expect(groupOf("approvals").locator(".nd-side-approvals [data-row]")).toHaveCount(OPEN.length);
+    await choose(page, "side", "detach");
+    await expect(groupOf(page, "approvals").locator(".nd-side-approvals [data-row]")).toHaveCount(OPEN.length);
     await expect(page.locator("#side .nd-side-approvals")).toHaveCount(0);
-    await waitingIcon(page).click();
-    await expect(page.locator('.dv-tab:has([data-layout-panel="approvals"])')).toBeFocused();
+    for (const from of [waitingIcon, bell]) {
+      await layoutTab(page, "chat").click();
+      await from(page).click();
+      await expect(page.locator('.dv-tab:has([data-layout-panel="approvals"])')).toBeFocused();
+      await expect(page).toHaveURL(FIRST);
+    }
     await sideRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
     await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
     await expect(sideRows(page)).toHaveCount(OPEN.length);
+  });
+
+  test("ほかの組を最大化していても、ベルでサイドバーの一覧を見せる。畳んでいても同じ", async ({ page }) => {
+    await open(page, FIRST);
+    await bell(page).click();
+    await expect(sideRows(page)).toHaveCount(OPEN.length);
+    for (const folded of [false, true]) {
+      if (folded) await page.keyboard.press("Control+b");
+      await choose(page, "chat:", "maximize");
+      await expect(sideRows(page).first()).not.toBeInViewport();
+      await bell(page).click();
+      await expect(sideRows(page).first()).toBeInViewport();
+      await expect(flow(page)).toBeVisible();
+    }
   });
 
   test("進捗はフォーカスした会話に合わせ、固定するとほかの会話へ移っても、読み直しても変わらない。固定を外すと今の会話に合わせる", async ({ page }) => {
@@ -251,9 +274,8 @@ test("アイコンで会話を見たまま承認待ちの一覧をサイドバ�
   await open(page, FIRST);
   await expect(flow(page)).toContainText("発言 1");
   // 件数は、ヘッダーのベルと同じ値
-  const bell = page.locator('.nd-header [data-nav="waiting"]');
-  await expect(bell.locator("[data-count]")).toHaveText(String(OPEN.length));
-  await expect(waitingIcon(page).locator("[data-count]")).toHaveText((await bell.locator("[data-count]").textContent())!);
+  await expect(bell(page).locator("[data-count]")).toHaveText(String(OPEN.length));
+  await expect(waitingIcon(page).locator("[data-count]")).toHaveText((await bell(page).locator("[data-count]").textContent())!);
   await expect(waitingIcon(page)).toHaveAccessibleDescription(`承認待ち・問い合わせ 回答や対処を待っているもの ${OPEN.length} 件`);
 
   await waitingIcon(page).click();
@@ -283,6 +305,47 @@ test("アイコンで会話を見たまま承認待ちの一覧をサイドバ�
   await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "false");
 });
 
+test("ベルで会話を見たまま一覧をサイドバーに出す。もう一度押しても畳まず、畳んだ所からも開く。URL と履歴は変えない", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  await open(page, FIRST);
+  await expect(flow(page)).toContainText("発言 1");
+  await expect(bell(page)).toHaveAccessibleName("承認待ち・問い合わせ");
+  const before = await page.evaluate(() => history.length);
+  const shown = async () => {
+    await expect(sideRows(page)).toHaveCount(OPEN.length);
+    await expect(sideRows(page).first()).toBeVisible();
+    await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(flow(page)).toBeVisible();
+    await expect(page).toHaveURL(FIRST);
+  };
+  await bell(page).click();
+  await shown();
+  await bell(page).click();
+  await shown();
+  // 一覧を畳んだ所から
+  await waitingIcon(page).click();
+  await expect(sideRows(page)).toHaveCount(0);
+  await bell(page).click();
+  await shown();
+  // ほかの中身を選んで畳んだ所から
+  await page.locator('[data-activity-item="session"]').click();
+  await page.locator('[data-activity-item="session"]').click();
+  await expect(page.locator("#side")).toBeHidden();
+  await bell(page).click();
+  await shown();
+  expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+test("スマートフォンの幅では、ベルで承認待ちの一覧を 1 つのページで開く", async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
+  await open(page, FIRST);
+  await bell(page).click();
+  await expect(page).toHaveURL("/approvals");
+  await expect(rows(page)).toHaveCount(OPEN.length);
+  await page.goBack();
+  await expect(page).toHaveURL(FIRST);
+});
+
 test("待つものが無ければ、アイコンにもベルにも件数を出さず、一覧は 0 件と伝える", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
   const world = twoSessions();
@@ -290,8 +353,8 @@ test("待つものが無ければ、アイコンにもベルにも件数を出�
   await open(page, FIRST, world);
   await waitingIcon(page).click();
   await expect(page.locator(".nd-side-approvals")).toContainText("回答や対処を待っているものはありません");
-  await expect(page.locator('.nd-header [data-nav="waiting"]')).toHaveAccessibleDescription(/ 0 件/);
-  await expect(page.locator(".nd-header [data-nav=\"waiting\"] [data-count]")).toHaveCount(0);
+  await expect(bell(page)).toHaveAccessibleDescription(/ 0 件/);
+  await expect(bell(page).locator("[data-count]")).toHaveCount(0);
   await expect(waitingIcon(page).locator("[data-count]")).toHaveCount(0);
 });
 

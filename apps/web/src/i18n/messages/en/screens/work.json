@@ -109,6 +109,28 @@
       "sessions": {
         "active": "Some sessions are running, so this cannot continue. Stop the following sessions and try again",
         "unpushed": "Some sessions have changes that are not pushed. If you need them, resume the session and push them first"
+      },
+      "backup": {
+        "title": "Settings backup",
+        "writtenAt": "Last written:",
+        "state": {
+          "pending": "Some settings are not backed up yet",
+          "written": "Backed up",
+          "stopped": "The backup was changed elsewhere"
+        },
+        "note": {
+          "pending": "While a PC is connected, the current settings are backed up to ndf-home",
+          "written": "ndf-home has a backup of the current settings. The backup is updated when you change settings",
+          "stopped": "Another server or a person changed the backup, so writing is paused. Until you overwrite it, neither side changes"
+        },
+        "overwrite": {
+          "action": "Overwrite with the settings here",
+          "title": "Overwrite the ndf-home backup with the settings here?",
+          "body": "This replaces the backup written elsewhere with the current settings of this server. Settings that exist only in that backup are lost. The settings of this server do not change"
+        },
+        "overwritten": "Overwrite accepted. The backup is written while a PC is connected",
+        "changed": "The backup changed, so it was not overwritten. Check the current state, then choose again",
+        "failed": "Could not overwrite the backup. Wait a while and try again"
       }
     }
   }

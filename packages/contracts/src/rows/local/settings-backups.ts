@@ -23,6 +23,8 @@ export const settingsBackupRow = overwriteRow(1, {
   commit: commitSha.nullable(),
   // 最後に書いたか止めた Pull Request の番号。無ければ null
   pull_number: z.int().min(1).nullable(),
+  // digest の控えの、ファイルに書いた時刻。1 度も書いていなければ null。この列を足す前（#2121）に書いた行には無い
+  written_at: utcDateTime.nullable().optional(),
   // 今の設定を digest と最後に比べた時刻
   checked_at: utcDateTime,
   // 中身を渡し、結果を待っているマシンと、渡した中身の要約値。待っていなければ null

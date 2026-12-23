@@ -1,4 +1,5 @@
 import containersDoc from "@nd-factory/contracts/generated/dummy/session_containers.list.json" with { type: "json" };
+import backupDoc from "@nd-factory/contracts/generated/dummy/settings_backups.get.json" with { type: "json" };
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json" with { type: "json" };
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
 import { expect, type Page, test } from "@playwright/test";
@@ -143,7 +144,7 @@ test.describe("登録した後の変更と解除", () => {
   const remove = (page: Page) => now(page).getByRole("button", { name: "登録を解除" });
 
   // サーバーの状態を持つ作り物。登録と解除で、users.get の指す先を変える
-  async function openRegistered(page: Page, states: string[]): Promise<LocalWorld> {
+  async function openRegistered(page: Page, states: string[], replies: LocalWorld["replies"] = {}): Promise<LocalWorld> {
     const world = newWorld({
       replies: {
         "users.get": user(PROJECT),
@@ -157,6 +158,7 @@ test.describe("登録した後の変更と解除", () => {
         "ndf_homes.list": listOf([
           { github_repo: "acme/notes", mark: "current", empty: false, private: true },
         ]),
+        ...replies,
       },
     });
     world.replies["session_containers.stop"] = () => {
@@ -213,6 +215,47 @@ test.describe("登録した後の変更と解除", () => {
     await expect(dialog.locator('[data-part="lost-sessions"]')).toContainText("採用の見直し");
     await dialog.getByRole("button", { name: "登録を解除" }).click();
     await expect(page.locator('[data-section="work-register"]')).toBeVisible();
+  });
+
+  test.describe("設定の控え（#2121）", () => {
+    const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+    const backup = (state: string) => ({ ok: true, item: { ...backupDoc.normal[0]!.item, project_id: PROJECT, commit: COMMIT, backup: { state, written_at: "2026-01-02T03:04:00.000Z" } } });
+    const flag = (on: boolean) => ({ ok: true, item: { flags: [{ name: "settings_backup", on }] } });
+    const section = (page: Page) => page.locator('[data-section="work-backup"]');
+
+    test("ほかで変わった控えを知らせ、確かめてから上書きすると、まだ書いていない状態に変わる", async ({ page }) => {
+      const world = await openRegistered(page, [], { "feature_flags.get": flag(true), "settings_backups.get": backup("stopped") });
+      world.replies["settings_backups.overwrite"] = () => {
+        world.replies["settings_backups.get"] = backup("pending");
+        return { ok: true, item: { project_id: PROJECT } };
+      };
+      await expect(section(page)).toContainText("ほかで変わった控えがあります");
+      await expect(section(page).locator("time")).toHaveAttribute("datetime", "2026-01-02T03:04:00.000Z");
+      await expect(section(page).getByRole("button", { name: "取り込む" })).toHaveCount(0);
+      await noOverflow(page);
+      const overwrite = section(page).getByRole("button", { name: "こちらで上書きする" });
+      const dialog = page.getByRole("dialog");
+      // やめれば、何も送らない
+      await overwrite.click();
+      await expect(dialog).toContainText("ほかで書いた控えにだけある設定は消えます");
+      await dialog.getByRole("button", { name: "キャンセル" }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(sent(world, "settings_backups.overwrite")).toEqual([]);
+
+      await overwrite.click();
+      await dialog.getByRole("button", { name: "こちらで上書きする" }).click();
+      await expect(section(page).locator('[data-backup-state="pending"]')).toBeVisible();
+      await expect(overwrite).toHaveCount(0);
+      expect(sent(world, "settings_backups.overwrite")).toEqual([expect.objectContaining({ project_id: PROJECT, commit: COMMIT })]);
+    });
+
+    test("トグルが Off の間は、控えの欄を出さず、控えの操作を呼ばない", async ({ page }) => {
+      const world = await openRegistered(page, [], { "feature_flags.get": flag(false), "settings_backups.get": backup("stopped") });
+      await expect(page.locator('[data-section="work-now"]').getByRole("link", { name: "acme/notes" })).toBeVisible();
+      await expect.poll(() => sent(world, "feature_flags.get").length).toBeGreaterThan(0);
+      await expect(section(page)).toHaveCount(0);
+      expect(world.calls.filter((c) => c.name.startsWith("settings_backups."))).toEqual([]);
+    });
   });
 
   // 変更の後は、指す先が別のプロジェクトになる。テーマの一覧もセッションの始まりも、送られたプロジェクトで答える

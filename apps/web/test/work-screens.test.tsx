@@ -1,8 +1,10 @@
 import githubDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
+import backupDoc from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
@@ -67,12 +69,14 @@ const settle = async () => {
 
 const installation = (over: Row) => ({ ...((githubDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items[0] as Row), state: "active", repositories: ["acme/notes", "acme/web"], private_repositories: ["acme/notes"], readers: null, ...over });
 
-async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED) {
+async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED, isBackupOn = false) {
   const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), ...handlers });
   const { host } = render(
-    <SessionFeedContext value={feed}>
-      <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
-    </SessionFeedContext>,
+    <FeatureFlagsContext value={new Map([["settings_backup", isBackupOn]])}>
+      <SessionFeedContext value={feed}>
+        <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
+      </SessionFeedContext>
+    </FeatureFlagsContext>,
     {},
     "/me?item=work",
   );
@@ -201,6 +205,75 @@ describe("今の ndf-home と登録の解除", () => {
     click(buttonNamed(host, "登録を解除"));
     await settle();
     expect(host.querySelector('[data-section="work-now"] [role="alert"]')?.textContent).toContain("動いているセッションがあるため");
+  });
+});
+
+describe("設定の控えの状態", () => {
+  const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  const backup = (state: string, written_at: string | null = "2026-01-02T03:04:00.000Z", commit = COMMIT) => ({ ok: true, item: { ...((backupDoc as unknown as { normal: { item: Row }[] }).normal[0]!.item), commit, backup: { state, written_at } } });
+  const open = (get: () => unknown, over: Record<string, (item: Row) => unknown> = {}, isOn = true) =>
+    openWork({ "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!, "settings_backups.get": get, ...over }, frameOf(true), PROJECT, () => {}, NO_FEED, isOn);
+  const section = (host: HTMLElement) => host.querySelector('[data-section="work-backup"]');
+  const stateOf = (host: HTMLElement) => section(host)?.querySelector("[data-backup-state]")?.getAttribute("data-backup-state");
+  const dialog = () => document.querySelector("dialog");
+  const sent = (calls: { name: string; item: Row }[]) => calls.filter((c) => c.name === "settings_backups.overwrite").map((c) => c.item);
+  const OVERWRITE = "こちらで上書きする";
+
+  it("トグルが Off なら、欄を出さず、控えの操作を呼ばない", async () => {
+    const { host, calls } = await open(() => backup("stopped"), {}, false);
+    expect(section(host)).toBeNull();
+    expect(calls.filter((c) => c.name.startsWith("settings_backups."))).toEqual([]);
+  });
+
+  it("ndf-home を登録する前は、トグルが On でも読まない", async () => {
+    const { host, calls } = await openWork({}, frameOf(false), null, () => {}, NO_FEED, true);
+    expect(section(host)).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it.each(["pending", "written"])("%s なら、状態と書いた時刻だけを出し、上書きの入口を出さない", async (state) => {
+    const { host } = await open(() => backup(state));
+    expect(stateOf(host)).toBe(state);
+    expect(section(host)?.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-02T03:04:00.000Z");
+    expect(buttonNamed(host, OVERWRITE)).toBeUndefined();
+  });
+
+  it("1 度も書いていなければ、時刻を出さない", async () => {
+    const { host } = await open(() => backup("pending", null));
+    expect(stateOf(host)).toBe("pending");
+    expect(section(host)?.querySelector("time")).toBeNull();
+  });
+
+  it("止まった控えは、確かめてから、見た控えのコミットで上書きし、状態を読み直す", async () => {
+    let state = "stopped";
+    const { host, calls } = await open(() => backup(state), { "settings_backups.overwrite": () => ((state = "pending"), { ok: true, item: { project_id: PROJECT } }) });
+    expect(section(host)?.textContent).toContain("ほかで変わった控えがあります");
+    expect(buttonNamed(host, "取り込む")).toBeUndefined();
+    click(buttonNamed(host, OVERWRITE));
+    expect(sent(calls)).toEqual([]);
+    click(buttonNamed(dialog()!, OVERWRITE));
+    await settle();
+    expect(sent(calls)).toEqual([expect.objectContaining({ project_id: PROJECT, commit: COMMIT })]);
+    expect(stateOf(host)).toBe("pending");
+  });
+
+  it("見た後に控えが変わって断られたら、理由を出し、読み直したコミットでもう一度選べる", async () => {
+    const NEXT = "f".repeat(40);
+    let commit = COMMIT;
+    const { host, calls } = await open(() => backup("stopped", null, commit), { "settings_backups.overwrite": () => ((commit = NEXT), { ok: false, status: 409, reason: "state_mismatch" }) });
+    for (const _ of [1, 2]) {
+      click(buttonNamed(host, OVERWRITE));
+      click(buttonNamed(dialog()!, OVERWRITE));
+      await settle();
+    }
+    expect(section(host)?.querySelector('[role="alert"]')?.textContent).toContain("上書きしませんでした");
+    expect(sent(calls).map((item) => item["commit"])).toEqual([COMMIT, NEXT]);
+  });
+
+  it("控えを読めなければ、状態の代わりに理由を出す", async () => {
+    const { host } = await open(() => ({ ok: false, status: 409, reason: "repository_not_private" }));
+    expect(stateOf(host)).toBeUndefined();
+    expect(section(host)?.querySelector('[data-reason="repository_not_private"]')).not.toBeNull();
   });
 });
 

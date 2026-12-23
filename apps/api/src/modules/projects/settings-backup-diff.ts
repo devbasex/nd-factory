@@ -8,7 +8,8 @@ import { secretPlace, type SettingsItems } from "./settings-backup.ts";
 // 渡すのは、控えの検査を通った項目だけ。今の値も同じ検査を通し、通らない値は「返さない」とだけ示す
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "settings_backups.get" }>;
-export type SettingsBackupResult = Extract<ResultOf<GetOp>, { ok: true }>["item"];
+/** 控えと今の設定の比較。応答の、控えの状態（backup）を除いたもの */
+export type SettingsBackupResult = Omit<Extract<ResultOf<GetOp>, { ok: true }>["item"], "backup">;
 export type Difference = SettingsBackupResult["differences"][number];
 type Refused = SettingsBackupResult["refused"][number];
 
