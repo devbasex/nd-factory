@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>手元の Chrome のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../mission-scenarios/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --bad: light-dark(#b42318, #f97066); --warnbg: light-dark(#fff6da, #2f2812);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 13px }
+button, select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+input[type=checkbox] { min-height: 0; width: 18px; height: 18px; flex: none; margin: 3px 0 0 }
+button { cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+#frame { display: grid; grid-template-columns: 200px minmax(0, 1fr); max-width: 1100px; margin: 0 auto }
+#frame[data-view=phone] { grid-template-columns: minmax(0, 1fr); max-width: 390px }
+nav { padding: 16px 12px; border-right: 1px solid var(--line); background: var(--side); display: grid; gap: 8px; align-content: start }
+nav b { padding: 6px 10px; border-radius: 8px; background: var(--bg) }
+#frame[data-view=phone] nav { display: none }
+main { padding: 16px; display: grid; gap: 14px; align-content: start; max-width: 760px }
+.card, .window { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.window { border: 2px solid var(--mute); box-shadow: 0 8px 24px #0003 }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.msg { padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line) }
+.msg.me { background: var(--side); justify-self: end; max-width: 85% }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 14px; border: 2px solid var(--pri); border-radius: 12px; background: var(--warnbg) }
+.bar[data-dev] { border-color: var(--bad) }
+.grow { flex: 1 1 200px; display: grid }
+.tag { justify-self: start; padding: 0 10px; border-radius: 10px; border: 1px solid var(--bad); color: var(--bad); font-weight: 600; font-size: 13px }
+.items { list-style: none; padding: 0; display: grid; gap: 10px }
+.items li, .items label { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start }
+.note { padding: 10px 14px; border-radius: 12px; background: var(--warnbg) }
+.ok { color: var(--ok); font-weight: 600 }
+@media (max-width: 639px) { #frame { grid-template-columns: minmax(0, 1fr) } nav { display: none } button { min-height: 44px } .acts button { flex: 1 1 auto } }
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="first">初めて</option><option value="pick">範囲を選ぶ窓</option><option value="saved">保存した Chrome</option><option value="on">つないでいる間</option><option value="settings">設定</option><option value="admin">SaaS 管理</option></select></label>
+<label>開発者モード <select id="dev"><option value="off">Off</option><option value="on">On</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<div id="frame"><nav aria-label="セッション"><small>セッション</small><b>acme-web の開発</b><small>設定</small></nav><main id="main"></main></div>
+<script type="module">
+const query = new URLSearchParams(location.search);
+const $ = (selector) => document.querySelector(selector);
+const main = $('#main');
+const pick = (id, fallback) => { const el = $('#' + id); el.value = query.get(id) ?? fallback; if (el.selectedIndex < 0) el.value = fallback; return el.value; };
+const scene = pick('scene', 'first');
+const dev = pick('dev', 'off') === 'on';
+$('#frame').dataset.view = pick('view', 'pc');
+if (pick('color', '')) document.documentElement.dataset.theme = $('#color').value;
+for (const id of ['scene', 'dev', 'view', 'color']) $('#' + id).onchange = () => { query.set(id, $('#' + id).value); location.search = query.toString(); };
+
+// owned は、開発者モードのほかでは選べないページ
+const TABS = [
+  { id: 'staging', title: '注文の一覧 - Acme', origin: 'https://staging.example.com' },
+  { id: 'docs', title: 'Acme の資料', origin: 'https://docs.example.com' },
+  { id: 'nd', title: 'nd-factory', origin: 'https://nd.example.com', owned: 'nd-factory のページは操作できません' },
+  { id: 'github', title: 'Pull requests - acme/acme-web', origin: 'https://github.com', owned: 'GitHub のページは操作できません' },
+];
+const chromes = [
+  { id: 'mac', name: 'macOS の Chrome', state: 'この PC', used: '今日', origins: 'staging.example.com' },
+  { id: 'win', name: 'Windows の Chrome', state: 'フロントが開いていません', used: '12 月 20 日', origins: 'staging.example.com・docs.example.com', off: true },
+];
+const projects = [{ id: 'nd', name: 'nd-factory', on: dev }, { id: 'web', name: 'acme-web', on: false }];
+const history = [];
+const S = { step: { first: 'install', pick: 'pick', saved: 'saved', on: 'on' }[scene], origins: ['staging.example.com'], tabs: 1, log: [], paused: false };
+
+const draw = () => { main.innerHTML = VIEWS[scene === 'settings' || scene === 'admin' ? scene : 'chat'](); main.querySelectorAll('[data-act]').forEach((el) => { el.onclick = () => { ACTS[el.dataset.act](el.dataset.id); draw(); }; }); };
+const go = (step, text) => () => { S.step = step; if (text) S.log.push(text); };
+const devTag = () => (dev ? '<span class="tag">開発者モード</span>' : '');
+
+const CARDS = {
+  install: () => `<section class="card" aria-label="Chrome への接続"><h2>この Chrome に拡張機能を追加してください</h2>
+    <p>追加は 1 回だけです。次からは「つなぐ」を押すだけでつながります。</p>
+    <ol><li>「Chrome ウェブストアを開く」を押し、「Chrome に追加」を選びます</li><li>このページに戻り、拡張機能のアイコンから「この nd-factory を使う」を選びます</li></ol>
+    <p class="note">追加のときに、すべてのサイトのデータを読み取れるという警告が出ます。実際に操作できるのは、あとで選ぶタブとサイトだけです。</p>
+    <div class="acts"><button class="pri" data-act="store">Chrome ウェブストアを開く</button><button data-act="manual">拡張機能を使わずにつなぐ</button></div></section>`,
+  manual: () => `<section class="card" aria-label="手の操作でつなぐ"><h2>拡張機能を使わずにつなぐ</h2><p>専用の Chrome を起動するコマンドと、PC までの経路の設定を、会話で順に案内します。</p><div class="acts"><button class="pri" data-act="back">拡張機能の追加に戻る</button></div></section>`,
+  ask: () => `<section class="card" aria-label="Chrome への接続"><h2>AI が Chrome の操作を求めています</h2>${devTag()}
+    <p>目的: 注文の一覧の表示を確認する<br>サイト: staging.example.com</p><p class="ok">拡張機能を追加しました</p>
+    <div class="acts"><button class="pri" data-act="choose">範囲を選ぶ</button><button data-act="refuse">つながない</button></div></section>`,
+  pick: () => `<section class="window" aria-label="拡張機能の窓"><small>拡張機能の窓（このページの外に出ます）</small><h2>AI が操作できる範囲</h2>${devTag()}
+    <p>選んだサイトでは、ログイン中のあなたとして、あなたができることをすべて操作できます。</p>
+    <h3>新しく開くタブ</h3><p>「nd-factory」のグループに開きます。サイト: staging.example.com</p>
+    <h3>いま開いているタブも操作する</h3>
+    <ul class="items">${TABS.map((tab) => { const locked = tab.owned && !dev; return `<li><label><input type="checkbox" value="${tab.id}"${locked ? ' disabled' : ''}><span>${tab.title}<br><small>${locked ? tab.owned : tab.origin}</small></span></label></li>`; }).join('')}</ul>
+    <div class="acts"><button class="pri" data-act="allow">許可してつなぐ</button><button data-act="refuse">つながない</button></div></section>`,
+  saved: () => `<section class="card" aria-label="Chrome への接続"><h2>AI が Chrome の操作を求めています</h2>${devTag()}
+    <p>目的: 注文の一覧の表示を確認する<br>サイト: staging.example.com（前に許可したサイト）</p>
+    <ul class="items">${chromes.map((c) => `<li><span class="grow">${c.name}<small>${c.state}</small></span><button ${c.off ? 'disabled' : 'class="pri"'} data-act="connect" data-id="${c.id}">つなぐ</button></li>`).join('')}</ul>
+    <div class="acts"><button data-act="choose">範囲を変える</button><button data-act="refuse">つながない</button></div></section>`,
+  on: () => '<p class="msg">注文の一覧を開きました。表の見出しがずれているので、直す所を調べます。</p>',
+  off: () => '<section class="card" aria-label="Chrome への接続"><h2>Chrome から切断しました</h2><div class="acts"><button class="pri" data-act="again">つなぎ直す</button></div></section>',
+  refused: () => '<section class="card" aria-label="Chrome への接続"><h2>つなぎませんでした</h2><p>AI には、つながないことを伝えました。</p></section>',
+};
+const bar = () => `<div class="bar" role="status"${dev ? ' data-dev' : ''}><span class="grow"><b>${S.paused ? 'あなたが操作中です。AI の操作を止めています' : `AI が Chrome を操作できます${dev ? '（開発者モード）' : ''}`}</b><small>${S.origins.join('・')} / タブ ${S.tabs}</small></span>
+  <button data-act="pause">${S.paused ? 'AI に戻す' : '自分で操作する'}</button><button class="pri" data-act="cut">切断</button></div>${dev ? '<p class="note">nd-factory のページも操作できます。AI の操作は「開発者モードの AI の操作」と記録します。</p>' : ''}`;
+
+const VIEWS = {
+  chat: () => `<h1>acme-web の開発</h1>${S.step === 'on' ? bar() : ''}<p class="msg me">注文の一覧の表示を、私の Chrome で確認して</p>${S.log.map((text) => `<p class="ok">${text}</p>`).join('')}${CARDS[S.step]()}`,
+  settings: () => `<h1>アカウント</h1><section class="card" aria-label="手元の Chrome"><h2>手元の Chrome</h2><small>セッションの AI が操作できる Chrome です。Cookie やページの中身は保存しません。</small>
+    ${chromes.length ? `<ul class="items">${chromes.map((c) => `<li><span class="grow"><b>${c.name}</b><small>${c.state} / 最後に使った日: ${c.used}</small><small>許可したサイト: ${c.origins}</small></span><button data-act="remove" data-id="${c.id}" aria-label="${c.name} を削除">削除</button></li>`).join('')}</ul>` : '<p>登録した Chrome はありません。会話で Chrome の操作を頼むと、追加できます。</p>'}</section>`,
+  admin: () => `<h1>SaaS 管理</h1><section class="card" aria-label="開発者モード"><h2>開発者モード</h2><p>On にしたプロジェクトでは、あなたのセッションの AI が、つないだ Chrome で nd-factory と GitHub のページも操作できます。承認や設定の確定も押せます。ほかのメンバーのセッションには効きません。</p>
+    <ul class="items">${projects.map((p) => `<li><span class="grow"><b>${p.name}</b></span><button role="switch" aria-checked="${p.on}" aria-label="${p.name} の開発者モード" data-act="toggle" data-id="${p.id}"${p.on ? ' class="pri"' : ''}>${p.on ? 'On' : 'Off'}</button></li>`).join('')}</ul></section>
+    <section class="card" aria-label="監査ログ"><h2>監査ログ</h2>${history.length ? `<ul class="items">${history.map((text) => `<li>${text}</li>`).join('')}</ul>` : '<small>まだありません</small>'}</section>`,
+};
+const connected = () => { S.step = 'on'; S.paused = false; S.log = ['Chrome につなぎました']; };
+const ACTS = {
+  store: go('ask'), manual: go('manual'), back: go('install'), choose: go('pick'), refuse: go('refused'), again: connected, connect: connected, cut: () => { S.step = 'off'; S.log = []; },
+  allow: () => { const chosen = [...main.querySelectorAll('input:checked')].map((el) => TABS.find((tab) => tab.id === el.value)); S.origins = [...new Set(['staging.example.com', ...chosen.map((tab) => new URL(tab.origin).host)])]; S.tabs = 1 + chosen.length; connected(); },
+  pause: () => { S.paused = !S.paused; },
+  remove: (id) => chromes.splice(chromes.findIndex((c) => c.id === id), 1),
+  toggle: (id) => { const p = projects.find((one) => one.id === id); p.on = !p.on; history.unshift(`あなた: ${p.name} の開発者モード ${p.on ? 'Off → On' : 'On → Off'}`); },
+};
+draw();
+</script>
+</body>
+</html>
