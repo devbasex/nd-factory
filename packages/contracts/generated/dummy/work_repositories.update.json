@@ -1,0 +1,95 @@
+{
+  "operation": "work_repositories.update",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000c011",
+        "new_repo_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000c012"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_not_solo"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "work_repository_exists"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "primary_repository_taken"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_document_place"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "credential_rotation_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "sessions_not_stopped"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

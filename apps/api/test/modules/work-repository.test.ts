@@ -14,6 +14,7 @@ import { messageText, type Message } from "../../src/modules/notices/text.ts";
 import { type GithubApp, GithubContentsError } from "../../src/modules/projects/github-app.ts";
 import { usersGetHandler } from "../../src/modules/users/profile.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
+import { settingsBackupGet, settingsBackupUpdate, settingsBackupWanted } from "../../src/modules/local/settings-backups.ts";
 import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
 
 // ndf-home のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
@@ -145,11 +146,12 @@ describe("ndf-home のリポジトリの登録", () => {
   });
 });
 
+const primaryOf = async (w: Awaited<ReturnType<typeof setup>>["w"], project_id: string) => (await w.read(human(OWNER), "repositories.list", { project_id })).items[0]!;
+
 describe("ndf-home の登録の解除", () => {
-  const repoOf = async ({ w, me, project }: Awaited<ReturnType<typeof registered>>) => String((await w.read(me, "repositories.list", { project_id: project })).items[0]!["repo_id"]);
   const removing = async (over: Partial<Fake> = {}) => {
     const s = await registered(over);
-    const repo_id = await repoOf(s);
+    const repo_id = String((await primaryOf(s.w, s.project))["repo_id"]);
     return { ...s, repo_id, remove: (who: Parameters<typeof s.w.read>[0] = s.me) => s.w.read(who, "work_repositories.delete", { project_id: s.project, repo_id }) };
   };
   const mission = { theme_id: thm(1), web: false, mission: true } as const;
@@ -216,6 +218,158 @@ describe("ndf-home の登録の解除", () => {
     const agent = { ...delegation(OWNER), scope: { projectIds: [PRJ], operations: "read", localMachines: true } } as ReturnType<typeof delegation>;
     expect((await w.read(agent, "session_containers.list", {})).items).toEqual([]);
     expect((await w.read(me, "session_containers.list", {})).items).toHaveLength(1);
+  });
+});
+
+describe("別のリポジトリへの変更", () => {
+  const PLANS = "acme/plans";
+  const changing = async (over: Partial<Fake> = {}) => {
+    const s = await registered(over);
+    const repo_id = String((await primaryOf(s.w, s.project))["repo_id"]);
+    const change = (github_repo = PLANS, who: Parameters<typeof s.w.read>[0] = s.me) => s.w.read(who, "work_repositories.update", { project_id: s.project, repo_id, github_repo });
+    const homeOf = async () => (await s.w.read(s.me, "projects.list", {})).items.map((p) => p["project_id"]).filter((id) => id !== PRJ);
+    return { ...s, repo_id, change, homeOf };
+  };
+  const mission = { theme_id: thm(1), web: false, mission: true } as const;
+
+  it("指す先が新しいリポジトリになり、前のリポジトリの行は変わらない。元のリポジトリにも戻せる", async () => {
+    const { w, me, team, project, change, homeOf } = await changing();
+    const before = w.table.rows("projects").filter((r) => r["pk"] === `PROJECT#${project}` && String(r["sk"]).startsWith("REPO#"));
+    const result = await change();
+    const next = String(result.item["project_id"]);
+    expect(await homeOf()).toEqual([next]);
+    expect(await primaryOf(w, next)).toMatchObject({ github_repo: PLANS, primary: true, doc_paths: ["."] });
+    expect((await w.read(me, "themes.list", { project_id: next })).items[0]).toMatchObject({ project_id: next, repository: PLANS });
+    expect((await w.read(me, "themes.list", { project_id: project })).ok).toBe(false);
+    expect((await w.read(me, "teams.list", {})).items.filter((t) => t["solo"] === true)).toHaveLength(1);
+    expect(w.table.rows("projects").filter((r) => r["pk"] === `PROJECT#${project}` && String(r["sk"]).startsWith("REPO#"))).toEqual(before);
+    const back = await w.read(me, "work_repositories.update", { project_id: next, repo_id: result.item["new_repo_id"], github_repo: NOTES });
+    expect(back.ok).toBe(true);
+    expect((await w.read(me, "projects.list", {})).items).toContainEqual(expect.objectContaining({ project_id: back.item["project_id"], team_id: team, name: "Notes" }));
+  });
+
+  it("次に始めるミッションのセッションは、新しいリポジトリを使い、前の ndf-home では始められない", async () => {
+    const { w, me, project, change } = await changing();
+    const next = String((await change()).item["project_id"]);
+    w.machine(MCH, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff", "mission"] });
+    const start = (project_id: string) => w.call(me, "consultations.create", { machine_id: MCH, project_id, web: false });
+    expect(await start(project)).toEqual(refusal(404, "not_found"));
+    const started = await start(next);
+    expect(started.ok).toBe(true);
+    expect(w.table.rows("local").filter((r) => r["consultation"] !== undefined).map((r) => [r["project_id"], r["repository"]])).toEqual([[next, PLANS]]);
+  });
+
+  it("設定の控えは、新しいリポジトリへまだ書いていないところからやり直し、前のリポジトリには書かせない", async () => {
+    const { w, fake, change } = await changing();
+    const github = fakeGithub(fake);
+    const machine = { machine_id: MCH, user_id: OWNER };
+    const repositoryToWrite = async () => {
+      expect(await settingsBackupWanted(w.db, machine, w.now.ms)).toBe(true);
+      return (await settingsBackupGet(github, w.db, machine, w.now.ms)).backup;
+    };
+    const before = await repositoryToWrite();
+    await settingsBackupUpdate(w.db, machine, { digest: before!.digest, outcome: { state: "written", commit: COMMIT, pull_number: 7 } }, w.now.ms);
+    await change();
+    expect([before?.repository, await repositoryToWrite()]).toEqual(["acme/Notes", expect.objectContaining({ repository: PLANS, commit: null })]);
+  });
+
+  it("操作の記録に、前と後のリポジトリの ID を残す", async () => {
+    const { w, repo_id, change } = await changing();
+    const { item } = await change();
+    const audits = w.table.rows("audit").filter((r) => r["operation"] === "work_repositories.update");
+    expect(audits.some((r) => [repo_id, item["new_repo_id"]].every((id) => (r["target_ids"] as unknown[]).includes(id)))).toBe(true);
+  });
+
+  it.each([
+    ["acme/unknown", "repository_not_allowed"],
+    ["acme/open", "repository_not_private"],
+    ["acme/web", "repository_in_project"],
+    [NOTES, "repository_in_project"],
+  ])("%s への変更は、登録と同じ理由 %s で断り、今の登録を残す", async (github_repo, reason) => {
+    const { project, change, register, homeOf } = await changing();
+    expect(await change(github_repo)).toEqual(refusal(409, reason));
+    expect(await homeOf()).toEqual([project]);
+    // 今の登録が無ければ、登録も同じ理由で断る（今の ndf-home は登録の側では断る理由が無い）
+    if (github_repo !== NOTES) {
+      const fresh = await setup();
+      expect(await fresh.register(github_repo)).toEqual(refusal(409, reason));
+    }
+    expect(await register(github_repo)).toEqual(refusal(409, "work_repository_exists"));
+  });
+
+  it("共有文書の置き場にしているリポジトリへは、登録と同じ理由で変えない", async () => {
+    const s = await changing();
+    const place = (w: typeof s.w) => {
+      const row = w.table.rows("projects").find((r) => r["pk"] === `PROJECT#${PRJ}` && r["sk"] === "PROJECT")!;
+      w.table.seed("projects", { ...row, shared_documents: { github_repo: PLANS, installation_id: 1001 } });
+    };
+    place(s.w);
+    expect(await s.change()).toEqual(refusal(409, "repository_is_document_place"));
+    const fresh = await setup();
+    place(fresh.w);
+    expect(await fresh.register(PLANS)).toEqual(refusal(409, "repository_is_document_place"));
+  });
+
+  it("GitHub に確かめられなければ変えない（I38）", async () => {
+    const { fake, project, change, homeOf } = await changing();
+    fake.unreachable = true;
+    expect((await change()).ok).not.toBe(true);
+    expect(await homeOf()).toEqual([project]);
+  });
+
+  it("GitHub で名前を変えた今のリポジトリも、登録されているものとして断る", async () => {
+    const { w, project, change, homeOf } = await changing();
+    const row = w.table.rows("projects").find((r) => r["pk"] === `PROJECT#${project}` && String(r["sk"]).startsWith("REPO#"))!;
+    w.table.seed("projects", { ...row, github_repo: "acme/old-name" });
+    expect(await change(NOTES)).toEqual(refusal(409, "repository_in_project"));
+    expect(await homeOf()).toEqual([project]);
+  });
+
+  it.each([
+    ["running", null, false],
+    ["preparing", "image", false],
+    ["stopping", "stop", false],
+    ["failed", "stop", false],
+    ["stopped", null, true],
+  ] as const)("セッションが %s（段階 %s）なら、変えられるかは %s", async (state, step, ok) => {
+    const { w, team, project, change, homeOf } = await changing();
+    w.session({ project_id: project, team_id: team, repository: "acme/Notes", state, step, consultation: mission });
+    const result = await change();
+    if (ok) expect(result.ok).toBe(true);
+    else {
+      expect(result).toEqual(refusal(409, "sessions_not_stopped"));
+      expect(await homeOf()).toEqual([project]);
+    }
+  });
+
+  it("本人のほかには、ndf-home の無いときと同じに答え、変えない（I36）", async () => {
+    const { project, change, homeOf } = await changing();
+    for (const who of [human(MEMBER), human(OUTSIDER)]) expect(await change(PLANS, who)).toEqual(refusal(404, "not_found"));
+    const named = { ...delegation(OWNER), scope: { projectIds: [project], operations: "manage" } } as ReturnType<typeof delegation>;
+    for (const who of [delegation(OWNER), named]) expect((await change(PLANS, who)).ok).not.toBe(true);
+    expect(await homeOf()).toEqual([project]);
+  });
+
+  it("ndf-home でないプロジェクトと、今の登録と違うリポジトリの ID は断る", async () => {
+    const { w, me, project, repo_id } = await changing();
+    for (const target of [{ project_id: PRJ, repo_id }, { project_id: project, repo_id: `repo_${uuid(0x99)}` }]) expect(await w.read(me, "work_repositories.update", { ...target, github_repo: PLANS })).toEqual(refusal(404, "not_found"));
+  });
+
+  it("並んだ変更は片方だけが通り、ndf-home は 1 つのまま", async () => {
+    const { change, homeOf } = await changing();
+    const results = await Promise.all([change(), change()]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await homeOf()).toHaveLength(1);
+  });
+
+  it("前のセッションの会話は読め、再開は理由を返して断る", async () => {
+    const { w, me, team, project, change } = await changing();
+    const session_id = `ses_${uuid(0x65)}` as const;
+    w.session({ session_id, project_id: project, team_id: team, repository: "acme/Notes", state: "stopped", consultation: mission });
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: "organizer-1", name: "main", role: "organizer", started_at: AT, files: {}, next_seq: 1, expire_at: 2_000_000_000 }));
+    await change();
+    expect((await w.read(me, "local_messages.list", { machine_id: MCH, container_id: session_id, session_id: "organizer-1" })).ok).toBe(true);
+    expect(await w.read(me, "session_containers.resume", { machine_id: MCH, session_id })).toEqual(refusal(409, "work_repository_removed"));
   });
 });
 

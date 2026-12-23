@@ -115,6 +115,7 @@ export const STALE_READS = {
   // 退会。この後にサインアウトの手順へ移るので、読み直すページは残らない
   "users.delete": [],
   "work_repositories.create": ["teams.list", "projects.list"],
+  "work_repositories.update": ["users.get", "projects.list", "session_containers.list"],
   "work_repositories.delete": ["users.get", "projects.list", "session_containers.list"],
 } as const satisfies Record<WriteName, readonly ReadName[]>;
 

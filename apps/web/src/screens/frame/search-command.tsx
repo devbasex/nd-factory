@@ -9,9 +9,11 @@ import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
+import type { SideKindId } from "../../ui/panels.ts";
 import { PanelDockContext } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
+import type { SidePane } from "./side-pane.ts";
 
 // ヘッダーの検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
 // ボタンか Ctrl K（macOS は ⌘K）で開き、1 つの入力で探して移る
@@ -24,8 +26,8 @@ export type SearchCommandProps = {
   owned: readonly { team_id: string; name: string }[];
   // そのチームのセッションの一覧にする
   onTeamList: (teamId: string) => void;
-  // 左ペインの開閉。横に並べない幅では null
-  side: { open: boolean; toggle: () => void } | null;
+  // サイドバーの開閉と中身。横に並べない幅では null
+  side: Pick<SidePane, "open" | "kind" | "toggle" | "select"> | null;
 };
 
 export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchCommandProps) {
@@ -38,6 +40,18 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
 
   const shortcut = useShortcut("k", () => setShown("search"));
 
+  // 畳むか中身を替えて、開く前にいた所が見えなくなったら、フォーカスをアクティビティバーのアイコンへ移す
+  const keepFocus = (kind: SideKindId) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-activity-item="${kind}"]`)?.focus();
+    });
+  const showSide = (kind: SideKindId) => {
+    // ほかのタブの後ろに隠れていれば見せる。もう出している中身は畳まない
+    dock?.revealSide();
+    if (side !== null && !(side.open && side.kind === kind)) side.select(kind);
+    keepFocus(kind);
+  };
+
   const pick = ({ go }: Candidate) => {
     if ("to" in go) {
       close();
@@ -45,6 +59,10 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
     } else if ("toggle" in go) {
       close();
       side?.toggle();
+      if (side !== null) keepFocus(side.kind);
+    } else if ("side" in go) {
+      close();
+      showSide(go.side);
     } else if ("layout" in go) {
       close();
       dock?.reset();

@@ -61,7 +61,7 @@ type NewProject = { readonly teamId: Id<"team">; readonly person: Id<"usr">; rea
 
 // プロジェクト・主（先頭）とサブのリポジトリ・最初の割り当ての書き込み。1 つのトランザクションで書く（I1・I3）。
 // チームの別のプロジェクトが主のリポジトリをもうメインにしていれば null
-export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerContext, { teamId, person, name, repositories, docPaths }: NewProject): Promise<{ readonly projectId: Id<"prj">; readonly writes: TransactItem[] } | null> {
+export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerContext, { teamId, person, name, repositories, docPaths }: NewProject): Promise<{ readonly projectId: Id<"prj">; readonly primaryRepoId: Id<"repo">; readonly writes: TransactItem[] } | null> {
   const projectId = newId("prj", deps.clock);
   const claim = await primaryClaim(ctx, { teamId, githubRepo: repositories[0]!.name, projectId });
   if (claim === null) return null;
@@ -84,8 +84,8 @@ export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerConte
     version: 1,
   });
   const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: teamId, confirmed_by: person, confirmed_at: now });
-  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, docPaths).write);
-  return { projectId, writes: [create(project), create(assignment), claim, ...added] };
+  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, docPaths));
+  return { projectId, primaryRepoId: added[0]!.repoId, writes: [create(project), create(assignment), claim, ...added.map(({ write }) => write)] };
 }
 
 export const projectsCreateHandler =

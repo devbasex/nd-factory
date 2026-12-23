@@ -59,6 +59,8 @@ const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; exec ndf --outpu
  * 主リポジトリと同じ場所なら打たず、主リポジトリだという印を返す。主リポジトリの分は IN_REPO で読むので重ねない
  */
 const IN_SUB_REPO = 'cd "$1" || exit 1; if [ "$1" -ef "/work/$ND_RELAY_CONTAINER_NAME" ]; then echo \'{"items":[],"main":true}\'; exit 0; fi; shift; exec ndf --output-format=json "$@"';
+/** クローン（$1）の中で、実行の状態を読む。主リポジトリも同じ形で読む */
+const RUNS_IN_CLONE = 'cd "$1" || exit 1; exec ndf --output-format=json run --status';
 /** `metrics.repos` のうち、実行を読むリポジトリの数の上限（主リポジトリを含む）。1 つごとに `ndf` を 1 回打つため */
 const REPOS_MAX = 4;
 
@@ -380,7 +382,7 @@ type Found<T> = { value: T } | { unread: string };
 
 type Exec = { readonly run: (args: readonly string[]) => Promise<CommandResult | null>; readonly mask: Mask; readonly talks: TalkFacts };
 
-async function readJson(exec: Exec, args: readonly string[]): Promise<Read> {
+async function readJson(exec: Pick<Exec, "run" | "mask">, args: readonly string[]): Promise<Read> {
   const result = await exec.run(args);
   // 時間切れか、docker を起動できない
   if (result === null) return { ok: false, refused: false, reason: "no_reply" };
@@ -502,6 +504,21 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
     return keep ? [{ repo, run }] : [];
   });
   return { value: { runs: newestFirst(runs), main: output.main === true } };
+}
+
+/** `ndf run` が流している実行の状態。CI かほかの Issue のマージの順番を待つ実行も `running` である */
+const FLOWING_RESULTS = new Set(["running", "queued"]);
+const runStateOutput = z.looseObject({ items: z.array(runItemSchema.pick({ name: true, result: true })) });
+
+/**
+ * クローンで `ndf run` が流している Issue の番号。`sh` は、セッションのコンテナの中で sh を打つ。
+ * 流していないことを確かめるのに使うので、1 件でも形が違えば、読めなかったものとして null を返す
+ */
+export async function readFlowingIssues(sh: CommandRunner, clone: string): Promise<ReadonlySet<number> | null> {
+  const run = async (args: readonly string[]): Promise<CommandResult | null> => await sh(args, { timeoutMs: READ_TIMEOUT_MS }).catch(() => null);
+  const read = await readJson({ run, mask: (text) => text }, ["-c", RUNS_IN_CLONE, "sh", clone]);
+  const output = read.ok ? runStateOutput.safeParse(read.json).data : undefined;
+  return output === undefined ? null : new Set(output.items.flatMap(({ name, result }) => (FLOWING_RESULTS.has(result) ? [Number(name.slice(1))] : [])));
 }
 
 /** 1 件を指して読んだ値。steps は工程ごとの経過で、NDF が項目を返さなければ unsupported。talks は会話の要約で、NDF が返さなければ null */

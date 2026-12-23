@@ -10,14 +10,18 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { HomeChoice } from "./ndf-home-choice.tsx";
 import { BlockingSessions, HomeSessionList, homeSessions } from "./ndf-home-sessions.tsx";
 
-// 登録した後の「ndf-home」に出す、今のリポジトリと「登録を解除」（docs/nd-factory/detail/ndf-home-removal.md の「登録の解除」）。
-// 登録し直せば元に戻るので、戻らないもの（止めてあるセッションの再開・この ndf-home のシークレット）があるときだけ確かめる
+// 登録した後の「ndf-home」に出す、今のリポジトリと「別のリポジトリに変更」「登録を解除」（docs/nd-factory/detail/ndf-home-removal.md）。
+// どちらも、登録し直すか変え直せば元に戻るので、戻らないもの（止めてあるセッションの再開・この ndf-home のシークレット）があるときだけ確かめる
 
 type Registered = { repository: ListRow<"repositories.list"> | null; secrets: readonly string[] };
 
 const rejectedKey = (_status: number, reason: string): MessageKey => (reason === "sessions_not_stopped" ? "screens.work.sessions.active" : reasonKey(reason));
+
+/** 今の ndf-home から離れた形。changed の repository は、新しいリポジトリ */
+export type NdfHomeLeft = { kind: "removed" } | { kind: "changed"; repository: string };
 
 type Props = {
   client: RouteClient<"R14">;
@@ -25,15 +29,19 @@ type Props = {
   projectId: string;
   // テーマの一覧と一緒に読んだ、GitHub の今の名前。まだ読めていなければ null で、登録したときの名前を出す
   currentName: string | null;
-  onRemoved: () => void;
+  // ndf-home の、1 人だけのチーム。まだ読めていなければ null
+  teamId: string | null;
+  onLeft: (left: NdfHomeLeft) => void;
 };
 
-export function NdfHomeNow({ client, io, projectId, currentName, onRemoved }: Props) {
+export function NdfHomeNow({ client, io, projectId, currentName, teamId, onLeft }: Props) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const feed = useContext(SessionFeedContext);
   const [pressed, setPressed] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  // 確かめている操作
+  const [confirming, setConfirming] = useState<NdfHomeLeft | null>(null);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed", reload: feed.reload, rejectedKey });
   const spec = useMemo(
     (): ReadSpec<"R14", Registered> => ({
@@ -56,16 +64,25 @@ export function NdfHomeNow({ client, io, projectId, currentName, onRemoved }: Pr
   const { active, stopped } = homeSessions(feed.containers, projectId);
   const name = currentName ?? repository?.github_repo ?? null;
 
-  const remove = () => {
-    setConfirming(false);
-    if (repository !== null) action.run("work_repositories.delete", {}, { ids: { project_id: projectId, repo_id: repository.repo_id } }, "screens.work.remove.done", onRemoved);
+  const leave = (next: NdfHomeLeft) => {
+    setConfirming(null);
+    if (repository === null) return;
+    const ctx = { ids: { project_id: projectId, repo_id: repository.repo_id } };
+    if (next.kind === "removed") action.run("work_repositories.delete", {}, ctx, "screens.work.remove.done", () => onLeft(next));
+    else action.run("work_repositories.update", { github_repo: next.repository }, ctx, { key: "screens.work.change.done", params: { repository: next.repository } }, () => onLeft(next));
   };
-  const press = () => {
+  // 動いているセッションがあれば、止める入口を出して進まない
+  const proceed = (go: () => void) => {
     setPressed(true);
-    if (active.length > 0) return;
-    if (stopped.length + secrets.length > 0) setConfirming(true);
-    else remove();
+    if (active.length === 0) go();
   };
+  const press = (next: NdfHomeLeft) =>
+    proceed(() => {
+      if (stopped.length + secrets.length > 0) setConfirming(next);
+      else leave(next);
+    });
+  const isBlocked = action.busy || repository === null || feed.kind !== "ready";
+  const words = confirming?.kind === "changed" ? "screens.work.change" : "screens.work.remove";
   return (
     <section data-section="work-now" aria-label={t("screens.work.now")}>
       <h2>{t("screens.work.now")}</h2>
@@ -86,7 +103,18 @@ export function NdfHomeNow({ client, io, projectId, currentName, onRemoved }: Pr
         />
       ) : null}
       <p>
-        <Button needsConnection={!io.online()} disabled={action.busy || repository === null || feed.kind !== "ready"} onClick={press}>
+        <Button needsConnection={!io.online()} disabled={isBlocked || teamId === null} aria-expanded={choosing} onClick={() => (choosing ? setChoosing(false) : proceed(() => setChoosing(true)))}>
+          {t("screens.work.change.action")}
+        </Button>
+      </p>
+      <p className="nd-note">{t("screens.work.change.note")}</p>
+      {choosing && teamId !== null ? (
+        <div data-part="home-change">
+          <HomeChoice {...{ client, io, teamId }} current={name} busy={isBlocked} submitLabel="screens.work.change.submit" onPick={(repository) => press({ kind: "changed", repository })} />
+        </div>
+      ) : null}
+      <p>
+        <Button needsConnection={!io.online()} disabled={isBlocked} onClick={() => press({ kind: "removed" })}>
           {t("screens.work.remove.action")}
         </Button>
       </p>
@@ -96,13 +124,13 @@ export function NdfHomeNow({ client, io, projectId, currentName, onRemoved }: Pr
       {action.rejected === "sessions_not_stopped" && active.length > 0 ? null : <ActionNotes action={action} online={io.online()} />}
       <ConfirmDialog
         reason="lost"
-        open={confirming}
-        title={t("screens.work.remove.title")}
-        body={t("screens.work.remove.body")}
-        confirmLabel={t("screens.work.remove.action")}
+        open={confirming !== null}
+        title={t(`${words}.title`)}
+        body={t(`${words}.body`)}
+        confirmLabel={t(`${words}.action`)}
         danger
-        onConfirm={remove}
-        onClose={() => setConfirming(false)}
+        onConfirm={() => confirming !== null && leave(confirming)}
+        onClose={() => setConfirming(null)}
       >
         <HomeSessionList part="lost-sessions" lead="screens.work.remove.sessions" sessions={stopped} />
         {secrets.length === 0 ? null : (

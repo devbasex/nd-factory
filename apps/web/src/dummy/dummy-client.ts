@@ -37,6 +37,7 @@ import ndfHomesList from "@nd-factory/contracts/generated/dummy/ndf_homes.list.j
 import settingsBackupsGet from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
 import themesList from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import workRepositoriesCreate from "@nd-factory/contracts/generated/dummy/work_repositories.create.json";
+import workRepositoriesUpdate from "@nd-factory/contracts/generated/dummy/work_repositories.update.json";
 import workRepositoriesDelete from "@nd-factory/contracts/generated/dummy/work_repositories.delete.json";
 import documentsSearch from "@nd-factory/contracts/generated/dummy/documents.search.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
@@ -253,6 +254,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "documents.history": documentsHistory as DummyDoc,
   "ndf_homes.list": ndfHomesList as DummyDoc,
   "work_repositories.create": workRepositoriesCreate as DummyDoc,
+  "work_repositories.update": workRepositoriesUpdate as DummyDoc,
   "work_repositories.delete": workRepositoriesDelete as DummyDoc,
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,

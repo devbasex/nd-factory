@@ -1707,6 +1707,19 @@ a.nd-settings-head {
     /* 列の端で切れないよう、フォーカスの線を内側に描く */
     outline-offset: -2px;
   }
+  /* 要対応のセッションがあることを示す点。絵の右上に重ねる */
+  .nd-activity-bar > [role="toolbar"] > [data-activity-item="session"] {
+    position: relative;
+  }
+  .nd-activity-dot {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
+    inline-size: var(--space-2);
+    block-size: var(--space-2);
+    border-radius: 50%;
+    background: var(--color-danger-ink);
+  }
   .nd-activity-bar > [role="toolbar"] > button:hover {
     background: var(--color-hover);
   }

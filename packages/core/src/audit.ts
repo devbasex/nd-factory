@@ -29,7 +29,7 @@ export type AuditResult = {
 // 要求の主体でなく、サーバーが自分で決めて行ったこと（同じ問いへの前の答えを送り直すなど）の主体
 export type SystemActor = { readonly kind: "system" };
 
-// 運用者が起こす移行（表の移しの関数。最初の SaaS オーナーを付けるなど）の主体
+// 導入の時の移行（表の移しの関数が流す。最初の SaaS オーナーを付けるなど）の主体
 export type MigrationActor = { readonly kind: "migration" };
 
 export type AuditActor = {

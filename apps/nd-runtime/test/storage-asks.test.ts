@@ -494,10 +494,16 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
   });
 });
 
+/** `ndf run --status` の出力。番号ごとの状態を渡す */
+const runs = (results: Record<number, string> = {}): CommandResult => ok(`${JSON.stringify({ tool: "run", status: "ok", items: Object.entries(results).map(([n, result]) => ({ kind: "issue", name: `#${n}`, result, step: "merge" })) })}\n`);
+
+/** 実行の状態を読めない答え: 打てない・JSON でない・形の違う行が混じる */
+const UNREADABLE: readonly CommandResult[] = [{ code: 1, stdout: "", stderr: "" }, ok("not json"), ok(JSON.stringify({ items: [{ name: "#53" }] }))];
+
 describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
   const names = sessionNames(SES, MACHINE_ID);
   /** 偽の Docker とセッションの中の実行。答えは引数の並びで引き、呼ばれた順を残す */
-  function fakeActions(answers: { sidecar?: boolean; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; remove?: number }) {
+  function fakeActions(answers: { sidecar?: boolean; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
     const calls: string[] = [];
     const docker: CommandRunner = async (args) => {
       calls.push(args.join(" "));
@@ -510,6 +516,8 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     };
     const runnerOf = (sessionId: string, command: string): CommandRunner => async (args) => {
       calls.push(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
+      // 実行の状態は、クローンを最後の引数に渡して読む
+      if (command === "sh" && args.at(-1) === "/work/acme") return answers.runs ?? runs();
       if (command === "sh") return answers.listed ?? ok();
       return { code: answers.remove ?? 0, stdout: "", stderr: "" };
     };
@@ -541,11 +549,56 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     expect(await fakeActions({}).actions.execute({ ...wt, clone: undefined } as StorageCandidate, "remove_worktree")).toBe("changed");
     const done = fakeActions({ listed: row("0", "0") });
     expect(await done.actions.execute(wt, "remove_worktree")).toBe("done");
-    expect(done.calls).toEqual([`${SES}:sh`, `${SES}:git -C /work/acme worktree remove ${wt.name}`]);
+    expect(done.calls).toEqual([`${SES}:sh`, `${SES}:sh`, `${SES}:git -C /work/acme worktree remove ${wt.name}`]);
     expect(await fakeActions({ listed: row("1", "0") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: row("0", "1") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: ok("") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: { code: 1, stdout: row("0", "0").stdout, stderr: "" } }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: row("0", "0"), remove: 1 }).actions.execute(wt, "remove_worktree")).toBe("failed");
+  });
+
+  it("消す直前に ndf run が流し始めているか、実行の状態を読めなければ、作業場所を消さない", async () => {
+    for (const state of [runs({ 40: "running" }), runs({ 40: "queued" }), ...UNREADABLE]) {
+      const pc = fakeActions({ listed: row("0", "0"), runs: state });
+      expect(await pc.actions.execute(wt, "remove_worktree")).toBe("changed");
+      expect(pc.calls.some((c) => c.includes("worktree remove"))).toBe(false);
+    }
+    expect(await fakeActions({ listed: row("0", "0"), runs: runs({ 40: "stopped", 41: "running" }) }).actions.execute(wt, "remove_worktree")).toBe("done");
+  });
+
+  describe("ndf run が流している作業場所を、消す候補に入れない", () => {
+    const path = (n: number) => `/work/acme/.worktrees/run/${n}`;
+    // 変更もプロセスも無い。51 は衝突を解いている間でブランチが外れ、52 は別の場所に開いている
+    const listed = ok([[path(50), "run/50"], [path(51), ""], ["/work/other/tree", "run/52"], [path(53), "run/53"], [path(54), "run/54"]].map(([p, b]) => `w\t/work/acme\t${p}\t10\t0\t0\t0\t${b}`).join("\n"));
+    /** 頼んでから判断に回るまでを、本物の候補集めで流す */
+    const flow = async (state: CommandResult) => {
+      const { actions } = fakeActions({ listed, runs: state });
+      const pc = fakePc([{ session_id: SES, state: "running" }], {});
+      pc.judgeOut = JSON.stringify({ decisions: [{ candidate: candidateId(SES, "worktree", path(53)), operation: "remove_worktree", reason: "変更が無い" }] });
+      const asks = createStorageAsks({ ...pc.deps(), facts: actions.facts });
+      await asks.tick("attention");
+      pc.nowMs += 31 * MIN;
+      await asks.tick("attention");
+      return pc;
+    };
+
+    it("流している（running・queued）ものは依頼にも判断にも入れず、止まった実行と記録の無い作業場所は入れる", async () => {
+      const pc = await flow(runs({ 50: "running", 51: "running", 52: "queued", 53: "stopped" }));
+      for (const text of [pc.sent[0]?.text ?? "", pc.prompts[0] ?? ""]) {
+        for (const name of [path(50), path(51), "/work/other/tree"]) expect(text).not.toContain(name);
+        for (const name of [path(53), path(54)]) expect(text).toContain(name);
+      }
+      expect(pc.executed).toEqual([{ name: path(53), operation: "remove_worktree" }]);
+    });
+
+    it("実行の状態を読めないときは、その事実を添えて頼み、判断が消すと答えても消さない", async () => {
+      for (const state of UNREADABLE) {
+        const pc = await flow(state);
+        expect(pc.sent[0]?.text).toContain("ndf run の状態を読めない");
+        expect(pc.prompts[0]).toContain('"run_unread":true');
+        expect(pc.executed).toEqual([]);
+        expect(pc.lines.filter((l) => l.operation === "refused").map((l) => l.reason)).toEqual(["remove_worktree: not_allowed"]);
+      }
+    });
   });
 });

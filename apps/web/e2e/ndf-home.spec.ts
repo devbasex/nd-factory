@@ -6,7 +6,7 @@ import { firstSetupWorld } from "./support/first-setup.ts";
 import { type LocalWorld, listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// ndf-home を作る・つなぐ・登録を解除する（#1595・#2126。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。セットアップ（R18）と設定の「ndf-home」（R14）の両方から、
+// ndf-home を作る・つなぐ・別のリポジトリに変更する・登録を解除する（#1595・#2126・#2136。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。セットアップ（R18）と設定の「ndf-home」（R14）の両方から、
 // GitHub の新しいリポジトリのページを名前・private・本人のアカウントを埋めて開ける。印のある ndf-home は新しく作らずにつなぎ、
 // 印の無い同じ名前のリポジトリにはつながず、空いている名前で作る
 
@@ -133,7 +133,7 @@ test.describe("設定の「ndf-home」", () => {
   });
 });
 
-test.describe("登録の解除", () => {
+test.describe("登録した後の変更と解除", () => {
   const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
   const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
   const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e421";
@@ -213,5 +213,42 @@ test.describe("登録の解除", () => {
     await expect(dialog.locator('[data-part="lost-sessions"]')).toContainText("採用の見直し");
     await dialog.getByRole("button", { name: "登録を解除" }).click();
     await expect(page.locator('[data-section="work-register"]')).toBeVisible();
+  });
+
+  // 変更の後は、指す先が別のプロジェクトになる。テーマの一覧もセッションの始まりも、送られたプロジェクトで答える
+  test("別のリポジトリに変更すると、テーマの一覧と次のミッションのセッションが新しいリポジトリを使う", async ({ page }) => {
+    const NEXT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f3";
+    const world = await openRegistered(page, []);
+    const set = themesListDoc.normal[0]!.items[0]!;
+    const homes = [
+      { github_repo: "acme/notes", mark: "current", empty: false, private: true },
+      { github_repo: "acme/ndf-home-2", mark: "current", empty: false, private: true },
+    ];
+    world.replies["ndf_homes.list"] = listOf(homes);
+    world.replies["work_repositories.update"] = () => {
+      world.replies["users.get"] = user(NEXT);
+      world.replies["projects.list"] = listOf([{ project_id: NEXT, team_id: SOLO, name: "ndf-home-2", shared_document_repository: null }]);
+      world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022", project_id: NEXT, github_repo: "acme/ndf-home-2", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] }]);
+      world.replies["themes.list"] = listOf([{ ...set, project_id: NEXT, repository: "acme/ndf-home-2", themes: [{ ...set.themes[0]!, name: "新しい側のテーマ" }] }]);
+      return { ok: true, item: { project_id: NEXT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } };
+    };
+    world.replies["consultations.create"] = { ok: true, item: { session_id: SESSION, state: "preparing" } };
+    // 今のリポジトリの名前と、変更と解除の入口が並ぶ
+    await expect(now(page).getByRole("link", { name: "acme/notes" })).toBeVisible();
+    await expect(remove(page)).toBeVisible();
+    await now(page).getByRole("button", { name: "別のリポジトリに変更" }).click();
+    await expect(now(page).locator('[data-part="ndf-home-plan"]')).toContainText("acme/ndf-home-2");
+    await noOverflow(page);
+    await now(page).getByRole("button", { name: "接続する" }).click();
+
+    await expect(page.locator('[data-part="work-changed"]')).toContainText("acme/ndf-home-2");
+    await expect(now(page).getByRole("link", { name: "acme/ndf-home-2" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "新しい側のテーマ" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(sent(world, "work_repositories.update")).toEqual([{ project_id: PROJECT, repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", github_repo: "acme/ndf-home-2" }]);
+
+    await page.getByLabel("短い名前").fill("来期の方針");
+    await page.getByRole("button", { name: "考えはじめる", exact: true }).click();
+    await expect.poll(() => sent(world, "consultations.create").map((item) => item["project_id"])).toEqual([NEXT]);
   });
 });

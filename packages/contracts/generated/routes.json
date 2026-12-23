@@ -358,6 +358,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/work_repositories/update",
+    "operation": "work_repositories.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/work_repositories/delete",
     "operation": "work_repositories.delete",
     "endpoint": "user"
