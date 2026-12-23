@@ -30,6 +30,7 @@ export const STALE_READS = {
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
   "github_requests.answer": ["github_requests.list"],
+  "github_requests.dismiss": ["github_requests.list"],
   "invitations.accept": ["teams.list", "teams.get", "invitations.list", "seats.list", "projects.list"],
   "invitations.create": ["invitations.list"],
   "invitations.delete": ["invitations.list"],

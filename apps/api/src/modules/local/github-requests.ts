@@ -31,6 +31,12 @@ const refuse = (reason: string): HandlerOutput => ({ result: { ok: false, status
 const readRequests = async (db: Db, machineId: string, nowMs: number, sessionId?: string): Promise<GithubRequestRow[]> =>
   (await loadAll<GithubRequestRow>(db, githubRequestCodec, `MACHINE#${machineId}`, sessionId === undefined ? "GITHUB#" : `GITHUB#${sessionId}#`, "local")).map((l) => l.row).filter((row) => !isExpired(row.expire_at, nowMs));
 
+/** 期限の内の依頼 1 件。無ければ null */
+async function readRequest(db: Db, machineId: GithubRequestRow["machine_id"], sessionId: GithubRequestRow["session_id"], requestId: string, nowMs: number): Promise<GithubRequestRow | null> {
+  const row = (await load<GithubRequestRow>(db, githubRequestCodec, githubRequestKey({ machine_id: machineId, session_id: sessionId, request_id: requestId }), "local"))?.row ?? null;
+  return row === null || isExpired(row.expire_at, nowMs) ? null : row;
+}
+
 type Shown = Pick<GithubRequestRow, "state" | "problem" | "updated_at">;
 const shownState = (row: GithubRequestRow, nowMs: number): Shown =>
   row.state === "sending" && nowMs - Date.parse(row.updated_at) >= SEND_UNKNOWN_MS ? { state: "failed", problem: "unknown", updated_at: row.updated_at } : { state: row.state, problem: row.problem, updated_at: row.updated_at };
@@ -44,12 +50,18 @@ const viewOf = (row: GithubRequestRow, nowMs: number) => ({
   publication: row.publication,
   url: row.url,
   created_at: row.created_at,
+  dismissed: row.dismissed === true,
   ...shownState(row, nowMs),
 });
 
-/** 読んだ版を条件に、行の列を書き換える。書くたびに、残す長さを今から数え直す */
-function change(row: GithubRequestRow, set: Partial<GithubRequestRow>, nowMs: number): { readonly next: GithubRequestRow; readonly write: TransactItem } {
-  const patch = { ...set, updated_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + GITHUB_REQUEST_TTL_SECONDS };
+type Change = { readonly next: GithubRequestRow; readonly write: TransactItem };
+
+/** 依頼を進める。書くたびに、残す長さを今から数え直す */
+const change = (row: GithubRequestRow, set: Partial<GithubRequestRow>, nowMs: number): Change =>
+  patchRow(row, { ...set, updated_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + GITHUB_REQUEST_TTL_SECONDS });
+
+/** 読んだ版を条件に、渡した列だけを書き換える */
+function patchRow(row: GithubRequestRow, patch: Partial<GithubRequestRow>): Change {
   const write: TransactItem = {
     table: "local",
     op: "update",
@@ -95,8 +107,8 @@ const answerHandler =
     const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
     if (own === null) return NOT_FOUND;
     const nowMs = ctx.clock.epochMs();
-    const row = (await load<GithubRequestRow>(ctx.db, githubRequestCodec, githubRequestKey({ machine_id: own.machine.machine_id, session_id: own.sessionId, request_id: item.request_id }), "local"))?.row ?? null;
-    if (row === null || isExpired(row.expire_at, nowMs)) return NOT_FOUND;
+    const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
+    if (row === null) return NOT_FOUND;
     const state = item.decision === "allow" ? "allowed" : "denied";
     if (row.state !== "asked" && row.state !== "allowed" && row.state !== "denied") return refuse("state_mismatch");
     if (row.publication === null && item.read !== null) return refuse("read_changed");
@@ -116,9 +128,24 @@ const answerHandler =
     };
   };
 
+const dismissHandler: Handler = async (raw, ctx) => {
+  const item = raw as Pick<Answer, "machine_id" | "session_id" | "request_id">;
+  const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+  if (own === null) return NOT_FOUND;
+  const nowMs = ctx.clock.epochMs();
+  const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
+  if (row === null) return NOT_FOUND;
+  if (shownState(row, nowMs).state !== "failed") return refuse("state_mismatch");
+  if (row.dismissed === true) return { result: { ok: true, item: viewOf(row, nowMs) }, writes: [] };
+  // updated_at は変えない。残す長さが延び、結果の届かない文が送信中に戻って見えるため
+  const { next, write } = patchRow(row, { dismissed: true });
+  return { result: { ok: true, item: viewOf(next, nowMs) }, writes: [write] };
+};
+
 export const githubRequestHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "github_requests.list": listHandler,
   "github_requests.answer": answerHandler(deps),
+  "github_requests.dismiss": dismissHandler,
 });
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
