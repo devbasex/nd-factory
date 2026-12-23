@@ -72,6 +72,18 @@ describe("コンテナの中の nd-settings", () => {
     for (const action of ["apply", "confirm", "revert", "allow"]) expect((await command([action])).code).toBe(2);
   });
 
+  it("チームの作成からセッションの開始までを、番号で指して 1 つの案に出せる。最初の文は 1 文字も変えずに渡す。使い方にも書く", async () => {
+    const changes = [
+      CHANGE,
+      { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/docs" },
+      { kind: "session_create", project_change: 1, machine_id: "mch_01890a5d-ac96-774b-bcce-000000000003", repository: "acme/docs", name: "手引きの最初の版", first_message: "  README を読んでください。\n\n- 章は 3 つまで\n" },
+    ];
+    const planned = await command(["plan", "--file", await planFile({ changes })], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.seen]).toEqual([0, [{ request_id: expect.any(String), changes }]]);
+    const usage = (await command([])).err;
+    for (const word of ["session_create", "team_change", "project_change", "first_message"]) expect(usage).toContain(word);
+  });
+
   it("断られた理由と、断られた変更の番号を出して 1 で終わる。届かなければ、届かなかったことを出す", async () => {
     const file = await planFile({ changes: [CHANGE] });
     const refused = await command(["plan", "--file", file], { result: "refused", reason: "role_insufficient", index: 0 });

@@ -38,11 +38,14 @@ const USAGE = `使い方:
       案のファイルは /tmp に置き、リポジトリの中に置かない
         {"kind": "team_create", "name": <名前>}
         {"kind": "team_rename", "team_id": <ID>, "name": <名前>}
-        {"kind": "project_create", "team_id": <ID>, "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"]}
+        {"kind": "project_create", "team_id": <ID> か "team_change": <番号>, "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"]}
         {"kind": "project_rename", "project_id": <ID>, "name": <名前>}
         {"kind": "account", "display_name"?: <名前>, "locale"?: "ja" | "en", "conversation_language"?: <言語>, "time_zone"?: <IANA の名前>, "color_theme"?: <配色テーマ>}
         {"kind": "machine_team", "machine_id": <ID>, "team_id": <ID>, "use": "on" | "off_keep" | "off_stop"}
         {"kind": "machine_concurrency", "machine_id": <ID>, "container": <数>, "machine": <数か null>}
+        {"kind": "session_create", "project_id": <ID> か "project_change": <番号>, "machine_id": <ID>, "repository": "owner/name", "branch"?: <ブランチ>, "name": <セッションの名前>, "first_message": <最初の文>}
+      team_change・project_change は、同じ案の前にある team_create・project_create の番号（changes の先頭が 0）。まだ無いチームとプロジェクトを、ID の代わりに指す。
+      チームの作成からセッションの開始までを頼まれたら、1 つの案に並べる。session_create は、利用者が名前と最初の文を読んで直し、確定したときに、プロジェクトのセッションを始める
       project_create のリポジトリを GitHub App で登録できるかは、利用者が確定するときに確かめる。断られたら、設定の「チーム > GitHub App 連携」で選ぶよう伝える
       案は何も変えない。利用者が、この会話の「設定の案」を読んで確定したときだけ変わる。表示の好み（言語・対話の言語・時刻帯・配色テーマ）だけを変える 1 件の案は、
       利用者が送った文への返事の中ならその場で変わり、会話に「元に戻す」が出る
@@ -61,6 +64,7 @@ const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   secret_like: "秘密の値の形をした文字があります。秘密の値を案に書かないでください",
   primary_repository_taken: "メインのリポジトリが、ほかのプロジェクトで使われています",
   repository_not_allowed: "GitHub App で選ばれていないリポジトリです。設定の「チーム > GitHub App 連携」で選ぶよう伝えてください",
+  repo_not_in_project: "このプロジェクトに登録していないリポジトリです",
   repository_already_added: "同じリポジトリを 2 回書いています",
   repository_is_work: "ndf-home のリポジトリは、プロジェクトに登録できません",
   repository_is_document_place: "共有文書の置き場のリポジトリは、プロジェクトに登録できません",

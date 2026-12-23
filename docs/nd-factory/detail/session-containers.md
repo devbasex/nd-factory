@@ -54,6 +54,7 @@ flowchart LR
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
+| 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 
 ## 短いセッション ID
@@ -131,7 +132,7 @@ sequenceDiagram
 
 | 操作・経路 | 決まり |
 | --- | --- |
-| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。再開を受けた時刻を `resumed_at` に残して list で返し、フロントはこれより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレット（`secret_ids`）と [クラウドの 1 時間の証明](secrets.md#渡し方) のクラウド（`clouds`）を選び、行に残す（[始めるとき](secrets.md#始めるとき)）。`secret_ids` は、[後から渡した](secrets.md#動いているセッションへ後から渡す)分も含めて list で返す。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
+| `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。再開を受けた時刻を `resumed_at` に残して list で返し、フロントはこれより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレット（`secret_ids`）と [クラウドの 1 時間の証明](secrets.md#渡し方) のクラウド（`clouds`）を選び、行に残す（[始めるとき](secrets.md#始めるとき)）。`create` は、始めた会話へ送る [最初の文](api.md#最初の文) も受ける。`secret_ids` は、[後から渡した](secrets.md#動いているセッションへ後から渡す)分も含めて list で返す。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない。支度の途中の `force` と `resume` は [支度の進みと切り替え](session-restarts.md#支度の進みと切り替え) |
 | `session_containers.rename` | 名前を変える。名前は外せず、`null` と空の名前は形の誤りで断る（[名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)）。指示を残さず世代も進めないので、止めたセッションとマシンとつながっていないセッションも受ける。削除の途中は 409 `state_mismatch`。同じ名前の 2 回目は何も書かない |
 | `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。フロントが見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。[この機能](runtime-update.md#使える機能の知らせ)を知らせない nd ランタイムには 409 `runtime_outdated`。相談のセッションでは 404。結果は `session_containers.list` の `continued_run` で返す。`continued_run` には、指示したときに止まっていた工程と理由（`run_step`・`run_reason`）も残し、フロントは続きがまた止まったときに同じ所で止まったかを見分ける。始める途中で停止か削除を指示すると、続きは失敗として残る |
@@ -162,7 +163,7 @@ sequenceDiagram
 | `repository` | clone する | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `sidecar` | `docker` を使うリポジトリだけ、[作業場所の権限](session-images.md#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed` |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
-| `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
+| `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
 
 相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
@@ -307,39 +308,6 @@ sequenceDiagram
 - サーバーの重ね合わせ（同じ digest をまとめるなど）とフロントの描き方は、このコマンドでは見えない。それは e2e で確かめる
 - `nd-approvals answer`・`escalate`・`escalate-failure`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) が依頼と失敗を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
 - `nd-approvals stats [--days <日数>]` は、[捌きの控え](../glossary.md) とバトラーの会話の記録から、捌きの効果の 4 つの数を出す。数え方は [バトラーに替える](decisions.md#バトラーに替える) の「効果を測る手順」にある
-
-## 自動要約より先に中継を切り替える
-
-長い会話では、Claude Code の自動要約で利用者の指示と決定が落ちうる。引継ぎ文書に残してから新しい文脈で続ける NDF の中継を、先に動かす。
-
-| 動くもの | 動く量 | 扱い |
-| --- | --- | --- |
-| 空いている間の自動要約 | 20 万トークンを超え、最後の要求から約 1 時間 | `hook-install` が `settings.json` に `idleCompaction: false` を入れて止める。利用者が書いた値は変えない |
-| 中継の切り替え | 45 万トークン（運用上限）。判断開始の値の 40 万からは、次の切りどころで切り替える | `session.sh` が、起こす会話（バトラーと工程の AI も）に `NDF_CONTEXT_LIMIT=450000` を渡す（渡さないと、tmux のサーバーに残る前の値を引き継ぐ）。12.7.0 より前か、版を読めない NDF には `350000` を渡す。NDF は、設定 `relay.context_limit` との小さい方を使う |
-| 通常の自動要約 | 約 56.7 万トークン（中継が渡す `--autocompact 600000` の約 3.3 万手前）。渡さない 12.7.0 より前の NDF と、中継を通らない工程の AI では約 36.7 万 | 止めない。中継が間に合わないときの安全策にする |
-
-`idleCompaction` を入れるのは、コンテナの ID がセッションの ID の形のときだけである。開発コンテナの設定は利用者のものなので、入れない。PC では `hook-install` が動かない。
-
-**NDF は、始めるときと再開するときに、公開のリポジトリの新しい版にする。** nd ランタイムは、Claude Code の起動の前に次の順で打つ。
-
-1. コンテナの中の `session.sh` を、nd ランタイムが持つ今の版に入れ替える。再開は前のイメージのコンテナを使い続けるので、入れ替えないと新しい手順が届かない
-2. `ndf-entry` で、`/usr/local/bin/ndf` を、入っている NDF のプラグインを呼ぶ短いスクリプトにする。`claude-entry` で、`claude` の入口も [案内を差し替えるもの](#セッションの-claude-への案内) にする。1 と 2 だけを root で打つ
-3. `update-ndf` で、プラグインの取得元がイメージの中（`/opt/ai-plugins`）なら公開のリポジトリに替え、プラグインを更新する
-
-| 決まり | 理由 |
-| --- | --- |
-| `ndf` は、イメージの中の版でなく、入っているプラグインを呼ぶ | イメージの中の版を直に指すと、中継の動いている場所がプラグインの導入先と一致せず、自分の更新を飛ばす（`plugin_update` が `skipped`）。プラグインが読めないときだけ、イメージの中の版を呼ぶ |
-| 取得元を公開のリポジトリにする | イメージの中は版が 1 つで、更新しても新しい版が見つからない |
-| 更新できなくても、記録に `session_ndf_not_updated` を残し、今ある版で始める。更新の各コマンドには時間の上限を付け、合わせて 10 分を超えて待たない | GitHub に届かない間も、会話を続けられる |
-| NDF の認証の一時のコンテナは、イメージの中の版のまま使う | ログインのたびに更新を待たせない |
-
-会話に裏の作業が残っている間、中継は切り替えを待つ。会話と分離して動く `ndf run`（`--detach`）は待たない。待つ間も運用上限に達すると、NDF の hook が引継ぎに要るもの以外の道具を止めるので、会話は自動要約の量までほとんど伸びない。hook が止めるのは `.ndf` のあるリポジトリだけで、ほかでは通常の自動要約が先に動きうる。待っていることは、フロントの [会話の量の上限](local-conversation.md#会話の量の上限) の知らせで伝える。
-
-引継ぎ文書は、clone の `.ndf/handoff/` に置く。別のコンテナの新しいセッションへ渡す形は [前のセッションから続ける](session-handoffs.md) にある。
-
-`idleCompaction` は、nd ランタイムを更新すると動いているセッションにも入る。NDF の更新と運用上限は、動いている中継には効かないので、セッションを停止して再開してもらう。
-
-2026-12-16 に、NDF 12.2.9 の入った前のイメージのコンテナで 1〜3 を打ち、12.3.17 になることと、中継が自分の更新の対象を見つけられることを確かめた。要約でなく中継の切り替えが起きることは、実機でまだ確かめていない。
 
 ## 実機で確かめたこと
 
