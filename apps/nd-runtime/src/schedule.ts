@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -99,6 +99,10 @@ export type SendView = {
   resumesDue?: boolean;
   /** 持ち主が進捗のパネルで開いている実行の会話があり、その会話ログを読み直す時刻が来ている。会話と同じく、会話を送らない設定の間は送らない */
   runTalkDue?: boolean;
+  /** 設定の控えを書くよう知らされて、まだ中身を受け取っていない。会話を送らない設定でも受け取る。一時停止の間は偽にして渡す */
+  settingsBackupDue?: boolean;
+  /** まだ送っていない、設定の控えを書いたか止めた結果がある */
+  settingsBackupResultDue?: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -151,6 +155,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["consultationDiffsDue", "consultation_diffs"],
   // 人は待っていない。前のセッションから続けるときに、最新の写しがあればよい
   ["sessionHandoffsDue", "session_handoffs"],
+  ["settingsBackupResultDue", "settings_backup_result"],
+  ["settingsBackupDue", "settings_backup"],
 ];
 
 /** 会話を送る設定のときに、フロントの人が待っているので、会話のチャンクより先に送るもの */
