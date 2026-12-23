@@ -1,10 +1,11 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { chatPanelId, type DockKind, type LayoutForm, type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import type { CarriedPanels } from "./carried-panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
 import type { SidePane } from "./side-pane.ts";
 
-// 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
+// 枠とパネルの配置（panel-layout.tsx）の間の口。枠はパネルの配置で描かない幅でも作るので、Dockview のコードを読まない（型だけを使う）。
 // Dockview は配置を使う幅でだけ遅れて読み込む（docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）
 
 const storage = () => window.localStorage;
@@ -25,8 +26,8 @@ export type PanelDock = {
   readonly bound: () => boolean;
 };
 
-// form は、描いている配置の形
-export type DockState = { api: DockviewApi | null; form: LayoutForm; layout: (api: DockviewApi) => void };
+// form は、描いている配置の形。carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ
+export type DockState = { api: DockviewApi | null; form: LayoutForm; carried: CarriedPanels | null; layout: (api: DockviewApi) => void };
 
 /** パネルを選ぶ。最大化したほかの組の後ろに隠れていれば、最大化をやめる */
 function reveal(api: DockviewApi, panel: IDockviewPanel): void {
@@ -36,7 +37,7 @@ function reveal(api: DockviewApi, panel: IDockviewPanel): void {
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, form: "desktop", layout: () => {} };
+  const state: DockState = { api: null, form: "desktop", carried: null, layout: () => {} };
   return {
     state,
     reset() {
