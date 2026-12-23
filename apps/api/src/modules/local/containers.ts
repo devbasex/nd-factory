@@ -1104,7 +1104,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     if (after === "deleted" && row.consultation !== undefined) await purgeConversation(db, machineId, row.session_id);
     // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
     if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
-    // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
+    // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す。
+    // 再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
     const items: TransactItem[] =
       after === "deleted"
         ? [
@@ -1114,7 +1115,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
             ...(await handoffDeletes(db, row.machine_id, row.session_id)),
             ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
           ]
-        : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at === undefined ? [] : ["restart_at" as const])])];
+        : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at !== undefined && after.state !== undefined ? ["restart_at" as const] : [])])];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = after === "deleted" ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
