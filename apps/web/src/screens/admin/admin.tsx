@@ -142,30 +142,27 @@ function FlagsItem({ client, io }: { client: Client; io: ScreenIo }) {
   );
 }
 
+type FlagUpdate = (values: { level: "global" | "user"; value: "on" | "off" | "unset"; user_id?: string }, version: number | null, done: Parameters<SettingsAction["run"]>[3], onDone?: () => void) => void;
+
+/** フラグの説明。NDF のフラグは、マシンの NDF の定義のまま。定義に無い名前（新しい版が足したフラグ）は、名前だけを出す */
+function flagText({ name, ndf }: Flag, { t, locale }: ReturnType<typeof useI18n>): string {
+  if (ndf !== undefined) return ((locale === "en" ? ndf.description_en : null) ?? ndf.description) || name;
+  const definition = (FEATURE_FLAGS as Readonly<Record<string, { descriptionKey: string }>>)[name];
+  return definition === undefined ? name : t(definition.descriptionKey as MessageKey);
+}
+
 function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Client; io: ScreenIo; action: SettingsAction; online: boolean }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const usersId = useId();
-  const [open, setOpen] = useState(false);
-  const [who, setWho] = useState("");
-  const [value, setValue] = useState<"on" | "off">("on");
-  // NDF のフラグの説明は、マシンの NDF の定義のまま。定義に無い名前（新しい版が足したフラグ）は、名前だけを出す
-  const definition = (FEATURE_FLAGS as Readonly<Record<string, { descriptionKey: string }>>)[flag.name];
   const { ndf } = flag;
-  const text = ndf !== undefined ? ((i18n.locale === "en" ? ndf.description_en : null) ?? ndf.description) || flag.name : definition === undefined ? flag.name : t(definition.descriptionKey as MessageKey);
+  const text = flagText(flag, i18n);
   // どのマシンの NDF の定義にも無いフラグは、値を外すことだけができる
   const locked = ndf?.editable === false;
   const on = flag.global?.on ?? false;
-  const update = (values: { level: "global" | "user"; value: "on" | "off" | "unset"; user_id?: string }, version: number | null, done: Parameters<SettingsAction["run"]>[3], onDone?: () => void) =>
+  const update: FlagUpdate = (values, version, done, onDone) =>
     action.run("saas_flags.update", { level: values.level, value: values.value }, { ids: { name: flag.name, ...(values.user_id === undefined ? {} : { user_id: values.user_id }) }, check: { version } }, done, onDone);
   const setGlobal = (next: "on" | "off" | "unset") =>
     update({ level: "global", value: next }, flag.global?.version ?? null, next === "unset" ? { key: "settings.saas.flags.ndf.unsetDone", params: { name: text } } : { key: "settings.saas.flags.switched", params: { name: text, value: onOff(next === "on") } });
-  const add = async () => {
-    const user = await findUser(client, io, action, who);
-    if (user === null) return;
-    const before = flag.users.find((u) => u.user_id === user.user_id);
-    update({ level: "user", value, user_id: user.user_id }, before?.version ?? null, { key: "settings.saas.flags.added", params: { name: nameOf(user), value: onOff(value === "on") } }, () => setWho(""));
-  };
   return (
     <li className="nd-saas-flag" data-flag={flag.name}>
       <div className="nd-saas-flag-head">
@@ -191,23 +188,7 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
       </div>
       {ndf === undefined ? null : (
         <>
-          {/* 「決めない」と Off は違う（Off はほかのスコープの On も止める）ので、2 択のスイッチにしない */}
-          <SelectField
-            label={t("settings.saas.flags.globalOf", { name: flag.name })}
-            value={flag.global === null ? "unset" : flag.global.on ? "on" : "off"}
-            options={[
-              { value: "unset", label: t("settings.saas.flags.ndf.unset") },
-              { value: "on", label: "On", disabled: locked },
-              { value: "off", label: "Off", disabled: locked },
-            ]}
-            disabled={!online || action.busy || (locked && flag.global === null)}
-            onChange={(v) => setGlobal(v === "on" ? "on" : v === "off" ? "off" : "unset")}
-          />
-          {locked ? (
-            <p className="nd-note" data-part="ndf-locked">
-              {t("settings.saas.flags.ndf.locked")}
-            </p>
-          ) : null}
+          <NdfScope flag={flag} locked={locked} disabled={!online || action.busy} onChange={setGlobal} />
           <NdfReadings readings={ndf.readings} />
         </>
       )}
@@ -217,6 +198,52 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
           {t("settings.saas.flags.opsWarning")}
         </p>
       ) : null}
+      <FlagUsers flag={flag} client={client} io={io} action={action} online={online} locked={locked} update={update} />
+    </li>
+  );
+}
+
+/** NDF のフラグの、全体の値の欄。locked は、値を外すことだけができるか */
+function NdfScope({ flag, locked, disabled, onChange }: { flag: Flag; locked: boolean; disabled: boolean; onChange: (value: "on" | "off" | "unset") => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {/* 「決めない」と Off は違う（Off はほかのスコープの On も止める）ので、2 択のスイッチにしない */}
+      <SelectField
+        label={t("settings.saas.flags.globalOf", { name: flag.name })}
+        value={flag.global === null ? "unset" : flag.global.on ? "on" : "off"}
+        options={[
+          { value: "unset", label: t("settings.saas.flags.ndf.unset") },
+          { value: "on", label: "On", disabled: locked },
+          { value: "off", label: "Off", disabled: locked },
+        ]}
+        disabled={disabled || (locked && flag.global === null)}
+        onChange={(v) => onChange(v === "on" ? "on" : v === "off" ? "off" : "unset")}
+      />
+      {locked ? (
+        <p className="nd-note" data-part="ndf-locked">
+          {t("settings.saas.flags.ndf.locked")}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** 利用者ごとの値。開いて、足すか外す */
+function FlagUsers({ flag, client, io, action, online, locked, update }: { flag: Flag; client: Client; io: ScreenIo; action: SettingsAction; online: boolean; locked: boolean; update: FlagUpdate }) {
+  const { t } = useI18n();
+  const usersId = useId();
+  const [open, setOpen] = useState(false);
+  const [who, setWho] = useState("");
+  const [value, setValue] = useState<"on" | "off">("on");
+  const add = async () => {
+    const user = await findUser(client, io, action, who);
+    if (user === null) return;
+    const before = flag.users.find((u) => u.user_id === user.user_id);
+    update({ level: "user", value, user_id: user.user_id }, before?.version ?? null, { key: "settings.saas.flags.added", params: { name: nameOf(user), value: onOff(value === "on") } }, () => setWho(""));
+  };
+  return (
+    <>
       <Button aria-expanded={open} aria-controls={usersId} onClick={() => setOpen((v) => !v)}>
         {t(open ? "settings.saas.flags.usersClose" : "settings.saas.flags.users")}
       </Button>
@@ -248,7 +275,7 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
           </Button>
         </p>
       </div>
-    </li>
+    </>
   );
 }
 
