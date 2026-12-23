@@ -48,7 +48,7 @@ export type RuntimeRig = {
   writeStatus(id: string, status: unknown): Promise<void>;
   /**
    * 開発コンテナの中で `hook-install` を打ち、その設定の `statusLine` のコマンドを、Claude Code と同じく標準入力に JSON を渡して動かす。
-   * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。NDF のしきい値は、判断開始の値 300k・運用上限 350k を返す。端末に出た文を返す。`env` は、会話の環境変数に足すもの
+   * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。NDF のしきい値は、判断開始の値 400k・運用上限 450k を返す。端末に出た文を返す。`env` は、会話の環境変数に足すもの
    */
   runStatusLine(id: string, input: Record<string, unknown>, env?: Record<string, string>): Promise<string>;
   /** 端末キーを作り、登録し、常駐を始める */
@@ -138,7 +138,7 @@ export async function createRuntimeRig(): Promise<RuntimeRig> {
     await mkdir(join(inside.HOME, ".config", "nd-relay"), { recursive: true });
     await writeFile(join(inside.HOME, ".config", "nd-relay", "container-id"), `${CONTAINER_ID}\n`);
     await mkdir(insideBin, { recursive: true });
-    await writeFile(join(insideBin, "ndf"), `#!/bin/sh\necho '{"metrics":{"decide_from":300000,"limit":350000}}'\n`, { mode: 0o755 });
+    await writeFile(join(insideBin, "ndf"), `#!/bin/sh\necho '{"metrics":{"decide_from":400000,"limit":450000}}'\n`, { mode: 0o755 });
     await mkdir(repo, { recursive: true });
     await git("init", "-q", "-b", "main");
     await git("remote", "add", "origin", "https://github.com/acme/web.git");

@@ -246,7 +246,7 @@ const NDB=new URLSearchParams(location.search).get('nd')=='b';const CT=['アカ�
    sc は置けるスコープ、mg は重ね方（無ければ優先するスコープの値）、ro は画面から変えない理由 */
 const NS={user:'ユーザー',pc:'所有PC',repo:'リポジトリ'},NA=Object.keys(NS);
 const NK=[
-{k:'relay.context_limit',d:'文脈の運用上限。これ以上になると引継ぎへ切り替える',u:'token',min:1,def:350000,sc:NA,ap:'すぐ'},
+{k:'relay.context_limit',d:'文脈の運用上限。これ以上になると引継ぎへ切り替える',u:'token',min:1,def:450000,sc:NA,ap:'すぐ'},
 {k:'relay.max_named',d:'名前付きのセッションを同時に動かす数',u:'本',min:1,max:20,def:6,sc:['pc'],ap:'すぐ'},
 {k:'run.repairs',d:'失敗を自動で直す回数',u:'回',min:0,max:10,def:3,sc:NA,mg:'min',ap:'次の起動から'},
 {k:'run.steps.build.effort',d:'実装の工程で使う推論の強さ',o:['low','medium','high'],sc:NA,ap:'次の工程から'},

@@ -3230,15 +3230,15 @@ describe("session.sh", () => {
   /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く。
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
   const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
-  /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
-  const spawned = async ({ more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<Spawned> => {
+  /** 版 `version` を答える偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
+  const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
     for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
     await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
     // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
     const ndf = `#!/bin/sh
 case "$1 $2" in
-"relay context") echo '{"metrics":{"limit":350000}}' ;;
+"--version ") echo "ndf ${version}" ;;
 ${relaySpawn()}
 "relay account") echo '{"items":[{}]}' ;;
 "relay ls") echo '{"items":[]}' ;;
@@ -3461,14 +3461,31 @@ esac
       expect(split(organizer).guide).not.toContain(BUTLER_HEAD);
     });
 
-    it("start: オーガナイザーとバトラーに、通常の自動要約の動く量（約 36.7 万）より小さい同じ運用上限を渡す（#810・#1900）", async () => {
-      expect((await spawned()).limit).toBe("350000");
-      expect((await spawnedAs("butler"))?.limit).toBe("350000");
+    it("start: オーガナイザーとバトラーに、通常の自動要約の動く量より小さい同じ運用上限を渡す（#810・#1900）", async () => {
+      expect((await spawned()).limit).toBe("450000");
+      expect((await spawnedAs("butler"))?.limit).toBe("450000");
+    });
+
+    it.each([
+      ["12.6.10", "350000"],
+      ["12.7.0", "450000"],
+      ["12.10.0", "450000"],
+      ["13.0.0", "450000"],
+      ["", "350000"],
+    ])("start: NDF の版が「%s」なら運用上限は %s。自動要約の窓を渡さない版と、版を読めないときは上げない（#1958）", async (version, limit) => {
+      expect((await spawned({ version })).limit).toBe(limit);
+      expect((await spawnedAs("butler"))?.limit).toBe(limit);
+    });
+
+    it("start: 前の版で起こした tmux のサーバーに 350,000 が残っていても、新しく起こす会話は 450,000 になる（#1900・#1958）", async () => {
+      await writeFile(join(root, "server-limit"), "350000");
+      expect((await spawned()).limit).toBe("450000");
+      expect((await spawnedAs("butler"))?.limit).toBe("450000");
     });
 
     it("バトラーが先に立っても、後に立つオーガナイザーの運用上限は変わらない（#1900）", async () => {
       expect(await keep([organizerRow(false)])).toBe(0);
-      expect((await spawned()).limit).toBe("350000");
+      expect((await spawned()).limit).toBe("450000");
       expect((await readFile(join(root, "order"), "utf8")).split("\n")[0]).toBe("butler");
     });
 
@@ -3497,7 +3514,7 @@ esac
       const bin = join(root, "bin");
       for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
       if (saved !== null) await writeFile(join(root, ".nd", "consultation"), saved);
-      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n"--version ") echo "ndf 12.7.0" ;;\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
       return await new Promise((resolve) => execFile("bash", [script, "butler"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error) => resolve(error === null ? 0 : Number(error.code))));
     };
@@ -3512,7 +3529,7 @@ esac
       const butler = (await spawnedAs("butler")) as Spawned;
       expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
       expect(split(butler).guide).toContain(BUTLER_HEAD);
-      expect(butler.limit).toBe("350000");
+      expect(butler.limit).toBe("450000");
       expect(await spawnedAs("session")).toBeNull();
     });
 
@@ -3838,6 +3855,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
 echo "$*" >> "${root}/ndf.log"
 [ "$1 $3" != "run --detach" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/run-limit"
 case "$*" in
+"--version") echo "ndf 12.7.0" ;;
 "run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
 "${known} --status") echo '${queue}' ;;
 "${unknown} "*) exit 2 ;;
@@ -3852,7 +3870,7 @@ esac
     const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
     expect(log.filter((line) => line.startsWith("run") && line !== "run --status")).toEqual(["run --stop 567", "run 567 --detach"]);
     // 工程の AI の運用上限も、オーガナイザーと同じ（#1900）
-    expect(await readFile(join(root, "run-limit"), "utf8")).toBe("350000");
+    expect(await readFile(join(root, "run-limit"), "utf8")).toBe("450000");
     // 先に人が止めていた #9 は残さない
     expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
     // 止める前に番号を書いてあり、印を残した後に消す（#886）

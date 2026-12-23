@@ -57,8 +57,8 @@ const claudeInput = (tokens: number, cost: number, fiveHour: number): Record<str
   effort: { level: "high" },
   cost: { total_cost_usd: cost },
   context_window: {
-    context_window_size: 400000,
-    used_percentage: tokens / 4000,
+    context_window_size: 1_000_000,
+    used_percentage: tokens / 10_000,
     current_usage: { input_tokens: 1000, output_tokens: 500, cache_creation_input_tokens: 1000, cache_read_input_tokens: tokens - 2000 },
   },
   rate_limits: { five_hour: { used_percentage: fiveHour }, seven_day: { used_percentage: 12 } },
@@ -72,7 +72,7 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   await expect.poll(() => rig.statuses.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await serveLocal(page, worldFrom(rig));
   await signIn(page, urlOf());
-  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 350k"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 450k"]);
   await expect(bar(page)).toHaveCount(1);
   await expect(page.locator(".nd-local-head")).toContainText("acme/web・main");
   // 入力欄のすぐ下で、1 行に収まる
@@ -87,19 +87,19 @@ test("statusLine のコマンドを動かすと、その値が入力欄のすぐ
   }
   expect(await smallTargets(page)).toEqual([]);
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 350k", "effort high", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", "コンテキスト 252k / 450k", "effort high", "5 時間 31%", "7 日 12%", /前に更新$/, "Claude Code 2.1.0", "アカウント acme-dev"]);
   expect(await fits(page)).toBe(true);
 
   // 会話が進むと、再読み込みなしで置き換わる
-  await rig.runStatusLine(SESSION, claudeInput(340_000, 2.5, 96));
+  await rig.runStatusLine(SESSION, claudeInput(440_000, 2.5, 96));
   await rig.addSession(SESSION, `${humanLine(1)}\n${humanLine(2)}\n`);
-  await expect(bar(page)).toContainText("コンテキスト 340k / 350k（注意）", { timeout: 15_000 });
+  await expect(bar(page)).toContainText("コンテキスト 440k / 450k（注意）", { timeout: 15_000 });
   await expect(bar(page)).toContainText("5 時間 96%（警告）");
   // 月額固定では、API 換算のドルをどこにも出さない（#884）
   await expect(page.locator("body")).not.toContainText("$");
   // 警告の利用上限は、閉じても見える
   await details(page).click();
-  await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 340k \/ 350k（注意）/, /5 時間 96%（警告）/]);
+  await expect(shown(page)).toHaveText(["Opus 5.5", /コンテキスト 440k \/ 450k（注意）/, /5 時間 96%（警告）/]);
 
   await page.locator(page.viewportSize()!.width < 640 ? '[data-nav="list"]' : '[data-nav="home"]').click();
   await expect(page.locator(`[data-local-session="${SESSION}"]`)).toContainText("main");
