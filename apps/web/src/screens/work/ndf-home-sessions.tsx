@@ -12,7 +12,7 @@ import { containerPath, useSessionName } from "../local/session-nav.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 
-// ndf-home の指す先を変える前に見る、その ndf-home のセッション（docs/nd-factory/detail/work-repository.md の「登録の解除」）。
+// ndf-home の指す先を変える前に見る、その ndf-home のセッション（docs/nd-factory/detail/ndf-home-removal.md の「登録の解除」）。
 // 動いているものがあれば、理由・名前・止める入口を出す。止めてあるものは、再開できなくなることと、push していない変更を知らせる
 
 type Container = ListRow<"session_containers.list">;

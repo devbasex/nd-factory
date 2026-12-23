@@ -12,7 +12,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BlockingSessions, HomeSessionList, homeSessions } from "./ndf-home-sessions.tsx";
 
-// 登録した後の「ndf-home」に出す、今のリポジトリと「登録を解除」（docs/nd-factory/detail/work-repository.md の「登録の解除」）。
+// 登録した後の「ndf-home」に出す、今のリポジトリと「登録を解除」（docs/nd-factory/detail/ndf-home-removal.md の「登録の解除」）。
 // 登録し直せば元に戻るので、戻らないもの（止めてあるセッションの再開・この ndf-home のシークレット）があるときだけ確かめる
 
 type Registered = { repository: ListRow<"repositories.list"> | null; secrets: readonly string[] };
