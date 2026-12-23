@@ -4,7 +4,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 
 // パネルの配置（Dockview）で増えた束ねた JS が、性能の目標（docs/nd-factory/detail/web-foundation.md の「性能の目標」。スマートフォンの LCP）に
-// 響かないこと（docs/nd-factory/panel-layout.md の「束ねた JS の量」）。Dockview は配置を使う 1024 px 以上でだけ遅れて読み込むので、
+// 響かないこと（docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）。Dockview は配置を使う 1024 px 以上でだけ遅れて読み込むので、
 // それより狭い幅では、4G 相当の回線で会話を開くまでに読んだ JS に Dockview のコードが無い（増える量が 0）。
 // 1024 px 以上では、Dockview を読み込んで配置を描く（無いことの確かめが、印の文字列の取り違えで素通りしないことも見る）
 
