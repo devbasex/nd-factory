@@ -57,6 +57,16 @@ describe("AppStack の表の移しと版の数えの関数（#88）", () => {
     expect(onAudit.flatMap((s) => list(s.Action)).filter((a) => a !== "dynamodb:Scan" && a !== "dynamodb:GetItem")).toEqual(["dynamodb:PutItem"]);
   });
 
+  it("導入の時の移行のスケジュールが、1 時間ごとに移しの関数だけを起こす（#2127）", () => {
+    const all = resources(template);
+    const schedule = Object.values(all).find((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] === "acme-test-saas-migrate")?.Properties ?? {};
+    expect(schedule["ScheduleExpression"]).toBe("rate(1 hour)");
+    expect(schedule["State"]).toBe("ENABLED");
+    const target = schedule["Target"] as { Arn: { "Fn::GetAtt": [string, string] }; Input: string };
+    expect(all[target.Arn["Fn::GetAtt"][0]]?.Properties?.["FunctionName"]).toBe("acme-test-row-migrate");
+    expect(JSON.parse(target.Input)).toEqual({ scheduled: "saas" });
+  });
+
   it("数えの関数は、表を読むだけで書けない", () => {
     const actions = statementsOf("acme-test-row-census").flatMap((s) => list(s.Action)).filter((a) => a.startsWith("dynamodb:"));
     expect(actions).toEqual(["dynamodb:Scan"]);

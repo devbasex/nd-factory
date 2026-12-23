@@ -96,7 +96,7 @@ const change = z.discriminatedUnion("kind", [
   }),
 ]);
 
-// 記録の主体。人か委任か、運用者が起こした移行か、利用者を作った初めてのサインイン（人として残る）
+// 記録の主体。人か委任か、導入の時の移行か、利用者を作った初めてのサインイン（人として残る）
 const actor = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: displayName }),
   z.strictObject({ kind: z.literal("delegation"), user_id: idOf("usr"), display_name: displayName }),

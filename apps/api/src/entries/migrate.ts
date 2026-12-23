@@ -157,6 +157,16 @@ export type MigrateEvent = {
   readonly refusedByReason: RefusedByReason;
 };
 
+// スケジュールの起動（infra/lib/app-stack.ts の SaasMigrateSchedule）。スケジュールは UUID を作れないので、migrate_id は起点が作る
+export type ScheduledMigrateEvent = { readonly scheduled: "saas" };
+
+// スケジュールの起動を、運用者の起動と同じ形にする。ほかの起動はそのまま返す（形は createMigrateHandler が確かめる）
+export function startEventOf(event: MigrateEvent | ScheduledMigrateEvent, newId: () => string): MigrateEvent {
+  // 空の起動（null）でも投げずに渡し、起動イベントの確かめがログに残す
+  if (event === null || !("scheduled" in event)) return event;
+  return { purpose: event.scheduled, migrate_id: newId(), cursor: null, refused: 0, refusedByReason: {} };
+}
+
 export type MigrateHandlerDeps = Omit<MigrateDeps, "remainingMs"> & {
   // 続きの起動を非同期で起こす（自分の関数を Event の呼び出しで起こす）
   readonly reinvoke: (event: MigrateEvent) => Promise<void>;
