@@ -1,9 +1,10 @@
 import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, NDF_PC_PLACE, type NdfDockerfileChange, ndfPullCodec, ndfPullKey, type NdfPullRow, type NdfRepositoryChange, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId } from "@nd-factory/core/ids";
+import { type Id, newId } from "@nd-factory/core/ids";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { supportsFeature } from "../machines/features.ts";
@@ -11,6 +12,7 @@ import { load, loadAll } from "../projects/rows.ts";
 import { allowedRepository } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
+import { githubReady } from "./ndf-auths.ts";
 import { ndfSettingsViewed, readDefinitions } from "./ndf-settings.ts";
 import { patchedRow } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
@@ -28,17 +30,32 @@ const refuse = (status: number, reason: string): HandlerOutput => ({ result: { o
 const NOT_FOUND = refuse(404, "not_found");
 const expireAt = (ms: number): number => Math.floor(ms / 1000);
 
-export const readPulls = async (db: Db, machineId: string): Promise<NdfPullRow[]> => (await loadAll<NdfPullRow>(db, ndfPullCodec, `MACHINE#${machineId}`, "NDF_PULL#", "local")).map((l) => l.row);
+// この PC のリポジトリの変更と、持ち主の .ndf/ の用意のうち、まだどの PC にも渡していないものと、この PC に渡したもの
+export const readPulls = async (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">): Promise<NdfPullRow[]> => {
+  const read = async (pk: string) => (await loadAll<NdfPullRow>(db, ndfPullCodec, pk, "NDF_PULL#", "local")).map((l) => l.row);
+  const [changes, prepares] = await Promise.all([read(`MACHINE#${machine.machine_id}`), read(`USER#${machine.user_id}`)]);
+  return [...changes, ...prepares.filter((row) => row.machine_id === null || row.machine_id === machine.machine_id)];
+};
 
 const isWaiting = (row: NdfPullRow): boolean => row.state === "pending" || row.state === "handed";
 export const isExpiredPull = (row: NdfPullRow, nowMs: number): boolean => isWaiting(row) && nowMs - Date.parse(row.created_at) >= KEEP_MS;
 
-type Patch = Partial<Pick<NdfPullRow, "state" | "number" | "conflicts" | "dockerfile_conflict" | "problem" | "text">>;
+type Patch = Partial<Pick<NdfPullRow, "machine_id" | "state" | "number" | "conflicts" | "dockerfile_conflict" | "problem" | "text">>;
 // 終えていない変更は、期限が切れたことをフロントで知らせる間も残す
 const patched = (row: NdfPullRow, patch: Patch & Pick<NdfPullRow, "state">, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem =>
   patchedRow(ndfPullKey(row), row.version, { ...patch, expire_at: expireAt(nowMs + (patch.state === "handed" || patch.state === "open" ? 2 * KEEP_MS : KEEP_MS)) }, nowMs, onConflict);
 
 export const withdrawnPull = (row: NdfPullRow, nowMs: number): TransactItem => patched(row, { state: "withdrawn" }, nowMs, "state_mismatch");
+
+const newPull = (clock: Clock, userId: Id<"usr">) => {
+  const now = clock.iso();
+  return { version: 1, change_id: newId("nsc", clock), user_id: userId, state: "pending" as const, number: null, conflicts: [], problem: null, text: "", created_at: now, updated_at: now, expire_at: expireAt(clock.epochMs() + 2 * KEEP_MS) };
+};
+const pullToCreate = (row: Omit<NdfPullRow, "schema_version" | "incarnation">): TransactItem => putIfAbsent({ table: "local", item: rowToCreate(ndfPullCodec, row), onConflict: "fail" });
+
+// プロジェクトにリポジトリを足すときに残す、.ndf/ の用意（#1601。detail/ndf-settings.md の「.ndf/ の用意」）。.ndf/ があるかは、渡した PC がリポジトリを読んで決める
+export const prepareToCreate = (clock: Clock, { userId, projectId, repository }: { readonly userId: Id<"usr">; readonly projectId: string; readonly repository: string }): TransactItem =>
+  pullToCreate({ ...newPull(clock, userId), machine_id: null, project_id: projectId as Id<"prj">, repository, changes: [], prepare: true });
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly place: string; readonly changes: readonly NdfRepositoryChange[]; readonly dockerfile?: NdfDockerfileChange };
 
@@ -79,29 +96,10 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
       if (refusal !== null) return refuse(409, refusal);
     }
   }
-  const now = new Date(nowMs).toISOString();
-  const row = {
-    version: 1,
-    change_id: newId("nsc", ctx.clock),
-    user_id: principal.userId,
-    machine_id: machine.machine_id,
-    project_id,
-    place,
-    repository: allowed.repository.github_repo,
-    changes: [...changes],
-    ...(dockerfile === undefined ? {} : { dockerfile }),
-    state: "pending" as const,
-    number: null,
-    conflicts: [],
-    problem: null,
-    text: "",
-    created_at: now,
-    updated_at: now,
-    expire_at: expireAt(nowMs + 2 * KEEP_MS),
-  };
+  const row = { ...newPull(ctx.clock, principal.userId), machine_id: machine.machine_id, project_id: container.project_id, place: container.session_id, repository: allowed.repository.github_repo, changes: [...changes], ...(dockerfile === undefined ? {} : { dockerfile }) };
   return {
     result: { ok: true, item: { change_id: row.change_id, state: row.state } },
-    writes: [putIfAbsent({ table: "local", item: rowToCreate(ndfPullCodec, row), onConflict: "fail" })],
+    writes: [pullToCreate(row)],
     // Dockerfile の変更は、ファイルの場所をキーにして残す。中身は残さない
     auditSettings: [
       ...changes.map(({ key, value, expected }) => ({ scope: "repo" as const, key, action: value === null ? ("remove" as const) : expected === null ? ("add" as const) : ("change" as const) })),
@@ -117,10 +115,23 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
 
 type Owned = Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">;
 
+// .ndf/ の用意のうち、この PC に今は渡せないもの。閉じずに残し、GitHub へのログインか、チームの使用か、ほかの PC を待つ
+async function unpreparable(db: Db, machine: Owned, prepares: readonly NdfPullRow[]): Promise<readonly NdfPullRow[]> {
+  if (prepares.length === 0 || !supportsFeature(machine, "repository_prepare") || !(await githubReady(db, machine.machine_id))) return prepares;
+  const allowed = await Promise.all(prepares.map((row) => allowedRepository(db, machine, row.project_id, row.repository)));
+  return prepares.filter((_, k) => {
+    const found = allowed[k]!;
+    return "reason" in found && (found.reason === "team_not_enabled" || found.reason === "project_transfer_in_progress");
+  });
+}
+
 // 渡す変更と、状態を確かめる Pull Request。前の nd ランタイムには渡さない
 export async function duePulls(db: Db, machine: Owned, nowMs: number): Promise<NdfPullRow[]> {
   if (!supportsFeature(machine, "repository_settings")) return [];
-  const rows = await readPulls(db, machine.machine_id);
+  const all = await readPulls(db, machine);
+  const prepares = all.filter((row) => row.prepare === true && isWaiting(row));
+  const refused = new Set(await unpreparable(db, machine, prepares));
+  const rows = all.filter((row) => !refused.has(row));
   const stale = rows.filter((row) => row.state === "open" && nowMs - Date.parse(row.updated_at) >= RECHECK_MS);
   const viewed = stale.length > 0 && (await ndfSettingsViewed(db, machine.machine_id, nowMs)) !== null;
   return [...rows.filter((row) => isWaiting(row) && !isExpiredPull(row, nowMs)), ...(viewed ? stale : [])].sort((a, b) => (a.change_id < b.change_id ? -1 : 1));
@@ -136,16 +147,16 @@ export async function pullsForMachine(db: Db, machine: Owned, nowMs: number): Pr
       if (isWaiting(row) && allowed.reason !== "project_transfer_in_progress") await writeAtomically(db, [patched(row, { state: "failed", problem: "repo_not_allowed" }, nowMs, "fail")]);
       continue;
     }
-    if (row.state === "pending" && !(await writeAtomically(db, [patched(row, { state: "handed" }, nowMs, "fail")])).ok) continue;
+    if (row.state === "pending" && !(await writeAtomically(db, [patched(row, { state: "handed", ...(row.prepare === true ? { machine_id: machine.machine_id } : {}) }, nowMs, "fail")])).ok) continue;
     const open = row.state === "open";
-    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: open ? row.number : null, changes: open ? [] : row.changes, ...(open || row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile }) });
+    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: open ? row.number : null, changes: open ? [] : row.changes, ...(open || row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile }), ...(open || row.prepare === undefined ? {} : { prepare: row.prepare }) });
   }
   return pulls.length === 0 ? null : { enabled_team_ids: [...new Set(pulls.map((p) => p.team_id))], pulls };
 }
 
 // 渡した変更の結果と、開いている Pull Request の今の状態を残す
-export async function pullResultsCreate(db: Db, machineId: string, results: readonly NdfPullResult[], nowMs: number): Promise<void> {
-  const rows = results.length === 0 ? [] : await readPulls(db, machineId);
+export async function pullResultsCreate(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, results: readonly NdfPullResult[], nowMs: number): Promise<void> {
+  const rows = results.length === 0 ? [] : await readPulls(db, machine);
   for (const { change_id, ...result } of results) {
     const row = rows.find((r) => r.change_id === change_id);
     if (row?.state === "handed") await writeAtomically(db, [patched(row, result, nowMs, "fail")]);

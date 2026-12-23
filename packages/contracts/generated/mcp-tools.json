@@ -3432,7 +3432,7 @@
         "items": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 19,
+          "maxItems": 16,
           "items": {
             "type": "object",
             "properties": {
@@ -20156,6 +20156,7 @@
                 "type": "boolean",
                 "const": true
               },
+
               "item": {
                 "type": "object",
                 "properties": {
@@ -20393,6 +20394,10 @@
                             "write",
                             "remove"
                           ]
+                        },
+                        "prepare": {
+                          "type": "boolean",
+                          "const": true
                         },
                         "state": {
                           "type": "string",

@@ -245,9 +245,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
 // machine_stop はフロントから休ませる・戻す指示の受け取り（#1769。知らせない版のマシンには、指示を渡せない）。
 // runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
+// repository_prepare はプロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -920,8 +921,8 @@ export const ndfSettingsRequest = z.strictObject({});
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
-// 番号があれば、その Pull Request がまだ開いているかだけを確かめる
-export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
+// 番号があれば、その Pull Request がまだ開いているかだけを確かめる。prepare なら、.ndf/ の無いリポジトリへ、NDF に作らせた設定を足す
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional(), prepare: z.literal(true).optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。フロントから 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({

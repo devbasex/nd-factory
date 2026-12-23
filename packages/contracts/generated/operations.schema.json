@@ -41058,6 +41058,10 @@
                           "remove"
                         ]
                       },
+                      "prepare": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "state": {
                         "type": "string",
                         "enum": [

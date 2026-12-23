@@ -170,8 +170,8 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   }
 };
 
-const withdrawPull = async ({ db }: HandlerContext, machineId: string, changeId: string, nowMs: number): Promise<HandlerOutput> => {
-  const row = (await readPulls(db, machineId)).find((r) => r.change_id === changeId);
+const withdrawPull = async ({ db }: HandlerContext, machine: MachineRow, changeId: string, nowMs: number): Promise<HandlerOutput> => {
+  const row = (await readPulls(db, machine)).find((r) => r.change_id === changeId);
   if (row === undefined) return NOT_FOUND;
   if (row.state !== "pending") return STARTED;
   return { result: { ok: true, item: { change_id: row.change_id, state: "withdrawn" } }, writes: [withdrawnPull(row, nowMs)], conflicts: [{ result: STARTED.result }] };
@@ -184,7 +184,7 @@ const withdrawHandler: Handler = async (raw, ctx) => {
   if (machine === null || changeId === null) return NOT_FOUND;
   const nowMs = ctx.clock.epochMs();
   const row = (await readMachineChanges(ctx.db, machine.machine_id)).find((r) => r.change_id === changeId);
-  if (row === undefined) return await withdrawPull(ctx, machine.machine_id, changeId, nowMs);
+  if (row === undefined) return await withdrawPull(ctx, machine, changeId, nowMs);
   if (row.state !== "pending") return STARTED;
   return { result: { ok: true, item: { change_id: row.change_id, state: "withdrawn" } }, writes: [closed(row, { state: "withdrawn" }, nowMs, "state_mismatch")], conflicts: [{ result: STARTED.result }] };
 };
@@ -202,7 +202,7 @@ const getHandler: Handler = async (raw, ctx) => {
     Promise.all(machines.map(async (m) => ({ machine: m, receipt: await readReceipt(ctx.db, m.machine_id) }))),
     readMachineChanges(ctx.db, machine.machine_id),
     loadAll<NdfChangeRow>(ctx.db, ndfChangeCodec, `USER#${userId}`, "NDF_CHANGE#", "local"),
-    readPulls(ctx.db, machine.machine_id),
+    readPulls(ctx.db, machine),
     hiddenContainers(ctx, [machine.machine_id]),
   ]);
   const deliveredOf = (version: number) => {
@@ -226,7 +226,7 @@ const getHandler: Handler = async (raw, ctx) => {
       updated_at: row.updated_at,
     }));
   const shown = pullRows
-    .filter((row) => row.expire_at * 1000 > nowMs && !hidden.has(row.place))
+    .filter((row) => row.expire_at * 1000 > nowMs && (row.place === undefined || !hidden.has(row.place)))
     .sort((a, b) => (a.change_id < b.change_id ? 1 : -1))
     .slice(0, NDF_CHANGES_SHOWN_MAX);
   // Dockerfile の今の中身は大きいので、リポジトリごとに Dockerfile を変えた最も新しい変更にだけ付ける。フロントが読み直すのはそれだけである
@@ -236,6 +236,7 @@ const getHandler: Handler = async (raw, ctx) => {
     repository: row.repository,
     changes: row.changes.map(({ key, value }) => ({ key, value })),
     ...(row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile.content === null ? ("remove" as const) : ("write" as const) }),
+    ...(row.prepare === undefined ? {} : { prepare: row.prepare }),
     state: isExpiredPull(row, nowMs) ? "expired" : row.state,
     number: row.number,
     conflicts: row.conflicts,
@@ -301,7 +302,7 @@ export async function ndfSettingResultsCreate(db: Db, machine: Pick<Owned, "mach
     const item = rowToCreate(ndfUserReceiptCodec, { version: 1, machine_id: machine.machine_id, settings_version: user.version, problem: user.problem, reported_at: new Date(nowMs).toISOString() });
     await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }]);
   }
-  await pullResultsCreate(db, machine.machine_id, request.pulls ?? [], nowMs);
+  await pullResultsCreate(db, machine, request.pulls ?? [], nowMs);
   const rows = request.results.length === 0 ? [] : await readMachineChanges(db, machine.machine_id);
   const results: ("recorded" | "closed")[] = [];
   for (const { change_id, state, current, text } of request.results) {

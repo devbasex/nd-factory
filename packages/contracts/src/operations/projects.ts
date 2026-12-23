@@ -18,14 +18,14 @@ const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
 // projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 6 + 10 = 16 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// 6 + 10 = 16 件と、リポジトリごとの .ndf/ の用意の行の 1 + 10 = 11 件。repositories.add はリポジトリの行・プロジェクトの行・.ndf/ の用意の行・記録の行・冪等の済みの行の 5 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 5 × 17 + 2 = 87 件、repositories.add は 19 × 5 + 2 = 97 件
+// projects.create は 3 × 28 + 2 = 86 件、repositories.add は 16 × 6 + 2 = 98 件
 const SUB_REPOSITORIES_MAX = 10;
-const PROJECTS_CREATE_MAX_ITEMS = 5;
-const REPOSITORIES_ADD_MAX_ITEMS = 19;
+const PROJECTS_CREATE_MAX_ITEMS = 3;
+const REPOSITORIES_ADD_MAX_ITEMS = 16;
 
 // プロジェクトの名前（フロントの「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);

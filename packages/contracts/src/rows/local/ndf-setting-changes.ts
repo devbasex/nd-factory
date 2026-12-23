@@ -91,12 +91,15 @@ export const ndfPullOutcome = {
   problem: ndfPullProblem.nullable(),
   text: z.string().max(NDF_SETTING_TEXT_MAX),
 };
+// prepare の付いた行は、プロジェクトに足したリポジトリの .ndf/ の用意（docs/nd-factory/detail/ndf-settings.md の「.ndf/ の用意」）。足すときに PC があるとは限らないので
+// USER#<利用者> の下に置き、place は無く、machine_id は渡した PC（渡す前は null）を持つ
 export const ndfPullRow = overwriteRow(1, {
   change_id: idOf("nsc"),
   user_id: idOf("usr"),
-  machine_id: idOf("mch"),
+  machine_id: idOf("mch").nullable(),
   project_id: idOf("prj"),
-  place: idOf("ses"),
+  place: idOf("ses").optional(),
+  prepare: z.literal(true).optional(),
   repository: githubRepo,
   // ndf設定の変更。Dockerfile だけを変えるときは空
   changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX),
@@ -109,7 +112,10 @@ export const ndfPullRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type NdfPullRow = z.infer<typeof ndfPullRow>;
-export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
+export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id" | "user_id" | "prepare">): RowKey => ({
+  pk: row.prepare === true || row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`,
+  sk: `NDF_PULL#${row.change_id}`,
+});
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
