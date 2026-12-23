@@ -3,13 +3,13 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 進捗のパネルの順番待ちの並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
-// コンテナの行に返す。確認の Issue も順番待ちに並び、ほかの Issue と入れ替えられる
+// コンテナの行に返す
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const ORDER = "01935b4e-7c2a-7d10-8f3e-000000000d01";
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#14": "ログインの改善の確かめ" };
+const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#14": "ログインを直す", "#15": "ログインの改善の確かめ" };
 
 const queued = (name: string, position: number) => ({
   kind: "issue",
@@ -21,7 +21,6 @@ const queued = (name: string, position: number) => ({
   title: TITLES[name] ?? null,
   position,
   waits: [{ kind: "slot", issues: [] }],
-  ...(name === "#14" ? { verifies: [8, 9] } : {}),
 });
 
 /** 作り物のサーバーの様子。order は NDF の計画の順番待ちの並び、verdict は次の並び順の指示への NDF の答え */
@@ -40,9 +39,10 @@ const queueOf = (fake: Fake) => ({
     { kind: "issue", repo: "web", github: "acme/web", name: "#9", result: "human_work", reason: "human: 実機で確かめる", title: "ログインの改善", position: null, waits: null },
     // 人の確認を待つ版の確認の Issue（#1659）
     ...(fake.release ? [{ kind: "issue", repo: "web", github: "acme/web", name: "#20", result: "human_work", reason: "human: 実機で確かめる", title: "v1.4.0 の確認", position: null, waits: null, verifies: [9] }] : []),
-    ...fake.order.map((name, i) => queued(name, i + 1)),
+    ...fake.order.map((name, i) => ({ ...queued(name, i + 1), ...(name === "#15" ? { verifies: [8, 9] } : {}) })),
   ],
-  runs: [],
+  // 元の Issue（#9）は作りが済み、人の確認だけが残る
+  runs: [{ repo: "web", github: "acme/web", issue: 9, title: null, result: "partial", step: "close", reason: null, pr: 19, usd: 0, started_at: ago(8000), updated_at: ago(4000), steps: null }],
 });
 
 const containerOf = (fake: Fake) => ({
@@ -93,9 +93,9 @@ async function open(page: Page, over: Partial<Fake> = {}): Promise<{ world: Loca
 }
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
-const waitingCard = (page: Page) => panel(page).locator('section[data-card="waiting"]');
-const rows = (page: Page) => waitingCard(page).locator("li[data-entry]");
-const rowOf = (page: Page, name: string) => waitingCard(page).locator(`li[data-entry^="web/${name}"]`);
+const beforeCard = (page: Page) => panel(page).locator('section[data-card="before"]');
+const rows = (page: Page) => beforeCard(page).locator("li[data-entry]");
+const rowOf = (page: Page, name: string) => beforeCard(page).locator(`li[data-entry^="web/${name}"]`);
 const handleOf = (page: Page, name: string) => rowOf(page, name).locator('[data-part="order-handle"] .nd-menu-button');
 const shownOrder = async (page: Page) => (await rows(page).evaluateAll((all) => all.map((li) => li.getAttribute("data-entry")))).map((key) => key?.replace(/^web\//, ""));
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
@@ -176,7 +176,7 @@ test("渡せなかったときは元の順へ戻り、理由が出る", async ({
   await open(page, { verdict: "failed" });
   await handleOf(page, "#13").click();
   await menuItem(page, "#13", "先頭へ").click();
-  const problem = waitingCard(page).locator('[data-part="order-problem"]');
+  const problem = beforeCard(page).locator('[data-part="order-problem"]');
   await expect(problem).toContainText("元の順に戻しました", { timeout: 20_000 });
   await expect(problem).toContainText("計画が中断しています");
   expect(await shownOrder(page)).toEqual(["#11", "#12", "#13", "#14"]);
@@ -185,7 +185,7 @@ test("渡せなかったときは元の順へ戻り、理由が出る", async ({
 test("並び順を受けない前の NDF では、動かす手を出さない", async ({ page }) => {
   await open(page, { takes: false });
   await expect(rows(page)).toHaveCount(4);
-  await expect(waitingCard(page).locator('[data-part="order-handle"]')).toHaveCount(0);
+  await expect(beforeCard(page).locator('[data-part="order-handle"]')).toHaveCount(0);
 });
 
 test("止まったセッションでは、動かす手を出さない", async ({ page }) => {
@@ -195,30 +195,33 @@ test("止まったセッションでは、動かす手を出さない", async ({
   await expect(panel(page).locator('[data-part="order-handle"]')).toHaveCount(0);
 });
 
-test("確かめの Issue と版の確認の Issue が、確認の語と件数を添えて順番待ちに並び、元の Issue は行に出ず番号のリンクでたどれる（#1659）", async ({ page }, info) => {
-  await open(page, { release: true });
-  // 人の確認を待つ版の確認の Issue は、動かせる行の後ろに置き、持ち手を出さない
-  expect(await shownOrder(page)).toEqual(["#11", "#12", "#13", "#14", "#20"]);
-  await expect(handleOf(page, "#20")).toHaveCount(0);
-  await expect(rowOf(page, "#14").locator('[data-line="state"]')).toHaveText("確認 · 2 件");
-  await expect(rowOf(page, "#20").locator('[data-line="state"]')).toHaveText("確認 · 1 件");
-  await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
-  await expect(rowOf(page, "#20").locator('[data-part="verify-tag"]')).toHaveText("#9 の確認");
-  // 「マージ後の確認待ち」の組も、人の確認だけが残る元の Issue の行も無い
-  await expect(panel(page)).not.toContainText("マージ後の確認待ち");
-  await expect(panel(page).locator('[data-entry="web/#9"]')).toHaveCount(0);
+test("確認の Issue と元の Issue はマージ後の確認に並び、番号のリンクでたどれる。着手前を並べ替えると、順番を待つ確認の Issue は今の場所のまま渡す（#1659・#2035）", async ({ page }, info) => {
+  const { world } = await open(page, { release: true, order: ["#11", "#12", "#15", "#13"] });
+  expect(await shownOrder(page)).toEqual(["#11", "#12", "#13"]);
+  const verify = panel(page).locator('section[data-card="verify"]');
+  const verifyRow = (name: string) => verify.locator(`li[data-entry="web/${name}"]`);
+  await expect(verify.locator('[data-part="card-name"]')).toHaveText("マージ後の確認 4");
+  // 閉じて始まる
+  await expect(verifyRow("#15")).toBeHidden();
+  await verify.locator(":scope > details > summary").click();
+  for (const name of ["#15", "#20", "#9", "#8"]) await expect(verifyRow(name)).toBeVisible();
+  await expect(verify.locator('[data-part="order-handle"]')).toHaveCount(0);
+  await expect(verifyRow("#15").locator('[data-line="state"]')).toHaveText("確認 · 2 件");
+  await expect(verifyRow("#20").locator('[data-line="state"]')).toHaveText("確認 · 1 件");
+  await expect(verifyRow("#15").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
   // 帯の順番待ちは、スロットの空きを待つ行だけを数える
   await expect(page.locator(".nd-queue-band")).toContainText("順番待ち 4");
   // 添えた番号で行がはみ出さず、題も読める幅が残る
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  for (const name of ["#14", "#20"]) expect((await rowOf(page, name).locator('[data-line="title"]').boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  for (const name of ["#15", "#20"]) expect((await verifyRow(name).locator('[data-line="title"]').boundingBox())!.width).toBeGreaterThanOrEqual(48);
   await info.attach("verify-rows", { body: await page.screenshot(), contentType: "image/png" });
-  // 確かめの Issue は、ほかの Issue と入れ替えられる
-  await handleOf(page, "#14").click();
-  await menuItem(page, "#14", "1 つ上へ").click();
-  await expect.poll(() => shownOrder(page)).toEqual(["#11", "#12", "#14", "#13", "#20"]);
+  // NDF は順番待ちの全部の名前をそろえて受けるので、確認の Issue も今の場所で渡す
+  await handleOf(page, "#13").click();
+  await menuItem(page, "#13", "1 つ上へ").click();
+  await expect.poll(() => shownOrder(page)).toEqual(["#11", "#13", "#12"]);
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_queue_order.update").map((c) => c.item["names"])).toEqual([["#11", "#13", "#15", "#12"]]);
   // 実行の詳細で、何を確認するかと元の Issue を読める
-  await rowOf(page, "#20").locator(".nd-run-line").click();
+  await verifyRow("#20").locator(".nd-run-line").click();
   const detail = page.locator('[data-part="run-detail"]');
   await expect(detail.locator('[data-part="run-verifies"]')).toHaveText("#9 の確認");
   // 元の Issue の番号は、実行の詳細から GitHub へのリンクでたどれる（行の名前の欄は実行の詳細を開くリンクなので、その中にリンクを置かない）

@@ -1,0 +1,6 @@
+{
+  "term": "着手前",
+  "context": "platform",
+  "meaning": "進捗のカードの 1 つ。まだ作り始めていない Issue の工程。上に着手の条件と前工程を待つ Issue を 1 行にたたんで置き、下に順番を待つ Issue を並び順に並べる（英語は Before start）",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

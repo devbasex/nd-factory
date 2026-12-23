@@ -99,24 +99,24 @@ details[open] > summary::after { content: "⌄" }
 <main id="plans"></main>
 <script>
 // 見本のデータ。どれも作り物。行は [印, 名前, 題, 2 行目] で、at は工程の位置。
-// 承認待ち・問い合わせの枠は置かない。答えるものは「承認待ち・問い合わせ」のパネルだけに出し、計画が問うている行は待ち・済みの「判断待ち」に置く。
-// どの枠も見出しを押して開閉する。進行中・順番待ちは開いて、待ち・済みは組ごとの枠で閉じて始まる
+// 承認待ち・問い合わせの枠は置かない。答えるものは「承認待ち・問い合わせ」のパネルだけに出し、計画が問うている行は、待っている工程の枠に「判断待ち」と出す。
+// どの枠も見出しを押して開閉する。上から、リリースに近い工程の順に並べ、その下に状態の枠を置く。開発・着手前は開いて、マージ後の確認と状態の枠は閉じて始まる
 const FAILED = { mark: "✕", label: "失敗", count: 1, sub: "検査する で停止 ・ 3 / 4" };
 const RUN = [
   { mark: "▶", name: "#406", title: "見積の合計を明細ごとに丸めてから足す", step: "コードを書く", at: 2, time: "12 分" },
   { mark: "▶", name: "#407", title: "通知の設定を端末ごとに分ける", step: "検査する", at: 3, time: "48 分" },
 ];
-// 順番を待つ Issue は、進行中に混ぜず順番待ちのカードに並び順で並べる
+// 着手前の枠。上に、条件か前工程を待つ Issue を 1 行にたたんで置き、下に、順番を待つ Issue を並び順で並べる
+const HELD = { mark: "◌", label: "条件を待つ Issue", count: 1, sub: "#406 の完了を待っています" };
 const WAIT = [
   { mark: "◌", name: "#409", title: "請求書の宛名を複数行にする", sub: "1 番目" },
   { mark: "◌", name: "#410", title: "一覧の検索を前方一致にする", sub: "2 番目" },
   { mark: "◌", name: "#411", title: "設定のページの説明を短くする", sub: "3 番目" },
-  // 確認の Issue は、動かせる行の後に「確認」の語と残る元の Issue の数を添えて並べる（元の Issue は行に出さない）
-  { mark: "◌", name: "#412", title: "v1.4.0 の確認", sub: "確認 · 2 件（#398・#401 の確認）" },
 ];
+// 確認の Issue と、確認だけが残る元の Issue を並べる
+const VERIFY = { mark: "◌", label: "マージ後の確認", count: 2, sub: "マージ後の確認待ち" };
 const QUIET = [
-  { mark: "◌", label: "前工程待ち", count: 1, sub: "#406 の完了を待っています" },
-  { mark: "◌", label: "そのほかの状態", count: 2, sub: "判断待ち" },
+  { mark: "■", label: "中断", count: 1, sub: "検査する で中断 ・ 3 / 4" },
   { mark: "✓", label: "完了", count: 22, sub: "" },
 ];
 const PLANS = {
@@ -140,8 +140,8 @@ function row({ name, title, sub, step, at, time }, plan) {
   return `<li><div class="row"><a class="lines" href="#"><span><b>${name}</b> ${title}</span>${second === "" ? "" : `<span class="sub">${second}</span>`}${meter}</a></div></li>`;
 }
 const sign = (mark, plan) => (plan === "now" ? "" : `<span aria-hidden="true">${mark}</span> `);
-const group = (kind, label, rows, plan) =>
-  `<section class="group ${kind}" aria-label="${label}"><details open><summary>${sign(rows[0].mark, plan)}<span>${label} <span class="count">${rows.length}</span></span></summary><ul>${rows.map((r) => row(r, plan)).join("")}</ul></details></section>`;
+const group = (kind, label, rows, plan, held = null) =>
+  `<section class="group ${kind}" aria-label="${label}"><details open><summary>${sign(rows[0].mark, plan)}<span>${label} <span class="count">${rows.length + (held?.count ?? 0)}</span></span></summary>${held === null ? "" : fold(held, plan)}<ul>${rows.map((r) => row(r, plan)).join("")}</ul></details></section>`;
 const fold = ({ mark, label, count, sub }, plan) =>
   `<details><summary>${sign(mark, plan)}<span>${label} <span class="count">${count}</span></span></summary><ul>${Array.from({ length: Math.min(count, 3) }, (_, i) => row({ name: `#${300 + i}`, title: "一覧の並び順を直す", sub }, plan)).join("")}</ul></details>`;
 
@@ -150,7 +150,7 @@ function panel(plan) {
   const folds = quietRows.map((q) => fold(q, plan)).join("");
   const total = quietRows.reduce((sum, { count }) => sum + count, 0);
   const quiet = plan === "c" ? `<details><summary><span>済みと急がないもの <span class="count">${total}</span></span></summary>${folds}</details>` : folds;
-  return `<div class="panel"><p class="slots">実行中 ${RUN.length} / 3</p>${group("run", "進行中", RUN, plan)}${group("wait", "順番待ち", WAIT, plan)}<div class="quiet">${quiet}</div></div>`;
+  return `<div class="panel"><p class="slots">実行中 ${RUN.length} / 3</p><section class="group wait" aria-label="${VERIFY.label}">${fold(VERIFY, plan)}</section>${group("run", "開発", RUN, plan)}${group("wait", "着手前", WAIT, plan, HELD)}<div class="quiet">${quiet}</div></div>`;
 }
 
 const narrow = matchMedia("(max-width: 639px)");

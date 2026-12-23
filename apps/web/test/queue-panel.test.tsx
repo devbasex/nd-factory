@@ -34,12 +34,16 @@ const textOf = (host: HTMLElement, key: string): string => host.querySelector(`[
 const stateOf = (host: HTMLElement, key: string): string | undefined => host.querySelector(`[data-entry="${key}"] [data-line="state"]`)?.textContent?.trim();
 /** 行のラベルの欄のツールチップ（元の状況の文）。人が次にすること（対処する）がある行では、状況の文はここで読む（#1674） */
 const fullOf = (host: HTMLElement, key: string): string | null | undefined => host.querySelector(`[data-entry="${key}"] [data-line="state"]`)?.closest("[title]")?.getAttribute("title");
-/** カードの選び方。later は待ち・済みの組のカードのすべて */
+/** カードの選び方。later は状態のカードのすべて */
 const cardsOf = (card: string): string => (card === "later" ? "section[data-later]" : `section[data-card="${card}"]`);
 /** カードの行の鍵を、並んだ順に */
 const keysIn = (host: HTMLElement, card: string): (string | null)[] => [...host.querySelectorAll(`${cardsOf(card)} [data-entry]`)].map((e) => e.getAttribute("data-entry"));
-/** 待ち・済みの組のカードの見出し（名前と件数）を、並んだ順に「・」でつなぐ */
+/** 状態のカードの見出し（名前と件数）を、並んだ順に「・」でつなぐ */
 const kindsOf = (host: HTMLElement): string => [...host.querySelectorAll('section[data-later] [data-part="card-name"]')].map((e) => e.textContent).join(" ・ ");
+/** 着手前のカードの、1 行にたたんだ条件を待つ行の鍵 */
+const heldIn = (host: HTMLElement): (string | null)[] => [...host.querySelectorAll('section[data-card="before"] [data-part="before-held"] [data-entry]')].map((e) => e.getAttribute("data-entry"));
+/** カードの名前と見出しを、並んだ順に */
+const cardNames = (host: HTMLElement): (string | null)[][] => [...host.querySelectorAll("section[data-card]")].map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")]);
 /** カードごとの開閉 */
 const folds = (host: HTMLElement): [string | null, boolean][] => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")!.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
 
@@ -61,9 +65,8 @@ describe("状態の種類ごとの表示", () => {
 
   it("組と状態の文言が、NDF の語ごとに変わる", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
-    // 計画の asking は人への承認待ちでなく、オーガナイザーが先に捌くので、そのほかの状態に置く（#1432）
-    expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7", "#9"].map((n) => groupOf(host, `acme-app/${n}`))).toEqual(["running", "waiting", "blocked", "elsewhere", "failed", "other", "done", "other"]);
-    expect(groupOf(host, "acme-app/minor")).toBe("other");
+    expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7", "#9"].map((n) => groupOf(host, `acme-app/${n}`))).toEqual(["running", "waiting", "blocked", "elsewhere", "failed", "asking", "verifying", "other"]);
+    expect(groupOf(host, "acme-app/minor")).toBe("asking");
     expect(textOf(host, "acme-app/#1")).toContain("ログインを直す");
     expect(textOf(host, "acme-app/#2")).toContain("2 番目");
     expect(textOf(host, "acme-app/#3")).toContain("acme/app#2 の完了を待っています");
@@ -82,9 +85,8 @@ describe("状態の種類ごとの表示", () => {
     const two = queueOf({ items: [item("#2", "queued", { position: 1, waits: [{ kind: "slot", issues: [] }] }), item("#3", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 2 }] }] })] });
     const i18n = createI18n(locale, "UTC", () => NOW);
     const { host } = render(<QueuePanelBody queue={two} receivedAt={null} halted={false} search="" now={NOW} />, i18n);
-    expect([keysIn(host, "moving"), keysIn(host, "waiting"), keysIn(host, "later")]).toEqual([[], ["acme-app/#2"], ["acme-app/#3"]]);
+    expect([keysIn(host, "develop"), keysIn(host, "before"), heldIn(host), keysIn(host, "later")]).toEqual([[], ["acme-app/#3", "acme-app/#2"], ["acme-app/#3"], []]);
     expect([stateOf(host, "acme-app/#2"), stateOf(host, "acme-app/#3")]).toEqual([slot, by]);
-    expect(kindsOf(host)).toBe(`${blocked} 1`);
     const band = render(<QueueBand answers={null} halted={false} queue={two} search="" session={true} onOpen={() => {}} />, i18n).host;
     expect(["waiting", "blocked"].map((group) => band.querySelector(`[data-group="${group}"]`)?.textContent)).toEqual([`${waiting} 1`, `${blocked} 1`]);
   });
@@ -92,10 +94,10 @@ describe("状態の種類ごとの表示", () => {
   it.each([
     ["ja", "着手の条件待ち"],
     ["en", "Waiting for start conditions"],
-  ] as const)("着手の条件を待つ Issue はそのほかの状態に、訳した語で出す（%s。#912）", (locale, conditions) => {
+  ] as const)("着手の条件を待つ Issue は着手前の条件を待つ行に、訳した語で出す（%s。#912・#2035）", (locale, conditions) => {
     const two = queueOf({ items: [item("#2", "waiting_on", { reason: "acme/app#3 が閉じる" })] });
     const { host } = render(<QueuePanelBody queue={two} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW));
-    expect(groupOf(host, "acme-app/#2")).toBe("other");
+    expect(heldIn(host)).toEqual(["acme-app/#2"]);
     expect(textOf(host, "acme-app/#2")).toContain(conditions);
   });
 
@@ -118,28 +120,26 @@ describe("状態の種類ごとの表示", () => {
     expect(detail("#8")).toContain("brand_new_wait");
   });
 
-  it("進行中・順番待ちと、待ち・済みの行のある組ごとのカードに分け、承認待ち・問い合わせの枠は出さない。進行中はスロットを使う実行だけ、順番待ちは並び順に並べる（#1103・#1432・#1433・#1658・#1674）", () => {
+  it("カードをリリースに近い工程から順に並べ、その下に状態のカードを置く。承認待ち・問い合わせの枠は出さない（#1103・#1432・#1658・#2035）", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
-    expect([...host.querySelectorAll("section[data-card]")].map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")])).toEqual([
-      ["moving", "進行中"],
-      ["waiting", "順番待ち"],
+    // CI・マージは行が無いので出さない
+    expect(cardNames(host)).toEqual([
+      ["release", "リリース"],
+      ["verify", "マージ後の確認"],
+      ["develop", "開発"],
+      ["before", "着手前"],
       ["failed", "失敗"],
       ["elsewhere", "ほかの PC が実行中"],
-      ["blocked", "前工程待ち"],
       ["other", "そのほかの状態"],
-      ["done", "完了"],
     ]);
     expect(host.textContent).not.toContain("承認待ち・問い合わせ");
-    // 進行中はスロットを使う実行だけ。ほかの PC が実行中のものは、このセッションのスロットを使わないので待ち・済みに置く（#1674）。順番待ちは並び順に
-    expect(keysIn(host, "moving")).toEqual(["acme-app/#1"]);
-    expect(keysIn(host, "elsewhere")).toEqual(["acme-app/#4"]);
-    expect(keysIn(host, "waiting")).toEqual(["acme-app/#8", "acme-app/#2"]);
-    // 人が手を打てる失敗と、計画が問うている行も、待ち・済みに状態として並ぶ。答える入口（回答する）は置かない
-    expect(keysIn(host, "later")).toEqual(["acme-app/#5", "acme-app/#4", "acme-app/#3", "acme-app/#6", "acme-app/minor", "acme-app/#9", "acme-app/#7"]);
+    expect(["release", "verify", "develop", "failed", "elsewhere", "other"].map((card) => keysIn(host, card))).toEqual([["acme-app/minor"], ["acme-app/#7"], ["acme-app/#1"], ["acme-app/#5"], ["acme-app/#4"], ["acme-app/#9"]]);
+    // 着手前は、条件と前工程を待つものが上、順番を待つものが並び順に下
+    expect(keysIn(host, "before")).toEqual(["acme-app/#6", "acme-app/#3", "acme-app/#8", "acme-app/#2"]);
+    expect(heldIn(host)).toEqual(["acme-app/#6", "acme-app/#3"]);
     expect(host.querySelectorAll('[data-part="answer"]')).toHaveLength(0);
-    // 進行中・順番待ちは開いて、待ち・済みの組は閉じて始まり、見出しに組の名前と件数を出す
-    expect(folds(host)).toEqual([["moving", true], ["waiting", true], ["failed", false], ["elsewhere", false], ["blocked", false], ["other", false], ["done", false]]);
-    expect(kindsOf(host)).toBe("失敗 1 ・ ほかの PC が実行中 1 ・ 前工程待ち 1 ・ そのほかの状態 3 ・ 完了 1");
+    expect(folds(host)).toEqual([["release", true], ["verify", false], ["develop", true], ["before", true], ["failed", false], ["elsewhere", false], ["other", false]]);
+    expect(kindsOf(host)).toBe("失敗 1 ・ ほかの PC が実行中 1 ・ そのほかの状態 1");
   });
 
   it("帯は回答待ち・失敗・実行中・前工程待ち・順番待ちの件数を出す。回答待ちは答える所へ、ほかの所は進捗のパネルへ進む", () => {
@@ -204,7 +204,7 @@ describe("同時実行の数と上限", () => {
     const queue = queueOf(over);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-count"]')?.textContent).toBe(`実行中 ${running} / 2`);
-    expect(host.querySelectorAll('section[data-card="moving"] [data-entry][data-group="running"]')).toHaveLength(running);
+    expect(host.querySelectorAll('section[data-card="develop"] [data-entry][data-group="running"]')).toHaveLength(running);
     expect(queueCounts(queue)?.running).toBe(running);
   });
 
@@ -219,7 +219,7 @@ describe("同時実行の数と上限", () => {
   });
 });
 
-describe("スロットを使う実行と、CI・マージ待ち（#1674）", () => {
+describe("スロットを使う実行と、CI とマージを待つ実行（#1674）", () => {
   // NDF の工程の並び。merge に入るとスロットを返し、その後の工程（close）でも取り直さない
   const ids = ["build", "check", "approve_merge", "merge", "close"];
   const labels = ["コードを書く", "検査する", "本番へのマージの承認を待つ", "CI を待ってマージする", "Issue を閉じて片付ける"];
@@ -235,30 +235,28 @@ describe("スロットを使う実行と、CI・マージ待ち（#1674）", () 
     runs: [runAt(1, "build"), runAt(2, "merge"), runAt(3, "close")],
   });
 
-  it("「実行中 n / 上限」の n と、進行中の組の行の数と、帯の実行中の数が、NDF のスロットを使っている ndf run の数と一致する", () => {
+  it("「実行中 n / 上限」の n と、開発のカードの行の数と、帯の実行中の数が、NDF のスロットを使っている ndf run の数と一致する", () => {
     const view = queueView(queue);
     expect(view.slots).toEqual({ running: queue.running, limit: 2, over: false });
     expect(view.groups.running.map((entry) => entry.name)).toEqual(["#1", "discover"]);
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-count"]')?.textContent).toBe("実行中 2 / 2");
-    expect(keysIn(host, "moving")).toHaveLength(queue.running!);
+    expect(keysIn(host, "develop")).toHaveLength(queue.running!);
     expect(queueCounts(queue)).toMatchObject({ running: queue.running, ciMerge: 3 });
     const band = render(<QueueBand answers={null} halted={false} queue={queue} search="" session={true} onOpen={() => {}} />).host;
     expect(band.querySelector('[data-group="running"]')?.textContent).toBe(`実行中 ${queue.running}`);
   });
 
-  it("CI・マージ待ちの実行とリリースは「CI・マージ待ち」の組に並び、上限に数えないことを組の説明に書く。上限の中なら「一時的に上限を超えています」を出さない", () => {
+  it("CI とマージを待つ実行は「CI・マージ」に、版上げは「リリース」に分かれ、上限に数えないことを「CI・マージ」の説明に書く。上限の中なら「一時的に上限を超えています」を出さない", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect([...host.querySelectorAll("section[data-card]")].slice(0, 3).map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")])).toEqual([
-      ["moving", "進行中"],
-      ["ci_merge", "CI・マージ待ち"],
-      ["waiting", "順番待ち"],
-    ]);
-    expect(keysIn(host, "ci_merge")).toEqual(["acme-app/#2", "acme-app/#3", "acme-app/patch"]);
+    expect(cardNames(host)).toEqual([["release", "リリース"], ["ci_merge", "CI・マージ"], ["develop", "開発"], ["before", "着手前"]]);
+    expect(keysIn(host, "release")).toEqual(["acme-app/patch"]);
+    // 工程が先に進んだもの（close）が上
+    expect(keysIn(host, "ci_merge")).toEqual(["acme-app/#3", "acme-app/#2"]);
     expect(host.querySelector('section[data-card="ci_merge"] [data-part="group-note"]')?.textContent).toContain("同時実行の上限に数えません");
     expect(host.querySelector('section[data-card="ci_merge"] > details')?.hasAttribute("open")).toBe(true);
     expect(host.querySelector('[data-part="queue-over"]')).toBeNull();
-    // 進行中の組の行が本当に上限を超えたときだけ出す
+    // スロットを使っている行が本当に上限を超えたときだけ出す
     const over = render(<QueuePanelBody queue={{ ...queue, concurrency: 1 }} receivedAt={null} halted={false} search="" now={NOW} />).host;
     expect(over.querySelector('[data-part="queue-over"]')?.textContent).toContain("一時的に上限を超えています");
   });
@@ -282,14 +280,14 @@ describe("スロットを使う実行と、CI・マージ待ち（#1674）", () 
     expect([freedSlot({ step: "close", steps: null }), freedSlot({ step: "close", steps: stepsAt("close") }), freedSlot({ step: "check", steps: stepsAt("check") })]).toEqual([false, true, false]);
   });
 
-  it("計画が中断していれば、CI・マージ待ちの実行も中断に置く。コンテナが止まれば中断にする", () => {
+  it("計画が中断していれば、CI とマージを待つ実行も中断に置く。コンテナが止まれば中断にする", () => {
     expect(queueView({ ...queue, state: "paused" }).groups.ci_merge).toEqual([]);
     expect(queueView(queue, true).groups.ci_merge).toEqual([]);
     expect(isQueueActive(queueOf({ runs: [runAt(2, "merge")] }))).toBe(true);
   });
 });
 
-describe("スロットの状態で、進行中と CI・マージ待ちを分ける（#1734）", () => {
+describe("スロットの状態で、開発と CI・マージを分ける（#1734）", () => {
   const ids = ["build", "check", "approve_merge", "merge", "close"];
   const stepsAt = (at: string) => ids.map((id, i) => ({ id, label: id, state: i < ids.indexOf(at) ? "done" : id === at ? "running" : "pending", seconds: null, retries: 0, output: null }));
   const runAt = (issue: number, at: string, over: Partial<QueueRun> = {}) => run(issue, "running", { step: at, steps: stepsAt(at), ...over });
@@ -308,7 +306,7 @@ describe("スロットの状態で、進行中と CI・マージ待ちを分け�
     runs: [runAt(1, "merge"), runAt(2, "merge"), runAt(3, "build"), runAt(4, "merge"), runAt(5, "merge"), runAt(6, "merge")],
   });
 
-  it("工程の名前でなく NDF のスロットの状態で分け、進行中の数が NDF のスロットを使っている数と一致する", () => {
+  it("工程の名前でなく NDF のスロットの状態で分け、実行中の数が NDF のスロットを使っている数と一致する", () => {
     const view = queueView(queue);
     expect(view.groups.running.map((e) => e.name)).toEqual(["#1", "#2", "#3"]);
     expect(view.groups.ci_merge.map((e) => e.name)).toEqual(["#4", "#5", "#6"]);
@@ -331,7 +329,7 @@ describe("スロットの状態で、進行中と CI・マージ待ちを分け�
     expect(slotGroup({ slot: "unknown_word" }, { step: "merge", steps: null })).toBe("ci_merge");
   });
 
-  it("計画の外で流した実行（スロットを持たない）は、作業しているなら進行中に、待っているなら CI・マージ待ちに入る", () => {
+  it("計画の外で流した実行（スロットを持たない）は、作業しているなら実行中に、待っているなら CI とマージを待つものに入る", () => {
     const stray = queueOf({
       runs: [
         runAt(11, "merge", { slot: "no_slot", merge_phase: "resolving_conflict" }),
@@ -345,7 +343,7 @@ describe("スロットの状態で、進行中と CI・マージ待ちを分け�
     expect(view.groups.ci_merge.map((e) => e.name)).toEqual(["#12", "#14"]);
   });
 
-  it("CI・マージ待ちの行は、CI を待つのか、先にマージする Issue を待つのかを語で分けて出す", () => {
+  it("CI・マージの行は、CI を待つのか、先にマージする Issue を待つのかを語で分けて出す", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
     expect(["#1", "#2", "#3", "#4", "#5", "#6"].map((n) => stateOf(host, `acme-app/${n}`))).toEqual([
       "衝突の解消 4/5",
@@ -375,11 +373,11 @@ describe("ほかの PC が流している Issue（#1658）", () => {
     expect(host.querySelectorAll('[data-entry="acme-app/#6674"]')).toHaveLength(1);
   });
 
-  it("「ほかの PC が実行中」の組に工程を添えて出し、進行中と順番待ちには出さず、並び替えの持ち手を出さない（#1674）", () => {
+  it("「ほかの PC が実行中」の組に工程を添えて出し、開発と着手前には出さず、並び替えの持ち手を出さない（#1674）", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
-    expect(keysIn(host, "moving")).toEqual(["acme-app/#1"]);
+    expect(keysIn(host, "develop")).toEqual(["acme-app/#1"]);
     expect(keysIn(host, "elsewhere")).toEqual(["acme-app/#6674", "acme-app/#6675"]);
-    expect(keysIn(host, "waiting")).toEqual(["acme-app/#7"]);
+    expect(keysIn(host, "before")).toEqual(["acme-app/#7"]);
     expect(stateOf(host, "acme-app/#6674")).toBe("ほかの PC が実行中 ・ merge");
     // 工程が分からない（前の NDF が掛けたロック）ときは、状態の語だけ
     expect(stateOf(host, "acme-app/#6675")).toBe("ほかの PC が実行中");
@@ -572,13 +570,13 @@ describe("行と帯の進み（#761）", () => {
     expect(fold.open).toBe(false);
   });
 
-  it("同じセッションで流すサブリポジトリの実行中・順番待ちの実行も、進行中と順番待ちのリポジトリの枝の下に出し、同じ番号の主リポジトリの実行と分ける（#1147・#1674）", () => {
+  it("同じセッションで流すサブリポジトリの実行中・順番待ちの実行も、開発と着手前のリポジトリの枝の下に出し、同じ番号の主リポジトリの実行と分ける（#1147・#1674）", () => {
     const queue = queueOf({
       items: [item("#11", "running", { title: "ログインを直す" })],
       runs: [run(11, "running"), run(11, "running", { repo: "acme-tools", title: "ツールを足す" }), run(12, "queued", { repo: "acme-tools", title: "検査を足す", step: null, started_at: null, position: 1 })],
     });
     const host = panel(queue);
-    expect([keysIn(host, "moving"), keysIn(host, "waiting")]).toEqual([["acme-app/#11", "acme-tools/#11"], ["acme-tools/#12"]]);
+    expect([keysIn(host, "develop"), keysIn(host, "before")]).toEqual([["acme-app/#11", "acme-tools/#11"], ["acme-tools/#12"]]);
     const repoOf = (key: string): string | undefined => host.querySelector(`[data-entry="${key}"]`)?.closest('[data-part="repo-branch"]')?.querySelector('[data-part="repo-name"]')?.textContent ?? undefined;
     expect(["acme-app/#11", "acme-tools/#11", "acme-tools/#12"].map(repoOf)).toEqual(["acme-app", "acme-tools", "acme-tools"]);
     expect([textOf(host, "acme-app/#11"), textOf(host, "acme-tools/#11")]).toEqual([expect.stringContaining("ログインを直す"), expect.stringContaining("ツールを足す")]);
@@ -594,7 +592,7 @@ describe("行と帯の進み（#761）", () => {
     const waiting = (issue: number, position: number) => run(issue, "queued", { title: `題 ${issue}`, step: null, started_at: null, position });
     const queue = { ...runOnly(run(1005, "running"), run(401, "running"), run(388, "running"), waiting(86, 3), waiting(529, 2), waiting(539, 1), run(567, "done")), command: "supervisor" as const };
     const host = panel(queue);
-    expect([...host.querySelectorAll('section[data-card="waiting"] [data-entry][data-group="waiting"]')].map((e) => e.getAttribute("data-entry"))).toEqual(["-/#539", "-/#529", "-/#86"]);
+    expect([...host.querySelectorAll('section[data-card="before"] [data-entry][data-group="waiting"]')].map((e) => e.getAttribute("data-entry"))).toEqual(["-/#539", "-/#529", "-/#86"]);
     for (const part of ["#529", "題 529", "2 番目"]) expect(textOf(host, "-/#529")).toContain(part);
     expect(host.querySelector('[data-part="queue-no-waiting"]')).toBeNull();
     expect(queueCounts(queue)).toEqual({ failed: 0, running: 3, ciMerge: 0, paused: 0, blocked: 0, waiting: 3 });
@@ -714,10 +712,10 @@ describe("失敗と中断（#865）", () => {
       runs: [run(5, "queued", { ...wait, step: null, started_at: null }), run(6, "waiting"), run(7, "done")],
     });
     const { band, panel, list } = places(queue, true);
-    // #6 は承認の依頼が無いので、承認待ちでなくそのほかの状態に置く（#1182）
-    expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7"].map((n) => groupOf(panel, `acme-app/${n}`))).toEqual(["paused", "paused", "paused", "paused", "paused", "other", "done"]);
+    // #6 は判断待ちのまま残す（#1182）
+    expect(["#1", "#2", "#3", "#4", "#5", "#6", "#7"].map((n) => groupOf(panel, `acme-app/${n}`))).toEqual(["paused", "paused", "paused", "paused", "paused", "asking", "done"]);
     // 順番待ちのカードは空で、行にも待つ理由と並び順を出さない
-    expect(keysIn(panel, "waiting")).toEqual([]);
+    expect(keysIn(panel, "before")).toEqual([]);
     const rows = [...panel.querySelectorAll("[data-entry]")].map((e) => e.textContent).join("");
     for (const part of ["順番待ち", "前工程", "番目", "スロット"]) expect(rows).not.toContain(part);
     expect(band.textContent).toContain("中断 5");
@@ -794,7 +792,7 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
   /** 「対処する」を添えた行の鍵 */
   const handled = (host: HTMLElement): (string | null)[] => [...host.querySelectorAll('[data-part="handle"]')].map((a) => a.closest("[data-entry]")!.getAttribute("data-entry"));
 
-  it("Issue が閉じた stopped の実行は、失敗の組に出さず、待ち・済みに完了として出す", () => {
+  it("Issue が閉じた stopped の実行は、失敗の組に出さず、完了として出す", () => {
     const queue = queueOf({ runs: [run(983, "stopped", { step: "pr", settled: true })] });
     expect(queueView(queue).groups.failed).toEqual([]);
     expect(queueView(queue).groups.done.map((e) => e.name)).toEqual(["#983"]);
@@ -805,13 +803,12 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
     expect(queueCounts(queue)?.failed).toBe(0);
   });
 
-  it("claim の工程で他のマシンを理由に止まった実行は、失敗の組に出さず、待ち・済みのそのほかの状態に出す", () => {
+  it("claim の工程で他のマシンを理由に止まった実行は、失敗の組に出さず、着手前の条件を待つ行に出す", () => {
     const queue = queueOf({ runs: [run(1019, "stopped", { step: "claim", reason: "他のマシン 別のマシン が流している" })] });
     expect(queueView(queue).groups.failed).toEqual([]);
     expect(failuresOf(rowOf(queue), false, NOW)).toEqual([]);
     const host = panel(queue);
-    expect([handled(host), keysIn(host, "later")]).toEqual([[], ["acme-app/#1019"]]);
-    expect(kindsOf(host)).toBe("そのほかの状態 1");
+    expect([handled(host), keysIn(host, "later"), heldIn(host)]).toEqual([[], [], ["acme-app/#1019"]]);
   });
 
   // 捌いている失敗（#1330・#1507）。since は失敗が初めて届いた時刻で、NOW の 5 分前
@@ -846,10 +843,11 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
   it("先の Issue を待つだけの止まりは、失敗の組に出さない", () => {
     const queue = queueOf({ items: [item("#1007", "stuck", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/plugins", number: 6389 }] }] })] });
     expect(queueView(queue).groups.failed).toEqual([]);
-    expect(keysIn(panel(queue), "later")).toEqual(["acme-app/#1007"]);
+    expect(heldIn(panel(queue))).toEqual(["acme-app/#1007"]);
+    expect(stateOf(panel(queue), "acme-app/#1007")).toBe("acme/plugins#6389 の完了を待っています");
   });
 
-  it("人へ回した失敗と中断は待ち・済みに並べ、行に「承認待ち・問い合わせ」の同じ行を開く「対処する」を添える（#1432・#1656）", () => {
+  it("人へ回した失敗と中断は状態のカードに並べ、行に「承認待ち・問い合わせ」の同じ行を開く「対処する」を添える（#1432・#1656）", () => {
     const queue = queueOf({ runs: [run(5, "stopped", { step: "check" }), run(6, "lost")] });
     const marks = [5, 6].map((issue) => ({ repo: "acme-app", name: `#${issue}`, reason: null, why: "権限が無い", todo: "権限を付ける", at: new Date(NOW).toISOString() }));
     const host = render(<QueuePanelBody queue={queue} triage={{ escalated: marks }} receivedAt={null} halted={false} search="" now={NOW} place={{ machine_id: "mch_1", session_id: "ses_1" }} />).host;
@@ -864,11 +862,11 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
     expect(bare.querySelector('[data-entry="acme-app/#5"] [data-part="handle"]')?.getAttribute("href")).toBe("/approvals");
   });
 
-  it("進行中・順番待ちに行が無ければ、無いことを出す", () => {
+  it("開発・着手前に行が無ければ、無いことを出す", () => {
     const host = panel(queueOf({ items: [item("#1", "done")] }));
     expect([...host.querySelectorAll('[data-part="card-empty"]')].map((p) => [p.closest("section")?.getAttribute("data-card"), p.textContent])).toEqual([
-      ["moving", "動いている実行はありません"],
-      ["waiting", "順番を待つ Issue はありません"],
+      ["develop", "開発している実行はありません"],
+      ["before", "順番を待つ Issue はありません"],
     ]);
   });
 
@@ -952,16 +950,16 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
     expect(conditions(host)).toEqual([]);
   });
 
-  it("どのカードも見出しを押して開閉でき、値の更新で開閉が変わらない。待ち・済みの組だけが閉じて始まる（#1103・#1433）", () => {
+  it("どのカードも見出しを押して開閉でき、値の更新で開閉が変わらない。状態のカードは閉じて始まる（#1103・#1433）", () => {
     const items = ["running", "queued", "blocked", "done", "escalated"].map((result, i) => item(`#${i + 1}`, result, result === "escalated" ? { reason: GAVE_UP } : {}));
     const runs = [run(9, "lost")];
     const { host, rerender } = render(body(queueOf({ items, runs })));
-    expect(folds(host)).toEqual([["moving", true], ["waiting", true], ["failed", false], ["paused", false], ["blocked", false], ["done", false]]);
-    expect(kindsOf(host)).toBe("失敗 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 1");
-    for (const card of ["moving", "done"]) click(host.querySelector(`section[data-card="${card}"] summary`));
+    expect(folds(host)).toEqual([["develop", true], ["before", true], ["failed", false], ["paused", false], ["done", false]]);
+    expect(kindsOf(host)).toBe("失敗 1 ・ 中断 1 ・ 完了 1");
+    for (const card of ["develop", "done"]) click(host.querySelector(`section[data-card="${card}"] summary`));
     rerender(body(queueOf({ items: [...items, item("#7", "done")], runs })));
-    expect(folds(host)).toEqual([["moving", false], ["waiting", true], ["failed", false], ["paused", false], ["blocked", false], ["done", true]]);
-    expect(kindsOf(host)).toBe("失敗 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 2");
+    expect(folds(host)).toEqual([["develop", false], ["before", true], ["failed", false], ["paused", false], ["done", true]]);
+    expect(kindsOf(host)).toBe("失敗 1 ・ 中断 1 ・ 完了 2");
   });
 
   it("リポジトリの名前は行に出さず、1 つだけならパネルの頭に 1 回だけ、2 つ以上なら組ごとのリポジトリの枝の見出しに出す（#1674）", () => {
@@ -974,14 +972,13 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
     expect(mixed.querySelector('[data-part="queue-repo"]')).toBeNull();
     // 枝はリポジトリの名前の順で、組ごとに分ける
     const branches = (card: string) => [...mixed.querySelectorAll(`section[data-card="${card}"] [data-part="repo-branch"]`)].map((b) => [b.querySelector('[data-part="repo-name"]')?.textContent, [...b.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))]);
-    expect(branches("moving")).toEqual([["acme-api", ["acme-api/#3"]], ["acme-app", ["acme-app/#1"]]]);
+    expect(branches("develop")).toEqual([["acme-api", ["acme-api/#3"]], ["acme-app", ["acme-app/#1"]]]);
     expect(branches("failed")).toEqual([["acme-app", ["acme-app/#2"]]]);
     for (const key of ["acme-api/#3", "acme-app/#1", "acme-app/#2"]) expect(textOf(mixed, key)).not.toMatch(/acme-ap[ip]/);
   });
 
   it("どの組の行も id・名前・ラベルの 3 つだけを持つ（#1674）", () => {
     const results = ["running", "queued", "blocked", "locked", "stuck", "asking", "verifying", "human_work", "waiting_on", "brand_new_state"];
-    // human_work は、行に出る確認の Issue（verifies のあるもの）にする。人の確認だけが残る元の Issue は行に出ない（#1659）
     const items = results.map((result, i) => item(`#${i + 1}`, result, { title: `題 ${i + 1}`, ...(result === "queued" ? { position: 1 } : {}), ...(result === "human_work" ? { verifies: [1] } : {}), ...(i % 2 === 0 ? { repo: "acme-api" } : {}) }));
     const { host } = render(body(queueOf({ items: [...items, { ...item("minor", "asking"), kind: "release" }] })));
     const rows = [...host.querySelectorAll("[data-entry]")];
@@ -1004,7 +1001,7 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
     const waiting = [approval({}), approval({ approval_id: "apr_2", gate: "release", issues: [], title: "0.0.2 のリリース" }), approval({ approval_id: "apr_3", gate: "ask", issues: [], title: "環境を足すか" })];
     const { host } = render(body(queue, waiting));
     expect(host.querySelector('section[data-card="yours"]')).toBeNull();
-    expect(keysIn(host, "later")).toEqual(["acme-app/#6", "acme-app/minor"]);
+    expect([keysIn(host, "release"), heldIn(host)]).toEqual([["acme-app/minor"], ["acme-app/#6"]]);
     expect([stateOf(host, "acme-app/#6"), stateOf(host, "acme-app/minor")]).toEqual(["判断待ち", "リリースの判断待ち"]);
     expect(host.querySelectorAll('[data-part="answer"]')).toHaveLength(0);
     for (const title of ["本番へのマージ", "0.0.2 のリリース", "環境を足すか"]) expect(host.textContent).not.toContain(title);
@@ -1034,12 +1031,12 @@ describe("確認の Issue と、人の確認だけが残る元の Issue（#1659�
   const detail = (name: string) => render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name={name} search="" />).host;
   const verify = (issue: number) => ({ approval_id: "apr_v", gate: "verify", issues: [`acme/acme-app#${issue}`], title: "実機で押せること", state: "waiting", waiting_since: null, place: null }) as never;
 
-  it("版の確認の Issue と確かめの Issue は順番待ちに並び、スロットの空きを待たないものを後ろに置く。元の Issue は行に出ず、待ち・済みの組も増えない", () => {
+  it("確認の Issue と、人の確認だけが残る元の Issue は、待つものによらず「マージ後の確認」に並び、閉じて始まる。順番を待つ Issue だけが着手前に残る（#2035）", () => {
     const host = panel();
-    expect(keysIn(host, "waiting")).toEqual(["acme-app/#11", "acme-app/#14", "acme-app/#20", "acme-app/#21"]);
+    expect(keysIn(host, "verify")).toEqual(["acme-app/#14", "acme-app/#21", "acme-app/#20", "acme-app/#9", "acme-app/#8"]);
+    expect(folds(host)).toContainEqual(["verify", false]);
+    expect(keysIn(host, "before")).toEqual(["acme-app/#11"]);
     expect(keysIn(host, "later")).toEqual([]);
-    expect(host.querySelector('[data-entry="acme-app/#9"]')).toBeNull();
-    expect(host.textContent).not.toContain("マージ後の確認待ち");
   });
 
   it.each([
@@ -1077,9 +1074,9 @@ describe("確認の Issue と、人の確認だけが残る元の Issue（#1659�
     expect(queueCounts(only, true)).toMatchObject({ paused: 0, waiting: 0 });
   });
 
-  it("先の Issue を待つ確認の Issue も順番待ちに並べ、件数は前工程待ちに数える", () => {
+  it("先の Issue を待つ確認の Issue もマージ後の確認に並べ、件数は前工程待ちに数える", () => {
     const blocked = queueOf({ command: "supervisor", items: [item("#14", "blocked", { verifies: [9] })] });
-    expect(keysIn(panel({ queue: blocked }), "waiting")).toEqual(["acme-app/#14"]);
+    expect(keysIn(panel({ queue: blocked }), "verify")).toEqual(["acme-app/#14"]);
     expect(queueCounts(blocked)).toMatchObject({ blocked: 1, waiting: 0 });
     expect(isQueueActive(blocked)).toBe(true);
   });
@@ -1093,8 +1090,8 @@ describe("確認の Issue と、人の確認だけが残る元の Issue（#1659�
     expect(groupOf(panel({ queue: queueOf({ items: [item("#14", result, { verifies: [9] })] }) }), "acme-app/#14")).toBe(group);
   });
 
-  it("元の Issue の検証依頼は、それを確かめる確認の Issue の行から開ける。依頼の行は進捗に重ねない（#1007・#1432）", () => {
-    const host = panel({ waiting: [verify(8)] });
+  it("元の Issue が行に無ければ、その検証依頼は、それを確かめる確認の Issue の行から開ける。依頼の行は進捗に重ねない（#1007・#1432）", () => {
+    const host = panel({ queue: queueOf({ items: [release] }), waiting: [verify(8)] });
     expect(host.querySelector('[data-entry="acme-app/#20"] [data-part="answer"]')?.getAttribute("href")).toBe("/approvals?item=approval%3Aapr_v");
     expect(host.querySelectorAll('[data-part="answer"]')).toHaveLength(1);
     expect(host.querySelector('[data-entry="apr_v"]')).toBeNull();
@@ -1105,10 +1102,11 @@ describe("確認の Issue と、人の確認だけが残る元の Issue（#1659�
     expect([...host.querySelectorAll('[data-part="answer"]')].map((a) => a.closest("[data-entry]")?.getAttribute("data-entry"))).toEqual(["acme-app/#8"]);
   });
 
-  it("verifies を出さない NDF の版の確認の Issue は、元の Issue と見分けられないので行に出さず、実行の詳細は開ける", () => {
-    const old = queueOf({ items: [item("#20", "human_work", { reason: "human: 実機で押す" })] });
-    expect(panel({ queue: old }).querySelectorAll("[data-entry]")).toHaveLength(0);
-    expect(render(<RunDetailBody queue={old} halted={false} repo="acme-app" name="#20" search="" />).host.textContent).toContain("実機で押す");
+  it("人の確認を待つ Issue は、作りの実行の記録か、それを確かめる確認の Issue があれば「マージ後の確認」、どちらも無ければ着手前の条件を待つ行に置く（#2035）", () => {
+    const two = queueOf({ items: [item("#30", "human_work"), item("#31", "human_work"), item("#32", "human_work"), item("#33", "waiting_on", { verifies: [32] })], runs: [run(30, "partial")] });
+    const host = panel({ queue: two });
+    expect(keysIn(host, "verify")).toEqual(["acme-app/#33", "acme-app/#30", "acme-app/#32"]);
+    expect(heldIn(host)).toEqual(["acme-app/#31"]);
   });
 });
 
@@ -1121,29 +1119,140 @@ describe("計画が問うている行と承認を待つ実行を、人への承�
   it.each([
     ["ja", "承認の前（衝突などが直るのを待つ）"],
     ["en", "Before approval (waiting for conflicts or other problems to be fixed)"],
-  ] as const)("計画の行が approval_held の Issue は、実行が waiting でも「承認の前」の文言で待ち・済みに出る（%s）", (locale, label) => {
+  ] as const)("計画の行が approval_held の Issue は、実行が waiting でも「承認の前」の文言で CI・マージに出る（%s）", (locale, label) => {
     const host = body(queueOf({ items: [item("#6", "approval_held", { reason: "承認はまだ問わない（PR がマージ先と衝突している）。揃えば問う" })], runs: [run(6, "waiting", { step: "approve_merge" })] }), [], locale);
-    expect(groupOf(host, "acme-app/#6")).toBe("other");
-    expect(keysIn(host, "later")).toEqual(["acme-app/#6"]);
+    expect(keysIn(host, "ci_merge")).toEqual(["acme-app/#6"]);
     expect(stateOf(host, "acme-app/#6")).toBe(label);
   });
 
   it.each([
     ["ja", "判断待ち"],
     ["en", "Awaiting a decision"],
-  ] as const)("キューに無い実行の waiting は、答えられる承認の依頼があってもなくても、待ち・済みに判断待ちの状態で出し、「回答する」を添えない（%s）", (locale, label) => {
+  ] as const)("キューに無い実行の waiting は、答えられる承認の依頼があってもなくても、CI・マージに判断待ちの状態で出し、「回答する」を添えない（%s）", (locale, label) => {
     const queue = queueOf({ runs: [run(6, "waiting", { repo: "-", step: "approve_merge" })] });
     for (const waiting of [[], [approval({ answerable: false })], [approval({})]]) {
       const host = body(queue, waiting, locale);
-      expect([keysIn(host, "moving"), keysIn(host, "waiting"), keysIn(host, "later")]).toEqual([[], [], ["-/#6"]]);
+      expect([keysIn(host, "develop"), keysIn(host, "before"), keysIn(host, "ci_merge")]).toEqual([[], [], ["-/#6"]]);
       expect(stateOf(host, "-/#6")).toBe(label);
       expect(host.querySelector('[data-part="answer"]')).toBeNull();
     }
   });
 
-  it("計画の行の asking と実行の waiting は、どの読み方でもそのほかの状態の組に置き、問うている印（asking）を持つ", () => {
+  it("計画の行の asking と実行の waiting は、どちらも判断待ちの組に置く", () => {
     const view = queueView(queueOf({ items: [item("#6", "asking")], runs: [run(6, "waiting"), run(7, "waiting")] }));
-    expect(view.groups.other.map((e) => [e.key, e.asking])).toEqual([["acme-app/#6", true], ["acme-app/#7", true]]);
+    expect(view.groups.asking.map((e) => e.key)).toEqual(["acme-app/#6", "acme-app/#7"]);
     expect(Object.keys(view.groups)).not.toContain("approval");
+  });
+});
+
+describe("工程のカード（#2035）", () => {
+  const panel = (queue: SessionQueue, locale: "ja" | "en" = "ja") => render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW)).host;
+  const release = (result: string): QueueItem => ({ ...item("patch", result), kind: "release" });
+  const at = (step: string | null, result = "waiting") => [run(1, result, { step })];
+  // どのカードにも行がある形
+  const full = queueOf({
+    items: [release("running"), item("#2", "running", { verifies: [9] }), item("#3", "running", { slot: "freed" }), item("#4", "running", { slot: "held" }), item("#5", "waiting_on"), item("#6", "queued"), item("#7", "stuck"), item("#8", "locked"), item("#10", "brand_new_state"), item("#11", "done")],
+    runs: [run(12, "stopped_by_user")],
+  });
+
+  it.each([
+    ["ja", ["リリース", "マージ後の確認", "CI・マージ", "開発", "着手前", "失敗", "ほかの PC が実行中", "中断", "そのほかの状態", "完了"], /進行中|作業中|実行中|待ち|待つ/],
+    ["en", ["Release", "Post-merge checks", "CI and merge", "Development", "Before start", "Failed", "Running on another machine", "Paused", "Other states", "Done"], /progress|running|waiting|queued|awaiting|blocked/i],
+  ] as const)("見出しは決めた順の工程の言葉で、上の 5 枚に状態の言葉が無い（%s）", (locale, names, states) => {
+    const shown = cardNames(panel(full, locale)).map(([, name]) => name);
+    expect(shown).toEqual(names);
+    for (const name of shown.slice(0, 5)) expect(name).not.toMatch(states);
+  });
+
+  it("行の無いリリース・マージ後の確認・CI・マージは出さず、開発と着手前は出す", () => {
+    expect(cardNames(panel(queueOf())).map(([card]) => card)).toEqual(["develop", "before"]);
+  });
+
+  it.each<[string, Partial<SessionQueue>, string]>([
+    ["着手の条件待ち", { items: [item("#1", "waiting_on")] }, "before"],
+    ["前工程待ち", { items: [item("#1", "blocked")] }, "before"],
+    ["作りの記録のある、マージ後の確認待ち", { items: [item("#1", "human_work")], runs: at("close", "partial") }, "verify"],
+    ["作りの記録の無い、マージ後の確認待ち", { items: [item("#1", "human_work")] }, "before"],
+    ["確認待ち（計画の項目）", { items: [item("#1", "verifying")] }, "verify"],
+    ["確認待ち（実行）", { runs: at("close", "partial") }, "verify"],
+    ["承認の前", { items: [item("#1", "approval_held")] }, "ci_merge"],
+    ["マージの承認の判断待ち", { items: [item("#1", "asking")], runs: at("approve_merge") }, "ci_merge"],
+    ["作りの途中の判断待ち", { items: [item("#1", "asking")], runs: at("build") }, "develop"],
+    ["まだ始めていないものの判断待ち", { items: [item("#1", "asking")] }, "before"],
+    ["キューに無い実行の、作りの途中の判断待ち", { runs: at("review") }, "develop"],
+    ["マージの承認への回答の送信待ち", { items: [item("#1", "answered")], runs: at("approve_merge") }, "ci_merge"],
+    ["リリースの判断待ち", { items: [release("asking")] }, "release"],
+    ["リリースの承認の前", { items: [release("approval_held")] }, "release"],
+    ["ほかが進める版上げのロック待ち", { items: [release("locked")] }, "release"],
+    ["リリースの失敗", { items: [release("stuck")] }, "failed"],
+    ["確認の Issue の失敗", { items: [item("#1", "stuck", { verifies: [9] })] }, "failed"],
+    ["NDF の知らない語", { items: [item("#1", "brand_new_state")] }, "other"],
+  ])("%sを、決めたカードに置く", (_name, over, card) => {
+    const shown = [...panel(queueOf(over)).querySelectorAll("[data-entry]")].map((e) => e.closest("section")?.getAttribute("data-card"));
+    expect(shown).toEqual([card]);
+  });
+
+  it("「CI・マージ」と「開発」の行は、工程が先に進んだものから並び、同じ工程なら先に始めたものが上。工程の数の違う型と、経過の届かない実行が混ざっても同じ", () => {
+    const steps = (...ids: string[]) => ids.map((id) => ({ id, label: id, state: "pending", seconds: null, retries: 0, output: null }));
+    const started = (hour: number) => ({ started_at: `2026-01-02T0${hour}:00:00.000Z` });
+    const queue = queueOf({
+      runs: [
+        run(1, "running", { step: "build", ...started(1) }),
+        run(2, "running", { step: "review", ...started(5), steps: steps("build", "check", "review", "pr", "merge", "close") }),
+        run(3, "running", { step: "review", ...started(2), steps: steps("split", "prepare", "write_tests", "build", "check", "review", "switch_deploy", "pr", "merge", "close") }),
+        run(4, "running", { step: null, started_at: null }),
+        // プロジェクトが足した工程は、手前の知っている工程（check）の後
+        run(5, "running", { step: "acme-scan", ...started(3), steps: steps("build", "check", "acme-scan", "review") }),
+        run(6, "waiting", { step: "check", ...started(4) }),
+        run(7, "waiting", { step: "approve_merge", ...started(1) }),
+        run(8, "running", { step: "merge", ...started(3) }),
+        run(9, "running", { step: "merge", ...started(2) }),
+        run(10, "running", { step: "close", ...started(4), steps: steps("merge", "close") }),
+      ],
+    });
+    const host = panel(queue);
+    expect(keysIn(host, "ci_merge")).toEqual([10, 9, 8, 7].map((n) => `acme-app/#${n}`));
+    expect(keysIn(host, "develop")).toEqual([3, 2, 5, 6, 1, 4].map((n) => `acme-app/#${n}`));
+  });
+
+  it("「実行中 n / 上限」の n は、スロットを使っている行の数。動いている確認の Issue は「マージ後の確認」に並び、数に入る", () => {
+    const host = panel(full);
+    expect(keysIn(host, "verify")).toEqual(["acme-app/#2"]);
+    const using = host.querySelectorAll('[data-entry][data-group="running"]');
+    expect([...using].map((e) => e.getAttribute("data-entry"))).toEqual(["acme-app/#2", "acme-app/#4"]);
+    expect(host.querySelector('[data-part="queue-count"]')?.textContent).toBe(`実行中 ${using.length} / 2`);
+  });
+
+  it("着手前の条件を待つものは、件数つきの 1 行にたたんで順番を待つものの上に置き、押すと開く。順番を待つものが無くても出す", () => {
+    const host = panel(full);
+    const held = host.querySelector<HTMLDetailsElement>('section[data-card="before"] [data-part="before-held"]')!;
+    expect([held.open, held.querySelector("summary")?.textContent]).toEqual([false, "条件を待つ Issue 1"]);
+    expect(host.querySelector('section[data-card="before"] [data-part="card-name"]')?.textContent).toBe("着手前 2");
+    expect(keysIn(host, "before")).toEqual(["acme-app/#5", "acme-app/#6"]);
+    click(held.querySelector("summary"));
+    expect(held.open).toBe(true);
+    const only = panel(queueOf({ items: [item("#5", "waiting_on")] }));
+    expect([heldIn(only), only.querySelector('section[data-card="before"] [data-part="card-empty"]')?.textContent]).toEqual([["acme-app/#5"], "順番を待つ Issue はありません"]);
+  });
+
+  it("並べ替えの持ち手は順番を待つものだけに出し、動かすと、マージ後の確認に出ている順番待ちの確認の Issue も今の場所に残して渡す", () => {
+    const moves: [string, readonly string[]][] = [];
+    const ordering = { orders: new Map(), problem: null, move: (repo: string, names: readonly string[]) => moves.push([repo, names]), action: { asked: null } as never };
+    const queue = queueOf({ order: true, items: [item("#5", "waiting_on"), item("#1", "queued", { position: 1 }), item("#14", "queued", { position: 2, verifies: [9] }), item("#2", "queued", { position: 3 })] });
+    const { host } = render(<QueuePanelBody queue={queue} ordering={ordering} receivedAt={null} halted={false} search="" now={NOW} />);
+    expect([...host.querySelectorAll('[data-part="order-handle"]')].map((e) => e.closest("[data-entry]")?.getAttribute("data-entry"))).toEqual(["acme-app/#1", "acme-app/#2"]);
+    click(host.querySelector('[data-entry="acme-app/#2"] .nd-menu-button'));
+    click(host.querySelector('[data-entry="acme-app/#2"] [data-control="order-top"]'));
+    expect(moves).toEqual([["acme-app", ["#2", "#14", "#1"]]]);
+  });
+
+  it.each(["ja", "en"] as const)("帯の件数の言葉は、パネルの行の状態か「実行中 n / 上限」と同じ語で、前の見出しの言葉を残さない（%s）", (locale) => {
+    const i18n = createI18n(locale, "UTC", () => NOW);
+    const band = render(<QueueBand answers={null} halted={false} queue={{ ...full, items: [...full.items, item("#13", "blocked")] }} search="" session={true} onOpen={() => {}} />, i18n).host;
+    const words = ["running", "failed", "paused", "blocked", "waiting"].map((group) => band.querySelector(`[data-group="${group}"]`)?.textContent);
+    const { t } = i18n;
+    expect(words).toEqual([`${t("local.queue.result.running")} 2`, `${t("local.queue.card.failed")} 1`, `${t("local.queue.card.paused")} 1`, `${t("local.queue.result.blocked")} 1`, `${t("local.queue.result.queued")} 1`]);
+    // 順番待ちを読めない版への案内は、今の見出しで場所を指す
+    expect(t("local.queue.noWaiting")).toContain(t("local.queue.card.before"));
   });
 });
