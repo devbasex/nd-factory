@@ -37,7 +37,7 @@ export const STALE_READS = {
   "local_input_images.create": [],
   "local_inputs.create": ["local_inputs.list", "local_messages.list"],
   "local_inputs.interrupt": ["local_inputs.list", "local_messages.list"],
-  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list"],
+  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list", "session_messages.list"],
   "login_links.create": [],
   "logins.create": ["users.get"],
   "logins.delete": ["users.get"],

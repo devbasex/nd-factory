@@ -2,7 +2,11 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, machineCodec, type SessionContainerRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { describe, expect, it } from "vitest";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import type { Clock } from "@nd-factory/core/clock";
+import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
 import { bodyOf, fakeConnections, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import * as user from "./world.ts";
 
 // ミッションのセッションのオーガナイザーから、別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
 
@@ -192,5 +196,78 @@ describe("マシンへの受け渡し", () => {
     expect((await list({})).map((input) => input["answers"])).toEqual([["人の文"]]);
     expect(at.inputs().map((input) => input["state"])).toEqual(["pending", "pending"]);
     expect(await list({ session_messages: true })).toEqual([{ input_id: row?.["input_id"], container_id: DEV, session_id: "organizer-1", question_id: null, answers: [TEXT], origin: "session_message", from_short_id: 1, state: "pending" }]);
+  });
+});
+
+describe("送り元の会話と送り先の会話での読み方と取り下げ", () => {
+  const [FROM, TO] = [`ses_${user.uuid(0x61)}`, `ses_${user.uuid(0x62)}`] as const;
+  const request = (n: number, text: string) => ({ request_id: `01890a5d-ac96-474b-8cce-${String(n).padStart(12, "0")}`, session_id: FROM, to_short_id: 2, to_name: "開発", text });
+
+  // 送り元は MCH のミッションのセッション、送り先は同じ持ち主の別のマシン MCH2 の開発のセッション
+  function sentWorld() {
+    const w = user.world();
+    const at = new Date(user.T0).toISOString();
+    w.session({ session_id: FROM, short_id: 1, name: "相談", repository: "acme/ndf-home", consultation: { theme_id: `thm_${user.uuid(0x71)}`, web: true, mission: true } });
+    w.session({ machine_id: user.MCH2, session_id: TO, short_id: 2, name: "開発" });
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: user.INC, machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", name: "", role: "organizer", started_at: at, files: {}, next_seq: 1, expire_at: Math.floor(user.T0 / 1000) + 86_400 } as never));
+    const post = async (n: number, text: string) => {
+      const { result, writes } = await sessionMessageCreate({} as never, w.db, { user_id: user.OWNER, machine_id: user.MCH } as MachineRow, request(n, text), w.clock as Clock);
+      expect(result.result).toBe("accepted");
+      await w.db.transactWrite(writes as never);
+      w.now.ms += 1_000;
+      return (result as { input_id: string }).input_id;
+    };
+    const sent = async (principal = user.human(user.OWNER), session_id: string = FROM) => (await w.read(principal, "session_messages.list", { machine_id: user.MCH, session_id })).items;
+    const received = async () => (await w.read(user.human(user.OWNER), "local_inputs.list", { machine_id: user.MCH2, container_id: TO, session_id: "organizer-1" })).items;
+    const withdraw = (input_id: string) => w.read(user.human(user.OWNER), "local_inputs.withdraw", { machine_id: user.MCH2, input_id });
+    const move = (input_id: string, over: object) => {
+      const row = w.table.rows("local").find((one) => one["input_id"] === input_id)!;
+      w.table.seed("local", { ...row, ...over });
+    };
+    return { ...w, post, sent, received, withdraw, move };
+  }
+
+  it("送り元には全文・送り先・状態を送った順に返し、送り先の会話には全文と送り元の番号を返す", async () => {
+    const w = sentWorld();
+    const first = await w.post(1, `${TEXT}\n続きの行`);
+    const second = await w.post(2, "次の指示");
+    w.move(first, { state: "failed", failure: "not_delivered" });
+    const place = { machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", to: { short_id: 2, name: "開発" } };
+    expect(await w.sent()).toEqual([
+      { ...place, input_id: first, text: `${TEXT}\n続きの行`, state: "failed", failure: "not_delivered", created_at: expect.any(String) },
+      { ...place, input_id: second, text: "次の指示", state: "pending", created_at: expect.any(String) },
+    ]);
+    expect(await w.received()).toMatchObject([{ input_id: first, answers: [`${TEXT}\n続きの行`], origin: "session_message", from_short_id: 1 }, { input_id: second, from_short_id: 1 }]);
+  });
+
+  it("送り元でないセッション・ほかの人・委任には、空を返す", async () => {
+    const w = sentWorld();
+    await w.post(1, TEXT);
+    expect(await w.sent(user.human(user.OWNER), user.SES)).toEqual([]);
+    expect(await w.sent(user.human(user.MEMBER))).toEqual([]);
+    expect(await w.sent(user.delegation(user.OWNER))).toEqual([]);
+  });
+
+  it("送り先のチームの席が無くなったら、送り先の番号と名前を返さない", async () => {
+    const w = sentWorld();
+    await w.post(1, TEXT);
+    await w.unseat(user.TEAM, user.OWNER);
+    expect(await w.sent()).toMatchObject([{ text: TEXT, to: null }]);
+  });
+
+  it("渡す前の文は取り下げられ、両方の会話で取り下げた状態になる", async () => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    expect(await w.withdraw(input)).toMatchObject({ ok: true });
+    expect(await w.sent()).toMatchObject([{ state: "withdrawn" }]);
+    expect(await w.received()).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  it.each(["claimed", "delivered"])("渡し始めた後（%s）の文は取り下げられない", async (state) => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    w.move(input, { state });
+    expect(await w.withdraw(input)).toMatchObject({ ok: false, status: 409, reason: "already_delivered" });
+    expect(await w.sent()).toMatchObject([{ state }]);
   });
 });

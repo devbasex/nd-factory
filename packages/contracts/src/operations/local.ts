@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
@@ -140,6 +140,7 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
 // images は画像を添えた会話の文にだけ付く（中身は、渡した後に会話ログから読む）。interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
 // origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
+// from_short_id は、別のセッションから届いた文（origin が session_message）にだけ付く、送り元の短いセッション ID の番号
 const sentImage = z.strictObject({ image_id: idOf("img"), type: inputImageFacts.type, bytes: inputImageFacts.bytes });
 const localInput = z.strictObject({
   input_id: idOf("inp"),
@@ -148,6 +149,7 @@ const localInput = z.strictObject({
   images: z.array(sentImage).max(INPUT_IMAGES_MAX).optional(),
   interrupt: z.literal(true).optional(),
   origin: inputOrigin.optional(),
+  from_short_id: sessionNumber.optional(),
   state: localInputState,
   failure: inputFailure.optional(),
   created_at: at,

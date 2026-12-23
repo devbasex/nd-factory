@@ -6,6 +6,7 @@ import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { FEATURE_FLAG_OPERATIONS } from "./feature-flags.ts";
 import { GITHUB_REQUEST_OPERATIONS } from "./github-requests.ts";
+import { SESSION_MESSAGE_OPERATIONS } from "./session-messages.ts";
 import { SAAS_OPERATIONS } from "./saas.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
@@ -53,6 +54,7 @@ export const OPERATIONS = [
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
   ...GITHUB_REQUEST_OPERATIONS,
+  ...SESSION_MESSAGE_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
   ...DEV_CONTAINER_OPERATIONS,
   ...NDF_SETTING_OPERATIONS,

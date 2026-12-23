@@ -3,6 +3,7 @@ import { localInputCodec, type MachineRow, type SessionContainerRow } from "@nd-
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import type { Handler } from "@nd-factory/core/dispatch";
 import { handoverFindings } from "@nd-factory/core/handover-check";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { readOwnerMachines } from "../machines/rows.ts";
@@ -12,9 +13,10 @@ import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import { isMission } from "./github-requests.ts";
 import type { LocalDeps } from "./index.ts";
-import { INPUT_TTL_SECONDS, readInputs, refusesConsultation } from "./inputs.ts";
+import { INPUT_TTL_SECONDS, ownSession, readInputs, refusesConsultation } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
+import { EMPTY_LIST } from "./visibility.ts";
 
 // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る（docs/nd-factory/detail/session-messages.md）。
 // 送り元を信じず、持ち主・送り元の種類・送り先の番号と名前と状態をここで照らす（I48）。自分では書かず、書き込みを返す
@@ -78,3 +80,39 @@ export async function sessionMessageCreate(deps: LocalDeps, db: Db, machine: Mac
   });
   return { result: { result: "accepted", input_id }, to, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
 }
+
+/** 送り先のセッションの今の番号と名前。消えたか、持ち主の席が無いチームのものなら null */
+async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContainerRow | undefined): Promise<{ readonly short_id: number; readonly name: string | null } | null> {
+  if (container?.short_id === undefined || (await seatOf(db, container.team_id as Id<"team">, userId)) === null) return null;
+  return { short_id: container.short_id, name: container.name ?? null };
+}
+
+/** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空 */
+export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
+  const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
+  if (own === null) return EMPTY_LIST;
+  const userId = own.machine.user_id as Id<"usr">;
+  const machines = await readOwnerMachines(ctx.db, userId);
+  const sent = await Promise.all(
+    machines.map(async ({ machine_id }) => {
+      const rows = (await readInputs(ctx.db, machine_id, ctx.clock.epochMs())).filter(({ from_session }) => from_session?.session_id === own.sessionId);
+      if (rows.length === 0) return [];
+      const containers = await readContainers(ctx.db, machine_id);
+      return await Promise.all(
+        rows.map(async ({ container_id, session_id, input_id, answers, state, failure, created_at }) => ({
+          machine_id,
+          container_id,
+          session_id,
+          input_id,
+          to: await shownTarget(ctx.db, userId, containers.find((container) => container.session_id === container_id)),
+          text: answers.join("\n"),
+          state,
+          ...(failure === undefined ? {} : { failure }),
+          created_at,
+        })),
+      );
+    }),
+  );
+  const items = sent.flat().sort((a, b) => a.created_at.localeCompare(b.created_at) || a.input_id.localeCompare(b.input_id));
+  return { result: { ok: true, items, next_cursor: null }, writes: [] };
+};

@@ -50,6 +50,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.extend",
   "github_requests.list",
   "github_requests.answer",
+  "session_messages.list",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",

@@ -1,0 +1,82 @@
+{
+  "operation": "session_messages.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "session_id": "organizer-1",
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e381",
+          "to": {
+            "short_id": 2,
+            "name": "ログインの改善"
+          },
+          "text": "#12 を次に流してください",
+          "state": "delivered",
+          "created_at": "2026-01-02T23:59:00.000Z"
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "session_id": "organizer-1",
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e382",
+          "to": {
+            "short_id": 2,
+            "name": "ログインの改善"
+          },
+          "text": "#12 を次に流してください",
+          "state": "pending",
+          "created_at": "2026-01-02T23:59:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "session_id": "organizer-1",
+          "input_id": "inp_01935b4e-7c2a-7d10-8f3e-00000000e383",
+          "to": null,
+          "text": "#12 を次に流してください",
+          "state": "failed",
+          "created_at": "2026-01-02T23:59:00.000Z",
+          "failure": "not_delivered"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
