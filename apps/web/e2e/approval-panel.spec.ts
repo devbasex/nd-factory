@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, paneled } from "./support/panel.ts";
 
 // 承認資料のパネル（#623）。会話に承認の行を出さないこと（#1714）・入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
@@ -127,7 +127,7 @@ test("実行の詳細の「承認待ちの詳細を開く」を押すと、「�
 });
 
 test("見出しのタブで、承認資料から進捗へ移り、同じ資料へ戻れる。実行の詳細でも同じ（#1149）", async ({ page }) => {
-  test.skip(page.viewportSize()!.width >= 1024, "パネルの配置では、進捗と承認資料は別のパネルに開く（dock-panels.spec.ts）");
+  test.skip(paneled(page.viewportSize()!), "パネルの配置では、進捗と承認資料は別のパネルに開く（dock-panels.spec.ts）");
   const world = worldOf();
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
   const tabs = page.locator(".nd-panel-head").getByRole("tablist");

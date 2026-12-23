@@ -7,7 +7,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 // 一覧で選ぶとプレビューのタブで開き次で入れ替わる・ダブルクリックと入力で固定・開いている会話を選ぶとそのタブへ移る・2 つを並べて別々に送れる・
 // URL がフォーカスした会話を指す・「戻る」で前の会話に戻る・見えない会話の本文を読み直さない・下書きがタブの移動で残る
 
-test.skip(({ viewport }) => viewport!.width < 1024, "パネルの配置で描く幅だけで見る");
+test.skip(({ viewport }) => viewport!.width < 1024, "会話を並べられる幅だけで見る");
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });

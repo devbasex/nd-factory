@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { paneled } from "./support/panel.ts";
 
 // サイドバー（左ペイン）の開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
 
@@ -254,12 +255,12 @@ for (const [name, saved] of [
         if (!saved.open) expect(pane).toBe(0);
         // 1024 px では、アクティビティバー・会話・パネルの下限を残した幅まで、サイドバーを縮める（#955）。
         // パネルの配置（1024 px 以上）では、覚えた幅のまま置き、足りなければ配置が左ペインの組を縮める
-        else expect(pane).toBeCloseTo(width === 1024 ? 1024 - BAR - 464 - 280 : width >= 1024 ? saved.width : Math.min(480, Math.max(270, width * 0.4)), 1);
+        else expect(pane).toBeCloseTo(width === 1024 ? 1024 - BAR - 464 - 280 : paneled({ width }) ? saved.width : Math.min(480, Math.max(270, width * 0.4)), 1);
         expect(box.x).toBeGreaterThanOrEqual(left);
         expect(Math.round(box.x + box.width)).toBe(width);
         expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
         expect([bar.x, bar.width, bar.y + bar.height]).toEqual([0, width, 800]);
-        // 1024 px 未満のパネルは、会話を隠して本文の場所の全体に出す
+        // 会話の横に並ばない幅（1024 px 未満）のパネルは、会話を隠して本文の場所の全体に出す
         if (width < 1024) {
           expect(Math.abs(box.x - left)).toBeLessThan(0.5);
           await expect(page.locator(".nd-local-main")).toBeHidden();

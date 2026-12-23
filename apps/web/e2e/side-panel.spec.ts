@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
-import { closePanel, panelToggle } from "./support/panel.ts";
+import { closePanel, paneled, PANELS_MIN_WIDTH, panelToggle } from "./support/panel.ts";
 
 // 補助パネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
 
@@ -129,7 +129,7 @@ test.describe("会話の横に並べる幅", () => {
 });
 
 test("1024 px 未満では境界線を出さず、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
-  if (page.viewportSize()!.width >= 1024) await page.setViewportSize({ width: 1023, height: 800 });
+  if (paneled(page.viewportSize()!)) await page.setViewportSize({ width: PANELS_MIN_WIDTH - 1, height: 800 });
   await openConversation(page, null);
   // 見出しは会話と一緒に送られることがあるので、見出しの 1 行目の中の位置で見る。スマートフォンの幅では、留める 1 行目だけが箱を持つ（#1213）
   const place = async () => {
