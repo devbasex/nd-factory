@@ -48,6 +48,28 @@ const markWrite = (read: Loaded<SettingPlanRow>, next: SettingPlanRow, clock: Cl
 
 // ---- 変更から、フロントがふだん呼ぶ操作へ ----
 
+type ChangeOf<Kind extends SettingChange["kind"]> = Extract<SettingChange, { kind: Kind }>;
+
+/** アカウントの変更。案に無い項目は今の値のまま渡す */
+async function accountCall(db: Db, userId: Id<"usr">, { kind: _, ...patch }: ChangeOf<"account">): Promise<Call | null> {
+  const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
+  if (user === null) return null;
+  const profile = profileOf(user.row);
+  const { display_name, locale, time_zone } = profile;
+  const before = Object.fromEntries(Object.entries(profile).filter(([key]) => key in patch));
+  return { operation: "users.update", item: { display_name, locale, time_zone, ...patch, version: user.row.version }, before };
+}
+
+/** 自分のマシンの設定の変更 */
+async function machineCall(db: Db, userId: Id<"usr">, change: ChangeOf<"machine_team" | "machine_concurrency">): Promise<Call | null> {
+  const machine = await readMachine(db, userId, change.machine_id as Id<"mch">);
+  if (machine === null) return null;
+  const { kind, ...item } = change;
+  if (kind === "machine_concurrency") return { operation: "machine_concurrency.update", item, before: { container: machine.container_concurrency ?? null, machine: machine.machine_concurrency ?? null } };
+  const team = await readTeam(db, change.team_id as Id<"team">);
+  return team === null ? null : { operation: "machine_teams.update", item, before: { use: teamEnabled(machine, change.team_id) ? "on" : "off" } };
+}
+
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
 async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingChange): Promise<Call | null> {
   switch (change.kind) {
@@ -66,25 +88,11 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
       const project = await loadProject(db, change.project_id);
       return project === null ? null : { operation: "projects.update", item: { project_id: change.project_id, name: change.name, version: project.row.version }, before: { name: project.row.name } };
     }
-    case "account": {
-      const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
-      if (user === null) return null;
-      const profile = profileOf(user.row);
-      const { kind: _, ...patch } = change;
-      const { display_name, locale, time_zone } = profile;
-      const before = Object.fromEntries(Object.entries(profile).filter(([key]) => key in patch));
-      return { operation: "users.update", item: { display_name, locale, time_zone, ...patch, version: user.row.version }, before };
-    }
-    case "machine_team": {
-      const [machine, team] = [await readMachine(db, userId, change.machine_id as Id<"mch">), await readTeam(db, change.team_id as Id<"team">)];
-      const { kind: _, ...item } = change;
-      return machine === null || team === null ? null : { operation: "machine_teams.update", item, before: { use: teamEnabled(machine, change.team_id) ? "on" : "off" } };
-    }
-    case "machine_concurrency": {
-      const machine = await readMachine(db, userId, change.machine_id as Id<"mch">);
-      const { kind: _, ...item } = change;
-      return machine === null ? null : { operation: "machine_concurrency.update", item, before: { container: machine.container_concurrency ?? null, machine: machine.machine_concurrency ?? null } };
-    }
+    case "account":
+      return await accountCall(db, userId, change);
+    case "machine_team":
+    case "machine_concurrency":
+      return await machineCall(db, userId, change);
   }
 }
 
