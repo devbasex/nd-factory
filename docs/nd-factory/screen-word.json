@@ -2327,9 +2327,10 @@
       ]
     },
     "docs/nd-factory/detail/decisions.md": {
-      "lines": 84,
+      "lines": 6,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/leak-check.md": {
