@@ -11,7 +11,7 @@ const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const DOCUMENT = "doc_01935b4e-7c2a-7d10-8f3e-00000000c001";
 const COMMIT = "a".repeat(40);
 const TITLE = "2 案の比較";
-// 画面の Cookie とストレージに置く、読まれてはならない値
+// フロントの Cookie とストレージに置く、読まれてはならない値
 const SECRET = "nd-e2e-value";
 
 let sink: { url: string; hits: string[]; close: () => void };
@@ -74,8 +74,8 @@ test("押すまでスクリプトは動かず、押した間だけ動く。文�
   await expect(still.locator("#out")).toHaveText("止まっています");
 });
 
-test("動かした文書から、Cookie・ストレージ・親の画面・API を読めない", async ({ page }) => {
-  // 画面も読み込みの続きと定期の読み直しで API を呼ぶので、呼び出しの件数でなく、枠の中から出た要求だけを見る
+test("動かした文書から、Cookie・ストレージ・親のページ・API を読めない", async ({ page }) => {
+  // フロントも読み込みの続きと定期の読み直しで API を呼ぶので、呼び出しの件数でなく、枠の中から出た要求だけを見る
   const fromFrames: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith("https://api.example.com/") && request.frame() !== page.mainFrame()) fromFrames.push(request.url());
@@ -104,7 +104,7 @@ add("output", { id: "reached", textContent: JSON.stringify(reached) });`,
   await run(page);
   await expect(live.locator("#reached")).toHaveText("[]");
   expect(fromFrames).toEqual([]);
-  // 読まれてはならない値が、画面には確かにある
+  // 読まれてはならない値が、フロントには確かにある
   expect(await page.evaluate(() => [document.cookie, localStorage.getItem("nd-e2e")].join())).toContain(SECRET);
 });
 
@@ -119,7 +119,7 @@ add("style", { textContent: "@import url(" + E + "/import.css); body { backgroun
   "フォーム": `add("form", { action: E + "/form" }).submit();`,
   "中に作った枠": `add("iframe", { srcdoc: "<script>fetch('" + E + "/nested', { mode: 'no-cors' }).catch(() => {}); location = '" + E + "/nested-move'<" + "/script>" });`,
   "新しい窓": `window.open(E + "/open"); add("a", { href: E + "/blank", target: "_blank" }).click();`,
-  "画面の移動": `try { top.location = E + "/top"; } catch {} add("a", { href: E + "/link-top", target: "_top" }).click();`,
+  "ページの移動": `try { top.location = E + "/top"; } catch {} add("a", { href: E + "/link-top", target: "_top" }).click();`,
   "外の枠の移動": `try { parent.location = E + "/parent"; } catch {} add("a", { href: E + "/link-parent", target: "_parent" }).click();`,
   "枠ごとの移動": `location = E + "/self?" + encodeURIComponent(document.body.textContent);`,
   "リンクでの移動": `add("a", { href: E + "/link-self", ping: E + "/ping" }).click();`,

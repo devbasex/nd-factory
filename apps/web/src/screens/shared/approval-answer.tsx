@@ -82,7 +82,7 @@ const DELIVERY_KEYS: Record<NonNullable<Approval["delivery_reason"]>, MessageKey
   launch_failed: "screens.approvalDetail.delivery.launch_failed",
 };
 
-/** R6 と R17 のクライアントは、どちらもこの画面の操作を持つ */
+/** R6 と R17 のクライアントは、どちらもこのページの操作を持つ */
 export type ApprovalClient = RouteClient<"R6">;
 
 export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
@@ -153,7 +153,7 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
   );
 }
 
-// 確定した答えが NDF へ渡らなかった理由。画面から渡せないときは、マシンの端末で打つコマンドも出す
+// 確定した答えが NDF へ渡らなかった理由。フロントから渡せないときは、マシンの端末で打つコマンドも出す
 function DeliveryFailed({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   if (approval.delivery !== "failed") return null;
@@ -347,7 +347,7 @@ function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: Scre
 }
 
 /**
- * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、画面の枠が依頼のタイトルをもう出しているか。
+ * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、フロントの枠が依頼のタイトルをもう出しているか。
  * restart は、会話から頼まれた再起動を送る口
  */
 export function ApprovalBody({ open, io, frame, extra, titled = false, restart }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean; restart?: RestartAsk }) {

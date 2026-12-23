@@ -11,7 +11,7 @@ import { createPendingStore } from "../src/offline/pending-store.ts";
 import { readFlag, SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import { freshIndexedDb, USER } from "./offline/support.ts";
 
-// サインアウトと、今のログインの連携の解除の手順。API・Cognito・画面の遷移は作り物で、端末の保存先は本物の部品を使う
+// サインアウトと、今のログインの連携の解除の手順。API・Cognito・ページの遷移は作り物で、端末の保存先は本物の部品を使う
 
 const NOW = Date.parse("2026-01-02T03:04:05.000Z");
 const ORIGIN = "https://app.example.com";

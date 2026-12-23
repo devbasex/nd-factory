@@ -264,7 +264,7 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
   return fold.units.map(finish);
 }
 
-// 表示の形へ分けられない行（raw）があったことを、件数と理由と type の値だけで画面のログに出す。1 つの会話につき 1 回にするため、
+// 表示の形へ分けられない行（raw）があったことを、件数と理由と type の値だけでフロントのログに出す。1 つの会話につき 1 回にするため、
 // 会話ごとに 1 つ作る。元の行の文・ファイルのパス・ツールの入力は出さない（design-detail-frontend.md の「ログと記録の出力」）
 export function createRawReporter(logger: Pick<Logger, "warn">): (units: readonly DisplayUnit[]) => void {
   let reported = false;

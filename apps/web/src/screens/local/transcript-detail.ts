@@ -5,7 +5,7 @@ import { useRememberedFlag } from "./remembered-flag.ts";
 
 const TRANSCRIPT_DETAIL_KEY = "nd-transcript-detail";
 
-/** 会話の画面が選んだ切り替え。サブエージェントの会話も同じ切り替えで描く */
+/** 会話のページが選んだ切り替え。サブエージェントの会話も同じ切り替えで描く */
 export const TranscriptDetailContext = createContext(false);
 
 /** 覚えた切り替えと、切り替えて覚える関数 */

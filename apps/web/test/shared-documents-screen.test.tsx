@@ -89,7 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("共有文書の画面", () => {
+describe("共有文書のページ", () => {
   it("文書の ID の URL で、最新の版を、スクリプトの止まった枠に描く", async () => {
     const { host, calls, frame } = await open(`doc=${REPORT}`);
     expect(calls.find((c) => c.name === "documents.get")?.item).toEqual({ project_id: PROJECT_ID, document_id: REPORT });
@@ -208,7 +208,7 @@ describe("共有文書の画面", () => {
     expect(frame()).toContain("直した報告");
   });
 
-  it("置き場を決めていなければ、決める画面へのリンクを出す", async () => {
+  it("置き場を決めていなければ、決めるページへのリンクを出す", async () => {
     const unset = () => refused(409, "shared_document_place_unset");
     for (const query of ["repo=shared_documents", `doc=${REPORT}`]) {
       const { host } = await open(query, { "documents.list": unset, "documents.get": unset, "documents.history": unset });

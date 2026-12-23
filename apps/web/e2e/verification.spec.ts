@@ -10,7 +10,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
-// 検証依頼と質問は、画面から始めたセッションのコンテナの中で待つ
+// 検証依頼と質問は、フロントから始めたセッションのコンテナの中で待つ
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e407";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
 const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));
@@ -121,11 +121,11 @@ test("詳細に、5 つの並び（目的・理由・時間と影響と対象へ
   expect((await new AxeBuilder({ page }).include('main [data-part="detail"]').withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
 });
 
-test("手順に印を付けながら進め、ほかの画面へ移って戻っても印が残る", async ({ page }) => {
+test("手順に印を付けながら進め、ほかのページへ移って戻っても印が残る", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), ITEM);
   await detail(page).getByRole("checkbox", { name: "手順 1 を済みにする" }).check();
   await expect(detail(page).locator('[data-part="verify-progress"]')).toHaveText("2 手順のうち 1 手順に印を付けました");
-  // 手順どおりに設定の画面へ移り、戻る
+  // 手順どおりに設定のページへ移り、戻る
   await page.goto("/me");
   await expect(page.getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
   await page.goto(ITEM);

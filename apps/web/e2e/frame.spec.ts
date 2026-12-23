@@ -62,7 +62,7 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
   expect(await fits(page)).toBe(true);
 
-  // アカウント欄から設定を開く。スマートフォンの幅では、会話の画面のままヘッダーのマークから開く（#995）
+  // アカウント欄から設定を開く。スマートフォンの幅では、会話のページのままヘッダーのマークから開く（#995）
   await page.locator(".nd-skip").focus();
   await tabTo(page, account(page).locator("> button"));
   await page.keyboard.press("Enter");
@@ -142,7 +142,7 @@ test("スマートフォンの幅では、ヘッダーが 1 行に収まり、�
 
 test("スマートフォンの幅では、会話・セッションの一覧・承認待ち・問い合わせのどれからも、ヘッダーのアカウントのマークを押して 2 回で設定を開く（#995）", async ({ page }) => {
   test.skip(widthOf(page) >= 640, "スマートフォンの幅だけで見る");
-  // 問い合わせは、承認待ち・問い合わせの画面で質問を 1 つ開いた所
+  // 問い合わせは、承認待ち・問い合わせのページで質問を 1 つ開いた所
   await page.goto(`${DUMMY}/approvals`);
   await page.getByLabel("種類で絞る").selectOption({ label: "質問" });
   await page.locator("main [data-row] a").first().click();

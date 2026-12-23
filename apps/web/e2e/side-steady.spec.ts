@@ -31,12 +31,12 @@ const worldOf = (over: Partial<LocalWorld> = {}) =>
     ...over,
   });
 
-// 画面の中の、左ペインの要素の位置と大きさ
+// フロントの中の、左ペインの要素の位置と大きさ
 const boxes = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((found) => found.map((e) => [e.className, e.getBoundingClientRect().toJSON()]));
 const ROW_PARTS = ".nd-sessions li, .nd-session-name, .nd-session-time, .nd-session-meta, .nd-sessions h2";
 
-// 次の間隔を待たずに受信させる。画面が見える状態へ戻ったときと同じ読み出し
+// 次の間隔を待たずに受信させる。ページが見える状態へ戻ったときと同じ読み出し
 const receive = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 const reads = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_sessions.list").length;

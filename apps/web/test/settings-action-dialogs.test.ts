@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// useSettingsAction の押下は、照合できない間に画面が確かめても送ってよいと決められなければ、送らずにダイアログで聞く（ask）。
+// useSettingsAction の押下は、照合できない間にフロントが確かめても送ってよいと決められなければ、送らずにダイアログで聞く（ask）。
 // ダイアログを置き忘れた部品は、押しても何も起きない（#687）。部品ごとに、ダイアログを置いているかを確かめる
 
 const SRC = resolve(import.meta.dirname, "../src");
@@ -44,7 +44,7 @@ describe("useSettingsAction を使う部品の確認のダイアログ", () => {
     expect(missingDialogs(hook)).toEqual(["useControl"]);
   });
 
-  it("画面のどの部品も、useSettingsAction を使うなら確認のダイアログを置く", () => {
+  it("フロントのどの部品も、useSettingsAction を使うなら確認のダイアログを置く", () => {
     const files = sources(SRC).filter((path) => /\buseSettingsAction\(/.test(readFileSync(path, "utf8")));
     // 走査が空振りしていないこと（GitHub App を結ぶ欄も対象に入る）
     expect(files.map((path) => relative(SRC, path))).toContain("screens/project-new-github.tsx");

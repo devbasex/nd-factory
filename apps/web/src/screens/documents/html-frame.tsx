@@ -4,7 +4,7 @@ import { Button } from "../../ui/button.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type DocumentLink, type OpenDocument, resolveDocumentLink } from "./links.ts";
 
-// リポジトリの HTML を、画面と別の origin の枠の中でそのまま描く（docs/nd-factory/detail/documents.md の「HTML の描き方」）。
+// リポジトリの HTML を、フロントと別の origin の枠の中でそのまま描く（docs/nd-factory/detail/documents.md の「HTML の描き方」）。
 // 守りは枠の sandbox と CSP が持つ。要素を外すのとリンクの書き直しは、リンクを働かせるためである
 
 // 枠に許すのは、押したリンクを開くことだけ。allow-scripts・allow-same-origin・allow-forms は付けない
@@ -18,7 +18,7 @@ const XLINK = "http://www.w3.org/1999/xlink";
 
 type DocumentTo = (path: string, hash: string) => string;
 
-// 枠の中のリンクの属性。画面の中の行き先は画面の全体で、外の行き先は新しいタブで開く。開いてはならない行き先は null
+// 枠の中のリンクの属性。フロントの中の行き先はフロントの全体で、外の行き先は新しいタブで開く。開いてはならない行き先は null
 function attributesOf(target: DocumentLink | null, open: OpenDocument, documentTo: DocumentTo, origin: string): Record<string, string> | null {
   switch (target?.kind) {
     case "anchor":
@@ -56,7 +56,7 @@ function sealed(parsed: Document, content: string): string {
   const policy = parsed.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = content;
-  // base が無いと、文書の中の目次を押したときに、枠の中で nd-factory の画面が開く
+  // base が無いと、文書の中の目次を押したときに、枠の中で nd-factory のフロントが開く
   const base = parsed.createElement("base");
   base.setAttribute("href", "about:srcdoc");
   parsed.head.prepend(policy, base);

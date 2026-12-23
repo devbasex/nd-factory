@@ -2,18 +2,18 @@ import { expect, type Page } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./local-server.ts";
 import { signIn, stubNetwork } from "./network.ts";
 
-// スマートフォンの機種の枠で調べる主な画面と、その開き方（#1273）。崩れの検査（mobile-layout.spec.ts）と
-// スクリーンショットの比べ（mobile-screens.spec.ts）が同じ画面を同じ中身で開く
+// スマートフォンの機種の枠で調べる主なページと、その開き方（#1273）。崩れの検査（mobile-layout.spec.ts）と
+// スクリーンショットの比べ（mobile-screens.spec.ts）が同じページを同じ中身で開く
 
 const DUMMY = "http://localhost:4174";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
-// 画面の時計を止める。相対の時刻（「3 分前」）が、日ごとにも撮る間にも変わらないようにする（タイマーは動く）
+// フロントの時計を止める。相対の時刻（「3 分前」）が、日ごとにも撮る間にも変わらないようにする（タイマーは動く）
 const NOW = new Date("2026-12-18T03:00:00.000Z");
 
-/** ダミーの mode で開く主な画面。会話と進捗は、本番の mode で作り物のサーバーから開く（openChat） */
+/** ダミーの mode で開く主なページ。会話と進捗は、本番の mode で作り物のサーバーから開く（openChat） */
 const SCREENS = [
   { name: "セッション一覧", path: "/" },
   { name: "過去のセッション", path: "/sessions" },
@@ -157,7 +157,7 @@ export async function openNdfAuths(page: Page, accounts: readonly object[] = cla
   return world;
 }
 
-/** 主な画面の名前と開き方 */
+/** 主なページの名前と開き方 */
 export const MOBILE_SCREENS: readonly { name: string; open: (page: Page) => Promise<void> }[] = [
   ...SCREENS.map(({ name, path }) => ({ name, open: (page: Page) => openDummy(page, path) })),
   { name: "会話と進捗の帯", open: (page: Page) => openChat(page) },

@@ -17,10 +17,10 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import { handleAuthReply, type MemoryHold } from "./read.ts";
 
-// 画面の書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
+// フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
 // 操作の 3 つの区分に従って送る列・確定待ち・直の送信へ分ける。直の送信の結果は、確定した・確定していない・
 // 確定したか分からないの 3 つに分け、分からないときは同じアイテムと同じ冪等キーで送り直す。
-// 確定したか分からない送信は、初回の送信の前に記録を作り、画面を離れても引き継ぐ
+// 確定したか分からない送信は、初回の送信の前に記録を作り、ページを離れても引き継ぐ
 
 // 送り直しの回数の上限
 /** @internal */
@@ -116,7 +116,7 @@ export function deniedProjectOf(
 }
 
 // 同じキーの送り直しの応答が「未適用の終了」（アイテムの 409 で、理由が in_progress でない）か。
-// 判定はここ 1 か所に置き、judgeReread と画面の確定のボタンの判定はこれだけを使う
+// 判定はここ 1 か所に置き、judgeReread とフロントの確定のボタンの判定はこれだけを使う
 /** @internal */
 export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
   return (
@@ -232,7 +232,7 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
   return "unknown";
 }
 
-// 判断できないときに、画面で確かめる場所
+// 判断できないときに、フロントで確かめる場所
 const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R9" };
 
 // ---- 待ち ----
@@ -246,7 +246,7 @@ export function resendWaitMs(attempt: number, reply: ApiReply, wallNow: number):
   return Math.min(RESEND_BASE_MS * 2 ** Math.max(0, attempt - 1), RESEND_MAX_MS);
 }
 
-// 待ち終えたら真、画面を離れて止めたら偽
+// 待ち終えたら真、ページを離れて止めたら偽
 const sleepFor = (ms: number, signal?: AbortSignal): Promise<boolean> =>
   new Promise((resolve) => {
     if (signal?.aborted === true) return resolve(false);
@@ -289,7 +289,7 @@ export type UnconfirmedWrite = {
 // 確認と登録は、保留の件を書く排他ロックの中で 1 つのトランザクションで行う。anew は新しいキーで始め直す件で、
 // 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない。
 // denied は残った件のプロジェクトを今の権限で見られない（中身を返さない）。
-// 端末側の実装は offline/direct-records.ts で、画面は ScreenIo.device.records をそのまま渡す
+// 端末側の実装は offline/direct-records.ts で、フロントは ScreenIo.device.records をそのまま渡す
 export type DirectRecords = {
   claim(
     write: UnconfirmedWrite,
@@ -318,7 +318,7 @@ export type UnconfirmedStore = {
   settle(claim: Claim): Promise<void>;
   // 照合の値を持たない冪等キーつきの操作の通常の確定を出さない間は真
   blinded(): boolean;
-  // 画面を離れた。端末のデータベースの記録は残し、このタブのロックを放す
+  // ページを離れた。端末のデータベースの記録は残し、このタブのロックを放す
   leave(): Promise<void>;
 };
 
@@ -488,13 +488,13 @@ export type WriteOutcome =
   | { kind: "pending" }
   | { kind: "offline" }
   | { kind: "aborted" }
-  // 組んだアイテムが形に外れたか、照合の値がそろわない。画面の誤りなので共通のエラーを出す
+  // 組んだアイテムが形に外れたか、照合の値がそろわない。フロントの誤りなので共通のエラーを出す
   | { kind: "failed" }
   // 別のタブが同じ操作の結果を確かめている
   | { kind: "busy" }
   // 同じ操作と対象に残った件がある。新しく組まず、残った件の「確かめ直す」を主の操作にする
   | { kind: "resume"; pending: UnconfirmedWrite }
-  // 照合できない間に、画面が確かめても送ってよいと決められなかった。聞いてから startAnew で送る
+  // 照合できない間に、フロントが確かめても送ってよいと決められなかった。聞いてから startAnew で送る
   | { kind: "ask"; ask: PressAsk };
 
 // 照合できない間の押下で、人に聞く中身（press-check.ts）。found は同じ名前や宛先のものがある、unreadable は一覧を読み直せない、
@@ -507,7 +507,7 @@ export type PressAsk =
 export type SubmitContext = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
-  // 確定を押した時点に画面が表示していた照合の値
+  // 確定を押した時点にフロントが表示していた照合の値
   check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
@@ -533,7 +533,7 @@ export type WriterOptions = {
   frame?: RouteClient<"frame">;
   ops?: readonly OperationDef[];
   perfNow?: () => number;
-  // 画面を離れたら待ちと送り直しを止める
+  // ページを離れたら待ちと送り直しを止める
   signal?: AbortSignal;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<boolean>;
 };
@@ -605,10 +605,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   const sleep = options.sleep ?? sleepFor;
   const { store, signal } = options;
   const left = () => signal?.aborted === true;
-  // 画面を離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
+  // ページを離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
   const away = async (owner: SessionOwner) => left() || !(await io.auth.isCurrent(owner));
 
-  // 送り始めたセッションのままのときだけ、結果を画面へ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
+  // 送り始めたセッションのままのときだけ、結果をフロントへ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
   async function forSession(run: (owner: SessionOwner) => Promise<WriteOutcome>): Promise<WriteOutcome> {
     const owner = io.auth.current();
     if (owner === null) return { kind: "aborted" };
@@ -832,7 +832,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const built = buildItem({ operation: name, fields: values, ids: ctx.ids, check: ctx.check }, { clock: io.clock, ops });
     if (!built.ok) return { kind: "failed" };
 
-    // 照合の値を持たない冪等キーつきの操作は、照合できない間は画面が確かめ、送ってよいと決められなければ聞く
+    // 照合の値を持たない冪等キーつきの操作は、照合できない間はフロントが確かめ、送ってよいと決められなければ聞く
     const noCheck = ctx.check?.["version"] === undefined;
     if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) {
       const ask = await pressAsk(name, built.item);

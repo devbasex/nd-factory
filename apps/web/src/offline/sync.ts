@@ -33,7 +33,7 @@ export type ListResult<T> =
 
 type Snapshot = { kind: SnapshotKind; targetId: string; value: unknown };
 
-// 場所の一覧の写し。名前は、つながらない画面がプロジェクトの名前を出すのに使う（web-data.md の「端末に保存するもの」）
+// 場所の一覧の写し。名前は、つながらないフロントがプロジェクトの名前を出すのに使う（web-data.md の「端末に保存するもの」）
 export type PlacesSnapshot = {
   teams: { id: string }[];
   projects: { project_id: string; team_id: string; name?: string }[];
@@ -51,7 +51,7 @@ export type ScreenRead =
 
 type OkRead = Extract<ScreenRead, { kind: "ok" }>;
 
-// 画面の読み出しを送る前に取る番号とセッション。generation は送る前に読んだ失効の世代（読めなければ null）
+// フロントの読み出しを送る前に取る番号とセッション。generation は送る前に読んだ失効の世代（読めなければ null）
 /** @internal */
 export type ReadTicket = { fetchSeq: number; generation: number | null; owner: SessionOwner };
 
@@ -91,7 +91,7 @@ export type SyncDeps = {
   notify: () => void;
   onAuth: (owner: SessionOwner) => void;
   onEvent: (event: SendEvent) => void;
-  // 回を通し終えた。画面は端末のデータを読み直す
+  // 回を通し終えた。フロントは端末のデータを読み直す
   onRound?: () => void;
   // 失効の世代（localStorage の nd-authz-gen）
   generation: GenerationStore;
@@ -102,7 +102,7 @@ export type SyncDeps = {
 export type Sync = {
   start(): () => void;
   runOnce(): Promise<RoundReport>;
-  // 画面の読み出しを送る前に呼ぶ。端末のデータの持ち主が無ければ null
+  // フロントの読み出しを送る前に呼ぶ。端末のデータの持ち主が無ければ null
   begin(): Promise<ReadTicket | null>;
   // begin の後に送った読み出しの結果を、段 3〜5 と同じ処理で写しに置き、共有ロックの中で表示を判定して show を呼ぶ
   apply(ticket: ReadTicket, read: OkRead, targets: Target[], show: () => void): Promise<"shown" | "dropped" | "held" | "session">;
@@ -325,14 +325,14 @@ export function createSync(d: SyncDeps): Sync {
     return true;
   }
 
-  // 画面の入口が受けた番号のセッションが、このタブの今のセッションか
+  // フロントの入口が受けた番号のセッションが、このタブの今のセッションか
   function ownerOf(ticket: ReadTicket): Owner | null {
     const owner = d.owner();
     if (owner === null || owner.userId !== ticket.owner.userId || owner.fingerprint !== ticket.owner.fingerprint) return null;
     return owner;
   }
 
-  // 画面の入口からの読み直し。読み切れなくても保留を続けるだけなので、回を止める理由は外へ出さない
+  // フロントの入口からの読み直し。読み切れなくても保留を続けるだけなので、回を止める理由は外へ出さない
   async function recheck(owner: Owner): Promise<void> {
     try {
       await refresh(owner);

@@ -16,7 +16,7 @@ import { OptionDetails } from "./question-option.tsx";
 
 export type LocalInput = ListRow<"local_inputs.list">;
 
-/** 会話の画面が渡す、今開いている問いと、送った答えと、書き込みの入口 */
+/** 会話のページが渡す、今開いている問いと、送った答えと、書き込みの入口 */
 export type QuestionAnswers = {
   openQuestions: readonly string[];
   inputs: readonly LocalInput[];
@@ -31,7 +31,7 @@ export type QuestionAnswers = {
   kept: KeptDrafts;
 };
 
-// 会話の画面の外（読むだけの所）では、答える欄を出さない
+// 会話のページの外（読むだけの所）では、答える欄を出さない
 export const QuestionAnswersContext = createContext<QuestionAnswers | null>(null);
 
 // delegated は「おまかせ」を選んだこと。足す前に残した書きかけには無い

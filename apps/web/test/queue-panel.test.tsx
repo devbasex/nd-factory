@@ -454,7 +454,7 @@ describe("新しい項目の無い古い NDF", () => {
     const { host } = render(<QueuePanelBody queue={empty} receivedAt={null} halted={false} search="" now={NOW} />);
     expect(host.querySelector('[data-part="queue-empty"]')?.textContent).toContain("ndf supervisor --detach");
     expect(render(<QueueBand answers={null} halted={false} queue={empty} search="" session={true} onOpen={() => {}} />).host.textContent).toContain("実行はありません");
-    // 画面から始めたセッションのコンテナでなければ、帯を出さない
+    // フロントから始めたセッションのコンテナでなければ、帯を出さない
     expect(render(<QueueBand answers={null} halted={false} queue={null} search="" session={false} onOpen={() => {}} />).host.textContent).toBe("");
   });
 });

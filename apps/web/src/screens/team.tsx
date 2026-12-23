@@ -41,9 +41,9 @@ import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
 // R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・受け入れ待ちの割り当て）・シークレット・利用量と上限・監査ログを
-// 項目に並べる（users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
+// 項目に並べる（users-and-teams.md の「フロントの決まり」、web-screens.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
 // 押すとヘッダーと同じ切り替えでチームを替え・作れる。選んでいるチームはヘッダーとそろえる。
-// オフラインでは「読めない」画面で、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
+// オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
 // 表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。メンバーには操作を出さず読むだけ（決定 120）。
 // 招待のリンク（クエリパラメータ invitation）から開いたときは、チームの中身を読まず、招待を受ける操作だけを出す（#28 の詳細設計の「R9 の招待のリンク」）
 
@@ -74,7 +74,7 @@ const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
 // チームの区分の項目を開く URL
 const itemPath = (teamId: string, query: Readonly<Record<string, string>>) => `${teamPath(teamId)}?${new URLSearchParams(query)}`;
 
-// 主の読み出しと別に並べて読む一覧の状態。読めなかったときの文言はチームの画面のもの
+// 主の読み出しと別に並べて読む一覧の状態。読めなかったときの文言はチームのページのもの
 function ListState({ rows, emptyKey, children }: { rows: unknown[] | "loading" | "unread"; emptyKey: MessageKey; children: ReactNode }) {
   return (
     <SharedListState rows={rows} emptyKey={emptyKey} unreadKey="screens.team.items.unread">
@@ -634,7 +634,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
   // 読み直している間は、前に読んだ一覧（作る前の「ありません」など）を出さず、読み込み中にする
   const projects = projectsRead.reloading ? "loading" : rowsOf(projectsRead);
   const installations = rowsOf(githubRead);
-  // 書いた後の読み直し（この画面の組と、埋め込んだプロジェクトの作成・設定の書き込みで古くなる一覧・枠の一覧）は、書いた後の読み直しの表に任せる
+  // 書いた後の読み直し（このページの組と、埋め込んだプロジェクトの作成・設定の書き込みで古くなる一覧・枠の一覧）は、書いた後の読み直しの表に任せる
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed" });
   const role = frame.role(null);
   const owner = role === "owner";

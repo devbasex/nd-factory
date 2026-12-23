@@ -13,7 +13,7 @@ export type Changes = OneItem<"ndf_setting_changes.get">;
 export type Change = Changes["changes"][number];
 export type Pull = Changes["pulls"][number];
 
-/** 画面で選べるスコープ。並べる順であって、優先順位ではない。コンテナのスコープは NDF が廃止したので選ばせない（#1196） */
+/** フロントで選べるスコープ。並べる順であって、優先順位ではない。コンテナのスコープは NDF が廃止したので選ばせない（#1196） */
 export const SCOPES = ["user", "pc", "repo"] as const;
 /** 廃止したコンテナのスコープ。NDF が答える語 */
 const RETIRED_SCOPE = "container";
@@ -132,7 +132,7 @@ export type SettingRow = Value & {
   readonly empty: readonly { readonly scope: Scope; readonly allowed: boolean }[];
 };
 
-/** 画面の 1 行ずつ。値の並びは NDF の答えの順のまま */
+/** フロントの 1 行ずつ。値の並びは NDF の答えの順のまま */
 export function rowsOfReading({ values, definitions }: Pick<Reading, "values" | "definitions">, locale: string): readonly SettingRow[] {
   const byKey = new Map((definitions ?? []).map((d) => [d.key, d]));
   return values.map((value) => {
@@ -191,11 +191,11 @@ export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: s
 export const changesAt = (all: Changes, { repository }: Pick<NdfPlace, "repository">, scope: Scope): Changes => ({
   ...all,
   changes: scope === "user" ? all.changes.filter((c) => c.scope === "user") : all.changes,
-  // 画面と入れ替わりの途中の、前の API の応答には無い
+  // フロントと入れ替わりの途中の、前の API の応答には無い
   pulls: scope === "user" ? [] : ((all.pulls as Changes["pulls"] | undefined) ?? []).filter((p) => p.repository.toLowerCase() === repository?.name.toLowerCase()),
 });
 
-/** このスコープの値を画面から変えられない理由。変えられれば null */
+/** このスコープの値をフロントから変えられない理由。変えられれば null */
 export type Blocked = "unknown" | "notAllowed" | "noRepository" | "managed" | "pending" | "runtime" | "runtimeRepository" | "class" | "form";
 /** `writable` は、PC の nd ランタイムがリポジトリの変更を受け取れる版か（まだ分からなければ null） */
 export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope, { repository }: Pick<NdfPlace, "repository">, writable: Pick<Changes, "repository_writable"> | null): Blocked | null {

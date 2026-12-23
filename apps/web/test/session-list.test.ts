@@ -138,7 +138,7 @@ describe("セッションのコンテナの状態", () => {
     const bare = (state: ContainerRow["state"], sessions: SessionRow[] = []) => containersWithoutSession({ machines: [machine("pc")], sessions, containers: held(state) });
     expect(bare("preparing").map((row) => [row.row.container_id, row.row.session_id, row.name, row.branch, row.state])).toEqual([[SES, SES, "acme/web", "run/7", "running"]]);
     expect(bare("failed")[0]!.state).toBe("startFailed");
-    // 画面で名前を付けていれば、会話ができる前からその名前で出す
+    // フロントで名前を付けていれば、会話ができる前からその名前で出す
     const named = held("preparing").map((c) => ({ ...c, name: "ログインの改善" }));
     expect(containersWithoutSession({ machines: [machine("pc")], sessions: [], containers: named }).map((row) => row.name)).toEqual(["ログインの改善"]);
     expect(bare("running", [talk("waiting")])).toEqual([]);
@@ -242,7 +242,7 @@ describe("会話の名前", () => {
     expect(nameOf(waiting, said)[0]).toBe("ログインの改善");
   });
 
-  it("画面で付けた名前は、コンテナの中の `ndf run` の会話には使わない", () => {
+  it("フロントで付けた名前は、コンテナの中の `ndf run` の会話には使わない", () => {
     expect(nameOf(session("run", { container_id: "ses_1", role: "conductor" }))).toEqual(["run", null]);
   });
 });

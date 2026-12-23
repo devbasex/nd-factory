@@ -10,7 +10,7 @@ import { useExternalLink } from "./external-link.ts";
 
 // 資料の本文（信頼しない入力）を、Markdown の構文木の許した節だけから React の要素にする。HTML の文字列は作らない
 
-// リンクの行き先の決まり。どちらも、アプリと同じオリジンで画面マップに合うパスを画面の中の行き先にする。
+// リンクの行き先の決まり。どちらも、アプリと同じオリジンでルートマップに合うパスをフロントの中の行き先にする。
 // app-or-github は外の行き先を https://github.com の下だけにし（オーガナイザーの答えなど）、app-or-https は https: の全体を許す。
 // app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと許可されたドメインのほかは確認のダイアログを挟んで開く
 type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
@@ -43,8 +43,8 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string): R
   } catch {
     return null;
   }
-  // 画面の中の行き先は、解析した後のオリジンがアプリと同じで、パスが画面マップに合うものだけ（別のオリジンの同じパスは含めない）。
-  // アプリのオリジンの画面マップに無いパスは、外のリンクにもしない
+  // フロントの中の行き先は、解析した後のオリジンがアプリと同じで、パスがルートマップに合うものだけ（別のオリジンの同じパスは含めない）。
+  // アプリのオリジンのルートマップに無いパスは、外のリンクにもしない
   if (url.origin === new URL(origin).origin) return isMapPath(url.pathname) ? { kind: "app", to: `${url.pathname}${url.search}${url.hash}` } : null;
   if (url.protocol !== "https:") return null;
   if (policy === "app-or-https-confirm") return isLocalHost(url.hostname) ? null : { kind: "confirm", href: url.href };
@@ -126,7 +126,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
       case "paragraph":
         return element("p");
       case "heading":
-        // 画面の題が h1 なので 1 つ下げる
+        // ページの題が h1 なので 1 つ下げる
         return element(`h${Math.min(node.depth + 1, 6)}`);
       case "list":
         return element(node.ordered ? "ol" : "ul");

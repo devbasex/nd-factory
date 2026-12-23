@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// ダミーの mode の scenario と connection で、画面の状態が変わる。
-// 一覧の画面（承認待ち・問い合わせ R16）は、空の scenario で空の状態を出す（対象を 1 件読む画面は「見つからない」を出す）
+// ダミーの mode の scenario と connection で、フロントの状態が変わる。
+// 一覧のページ（承認待ち・問い合わせ R16）は、空の scenario で空の状態を出す（対象を 1 件読むページは「見つからない」を出す）
 
 const LIST = "http://localhost:4174/approvals";
 const main = "main [data-state]";
@@ -26,7 +26,7 @@ test("scenario=slow は読み込み中の後に行を出す", async ({ page }) =
   await expect(page.locator(main).first()).toHaveAttribute("data-state", "rows", { timeout: 10_000 });
 });
 
-test("connection=offline は帯を出し、保存しない画面は「つながると読めます」", async ({ page }) => {
+test("connection=offline は帯を出し、保存しないページは「つながると読めます」", async ({ page }) => {
   await page.goto("http://localhost:4174/t/team_1?item=audit&connection=offline");
   await expect(page.getByRole("status").filter({ hasText: "オフライン" })).toBeVisible();
   await expect(page.locator("main").getByText("オンラインになると表示できます")).toBeVisible();

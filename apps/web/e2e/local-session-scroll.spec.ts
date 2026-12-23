@@ -5,7 +5,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 
 // 数百の単位の会話を上下にスクロールしても、位置が跳ねず、届くたびの描き直しでフレームを落とさない（#1144）。
 // 600 の単位を読み、描画のフレームごとに 60 px ずつ上端まで戻ってから末尾まで送る。その間の layout-shift の合計と、中身の高さが変わった量を測る。
-// 次の読み出し（2 秒ごと）を 10 秒待つ間の、画面の側のロングタスクの CPU の時間も測る。変わらない単位を描き直すと、読み出しのたびに伸びる。
+// 次の読み出し（2 秒ごと）を 10 秒待つ間の、フロントの側のロングタスクの CPU の時間も測る。変わらない単位を描き直すと、読み出しのたびに伸びる。
 // 直す前の値（phone）: layout-shift 0.0069・中身の高さの変化 31,853 px・待つ間のロングタスク 2,451 ms
 
 const assistantLine = (n: number): string => {
@@ -30,7 +30,7 @@ test("600 の単位の会話を上下にスクロールしても位置が跳ね�
   const flow = page.locator("main .nd-chat-flow").first();
   await expect(flow).toContainText(`応答 ${turns - 1} の段落です`);
   const older = page.getByRole("button", { name: "以前のメッセージを読み込む" });
-  // 上端の近くでは画面が古い分を先に読む。数えてから押すまでの間に先読みが最後の分を読み終えるとボタンが消え、押す操作が時間切れまで待つ。
+  // 上端の近くではフロントが古い分を先に読む。数えてから押すまでの間に先読みが最後の分を読み終えるとボタンが消え、押す操作が時間切れまで待つ。
   // 押せないときは、ボタンが消えた（全部を読んだ）ことを確かめて抜ける
   while ((await older.count()) > 0) {
     const count = await flow.locator(":scope > li").count();
@@ -50,7 +50,7 @@ test("600 の単位の会話を上下にスクロールしても位置が跳ね�
   await page.waitForTimeout(1000);
 
   await browser.startTracing(page, { categories: TASK_CATEGORIES });
-  // page.waitForTimeout で待たない。Playwright の記録（trace）が操作の前後に DOM の写しを取り、その画面の側のタスクが測った時間に混ざる
+  // page.waitForTimeout で待たない。Playwright の記録（trace）が操作の前後に DOM の写しを取り、そのページの側のタスクが測った時間に混ざる
   await new Promise((resolve) => setTimeout(resolve, 10_000));
   const idleLongMs = longTaskCpuMs((await browser.stopTracing()).toString());
 

@@ -29,8 +29,8 @@ import {
 } from "../src/screens/shared/write.ts";
 import { testWrite } from "./offline/drafts.ts";
 
-// 画面の書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
-// 結果の分からない送信を同じキーで送り直し、画面を離れても引き継ぐ
+// フロントの書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
+// 結果の分からない送信を同じキーで送り直し、ページを離れても引き継ぐ
 
 const OWNER: SessionOwner = { userId: "usr_example-a", fingerprint: "fp-a" };
 
@@ -366,7 +366,7 @@ describe("Writer.submit の送り分け", () => {
     expect(draft).toMatchObject({ operation: "approvals.answer", targetId: "a-1", projectId: "p-1", check });
     expect(draft.item).toMatchObject({ approval_id: "a-1", version: 3, material_digest: "d1g3st00", answer: "approved" });
     expect(draft.item["idempotency_key"]).toBe(draft.idempotencyKey);
-    // 押した後に画面の値が変わっても、置いたアイテムは変わらない
+    // 押した後にフロントの値が変わっても、置いたアイテムは変わらない
     check.version = 4;
     expect(draft.item["version"]).toBe(3);
   });
@@ -607,7 +607,7 @@ describe("Writer.submit の直の送信", () => {
     expect(outcome).not.toHaveProperty("tokenLost");
   });
 
-  it("画面を離れたら待ちを止め、記録を残す", async () => {
+  it("ページを離れたら待ちを止め、記録を残す", async () => {
     const { io } = ioOf();
     const records = recordsOf();
     const controller = new AbortController();
@@ -689,7 +689,7 @@ describe("送った後にセッションが替わったとき（#290）", () => 
     ["初回の拒否", [itemFail(409, "version_mismatch")]],
     ["送り直しの成功", [NETWORK, itemOk({ id: "dlg-1", token: "tok" })]],
     ["送り直しの拒否", [NETWORK, itemFail(409, "version_mismatch")]],
-  ])("%sは画面へ渡さず、token も渡らない", async (_name, replies) => {
+  ])("%sはフロントへ渡さず、token も渡らない", async (_name, replies) => {
     const { writer, calls } = switching(replies);
     expect(await issue(writer)).toEqual({ kind: "aborted" });
     expect(calls).toHaveLength(replies.length);
@@ -733,7 +733,7 @@ describe("送った後にセッションが替わったとき（#290）", () => 
   });
 });
 
-// 端末のデータを使えないタブ（照合できない間）の押下。人に聞く前に画面が確かめる（press-check.ts）
+// 端末のデータを使えないタブ（照合できない間）の押下。人に聞く前にフロントが確かめる（press-check.ts）
 describe("照合できない間の押下", () => {
   const blindStore = () => storeOf({ records: null });
   const TEAM_OPS: OperationDef[] = [

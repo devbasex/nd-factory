@@ -5,7 +5,7 @@ import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.t
 import { signIn, stubNetwork } from "./support/network.ts";
 import { SECRETS_PROJECT as PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
-// シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「画面」）。本番の配信の画面で、キーボードの操作・
+// シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。本番の配信のフロントで、キーボードの操作・
 // 見た目と、値が端末に残らないことを確かめる。値は作り物だけを使う
 
 const VALUE = "example-secret-value";
@@ -24,7 +24,7 @@ const section = (page: Page) => page.locator('main [data-item="secrets"] [data-p
 const row = (page: Page) => section(page).locator(`[data-secret="${NAME}"]`);
 const callsOf = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item as Row);
 
-// この端末の localStorage・sessionStorage・IndexedDB・URL・画面の文に、値の平文があるか
+// この端末の localStorage・sessionStorage・IndexedDB・URL・フロントの文に、値の平文があるか
 const leaked = (page: Page) =>
   page.evaluate(async (value) => {
     const found: string[] = [];
@@ -54,7 +54,7 @@ const leaked = (page: Page) =>
     return found;
   }, VALUE);
 
-test("設定の「アカウント」でシークレットを登録・変更・削除でき、値は画面にも端末にも残らない", async ({ page }) => {
+test("設定の「アカウント」でシークレットを登録・変更・削除でき、値はフロントにも端末にも残らない", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me?item=secrets");
   await expect(section(page)).toContainText("シークレットはまだありません");

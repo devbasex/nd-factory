@@ -44,7 +44,7 @@ test("セッション・プロジェクト・設定・操作を、キーボー�
   await page.keyboard.press("Escape");
   await expect(input(page)).toHaveCount(0);
   await go(page, name, new RegExp(name));
-  // プロジェクトの画面は無いので、そのチームのセッションの一覧にする
+  // プロジェクトのページは無いので、そのチームのセッションの一覧にする
   await expect(page).toHaveURL(`${DUMMY}/`);
   await expect(page.locator(".nd-teams > button")).not.toContainText("すべてのチーム");
 

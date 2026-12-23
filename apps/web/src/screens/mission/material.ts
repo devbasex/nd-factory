@@ -2,8 +2,8 @@ import type { ThemeSet } from "../work/theme-list.tsx";
 import { containerKey } from "../local/session-list.ts";
 import type { QueueProgress } from "./summary.ts";
 
-// ミッションモードの最初の画面の「考える材料」（docs/nd-factory/mission-work.md の「考える材料」）。AI を使わず、決まった規則で 1 つを選ぶ。
-// 新しい読み出しは足さず、最初の画面がもう読んでいるテーマの一覧とセッションのキューだけから決める。出すのはミッションモードの最初の画面だけで、
+// ミッションモードの最初のページの「考える材料」（docs/nd-factory/mission-work.md の「考える材料」）。AI を使わず、決まった規則で 1 つを選ぶ。
+// 新しい読み出しは足さず、最初のページがもう読んでいるテーマの一覧とセッションのキューだけから決める。出すのはミッションモードの最初のページだけで、
 // 通知・Slack・チャットモードには出さない。消したことと今日出したものは端末に覚え、回数は数えない。端末に書くのは ID と状態の時刻だけで、名前とパスは書かない
 
 const DAY_MS = 24 * 60 * 60 * 1000;

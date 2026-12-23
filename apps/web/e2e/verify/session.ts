@@ -6,7 +6,7 @@ import { z } from "zod";
 import { totp, type VerifyLogin } from "./login.ts";
 import { type AppConfig, allowedOrigins, GITHUB_ORIGINS, restrictOrigins } from "./origins.ts";
 
-// 試験用アカウントで検証環境の画面にサインインし、確かめを動かし、終わりに後片付けをする（verification-browser.md の「動かし方」）。
+// 試験用アカウントで検証環境のフロントにサインインし、確かめを動かし、終わりに後片付けをする（verification-browser.md の「動かし方」）。
 // - プロファイルは、リポジトリの外の、持ち主だけが読める一時の場所に置き、失敗したときもサインアウトしてから消す
 // - サインインした利用者が試験用アカウントでなければ、確かめを動かす前に止める
 // - 失敗の文は決まった文だけにする。Playwright の失敗の文は、入れようとした値をそのまま含む
@@ -26,7 +26,7 @@ export type VerifySession = {
 };
 
 export type SessionDeps = {
-  // 画面の設定の値（/config.json）を読む
+  // フロントの設定の値（/config.json）を読む
   readConfig: (appUrl: string) => Promise<AppConfig>;
   // GitHub のユーザー名から数値の ID を引く。nd-factory は GitHub のログインをこの ID で持つ（signin.md の「GitHub のサインインの仲介」）
   githubUserId: (username: string) => Promise<string>;
@@ -99,7 +99,7 @@ async function signInGitHub(page: Page, login: VerifyLogin, deps: SessionDeps): 
 }
 
 async function signInApp(page: Page, login: VerifyLogin): Promise<void> {
-  await step("画面を開く", () => page.goto(login.url));
+  await step("フロントを開く", () => page.goto(login.url));
   await step("GitHub でサインインを始める", () => page.locator('[data-state="signin"]').getByRole("button", { name: /GitHub/ }).click());
   try {
     await page.locator(".nd-account").first().waitFor();
@@ -140,17 +140,17 @@ async function signOut(page: Page, login: VerifyLogin): Promise<void> {
 }
 
 /**
- * 試験用アカウントでサインインした画面で run を動かす。終わりに、失敗したときもサインアウトし、ブラウザーを閉じ、プロファイルを消す。
+ * 試験用アカウントでサインインしたフロントで run を動かす。終わりに、失敗したときもサインアウトし、ブラウザーを閉じ、プロファイルを消す。
  * サインアウトを確かめられなければ、run が通っていても失敗にする
  */
 export async function withVerifySession<T>(login: VerifyLogin, run: (session: VerifySession) => Promise<T>, deps: SessionDeps = DEFAULT_DEPS): Promise<T> {
-  const config = await step("画面の設定の値を読む", () => deps.readConfig(login.url));
+  const config = await step("フロントの設定の値を読む", () => deps.readConfig(login.url));
   const githubId = await step("試験用アカウントの GitHub の ID を読む", () => deps.githubUserId(login.username));
   // mkdtemp は持ち主だけが読める（0700）フォルダを作る
   const profile = await mkdtemp(join(tmpdir(), "nd-verify-profile-"));
   let context: BrowserContext | null = null;
   let page: Page | null = null;
-  // 画面のサインインを始めたか。始めていれば、途中で失敗してもサインアウトする
+  // フロントのサインインを始めたか。始めていれば、途中で失敗してもサインアウトする
   let started = false;
   let outcome: { ok: true; value: T } | { ok: false; error: unknown };
   try {

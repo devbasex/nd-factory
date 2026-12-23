@@ -178,7 +178,7 @@ test("上の帯の「回答待ち」を 1 回押すと、待っている承認�
   await expect(page.locator('main [data-part="detail"]').getByRole("button", { name: "承認", exact: true })).toBeVisible();
 });
 
-test.describe("進捗の帯と見出しが一緒に上に留まる画面（#1069）", () => {
+test.describe("進捗の帯と見出しが一緒に上に留まるページ（#1069）", () => {
   test.beforeEach(async ({ page }) => {
     test.skip(page.viewportSize()!.width < 640, "見出しも留める幅だけ");
     const wide = page.viewportSize()!.width >= 1024;

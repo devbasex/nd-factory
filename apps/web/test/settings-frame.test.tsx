@@ -66,7 +66,7 @@ describe("設定の枠", () => {
     expect(next.querySelector("a")!.getAttribute("href")).toBe("/me/machines?item=environment&machine=mch_a");
   });
 
-  it("開いている画面のサービスのバージョンとコミットの番号を、nd-factory の名前を付けて出す", () => {
+  it("開いているフロントのサービスのバージョンとコミットの番号を、nd-factory の名前を付けて出す", () => {
     vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.16-2230+0123456789ab");
     try {
       expect(draw([]).querySelector('[data-part="service-version"]')!.textContent).toBe("nd-factory 2026.12.16-2230（コミット 0123456789ab）");

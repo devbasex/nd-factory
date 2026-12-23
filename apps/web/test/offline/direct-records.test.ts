@@ -7,7 +7,7 @@ import { createDirectRecords, type DirectWrite } from "../../src/offline/direct-
 import { createHeldStore, visibleFieldsOf } from "../../src/offline/held-store.ts";
 import { freshIndexedDb, openDb, OTHER_USER, signedIn, USER } from "./support.ts";
 
-// 直に送る書き込みの「送信中」の記録の端末側の置き場（#28 の設計書の「画面を離れた後の引き継ぎ」）。
+// 直に送る書き込みの「送信中」の記録の端末側の置き場（#28 の設計書の「ページを離れた後の引き継ぎ」）。
 // #12 の保留の件として暗号化して置き、同じ利用者・操作・対象の確認と登録を 1 つのトランザクションで行う
 
 beforeEach(freshIndexedDb);
@@ -23,7 +23,7 @@ const RECORD: AuthzRecord = {
   denied: [],
 };
 
-// 画面の側の記録（UnconfirmedWrite）と同じく、置き場の知らない項目も本文ごと持つ
+// フロントの側の記録（UnconfirmedWrite）と同じく、置き場の知らない項目も本文ごと持つ
 type Write = DirectWrite & { item: Record<string, unknown> | null; idempotencyKey: string | null; phase: "sending" | "stopped" };
 
 const write = (over: Partial<Write> = {}): Write => ({

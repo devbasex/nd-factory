@@ -18,7 +18,7 @@ const item = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal[0]!.i
 const items = (doc: unknown) => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const USAGE = item(usageDoc);
 const TEAM_ID = USAGE["team_id"] as string;
-// 形の外の秘密の値。結果の形が持たないので、画面のどこにも出ない
+// 形の外の秘密の値。結果の形が持たないので、フロントのどこにも出ない
 const SECRET = "example-model-key-value";
 const RECORDS = items(recordsDoc);
 const roleRecords = (role: "owner" | "member") => ((auditDoc as Doc).byRole![role][0] as { items: Row[] }).items;

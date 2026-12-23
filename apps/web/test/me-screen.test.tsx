@@ -498,7 +498,7 @@ describe("つないだ知らせと外した知らせ", () => {
   });
 });
 
-// #4 の受け入れ条件 2。一覧は画面の設定の値の idps だけから出し、結んだ IdP は外す
+// #4 の受け入れ条件 2。一覧はフロントの設定の値の idps だけから出し、結んだ IdP は外す
 describe("つなぐ候補", () => {
   it.each([
     [["google", "github"], ["GitHub と連携する"]],
@@ -615,7 +615,7 @@ function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZ
 }
 
 describe("呼び名・言語・時刻帯の変更", () => {
-  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語を画面へ渡して読み直す", async () => {
+  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語をフロントへ渡して読み直す", async () => {
     const onSettings = vi.fn();
     const { host, calls } = meScreen({ device: null, onSettings });
     await until(() => expect(profile(host)).not.toBeNull());
@@ -632,7 +632,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     await until(() => expect(calls.filter((c) => c.name === "users.get").length).toBeGreaterThan(before));
   });
 
-  it("対話の言語を、画面の表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
+  it("対話の言語を、フロントの表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(profile(host)).not.toBeNull());
     const field = profile(host).querySelectorAll("select")[1]!;
@@ -664,7 +664,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
 });
 
 // #4 の受け入れ条件 50・65（要求仕様書の番号 26・41）。App が持つ言語と時刻帯が、保存の後に切り替わる
-describe("設定の変更が画面全体に反映される", () => {
+describe("設定の変更がフロント全体に反映される", () => {
   const owner = { userId: SESSION.userId, fingerprint: SESSION.fingerprint };
   const sender: ApiSender = async ({ name }) => {
     const handler = handlerOf();
@@ -723,7 +723,7 @@ describe("設定の変更が画面全体に反映される", () => {
   });
 });
 
-describe("委任（画面の名前は Personal Access Token）", () => {
+describe("委任（フロントの名前は Personal Access Token）", () => {
   // サーバーの側（#11）ができるまで設定に出ないので、節を直に描く
   function delegations(o: Pick<Options, "handler" | "device" | "isCurrent" | "locale"> = {}) {
     const { client, calls } = clientOf(o.handler ?? handlerOf());
@@ -763,7 +763,7 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     click(dialogButton("発行する"));
   }
 
-  it("発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async () => {
+  it("発行のダイアログは token を 1 度だけ出し、閉じた後のフロントに出さない", async () => {
     const { host, calls } = delegations();
     await issue(host);
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));

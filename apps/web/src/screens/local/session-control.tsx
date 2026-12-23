@@ -15,7 +15,7 @@ import { useGive, useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
 // （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
-// 枠の一覧の行と、会話（R17）の見出しが使う。画面は指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
+// 枠の一覧の行と、会話（R17）の見出しが使う。フロントは指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
 
 type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = ListRow<"machines.list">;
@@ -134,7 +134,7 @@ type ControlSource<R extends "R2" | "R17"> = {
   reload: () => void;
 };
 
-/** 停止・再開・削除の口。画面から始めたセッションでなければ null */
+/** 停止・再開・削除の口。フロントから始めたセッションでなければ null */
 export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload }: ControlSource<R>): SessionControl | null {
   const navigate = useNavigate();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
@@ -143,7 +143,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
   const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
-  // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
+  // 準備の段階と失敗の直し方は準備のページが出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
   // 再起動と停止は、強制でも再開すれば続けられるので、確かめずにすぐ送る
   const send = (kind: "restart" | "stop", force = false) => {

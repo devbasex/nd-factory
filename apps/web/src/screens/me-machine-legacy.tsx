@@ -24,7 +24,7 @@ const VERIFY_COMMANDS = [
 const INIT_COMMAND = "node nd-runtime.mjs init";
 const INSTALL_COMMAND = "node nd-runtime.mjs install";
 
-/** 発行の結果。token は、受け取れなかったか、画面を読み直して消えていれば null */
+/** 発行の結果。token は、受け取れなかったか、ページを読み直して消えていれば null */
 type Registered = { token: string | null; command: string };
 
 type Download = ListRow<"machine_downloads.list">;

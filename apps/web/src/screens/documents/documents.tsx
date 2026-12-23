@@ -21,7 +21,7 @@ import { githubFileUrl } from "./links.ts";
 import { SharedDocuments, SharedSection } from "./shared-documents.tsx";
 import { DocumentSideContext } from "./side-slot.ts";
 
-// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。1024 px 未満では、文書の一覧を枠の左の列に、本文を画面に描く。
+// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。1024 px 未満では、文書の一覧を枠の左の列に、本文をページに描く。
 // 1024 px 以上では文書のパネルに描き、一覧は先頭のタブ（DocumentListScreen）、文書は 1 つずつのタブ（DocumentsScreen）になる
 
 type Repository = ListRow<"repositories.list">;

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 
-// 間隔ごとの読み直しと描き直しの共通の部品（web-data.md の「間隔ごとの読み直し」）。画面のファイルは setInterval を使わず、ここを使う（lint が落とす）。
-// 読み直しは画面が見えていて、つながっている間だけ行う。止める条件が成り立ったら、もう 1 回読んでから止める。
+// 間隔ごとの読み直しと描き直しの共通の部品（web-data.md の「間隔ごとの読み直し」）。フロントのファイルは setInterval を使わず、ここを使う（lint が落とす）。
+// 読み直しはページが見えていて、つながっている間だけ行う。止める条件が成り立ったら、もう 1 回読んでから止める。
 // 完了の知らせが新しい状態より先に届くと、最後に読んだ値が古いまま残るためである
 
 type Online = Pick<ScreenIo, "online">;

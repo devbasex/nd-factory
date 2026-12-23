@@ -1,9 +1,9 @@
 import type { BrowserContext } from "@playwright/test";
 
-// つなぐ先の絞り込み（verification-browser.md の「動かし方」）。渡した画面の URL・その /config.json にある利用者プールと API・GitHub だけへ送り、
+// つなぐ先の絞り込み（verification-browser.md の「動かし方」）。渡したページの URL・その /config.json にある利用者プールと API・GitHub だけへ送り、
 // ほかへの要求は止めて失敗にする。本番の環境や別のサイトへ送らないためである
 
-/** 画面の設定の値のうち、つなぐ先を決めるもの */
+/** フロントの設定の値のうち、つなぐ先を決めるもの */
 export type AppConfig = { api_url: string; authority: string };
 
 /** GitHub のサインインの画面が読む起点。画像と行動の計測のような、ほかの GitHub の起点は止める */

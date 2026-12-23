@@ -3,7 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { containerKey } from "./session-list.ts";
 
-// 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、画面を持たない判定。
+// 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、フロントを持たない判定。
 // 選べるマシンと選べない理由・リポジトリの状態・勧める作業を決める
 
 type MachineRow = ListRow<"machines.list">;
@@ -160,7 +160,7 @@ export function suggestionFor(situation: RepoSituation): { heading: MessageKey; 
   if (situation.kind === "stopped" || situation.kind === "interrupted") action = { resume: situation.container };
   else if (situation.kind === "runningElsewhere") action = { open: situation.container };
   else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
-  // 続ける文は画面で組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
+  // 続ける文はフロントで組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
   const params: Record<string, string> = situation.kind === "openIssues" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
   return { heading, suggestion: { title, note, action }, params };
 }

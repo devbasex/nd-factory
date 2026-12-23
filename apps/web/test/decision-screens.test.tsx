@@ -225,7 +225,7 @@ describe("承認の詳細（R6）", () => {
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
   });
 
-  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューの画面で行う", async () => {
+  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューのページで行う", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
@@ -651,7 +651,7 @@ describe("承認の詳細（R6）", () => {
 
   it("つながっていないときは確定待ちに置き、バッジ・期限・取り下げを出して、答えのボタンを出さない", async () => {
     const { device, press, withdraw } = pendingDevice(null);
-    // つながっていない画面は、端末の写しの値を出す
+    // つながっていないフロントは、端末の写しの値を出す
     const cached = { ...device, readSnapshot: async () => ({ kind: "value", value: DESIGN, receivedAt: NOW, generation: 0 }) } as ScreenDevice;
     const offline = screen({ rows: [DESIGN], device: cached, online: false });
     await until(() => expect(buttonNamed(offline.host, "承認")).toBeDefined());

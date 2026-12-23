@@ -6,7 +6,7 @@ import { ConfirmDialog } from "../src/ui/confirm-dialog.tsx";
 import { Menu } from "../src/ui/menu.tsx";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 会話の画面の Esc で、動いている応答を止める（#1163）
+// 会話のページの Esc で、動いている応答を止める（#1163）
 
 afterEach(unmountAll);
 

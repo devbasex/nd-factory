@@ -136,7 +136,7 @@ const moving = (html) => {
   return `<iframe class="frame live" title="動いている文書" sandbox="allow-scripts" srcdoc="${esc(outer)}"></iframe>`;
 };
 
-// ===== 画面 =====
+// ===== フロント =====
 const row = (doc, open) => `<li><a href="#doc/${doc.id}" ${doc.id === open ? 'aria-current="page"' : ''}>${doc.title}<small>${doc.when}</small></a></li>`;
 const results = (open) => {
   const hit = (doc) => doc.title.includes(query);

@@ -20,7 +20,7 @@ export function sessionRepoOf(status: LocalSessionStatus | null | undefined): Se
   return { repository, commit: commit !== undefined && COMMIT.test(commit) ? commit : null };
 }
 
-// 会話の画面が渡す、そのセッションのリポジトリ。読むだけの所と、分からないときは null
+// 会話のページが渡す、そのセッションのリポジトリ。読むだけの所と、分からないときは null
 export const SessionRepoContext = createContext<SessionRepo | null>(null);
 
 // `#番号`：前が語の字・`&`・`#`・`/` でなく、後ろが語の字でない（`C#`・`&#123;`・`#12a`・`a/#1` を外す）

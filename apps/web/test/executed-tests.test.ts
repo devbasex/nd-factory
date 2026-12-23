@@ -18,7 +18,7 @@ const spec = (title: string, projects: readonly string[], ran = true, status = "
   tests: projects.map((projectName) => ({ projectName, status, results: ran ? [{ duration: 10 }] : [] })),
 });
 const report = (...suites: Suite[]) => ({ suites });
-const file = (...specs: Spec[]): Suite => ({ title: "a.spec.ts", specs: [], suites: [{ title: "画面", specs }] });
+const file = (...specs: Spec[]): Suite => ({ title: "a.spec.ts", specs: [], suites: [{ title: "フロント", specs }] });
 
 const WIDTHS = ["phone", "tablet", "desktop"];
 const listed = readReport(report(file(spec("一", WIDTHS, false), spec("二", WIDTHS, false))));
@@ -27,8 +27,8 @@ const shardOf = (name: string, ...specs: Spec[]): ShardReport => ({ name, tests:
 describe("readReport", () => {
   it("幅 3 つ × 題で組になり、describe の入れ子の題が順に並ぶ", () => {
     expect(listed).toHaveLength(6);
-    expect(listed[0]?.key).toBe(JSON.stringify(["phone", "a.spec.ts", "画面", "一"]));
-    expect(listed[0]?.label).toBe("phone / a.spec.ts / 画面 / 一");
+    expect(listed[0]?.key).toBe(JSON.stringify(["phone", "a.spec.ts", "フロント", "一"]));
+    expect(listed[0]?.label).toBe("phone / a.spec.ts / フロント / 一");
   });
 
   it("結果が 1 件のスキップは ran が真、結果が 0 件は偽。秒は結果の合計", () => {
@@ -61,8 +61,8 @@ describe("reconcileExecuted / problemsOf", () => {
   it("1 件抜いて別の 1 件を重ねると（合計は同じ）、抜けと重複の両方に出る", () => {
     const swapped = [shardOf("s1", spec("一", ["phone", "tablet"]), spec("二", ["phone", "phone"])), shardOf("s2", spec("一", ["desktop"]), spec("二", ["desktop"]))];
     const result = reconcileExecuted(listed, swapped);
-    expect(result.missing).toEqual(["tablet / a.spec.ts / 画面 / 二"]);
-    expect(result.duplicated).toEqual(["phone / a.spec.ts / 画面 / 二"]);
+    expect(result.missing).toEqual(["tablet / a.spec.ts / フロント / 二"]);
+    expect(result.duplicated).toEqual(["phone / a.spec.ts / フロント / 二"]);
     expect(problemsOf(result)).toHaveLength(2);
   });
 
@@ -84,7 +84,7 @@ describe("reconcileExecuted / problemsOf", () => {
 
   it("一覧の中の重なりと、同じシャードの中の重なりも重複に数える", () => {
     const dup = [...listed, listed[0] as ReportedTest];
-    expect(reconcileExecuted(dup, full()).duplicated).toEqual(["phone / a.spec.ts / 画面 / 一"]);
+    expect(reconcileExecuted(dup, full()).duplicated).toEqual(["phone / a.spec.ts / フロント / 一"]);
   });
 
   it("全体が 0 件なら、シャードも 0 件でも失敗にする", () => {

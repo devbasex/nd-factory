@@ -1,7 +1,7 @@
 import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { openDB } from "idb";
 
-// Service Worker が保存から返すかの規則と、画面の設定の値の保存（#12 の決定 2）。
+// Service Worker が保存から返すかの規則と、フロントの設定の値の保存（#12 の決定 2）。
 // 保存するのはフロントの殻と設定の値だけで、API のレスポンスは保存しない
 
 export const CACHE_PREFIX = "nd-shell-";

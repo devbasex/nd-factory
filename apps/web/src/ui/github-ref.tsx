@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 
-// PR と Issue の参照（`#番号`・`owner/name#番号`・GitHub の URL）を、どの画面でも同じ形の GitHub へのリンクにする部品（#1153。
+// PR と Issue の参照（`#番号`・`owner/name#番号`・GitHub の URL）を、どのページでも同じ形の GitHub へのリンクにする部品（#1153。
 // docs/nd-factory/detail/web-screens.md の「補助パネル」）。Issue と PR の行き先は `/issues/<番号>` にそろえる（GitHub が PR へ転送する）。
 // 新しいタブで開き、押しても親の行の押し先（実行の詳細を開くなど）を起こさない。リポジトリが分からなければ、文字だけで出す
 

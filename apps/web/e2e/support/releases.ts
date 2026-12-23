@@ -64,7 +64,7 @@ export type Delivery = {
   close(): Promise<void>;
 };
 
-// loginReady は、画面の設定の値の login_ready（サインインして使う試験で真にする）
+// loginReady は、フロントの設定の値の login_ready（サインインして使う試験で真にする）
 export async function serve(first: Release, { loginReady = false } = {}): Promise<Delivery> {
   let release = first;
   let apiUrl: string | null = "https://api.example.com";
@@ -93,7 +93,7 @@ export async function serve(first: Release, { loginReady = false } = {}): Promis
       return send(200, "application/json", JSON.stringify(value));
     }
     if (path === "/sw.js") return send(200, "text/javascript", release.sw);
-    // 画面の path は index.html を返す
+    // ページの path は index.html を返す
     const file = release.files.get(extname(path) === "" ? "/index.html" : path);
     if (file === undefined) return send(404, "text/plain", "not found");
     void readFile(join(DIST, file)).then((body) => send(200, TYPES[extname(file)] ?? "application/octet-stream", body));

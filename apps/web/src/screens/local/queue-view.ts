@@ -52,11 +52,11 @@ export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
   key: string;
   repo: string;
-  /** リポジトリの GitHub の owner/name（nd ランタイムが origin から読んだもの）。前の nd ランタイムの行には無く null。画面は githubOfEntry で引く */
+  /** リポジトリの GitHub の owner/name（nd ランタイムが origin から読んだもの）。前の nd ランタイムの行には無く null。フロントは githubOfEntry で引く */
   github: string | null;
   issue: number | null;
   name: string;
-  /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、画面では何の行かを添える */
+  /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、フロントでは何の行かを添える */
   release: boolean;
   title: string | null;
   group: QueueGroup;
@@ -522,7 +522,7 @@ export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "
 /**
  * 行のリポジトリの GitHub の owner/name。nd ランタイムが送っていればそれを、無ければ（前の nd ランタイムの行）、短い名前と同じ名前の
  * 知っているリポジトリ（セッションのリポジトリと、プロジェクトに登録したリポジトリ）から引く。キューに無い実行（`-`）はセッションのリポジトリ。
- * 引けなければ null で、画面は文字だけで出す
+ * 引けなければ null で、フロントは文字だけで出す
  */
 export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known: Readonly<{ session: string | null; repositories: readonly string[] }>): string | null {
   if (entry.github !== null) return entry.github;
@@ -553,7 +553,7 @@ export const stepLabel = (state: string): StateLabel => (STEP_KEYS[state] === un
 /** かかった時間を分と秒に分ける */
 export const minutesOf = (seconds: number): { m: number; s: number } => ({ m: Math.floor(seconds / 60), s: seconds % 60 });
 
-/** 中身の無い差し込みの跡（`{{null}}` など）と、NDF が添える、条件の行に印を付ける案内の 1 文。画面で読む人には要らない */
+/** 中身の無い差し込みの跡（`{{null}}` など）と、NDF が添える、条件の行に印を付ける案内の 1 文。フロントで読む人には要らない */
 const NOISE = /\{\{[^{}]*\}\}|[^。\n]*行の先頭を[^。\n]*。?/g;
 /** 人の作業の条件の頭。前の条件との区切り（` / ` か箇条の印）も含む */
 const HUMAN_HEAD = /(?:\s+\/\s+|\s*[-*]\s+(?:\[[ xX]\]\s+)?)?\bhuman:/;

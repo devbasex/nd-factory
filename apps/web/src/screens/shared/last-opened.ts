@@ -6,7 +6,7 @@ export type Opened = { machine_id: string; container_id: string; session_id: str
 
 const openedOf = (value: unknown): Opened | null => {
   const found = value as Partial<Opened> | null;
-  // 前の版の画面は、別の形の値（オーガナイザーの ID）を置いていた
+  // 前の版のフロントは、別の形の値（オーガナイザーの ID）を置いていた
   return typeof found?.machine_id === "string" && typeof found.container_id === "string" && typeof found.session_id === "string" ? (found as Opened) : null;
 };
 

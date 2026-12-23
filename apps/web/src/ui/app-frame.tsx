@@ -23,7 +23,7 @@ import { PageTitleContext } from "./top-bar.tsx";
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
-  // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
+  // スマートフォンの幅で出すもの。list は左の列（一覧）も、main はページだけを出す
   view: "list" | "main";
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
@@ -35,12 +35,12 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・文書・会話の横のパネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
+// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
-  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
+  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
   const paneled = useMedia(PANELS_MEDIA);

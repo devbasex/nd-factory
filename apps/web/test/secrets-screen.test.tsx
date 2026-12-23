@@ -7,7 +7,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { SecretList } from "../src/screens/secrets.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// シークレットの一覧・登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「画面」）。値は作り物だけを使う
+// シークレットの一覧・登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。値は作り物だけを使う
 
 type Row = Record<string, unknown>;
 type SecretHolder = Parameters<typeof SecretList>[0]["holder"];
@@ -136,7 +136,7 @@ describe("シークレットの登録", () => {
     expect(sent("secrets.create")).toEqual([]);
   });
 
-  it("名前・値・渡すプロジェクトを自分の置き場へ送り、確定したら一覧へ戻る。値は画面にも端末にも残らない", async () => {
+  it("名前・値・渡すプロジェクトを自分の置き場へ送り、確定したら一覧へ戻る。値はフロントにも端末にも残らない", async () => {
     const { host, sent } = screen(USER, [[], [secretRow()]]);
     await openNew(host);
     // 自分の置き場は、見えるプロジェクトのすべてから選べる
@@ -286,7 +286,7 @@ describe("登録で選ぶツール", () => {
     await openNew(host);
     click(exact(host, "ツールから選ぶ"));
     expect(tools(host)).toHaveLength(SECRET_TOOLS.length);
-    // 画面の名前・別の呼び方・環境変数の名前のどれでも当たる
+    // フロントの名前・別の呼び方・環境変数の名前のどれでも当たる
     for (const [query, found] of [["slack", ["Slack"]], ["GCLOUD adc", ["Google Cloud（ユーザーの ADC）"]], ["KUBECONFIG", ["Kubernetes"]], ["無いツール", []]] as const) {
       typeInto(field(host, "ツールを検索"), query);
       expect(tools(host)).toEqual(found);

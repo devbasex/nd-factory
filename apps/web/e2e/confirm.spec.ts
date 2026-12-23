@@ -3,7 +3,7 @@ import { resetDevice } from "./support/combos.ts";
 import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
-// 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能の画面から通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
+// 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能のページから通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
 // 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts の見本と同じ。
 // 受付の終わった依頼と資料の変わった依頼は、approvals.answer の拒む見本（examples.refusals）で 409 state_mismatch・version_mismatch を返す
 
@@ -35,7 +35,7 @@ async function cacheApprovals(page: Page, ids: readonly string[]) {
     await waitingRow(page, id).getByRole("link").click();
     await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals\\?item=approval%3A${id}$`));
     await expect(button(page, "承認"), `${n + 1} 件目の依頼`).toBeVisible();
-    // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
+    // フロントは端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
     await expect.poll(() => snapshotCount(page, "approval")).toBe(n + 1);
     await page.goBack();
     await expect(waitingRow(page, id)).toBeVisible();
@@ -95,7 +95,7 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めて送る", async ({ page, context }) => {
-  // 承認待ちの一覧（R16）へは、「承認待ち・問い合わせ」の入口から画面を読み直さずに移る
+  // 承認待ちの一覧（R16）へは、「承認待ち・問い合わせ」の入口からページを読み直さずに移る
   const bell = {
     click: async () => {
       await page.locator('[data-nav="waiting"]:visible').click();
@@ -110,7 +110,7 @@ test("つながっていないとき、つながってから押す操作は押�
   await field.fill("確かめ");
   await expect(send).toBeEnabled();
   await field.fill("");
-  // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
+  // フロントは端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れたページの応答は写しに残らず、
   // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));
   await bell.click();
@@ -118,7 +118,7 @@ test("つながっていないとき、つながってから押す操作は押�
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
 
   await context.setOffline(true);
-  // 画面を読み直さずに（履歴で）会話へ戻る
+  // ページを読み直さずに（履歴で）会話へ戻る
   await page.goBack();
   await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない

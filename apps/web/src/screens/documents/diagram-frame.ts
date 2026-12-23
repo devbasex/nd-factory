@@ -1,7 +1,7 @@
 import mermaidUrl from "mermaid/dist/mermaid.min.js?url";
 
-// mermaid の図を、画面と別の origin の枠の中で描き、できた SVG だけを受け取る（docs/nd-factory/detail/documents.md の「mermaid の図」）。
-// 文書の文字から SVG を作るので、mermaid の欠陥があっても、画面の Cookie・ストレージ・API に届かないようにする
+// mermaid の図を、フロントと別の origin の枠の中で描き、できた SVG だけを受け取る（docs/nd-factory/detail/documents.md の「mermaid の図」）。
+// 文書の文字から SVG を作るので、mermaid の欠陥があっても、フロントの Cookie・ストレージ・API に届かないようにする
 
 export type DiagramResult = { kind: "drawn"; svg: string; width: number; height: number } | { kind: "failed"; reason: "syntax" | "timeout" | "unavailable"; detail?: string };
 export type DiagramRenderer = { render(source: string, dark: boolean): Promise<DiagramResult>; dispose(): void };

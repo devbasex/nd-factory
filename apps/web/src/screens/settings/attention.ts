@@ -73,6 +73,6 @@ export type HeaderTeam = {
   select: (teamId: string | null) => void;
 };
 
-/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分の画面が読む */
+/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分のページが読む */
 export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; header?: HeaderTeam };
 export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

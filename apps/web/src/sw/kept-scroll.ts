@@ -14,7 +14,7 @@ const TICK_MS = 100;
 const WAIT_TICKS = 100;
 const STEADY_TICKS = 5;
 
-/** 利用者が画面に触れたら stop を呼ぶ。返す関数でやめる */
+/** 利用者がフロントに触れたら stop を呼ぶ。返す関数でやめる */
 export function onTouched(stop: () => void): () => void {
   const events = ["wheel", "touchstart", "pointerdown", "keydown"];
   for (const name of events) window.addEventListener(name, stop, { passive: true });

@@ -51,14 +51,14 @@ test("サインインの戻りの後に sessions.create、users.get の順に呼
   expect(form.get("code")).toBe("example-code");
   expect(form.get("code_verifier")).toBeTruthy();
 
-  // 起動は sessions.create、users.get の順に呼ぶ。その後の呼び出しは開いた画面の読み込み
+  // 起動は sessions.create、users.get の順に呼ぶ。その後の呼び出しは開いたページの読み込み
   expect(pathsOf(rec.api).slice(0, 2)).toEqual(["/v1/sessions/create", "/v1/users/get"]);
   for (const call of rec.api) {
     expect(call.method()).toBe("POST");
     expect(call.headers()["authorization"]).toMatch(/^Bearer \S+$/);
   }
 
-  // 認可コードを URL に残さず、サインインの前に開いていた画面へ戻す
+  // 認可コードを URL に残さず、サインインの前に開いていたページへ戻す
   expect(page.url()).toBe(`${baseURL}/me?item=profile`);
   // token を sessionStorage に置かない
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("oidc.user:")))).toEqual([]);
@@ -95,7 +95,7 @@ test("初めて見るログインでは案内を出し、「新しく始める�
   expect(rec.api.find((r, i) => i > 0 && new URL(r.url()).pathname === "/v1/sessions/create")!.postDataJSON()).toEqual([{ idempotency_key: expect.any(String), start_new: true }]);
 });
 
-test("初めて見るログインの案内で「別の方法でサインインする」を押すと、利用者を作らずにサインインの画面へ戻る（#720）", async ({ page }) => {
+test("初めて見るログインの案内で「別の方法でサインインする」を押すと、利用者を作らずにサインインのページへ戻る（#720）", async ({ page }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, answer: firstSigninAnswer });
   await signIn(page, "/");
 
@@ -105,7 +105,7 @@ test("初めて見るログインの案内で「別の方法でサインイン�
   expect(createdOf(rec.api)).toHaveLength(1);
 });
 
-test("sessions.create が失敗するとサインインの画面に戻り、自動で送り直さず、端末に何も残さない", async ({ page }) => {
+test("sessions.create が失敗するとサインインのページに戻り、自動で送り直さず、端末に何も残さない", async ({ page }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, apiStatus: [401] });
   await signIn(page, "/me");
 
@@ -121,7 +121,7 @@ test("sessions.create が失敗するとサインインの画面に戻り、自�
   expect(rec.api).toHaveLength(1);
 });
 
-test("画面の設定の値が読めなければエラーと「もう一度」を出し、押すと読み直す", async ({ page }) => {
+test("フロントの設定の値が読めなければエラーと「もう一度」を出し、押すと読み直す", async ({ page }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: false, configStatus: 404 });
   await page.goto("/");
   const retry = page.getByRole("button", { name: /もう一度/ });
@@ -133,7 +133,7 @@ test("画面の設定の値が読めなければエラーと「もう一度」�
   expect(rec.authorize).toHaveLength(0);
 });
 
-test("ログインの戻りが失敗するとエラーを出し、「もう一度」でサインインの画面へ戻る", async ({ page }) => {
+test("ログインの戻りが失敗するとエラーを出し、「もう一度」でサインインのページへ戻る", async ({ page }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, tokenStatus: 400 });
   await signIn(page, "/");
 
@@ -150,7 +150,7 @@ test("IdP へ移る途中に端末のデータが変わった知らせが届い�
   const home = page.getByRole("heading", { level: 1, name: "セッション" });
   await signIn(page, "/signin");
   await expect(home).toBeVisible();
-  // 同じ端末の別のタブ。画面は動かさず、知らせを送るだけに使う
+  // 同じ端末の別のタブ。フロントは動かさず、知らせを送るだけに使う
   const other = await page.context().newPage();
   await other.route("**/blank", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
   await other.goto("/blank");

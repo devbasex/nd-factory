@@ -22,7 +22,7 @@ const [MERGE_ID, ASK_ID] = [String(MERGE["approval_id"]), String(ASK["approval_i
 const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as { machine_id: string; container_id: string };
 // 1 つ目は承認と `ndf ask` の質問を待つ会話、2 つ目は標準の質問などで止まっている会話
 const FIRST = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
-// 画面から始めたセッションのコンテナ。キューを持つのはこれだけ
+// フロントから始めたセッションのコンテナ。キューを持つのはこれだけ
 const STARTED = "ses_01935b4e-7c2a-7d10-8f3e-00000000e763";
 const SECOND = `/m/${MACHINE}/c/dev-2/sessions/second-1`;
 
@@ -519,9 +519,9 @@ test("ブラウザーでの承認は、承認されないまま期限が切れ�
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
-test("どの画面からも 1 回で一覧を開け、件数が見える", async ({ page }) => {
+test("どのページからも 1 回で一覧を開け、件数が見える", async ({ page }) => {
   await open(page, worldOf([MERGE_ID, ASK_ID]), FIRST);
-  // サインインの戻りが終わってから、ほかの画面を直に開く
+  // サインインの戻りが終わってから、ほかのページを直に開く
   await expect(entry(page).locator("[data-count]")).toHaveText("2");
   for (const path of [FIRST, "/", "/me", "/me/machines", `/p/${String(MERGE["project_id"])}/approvals/${MERGE_ID}`]) {
     await page.goto(path);

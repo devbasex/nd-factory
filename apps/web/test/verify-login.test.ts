@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LoginFileError, parseVerifyLogin, readVerifyLogin, totp } from "../e2e/verify/login.ts";
 import { allowedOrigins } from "../e2e/verify/origins.ts";
 
-// 検証環境の画面を確かめるときの、試験用アカウントのログインの読みと 2 要素認証のコード（#1003）
+// 検証環境のフロントを確かめるときの、試験用アカウントのログインの読みと 2 要素認証のコード（#1003）
 
 // RFC 4648 の Base32 に符号化する（種を文字列のまま書くと、commit の漏れの検査に当たるため、テストの中で作る）
 const base32 = (bytes: Uint8Array) => {
@@ -81,7 +81,7 @@ describe("readVerifyLogin", () => {
 });
 
 describe("allowedOrigins", () => {
-  it("画面・利用者プール・API・GitHub の起点だけを持つ", () => {
+  it("フロント・利用者プール・API・GitHub の起点だけを持つ", () => {
     const config = { api_url: "https://api.example.com/v1", authority: "https://acme-test.auth.example.com" };
     expect([...allowedOrigins("https://app.example.com", config, ["https://github.com"])].sort()).toEqual([
       "https://acme-test.auth.example.com",
