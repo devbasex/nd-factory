@@ -25,7 +25,7 @@ export type ResumeCheck = { readonly teamId: string } | { readonly reason: strin
 /**
  * 再起動の途中に届いた知らせを当てた後の行の差分。止まった知らせ（state が stopped）でなければそのまま返す（失敗では再開しない）。
  * 止まった知らせなら、照らしが通れば再開の指示（世代を 1 つ進めた start）に替え、断られたら停止中のまま理由（resume_refused）を残す。
- * 渡すシークレットとクラウドの組は行のまま変えない。印（restart_at）は呼び手が同じ書き込みで消す
+ * 渡すシークレットとクラウドの組は行のまま変えない。印（restart_at）は、state の変わる差分なら呼び手が同じ書き込みで消す
  */
 export function afterRestartStop(row: Pick<SessionContainerRow, "generation">, after: Stopped, check: ResumeCheck, now: string): Stopped {
   if (after.state !== "stopped") return after;

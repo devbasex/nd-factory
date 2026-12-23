@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { HostSlot } from "../../screens/frame/panel-hosts.tsx";
+import { Button } from "../button.tsx";
 import { PANEL_KINDS, type SideKindId } from "../panels.ts";
 import { SideDivider } from "../side-divider.tsx";
 import { SIDE_WIDTH } from "../side-width.ts";
@@ -8,27 +10,48 @@ export type FrameSideProps = {
   // 左ペイン（セッションの一覧とアカウント欄）
   side: ReactNode;
   // サイドバー（左ペイン）の開閉・幅（px）・選んだ中身。スマートフォンの幅では CSS が使わず、いつも side を出す。パネルの配置では、開いている間だけセッションのパネルを出し、幅は初めの配置の大きさにだけ使う
-  sidePane: { open: boolean; width: number; kind: SideKindId; setWidth: (width: number) => void; toggle: () => void };
+  sidePane: { open: boolean; width: number; kind: SideKindId; setWidth: (width: number) => void; toggle: () => void; show: (kind: SideKindId) => void };
   // 左端に固定するアクティビティバー。スマートフォンの幅では null
   activity: ReactNode;
 };
 
-type FrameSideState = { paneled: boolean; width: number; onDrag: (width: number | null) => void };
+type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
+  // 今出す中身。別の組へすべて動かしていれば null
+  shown: SideKindId | null;
+  // セッションの一覧の描き先。別の組へ動かしていれば null
+  sessions: HTMLElement | null;
+  // 動かした中身を、すべてサイドバーへ戻す
+  onReturn: () => void;
+  paneled: boolean;
+  width: number;
+  onDrag: (width: number | null) => void;
+};
+
+/** まだ作っていない中身。題は、パネルの配置ではタブが出すので渡さない */
+export function SideSoon({ title }: { title?: string }) {
+  const { t } = useI18n();
+  return (
+    <section className="nd-side-soon">
+      {title === undefined ? null : <h2>{title}</h2>}
+      <p>{t("frame.side.soon")}</p>
+    </section>
+  );
+}
 
 // サイドバー（左ペイン）。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
-export function FrameSide({ side, sidePane, paneled, width, onDrag }: Omit<FrameSideProps, "activity"> & FrameSideState) {
+export function FrameSide({ sidePane, shown, sessions, onReturn, paneled, width, onDrag }: FrameSidePanelProps) {
   const { t } = useI18n();
-  const { kind } = sidePane;
   return (
-    <div className="nd-side" id="side" data-kind={kind}>
+    <div className="nd-side" id="side" data-kind={shown ?? "empty"}>
       {/* ほかの中身を出している間も、一覧の絞り込みと読んでいた位置を保つよう、CSS で隠すだけにする */}
-      {side}
-      {kind === "session" ? null : (
+      {sessions === null ? null : <HostSlot host={sessions} />}
+      {shown === null ? (
         <section className="nd-side-soon">
-          {/* パネルの配置では、タブが同じ題を出す */}
-          {paneled ? null : <h2>{t(PANEL_KINDS[kind].title)}</h2>}
-          <p>{t("frame.side.soon")}</p>
+          <p>{t("frame.side.empty")}</p>
+          <Button onClick={onReturn}>{t("frame.side.return")}</Button>
         </section>
+      ) : shown === "session" ? null : (
+        <SideSoon {...(paneled ? {} : { title: t(PANEL_KINDS[shown].title) })} />
       )}
       {paneled ? null : (
         <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={onDrag} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />

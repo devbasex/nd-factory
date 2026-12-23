@@ -7,12 +7,15 @@
   },
   "frame": {
     "side": {
+      "title": "Sidebar",
       "close": "Collapse sidebar",
       "open": "Open sidebar",
       "show": "Sidebar: {{name}}",
       "resize": "Left pane width",
       "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset",
-      "soon": "Coming soon"
+      "soon": "Coming soon",
+      "empty": "Nothing here",
+      "return": "Return to sidebar"
     },
     "activity": {
       "label": "Activity bar",
@@ -21,6 +24,7 @@
     },
     "panels": {
       "menuOf": "Panel actions for {{name}}",
+      "detach": "Make a separate panel",
       "splitRight": "Split right",
       "splitDown": "Split down",
       "moveTo": "Move to {{name}}",

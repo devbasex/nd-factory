@@ -45,7 +45,7 @@ function world() {
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line));
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: { ...createAuditHandlers(), ...createProjectHandlers({ clock, github: null, webOrigin: "https://app.example.com", visibleProjects: async () => [], isPrivateRepository: async () => false }) },
+    handlers: { ...createAuditHandlers(), ...createProjectHandlers({ clock, github: null, flags: { isOn: async () => false }, webOrigin: "https://app.example.com", visibleProjects: async () => [], isPrivateRepository: async () => false }) },
     scope: createApiScope(table.db),
     auth: {} as AuthSetup,
     db: table.db,

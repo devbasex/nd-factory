@@ -265,6 +265,31 @@ describe("再起動（#1494）", () => {
     expect(await at.list()).toMatchObject([{ state: "running" }]);
   });
 
+  it("止める支度の段階の知らせが続いても再起動の途中のままで、止まった知らせを受けたら再開を指示する（#2097）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    for (const step of ["settle", "handoff", "push", "stop"]) {
+      expect(await reportAs(at, session, { kind: "step", step })).toEqual(["recorded"]);
+      expect(await at.list()).toMatchObject([{ state: "stopping", step, restarting: true }]);
+    }
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
+    expect(await at.list()).toMatchObject([{ state: "resuming", step: "image", problem: null }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+  });
+
+  it("支度の段階の知らせの後に停止を押しても、再起動を取りやめた理由を残す（#2097）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "step", step: "settle" });
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
+    expect(await at.instructions()).toEqual([]);
+  });
+
   it("再起動で止めたときの支度の残りは、再開した後も一覧に残す（#1494）", async () => {
     const at = setup();
     const session = await at.running();

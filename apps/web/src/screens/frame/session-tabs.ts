@@ -20,7 +20,7 @@ export const holdsTalk = (group: DockviewGroupPanel): boolean => group.panels.so
 
 /** 2 列の形の、サイドバーのほかのすべてをまとめた組。閉じたパネルだけが残って見えなくなっていれば、見せる。まだ無ければ null */
 export function restGroup(api: DockviewApi): DockviewGroupPanel | null {
-  const group = api.groups.find(({ panels }) => panels.every((panel) => panel.id !== "session"));
+  const group = api.groups.find(({ panels }) => panels.every((panel) => panel.id !== "side"));
   if (group?.api.isVisible === false) group.api.setVisible(true);
   return group ?? null;
 }
@@ -34,9 +34,9 @@ export function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null, for
   return api.groups.find(holdsTalk) ?? api.getPanel("settings")?.group ?? null;
 }
 
-/** 組の中の位置か、会話の組が無ければセッションの右 */
+/** 組の中の位置か、会話の組が無ければサイドバーの右 */
 const placeIn = (api: DockviewApi, group: DockviewGroupPanel | null, index?: number) =>
-  group !== null ? { referenceGroup: group, ...(index === undefined ? {} : { index }) } : api.getPanel("session") === undefined ? undefined : { referencePanel: "session", direction: "right" as const };
+  group !== null ? { referenceGroup: group, ...(index === undefined ? {} : { index }) } : api.getPanel("side") === undefined ? undefined : { referencePanel: "side", direction: "right" as const };
 
 /** 準備の段階（R17 のコンテナと会話がどちらもセッションのコンテナの ID）を開いているタブのうち、動き始めた ids の会話のもの */
 function preparingFor(api: DockviewApi, ids: SessionIds): IDockviewPanel | undefined {

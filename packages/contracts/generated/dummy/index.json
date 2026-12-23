@@ -54,6 +54,7 @@
   "work_repositories.delete": "work_repositories.delete.json",
   "themes.list": "themes.list.json",
   "themes.get": "themes.get.json",
+  "settings_backups.get": "settings_backups.get.json",
   "waiting_counts.get": "waiting_counts.get.json",
   "approvals.list": "approvals.list.json",
   "approvals.get": "approvals.get.json",

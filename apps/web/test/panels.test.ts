@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, sessionOfPanel, shownSideKind, SIDE_KINDS } from "../src/ui/panels.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -41,37 +41,37 @@ function groupsLeftToRight(dockview: DockviewApi): string[][] {
 }
 
 describe("初めの配置", () => {
-  it("左から、セッション・会話の組（ページ）・進捗の 3 つの組を 1 つずつ並べる", () => {
+  it("左から、サイドバー・会話の組（ページ）・進捗の 3 つの組を 1 つずつ並べる", () => {
     const dockview = placeInitialLayout();
-    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["page"], ["progress"]]);
+    expect(groupsLeftToRight(dockview)).toEqual([["side"], ["page"], ["progress"]]);
   });
 
-  it("左のセッションと右の進捗は、今の既定の幅で始める", () => {
+  it("左のサイドバーと右の進捗は、今の既定の幅で始める", () => {
     const sizes = initialLayout().map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["page", undefined], ["session", SIDE_WIDTH.default], ["progress", PANEL_WIDTH.default]]);
+    expect(sizes).toEqual([["page", undefined], ["side", SIDE_WIDTH.default], ["progress", PANEL_WIDTH.default]]);
     expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH.default}px`);
   });
 
   it("覚えたサイドバーと会話の横のパネルの幅を、初めの大きさに引き継ぐ", () => {
     const sizes = initialLayout({ session: 320, dock: 420 }).map(({ id, initialWidth }) => [id, initialWidth]);
-    expect(sizes).toEqual([["page", undefined], ["session", 320], ["progress", 420]]);
+    expect(sizes).toEqual([["page", undefined], ["side", 320], ["progress", 420]]);
   });
 
   it("会話は欄が 400 px（と左右の余白）、進捗は 280 px、サイドバーは今の分割線の下限より狭くしない", () => {
-    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, session: SIDE_WIDTH.min, progress: PANEL_WIDTH.min });
+    expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, side: SIDE_WIDTH.min, progress: PANEL_WIDTH.min });
     expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_WIDTH.min}px`]);
   });
 
   it("2 列の形では、サイドバーと、進捗を選んでいないタブに持つ会話の組の 2 つだけを並べる", () => {
     const dockview = placeInitialLayout("tablet");
-    expect(groupsLeftToRight(dockview)).toEqual([["session"], ["page", "progress"]]);
+    expect(groupsLeftToRight(dockview)).toEqual([["side"], ["page", "progress"]]);
     expect(dockview.getPanel("page")!.group.activePanel!.id).toBe("page");
-    expect(initialLayout({ session: 320, dock: 420 }, "tablet").find(({ id }) => id === "session")!.initialWidth).toBe(320);
+    expect(initialLayout({ session: 320, dock: 420 }, "tablet").find(({ id }) => id === "side")!.initialWidth).toBe(320);
   });
 
   it("2 列の形の下限は、640 px からアクティビティバーを除いた幅に並ぶ", () => {
     const activity = Number.parseInt(tokens.size.activity.$value, 10);
-    expect(minWidthOf("session", "tablet") + minWidthOf("chat", "tablet")).toBeLessThanOrEqual(640 - activity);
+    expect(minWidthOf("side", "tablet") + minWidthOf("chat", "tablet")).toBeLessThanOrEqual(640 - activity);
     expect(minWidthOf("chat", "desktop")).toBe(CHAT_MIN_WIDTH + 64);
   });
 
@@ -87,11 +87,19 @@ describe("初めの配置", () => {
 describe("サイドバーの中身", () => {
   it("セッション・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
     expect(SIDE_KINDS).toEqual(["session", "workspace", "search"]);
-    expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false]);
+    expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("side"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false, false]);
   });
 
-  it("配置に開けるのはセッションだけで、作業場所と検索はまだ開けない", () => {
-    expect(SIDE_KINDS.filter(isPanelKind)).toEqual(["session"]);
+  it("どの中身も、別の組へ動かしたパネルとして開ける", () => {
+    expect(SIDE_KINDS.filter(isPanelKind)).toEqual(SIDE_KINDS);
+  });
+
+  it("選んだ中身を出し、それを別の組へ動かしていれば残りの初めの 1 つを、すべて動かしていれば何も出さない", () => {
+    expect(shownSideKind("search", [])).toBe("search");
+    expect(shownSideKind("search", ["session"])).toBe("search");
+    expect(shownSideKind("search", ["search"])).toBe("session");
+    expect(shownSideKind("session", ["session", "workspace"])).toBe("search");
+    expect(shownSideKind("session", SIDE_KINDS)).toBeNull();
   });
 });
 

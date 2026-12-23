@@ -386,6 +386,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/settings_backups/get",
+    "operation": "settings_backups.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/waiting_counts/get",
     "operation": "waiting_counts.get",
     "endpoint": "user"
