@@ -70,6 +70,14 @@ describe("進捗の「合わせる」と「固定」", () => {
     expect(placeAt(places, at(`${A}?panel=approval&id=acme-app/1`, BY_FOCUS), true).talk).toBe(A);
   });
 
+  it("「戻る」「進む」でフォーカスの移動だった所へ戻ったら、その会話を見る", () => {
+    const back = at(`${A}?panel=approval&id=acme-app/1`, BY_FOCUS);
+    const before = visit(`${A}?panel=approval&id=acme-app/1`, `${B}?panel=queue`);
+    expect(placeAt(before, back, true)).toMatchObject({ talk: A, url: "waiting" });
+    expect(placeAt(before, back)).toMatchObject({ talk: B, url: "waiting" });
+    expect(shown(placeAt(before, back, true), "progress")).toBe(`${A}?panel=queue`);
+  });
+
   it("固定を外した直後に、前の進捗へのフォーカスの移動が届いても、今の会話の進捗のまま", () => {
     const places = placeAt(visit(`${B}?panel=queue`), at(`${A}?panel=queue`, BY_FOCUS));
     expect([places.talk, shown(places, "progress")]).toEqual([B, `${B}?panel=queue`]);

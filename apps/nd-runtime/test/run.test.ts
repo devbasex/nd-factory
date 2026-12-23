@@ -2546,6 +2546,43 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  // 端末へ打つ手順（terminal.ts の TYPE_COMMAND）の終了コードごとの扱い。もう一度見た端末が打てない形なら、手順を起こさない
+  it.each([
+    ["打つ前に会話のプロセスが無くなった", { code: 1 }, false, { state: "pending" }, "missing"],
+    ["文字を打ったが Enter を打てたか分からない", { code: 9 }, false, { state: "failed", failure: "unconfirmed" }, "half"],
+    ["claimed を記した後に、人が端末に書きかけた", { code: 0 }, true, { state: "failed", failure: "not_delivered" }, null],
+  ] as const)("許す命令を打てなかったときは、理由に合う結果を返す: %s", async (_, { code }, drafted, expected, reason) => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    const RULE_LINE = "─".repeat(40);
+    let typed = 0;
+    const claimed = () => h!.server.inputResults.some((r) => r.state === "claimed");
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (args.includes("capture-pane")) return { code: 0, stdout: [RULE_LINE, `❯\u00a0${drafted && claimed() ? "書きかけ" : ""}`, RULE_LINE].join("\n"), stderr: "" };
+      if (args.some((arg) => arg.includes("send-keys -t session -l"))) {
+        typed += 1;
+        return { code, stdout: "", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const input_id = "inp_0190a0b0-0000-7000-8000-000000000001";
+    h.server.inputs = [{ input_id, container_id: id, session_id: "w-org", question_id: null, answers: ["/clear"], command: true as const, state: "pending" as const }];
+    await h.runUntil(() => h!.server.inputResults.length >= 2);
+    expect(h.server.inputResults.slice(0, 2)).toEqual([{ input_id, state: "claimed" }, { input_id, ...expected }]);
+    expect(typed).toBe(drafted ? 0 : 1);
+    const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "command_not_typed");
+    expect(logged.map((line) => line["reason"])).toEqual(reason === null ? [] : [reason]);
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
