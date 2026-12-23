@@ -4,6 +4,7 @@ import { type DockKind, type LayoutForm, type SessionIds, type SideKindId } from
 import type { CarriedPanels } from "./carried-panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
 import { type CurrentOf, tabOfTalk } from "./session-tabs.ts";
+import type { SidePane } from "./side-pane.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠はパネルの配置で描かない幅でも作るので、Dockview のコードを読まない（型だけを使う）。
 // Dockview は配置を使う幅でだけ遅れて読み込む（docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）
@@ -81,6 +82,13 @@ export function createPanelDock(): PanelDock & { state: DockState } {
 
 /** パネルの配置を描いている間の口と、別の組へ動かしたサイドバーの中身。描いていない幅では null */
 export const PanelDockContext = createContext<(PanelDock & { moved: readonly SideKindId[] }) | null>(null);
+
+/** サイドバーの中身を出す。別の組へ動かしていればその組のタブへ移り、最大化した組の後ろに隠れていれば見せる。もう出していても畳まない */
+export function showSideKind(dock: Pick<PanelDock, "focusMoved" | "revealSide"> | null, side: Pick<SidePane, "show">, kind: SideKindId): void {
+  if (dock?.focusMoved(kind) === true) return;
+  dock?.revealSide();
+  side.show(kind);
+}
 
 /** 会話の横のパネルを配置から外す。1 つだけの組なら、組を見えなくして場所と大きさを残す */
 export function hidePanel(api: DockviewApi, kind: DockKind): void {

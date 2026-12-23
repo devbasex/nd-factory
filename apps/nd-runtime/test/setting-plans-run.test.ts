@@ -1,6 +1,7 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CurrentSettings } from "@nd-factory/contracts/machine-endpoint";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { ndSettingsCommand } from "../src/setting-plans.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
@@ -86,6 +87,36 @@ describe("runCommand: 設定の案", () => {
     expect(logs).toContain("team_create");
     expect(logs).not.toContain(NAME);
     expect(server.paths.filter((path) => path.includes("setting_plans"))).toEqual(Array(3).fill("/v1/machine/setting_plans/create"));
+  });
+
+  // 前の版の API が返す形。足した値（ndf-home の有無など）を持たない
+  const MACHINE = "mch_01890a5d-ac96-774b-bcce-000000000005";
+  const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
+  const PROJECT = "prj_01890a5d-ac96-774b-bcce-000000000007";
+  const before: CurrentSettings = {
+    session: { machine_id: MACHINE, conversation_id: "organizer-1" },
+    account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" },
+    teams: [{ team_id: TEAM, name: "acme", my_role: "owner" }],
+    projects: [{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }],
+    machines: [{ machine_id: MACHINE, name: "acme-pc", enabled_team_ids: [TEAM], container: null, machine: null }],
+    plans: [],
+  };
+  const now: CurrentSettings = {
+    ...before,
+    ndf_home: true,
+    has_notification_target: false,
+    projects: [{ ...before.projects[0]!, repositories: [{ github_repo: "acme/web", primary: true }], shared_documents: null, sessions: [{ session_id: SES, machine_id: MACHINE, name: null }] }],
+    machines: [{ ...before.machines[0]!, ndf_auths: [{ kind: "github", name: null, state: "ready" }] }],
+    secrets: [{ holder: "project", project_id: PROJECT, name: "ACME_API_TOKEN", kind: "env", delivery: "ask", has_value: true }],
+  };
+  it.each([["前の版の", before], ["今の", now]])("%s API の今の設定を、show がそのまま出し、add-pc も動く。要求は前の版の API も受ける形のまま", async (_version, settings) => {
+    h.server.settingPlanResult = () => ({ result: "settings", settings });
+    h.start({ sessionDocker: docker });
+    const shown = await command("show");
+    expect([shown.code, JSON.parse(shown.out)]).toEqual([0, settings]);
+    expect(await command("add-pc", "--os", "linux")).toMatchObject({ code: 0, out: expect.stringContaining("/me/machines/new?os=linux") });
+    // 前の版の API は、知らない項目のある要求を 400 で断る
+    expect(h.server.settingPlans).toEqual(Array(2).fill({ session_id: SES, changes: [] }));
   });
 
   it("サーバーが要求を拒めば、送れなかったことを出し、同じ依頼を送り直さない", async () => {

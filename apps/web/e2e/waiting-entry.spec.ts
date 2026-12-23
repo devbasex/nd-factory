@@ -12,7 +12,7 @@ import {
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 「承認待ち・問い合わせ」の入口（#994。#631 のベルの一覧をまとめた）。自分の対応を待つもの（承認・質問・再ログイン）の件数を添え、
-// 押すとそのページが開き、済むと件数から消える
+// 押すと一覧が開き（640 px 以上はサイドバー、640 px 未満はページ）、済むと件数から消える
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown =>
@@ -97,7 +97,7 @@ function worldOf(): LocalWorld {
 // 入口は、どの幅でもヘッダーの 1 か所だけに置く
 const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
 
-test("入口はどの幅でもヘッダーの 1 か所だけで件数を添え、ベルの一覧は無い。押すと「承認待ち・問い合わせ」が開き、済んだものは件数から消える（#994）", async ({
+test("入口はどの幅でもヘッダーの 1 か所だけで件数を添え、ベルの一覧は無い。押すと承認待ちの一覧が開き、済んだものは件数から消える（#994）", async ({
   page,
 }) => {
   // 待っている承認は 30 秒ごとに読み直すので、消えるのを待つ分だけ長く取る
@@ -125,9 +125,14 @@ test("入口はどの幅でもヘッダーの 1 か所だけで件数を添え�
   ).toHaveCount(2);
 
   await entry(page).click();
-  await expect(page).toHaveURL("/approvals");
-  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
-  await expect(entry(page)).toHaveAttribute("aria-current", "page");
+  if (page.viewportSize()!.width >= 640) {
+    await expect(page.locator('.nd-side-approvals [data-section="waiting"] [data-row]')).toHaveCount(3);
+    await expect(page).toHaveURL(ASK_URL);
+  } else {
+    await expect(page).toHaveURL("/approvals");
+    await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
+    await expect(entry(page)).toHaveAttribute("aria-current", "page");
+  }
 
   // ほかの端末で答えた承認と、答えた質問は、読み直すと消える
   world.replies["approvals.list"] = listOf([]);

@@ -189,14 +189,16 @@ for (const scene of BUDGET_SCENES) {
 
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
+  // 640 px 以上のベルは URL を変えずにサイドバーへ一覧を出すので、その行から開く材料を終わりにする。640 px 未満は、ベルで開く一覧のページを終わりにする。
   // 1024 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
-  const end = page.locator("#main").locator('[data-section="others"]');
+  const paned = page.viewportSize()!.width >= 640;
+  const end = page.locator("#main").locator(paned ? "[data-material]" : '[data-section="others"]');
   const counter = countActions(page, end);
   await counter.tap(page.locator(".nd-logo"));
   await expect(page).not.toHaveURL(QUEUE);
   // URL が先に変わり、一覧の描画が少しの間残ることがある。残ったまま result を呼ぶとすぐに戻るので、一覧が消えるのを待つ
   await expect(end).toHaveCount(0);
-  // 会話にはほかの人の答えを待つものの節が無いので、一覧へ戻るまで result は戻らない
+  // 会話には終わりの表示が無いので、次のページを開くまで result は戻らない
   let settled = false;
   const result = counter.result().then((count) => {
     settled = true;
@@ -204,9 +206,9 @@ test("終わりの表示が出る前に数を返さず、利用者の操作で�
   });
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(settled).toBe(false);
-  // 「承認待ち・問い合わせ」へは、入口を押して移る
   await counter.tap(page.locator('[data-nav="waiting"]:visible'));
-  expect(await result).toEqual({ actions: 2, pages: 2 });
+  if (paned) await counter.tap(page.locator(`.nd-side-approvals [data-row="${APPROVAL}"]`).getByRole("link"));
+  expect(await result).toEqual({ actions: paned ? 3 : 2, pages: 2 });
 });
 
 // ---- 主な作業のアクションの数（fewer-actions.md の「アクション」）。上の 9 場面とは数え方が違う ----
