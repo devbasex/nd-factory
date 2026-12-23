@@ -77,6 +77,16 @@
       "ok": false,
       "status": 409,
       "reason": "repository_is_document_place"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "not_copyable"
     }
   ],
   "byRole": null,

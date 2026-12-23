@@ -53,7 +53,7 @@ export const secretScanRow = overwriteRow(1, {
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: utcDateTime.nullable(),
-  // 「ndf-home」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
+  // 前の版が書いた AI の案。今は設定の案の行（setting-proposals.ts の secret_transfer）に書き、ここには書かない。期限で消えるまで読む
   plan: secretTransferPlan.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,

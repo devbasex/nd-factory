@@ -43,6 +43,11 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
+// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
+}
+
 // 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）
 export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
   const machine = await ownMachine(ctx, item.machine_id);
