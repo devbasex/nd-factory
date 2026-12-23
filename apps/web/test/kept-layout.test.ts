@@ -26,15 +26,15 @@ const CHAT = "chat:mch_1/dev-0/organizer-1";
 describe("パネルの配置を覚える", () => {
   it("覚えた配置を版とともに置き、読み直すと同じ組の木を返す。タブの題は覚えない", () => {
     const { storage, values } = memoryStorage();
-    keepLayout(storage, LAYOUT);
+    keepLayout(storage, "desktop", LAYOUT);
     const kept = JSON.parse(values.get(PANEL_LAYOUT_KEY)!) as { version: number; desktop: typeof LAYOUT };
     expect(kept.version).toBe(PANEL_LAYOUT_VERSION);
     expect(JSON.stringify(kept)).not.toContain("acme の会話");
-    expect(keptLayout(storage)).toEqual({ ...LAYOUT, panels: { [CHAT]: { id: CHAT, contentComponent: "chat", params: { preview: true } }, progress: { id: "progress", contentComponent: "progress", params: LAYOUT.panels.progress.params } } });
+    expect(keptLayout(storage, "desktop")).toEqual({ ...LAYOUT, panels: { [CHAT]: { id: CHAT, contentComponent: "chat", params: { preview: true } }, progress: { id: "progress", contentComponent: "progress", params: LAYOUT.panels.progress.params } } });
   });
 
   it("版が違う・読めない・知らない種類や会話の無い値は、初めの配置にする（null）", () => {
-    const of = (value: string) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: value }).storage);
+    const of = (value: string) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: value }).storage, "desktop");
     const chat = LAYOUT.panels[CHAT];
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION + 1, desktop: LAYOUT }))).toBeNull();
     expect(of("{")).toBeNull();
@@ -42,11 +42,11 @@ describe("パネルの配置を覚える", () => {
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { progress: LAYOUT.panels.progress } } }))).toBeNull();
     // サイドバーから動かした中身は読む
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).not.toBeNull();
-    expect(keptLayout(memoryStorage().storage)).toBeNull();
+    expect(keptLayout(memoryStorage().storage, "desktop")).toBeNull();
   });
 
   it("チャットのタブは会話を指す id、ほかの種類は種類と同じ id のときだけ読む。前の版の 1 つだけの会話のパネル（id が chat）は読まない", () => {
-    const of = (panels: Record<string, unknown>) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels } }) }).storage);
+    const of = (panels: Record<string, unknown>) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels } }) }).storage, "desktop");
     expect(of({ page: { id: "page", contentComponent: "page" } })).not.toBeNull();
     // 会話を閉じて問い合わせだけを開いた配置も、開き直せる
     expect(of({ waiting: { id: "waiting", contentComponent: "waiting" } })).not.toBeNull();
@@ -55,7 +55,7 @@ describe("パネルの配置を覚える", () => {
   });
 
   it("文書のパネルは、id の指す文書の URL を持つときだけ読む。ほかの行き先の URL は読まない", () => {
-    const of = (id: string, contentComponent: string, params?: unknown) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [id]: { id, contentComponent, params } } } }) }).storage);
+    const of = (id: string, contentComponent: string, params?: unknown) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [id]: { id, contentComponent, params } } } }) }).storage, "desktop");
     const id = "document:prj_1?doc=doc_1";
     expect(of(id, "document", { to: "/p/prj_1/docs?doc=doc_1&ref=commit:abc" })).not.toBeNull();
     expect(of("documents", "documents", { to: "/p/prj_1/docs" })).not.toBeNull();
@@ -67,13 +67,58 @@ describe("パネルの配置を覚える", () => {
 
   it("消すと、次は初めの配置になる", () => {
     const { storage } = memoryStorage();
-    keepLayout(storage, LAYOUT);
+    keepLayout(storage, "desktop", LAYOUT);
     forgetLayout(storage());
-    expect(keptLayout(storage)).toBeNull();
+    expect(keptLayout(storage, "desktop")).toBeNull();
   });
 });
 
-describe("左ペインの開閉・幅・選んだ中身を、配置と同じ値に覚える", () => {
+describe("1024 px 以上と 640〜1023 px の配置を分けて覚える", () => {
+  const PAGE = { ...LAYOUT, panels: { page: { id: "page", contentComponent: "page" } } };
+  const SIDE = { open: false, width: 320, kind: "workspace" as const };
+  const both = () => {
+    const kept = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: PAGE, side: SIDE }) });
+    keepLayout(kept.storage, "tablet", LAYOUT);
+    return kept;
+  };
+
+  it("前からある 1024 px 以上の配置とサイドバーの値を失わずに、640〜1023 px の配置を足す", () => {
+    const { storage } = both();
+    expect(keptLayout(storage, "desktop")).toEqual(PAGE);
+    expect(Object.keys(keptLayout(storage, "tablet")!.panels)).toEqual([CHAT, "progress"]);
+    expect(keptSide(storage)).toEqual(SIDE);
+  });
+
+  it("640〜1023 px の配置をまだ覚えていなければ、1024 px 以上の配置を使わず初めの配置にする（null）", () => {
+    const { storage } = memoryStorage();
+    keepLayout(storage, "desktop", LAYOUT);
+    expect(keptLayout(storage, "tablet")).toBeNull();
+  });
+
+  it("1024 px 以上の配置かサイドバーを書いても、640〜1023 px の配置を失わない", () => {
+    const { storage } = both();
+    const before = keptLayout(storage, "tablet");
+    keepLayout(storage, "desktop", LAYOUT);
+    keepSide(storage, { ...SIDE, open: true });
+    expect(keptLayout(storage, "tablet")).toEqual(before);
+  });
+
+  it("初めの配置に戻すと、その形の配置だけを消す", () => {
+    const { storage } = both();
+    forgetLayout(storage(), "tablet");
+    expect(keptLayout(storage, "tablet")).toBeNull();
+    expect(keptLayout(storage, "desktop")).toEqual(PAGE);
+    expect(keptSide(storage)).toEqual(SIDE);
+  });
+
+  it("サインアウト（形を渡さない）では、どちらの配置も消し、サイドバーの値だけを残す", () => {
+    const { storage, values } = both();
+    forgetLayout(storage());
+    expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toEqual({ version: PANEL_LAYOUT_VERSION, side: SIDE });
+  });
+});
+
+describe("サイドバーの開閉・幅・選んだ中身を、配置と同じ値に覚える", () => {
   const INITIAL = { open: true, width: 270, kind: "session" as const };
   const OLD = JSON.stringify({ open: false, width: 320 });
   const kept = (value: object) => JSON.stringify({ version: PANEL_LAYOUT_VERSION, ...value });
@@ -81,16 +126,16 @@ describe("左ペインの開閉・幅・選んだ中身を、配置と同じ値�
   it("前のキーの値を引き継ぎ、配置を書いたときに同じ値へ移して前のキーを消す", () => {
     const { storage, values } = memoryStorage({ [OLD_SIDE_KEY]: OLD });
     expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "session" });
-    keepLayout(storage, LAYOUT);
+    keepLayout(storage, "desktop", LAYOUT);
     expect([...values.keys()]).toEqual([PANEL_LAYOUT_KEY]);
     expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toMatchObject({ side: { open: false, width: 320 } });
     expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "session" });
   });
 
-  it("前からある配置（side の無い値）を、左ペインを変えても失わない", () => {
+  it("前からある配置（side の無い値）を、サイドバーを変えても失わない", () => {
     const { storage } = memoryStorage({ [PANEL_LAYOUT_KEY]: kept({ desktop: LAYOUT }), [OLD_SIDE_KEY]: OLD });
     keepSide(storage, { open: true, width: 400, kind: "session" });
-    expect(keptLayout(storage)).toEqual(LAYOUT);
+    expect(keptLayout(storage, "desktop")).toEqual(LAYOUT);
     expect(keptSide(storage)).toEqual({ open: true, width: 400, kind: "session" });
   });
 
@@ -143,10 +188,10 @@ describe("左ペインの開閉・幅・選んだ中身を、配置と同じ値�
 
   it("配置を消しても、開閉・幅・選んだ中身は残る", () => {
     const { storage, values } = memoryStorage();
-    keepLayout(storage, LAYOUT);
+    keepLayout(storage, "desktop", LAYOUT);
     keepSide(storage, { open: false, width: 320, kind: "workspace" });
     forgetLayout(storage());
-    expect(keptLayout(storage)).toBeNull();
+    expect(keptLayout(storage, "desktop")).toBeNull();
     expect(keptSide(storage)).toEqual({ open: false, width: 320, kind: "workspace" });
     expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("mch_1");
   });

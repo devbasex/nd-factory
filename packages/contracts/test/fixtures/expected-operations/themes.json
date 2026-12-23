@@ -5,6 +5,7 @@
   "operations": {
     "ndf_homes.list": {},
     "work_repositories.create": { "ownerOnly": true, "sameTarget": "item" },
+    "work_repositories.update": { "ownerOnly": true, "sameTarget": ["project_id"] },
     "work_repositories.delete": { "ownerOnly": true, "sameTarget": ["project_id"] },
     "themes.list": {},
     "themes.get": {}

@@ -64,14 +64,18 @@ export type NdfHomeFound = { readonly github_repo: string; readonly mark: NdfHom
 
 /**
  * 次にすること。connect は印のある ndf-home を新しく作らずにつなぐ、adopt は空の ndf-home をそのまま使ってよいかを聞く、
- * create は空いている名前で作る。印の無い、中身のあるリポジトリは、つながず（書き込まず）別の名前を出す
+ * create は空いている名前で作る。印の無い、中身のあるリポジトリは、つながず（書き込まず）別の名前を出す。
+ * current は、別のリポジトリに変えるときの今の ndf-home で、つなぐ候補にせず、使われている名前としてだけ数える
  */
 export type NdfHomePlan = { readonly kind: "connect" | "adopt"; readonly github_repo: string } | { readonly kind: "create"; readonly name: string };
 
+/** 同じリポジトリの名前か。GitHub の名前は大文字と小文字を区別しない */
+export const isSameRepository = (repository: string, other: string | null): boolean => repository.toLowerCase() === other?.toLowerCase();
+
 const MARKED: ReadonlySet<NdfHomeMark> = new Set(["current", "old", "newer"]);
 
-export function ndfHomePlan(found: readonly NdfHomeFound[]): NdfHomePlan {
-  const usable = found.filter((repository) => repository.private);
+export function ndfHomePlan(found: readonly NdfHomeFound[], current: string | null = null): NdfHomePlan {
+  const usable = found.filter((repository) => repository.private && !isSameRepository(repository.github_repo, current));
   const marked = usable.find((repository) => MARKED.has(repository.mark));
   if (marked !== undefined) return { kind: "connect", github_repo: marked.github_repo };
   const empty = usable.find((repository) => repository.mark === "none" && repository.empty);

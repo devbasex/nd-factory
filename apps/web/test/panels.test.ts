@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, PANEL_KINDS, sessionOfPanel, shownSideKind, SIDE_KINDS } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, sessionOfPanel, shownSideKind, SIDE_KINDS } from "../src/ui/panels.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -22,11 +22,11 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function placeInitialLayout(): DockviewApi {
+function placeInitialLayout(form?: LayoutForm): DockviewApi {
   const element = document.createElement("div");
   document.body.append(element);
   api = createDockview(element, { createComponent: () => ({ element: document.createElement("div"), init: () => {} }) });
-  for (const panel of initialLayout()) api.addPanel(panel);
+  for (const panel of initialLayout(undefined, form)) api.addPanel(panel);
   return api;
 }
 
@@ -52,14 +52,31 @@ describe("初めの配置", () => {
     expect(tokens.size.panel.$value).toBe(`${PANEL_WIDTH.default}px`);
   });
 
-  it("覚えた左ペインと会話の横のパネルの幅を、初めの大きさに引き継ぐ", () => {
+  it("覚えたサイドバーと会話の横のパネルの幅を、初めの大きさに引き継ぐ", () => {
     const sizes = initialLayout({ session: 320, dock: 420 }).map(({ id, initialWidth }) => [id, initialWidth]);
     expect(sizes).toEqual([["page", undefined], ["side", 320], ["progress", 420]]);
   });
 
-  it("会話は欄が 400 px（と左右の余白）、進捗は 280 px、左ペインは今の分割線の下限より狭くしない", () => {
+  it("会話は欄が 400 px（と左右の余白）、進捗は 280 px、サイドバーは今の分割線の下限より狭くしない", () => {
     expect(Object.fromEntries(initialLayout().map(({ id, minimumWidth }) => [id, minimumWidth]))).toEqual({ page: CHAT_MIN_WIDTH + 64, side: SIDE_WIDTH.min, progress: PANEL_WIDTH.min });
     expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_WIDTH.min}px`]);
+  });
+
+  it("2 列の形では、サイドバーと、進捗を選んでいないタブに持つ会話の組の 2 つだけを並べる", () => {
+    const dockview = placeInitialLayout("tablet");
+    expect(groupsLeftToRight(dockview)).toEqual([["side"], ["page", "progress"]]);
+    expect(dockview.getPanel("page")!.group.activePanel!.id).toBe("page");
+    expect(initialLayout({ session: 320, dock: 420 }, "tablet").find(({ id }) => id === "side")!.initialWidth).toBe(320);
+  });
+
+  it("2 列の形の下限は、640 px からアクティビティバーを除いた幅に並ぶ", () => {
+    const activity = Number.parseInt(tokens.size.activity.$value, 10);
+    expect(minWidthOf("side", "tablet") + minWidthOf("chat", "tablet")).toBeLessThanOrEqual(640 - activity);
+    expect(minWidthOf("chat", "desktop")).toBe(CHAT_MIN_WIDTH + 64);
+  });
+
+  it("設定のパネルは、640〜1023 px でも開ける種類にする", () => {
+    expect(PANEL_KINDS.settings.widths).toEqual(["tablet", "desktop"]);
   });
 
   it("置くパネルは、どれもパネルの種類の表にある", () => {

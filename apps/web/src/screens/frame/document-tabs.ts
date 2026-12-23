@@ -1,7 +1,8 @@
 import type { AddPanelPositionOptions, DockviewApi, IDockviewPanel } from "dockview-react";
-import { PANEL_KINDS } from "../../ui/panels.ts";
+import { type LayoutForm, PANEL_KINDS } from "../../ui/panels.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { type DocumentUrl, documentUrlOf } from "../documents/document-url.ts";
+import { restGroup } from "./session-tabs.ts";
 
 // 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」）を Dockview に開く。先頭のタブに一覧、続けて 1 つの文書を 1 つのタブで置く
 
@@ -20,9 +21,11 @@ export const hasRoom = (api: DockviewApi, minWidth: number): boolean =>
 
 /**
  * 文書のパネルを新しく置く場所と幅。会話があればその右に半分の幅で分ける。会話を 2 つ並べていて場所が無ければ、見ている会話と別の会話の組に置く。
- * 会話が無ければページのある組に置く（ページは後で外す）
+ * 会話が無ければページのある組に置く（ページは後で外す）。2 列の形では分けず、サイドバーのほかの組に置く
  */
-function newPlace(api: DockviewApi, talk: IDockviewPanel | undefined): { position?: AddPanelPositionOptions; initialWidth?: number } {
+function newPlace(api: DockviewApi, talk: IDockviewPanel | undefined, form: LayoutForm): { position?: AddPanelPositionOptions; initialWidth?: number } {
+  const rest = form === "tablet" ? restGroup(api) : null;
+  if (rest !== null) return { position: { referenceGroup: rest } };
   if (talk === undefined) return api.getPanel("side") === undefined ? {} : { position: { referencePanel: "side", direction: "right" } };
   const holdsChat = (group: IDockviewPanel["group"]) => group.panels.some((panel) => panel.api.component === "chat");
   if (!holdsChat(talk.group)) return { position: { referenceGroup: talk.group } };
@@ -36,7 +39,7 @@ function newPlace(api: DockviewApi, talk: IDockviewPanel | undefined): { positio
  * R22 の URL の中身を文書のパネルで開く。開いている文書ならそのタブへ移り、版や見出しの違いは同じタブに出す。文書のパネルが無ければ、会話の右に足す。
  * 文書を決めていない URL では一覧のタブを開く
  */
-export function showDocument(api: DockviewApi, url: DocumentUrl, talk: IDockviewPanel | undefined, titles: { list: string; document: string }): void {
+export function showDocument(api: DockviewApi, url: DocumentUrl, talk: IDockviewPanel | undefined, titles: { list: string; document: string }, form: LayoutForm): void {
   const minimumWidth = PANEL_KINDS.document.minWidth;
   let list = api.getPanel("documents");
   // 共有文書の URL はリポジトリを指さないので、同じプロジェクトなら一覧の選び方を変えない
@@ -44,7 +47,7 @@ export function showDocument(api: DockviewApi, url: DocumentUrl, talk: IDockview
   if (list === undefined) {
     // 一覧だけを閉じていれば、文書のある組の先頭へ戻す
     const group = documentTabs(api)[0]?.group;
-    const place = group === undefined ? newPlace(api, talk) : { position: { referenceGroup: group, index: 0 } };
+    const place = group === undefined ? newPlace(api, talk, form) : { position: { referenceGroup: group, index: 0 } };
     list = api.addPanel({ id: "documents", component: "documents", title: titles.list, minimumWidth, params: listTo, inactive: true, ...place });
   } else if (url.list !== null || documentUrlOf(documentUrlOfPanel(list))?.projectId !== url.projectId) {
     list.api.updateParameters(listTo);
