@@ -196,6 +196,11 @@ jobs:
     if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # ブラウザーと、それが使うライブラリとフォントは、e2e-screens と同じイメージのものを使う。ランナーに apt で入れると、Ubuntu の置き場が遅い回に、テストの前に時間切れになる（#2149）。
+    # nd ランタイムは root で動かないので、ランナーの利用者（1001）で動かす
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host --user 1001
     strategy:
       fail-fast: false
       matrix:
@@ -209,11 +214,6 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      # ランナーに元からある Microsoft の apt の置き場は e2e で使わない。そこが 403 を返すと apt-get update ごと落ちるので、先に外す
-      - name: 使わない apt の置き場を外す
-        run: grep -rlF packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f --
-      - name: ブラウザーを入れる
-        run: npx playwright install --with-deps chromium
       - name: フロントの e2e（利用者プールと API はネットワークの手前で差し替える）
         env:
           SHARD_INDEX: ${{ matrix.shard }}

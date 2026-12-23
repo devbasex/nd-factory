@@ -386,6 +386,8 @@ test("「このPCでは使わない」は、アカウントと所有PC のどち
   const check = async (part: string, name: string) => {
     expect(await fits(page), name).toBe(true);
     expect(await smallTargets(page), name).toEqual([]);
+    // 押せる要素が、上に固定した見出しの下へ半分流れた位置で測ると、大きさが足りないと数えられる。その位置はフォントで変わるので、上端に戻して測る
+    await page.evaluate(() => window.scrollTo(0, 0));
     const { violations } = await new AxeBuilder({ page }).include(`main [data-part="${part}"]`).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map((v) => v.id), name).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`unused-${name}.png`), fullPage: true });
