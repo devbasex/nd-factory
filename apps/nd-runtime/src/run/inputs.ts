@@ -56,6 +56,8 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   const commandReports = new Map<string, InputResult>();
   let inputsDue = false;
 
+  /** 持ち主が PC で許していない、開発コンテナの会話への入力か */
+  const isRefused = (input: MachineInput): boolean => !dev.input && !isSessionContainer(input.container_id);
   const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
     const stopped = inputs.flatMap(({ input_id }): InputResult[] => {
       const state = interrupted.get(input_id);
@@ -69,8 +71,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     // 添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す
     const imageless = messages.place.filter(({ input_id }) => messageImages.failed(input_id));
     const results = [...answers.results, ...messages.results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))];
-    // 持ち主が PC で許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
-    const isRefused = (input: MachineInput): boolean => !dev.input && !isSessionContainer(input.container_id);
+    // 許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
     const refused = inputs.flatMap((input): InputResult[] => {
       if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
       if (results.some((r) => r.input_id === input.input_id && r.state === "delivered")) return [{ input_id: input.input_id, state: "delivered" }];
@@ -107,6 +108,8 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     const state = await (dev.relay.knows(container_id) ? dev.relay.message(dev.added(), input, message) : messageOnce(collector, input, message));
     if (state === null) return false;
     readings.messageStates = [...readings.messageStates.filter((known) => known.container_id !== container_id || known.session_id !== session_id), { container_id, ...state }];
+    // 一覧を読んだ後に会話が閉じていたら、続きを待ち始める。次に読み直すまで待つと、その前に渡せなかったと返してしまう（#2043）
+    if (state.phase === "closed") relayed.update(reportedAll(), readings.messageStates, now());
     return true;
   };
   /** 文に添えた画像の受け取り。取れなければ、入力を受け取り直して、新しい取り出し先で試す */
@@ -213,6 +216,14 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     return await finish(null);
   };
 
+  /** 会話へ渡せなかった文を、診断のログに残す。文の中身は書かない */
+  const logUndelivered = (input: MachineInput): void => {
+    const fields = { session_id: input.session_id, ...(input.origin === undefined ? {} : { origin: input.origin }) };
+    if (lostMessages.has(input.input_id)) return log("message_not_landed", fields);
+    const reason = isRefused(input) ? "input_off" : messageImages.failed(input.input_id) ? "image_not_placed" : "conversation_closed";
+    log("message_not_delivered", { ...fields, reason });
+  };
+
   /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、確定した入力と、もう渡せない入力は片付ける */
   const doResults = async (): Promise<Step> => {
     const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
@@ -222,6 +233,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       return handleFailure(failed ?? UNREADABLE);
     }
     const ended = new Set<string>();
+    const failedIds = new Set(results.flatMap(({ input_id, state }) => (state === "failed" ? [input_id] : [])));
     for (const [index, { input_id, state }] of results.entries()) {
       if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
       else ended.add(input_id);
@@ -241,7 +253,8 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       }
       const { question_id } = input;
       if (question_id === null) {
-        if (lostMessages.delete(input.input_id)) log("message_not_landed", { session_id: input.session_id });
+        if (failedIds.has(input.input_id)) logUndelivered(input);
+        lostMessages.delete(input.input_id);
         handedSince.delete(input.input_id);
         messageImages.forget(input.input_id);
         // 中継が切り替えた会話への文は、続きの会話へ渡している
