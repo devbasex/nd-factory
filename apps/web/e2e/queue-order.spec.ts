@@ -99,6 +99,7 @@ const rowOf = (page: Page, name: string) => beforeCard(page).locator(`li[data-en
 const handleOf = (page: Page, name: string) => rowOf(page, name).locator('[data-part="order-handle"] .nd-menu-button');
 const shownOrder = async (page: Page) => (await rows(page).evaluateAll((all) => all.map((li) => li.getAttribute("data-entry")))).map((key) => key?.replace(/^web\//, ""));
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
+/** 会話の横にパネルが並ぶ幅か */
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
 /** 進捗のパネルを開く。広い幅では順番待ちがあれば初めから開いている */

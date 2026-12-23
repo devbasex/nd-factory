@@ -3,6 +3,7 @@
     "reason": {
       "domain_too_broad": "範囲が広すぎます。だれでも使えるドメインのサブドメインは、まとめて許可できません",
       "allowed_domain_limit": "登録できるドメインの数の上限です。使わないドメインを削除してください",
+      "local_browser_limit": "登録できる Chrome の数の上限です。使わない Chrome を削除してください",
       "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
       "last_saas_owner": "SaaS オーナーが 0 人になるため、操作できません。先に別の人を SaaS オーナーにしてください",
       "invitation_accepted": "この招待は、すでに使われています",

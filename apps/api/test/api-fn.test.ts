@@ -212,12 +212,14 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const SETTINGS_BACKUP_OPERATIONS = ["settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
 // #770 が処理を持つ 3 の操作（許可されたドメイン）
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+// #2206 が処理を持つ 4 の操作（手元の Chrome の登録）
+const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 // シークレットの操作（#754）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
 // #1750 が処理を持つ、フィーチャートグルの読み出しと、#1751 が処理を持つ SaaS 管理の操作
 const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...SETTINGS_BACKUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...SECRET_OPERATIONS, ...SETTINGS_BACKUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));

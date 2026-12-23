@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, paneled } from "./support/panel.ts";
 
 // 会話の末尾の、動いていることを示す 1 行（#762）。6 つの状態と、知らせが途切れたとき・裏の作業が終わったときの変わり方
 
@@ -80,7 +80,7 @@ test("会話に新しい行が無くても、裏の ndf run の数と経過時�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-activity").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  if (page.viewportSize()!.width >= 1024) await expect(rowMark(page)).toBeVisible(READ);
+  if (paneled(page.viewportSize()!)) await expect(rowMark(page)).toBeVisible(READ);
   await activity(page).getByRole("link").click();
   await expect(page).toHaveURL(/panel=queue/);
   await expect(page.getByRole("complementary", { name: "進捗" })).toContainText("#569");
@@ -104,7 +104,7 @@ test("考えている間に裏の ndf run も動いていれば、1 行にまと
 test("背景のコマンドだけが残っている間も、裏で作業していると出て、一覧の行にも印が出る", async ({ page }) => {
   const world = await open(page, { background: { count: 2, since: ago(65) } });
   await expect(activity(page)).toContainText(/裏で作業中（2 件・1 分 \d+ 秒）/);
-  if (page.viewportSize()!.width >= 1024) await expect(rowMark(page)).toBeVisible(READ);
+  if (paneled(page.viewportSize()!)) await expect(rowMark(page)).toBeVisible(READ);
   world.session = session({});
   await expect(activity(page)).toHaveCount(0, READ);
 });

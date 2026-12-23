@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { collectedPlaces } from "../src/screens/local/group-sessions.ts";
-import { conversationsOf, conversationWith, createChainReader, type MessagePage } from "../src/screens/local/session-chain.ts";
+import { conversationsOf, currentPlaceOf, conversationWith, createChainReader, type MessagePage } from "../src/screens/local/session-chain.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
 
 // 中継が切り替えた会話を 1 本に組む決まりと、1 本にして前後へ読む読み出し
@@ -111,6 +111,18 @@ describe("1 本にして読む", () => {
     expect(reader.readIds()).toEqual(["d", "b", "a"]);
   });
 
+  it("端末に残した今の会話の分は、つながりを受けるまで、古い方へ読めないと答える", async () => {
+    const world = { a: [10, 11], b: [3, 4] };
+    const before = readerOf(world, "a");
+    before.update(CHAIN.slice(0, 2));
+    const [seq] = seqsOf(await before.older(null));
+    const reopened = readerOf(world, "a");
+    expect(reopened.isLinked(seq!)).toBe(false);
+    reopened.update(CHAIN.slice(0, 2));
+    expect(reopened.isLinked(seq!)).toBe(true);
+    expect(seqsOf(await reopened.older(seq!))).toEqual([10, 11]);
+  });
+
   it("開いている間に切り替わると、読み終えた所から続きの会話の頭へ進む", async () => {
     const world: Record<string, number[]> = { a: [10, 11] };
     const reader = readerOf(world, "a");
@@ -145,5 +157,15 @@ describe("1 本にして読む", () => {
     world["a"]!.push(11);
     reader.update([row("a", 0, null, { last_chunk_at: at(9) }), CHAIN[1]!]);
     expect(await reader.newer(newest)).toEqual({ kind: "stale" });
+  });
+});
+
+describe("currentPlaceOf", () => {
+  it("つながるどの会話からも今の会話を引き、一覧に無い会話と並んで動いている会話はそのまま返す", () => {
+    const linked = conversationsOf([row("a", 1), row("b", 2, "a")]);
+    expect(["a", "b", "x"].map((session_id) => currentPlaceOf(linked, { ...at811, session_id }).session_id)).toEqual(["b", "b", "x"]);
+    // 前の会話を起動し直した後も、続きの会話が動いている
+    const parallel = conversationsOf([row("a", 3), { ...row("b", 2, "a"), state: { kind: "working", at: "2099-01-01T00:00:00.000Z" } }]);
+    expect(["a", "b"].map((session_id) => currentPlaceOf(parallel, { ...at811, session_id }).session_id)).toEqual(["a", "b"]);
   });
 });

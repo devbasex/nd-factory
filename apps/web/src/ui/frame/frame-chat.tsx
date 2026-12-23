@@ -16,6 +16,12 @@ export type FrameSessions = {
   waitingList: () => ReactNode;
   // タブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く
   nameOf: (ids: SessionIds) => string | null;
+  // 中継の切り替えでつながる会話の、今の会話を引く
+  currentOf: (ids: SessionIds) => SessionIds;
+  // 会話のつながりが分かっているか。一覧を初めて読み終えるまでは偽
+  linksKnown: boolean;
+  // その会話の欄に書きかけが残っているか
+  hasDraft: (ids: SessionIds) => boolean;
   // ページのタブの題
   pageTitle: string;
 };
@@ -30,4 +36,7 @@ export const chatBodies = (sessions: FrameSessions | undefined, banner: ReactNod
     </DockPanelsContext>
   ),
   nameOf: sessions?.nameOf ?? (() => null),
+  currentOf: sessions?.currentOf ?? ((ids: SessionIds) => ids),
+  linksKnown: sessions?.linksKnown ?? true,
+  hasDraft: sessions?.hasDraft ?? (() => false),
 });

@@ -4,8 +4,9 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { colorTheme, conversationLanguage, languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
+import { authPublicKey } from "./local/ndf-auths.ts";
 
-// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻）
+// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome）
 
 export const idp = z.enum(["google", "github"]);
 
@@ -201,6 +202,40 @@ export const allowedDomainRow = overwriteRow(1, { user_id: idOf("usr"), domain: 
 export type AllowedDomainRow = z.infer<typeof allowedDomainRow>;
 export const allowedDomainKey = (row: AllowedDomainRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `ALLOWED_DOMAIN#${row.domain}` });
 
+// 手元の Chrome の OS。操作の対象は macOS と Windows で、linux は開発用のコンテナと e2e の Chrome
+export const localBrowserOs = z.enum(["macos", "windows", "linux"]);
+export const localBrowserName = z.string().trim().min(1).max(64);
+// 許したオリジン。URL が解釈した後の形（小文字・既定のポートを書かない）だけを受け、同じオリジンを 2 通りに書かせない
+const browserOrigin = z
+  .string()
+  .max(300)
+  .regex(/^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/)
+  .refine((value) => URL.canParse(value) && new URL(value).origin === value, { message: "オリジンの形でない" });
+const ORIGINS_MAX = 100;
+export const localBrowserOrigins = z
+  .array(browserOrigin)
+  .max(ORIGINS_MAX)
+  .refine((origins) => new Set(origins).size === origins.length, { message: "オリジンが重なる" });
+
+// 登録した手元の Chrome（USER#<利用者> / LOCAL_BROWSER#<拡張機能の公開鍵>。docs/nd-factory/local-browser.md の「接続の保存」）。上書き。
+// 公開鍵を鍵に入れ、同じ拡張機能を 2 行にしない（2 行あると、1 行を消しても使えたままになる）。
+// 開いた URL・タブの題・ページの中身・Cookie は持たない
+export const localBrowserRow = overwriteRow(1, {
+  local_browser_id: idOf("lbr"),
+  user_id: idOf("usr"),
+  name: localBrowserName,
+  os: localBrowserOs,
+  // 拡張機能が作った P-256 の公開鍵
+  public_key: authPublicKey,
+  origins: localBrowserOrigins,
+  created_at: utcDateTime,
+  // 最後につないだ時刻。まだつないでいなければ持たない
+  last_used_at: utcDateTime.optional(),
+});
+export type LocalBrowserRow = z.infer<typeof localBrowserRow>;
+export const LOCAL_BROWSER_PREFIX = "LOCAL_BROWSER#";
+export const localBrowserKey = (row: LocalBrowserRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${LOCAL_BROWSER_PREFIX}${row.public_key}` });
+
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
@@ -216,3 +251,5 @@ export const delegationCodec = rowCodec({ latest: { version: 1, schema: delegati
 export const delegationUsedCodec = rowCodec({ latest: { version: 1, schema: delegationUsedRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: delegationUsedKey });
 // 許可されたドメインは #770 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const allowedDomainCodec = rowCodec({ latest: { version: 1, schema: allowedDomainRow }, writeVersion: 1, keyOf: allowedDomainKey });
+// 手元の Chrome は #2206 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const localBrowserCodec = rowCodec({ latest: { version: 1, schema: localBrowserRow }, writeVersion: 1, keyOf: localBrowserKey });
