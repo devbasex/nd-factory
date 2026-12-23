@@ -552,11 +552,11 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 | --- | --- | --- |
 | 1 | AI | 出すコミットを決める。検証環境への反映が成功し、`leak-check-push` と全体の `ci`（[定期の全体の実行](../nd-factory/detail/ci.md#main-の定期の全体の実行)か手動）が成功し、マージの後の確かめで不具合が残っていないものにする。`leak-check-push` は必須の検査でなく、NDF は見ないので、ここで必ず見る |
 | 2 | AI | `npm run -s service-version -- <コミット>` の `+` より前が、NDF の出すバージョンと同じことを見る。違えば次のコミットにする |
-| 3 | AI | `ndf run --release patch` を打つ。NDF が、前の Release からの変更の一覧・コミット・検証の結果を材料に承認を求める |
+| 3 | AI | `ndf run --release patch --commit <コミット>` を打つ。NDF が、前の Release からの変更の一覧・コミット・検証の結果を材料に承認を求める |
 | 4 | 持ち主 | 承認するか、理由を添えて却下する |
 | 5 | NDF | 承認されたコミットに、タグ（`2026.12.23-1010` の形。`v` を付けない）と GitHub Release を作る |
 
-- NDF は `main` の先頭のコミットだけを固定できる（devbasex/ai-plugins#7019）。先頭には全体の `ci` の結果がふつう無いので、`gh workflow run ci.yml --ref main` を打ち、続けてすぐ順 3 を打つ。間に別の Pull Request が入れば、何も作られずに止まるので打ち直す
+- 順 1 で決めたコミットは、必ず `--commit` で渡す。省くと、NDF が必須の検査の結果だけで最も新しいコミットを選ぶ。全体の `ci` の結果が無いコミットを渡すと、何も作られずに止まる。`main` の先頭を出すときは、先に `gh workflow run ci.yml --ref main` を打つ
 - 承認を待つ間に `main` が進んでも、固定したコミットは変わらない
 - 持ち主の回答の無いまま、承認の記録を書かない。AI は持ち主のアカウントのトークンで動くので、この決まりは技術では強制されない
 - タグを手で作らない。タグのルールセットは、作成を管理者に限り、更新・強制 push・削除をだれにも許さない
