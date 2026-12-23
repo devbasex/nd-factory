@@ -206,6 +206,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "secret_transfers.create",
   "setting_plans.list",
   "setting_plans.apply",
+  "setting_plans.import",
   "setting_plans.revert",
 ];
 

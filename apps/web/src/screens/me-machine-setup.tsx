@@ -23,7 +23,7 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
 // URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこのページの状態だけが持ち、
 // 読み直して消えた確認コードは出し直す。
-// ミッションのセッションの会話の案内から開くと、選んだ OS（?os=）と会話の path（?from=）が付く（api.md の「会話の案内で PC を追加する」）
+// ミッションのセッションの会話の案内から開くと、選んだ OS（?os=）と会話の path（?from=）が付く（machine-setup.md の「会話の案内で PC を追加する」）
 
 type Registration = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "machine_registrations.get" }>>, { ok: true }>["item"];
 type Os = "macos" | "linux" | "wsl";

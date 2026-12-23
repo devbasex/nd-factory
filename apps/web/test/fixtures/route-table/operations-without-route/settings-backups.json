@@ -1,4 +1,4 @@
 {
-  "reason": "設定の控えとの差分と、止めた控えを選ぶ操作は、取り込みのフロントを作るまで（#2121）、どのページからも呼ばない",
-  "operations": ["settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"]
+  "reason": "設定の控えとの差分と、差分から設定の案を作る操作と、止めた控えを選ぶ操作は、取り込みのフロントを作るまで（#2121）、どのページからも呼ばない",
+  "operations": ["settings_backups.get", "setting_plans.import", "settings_backups.complete_import", "settings_backups.overwrite"]
 }

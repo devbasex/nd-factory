@@ -5,13 +5,14 @@ covers:
   - "apps/api/src/modules/projects/settings-backup-diff.ts"
   - "apps/api/src/modules/projects/settings-backup-choose.ts"
   - "apps/api/src/modules/local/settings-backups.ts"
+  - "apps/api/src/modules/local/setting-plans-import.ts"
   - "apps/nd-runtime/src/settings-backups.ts"
   - "packages/contracts/src/settings-backup.ts"
   - "packages/contracts/src/operations/settings-backups.ts"
 ---
 # ndf-home の控えと引継ぎ
 
-[ndf-home](../mission-work.md#ndf-home-とミッションのセッション) の `settings/` に、設定の控えを書き、別のサーバーから同じリポジトリを指して引き継ぐ。正本はそれぞれのサーバーの DB で、控えは写しである。**差分から [取り込みの案](#取り込みの案) を作る操作と、フロントはまだ無い**（[作る順](../mission-work.md#作る順と子の-issue) の 6）。ほかは、この文書のとおりに動く。
+[ndf-home](../mission-work.md#ndf-home-とミッションのセッション) の `settings/` に、設定の控えを書き、別のサーバーから同じリポジトリを指して引き継ぐ。正本はそれぞれのサーバーの DB で、控えは写しである。**フロントはまだ無い**（[作る順](../mission-work.md#作る順と子の-issue) の 6）。ほかは、この文書のとおりに動く。
 
 ## モジュールの構成
 
@@ -21,7 +22,7 @@ covers:
 | 控えの書き出し | `apps/nd-runtime/src/settings-backups.ts`・`session/session.sh` の `settings-backup` | [控えの書き出し](#控えの書き出し) |
 | 控えとの差分 | `packages/contracts/src/operations/settings-backups.ts`・`modules/projects/settings-backup-get.ts`・`modules/projects/settings-backup-diff.ts` | [控えとの差分](#控えとの差分) を返す操作 `settings_backups.get` の形、GitHub からの読み出し、今の設定との比べ方 |
 | 止めた控えの選び方 | `packages/contracts/src/operations/settings-backups.ts`・`modules/projects/settings-backup-choose.ts` | [止めた控えの選び方](#止めた控えの選び方) の 2 つの操作 |
-| 取り込みの案 | `packages/contracts/src/rows/local/setting-proposals.ts`・`apps/api/src/modules/local/setting-plans.ts` | [取り込みの案](#取り込みの案) の行の形と、読み出しと確定 |
+| 取り込みの案 | `packages/contracts/src/rows/local/setting-proposals.ts`・`apps/api/src/modules/local/setting-plans.ts`・`setting-plans-import.ts` | [取り込みの案](#取り込みの案) の行の形と読み出しと確定、[差分から案を作る](#差分から案を作る) 操作 |
 
 ## 控えに入れるもの
 
@@ -153,15 +154,51 @@ sequenceDiagram
     A->>H: 設定が変わったら、控えの Pull Request を作ってマージする
     U->>B: 同じ ndf-home を選ぶ
     B->>H: settings を読む
-    B->>U: 差分と、取り込むものの案を出す
-    U->>B: 選んで確定する
+    B->>U: 差分を出す（settings_backups.get）
+    U->>B: 項目を選ぶ（setting_plans.import）
+    B->>H: 同じコミットの控えを読み直して検査する
+    B->>U: 取り込みの案と、入れなかった理由を出す
+    U->>B: 変更を 1 件ずつ確定する（setting_plans.apply）
     B->>H: B の控えを書く。A が後から書いた所は消さずに Pull Request で止める
 ```
 
 | 決まり | 理由 |
 | --- | --- |
 | 設定の「ndf-home」に、まだ書いていないことと、「ほかで変わった控えがあります」を出す。止めた控えは、[取り込むか、こちらで上書きするか](#止めた控えの選び方) を人が選ぶ | どちらの変更も黙って消さない |
-| 取り込みは、[差分](#控えとの差分) を見せてから [取り込みの案](#取り込みの案) にし、本人が確定した項目だけを DB に書く。取り込む項目の確定には、その設定のふだんの確定の決まりがそのまま効く | ファイルを書いただけで、権限・見える人・秘密の渡し先が変わらない |
+| 取り込みは、[差分](#控えとの差分) を見せ、選んだ項目を [取り込みの案](#取り込みの案) にし、本人が確定した項目だけを DB に書く。取り込む項目の確定には、その設定のふだんの確定の決まりがそのまま効く | ファイルを書いただけで、権限・見える人・秘密の渡し先が変わらない |
+
+### 差分から案を作る
+
+`setting_plans.import` は、[控えとの差分](#控えとの差分) から本人が選んだ項目を、[取り込みの案](#取り込みの案) にする。設定は何も変えない。[人に限る操作](api.md#人に限る操作) で、トグル `settings_backup` が Off の間は 404 `feature_disabled` で断る。
+
+- 受けるのは、差分が返したコミットと、項目のファイルと位置だけである。値は受けず、案の中身は、サーバーが控えを読み直し、差分と同じ検査と比較を通したものから作る
+- 読み直したときに、既定のブランチの先頭が送られたコミットと違えば、409 `state_mismatch` で断る。同じ位置が別の項目を指し得るためで、差分から読み直す。既定のブランチに無いコミットの控えも、これで受けない
+- 変更は、確定で呼ぶ操作を書き込まずに走らせて確かめ、断られたものは案に入れない。プロジェクトの作成は、チームが決まっていないので操作を走らせられない。リポジトリの重なりと、ndf-home のリポジトリか共有文書の置き場でないかだけを確かめ、残りは確定が確かめる
+- 案にできる変更が 1 つも無ければ、案を書かずに `plan_id` を null で返し、前の取り込みの案も残す
+
+| 選んだ項目 | 案にする変更 |
+| --- | --- |
+| ndf設定 | `ndf_user_setting` |
+| 言語・対話の言語・時刻帯・配色テーマ | 選んだものを 1 つの `account` にまとめる。対話の言語は、選ぶまで表示の言語に従う。分けると、片方の確定でもう片方の「変える前の値」が変わり、確定できなくなる |
+| 通知の受け取り方 | 同じ種類の登録済みの通知先ごとに `notification_target` を 1 つ。控えは宛先を持たないので、どれに当てるかは本人が確定で選ぶ |
+| チーム | 当たるチームがあれば `team_rename`、無ければ `team_create` か `solo_team_create` |
+| このサーバーに無いプロジェクト | `project_create`。チームは入れず、本人が確定で選ぶ（P2） |
+| このサーバーにあるプロジェクト | 違う所ごとに `project_rename`・`repository_add`・`shared_document_place`。このサーバーにだけあるリポジトリと置き場は消さない |
+| シークレット | 案にしない。[控えとの差分](#控えとの差分) と同じ形で、登録し直すものとして返す |
+
+入れなかったものは、ファイル・位置・変更の種類（項目の全体なら null）・理由だけを返し、値は返さない。理由は、[控えとの差分](#控えとの差分) の理由と、確定で呼ぶ操作の理由（`repository_not_allowed` など）に、次を足したものである。
+
+| 理由 | 当たるもの |
+| --- | --- |
+| `nothing_to_change` | 差分に無い位置と、足すか変えるものの無い項目 |
+| `current_withheld` | 今の値に、応答に出せない文字がある。案は「変える前の値」を持つので、作ると読み出しに出る。ふだんの設定のページで変える |
+| `not_importable` | 変える操作の無いもの。選べない表示の言語・1 人だけのチームの印・メインのリポジトリの違い |
+| `team_to_confirm` | 今あるプロジェクトの、チームへの割り当ての違い。取り込まず、人が [割り当てを移す](projects.md)（P2） |
+| `destination_missing` | 同じ種類の通知先が、このサーバーに登録されていない |
+| `project_not_created` | これから作るプロジェクトの共有文書の置き場。プロジェクトを作った後に、差分からもう一度選ぶ |
+| `too_many_changes` | 1 つの案の上限（10 件）を超えた変更。先の案を確定してから、もう一度選ぶ |
+
+`duplicated` は、同じ種類の通知の受け取り方を 2 つ選んだときの、2 つ目から後にも返す。
 
 ### 止めた控えの選び方
 
@@ -169,7 +206,7 @@ sequenceDiagram
 
 | 選ぶもの | 進め方 |
 | --- | --- |
-| 取り込む | [差分](#控えとの差分) から選んだ項目を [取り込みの案](#取り込みの案) にして確定し、終えたら `settings_backups.complete_import` を呼ぶ。書き直すと控えから消えるものが残っていれば、409 `settings_backup_not_imported` で断る。数えるのは、差分・登録し直していないシークレット・取り込めない項目・全体を受けないファイルである |
+| 取り込む | [差分](#控えとの差分) から選んだ項目を [取り込みの案](#差分から案を作る) にして確定し、終えたら `settings_backups.complete_import` を呼ぶ。書き直すと控えから消えるものが残っていれば、409 `settings_backup_not_imported` で断る。数えるのは、差分・登録し直していないシークレット・取り込めない項目・全体を受けないファイルである |
 | こちらで上書きする | `settings_backups.overwrite` を呼ぶ。控えにだけあるものは消える。取り込みたいものだけを取り込み、残りを捨てるときも、これを呼ぶ |
 
 どちらも、`settings_backups.get` が返した、本人が見た控えのコミットを添えて呼ぶ。通れば状態を `pending` に戻し、そのコミットを行に残す。書くのは、次に指示を受けた nd ランタイムである。
@@ -186,7 +223,7 @@ sequenceDiagram
 
 ### 取り込みの案
 
-別のサーバーが書いた控えから選んだ項目を、本人が確定するための案である。[設定の案](api.md#設定の案) と同じ行・読み出し・確定を使う。どのセッションにも結ばないので、行は PC とセッションの ID を持たない。どちらも持つ行は、セッションの案として読む。
+別のサーバーが書いた控えから選んだ項目を、本人が確定するための案である。[設定の案](api.md#設定の案) と同じ行・読み出し・確定を使う。どのセッションにも結ばないので、行は PC とセッションの ID を持たない。どちらも持つ行は、セッションの案として読む。行を書くのは [差分から案を作る](#差分から案を作る) 操作だけである。
 
 | 種類 | 確定で呼ぶ操作 |
 | --- | --- |

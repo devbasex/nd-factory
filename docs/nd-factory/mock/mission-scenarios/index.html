@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ミッションシナリオのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../onboarding/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --bad: light-dark(#b42318, #f97066); --warnbg: light-dark(#fff6da, #2f2812);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul { margin: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 13px }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+input[type=text], input[type=password], select, textarea { width: 100% }
+input[type=checkbox] { min-height: 0; width: 18px; height: 18px; flex: none }
+textarea { padding: 8px 12px; resize: vertical }
+button { cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+a { color: var(--pri) }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; width: auto; color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+#frame { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1180px; margin: 0 auto }
+#frame[data-view=phone] { grid-template-columns: minmax(0, 1fr); max-width: 390px }
+nav { padding: 16px 12px; border-right: 1px solid var(--line); background: var(--side); display: grid; gap: 8px; align-content: start }
+nav b { padding: 6px 10px; border-radius: 8px; background: var(--bg) }
+#frame[data-view=phone] nav { display: none }
+main { padding: 16px; display: grid; gap: 14px; align-content: start; max-width: 760px }
+header { display: flex; gap: 8px; align-items: center; justify-content: space-between }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.msg { padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); white-space: pre-line }
+.msg.me { background: var(--side); justify-self: end; max-width: 85% }
+.choices { display: grid; gap: 8px }
+.choices button { display: grid; text-align: left; padding: 8px 12px; min-height: 44px }
+.items { list-style: none; padding: 0; display: grid; gap: 6px }
+.items label { display: flex; gap: 8px; align-items: center; min-height: 32px }
+.note { padding: 10px 14px; border-radius: 12px; background: var(--warnbg) }
+.ok { color: var(--ok); font-weight: 600 }
+.bad { color: var(--bad); font-weight: 600 }
+.field { display: grid; gap: 4px }
+.secret { display: flex; gap: 8px }
+@media (max-width: 639px) { #frame { grid-template-columns: minmax(0, 1fr) } nav { display: none } .acts button, .secret button { min-height: 44px } .acts button { flex: 1 1 auto } }
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scenario"><option value="start">開始のページ</option><option value="setup">初期設定</option><option value="project">プロジェクトの追加</option><option value="secret">シークレットの登録とテスト</option></select></label>
+<label>確認の結果 <select id="result"><option value="ok">接続できた</option><option value="invalid">値が違う</option><option value="expired">期限切れ</option><option value="forbidden">権限が足りない</option><option value="network">届かない</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<div id="frame"><nav aria-label="セッション"><small>セッション</small><b>ミッション 1</b><small>acme-web の開発</small></nav><main id="main"></main></div>
+<script type="module">
+// 見本の値だけで動く。名前と説明は、実際は Skill の頭の値から、ツールの一覧は packages/contracts/data/secret-tools.json から作る
+const SCENARIOS = [
+  { id: 'setup', command: '/nd-factory:setup', name: 'nd-factory: 初期設定', summary: '残っている設定を 1 つずつ案内します' },
+  { id: 'project', command: '/nd-factory:add-project', name: 'nd-factory: プロジェクトの追加', summary: 'チームとリポジトリを選び、最初のセッションまで進めます' },
+  { id: 'secret', command: '/nd-factory:register-secret', name: 'nd-factory: シークレットの登録とテスト', summary: 'シークレットを登録し、接続できるかを確認します' },
+];
+// check: run（すぐ確認できる）・login（ログインが先に要る）・none（読むだけの確認が無い）
+const TOOLS = {
+  npm: { name: 'npm（トークン）', secret: 'NPM_TOKEN', kind: 'env', check: 'run', how: 'npm の Access Tokens のページで Granular Access Token を作成します。インストールだけなら Read-only にします', by: 'npm whoami' },
+  slack: { name: 'Slack', secret: 'SLACK_BOT_TOKEN', kind: 'env', check: 'run', how: 'Slack App の OAuth & Permissions で Bot User OAuth Token を取得します', by: 'auth.test' },
+  aws_sso: { name: 'AWS（SSO の設定）', secret: 'AWS_CONFIG_FILE', kind: 'file', check: 'login', how: 'PC で aws configure sso を実行し、できた設定ファイルの中身を入れます。アクセスキーは登録できません', by: 'aws sts get-caller-identity' },
+  pypi: { name: 'PyPI', secret: 'UV_PUBLISH_TOKEN', kind: 'env', check: 'none', how: 'PyPI の API token のページで、公開するプロジェクト 1 つに絞って作成します', by: '' },
+  other: { name: '一覧に無いもの', secret: 'ACME_API_KEY', kind: 'env', check: 'none', how: '使うコマンドと、値を読む環境変数の名前を会話で決めました', by: '' },
+};
+const FAILS = {
+  invalid: ['値が違うか、無効になっています', '発行したページで値をコピーし直し、入れ直してください'],
+  expired: ['期限が切れています', '新しいトークンを発行し、入れ直してください'],
+  forbidden: ['値は正しいですが、権限が足りません', '発行したページで権限を足してから、もう一度確認してください'],
+  network: ['接続先に届きませんでした', '値は確認できていません。PC のネットワークを確認し、もう一度確認してください'],
+};
+
+const query = new URLSearchParams(location.search);
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const pick = (id, fallback) => { const el = $('#' + id); el.value = query.get(id) ?? fallback; if (el.selectedIndex < 0) el.value = fallback; return el.value; };
+const view = pick('view', 'pc');
+$('#frame').dataset.view = view;
+if (pick('color', '')) document.documentElement.dataset.theme = $('#color').value;
+pick('result', 'ok');
+for (const id of ['scenario', 'view', 'color']) $('#' + id).onchange = () => { query.set(id, $('#' + id).value); query.delete('step'); location.search = query.toString(); };
+
+// 済んだ設定は、やめても残る。続きは、この値から決める（実際は今の設定を読む）
+const done = new Set(['pc', 'project']);
+const S = { log: [], queue: [], menu: false };
+const say = (text) => S.log.push({ who: 'ai', text });
+const me = (text) => S.log.push({ who: 'me', text });
+const mark = (text) => S.log.push({ who: 'done', text });
+const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = () => fn(el)));
+
+// 次の段へ進む。段は { say, card(箱) , auto() } で、auto は初めの選択で進めたときの動き
+function next() { S.step = S.queue.shift(); if (S.step?.say) say(typeof S.step.say === 'function' ? S.step.say() : S.step.say); if (S.step && !S.step.card) return next(); draw(); }
+const choose = (text, options, then) => ({
+  say: text,
+  card: (box) => { box.innerHTML = `<div class="choices">${options.map((o, i) => `<button data-i="${i}"><b>${esc(o.label)}</b>${o.note ? `<small>${esc(o.note)}</small>` : ''}</button>`).join('')}</div>`; on('[data-i]', (el) => pickOne(options[el.dataset.i], then)); },
+  auto: () => pickOne(options[0], then),
+});
+const pickOne = (option, then) => { me(option.label); then(option.value ?? option.label); next(); };
+
+// ---- シークレットの入力のカード ----
+function secretSteps(ctx) {
+  const tool = () => TOOLS[ctx.tool];
+  const finish = (text) => { done.add('secret'); mark(text); next(); };
+  const input = {
+    say: () => `${tool().how}。\n値は会話に書かず、下のカードに入れてください。私には、登録されたことだけが届きます。`,
+    card: (box) => {
+      const t = tool();
+      const canCheck = ctx.running && t.check !== 'none';
+      box.innerHTML = `<section class="card" aria-label="シークレットの入力"><h2>${esc(t.name)}</h2>
+        <label class="field">名前<input type="text" id="secretName" value="${t.secret}"></label>
+        <div class="field"><label for="secretValue">値</label>${t.kind === 'file'
+          ? '<textarea id="secretValue" rows="5" autocomplete="off" spellcheck="false"></textarea><input type="file" id="secretFile" aria-label="ファイルを選択">'
+          : '<div class="secret"><input type="password" id="secretValue" autocomplete="new-password" spellcheck="false"><button id="eye" aria-pressed="false" aria-label="値を表示"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>'}
+          <small>この欄の値は、会話・AI・この端末に残りません。ページを離れると消えます</small></div>
+        <label class="field">登録先<select><option>自分</option><option>プロジェクト ${esc(ctx.project)}</option></select></label>
+        <label class="field">渡すとき<select><option>いつも渡す</option><option>開始時に選んだ回だけ渡す</option></select></label>
+        <small>${canCheck ? `登録すると、動いているセッション「${esc(ctx.project)} の開発」に渡し、接続を確認します` : t.check === 'none' ? '接続を確認する方法が無いので、登録だけを行います' : `いまは登録だけを行います。${esc(ctx.project)} のセッションを始めると、接続を確認します`}</small>
+        <div class="acts"><button class="pri" data-act="register" disabled>${canCheck ? '登録して接続を確認' : '登録'}</button><button data-act="later">登録しない</button></div>
+        <small>PC にある認証情報は、<a href="#" data-act="transfer">PC から転送</a> できます</small></section>`;
+      const value = $('#secretValue');
+      const button = main.querySelector('[data-act=register]');
+      value.oninput = () => { button.disabled = value.value === ''; };
+      if ($('#eye')) $('#eye').onclick = () => { const shown = value.type === 'password'; value.type = shown ? 'text' : 'password'; $('#eye').setAttribute('aria-pressed', shown); };
+      if ($('#secretFile')) $('#secretFile').onchange = async () => { value.value = await $('#secretFile').files[0].text(); value.oninput(); };
+      button.onclick = () => { ctx.name = $('#secretName').value; value.value = ''; registered(); };
+      on('[data-act=later]', () => { mark('シークレットは登録していません'); next(); });
+      on('[data-act=transfer]', () => { mark('設定の「シークレット」の「PC から転送」を開きました'); draw(); });
+    },
+    auto: () => { ctx.name = tool().secret; registered(); },
+  };
+  const registered = () => { mark(`${ctx.name} を登録しました`); if (ctx.running) S.queue.unshift(check); next(); };
+  const check = {
+    say: () => (tool().check === 'none' ? '' : `${ctx.name} の登録を受け取りました。`),
+    card: (box) => {
+      const t = tool();
+      if (t.check === 'none') return finish(`${ctx.name}: 登録済み（接続は未確認。最初に使うときに分かります）`);
+      if (t.check === 'login' && !ctx.login) {
+        box.innerHTML = `<section class="card" aria-label="接続の確認"><h2>AWS へのログインが必要です</h2><p>設定ファイルは読めました。使うセッションで一度ログインすると、接続を確認できます</p><div class="acts"><button class="pri" data-act="login">セッションを開いてログイン</button><button data-act="skip">あとで</button></div></section>`;
+        on('[data-act=login]', () => { ctx.login = true; mark('セッションで AWS にログインしました'); draw(); });
+        on('[data-act=skip]', () => finish(`${ctx.name}: 登録済み（接続は未確認）`));
+        return undefined;
+      }
+      const result = $('#result').value;
+      if (result === 'ok') return finish(`${ctx.name}: 登録済み・接続できました`);
+      const [title, todo] = FAILS[result];
+      box.innerHTML = `<section class="card" aria-label="接続の確認"><h2 class="bad">${title}</h2><p>${todo}</p><div class="acts">${result === 'invalid' || result === 'expired' ? '<button class="pri" data-act="again">値を入れ直す</button>' : ''}<button data-act="retry">もう一度確認</button><button data-act="skip">あとで</button></div></section>`;
+      on('[data-act=again]', () => { $('#result').value = 'ok'; S.queue.unshift(input); next(); });
+      on('[data-act=retry]', () => { $('#result').value = 'ok'; draw(); });
+      on('[data-act=skip]', () => finish(`${ctx.name}: 登録済み（接続は未確認）`));
+      return undefined;
+    },
+    auto: () => finish(`${ctx.name}: 登録済み・接続できました`),
+  };
+  ctx.check = check;
+  return [input];
+}
+const toolChoice = (ctx, then = () => {}) => choose('どのサービスのシークレットを登録しますか', Object.entries(TOOLS).map(([value, t]) => ({ value, label: t.name, note: t.check === 'none' ? '登録だけ（接続の確認は無し）' : `確認: ${t.by}` })), (value) => { ctx.tool = value; then(); });
+
+// ---- 設定の案のカード（できているものと同じ形） ----
+const plan = (text, title, body, button, then) => ({
+  say: text,
+  card: (box) => {
+    box.innerHTML = `<section class="card" aria-label="設定の案"><h2>${title}</h2><small>確定するまで何も変わりません</small>${body()}<div class="acts"><button class="pri" data-act="confirm">${button}</button></div></section>`;
+    on('[data-act=confirm]', () => { then((id) => $('#' + id)?.value); next(); });
+  },
+  auto: () => { then(() => undefined); next(); },
+});
+const end = (text, more) => ({
+  last: true,
+  say: text,
+  card: (box) => { box.innerHTML = `<section class="card" aria-label="終わり"><h2 class="ok">終わりました</h2>${more ? `<div class="acts"><button class="pri" data-start="${more[0]}">${more[1]}</button></div>` : ''}</section>`; on('[data-start]', (el) => begin(el.dataset.start)); },
+});
+
+const ITEMS = [['pc', 'PC の登録と NDF の認証'], ['project', 'チームとプロジェクト'], ['account', '表示と対話の設定'], ['notice', '通知'], ['secret', 'シークレット']];
+const STEPS = {
+  setup() {
+    const ctx = { project: 'acme-web', running: true };
+    const parts = {
+      account: () => [choose('時刻帯は、この PC と同じ Asia/Tokyo にしますか', [{ label: 'Asia/Tokyo にする' }, { label: '今のまま（UTC）' }], (v) => { done.add('account'); mark(v.startsWith('Asia') ? '時刻帯を Asia/Tokyo に変えました（元に戻す）' : '時刻帯は変えていません'); })],
+      notice: () => [{
+        say: '承認や質問が届いたときの通知を設定します。ブラウザーの許可が要るので、設定のページで行ってください。',
+        card: (box) => { box.innerHTML = '<section class="card" aria-label="通知"><div class="acts"><button class="pri" data-act="open">通知の設定を開く</button><button data-act="skip">あとで</button></div></section>'; on('[data-act=open]', () => { done.add('notice'); mark('この端末の通知を設定しました'); next(); }); on('[data-act=skip]', () => { mark('通知はあとで設定します'); next(); }); },
+        auto: () => { done.add('notice'); mark('この端末の通知を設定しました'); next(); },
+      }],
+      secret: () => [toolChoice(ctx), ...secretSteps(ctx)],
+      pc: () => [], project: () => [],
+    };
+    const go = (ids) => { me(ids.length ? ITEMS.filter(([id]) => ids.includes(id)).map(([, n]) => n).join('・') : '今はしない'); S.queue.unshift(...ids.flatMap((id) => parts[id]())); next(); };
+    const left = ITEMS.filter(([id]) => !done.has(id));
+    if (!left.length) return [end('今の設定を読みました。残っている設定はありません。', ['project', 'プロジェクトを追加'])];
+    return [{
+      say: '今の設定を読みました。残っているものを順に案内します。要らないものは外してください。',
+      card: (box) => {
+        box.innerHTML = `<section class="card" aria-label="残っている設定"><ul class="items">${ITEMS.map(([id, name]) => (done.has(id) ? `<li class="ok">済み: ${name}</li>` : `<li><label><input type="checkbox" value="${id}" checked>${name}</label></li>`)).join('')}</ul><div class="acts"><button class="pri" data-act="go">始める</button></div></section>`;
+        on('[data-act=go]', () => go([...main.querySelectorAll('input[type=checkbox]:checked')].map((el) => el.value)));
+      },
+      auto: () => go(left.map(([id]) => id)),
+    }, end('初期設定はここまでです。外したものは、もう一度「初期設定」を選ぶと続きから案内します。', ['project', 'プロジェクトを追加'])];
+  },
+  project() {
+    const ctx = { project: 'acme-shop', running: false, tool: null, subs: '無し' };
+    const start = plan('最初のセッションの案です。最初の文は、送る前に直せます。', 'セッションを開始', () => `<p>${esc(ctx.project)} / この PC / ブランチ main</p><label class="field">最初の文<textarea id="first" rows="3">README を読み、最初に作るものを相談したい</textarea></label><small>「いつも渡す」のシークレットが渡ります</small>`, '確定してセッションを開始', () => { mark(`セッション「${ctx.project} の開発」を始めました`); ctx.running = true; if (ctx.name) S.queue.unshift(ctx.check); });
+    return [
+      choose('どのチームに追加しますか', [{ label: 'acme-lab', note: '4 人が見られます' }, { label: '新しいチームを作る', value: 'new' }], (v) => { ctx.team = v; }),
+      choose('メインのリポジトリを選んでください', [{ label: 'acme/acme-shop' }, { label: 'acme/acme-api' }, { label: '新しく作る', note: 'private のリポジトリを作るカードを出します' }], (v) => { ctx.main = v === '新しく作る' ? 'acme/new-project' : v; ctx.project = ctx.main.split('/')[1]; }),
+      choose('一緒に使うサブのリポジトリはありますか', [{ label: '無し' }, { label: 'acme/acme-docs' }], (v) => { ctx.subs = v; }),
+      plan('チームとリポジトリが決まりました。', 'プロジェクトを作成', () => `${ctx.team === 'new' ? '<label class="field">チームの名前<input type="text" id="team" value="acme-shop-team"></label>' : `<p>チーム: ${esc(ctx.team)}</p>`}<label class="field">プロジェクトの名前<input type="text" id="project" value="${esc(ctx.project)}"></label><p>メイン: ${esc(ctx.main)}<br>サブ: ${esc(ctx.subs)}</p>`, '確定して作成', (v) => { ctx.project = v('project') || ctx.project; done.add('project'); mark(`プロジェクト ${ctx.project} を作成しました`); mark('.ndf/ が無いので、設定を足す Pull Request を作っています'); }),
+      choose('このプロジェクトで使うシークレットはありますか', [{ label: '登録する' }, { label: '今は無い' }], (v) => { if (v === '登録する') S.queue.unshift(toolChoice(ctx), ...secretSteps(ctx)); }),
+      choose('共有文書の置き場を決めますか', [{ label: '今は決めない', note: 'あとで設定できます' }, { label: 'acme/acme-docs' }], (v) => { if (v !== '今は決めない') mark(`共有文書の置き場を ${v} にしました`); }),
+      start,
+      end('プロジェクトを追加し、最初のセッションを始めました。'),
+    ];
+  },
+  secret() {
+    const ctx = { project: 'acme-web', running: true };
+    return [toolChoice(ctx), choose('どのプロジェクトで使いますか', [{ label: 'acme-web', note: 'セッションが動いています' }, { label: 'acme-api', note: '動いているセッションはありません' }], (v) => { ctx.project = v; ctx.running = v === 'acme-web'; }), ...secretSteps(ctx), end('シークレットの登録はここまでです。', ['secret', '続けてもう 1 件登録'])];
+  },
+};
+
+function begin(id, silent) {
+  S.menu = false;
+  $('#scenario').value = id;
+  me(SCENARIOS.find((s) => s.id === id).command);
+  S.queue = STEPS[id]();
+  S.running = true;
+  if (!silent) next();
+}
+const list = () => `<ul class="items">${SCENARIOS.map((s) => `<li class="choices"><button data-start="${s.id}"><b>${s.name}</b><small>${s.summary}</small></button></li>`).join('')}</ul>`;
+function draw() {
+  const head = `<header><h1>ミッション 1</h1>${S.running ? '<button data-act="menu" aria-label="ツール">⋯</button>' : ''}</header>`;
+  if (!S.running) {
+    main.innerHTML = `${head}<section class="card" aria-label="前回の続き"><small>前回の続き</small><h2>配送の見直し</h2><div class="acts"><button>続きを開く</button></div></section>
+      <section class="card" aria-label="新しく作成"><h2>新しく作成</h2><small>問いに答えると要件がまとまり、開発が始まります</small><div class="acts"><button>ブラウザのゲーム</button><button>スマホのゲーム</button><button>自由</button></div></section>
+      <section class="card" aria-label="設定を進める"><h2>設定を進める</h2><small>選ぶと、会話で 1 つずつ案内します</small>${list()}</section>
+      <label class="field">メッセージ<textarea rows="2" placeholder="「npm のトークンを登録したい」のように頼んでも始まります"></textarea></label>`;
+  } else {
+    main.innerHTML = `${head}${S.menu ? `<section class="card" aria-label="設定を進める"><h2>設定を進める</h2>${list()}</section>` : ''}${S.log.filter((l) => l.text).map((l) => (l.who === 'done' ? `<p class="ok">✓ ${esc(l.text)}</p>` : `<p class="msg ${l.who === 'me' ? 'me' : ''}">${esc(l.text)}</p>`)).join('')}<div id="card" class="field"></div>${S.step && !S.step.last ? '<div class="acts"><button data-act="stop">ここでやめる</button></div>' : ''}`;
+    if (S.step?.card) S.step.card($('#card'));
+  }
+  on('[data-start]', (el) => begin(el.dataset.start));
+  on('[data-act=menu]', () => { S.menu = !S.menu; draw(); });
+  on('[data-act=stop]', () => { Object.assign(S, { running: false, step: undefined, queue: [], log: [] }); $('#scenario').value = 'start'; draw(); });
+}
+
+// 場面を URL で直に開く。step は、初めの選択のまま進める段の数
+const first = pick('scenario', 'start');
+if (first === 'start') draw();
+else { begin(first); for (let n = Number(query.get('step') ?? 0); n > 0 && S.step?.auto; n -= 1) S.step.auto(); }
+</script>
+</body>
+</html>

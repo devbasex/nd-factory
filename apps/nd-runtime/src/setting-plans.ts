@@ -105,7 +105,7 @@ const PC_STEPS: Readonly<Record<MachineOs, { readonly prepare: string; readonly 
   wsl: { prepare: "WSL2 の Ubuntu と、Windows の Docker Desktop を用意し、Docker Desktop の設定の Resources → WSL integration でその Ubuntu をオンにしてもらう", terminal: "PowerShell ではなく、WSL の Ubuntu のターミナル" },
 };
 
-/** PC を追加する案内（api.md の「会話の案内で PC を追加する」）。登録のコマンドと確認コードはフロントだけが出し、ここには書かない */
+/** PC を追加する案内（machine-setup.md の「会話の案内で PC を追加する」）。登録のコマンドと確認コードはフロントだけが出し、ここには書かない */
 function addPcGuide(os: MachineOs, sessionId: string, { machine_id, conversation_id }: { readonly machine_id: string; readonly conversation_id: string }): string {
   const link = `/me/machines/new?${new URLSearchParams({ os, from: `/m/${machine_id}/c/${sessionId}/sessions/${conversation_id}` })}`;
   const { prepare, terminal } = PC_STEPS[os];

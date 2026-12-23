@@ -995,6 +995,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/setting_plans/import",
+    "operation": "setting_plans.import",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/setting_plans/revert",
     "operation": "setting_plans.revert",
     "endpoint": "user"

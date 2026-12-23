@@ -34,7 +34,7 @@ export const registrationRow = overwriteRow(1, {
   os: machineOs.optional(),
   // 登録済みのマシンで打ったときの、そのマシンの ID
   existing_machine_id: idOf("mch").optional(),
-  // ミッションのセッションの会話の案内から始めた登録の、そのセッション。最初につながったとき、その会話へ知らせる（api.md の「会話の案内で PC を追加する」）
+  // ミッションのセッションの会話の案内から始めた登録の、そのセッション。最初につながったとき、その会話へ知らせる（machine-setup.md の「会話の案内で PC を追加する」）
   guide: registrationGuide.optional(),
   failed_attempts: z.int().min(0).max(CONFIRM_ATTEMPTS_MAX),
   expires_at: utcDateTime,
