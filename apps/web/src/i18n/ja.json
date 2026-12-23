@@ -3691,6 +3691,10 @@
   },
   "settings": {
     "title": "設定",
+    "find": {
+      "label": "設定を探す",
+      "none": "当てはまる設定はありません"
+    },
     "serviceVersion": "nd-factory {{version}}（コミット {{commit}}）",
     "attentionCount_one": "要対応 {{count}} 件",
     "attentionCount_other": "要対応 {{count}} 件",

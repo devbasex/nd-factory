@@ -3691,6 +3691,10 @@
   },
   "settings": {
     "title": "Settings",
+    "find": {
+      "label": "Search settings",
+      "none": "No matching settings"
+    },
     "serviceVersion": "nd-factory {{version}} (commit {{commit}})",
     "attentionCount_one": "{{count}} needs attention",
     "attentionCount_other": "{{count}} need attention",

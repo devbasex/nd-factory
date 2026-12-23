@@ -100,7 +100,7 @@ const choose = async (select: HTMLSelectElement | undefined, value: string) => {
   });
   await settle();
 };
-const search = (host: HTMLElement, text: string) => typeInto([...host.querySelectorAll("input")].find((i) => i.type !== "checkbox"), text);
+const search = (host: HTMLElement, text: string) => typeInto([...host.querySelectorAll("input")].find((i) => i.type !== "checkbox" && !i.matches(".nd-settings-find")), text);
 
 describe("設定可能な項目だけの絞り込み", () => {
   it.each([
