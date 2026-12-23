@@ -1,7 +1,7 @@
 import type { AddPanelOptions } from "dockview-react";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { RouteId } from "../routes/route-table.ts";
-import { SIDE_WIDTH } from "./side-width.ts";
+import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
 // 1024 px 以上で、左ペイン・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
@@ -33,8 +33,6 @@ const ALL_WIDTHS: readonly DeviceWidth[] = ["phone", "tablet", "desktop"];
 export const CHAT_MIN_WIDTH = 400;
 /** 会話の欄の下限に足す、左右の余白とスクロールバーの分（px）。ui.css の --nd-chat-room（space.8 と space.4 の 2 つ分）と同じ */
 const CHAT_ROOM = 64;
-/** 会話のほかのパネルの最も狭い幅（px）。tokens.json の size.panel-min と同じ値（単体テストが照合する） @internal */
-export const PANEL_MIN_WIDTH = 280;
 
 /**
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
@@ -45,13 +43,13 @@ export const PANEL_KINDS = {
   session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false, one: "panel", content: true },
-  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: true },
-  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "document", content: true },
-  progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
-  waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: true },
-  editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
+  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
+  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "document", content: true },
+  progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
+  waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
+  editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに会話の組のタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
-  settings: { title: "settings.title", draws: "settings", widths: ["desktop"], minWidth: PANEL_MIN_WIDTH, closable: true, one: "panel", content: false },
+  settings: { title: "settings.title", draws: "settings", widths: ["desktop"], minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 export type PanelKindId = keyof typeof PANEL_KINDS;
@@ -107,9 +105,6 @@ type PlacedKindId = "session" | "page" | "progress";
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類。会話の横のパネルと設定は、開いたときに後から足す */
 export type HostedKindId = PlacedKindId | DockKind | "settings";
 
-/** 会話の横のパネルの既定の幅（px）。tokens.json の size.panel と同じ値（単体テストが照合する） @internal */
-export const PANEL_WIDTH_DEFAULT = 360;
-
 /** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける。チャットのタブと文書のパネルは URL に合わせて後から足すので、初めの配置には置かない */
 // AddPanelOptions は floating と position の組み合わせの union で、Omit を掛けると崩れて addPanel へ渡せなくなる。使う項目だけを Pick で取る
 type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth"> & {
@@ -118,14 +113,14 @@ type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth"> & {
   position?: { referencePanel: PanelKindId; direction: "left" | "right" };
 };
 
-/** 初めの配置の大きさ。今の左ペインの幅（nd-side-pane）と、会話の横のパネルの幅（nd-panel-width の進捗）を引き継ぐ */
+/** 初めの配置の大きさ。今の左ペインの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗）を引き継ぐ */
 export type InitialWidths = { session: number; dock: number };
 
 /**
  * 初めの配置。今の並びと同じく、左にセッション（左ペイン）、真ん中に会話の組、右に進捗を置く。
  * 並べた順に Dockview の addPanel へ渡す。真ん中のページを先に置き、ほかはその左右へ足す。URL が会話を指すときは、ページをチャットのタブに替える
  */
-export function initialLayout(widths: InitialWidths = { session: SIDE_WIDTH.default, dock: PANEL_WIDTH_DEFAULT }): readonly InitialPanel[] {
+export function initialLayout(widths: InitialWidths = { session: SIDE_WIDTH.default, dock: PANEL_WIDTH.default }): readonly InitialPanel[] {
   const panel = (id: InitialPanel["id"]): InitialPanel => ({ id, component: id, minimumWidth: PANEL_KINDS[id].minWidth });
   return [
     panel("page"),
