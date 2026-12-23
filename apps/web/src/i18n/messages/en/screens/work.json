@@ -24,6 +24,7 @@
       "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
       "choose": "ndf-home repository",
       "notPrivate": "Not private, so it cannot be registered",
+      "taken": "This is your current ndf-home, so you cannot choose it",
       "readers": {
         "one": "You are the only person who can read this repository on GitHub",
         "many": "{{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
@@ -88,6 +89,14 @@
         "failed": "Could not start the mission session. Wait a while and try again"
       },
       "now": "Current ndf-home",
+      "change": {
+        "action": "Change to another repository",
+        "note": "The previous repository and its contents do not change. After the change, the theme list and new mission sessions use the repository you choose",
+        "submit": "Change to this repository",
+        "done": "Changed your ndf-home to {{repository}}",
+        "title": "Change your ndf-home to another repository?",
+        "body": "The following cannot be undone, even if you change back to the previous repository. The previous repository and its contents do not change"
+      },
       "remove": {
         "action": "Unregister",
         "note": "The GitHub repository and its contents do not change. After you unregister it, you can register the same repository or another one",

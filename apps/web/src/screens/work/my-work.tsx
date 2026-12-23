@@ -1,70 +1,25 @@
-import { NDF_HOME_NAME, type NdfHomeFound, ndfHomePlan } from "@nd-factory/contracts/ndf-home";
-import { useMemo, useState } from "react";
+import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
+import { useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
-import { ErrorNotice } from "../../ui/error-notice.tsx";
-import { Loading } from "../../ui/loading.tsx";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { MATERIAL_OFF_KEY } from "../mission/material.ts";
-import { PrivateRepositoryChoice } from "../shared/private-repository.tsx";
-import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { HomeChoice } from "./ndf-home-choice.tsx";
 import { NdfHomeCreate } from "./ndf-home-create.tsx";
-import { NdfHomeNow } from "./ndf-home-now.tsx";
+import { NdfHomeNow, type NdfHomeLeft } from "./ndf-home-now.tsx";
 import { ThemeList } from "./theme-list.tsx";
 
 // 設定の「アカウント」（R14）の「ndf-home」（docs/nd-factory/detail/work-repository.md）。ndf-home のリポジトリを登録するまでは、
-// 作る・つなぐ欄と今あるものを選ぶ手順を、登録した後は今のリポジトリと「登録を解除」とテーマの一覧を出す。手順の途中は、1 人だけのチームと GitHub App の導入の今の状態から決めるので、
+// 作る・つなぐ欄と今あるものを選ぶ手順を、登録した後は今のリポジトリと「別のリポジトリに変更」「登録を解除」とテーマの一覧を出す。手順の途中は、1 人だけのチームと GitHub App の導入の今の状態から決めるので、
 // 離れても続きから始まる
 
 type Client = RouteClient<"R14">;
 
 export type MyWorkProps = { client: Client; io: ScreenIo; frame: FrameState; projectId: string | null; reload: () => void };
-
-type Register = (team_id: string, picked: string) => void;
-
-// 作るか、つなぐか、空のものをそのまま使うか（docs/nd-factory/mission-work.md の「専用のリポジトリ」）。1 人だけのチームの導入で読める
-// ndf-home の名前のリポジトリを読み、印のあるものは新しく作らずにつなぐ。印の無い、中身のあるものには書き込まず、空いている名前で作る
-function HomePlan({ client, io, teamId, returnTo, register, busy }: { client: Client; io: ScreenIo; teamId: string; returnTo: string; register: Register; busy: boolean }) {
-  const { t } = useI18n();
-  const spec = useMemo(
-    (): ReadSpec<"R14", NdfHomeFound[]> => ({
-      reads: [{ op: "ndf_homes.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["ndf_homes.list"] ?? []) as ListRow<"ndf_homes.list">[],
-    }),
-    [teamId, returnTo],
-  );
-  const read = useScreenRead(spec, client, io);
-  if (read.kind === "loading") return <Loading />;
-  if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
-  const found = valueOf(read) ?? [];
-  const plan = ndfHomePlan(found);
-  if (plan.kind === "create") {
-    // 同じ名前があっても印が無ければ、つながず別の名前を出す
-    const unmarked = found.find((repository) => repository.github_repo.toLowerCase().endsWith(`/${NDF_HOME_NAME}`));
-    return (
-      <div data-part="ndf-home-plan" data-plan="create">
-        {unmarked === undefined ? null : <p className="nd-note">{t("screens.work.home.unmarked", { repository: unmarked.github_repo })}</p>}
-        <NdfHomeCreate key={plan.name} name={plan.name} />
-      </div>
-    );
-  }
-  return (
-    <div data-part="ndf-home-plan" data-plan={plan.kind}>
-      <p>{t(plan.kind === "connect" ? "screens.work.home.connectLead" : "screens.work.home.adoptLead", { repository: plan.github_repo })}</p>
-      <p>
-        <Button variant="primary" needsConnection={!io.online()} disabled={busy} onClick={() => register(teamId, plan.github_repo)}>
-          {t(plan.kind === "connect" ? "screens.work.home.connect" : "screens.work.home.adopt")}
-        </Button>
-      </p>
-    </div>
-  );
-}
 
 function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">) {
   const { t } = useI18n();
@@ -72,33 +27,34 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">)
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed" });
   const start = () => action.run("teams.create", { name: t("screens.work.teamName"), solo: true }, { ids: {} }, "screens.work.started");
   const teamId = frame.teams?.find((team) => team.solo === true)?.team_id;
-  const register: Register = (team_id, picked) => action.run("work_repositories.create", { github_repo: picked }, { ids: { team_id } }, "screens.work.registered", reload);
   return (
     <section data-section="work-register">
       <p>{t("screens.work.lead")}</p>
       <p className="nd-note">{t("screens.work.storage")}</p>
       <ActionNotes action={action} online={io.online()} />
-      <h3>{t("screens.work.home.title")}</h3>
-      {teamId === undefined ? <NdfHomeCreate name={NDF_HOME_NAME} /> : <HomePlan {...{ client, io, teamId, returnTo, register }} busy={action.busy} />}
-      <h3>{t("screens.work.home.existing")}</h3>
-      {frame.teams === null ? (
-        <p className="nd-note">{t(io.online() ? "common.loading" : "common.needsConnection")}</p>
-      ) : teamId === undefined ? (
-        <p>
-          <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={start}>
-            {t("screens.work.start")}
-          </Button>
-        </p>
-      ) : (
-        <PrivateRepositoryChoice {...{ client, io, teamId, returnTo }} words="screens.work" name="work_repository">
-          {(picked) => (
+      {teamId === undefined ? (
+        <>
+          <h3>{t("screens.work.home.title")}</h3>
+          <NdfHomeCreate name={NDF_HOME_NAME} />
+          <h3>{t("screens.work.home.existing")}</h3>
+          {frame.teams === null ? (
+            <p className="nd-note">{t(io.online() ? "common.loading" : "common.needsConnection")}</p>
+          ) : (
             <p>
-              <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={() => register(teamId, picked)}>
-                {t("screens.work.register")}
+              <Button variant="primary" needsConnection={!io.online()} disabled={action.busy} onClick={start}>
+                {t("screens.work.start")}
               </Button>
             </p>
           )}
-        </PrivateRepositoryChoice>
+        </>
+      ) : (
+        <HomeChoice
+          {...{ client, io, teamId }}
+          current={null}
+          busy={action.busy}
+          submitLabel="screens.work.register"
+          onPick={(github_repo) => action.run("work_repositories.create", { github_repo }, { ids: { team_id: teamId } }, "screens.work.registered", reload)}
+        />
       )}
       <AskDialog action={action} />
     </section>
@@ -118,12 +74,14 @@ function MaterialSetting() {
   );
 }
 
+type Left = NdfHomeLeft & { projectId: string };
+
 // 登録した後の表示。リポジトリの今の名前は、テーマの一覧と一緒に GitHub から読む
-function Registered({ client, io, projectId, onRemoved }: { client: Client; io: ScreenIo; projectId: string; onRemoved: () => void }) {
+function Registered({ client, io, frame, projectId, onLeft }: Omit<MyWorkProps, "projectId" | "reload"> & { projectId: string; onLeft: (left: Left) => void }) {
   const [currentName, setCurrentName] = useState<string | null>(null);
   return (
     <>
-      <NdfHomeNow {...{ client, io, projectId, currentName, onRemoved }} />
+      <NdfHomeNow {...{ client, io, projectId, currentName }} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>
   );
@@ -133,17 +91,18 @@ function Registered({ client, io, projectId, onRemoved }: { client: Client; io: 
 export function MyWork({ projectId, ...props }: MyWorkProps) {
   const { t } = useI18n();
   const [search] = useSearchParams();
-  // 解除したプロジェクト。登録の前の表示に戻った後も、解除したことを出す
-  const [removed, setRemoved] = useState<string | null>(null);
+  // 解除したか、別のリポジトリに変えたプロジェクト。表示が替わった後も、したことを出す
+  const [left, setLeft] = useState<Left | null>(null);
   if (search.get("item") !== "work") return null;
+  const isSettled = left !== null && left.projectId !== projectId && (left.kind === "removed") === (projectId === null);
   return (
     <>
-      {projectId === null && removed !== null ? (
-        <p className="nd-note" role="status" data-part="work-removed">
-          {t("screens.work.remove.done")}
+      {isSettled ? (
+        <p className="nd-note" role="status" data-part={`work-${left.kind}`}>
+          {left.kind === "removed" ? t("screens.work.remove.done") : t("screens.work.change.done", { repository: left.repository })}
         </p>
       ) : null}
-      {projectId === null ? <Register {...props} /> : <Registered key={projectId} client={props.client} io={props.io} projectId={projectId} onRemoved={() => setRemoved(projectId)} />}
+      {projectId === null ? <Register {...props} /> : <Registered key={projectId} {...props} projectId={projectId} onLeft={setLeft} />}
       <MaterialSetting />
     </>
   );

@@ -11,7 +11,7 @@
       "transferNote": "The location for shared documents is not carried over. The documents stay on GitHub",
       "choose": "Dedicated private repository",
       "notPrivate": "Not private, so it cannot be chosen",
-      "registered": "Already registered in the project, so it cannot be chosen",
+      "taken": "Already registered in the project, so it cannot be chosen",
       "readers": {
         "one": "You are the only person who can read this repository on GitHub",
         "many": "{{people}} people can read this repository on GitHub. They can read the documents even if they are not on the team",

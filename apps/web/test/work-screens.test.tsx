@@ -204,6 +204,77 @@ describe("今の ndf-home と登録の解除", () => {
   });
 });
 
+describe("別のリポジトリへの変更", () => {
+  const NEXT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f3";
+  const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+  const session = (state: string): Row => ({ machine_id: MACHINE, session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e421", project_id: PROJECT, repository: "acme/notes", name: "考えごと", state, step: null, unsaved: null });
+  const feedOf = (containers: Row[]): SessionFeed => ({ ...NO_FEED, kind: "ready", machines: [{ machine_id: MACHINE, state: "online", paused: false, containers: "ready", enabled_team_ids: null }], containers }) as unknown as SessionFeed;
+  const frame = (): FrameState => ({ ...frameOf(true), projectTeams: new Map([[PROJECT, TEAM]]) });
+  const open = (containers: Row[], over: Record<string, (item: Row) => unknown> = {}) =>
+    openWork(
+      {
+        "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!,
+        "ndf_homes.list": () => list([{ github_repo: "acme/notes", mark: "current", empty: false, private: true }, { github_repo: "acme/ndf-home-2", mark: "current", empty: false, private: true }]),
+        "github_installations.list": () => list([installation({ repositories: ["acme/notes", "acme/web", "acme/plans"], private_repositories: ["acme/notes", "acme/plans"], readers: 1 })]),
+        "work_repositories.update": () => ({ ok: true, item: { project_id: NEXT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } }),
+        ...over,
+      },
+      frame(),
+      PROJECT,
+      () => {},
+      feedOf(containers),
+    );
+  const changes = (calls: { name: string; item: Row }[]) => calls.filter((c) => c.name === "work_repositories.update").map((c) => c.item);
+  const choose = async (host: HTMLElement) => {
+    click(buttonNamed(host, "別のリポジトリに変更"));
+    await settle();
+  };
+
+  it("今の ndf-home を候補に出さず、印のある別のものにつなぐ", async () => {
+    const { host, calls } = await open([]);
+    expect(host.querySelector('[data-part="home-change"]')).toBeNull();
+    await choose(host);
+    expect(host.querySelector('[data-part="ndf-home-plan"]')?.textContent).toContain("acme/ndf-home-2");
+    expect(host.querySelector<HTMLInputElement>('input[value="acme/notes"]')?.closest("label")?.textContent).toContain("今の ndf-home のため、選べません");
+    click(buttonNamed(host, "接続する"));
+    await settle();
+    expect(changes(calls)).toEqual([{ project_id: PROJECT, repo_id: REPOSITORY.repo_id, github_repo: "acme/ndf-home-2" }]);
+  });
+
+  it("今あるものから選んで変えられ、断られたら理由を出す", async () => {
+    const { host, calls } = await open([], { "work_repositories.update": () => ({ ok: false, status: 409, reason: "repository_not_private" }) });
+    await choose(host);
+    click(host.querySelector('input[value="acme/plans"]'));
+    await settle();
+    click(buttonNamed(host, "このリポジトリに変更"));
+    await settle();
+    expect(changes(calls)).toMatchObject([{ github_repo: "acme/plans" }]);
+    expect(host.textContent).toContain("GitHub で非公開（private）と確認できないリポジトリは使えません");
+  });
+
+  it("動いているセッションがあれば、選ぶ所を開かず、理由と止める入口を出す", async () => {
+    const { host, calls } = await open([session("running")]);
+    await choose(host);
+    expect(host.querySelector('[data-part="home-change"]')).toBeNull();
+    expect(host.querySelector('[data-part="active-sessions"]')?.textContent).toContain("動いているセッションがあるため");
+    expect(buttonNamed(host, "停止")).toBeDefined();
+    expect(changes(calls)).toEqual([]);
+  });
+
+  it("失うものがあれば、変更の題と失うものの名前で確かめてから変える", async () => {
+    const { host, calls } = await open([session("stopped")], { "secrets.list": () => list([{ name: "NOTES_TOKEN" }]) });
+    await choose(host);
+    click(buttonNamed(host, "接続する"));
+    await settle();
+    expect(changes(calls)).toEqual([]);
+    const dialog = document.querySelector("dialog")!;
+    expect(dialog.textContent).toMatch(/別のリポジトリに変更しますか.*考えごと.*NOTES_TOKEN/);
+    click(buttonNamed(dialog, "別のリポジトリに変更"));
+    await settle();
+    expect(changes(calls)).toHaveLength(1);
+  });
+});
+
 describe("テーマの一覧", () => {
   const open = (reply: Row) => openWork({ "themes.list": () => reply }, frameOf(true), PROJECT);
 
