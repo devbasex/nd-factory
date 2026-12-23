@@ -131,7 +131,7 @@ describe("最初の SaaS オーナー", () => {
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
     expect(w.markOwners()).toBe(1);
     // 新しい環境は、通知のトグルの導入を終えた印を初めから持ち、既定の Off で始まる
-    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "settings_backup", on: false }]);
+    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "settings_backup", on: false }, { name: "mission_scenarios", on: false }]);
     expect(w.saasRecords().map((r) => [r.actor.kind, r.actor.user_id, r.operation, r.saas])).toEqual([["human", first.item?.["user_id"], "sessions.create", [{ kind: "owner", user_id: first.item?.["user_id"], action: "add" }]]]);
   });
 
@@ -140,7 +140,7 @@ describe("最初の SaaS オーナー", () => {
     w.owners();
     const first = await w.call(newcomer(1), "sessions.create", { start_new: true });
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
-    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "settings_backup", on: false }]);
+    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "settings_backup", on: false }, { name: "mission_scenarios", on: false }]);
   });
 
   it("同時に 2 人が初めてサインインしても、SaaS オーナーは 1 人だけに付き、2 人とも利用者になる", async () => {
@@ -453,6 +453,7 @@ describe("フラグの値を変える", () => {
       { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [{ user_id: B, display_name: "name-2", on: true, version: 1 }] },
       { name: "onboarding", kind: "release", remove_by: "2027-03-21", global: null, users: [] },
       { name: "settings_backup", kind: "release", remove_by: "2027-03-23", global: null, users: [] },
+      { name: "mission_scenarios", kind: "release", remove_by: "2027-03-23", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

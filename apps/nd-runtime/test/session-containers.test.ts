@@ -2825,6 +2825,61 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(problems).toContain("onboarding_not_placed");
   });
 
+  describe("ミッションシナリオ（#2199）", () => {
+    const mission = consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    /** `mission-scenarios` の手順に渡した中身（{パス: 中身}） */
+    const placedIn = (docker: FakeDocker) => docker.inputs.flatMap((c) => (c.args.at(-1) === "mission-scenarios" ? [JSON.parse(c.input) as Record<string, string>] : []));
+
+    it("トグルが On のミッションのセッションには、手順書を Claude Code の起動の前に root で置く", async () => {
+      const docker = fakeDocker();
+      expect((await process(manager(docker, { usesMissionScenarios: () => true }), mission))[0]?.kind).toBe("running");
+      expect(Object.keys(placedIn(docker)[0] ?? {})).toEqual([".claude-plugin/plugin.json", "skills/setup/SKILL.md"]);
+      const at = docker.calls.findIndex((c) => c.at(-1) === "mission-scenarios");
+      expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+      expect(at).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
+    });
+
+    it.each([
+      ["トグルが Off のミッションのセッション", mission, false],
+      ["トグルが On でも、ミッションでない相談", consulting(), true],
+    ])("置かずに、前に置いたものを消す: %s", async (_name, given, on) => {
+      const docker = fakeDocker();
+      expect((await process(manager(docker, { usesMissionScenarios: () => on }), given))[0]?.kind).toBe("running");
+      expect(placedIn(docker)).toEqual([{}]);
+    });
+
+    it("トグルが On でも、プロジェクトのセッションには何もしない", async () => {
+      const docker = fakeDocker();
+      expect((await process(manager(docker, { usesMissionScenarios: () => true }), instruction()))[0]?.kind).toBe("running");
+      expect(docker.calls.flat()).not.toContain("mission-scenarios");
+    });
+
+    it("置けなければ記録に残し、会話は始める", async () => {
+      const docker = fakeDocker();
+      docker.scripts["mission-scenarios"] = bad(1, "ミッションシナリオを置けません");
+      const problems: string[] = [];
+      expect((await process(manager(docker, { usesMissionScenarios: () => true, onProblem: (reason: string) => problems.push(reason) }), mission))[0]?.kind).toBe("running");
+      expect(problems).toEqual(["mission_scenarios_not_placed"]);
+    });
+
+    it.each([
+      ["On", [{ name: "mission_scenarios", on: true }], 2],
+      ["Off", [{ name: "mission_scenarios", on: false }], 0],
+      ["応答に無い", [], 0],
+    ])("runCommand: ハートビートで受けたトグルで、置くかを決める: %s", async (_name, flags, count) => {
+      h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+      const server = h.server;
+      const docker = fakeDocker();
+      server.featureFlags = flags;
+      server.sessionInstructions = [mission];
+      server.enabledTeams = [TEAM];
+      await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+      h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+      await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+      expect(placedIn(docker).map((files) => Object.keys(files).length)).toEqual([count]);
+    });
+  });
+
   it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3773,6 +3828,26 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger", ...denied] } });
   });
 
+  describe("mission-scenarios: ミッションシナリオのプラグインを置く（#2199）", () => {
+    const place = (files: Record<string, string>): { status: number | null; dir: string } => {
+      const dir = join(root, "mission-scenarios");
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      return { status: spawnSync("bash", [script, "mission-scenarios"], { input: JSON.stringify(files), env: { PATH: env["PATH"] ?? "", ND_MISSION_SCENARIOS: dir } }).status, dir };
+    };
+
+    it("書く許可をどれにも残さない。置き直すと前のものを残さず、空なら消す", async () => {
+      const { status, dir } = place({ "skills/old/SKILL.md": "古い" });
+      expect(status).toBe(0);
+      expect(place({ "skills/setup/SKILL.md": "手順\n" }).status).toBe(0);
+      const paths = ["", ...(await readdir(dir, { recursive: true }))];
+      expect(paths).toEqual(["", "skills", "skills/setup", "skills/setup/SKILL.md"]);
+      for (const path of paths) expect((await stat(join(dir, path))).mode & 0o222, path).toBe(0);
+      expect(await readFile(join(dir, "skills/setup/SKILL.md"), "utf8")).toBe("手順\n");
+      expect(place({}).status).toBe(0);
+      await expect(stat(dir)).rejects.toThrow("ENOENT");
+    });
+  });
+
   describe("claude の入口: 会話を切り替える中継が古い案内を渡しても、今の案内で起動する（#1099）", () => {
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     // 前の版の案内。1 行目だけが今の版と同じで、フロントの文の扱いが無い
@@ -3780,7 +3855,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -3856,6 +3931,25 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
         const got = await launched(["-p", ...args]);
         expect(modeOf(got)).toBe(expected);
         expect(got.filter((arg) => arg !== expected)).toEqual(["-p", ...args].filter((arg) => arg !== modeOf(args)));
+      });
+    });
+
+    describe("ミッションシナリオ（#2199）", () => {
+      const talk = ["--append-system-prompt", oldConsult, "--resume", "x"];
+      it.each([
+        ["置いてあるミッションのセッションの会話", true, true, talk, true],
+        ["置いていない（トグルが Off）ミッションのセッションの会話", true, false, talk, false],
+        ["ミッションのセッションでない会話", false, true, talk, false],
+        ["ミッションのセッションの裏の起動", true, true, ["-p", "--append-system-prompt", "あなたは開発者です。"], false],
+        ["ミッションのセッションの、会話でないコマンド", true, true, ["plugin", "list", "--json"], false],
+      ])("--plugin-dir を付けるのは、手順書のあるミッションの会話だけ: %s", async (_name, mission, placed, given, expected) => {
+        await mkdir(join(root, ".nd"));
+        await writeFile(join(root, ".nd", "consultation"), "thm_new no\n");
+        if (mission) await writeFile(join(root, ".nd", "mission"), `mission/${SES}\n`);
+        if (placed) await mkdir(join(root, "mission-scenarios"));
+        const args = await launched(given);
+        expect(args.slice(0, 2).join(" ") === `--plugin-dir ${join(root, "mission-scenarios")}`).toBe(expected);
+        expect(args.filter((arg) => arg === "--plugin-dir")).toHaveLength(expected ? 1 : 0);
       });
     });
 

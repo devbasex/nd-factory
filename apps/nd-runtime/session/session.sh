@@ -285,6 +285,9 @@ EOF
 }
 # オンボーディングのシナリオの定義と上限（docs/nd-factory/onboarding.md の「NDF との分担」）。nd ランタイムがミッションのセッションにだけ root で置き、中の利用者は読むだけ
 onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
+# ミッションシナリオ（設定の手順書）のプラグイン（docs/nd-factory/mission-scenarios.md の「配り方」）。下の mission-scenarios の手順がミッションのセッションにだけ
+# root で置き、`claude` の手順が --plugin-dir で渡す。中の利用者は読むだけ
+scenarios=${ND_MISSION_SCENARIOS:-/opt/nd-session/mission-scenarios}
 # オンボーディングの進め方の案内。NDF の Skill theme に、決まった問いの並びと掘り下げの上限を受ける形ができるまで、ここに書く
 onboarding_guide() {
   cat << EOF
@@ -1194,6 +1197,26 @@ consult-settings)
   chmod 644 "$managed/managed-settings.json.new" && mv -f "$managed/managed-settings.json.new" "$managed/managed-settings.json"
   ;;
 
+# root で打つ。標準入力の {パス: 中身} をミッションシナリオのプラグインとして置き直す。空の {} なら消すだけ。先に前のものを消すので、置けなければ
+# ミッションシナリオの無いまま始まる。root も権限の制限（--cap-drop ALL）を受けるので、消す前に、書けなくしたフォルダを書けるように戻す。
+# docker exec の umask は 0 のことがあるので、書いている途中のフォルダにも中の利用者を書かせないよう、先に絞る
+mission-scenarios)
+  umask 022
+  for old in "$scenarios" "$scenarios.new"; do
+    [ ! -e "$old" ] || { chmod -R u+w "$old" && rm -rf "$old"; }
+  done
+  python3 -c '
+import json, os, sys
+root, files = sys.argv[1], json.load(sys.stdin)
+for path, text in files.items():
+    target = os.path.join(root, path)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", newline="") as out:
+        out.write(text)' "$scenarios.new" || fail 1 "ミッションシナリオを置けません"
+  [ -e "$scenarios.new" ] || exit 0
+  chmod -R a+rX,a-w "$scenarios.new" && mv "$scenarios.new" "$scenarios"
+  ;;
+
 # root の一時のコンテナで、削除したセッションの会話の受け渡し場所を消す。消した後に、残りの会話を送らない
 forget) rm -rf -- "${relay:?}/${2:?}" ;;
 
@@ -1330,6 +1353,8 @@ claude)
     fi
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
+  # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
+  if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
   exec -a "$entry" "$claude_real" "${args[@]}"

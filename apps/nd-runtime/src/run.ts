@@ -167,11 +167,13 @@ async function assemble(base: RunBase) {
   const updates = createUpdates(link, updater, updateDue);
   const readings = createReadings(base);
   const dev = await createDevWatch(base, collector, readings);
+  const featureFlags = createFeatureFlagHolder();
   const sessions = createSessions(base, {
     docker: sessionDocker,
     collector,
     runtimeContainer,
     containersAllowed,
+    featureFlags,
     startsStopped: () => startsStopped(storage.stage()),
     beforeSidecar: async (sessionId) => await storage.release(sessionId),
   });
@@ -229,7 +231,6 @@ async function assemble(base: RunBase) {
     },
     inputs.ask,
   );
-  const featureFlags = createFeatureFlagHolder();
   const saveSnapshot = createSnapshot(base, link, readings, startedAtIso);
   const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }];
   areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, queues, stops, featureFlags })));

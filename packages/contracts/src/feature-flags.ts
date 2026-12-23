@@ -39,6 +39,8 @@ export const FEATURE_FLAGS = {
   onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
   // 設定の控え（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。控えを書く指示と、控えの中身の受け渡しと、控えとの差分と、取り込みの案の作成と確定と、止めた控えの選び方
   settings_backup: { descriptionKey: "feature_flag.settings_backup", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2119" },
+  // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くこと
+  mission_scenarios: { descriptionKey: "feature_flag.mission_scenarios", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2199" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
