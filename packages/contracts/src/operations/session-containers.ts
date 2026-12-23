@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -246,6 +246,8 @@ const CREATE_FIELDS = z.strictObject({
   clouds: clouds.optional(),
   // 前のセッションの引継ぎ文書を選んで、その続きから始める。前のセッションが準備の途中か動いていれば、停止の指示を残す
   continue_from: continueFrom.optional(),
+  // 最初の文。始めたセッションの会話ができたら、会話の文として 1 回だけ送る
+  first_message: firstMessage.optional(),
 });
 // 名前は外せない（空の名前と、自動で変わる名前を持たない）
 const RENAME_FIELDS = z.strictObject({ name: sessionName });

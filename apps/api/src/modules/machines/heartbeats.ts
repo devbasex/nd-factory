@@ -14,6 +14,7 @@ import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
+import { connectedNotice } from "./registrations.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -61,7 +62,7 @@ export type HeartbeatContext = {
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行（同じトランザクションで書く）
   readonly audit: TransactItem;
-  // キューの失敗を会話へ自動で頼んだときの、操作の記録の行を作る（#1084）
+  // 会話へ仕組みが組んだ文を送ったとき（キューの失敗・案内した PC がつながった知らせ）の、操作の記録の行を作る（#1084）
   readonly askAudit: AskAudit;
   readonly log: Logger;
 };
@@ -175,7 +176,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
-  also.push(...storage.writes, context.audit);
+  // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
+  const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
+  also.push(...storage.writes, ...(connected?.writes ?? []), context.audit);
 
   const outcome = await commitMachineRequest(
     deps.db,
@@ -191,6 +194,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   const settle: Settle = (message, fallback, work) => afterCommit(context.log, auth.machineId, message, fallback, work);
+  const notified = connected?.notified ?? null;
+  if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
   const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
     approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
   );
@@ -207,6 +212,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
+  // 会話と、動いたことを行に書いた後に送る。has_inputs を読む前なので、同じ応答で nd ランタイムへ知らせる
+  if (!request.paused) await settle("セッションの最初の文を送れない", undefined, () => local.firstMessagesHeartbeat(deps.db, auth, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
   await settle("順番待ちの並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
 

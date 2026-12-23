@@ -223,7 +223,7 @@ async function commitAndReply(
 }
 
 async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, auditOf, log }: Exchange): Promise<HttpResponse> {
-  // キューの失敗を会話へ自動で頼んだ文は、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
+  // キューの失敗を会話へ自動で頼んだ文と、案内した PC がつながった知らせは、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
   const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");

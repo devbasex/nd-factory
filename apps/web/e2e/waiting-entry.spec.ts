@@ -94,11 +94,10 @@ function worldOf(): LocalWorld {
   return world;
 }
 
-// 入口は、左ペインを並べる幅（640 px 以上）では左ペインの上、狭い幅ではヘッダーの 1 か所だけに置く
+// 入口は、どの幅でもヘッダーの 1 か所だけに置く
 const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
-const paned = (page: Page) => page.viewportSize()!.width >= 640;
 
-test("入口はどの幅でも 1 か所だけで件数を添え、ベルの一覧は無い。押すと「承認待ち・問い合わせ」が開き、済んだものは件数から消える（#994）", async ({
+test("入口はどの幅でもヘッダーの 1 か所だけで件数を添え、ベルの一覧は無い。押すと「承認待ち・問い合わせ」が開き、済んだものは件数から消える（#994）", async ({
   page,
 }) => {
   // 待っている承認は 30 秒ごとに読み直すので、消えるのを待つ分だけ長く取る
@@ -112,7 +111,7 @@ test("入口はどの幅でも 1 か所だけで件数を添え、ベルの一�
   await expect(entry(page)).toHaveCount(1);
   await expect(entry(page).locator("[data-count]")).toHaveText("3");
   await expect(entry(page).locator("xpath=..")).toHaveClass(
-    paned(page) ? /nd-side-controls/ : /nd-header/,
+    /nd-header/,
   );
   // 印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま
   await expect(entry(page)).toHaveAccessibleName(/承認待ち・問い合わせ/);

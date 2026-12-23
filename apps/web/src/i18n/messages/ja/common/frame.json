@@ -23,6 +23,8 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "問い合わせ",
+      "workspace": "作業場所",
+      "search": "検索",
       "progress": {
         "open": "進捗のパネルを開く",
         "following": "今見ている会話: {{name}}",

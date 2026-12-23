@@ -15,6 +15,7 @@ const PLAN = "spl_01890a5d-ac96-774b-bcce-000000000002";
 const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
 // 作り物の秘密の形の値。どこにも出ないことを見る
 const SECRET = "ghp_" + "Z".repeat(36);
+const MACHINE = "mch_01890a5d-ac96-774b-bcce-000000000005";
 const CHANGE = { kind: "team_create", name: "acme-sales" };
 
 let home: string;
@@ -56,7 +57,7 @@ const planFile = async (body: unknown): Promise<string> => {
 
 describe("コンテナの中の nd-settings", () => {
   it("show は変更の無い依頼を出し、今の設定を JSON で出す", async () => {
-    const settings = { account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] };
+    const settings = { session: { machine_id: MACHINE, conversation_id: "organizer-1" }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] };
     const shown = await command(["show"], { result: "settings", settings });
     expect([shown.code, JSON.parse(shown.out)]).toEqual([0, settings]);
     expect(shown.seen).toEqual([{ request_id: expect.any(String), changes: [] }]);
@@ -70,6 +71,18 @@ describe("コンテナの中の nd-settings", () => {
     await rm(plansDir(), { recursive: true });
     expect((await command(["plan", "--file", file], { result: "applied", plan_id: PLAN })).out).toContain("元に戻す");
     for (const action of ["apply", "confirm", "revert", "allow"]) expect((await command([action])).code).toBe(2);
+  });
+
+  it("チームの作成からセッションの開始までを、番号で指して 1 つの案に出せる。最初の文は 1 文字も変えずに渡す。使い方にも書く", async () => {
+    const changes = [
+      CHANGE,
+      { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/docs" },
+      { kind: "session_create", project_change: 1, machine_id: "mch_01890a5d-ac96-774b-bcce-000000000003", repository: "acme/docs", name: "手引きの最初の版", first_message: "  README を読んでください。\n\n- 章は 3 つまで\n" },
+    ];
+    const planned = await command(["plan", "--file", await planFile({ changes })], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.seen]).toEqual([0, [{ request_id: expect.any(String), changes }]]);
+    const usage = (await command([])).err;
+    for (const word of ["session_create", "team_change", "project_change", "first_message"]) expect(usage).toContain(word);
   });
 
   it("断られた理由と、断られた変更の番号を出して 1 で終わる。届かなければ、届かなかったことを出す", async () => {
@@ -109,6 +122,27 @@ describe("コンテナの中の nd-settings", () => {
     expect(settingChange.safeParse(transfer).success).toBe(true);
     expect((await command(["plan", "--file", await planFile({ changes: [transfer] })])).code).toBe(2);
     expect(await readdir(plansDir()).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("PC を追加する手順（nd-settings add-pc。#1600）", () => {
+  const settings = (conversation_id: string | null) => ({ result: "settings", settings: { session: { machine_id: MACHINE, conversation_id }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] } });
+
+  it.each([["macos", "Docker Desktop"], ["linux", "usermod"], ["wsl", "PowerShell ではなく"]])("%s の手順と、この会話へ戻れる登録のページのリンクを出す。読むだけで、変更は出さない", async (os, part) => {
+    const shown = await command(["add-pc", "--os", os], settings("organizer-1"));
+    expect([shown.code, shown.err]).toEqual([0, ""]);
+    expect(shown.out).toContain(part);
+    const link = new URL(/\]\((\S+)\)/.exec(shown.out)![1]!, "https://app.example.com");
+    expect([link.pathname, Object.fromEntries(link.searchParams)]).toEqual(["/me/machines/new", { os, from: `/m/${MACHINE}/c/${SESSION}/sessions/organizer-1` }]);
+    expect(shown.seen).toEqual([{ request_id: expect.any(String), changes: [] }]);
+  });
+
+  it("OS が無いか知らなければ 2、会話が届いていないかミッションのセッションでなければ 1 で断る", async () => {
+    for (const args of [["add-pc"], ["add-pc", "--os", "windows"], ["show", "--os", "linux"], ["add-pc", "--os", "linux", "--file", "x"]]) expect((await command(args)).code, args.join(" ")).toBe(2);
+    const early = await command(["add-pc", "--os", "linux"], settings(null));
+    expect([early.code, early.out]).toEqual([1, ""]);
+    await rm(plansDir(), { recursive: true });
+    expect(await command(["add-pc", "--os", "linux"], { result: "refused", reason: "not_mission", index: null })).toMatchObject({ code: 1, out: "" });
   });
 });
 
