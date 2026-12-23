@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { DockviewApi } from "dockview-react";
-import { chatPanelId, type DockKind, type SessionIds } from "../../ui/panels.ts";
+import { chatPanelId, type DockKind, type LayoutForm, type SessionIds } from "../../ui/panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
@@ -20,16 +20,17 @@ export type PanelDock = {
   readonly bound: () => boolean;
 };
 
-export type DockState = { api: DockviewApi | null; layout: (api: DockviewApi) => void };
+// form は、描いている配置の形
+export type DockState = { api: DockviewApi | null; form: LayoutForm; layout: (api: DockviewApi) => void };
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, layout: () => {} };
+  const state: DockState = { api: null, form: "desktop", layout: () => {} };
   return {
     state,
     reset() {
       if (state.api === null) return;
-      forgetLayout(storage());
+      forgetLayout(storage(), state.form);
       state.layout(state.api);
     },
     focusSession(ids) {
