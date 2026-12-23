@@ -80,7 +80,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -1016,20 +1016,25 @@ export type SecretsGivenNotice = { readonly userId: string; readonly clock: Cloc
 
 /**
  * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、前に置いた組に無かった ID の名前・種類・用途を、
- * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送る。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
+ * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送り、知らせた ID を行に足す。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
  */
 async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<SessionReport, { kind: "secrets_placed" }>, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
   if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
   const ids = row.secret_ids ?? [];
   const before = row.secrets_placed?.secret_ids ?? [];
   const added = ids.filter((id) => !before.includes(id));
-  const writes: TransactItem[] = [patched(row, { secrets_placed: { revision: report.revision, secret_ids: ids } }, new Date(nowMs).toISOString())];
-  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added, report.missing_clis);
+  const noticed = row.secrets_noticed ?? [];
+  const writes: TransactItem[] = [];
+  let sent = false;
+  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added, noticed, report.missing_clis);
   if (notice !== undefined && text !== null) {
     const sessions = await readSessions(db, row.machine_id as Id<"mch">);
     const conversations = (["organizer", "butler"] as const).flatMap((role) => conversationOf(row, sessions, nowMs, role) ?? []);
+    sent = conversations.length > 0;
     writes.push(...conversations.flatMap((conversation) => askConversationWrites({ machineId: row.machine_id as Id<"mch">, conversation, text, origin: "secrets_given", clock: notice.clock, audit: notice.audit })));
   }
+  const told = sent ? { secrets_noticed: [...noticed.filter((id) => !added.includes(id)), ...added].slice(-SESSION_SECRETS_MAX) } : {};
+  writes.push(patched(row, { secrets_placed: { revision: report.revision, secret_ids: ids }, ...told }, new Date(nowMs).toISOString()));
   if (!(await writeAtomically(db, writes)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
   return "recorded";
 }

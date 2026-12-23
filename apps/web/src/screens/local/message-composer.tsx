@@ -244,7 +244,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const keepFocus = (event: MouseEvent) => {
     if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button, a, summary") !== null) event.preventDefault();
   };
-  const messages = inputs.filter(isMessage);
+  // シークレットを渡した知らせは人の文でないので、欄へ戻す・取り下げる文に数えない。渡せなかったことは、会話の流れの行に出る
+  const messages = inputs.filter((input) => isMessage(input) && input.origin !== "secrets_given");
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
   // 文を会話の待ちから外してから、欄へ戻す。送り直しも人が Enter で送るので、同じ文が 2 回渡らない

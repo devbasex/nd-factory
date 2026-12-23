@@ -43,6 +43,11 @@ function fold(lines: readonly string[]): readonly DisplayUnit[] {
 
 const thinkings = (units: readonly DisplayUnit[]) => units.flatMap((unit) => (unit.kind === "assistant" ? unit.blocks.filter((block) => block.type === "thinking") : []));
 
+it.each([false, true])("渡し直しただけのシークレットの知らせは出さず、初めてのものと CLI を入れられなかったものは出す（切り替え %s、#2032）", (detail) => {
+  const unit = (key: string, names: string[], missing: string[]): DisplayUnit => ({ kind: "secrets_notice", key, at: null, text: "見本", names, missing, source: { lines: [0] } });
+  expect(shownUnits([unit("new", ["ACME_TOKEN"], []), unit("again", [], []), unit("cli", [], ["aws"])], detail).map(({ key }) => key)).toEqual(["new", "cli"]);
+});
+
 describe("shownUnits の既定（切り替えを入れていない）", () => {
   it("内訳に近い見本の会話ログで、描く単位の数が、内部の行と思考の行を除いた会話ログから作った単位の数と同じになる", () => {
     const lines = sampleLog();

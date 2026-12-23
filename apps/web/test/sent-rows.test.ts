@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import type { MessageKey } from "../src/i18n/translate.ts";
 import type { LocalInput } from "../src/screens/local/question-answer.tsx";
 import { arrangeFlow, placeSent, type SentContext } from "../src/screens/local/sent-rows.ts";
@@ -35,6 +36,19 @@ describe("placeSent", () => {
   it("「会話に対処を頼む」の文は、末尾の行にも出所を持ち、人の文には持たせない（#1085）", () => {
     const asked = { ...input(1, "pending"), origin: "ask_conversation" } as LocalInput;
     expect(placeSent([], [asked, input(2, "pending")], false, null, context()).tail.map((row) => row.origin)).toEqual(["ask_conversation", undefined]);
+  });
+
+  it("シークレットを渡した知らせは、人に見せるものを持つ。渡し直しただけの知らせは並べず、読むのがいつかの注記は人の文に添える（#2032）", () => {
+    const given = (n: number, again: boolean, state = "pending") => ({ ...input(n, state), origin: "secrets_given", answers: [secretsNoticeText([{ name: "ACME_TOKEN", kind: "env", again }], [])] }) as LocalInput;
+    const { tail } = placeSent([], [input(1, "pending"), given(2, false), given(3, true)], false, null, context({ working: true }));
+    expect(tail.map((row) => [row.notice?.names, row.mark.note])).toEqual([
+      [undefined, "local.message.delay.working"],
+      [["ACME_TOKEN"], null],
+    ]);
+    // 会話ログに載れば、末尾の行をやめる
+    const read = given(2, false, "delivered");
+    const unit: DisplayUnit = { kind: "secrets_notice", key: "u-n", at: "2026-01-02T00:00:01.000Z", text: read.answers[0]!, names: ["ACME_TOKEN"], missing: [], source: { lines: [0] } };
+    expect(placeSent([unit], [read], false, null, context()).tail).toEqual([]);
   });
 
   it("会話に載った文は末尾に並べず、載った発言に同じ鍵と読んだ印を添える", () => {
