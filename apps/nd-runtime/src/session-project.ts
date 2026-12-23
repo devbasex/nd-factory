@@ -38,7 +38,7 @@ export function projectContext(project: SessionProject): string {
   const plan = project.consultation
     ? "これは相談なので、ndf supervisor の計画へは加えない。"
     : subs
-      ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。"
+      ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加えてよい。サブリポジトリで流してよいのは、利用者が求めたものと、主リポジトリの開発・運用に必要なものだけである。どちらでもない改善は、見つけても起票も着手もしない。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。"
       : null;
   return [
     `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,

@@ -137,6 +137,7 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
           </li>
         ))}
       </ul>
+      {owner || sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.subNote")}</p> : null}
       {owner && sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.removeNote")}</p> : null}
       {owner ? (
         <AddRepository key={project.team_id} project={project} registered={repositories} action={action} client={client} io={io} returnTo={returnTo} />

@@ -3302,16 +3302,18 @@ describe("session.sh", () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` を打った場所と引数を joined に残す ndf で、project の手順を打ち、計画へ加えたリポジトリの場所と引数を返す */
-    const joined = async (status: object, more: { consultation?: boolean; gh?: string } = {}): Promise<string[]> => {
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る */
+    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
       await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
       return (await readFile(join(root, "joined"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
     };
+    /** 計画へ加えたリポジトリの場所と引数 */
+    const joined = async (...args: Parameters<typeof calls>): Promise<string[]> => (await calls(...args)).filter((line) => line.includes(" supervisor --detach"));
     const RUNNING = { state: "running", runner: { pid: 7 } };
     /** 計画にあるリポジトリ（ndf supervisor --status の metrics.repos の要素の形） */
     const planned = (name: string) => ({ repo: `<root>/${name}`, priority: 1, scope: null });
@@ -3319,6 +3321,19 @@ describe("session.sh", () => {
 
     it("project: 回っている計画に無い、取得してあるサブリポジトリを、流してよい範囲を付けて計画へ加え、計画にある主リポジトリは加え直さない（#1161）", async () => {
       expect(await joined({ metrics: { ...RUNNING, repos: WEB } })).toEqual([`${join(root, "plugins")} supervisor --detach --scope label:nd-factory-needs`, `${join(root, "docs")} supervisor --detach --scope label:nd-factory-needs`]);
+    });
+
+    const marked = (name: string) => `${join(root, name)} settings set queue.sub_repository true --scope local --by nd-factory`;
+    const added = (name: string) => `${join(root, name)} supervisor --detach --scope label:nd-factory-needs`;
+    it.each([
+      ["NDF にサブリポジトリとして扱うよう伝えてから計画へ加える", false],
+      ["サブリポジトリの設定を知らない版の NDF でも、範囲を付けて計画へ加える", true],
+    ])("project: %s（#2194）", async (_name, old) => {
+      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, { old })).toEqual([marked("plugins"), added("plugins"), marked("docs"), added("docs")]);
+    });
+
+    it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
+      expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } })).toEqual([marked("plugins"), marked("docs")]);
     });
 
     it("project: 計画に無い主リポジトリは、範囲を付けずに計画へ加える", async () => {
