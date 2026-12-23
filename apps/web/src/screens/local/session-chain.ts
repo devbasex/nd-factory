@@ -76,6 +76,12 @@ export function conversationWith<T extends Omit<Conversation, "expired">>(conver
   return conversations.find(({ row, earlier }) => has(row) || earlier.some(has)) ?? conversations.find(({ row, earlier }) => [...earlier, row].some((one) => here(one) && one.continues === place.session_id));
 }
 
+/** その ID の会話とつながる、今の（最も新しい）会話の場所。一覧に無ければ、その会話のまま */
+export function currentPlaceOf<T extends Omit<Conversation, "expired">>(conversations: readonly T[], place: Place): Place {
+  const { machine_id, container_id, session_id } = conversationWith(conversations, place)?.row ?? place;
+  return { machine_id, container_id, session_id };
+}
+
 // ---- 読み出し ----
 
 /** 会話 1 つ分の連番の幅。連番は受けた時刻のミリ秒から始まるので、これに届かない */
@@ -96,6 +102,8 @@ export type ChainReader = {
   recentIds(count: number): readonly string[];
   /** その連番の会話より前に会話があるか */
   hasBefore(seq: number | null): boolean;
+  /** その連番の会話のつながりを受けているか。端末の写しの分は、つながりを受けるまで古い方へ読めない */
+  isLinked(seq: number | null): boolean;
   older(cursor: number | null): Promise<MessagePage<ChainMessage>>;
   /** stale は、読み終えた前の会話に後から届いた分があること（最新のページから読み直す） */
   newer(cursor: number): Promise<MessagePage<ChainMessage> | { kind: "stale" }>;
@@ -146,6 +154,7 @@ export function createChainReader(readOne: ReadOne, openedId: string): ChainRead
     readIds: () => [...links].reverse().flatMap((link) => (link === last() || read.has(link.sessionId) ? [link.sessionId] : [])),
     recentIds: (count) => links.slice(-count).map((link) => link.sessionId),
     hasBefore: (seq) => seq !== null && links[0]!.order < orderOf(seq),
+    isLinked: (seq) => seq === null || links.some((link) => link.order === orderOf(seq)),
     async older(cursor) {
       const from = cursor === null ? last().order : orderOf(cursor);
       // 端末の写しの分で、つながりをまだ受けていない
