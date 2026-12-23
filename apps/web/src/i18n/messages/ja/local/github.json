@@ -22,7 +22,15 @@
       "discard": "出さない",
       "settled": "回答した GitHub への書き込み（{{count}} 件）",
       "grantRow": "{{repository}} への書き込み",
-      "publicationRow": "{{repository}} へ出す文",
+      "issueRow": "{{repository}} へ出す Issue「{{title}}」",
+      "commentRow": "{{repository}} の #{{number}} へ出すコメント",
+      "check": "GitHub で確認する",
+      "posted": "出ていた",
+      "postedLabel": "出ていた: {{name}}",
+      "notPosted": "出ていなかった",
+      "notPostedLabel": "出ていなかった: {{name}}",
+      "postedNote": "「出しました」に直しました",
+      "notPostedNote": "回答待ちに戻しました。文を読んで、もう一度出せます",
       "open": "GitHub で開く",
       "failed": "回答を送れませんでした。もう一度押してください",
       "allowedNote": "許可しました",
@@ -34,12 +42,13 @@
         "denied": "断りました",
         "sending": "送信中",
         "sent": "出しました",
-        "failed": "出せませんでした"
+        "failed": "出せませんでした",
+        "unknown": "出せたか不明"
       },
       "problems": {
         "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。もう一度 AI に頼んでください",
         "failed": "GitHub が受け付けませんでした。PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
-        "unknown": "出せたかを確認できませんでした。二重に出さないよう、自動ではやり直しません。GitHub で確認してください"
+        "unknown": "出せたかを確認できませんでした。下のリンクで GitHub を見て、出ていたかどうかを選んでください。選ぶまで、もう一度は出しません"
       }
     }
   }

@@ -39533,7 +39533,9 @@
           "type": "string",
           "enum": [
             "allow",
-            "deny"
+            "deny",
+            "posted",
+            "not_posted"
           ]
         },
         "read": {

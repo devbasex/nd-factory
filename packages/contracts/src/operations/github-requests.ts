@@ -47,9 +47,10 @@ export const GITHUB_REQUEST_OPERATIONS = [
   }),
   // 依頼に答える。書き込み先の許可は、後から allow と deny を入れ替えられる。公開の文は、本人が読んだ公開の範囲と文を read に入れて allow し、
   // read の文だけを出す（直した文も本人が読んだ文）。同じ答えをもう一度送っても変わらない。
+  // posted と not_posted は、出せたか分からない公開の文（problem が unknown）を本人が GitHub で確かめた答え。posted は sent にし、not_posted は asked に戻して、もう一度の確定を待つ。
   // read_changed は、読んだ公開の範囲か宛先（文の種類と番号）が依頼と違う。publication_blocked は、ndf-home の名前か URL か、秘密の形の文字がある
   human("github_requests.answer", ["F43"], "github_requests.list", {}, {
-    item: z.strictObject({ ...TARGET, request_id: githubRequestRow.shape.request_id, decision: z.enum(["allow", "deny"]), read: z.strictObject({ visibility: githubRequestRow.shape.visibility, publication: githubPublication }).nullable() }),
+    item: z.strictObject({ ...TARGET, request_id: githubRequestRow.shape.request_id, decision: z.enum(["allow", "deny", "posted", "not_posted"]), read: z.strictObject({ visibility: githubRequestRow.shape.visibility, publication: githubPublication }).nullable() }),
     sameTarget: ["request_id"],
     result: okItem(request),
     reasons: [

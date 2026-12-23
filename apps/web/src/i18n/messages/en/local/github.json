@@ -22,7 +22,15 @@
       "discard": "Don't post",
       "settled": "Answered GitHub writes ({{count}})",
       "grantRow": "Writing to {{repository}}",
-      "publicationRow": "Text for {{repository}}",
+      "issueRow": "Issue for {{repository}}: {{title}}",
+      "commentRow": "Comment on {{repository}} #{{number}}",
+      "check": "Check on GitHub",
+      "posted": "It was posted",
+      "postedLabel": "It was posted: {{name}}",
+      "notPosted": "It was not posted",
+      "notPostedLabel": "It was not posted: {{name}}",
+      "postedNote": "Marked as posted",
+      "notPostedNote": "Waiting for your answer again. Read the text to post it once more",
       "open": "Open on GitHub",
       "failed": "Could not send the answer. Try again",
       "allowedNote": "Allowed",
@@ -34,12 +42,13 @@
         "denied": "Declined",
         "sending": "Sending",
         "sent": "Posted",
-        "failed": "Could not post"
+        "failed": "Could not post",
+        "unknown": "Not sure if posted"
       },
       "problems": {
         "repository_changed": "Not posted, because the repository or its visibility changed after you read it. Ask the AI again",
         "failed": "GitHub did not accept it. Check the permissions of the GitHub account on the PC, then ask the AI again",
-        "unknown": "Could not confirm whether it was posted. To avoid posting twice, it is not retried automatically. Check on GitHub"
+        "unknown": "Could not confirm whether it was posted. Open the link below and choose whether it is on GitHub. It is not posted again until you choose"
       }
     }
   }

@@ -16,7 +16,8 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 
 type Request = ListRow<"github_requests.list">;
 type Publishing = Request & { publication: GithubPublication };
-type Answer = (request: Request, decision: "allow" | "deny", read: { visibility: Request["visibility"]; publication: GithubPublication } | null) => void;
+type Decision = "allow" | "deny" | "posted" | "not_posted";
+type Answer = (request: Request, decision: Decision, read: { visibility: Request["visibility"]; publication: GithubPublication } | null) => void;
 
 /** 依頼と、出した結果を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
@@ -31,11 +32,23 @@ const STATES: Record<Request["state"], { tone: Tone; labelKey: MessageKey }> = {
   sent: { tone: "done", labelKey: "local.github.states.sent" },
   failed: { tone: "failed", labelKey: "local.github.states.failed" },
 };
+/** 出せたか分からない文の印。出せなかった文と分ける */
+const UNKNOWN: (typeof STATES)[Request["state"]] = { tone: "waiting", labelKey: "local.github.states.unknown" };
+const DONE_NOTES: Record<Exclude<Decision, "allow">, MessageKey> = { deny: "local.github.deniedNote", posted: "local.github.postedNote", not_posted: "local.github.notPostedNote" };
+/** 題で絞る検索の語の長さ。GitHub の検索の上限（256 文字）に収める */
+const SEARCH_MAX = 200;
 const PROBLEMS: Record<NonNullable<Request["problem"]>, MessageKey> = {
   repository_changed: "local.github.problems.repository_changed",
   failed: "local.github.problems.failed",
   unknown: "local.github.problems.unknown",
 };
+
+/** 出たかを確かめる先。Issue なら題で絞った一覧、コメントなら宛先 */
+function placeOf(repository: string, publication: GithubPublication): string {
+  const issues = `https://github.com/${repository}/issues`;
+  if (publication.action === "comment") return `${issues}/${publication.number}`;
+  return `${issues}?${new URLSearchParams({ q: `is:issue in:title "${publication.title.replaceAll('"', " ").slice(0, SEARCH_MAX)}"` })}`;
+}
 
 const isPublishing = (request: Request): request is Publishing => request.publication !== null;
 
@@ -61,7 +74,7 @@ export function GithubRequests({ client, io, machineId, sessionId, returnTo }: P
       "github_requests.answer",
       { request_id: request.request_id, decision, read: seen },
       { ids: { machine_id: machineId, session_id: sessionId } },
-      decision === "deny" ? "local.github.deniedNote" : seen === null ? "local.github.allowedNote" : "local.github.publishNote",
+      decision !== "allow" ? DONE_NOTES[decision] : seen === null ? "local.github.allowedNote" : "local.github.publishNote",
     );
   if (requests.length === 0) return null;
   const online = io.online();
@@ -74,7 +87,7 @@ export function GithubRequests({ client, io, machineId, sessionId, returnTo }: P
       <AskDialog action={action} />
       {asked.map((request) => (isPublishing(request) ? <PublicationCard key={request.request_id} request={request} {...shared} /> : <GrantCard key={request.request_id} request={request} {...shared} />))}
       {settled.length === 0 ? null : (
-        <details className="nd-github-request" data-part="github-settled">
+        <details className="nd-github-request" data-part="github-settled" open={settled.some((request) => request.problem === "unknown")}>
           <summary>{t("local.github.settled", { count: settled.length })}</summary>
           <ul>
             {settled.map((request) => (
@@ -145,22 +158,36 @@ function PublicationCard({ request, action, online, answer }: CardProps<Publishi
 // 答えた後の 1 件。書き込み先の許可は、許可と取り消しを入れ替えられる。断った文は出し直せない（AI がもう一度頼む）
 function Settled({ request, action, online, answer }: CardProps<Request>) {
   const { t } = useI18n();
-  const { repository, state, url, problem } = request;
+  const { repository, state, url, problem, publication } = request;
+  const name = publication === null ? t("local.github.grantRow", { repository }) : publication.action === "issue" ? t("local.github.issueRow", { repository, title: publication.title }) : t("local.github.commentRow", { repository, number: publication.number });
   const flip = state === "allowed" ? "deny" : "allow";
   return (
     <li data-state={state}>
-      <StatusBadge {...STATES[state]} /> <span className="nd-plain">{t(request.publication === null ? "local.github.grantRow" : "local.github.publicationRow", { repository })}</span>{" "}
+      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state])} /> <span className="nd-plain">{name}</span>{" "}
       {url === null ? null : (
         <a href={url} target="_blank" rel="noopener noreferrer">
           {t("local.github.open")}
         </a>
       )}
-      {request.publication === null ? (
+      {publication === null ? (
         <Button needsConnection={!online} disabled={action.busy} aria-label={t(flip === "deny" ? "local.github.revokeLabel" : "local.github.allowLabel", { repository })} onClick={() => answer(request, flip, null)}>
           {t(flip === "deny" ? "local.github.revoke" : "local.github.allow")}
         </Button>
       ) : null}
       {problem === null ? null : <p className="nd-error">{t(PROBLEMS[problem])}</p>}
+      {problem !== "unknown" || publication === null ? null : (
+        <p>
+          <a href={placeOf(repository, publication)} target="_blank" rel="noopener noreferrer">
+            {t("local.github.check")}
+          </a>{" "}
+          <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.postedLabel", { name })} onClick={() => answer(request, "posted", null)}>
+            {t("local.github.posted")}
+          </Button>{" "}
+          <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.notPostedLabel", { name })} onClick={() => answer(request, "not_posted", null)}>
+            {t("local.github.notPosted")}
+          </Button>
+        </p>
+      )}
     </li>
   );
 }
