@@ -1094,9 +1094,14 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(host.querySelector('[data-part="ndf-auth-login"] input')).not.toBeNull());
     // 「登録」と「キャンセル」は同じ行に並べる
     expect([...host.querySelectorAll('[data-part="ndf-auth-login"] > .nd-auth-actions button')].map((e) => e.textContent)).toEqual(["登録", "キャンセル"]);
-    typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
+    const code = host.querySelector<HTMLInputElement>('[data-part="ndf-auth-login"] input')!;
+    typeInto(code, PLAIN);
+    // 見せたまま送っても、送った後は伏せた空の欄に戻る
+    click(host.querySelector(".nd-secret-input > button"));
+    expect(code.type).toBe("text");
     click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.code")).toBeDefined());
+    expect([code.type, code.value]).toEqual(["password", ""]);
     const sent = calls.find((c) => c.name === "ndf_auth_logins.code")!.item;
     expect(sent).toMatchObject({ machine_id: MACHINE, login_id: LOGIN });
     expect(JSON.stringify(calls)).not.toContain(PLAIN);
