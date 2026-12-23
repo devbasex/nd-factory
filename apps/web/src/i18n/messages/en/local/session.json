@@ -20,6 +20,7 @@
       "unit": {
         "human": "Human message",
         "agent": "Request from nd-factory",
+        "session": "Request from another session",
         "assistant": "AI response",
         "tool": "Tool result",
         "system": "System",

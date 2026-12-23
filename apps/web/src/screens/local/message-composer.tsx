@@ -109,6 +109,8 @@ export type MessageComposerProps = {
 /** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
 const TOUCH = "(pointer: coarse) and (hover: none)";
 
+const isFromSession = (input: LocalInput): boolean => input.origin === "session_message";
+
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
@@ -253,7 +255,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     setWithdrawing(input.state === "pending");
     // 画像は取り下げると一時置き場からも消えるので、欄へは戻せない
     withdraw(input.input_id, input.images === undefined ? done : "local.message.image.notReturned", () => {
-      if (input.answers.length > 0) setText((last) => appendTo(last, input.answers.join("\n")));
+      // 別のセッションから届いた文は人の文でないので、欄へ戻さない
+      if (input.answers.length > 0 && !isFromSession(input)) setText((last) => appendTo(last, input.answers.join("\n")));
       box.current?.focus({ preventScroll: true });
     });
   };
@@ -293,8 +296,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     if (input.state === "failed") {
       return (
         <div className="nd-sent-actions">
-          {/* 停止中は、戻す欄が無い */}
-          {stopped ? null : (
+          {/* 停止中は、戻す欄が無い。別のセッションから届いた文は、人の文として送り直させない */}
+          {stopped || isFromSession(input) ? null : (
             <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
               {t("local.message.resend")}
             </Button>
