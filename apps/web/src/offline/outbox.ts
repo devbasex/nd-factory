@@ -1,5 +1,5 @@
 import type { Clock } from "@nd-factory/core/clock";
-import type { IDBPTransaction } from "idb";
+import type { IDBPObjectStore } from "idb";
 import { seal, tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type DeviceSchema, type HeldRow, type HoldReason, nextSeq, type OutboxRow, readOwner } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sameRow } from "./guarded-commit.ts";
@@ -72,7 +72,9 @@ export class SessionChangedError extends Error {
 }
 
 // 送る列と保留の両方を書けるトランザクション（照合した書き込みと、送る列だけを書く書き込みのどちらでもよい）
-type QueueTx = Pick<IDBPTransaction<DeviceSchema, ("outbox" | "held")[], "readwrite">, "objectStore">;
+// 使う操作だけに絞る。ストアの transaction まで含めると、触れるストアの一覧の型も比べ、検査するファイルの構成しだいで代入を断られる
+type QueueStore<Name extends "outbox" | "held"> = Pick<IDBPObjectStore<DeviceSchema, Name[], Name, "readwrite">, "get" | "put" | "delete">;
+type QueueTx = { objectStore<Name extends "outbox" | "held">(name: Name): QueueStore<Name> };
 
 // 同じ答えの件を送る列から、無ければ保留から消す。どちらかから消したら真
 async function removeRow(tx: QueueTx, answerTag: string): Promise<boolean> {

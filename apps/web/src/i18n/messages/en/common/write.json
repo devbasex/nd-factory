@@ -1,0 +1,108 @@
+{
+  "held": {
+    "title": "Operations that were not sent",
+    "discard": "Discard",
+    "discardTitle": "Discard this operation?",
+    "discardBody": "Discarding cannot be undone",
+    "unreadable": "The content cannot be read",
+    "hidden": "The content is hidden because your access to the target cannot be confirmed",
+    "discardFailed": "Could not discard",
+    "kind": {
+      "queued": "Saved to send",
+      "confirm": "Waiting for confirmation",
+      "direct": "Sent while online"
+    },
+    "reason": {
+      "unmigrated": "The app was updated and this can no longer be sent. Check the content and try again if needed",
+      "unreadable": "The content cannot be read, so it cannot be sent",
+      "revoked": "Not sent because you no longer have access",
+      "transfer-unavailable": "Not sent because the transfer can no longer be accepted",
+      "expired": "Not sent because it expired or could not be confirmed to be within the time limit. Please try again",
+      "restored": "Operations made before signing out or switching accounts were not sent. Check the current state and try again if needed",
+      "unknown-result": "The result could not be confirmed. Check the current state and try again if needed",
+      "rejected": "The server did not accept it. Check the content and try again if needed"
+    },
+    "sent": "What was sent",
+    "answered": "Confirmed answer",
+    "open": "Open the target",
+    "items": {
+      "title": "Request",
+      "project": "Project",
+      "kind": "Kind",
+      "pressedAt": "Pressed at"
+    },
+    "noTitle": {
+      "unchecked": "The request title is not shown because the result has not been checked yet",
+      "unreadable": "The request title is not shown because the request could not be read. You may have lost access, or the connection failed"
+    },
+    "check": {
+      "answered": "A different answer was confirmed. Check the confirmed answer",
+      "withdrawn": "The request was withdrawn, so the answer is not used",
+      "waiting": "The answer did not arrive. Open the request and answer again"
+    }
+  },
+  "write": {
+    "check": {
+      "list": {
+        "team": {
+          "found": "A team named \"{{name}}\" was created {{when}}",
+          "foundNoTime": "A team named \"{{name}}\" already exists",
+          "body": "Open that team, or create another team with the same name",
+          "open": "Open that team",
+          "another": "Create another",
+          "unreadableTitle": "Could not read the team list to check for a team with the same name",
+          "unreadableBody": "Reading the list failed. If you have not created a team with this name before, you can create it",
+          "send": "Create"
+        },
+        "project": {
+          "found": "A project named \"{{name}}\" was created {{when}}",
+          "foundNoTime": "A project named \"{{name}}\" already exists in this team",
+          "body": "Open that project, or create another project with the same name",
+          "open": "Open that project",
+          "another": "Create another",
+          "unreadableTitle": "Could not read the project list to check for a project with the same name",
+          "unreadableBody": "Reading the list failed. If you have not created a project with this name before, you can create it",
+          "send": "Create"
+        },
+        "invitation": {
+          "found": "An invitation to \"{{name}}\" was sent {{when}}",
+          "foundNoTime": "An invitation to \"{{name}}\" is still waiting to be accepted",
+          "body": "Choose whether to send another invitation to the same address",
+          "open": "Open the invitations",
+          "another": "Send another",
+          "unreadableTitle": "Could not read the invitation list to check for an invitation to the same address",
+          "unreadableBody": "Reading the list failed. If you have not invited this address before, you can send it",
+          "send": "Send"
+        }
+      },
+      "twice": {
+        "title": "This screen cannot check whether you already did this",
+        "send": "Send",
+        "sessions_create": "If you pressed this before, two sign-in records will be created. Send?",
+        "login_links_create": "If you pressed this before, two login links will be created. Close the earlier link without using it. Send?",
+        "logins_create": "If you pressed this before, the same login will be linked twice. Send?",
+        "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
+        "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
+        "delegations_create": "If you pressed this before, the same personal access token will be created twice. Send?",
+        "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
+        "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",
+        "local_inputs_create": "If you pressed this before, the same answer will be sent twice. Send?",
+        "session_containers_create": "If you pressed this before, two sessions will start. Send?",
+        "ndf_auth_logins_create": "If you pressed this before, two sign-ins for the authentication will start. Send?",
+        "organizers_create": "If you pressed this before, the same consultation will be created twice. Send?",
+        "organizer_messages_create": "If you pressed this before, the same message will be sent twice. Send?",
+        "issue_requests_create": "If you pressed this before, the same issue request will be created twice. Send?",
+        "unknown": "If you pressed this before, this operation will happen twice. Send?",
+        "secret_transfers_create": "If you pressed this before, the same candidates will be registered twice. The second time is refused because the names exist. Send?"
+      }
+    },
+    "busy": "Another tab is checking the result of the same operation. Try again in a moment",
+    "resume": {
+      "note": "The result of the same operation sent earlier is not confirmed yet. Check it again, or send it as new",
+      "recheck": "Check again",
+      "anew": "Send as new",
+      "title": "The earlier operation may have arrived",
+      "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "screens": {
+    "documents": {
+      "footnotes": "脚注",
+      "contents": "この文書の見出し",
+      "neighbors": "前後の文書",
+      "previous": "前の文書",
+      "next": "次の文書",
+      "openGithub": "GitHub で開く",
+      "openFirst": "最初の文書を開く",
+      "empty": "文書がありません。プロジェクトの設定の「文書の場所」で、読むブランチと文書のフォルダーを確認してください",
+      "image": {
+        "none": "画像",
+        "open": "（画像を開く）"
+      },
+      "diagram": {
+        "alt": "図",
+        "drawing": "図を読み込んでいます",
+        "source": "ソースを表示",
+        "syntax": "この図は表示できませんでした。代わりにソースを表示しています",
+        "timeout": "時間内に図を表示できなかったため、代わりにソースを表示しています",
+        "unavailable": "図の表示に必要な部品を読み込めなかったため、代わりにソースを表示しています"
+      },
+      "list": {
+        "title": "文書の一覧",
+        "back": "セッションへ戻る",
+        "repository": "リポジトリ",
+        "missing": "{{title}}（このバージョンにはありません）",
+        "unlisted": "目次に無い文書",
+        "outlineError": "{{path}} の形が正しくないので、パスの順で並べています",
+        "truncated": "文書が多いため、一部だけを並べています。プロジェクトの設定で文書のフォルダーを絞ってください",
+        "untitled_one": "{{count}} 件は、ファイルの名前で表示しています",
+        "untitled_other": "{{count}} 件は、ファイルの名前で表示しています",
+        "changed": "変更あり",
+        "changesTruncated": "この Pull Request は変更が多いか更新の途中のため、「変更あり」の印と、文書のフォルダーの外の文書が一部欠けています"
+      },
+      "fromFork": "フォークからの Pull Request です。チームの外の人が書いた文書かもしれません",
+      "live": {
+        "start": "動かす",
+        "stop": "止める",
+        "caution": "この文書にはスクリプトが含まれています。書いた人を信用できるときだけ、動かしてください",
+        "running": "「{{title}}」が動いています",
+        "runningHelp": "この文書から、nd-factory の操作やほかの文書には届きません。リンクは、止めると開けます。表示が固まったら、このタブを開き直してください"
+      },
+      "view": {
+        "label": "HTML の表示",
+        "rendered": "表示",
+        "source": "ソース"
+      },
+      "ref": {
+        "title": "バージョンを選ぶ",
+        "kind": "指定方法",
+        "open": "このバージョンを読む",
+        "openDefault": "プロジェクトの設定のブランチで開く",
+        "kinds": {
+          "default": "設定のブランチの最新",
+          "branch": "ブランチ",
+          "tag": "タグ",
+          "pr": "Pull Request",
+          "commit": "コミット"
+        },
+        "values": {
+          "branch": "ブランチの名前",
+          "tag": "タグの名前",
+          "pr": "Pull Request の番号",
+          "commit": "コミットの SHA（40 文字）"
+        }
+      },
+      "search": {
+        "label": "このバージョンの文書を検索",
+        "submit": "検索",
+        "clear": "検索をクリア",
+        "count_one": "{{count}} 件の文書",
+        "count_other": "{{count}} 件の文書",
+        "truncated": "件数が多いため、一部だけを表示しています。語を追加して絞ってください",
+        "unsearched_one": "{{count}} 件は、本文の全体を検索できていません",
+        "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
+      },
+      "sources": {
+        "shared": "共有文書",
+        "repository": "リポジトリの文書"
+      },
+      "shared": {
+        "choose": "文書を一覧から選んでください",
+        "empty": "共有文書はまだありません。共有する文書は、プロジェクトの共有文書の置き場に保存されます",
+        "search": "共有文書を検索",
+        "old_one": "古い文書（90 日以上更新なし） {{count}} 件",
+        "old_other": "古い文書（90 日以上更新なし） {{count}} 件",
+        "truncated": "文書が多いため、新しいものだけを並べています",
+        "untitled_one": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "untitled_other": "{{count}} 件は、タイトルの代わりに文書の ID で表示しています",
+        "readers": "このプロジェクトのチームのメンバーと、GitHub で共有文書の置き場を読める人が読めます。修正は、この URL を会話に貼って依頼してください",
+        "version": "バージョン",
+        "latest": "{{time}}（最新）",
+        "pick": "バージョンを選んでください",
+        "past": "前のバージョンを読んでいます",
+        "openLatest": "最新のバージョンを開く",
+        "download": "ダウンロード",
+        "deletedHelp": "前のバージョンは、下で選ぶか、GitHub の履歴から読めます。パスワードなどの秘密を含んでいた場合は、削除だけでは不十分です。その秘密を無効にし、履歴も GitHub の手順で削除してください",
+        "history": "GitHub で履歴を開く",
+        "unsetHelp": "AI が作成した報告や比較を、チームで読めるようになります。チームのオーナーが、専用の非公開リポジトリを設定してください",
+        "settings": "プロジェクトの設定を開く",
+        "exposedTitle": "共有文書の置き場が、非公開（private）と確認できません",
+        "exposed": "{{repository}} は、チームの外の人も読める可能性があります。GitHub でリポジトリの公開範囲を確認し、非公開に戻してください",
+        "exposedOpen": "GitHub の設定を開く"
+      }
+    }
+  }
+}

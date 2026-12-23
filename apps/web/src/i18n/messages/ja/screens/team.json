@@ -1,0 +1,97 @@
+{
+  "screens": {
+    "team": {
+      "sections": {
+        "name": "名前",
+        "seats": "メンバー",
+        "invitations": "招待",
+        "projects": "プロジェクト",
+        "transfers": "受け入れ待ちの移管",
+        "create": "チームを作成"
+      },
+      "items": {
+        "noName": "表示名がありません（ID の末尾: {{id}}）",
+        "you": "あなた",
+        "addedAt": "参加日時",
+        "expires": "期限",
+        "from": "移管元: {{team}}",
+        "unread": "読めませんでした"
+      },
+      "roles": {
+        "owner": "オーナー",
+        "member": "メンバー"
+      },
+      "invitationStates": {
+        "pending": "承認待ち",
+        "accepted": "参加済み",
+        "withdrawn": "取り下げ済み",
+        "expired": "期限切れ"
+      },
+      "transferStates": {
+        "stopping": "停止処理中",
+        "waiting": "受け入れ待ち"
+      },
+      "empty": {
+        "invitations": "招待はありません",
+        "projects": "このチームのプロジェクトはありません",
+        "transfers": "受け入れ待ちの移管はありません"
+      },
+      "actions": {
+        "rename": "名前を変更",
+        "inviteAndCopy": "招待してリンクをコピー",
+        "toOwner": "オーナーにする",
+        "toMember": "メンバーにする",
+        "remove": "削除",
+        "withdraw": "取り下げる",
+        "accept": "受け入れる",
+        "createTeam": "チームを作成",
+        "create": "作成",
+        "createProject": "プロジェクトを作成",
+        "acceptInvitation": "招待を承認",
+        "copyLink": "リンクをコピー"
+      },
+      "remove": {
+        "title": "メンバーを削除しますか",
+        "body": "{{name}} をこのチームから削除します。このチームのプロジェクトを見られなくなります",
+        "givenSecrets": "このメンバーのセッションに渡したことのあるシークレットです。渡した値は取り戻せないので、元のサービスで新しい値に替えてください。動いているセッションは止まります"
+      },
+      "withdraw": {
+        "note": "取り下げた招待のリンクは使えなくなります。もう一度招待できます"
+      },
+      "invite": {
+        "body": "招待した人は、招待のリンクからこのチームに参加します"
+      },
+      "accept": {
+        "title": "移管を受け入れますか",
+        "body": "{{team}} の「{{project}}」を、このチームのプロジェクトにします"
+      },
+      "create": {
+        "title": "チームを作成",
+        "body": "作成した人がチームのオーナーになります"
+      },
+      "invitation": {
+        "title": "チームへの招待",
+        "body": "招待を承認すると、このチームに参加します",
+        "unusable": "この招待は使えません"
+      },
+      "states": {
+        "renamed": "名前を変更しました",
+        "roleChanged": "役割を変更しました",
+        "removed": "メンバーを削除しました",
+        "invited": "招待しました",
+        "invitedCopied": "招待しました。リンクをコピーしたので、相手に送ってください",
+        "invitedNotCopied": "招待しました。リンクをコピーできなかったので、招待の行の「リンクをコピー」を押してください",
+        "withdrawn": "招待を取り下げました",
+        "accepted": "移管を受け入れました",
+        "created": "チームを作成しました",
+        "joined": "チームに参加しました",
+        "linkCopied": "リンクをコピーしました",
+        "failed": "処理できませんでした",
+        "deleted": "チームを消しました"
+      },
+      "defaults": {
+        "name": "マイチーム"
+      }
+    }
+  }
+}

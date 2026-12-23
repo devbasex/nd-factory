@@ -1,0 +1,64 @@
+{
+  "local": {
+    "answer": {
+      "text": "Write another answer",
+      "send": "Send answer",
+      "withdraw": "Withdraw",
+      "pending": "Waiting to be sent to the machine",
+      "claimed": "Delivering to your machine",
+      "delivered": "Your local Claude Code received it",
+      "failed": "Not delivered. The question was answered in the terminal first or has closed",
+      "sent": "Answer sent",
+      "withdrawn": "Answer withdrawn",
+      "actionFailed": "Could not send",
+      "ask": "Ask about it",
+      "askDraft": "A question about \"{{question}}\": ",
+      "onTerminal": "Answer in the terminal on your machine",
+      "delegate": "Leave it to AI",
+      "delegated": "Leave it to AI (decide this yourself, and mark it as decided by AI)",
+      "step": "{{index}} / {{total}}",
+      "back": "Back one",
+      "next": "Next"
+    },
+    "ask": {
+      "read": "Read the decision material",
+      "decide": "What to decide",
+      "blocked": "Why this is asked",
+      "findings": "What was found",
+      "options": "Options and what each changes",
+      "recommended": "Recommended",
+      "recommendation": "Recommended: {{option}}",
+      "reason": "Why it is recommended",
+      "changesIf": "When the recommendation would change",
+      "reversible": "Can it be changed later",
+      "notTold": "Not given",
+      "compare": "Aspect",
+      "changes": "What changes",
+      "sample": "Example",
+      "evidenceKinds": {
+        "file": "File",
+        "issue": "Issue or PR",
+        "output": "Command output"
+      },
+      "command": "Command: {{command}}",
+      "clipped": "The excerpt was cut at the size limit",
+      "redacted": "Values that look like secrets were hidden",
+      "openGithub": "Open on GitHub",
+      "tabs": {
+        "label": "Decision material sections",
+        "overview": "Overview",
+        "compare": "Compare options",
+        "evidence": "Evidence"
+      },
+      "answer": "Reply",
+      "noOption": "No option (reply in text only)",
+      "note": "Reply text (optional)",
+      "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
+      "restartNote": "The conversation asks to restart this session. The session does not stop until you press Restart. It then prepares, stops, and resumes",
+      "restartDecline": "Do not restart",
+      "restartAccepted": "The restart has started",
+      "restartDeclined": "The session will not be restarted",
+      "answeredOption": "Chosen option"
+    }
+  }
+}

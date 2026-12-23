@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { RefText } from "../../ui/github-ref.tsx";
@@ -7,6 +7,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { ExcerptBody, isMarkdownEvidence } from "./document-content.tsx";
+import { SearchLink, usePlace } from "./place.tsx";
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。決めること・推奨・選択肢・読む資料は、
 // 先に出す 5 つの並び（decision-outline.tsx、#1488）が持つ。判断資料は概要・選択肢の比較・根拠の 3 つまでのタブで、どのタブと根拠を開くかは URL の値（tab・ev）で決める。
@@ -48,9 +49,9 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
     }
     if (hit.at > 0) parts.push(<RefText key={key++} text={rest.slice(0, hit.at)} />);
     parts.push(
-      <Link key={key++} className="nd-inline" to={{ search: hrefOf(hit.index) }} data-evidence-link={hit.index}>
+      <SearchLink key={key++} className="nd-inline" search={hrefOf(hit.index)} data-evidence-link={hit.index}>
         {hit.ref}
-      </Link>,
+      </SearchLink>,
     );
     rest = rest.slice(hit.at + hit.ref.length);
   }
@@ -59,17 +60,17 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
 
 /** 文の中の根拠の場所と PR・Issue の参照をリンクにした文。先に出す 5 つの並び（decision-outline.tsx）が、元の質問の文に使う */
 export function AskText({ text, ask }: { text: string; ask: Ask }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   return <Linked text={text} ask={ask} hrefOf={(index) => evidenceSearch(search, index)} />;
 }
 
 /** 根拠の抜粋を「根拠」のタブで開くリンク。先に出す 5 つの並びの読む資料が使う（#1506） */
 export function EvidenceLink({ index, children }: { index: number; children: ReactNode }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   return (
-    <Link to={{ search: evidenceSearch(search, index) }} data-evidence-link={index}>
+    <SearchLink search={evidenceSearch(search, index)} data-evidence-link={index}>
       {children}
-    </Link>
+    </SearchLink>
   );
 }
 
@@ -207,7 +208,7 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
  */
 export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: boolean }) {
   const { t } = useI18n();
-  const { search } = useLocation();
+  const { pathname, search } = usePlace();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
   const hrefOf: EvidenceHref = (index) => evidenceSearch(search, index);
@@ -225,7 +226,7 @@ export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: bool
     <>
       <div className="nd-modes nd-tabs" role="group" aria-label={t("local.ask.tabs.label")}>
         {tabs.map((name) => (
-          <button key={name} type="button" aria-pressed={name === tab} onClick={() => void navigate({ search: tabSearch(name) }, { replace: true })}>
+          <button key={name} type="button" aria-pressed={name === tab} onClick={() => void navigate({ pathname, search: tabSearch(name) }, { replace: true })}>
             {name === "evidence" ? `${t("local.ask.tabs.evidence")} ${ask.evidence.length}` : t(`local.ask.tabs.${name}`)}
           </button>
         ))}

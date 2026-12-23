@@ -116,6 +116,20 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   expect(await smallTargets(page)).toEqual([]);
 });
 
+// 作り物の API は、Web Push を On・Slack を Off で返す
+test("R14 の通知先は、トグルが Off の種類の行にだけ「この環境では止めています」と出し、テスト送信を押せない（#1753）", async ({ page }) => {
+  await page.goto(`${DUMMY}/me?item=notifications`);
+  const section = page.locator('main [data-part="notification-targets"]');
+  const [device, slack] = [section.locator("[data-target]").filter({ hasText: "ab01" }), section.locator("[data-target]").filter({ hasText: "ab02" })];
+  await expect(slack.getByText("この環境では止めています")).toBeVisible();
+  await expect(slack.getByRole("button", { name: "テスト送信", exact: true })).toBeDisabled();
+  await expect(device).toContainText("送れます");
+  await expect(device).not.toContainText("この環境では止めています");
+  await expect(device.getByRole("button", { name: "テスト送信", exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
 test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
   test.skip(unserved("delegations.list"), "サーバーの側ができるまで出さない（#11）");
   await page.goto(`${DUMMY}/me?item=delegations`);

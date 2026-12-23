@@ -44,7 +44,7 @@ export function ActionNote({ action: { note }, part = "note" }: { action: Settin
   const { t } = useI18n();
   return note === null ? null : (
     <p className={note.alert ? "nd-error" : "nd-note"} role={note.alert ? "alert" : "status"} data-part={part}>
-      {t(note.key)}
+      {t(note.key, note.params)}
     </p>
   );
 }

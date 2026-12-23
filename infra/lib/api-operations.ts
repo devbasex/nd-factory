@@ -15,6 +15,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
@@ -66,6 +67,9 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "secret_scans.create",
   "secret_transfers.list",
   "secret_transfers.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.revert",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）と、クラウドの連携（#1019）
@@ -117,5 +121,5 @@ export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.cr
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
-export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
 export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

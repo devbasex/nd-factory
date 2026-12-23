@@ -7,7 +7,7 @@ import { Network, subnetMask } from "../lib/network.ts";
 import { ProgressDb } from "../lib/progress-db.ts";
 import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
 
-// インフラの 3 つの部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack.test.ts が照らす
+// インフラの 3 つの部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack/ のテストが照らす
 
 const NAMES = appResourceNames(BASE_SETTINGS);
 

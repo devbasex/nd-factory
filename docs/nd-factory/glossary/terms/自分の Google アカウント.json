@@ -1,0 +1,6 @@
+{
+  "term": "自分の Google アカウント",
+  "context": "project",
+  "meaning": "プロジェクトの設定のうち、その人のセッションで使う Google アカウント・サービス・読み書き・Gmail のラベルを決める所。決めた本人にだけ見え、初めは使わない",
+  "source": "docs/nd-factory/google-account.md"
+}

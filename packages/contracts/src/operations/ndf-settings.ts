@@ -33,7 +33,7 @@ const VALUES: NdfSettingValue[] = [
     path: ".ndf/project.json",
     merged: [],
     unused: [
-      { ...fromDefault, value: "350000", reason: "overridden" },
+      { ...fromDefault, value: "450000", reason: "overridden" },
       { scope: "user", value: "300000", path: "~/.config/ndf/settings/user.json", reason: "overridden" },
       { scope: "pc", value: "250000", path: "~/.config/ndf/settings/pc.json", reason: "overridden" },
     ],

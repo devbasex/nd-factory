@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
@@ -20,6 +20,7 @@ import { usePanelWidth } from "./local/panel-width.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
+import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
@@ -381,7 +382,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const open = useMarkRead(writer, unread);
 
   const feed = useContext(SessionFeedContext);
-  const { pathname, search } = useLocation();
+  const { pathname, search } = usePlace();
   const navigate = useNavigate();
   const value = valueOf(read);
   const items = feed.bell ?? [];
@@ -404,17 +405,21 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const hrefOf = (key: string | null): string => itemSearch(search, key);
   const textOf = (entry: Entry): string => entryTitle(entry, questions, t);
   const [notice, setNotice] = useState<string | null>(null);
+  // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
+  const lastOrder = useRef<readonly string[]>([]);
+  if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
   // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
   const advance = (entry: Entry, message: MessageKey) => {
     const marks = new Map(answered).set(entry.key, entry.mark);
-    const index = shownWaiting.findIndex((row) => row.key === entry.key);
-    const left = (row: Entry | undefined) => row !== undefined && row.key !== entry.key && marks.get(row.key) !== row.mark;
-    const next = index < 0 ? undefined : (shownWaiting.slice(index + 1).find(left) ?? shownWaiting.slice(0, index).findLast(left));
+    const order = lastOrder.current;
+    const index = order.indexOf(entry.key);
+    const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
+    const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
     setAnswered(marks);
     setNotice(t(message, { title: textOf(entry) }));
     read.reload();
     feed.reload();
-    void navigate({ pathname, search: hrefOf(next?.key ?? null) }, { replace: true });
+    void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
   const detail = useRef<HTMLElement>(null);
   const detailWidth = usePanelWidth()("waiting");
@@ -472,9 +477,9 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
         {selectedKey === null ? null : (
           <section ref={detail} id={DETAIL_ID} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
             <p className="nd-waiting-back">
-              <Link className="nd-link-block" to={{ search: hrefOf(null) }}>
+              <SearchLink className="nd-link-block" search={hrefOf(null)}>
                 {t("screens.approvals.detail.back")}
-              </Link>
+              </SearchLink>
             </p>
             {selected === null ? (
               // 読めていない間は、もう待っていないと言わない
@@ -508,7 +513,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
   const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
-      <Link className="nd-queue-row" to={{ search: to }} onClick={onOpen} aria-current={current ? "true" : undefined}>
+      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} aria-current={current ? "true" : undefined}>
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>
@@ -536,7 +541,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         <span className="nd-note nd-waiting-blocks" data-part="blocks">
           {t(entry.blocks)}
         </span>
-      </Link>
+      </SearchLink>
     </li>
   );
 }

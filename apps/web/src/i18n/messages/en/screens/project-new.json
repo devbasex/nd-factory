@@ -1,0 +1,57 @@
+{
+  "screens": {
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App installations",
+        "repositories": "Repositories"
+      },
+      "items": {
+        "team": "Team to assign",
+        "primary": "Primary",
+        "sub": "Sub",
+        "primaryOf": "Primary of {{project}}"
+      },
+      "installationStates": {
+        "active": "Available",
+        "suspended": "Suspended"
+      },
+      "empty": {
+        "installations": "The GitHub App is not installed for this team",
+        "unlinked": "“{{team}}” is not connected to the GitHub App yet",
+        "repositories": "The GitHub App has no repositories available to “{{team}}”",
+        "primary": "Every repository available to “{{team}}” is already the primary of another project. Within a team, a repository can be the primary of only one project",
+        "places": "Every repository available to “{{team}}” is a location for shared documents and cannot be registered. Add another repository, or change the location for shared documents in the project settings",
+        "primaryOrPlaces": "Every repository available to “{{team}}” is already the primary of another project or a location for shared documents. Add another repository, or change the location for shared documents in the project settings"
+      },
+      "memberNote": "Ask a team owner to create the project",
+      "actions": {
+        "create": "Create",
+        "addRepositories": "Add repositories through the GitHub App",
+        "createIn": "Create in “{{team}}”"
+      },
+      "states": {
+        "failed": "Could not create"
+      },
+      "github": {
+        "title": "Connect the GitHub App",
+        "lead": "Install the GitHub App on an account or organization, then choose the repositories this team uses",
+        "install": "Install the GitHub App",
+        "connect": "Connect an installed App",
+        "leaving": "Opening GitHub",
+        "choose": "Choose the repositories this team uses",
+        "allow": "Repositories of {{account}}",
+        "link": "Connect the chosen repositories",
+        "linked": "GitHub App connected",
+        "cancelled": "The confirmation on GitHub was not completed. Start again",
+        "requested": "An organization admin has been asked to approve the GitHub App. After approval, choose “Connect an installed App”",
+        "failed": "The GitHub App could not be connected",
+        "unlinked": "Not connected",
+        "losing": {
+          "body": "Unchecked repositories can no longer be used in this team. The following are affected",
+          "repository": "{{repository}}: a repository of the project “{{project}}”",
+          "shared_documents": "{{repository}}: the location for shared documents of the project “{{project}}”"
+        }
+      }
+    }
+  }
+}

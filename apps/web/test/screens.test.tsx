@@ -89,7 +89,7 @@ describe("サインインの画面とアカウントの設定", () => {
     expect(buttons[0]?.querySelectorAll("path")).toHaveLength(4);
   });
 
-  // 文言の出典は src/i18n/ja.json の signin.moved（#693・#718）
+  // 文言の出典は i18n/messages/ja/common/signin.json の signin.moved（#693・#718）
   it("古い URL から移ってきたときは、カードの上に URL が変わった知らせを出し、閉じられる。閉じたら見出しへフォーカスを移す", () => {
     const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
     const note = moved.querySelector('[role="note"]');
@@ -552,7 +552,7 @@ const HELD = WAITING.filter((row) => row["answerable"] === false);
 const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -572,7 +572,7 @@ function approvalsScreen(options: R16Options = {}) {
         return { kind: "response", status: 503, result: { ok: false, status: 503, reason: "unavailable" }, retryAfter: null, date: null, owner: OWNER_SESSION };
       }
       return replyOf(
-        sent.map((i) => ({ ok: true, items: options.empty?.includes(name) === true ? [] : rowsByProject(docs[name], i as Item), next_cursor: null })),
+        sent.map((i) => ({ ok: true, items: options.empty?.includes(name) === true ? [] : rowsByProject(docs[name], i as Item).filter((row) => options.settled?.has(idOfWaiting(row)) !== true), next_cursor: null })),
       );
     },
   } as unknown as RouteClient<"R16">;
@@ -900,5 +900,28 @@ describe("承認待ちの一覧（R16）", () => {
     expect(rowIdsIn(host, "waiting")).not.toContain(idOfWaiting(first));
     expect(host.querySelector('[data-row] a[aria-current="true"]')).not.toBeNull();
     expect(feed.reload).toHaveBeenCalled();
+  });
+
+  // 答えた後は一覧と依頼を同時に読み直すので、どちらが先に届くかは決まらない（#1901）
+  it("答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const [, answered, next] = MINE.map(idOfWaiting);
+    const settled = new Set<string>();
+    let state = "waiting";
+    const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+    const { host } = approvalsScreen({
+      settled,
+      at: `/approvals?item=${encodeURIComponent(`approval:${answered}`)}`,
+      answers: { "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, state: item["approval_id"] === answered ? state : "waiting" } }) },
+    });
+    await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+    await until(() => expect(rowIdsIn(host, "waiting")).toContain(answered));
+    settled.add(answered!);
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(rowIdsIn(host, "waiting")).not.toContain(answered));
+    state = "answered";
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
+    expect(host.querySelector('[data-row]:has(a[aria-current="true"])')?.getAttribute("data-row")).toBe(next);
   });
 });

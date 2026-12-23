@@ -2,7 +2,10 @@ import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { sessionQueueCodec } from "@nd-factory/contracts/rows/local";
-import { noticeKind } from "@nd-factory/contracts/rows/notices";
+import { noticeCodec, noticeKind, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
+import { globalFlagCodec, noticeFlagMarkCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { TABLES } from "@nd-factory/contracts/tables";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { createClock } from "@nd-factory/core/clock";
@@ -14,6 +17,8 @@ import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { deliverDigests, digestDue } from "../../src/modules/notices/digest.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
+import { migrateSaas } from "../../src/entries/migrate.ts";
+import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { type Message, messageText, pushTitle, slackPlain } from "../../src/modules/notices/text.ts";
 import { human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
@@ -76,12 +81,13 @@ function setup() {
     pullRequest: async () => ({ ...pull, changed_files: 1, changed_lines: 1 }),
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
   });
+  const flags = featureFlagsOf(w.db, w.clock, log);
   const rows = (head = "NOTICE#") => w.table.rows("notices").filter((r) => String(r["sk"]).startsWith(head));
   const add = (item: object, who = OWNER) => w.call(human(who), "notification_targets.create", item);
   const slack = (who = OWNER) => add({ kind: "slack", webhook_url: SLACK_URL }, who);
   // 表のストリームが行ごとに 1 回起こす
   const deliver = () =>
-    createNotifyHandler(() => ({ db: w.db, clock: createClock(() => w.now.ms), log, send, webOrigin: ORIGIN }))({
+    createNotifyHandler(() => ({ db: w.db, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN }))({
       Records: w.table.rows("notices").map((r) => ({ eventName: "INSERT", dynamodb: { Keys: { pk: { S: r["pk"] }, sk: { S: r["sk"] } } } })),
     } as DynamoDBStreamEvent);
   // Issue 12 が設計の承認で止まり、マシンが承認の依頼を作る
@@ -93,10 +99,32 @@ function setup() {
     return { recorded, again: () => w.requestApproval(request, machineId, owner) };
   };
   // 定期の関数の 1 回（まとめて受け取る通知先へ、待たせた通知を送る）
-  const digest = () => deliverDigests({ db: w.db, clock: createClock(() => w.now.ms), log, send, webOrigin: ORIGIN });
+  const digest = () => deliverDigests({ db: w.db, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN });
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   return { w, pull, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
 }
+
+describe("所有PC のストレージの通知（#1763）", () => {
+  const FACTS: StorageNoticeFacts = { notice: "stop", machine_name: "acme-pc", free_bytes: 3_000_000_000, forecast_seconds: null, top: [{ name: "outside", bytes: 300_000_000_000 }] };
+  const seedStorageNotice = (s: ReturnType<typeof setup>) =>
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5701)}`, user_id: OWNER, kind: "storage", target_id: MCH, storage: FACTS, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+
+  it("まとめて受け取る通知先にも待たせずに送り、Web Push と Slack に同じ文を出し、押すと所有PC を開く。通知の一覧には並べない", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    const slack = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack.item["destination_id"], digest: true }, false);
+    seedStorageNotice(s);
+    await s.deliver();
+    const text = storageNoticeText(FACTS, "ja");
+    const url = `${ORIGIN}/me/machines?machine=${MCH}&notice=ntc_${uuid(0x5701)}`;
+    expect(phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer)).toEqual({ title: "acme-pc のストレージ", body: text.body, url, tag: MCH, kind: "storage" });
+    expect(JSON.parse(s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "")).toEqual({ text: `${slackPlain(text.title)}\n${slackPlain(text.body)}\n${url}` });
+    expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+});
 
 describe("人を待つものを知らせる（S5-1）", () => {
   it("承認の依頼ができると、始めた人の Web Push と Slack に届き、URL は承認のページを指す", async () => {
@@ -687,5 +715,131 @@ describe("まとめて送る時刻を過ぎたか（#814）", () => {
     ["2026-12-10T03:00:00.000Z", "2026-12-10T09:00:00.000Z", "Acme/Nowhere", true],
   ] as const)("%s から %s（%s）は %s", (since, now, zone, due) => {
     expect(digestDue(ms(since), ms(now), [9, 13, 17], zone)).toBe(due);
+  });
+});
+
+describe("通知のトグル（#1753）", () => {
+  type World = ReturnType<typeof setup>;
+  const AT = "2026-12-01T00:00:00.000Z";
+  const MIGRATE_ID = "0b6e3c2a-5d4f-4a1b-9c8d-7e6f5a4b3c2d";
+  const introduced = (s: World) => s.w.table.seed("saas", writeRow(noticeFlagMarkCodec, { schema_version: 1, incarnation: INC, introduced_at: AT }));
+  const flag = (s: World, user_id: string, name: string, on: boolean) => s.w.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, user_id, on, updated_at: AT }));
+  const values = (s: World) => Object.fromEntries(s.w.table.rows("saas").filter((r) => String(r["sk"]).startsWith("USER#")).map((r) => [`${String(r["user_id"])} ${String(r["name"])}`, r["on"]]));
+  const migrate = (s: World, remainingMs = () => 60_000) => migrateSaas({ db: s.w.db, clock: s.w.clock, log: s.w.log, remainingMs, tables: TABLES }, MIGRATE_ID);
+  const states = (s: World) => s.rows().map((r) => Object.values(r["deliveries"] as Record<string, { state: string }>).map((d) => d.state));
+  const afterCache = (s: World) => (s.w.now.ms += FLAG_CACHE_MS);
+
+  it("Off の種類だけ送らずに disabled にし、通知は一覧に残り、On に戻しても送り直さない", async () => {
+    const s = setup();
+    introduced(s);
+    flag(s, OWNER, "notice.slack", true);
+    const phone = device();
+    await s.add(phone.item);
+    await s.slack();
+    await s.requestApproval();
+    await s.deliver();
+    expect(s.sent.map((r) => r.url)).toEqual([SLACK_URL]);
+    const byKind = Object.fromEntries(s.rows("DEST#").map((d) => [d["kind"], (s.rows()[0]?.["deliveries"] as Record<string, unknown>)[String(d["destination_id"])]]));
+    expect(byKind).toEqual({ web_push: { state: "disabled", attempts: 0 }, slack: { state: "sent", attempts: 1 } });
+    // 通知先は止まった扱いにしない
+    expect(s.rows("DEST#").map((d) => d["state"])).toEqual(["active", "active"]);
+    expect((await s.w.read(human(OWNER), "notices.list", {})).items).toMatchObject([{ kind: "approval", read_at: null }]);
+    expect((await s.w.read(human(OWNER), "approvals.list", { state: "waiting" })).items).toHaveLength(1);
+
+    flag(s, OWNER, "notice.web_push", true);
+    afterCache(s);
+    await s.deliver();
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("まとめて受け取る通知先でも、Off なら待たせずに disabled にし、待つ間に Off になった分も送らない", async () => {
+    const s = setup();
+    introduced(s);
+    const slack = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack.item["destination_id"], digest: true }, false);
+    await s.requestApproval();
+    const [notice] = s.rows();
+    await s.deliver();
+    expect(states(s)).toEqual([["disabled"]]);
+    expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
+
+    s.w.table.seed("notices", { ...notice, deliveries: { [String(slack.item["destination_id"])]: { state: "pending", attempts: 0 } }, digest_pending: "DIGEST" } as never);
+    s.w.now.ms += 60 * 60_000 * 24;
+    await s.digest();
+    expect(states(s)).toEqual([["disabled"]]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it("Off の人の試しは、送らずに 404 feature_disabled で断る", async () => {
+    const s = setup();
+    introduced(s);
+    const { item } = await s.slack();
+    expect(await s.w.call(human(OWNER), "notification_targets.test", { destination_id: item["destination_id"] })).toEqual(refusal(404, "feature_disabled"));
+    expect(s.sent).toEqual([]);
+  });
+
+  it("移行は送れる通知先の種類だけに On を付けて記録を残し、移行の前も後も通知が届く", async () => {
+    const s = setup();
+    await s.slack();
+    await s.add(device().item, MEMBER);
+    await s.slack(MEMBER);
+    // 送れない状態の通知先には付けない
+    const stopped = s.rows("DEST#").find((d) => d["user_id"] === MEMBER && d["kind"] === "slack");
+    s.w.table.seed("notices", { ...stopped, state: "failed" } as never);
+    await s.requestApproval();
+    await s.deliver();
+    expect(s.sent).toHaveLength(1);
+
+    await migrate(s);
+    expect(values(s)).toEqual({ [`${OWNER} notice.slack`]: true, [`${MEMBER} notice.web_push`]: true });
+    const records = s.w.table.rows("audit").filter((r) => JSON.stringify(r["saas"] ?? "").includes("notice."));
+    expect(records.map((r) => [(r["actor"] as { kind: string }).kind, r["saas"]])).toEqual(
+      expect.arrayContaining([
+        ["migration", [{ kind: "flag", name: "notice.slack", level: "user", user_id: OWNER, before: null, after: true }]],
+        ["migration", [{ kind: "flag", name: "notice.web_push", level: "user", user_id: MEMBER, before: null, after: true }]],
+      ]),
+    );
+    expect(records).toHaveLength(2);
+
+    afterCache(s);
+    const [first] = s.rows();
+    const occurred_at = new Date(s.w.now.ms).toISOString();
+    s.w.table.seed("notices", { ...first, notice_id: `ntc_${uuid(9)}`, occurred_at, sk: `NOTICE#${occurred_at}#ntc_${uuid(9)}`, deliveries: {} } as never);
+    await s.deliver();
+    expect(s.sent).toHaveLength(2);
+    expect(states(s)).toEqual([["sent"], ["sent"]]);
+  });
+
+  it("2 回流しても、SaaS オーナーが Off にした値も、外した値も戻さない", async () => {
+    const s = setup();
+    await s.add(device().item);
+    await s.slack();
+    await migrate(s);
+    flag(s, OWNER, "notice.slack", false);
+    await s.w.db.transactWrite([{ table: "saas", op: "delete", key: { pk: "FLAGS", sk: `USER#${OWNER}#notice.web_push` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+    await migrate(s);
+    expect(values(s)).toEqual({ [`${OWNER} notice.slack`]: false });
+  });
+
+  it("移行の前に SaaS オーナーが決めた Off（その人の値と全体の値）は、移行で変えない", async () => {
+    const s = setup();
+    await s.add(device().item);
+    await s.slack();
+    flag(s, OWNER, "notice.web_push", false);
+    s.w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "notice.slack", on: false, updated_at: AT }));
+    await migrate(s);
+    expect(values(s)).toEqual({ [`${OWNER} notice.web_push`]: false });
+  });
+
+  it("時間が足りずに途中で止まった移行は印を書かず、通知は届き続け、流し直すと終わる", async () => {
+    const s = setup();
+    await s.slack();
+    await migrate(s, () => 0);
+    expect(values(s)).toEqual({});
+    await s.requestApproval();
+    await s.deliver();
+    expect(s.sent).toHaveLength(1);
+    await migrate(s);
+    expect(values(s)).toEqual({ [`${OWNER} notice.slack`]: true });
   });
 });

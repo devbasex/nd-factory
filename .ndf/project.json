@@ -3,6 +3,7 @@
   "version": 1,
   "phase": "initial",
   "workflow": {
+    "assembled_docs": "release",
     "regenerate": [
       {
         "paths": ["package-lock.json"],
@@ -14,16 +15,10 @@
           "packages/contracts/schema/settings.schema.json",
           "infra/settings.example.json",
           "apps/web/src/ui/tokens.generated.css",
-          "apps/web/src/routes/route-operations.generated.ts"
+          "apps/web/src/routes/route-operations.generated.ts",
+          "apps/web/src/i18n/messages.generated.ts"
         ],
         "command": "npm run generate"
-      },
-      {
-        "paths": [
-          "docs/nd-factory/glossary.md",
-          "docs/nd-factory/glossary/*.md"
-        ],
-        "command": "ndf records glossary render"
       }
     ]
   },

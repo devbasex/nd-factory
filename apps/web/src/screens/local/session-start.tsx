@@ -29,8 +29,8 @@ type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
-// 始めるときと再開するときに順に進む段階。handoff は「前のセッションから続ける」で始めたときだけ出す
-const START_STEPS = ["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude"] as const;
+// 始めるときと再開するときに順に進む段階。sidecar は Docker を使うリポジトリだけ、handoff は「前のセッションから続ける」で始めたときだけ出す
+const START_STEPS = ["image", "access", "project_image", "container", "repository", "sidecar", "handoff", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
@@ -87,6 +87,8 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             if (step === "handoff" && row.continue_from === undefined) return null;
+            // Docker を使わないリポジトリでは通らないので、その段階にいるときだけ出す
+            if (step === "sidecar" && i !== at) return null;
             const done = row.state === "running" || i < at;
             const current = i === at && !done;
             const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
@@ -124,11 +126,12 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   );
 }
 
-type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
+// onSend は会話へすぐ送る（ミッションのセッションのシナリオ）。sending は送っている途中か
+type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; onSend: (text: string) => void; sending: boolean };
 
 /** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
  * ミッションのセッションには、テーマの続きと新しく考えはじめる所を出す（screens/mission/mission-start.tsx） */
-export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
+export function SessionStartPanel({ client, io, machineId, containerId, onFill, onSend, sending }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -179,7 +182,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
   });
 
-  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} />;
+  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} onSend={onSend} busy={sending} />;
   // 画面から始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
   if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）

@@ -38,7 +38,7 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | 行の形 | `packages/contracts/src/rows/secrets.ts` | シークレット・暗号文・名前・消した記録の 4 つの行と、暗号化の文脈・値の上限 |
 | 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。フロントからの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
 | PC から転送の探す場所と推す扱い | `packages/contracts/data/secret-sources.json`・`packages/contracts/src/secret-sources.ts` | [PC から転送](../secret-transfer.md#見つける場所) で探す場所の一覧・転送の候補の形・候補ごとの推す扱いの判定。値の欄を持たない |
-| 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。ハートビートの `has_secret_scans` で知り、`machine.secret_scans.list` で依頼を受け、`machine.secret_scans.update` で候補を返す（`apps/nd-runtime/src/run.ts`） |
+| 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。ハートビートの `has_secret_scans` で知り、`machine.secret_scans.list` で依頼を受け、`machine.secret_scans.update` で候補を返す（`apps/nd-runtime/src/run/areas/secret-scans.ts`） |
 | 転送の候補を探す依頼 | `packages/contracts/src/operations/secret-scans.ts`・`apps/api/src/modules/local/secret-scans.ts` | 本人だけの `secret_scans.create`（人に限る）と `secret_scans.list`（委任とほかの人には 404）。依頼と候補は、行 `MACHINE#<マシン>` / `SECRET_SCAN#<依頼の ID>` に 1 日の TTL で置く。名前と場所は操作の記録とログに書かない |
 | 転送の確定 | `packages/contracts/src/operations/secret-transfers.ts`・`apps/api/src/modules/local/secret-transfers.ts` | 本人だけの `secret_transfers.create`（人に限る）と `secret_transfers.list`（委任とほかの人には 404）。確定は候補ごとの登録先だけを持ち、行 `MACHINE#<マシン>` / `SECRET_TRANSFER#<確定の ID>` に置く。期限と 1 回だけの受け取りは [値の届け方](../secret-transfer.md#値の届け方) にある。nd ランタイムは、ハートビートの `has_secret_transfers` で知り、`machine.secret_transfers.list` で確定を読む |
 | 相談しながら送る転送の案 | `apps/nd-runtime/src/secret-transfer-plans.ts`・`apps/api/src/modules/local/secret-scans.ts` の `secretTransferPlansCreate` | 「ndf-home」のセッションの中の `nd-secret-transfer scan|candidates|plan`（`session.sh` の `approvals-entry` が `nd-approvals` と同じ場所に置く）。依頼は共有の場所 `/nd-relay/<コンテナ>/secret-transfers/` に書き、nd ランタイムが PC で探して `machine.secret_transfer_plans.create` で送る。API は「ndf-home」のチームの動いているセッションだけを受け、候補と案を探した結果の行に置き、案があれば会話へ「フロントで読んで確定する」1 行（出所 `secret_transfer_plan`）を送る。この出所の文は API だけが作り、フロントと API の `local_inputs.create` は受けない（人や AI が装えない）。名前・場所・値を会話・操作の記録・ログに書かない |
@@ -192,7 +192,7 @@ flowchart LR
 **ツールを 1 件足すときは、次の 2 つを直す。** フロントのコードは変えない。
 
 1. `secret-tools.json` に 1 行足す。`url` は発行の場所で、場所が利用者ごとに違うものは公式の手順にする。`aliases` には、検索で当てたい別の呼び方を書く
-2. `ja.json` と `en.json` の `screens.secrets.tools.items` に、同じ `id` で名前・発行の手順（`how`）・勧める権限（`scope`）を書く。`refused` は `scope` の代わりに理由（`reason`）を書き、`login` は名前だけを書く。値の例に、本物らしい値を書かない
+2. `messages/ja/screens/secrets.json` と `messages/en/screens/secrets.json` の `screens.secrets.tools.items` に、同じ `id` で名前・発行の手順（`how`）・勧める権限（`scope`）を書く。`refused` は `scope` の代わりに理由（`reason`）を書き、`login` は名前だけを書く。値の例に、本物らしい値を書かない
 
 [断る名前](#登録する操作) に当たる名前を入れるか、文を足し忘れると、テストが落ちる。初期値のルールに合うかはテストで決められないので、`always` とファイルのツールの並びをテストに書き、変えるときに見直す。
 

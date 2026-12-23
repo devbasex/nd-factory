@@ -1,0 +1,73 @@
+{
+  "settings": {
+    "saas": {
+      "environment": {
+        "development": "This environment: development",
+        "production": "This environment: production",
+        "unknown": "This environment: kind not set"
+      },
+      "items": {
+        "label": "Items",
+        "flags": "Feature toggles",
+        "owners": "SaaS Owners",
+        "history": "Audit log"
+      },
+      "failed": "Could not save. Try again",
+      "who": "User ID or email address",
+      "notFound": "Not found. Enter a user ID or a verified email address.",
+      "flags": {
+        "empty": "There are no feature toggles",
+        "kind": {
+          "release": "Release",
+          "ops": "Ops",
+          "ndf": "NDF"
+        },
+        "usersCount": "{{count}} per-user settings",
+        "removeBy": "Remove by {{date}}",
+        "globalOf": "{{name}} (everyone)",
+        "opsWarning": "Notifications sent while this is On cannot be recalled.",
+        "users": "Per-user settings",
+        "usersClose": "Close per-user settings",
+        "usersEmpty": "None. The value for everyone applies.",
+        "userValue": "{{name}}: {{value}}",
+        "unset": "Delete",
+        "unsetOf": "Delete the setting for {{name}}",
+        "value": "Value",
+        "add": "Add",
+        "switched": "Turned {{name}} {{value}} for everyone.",
+        "added": "Added {{value}} for {{name}}.",
+        "removed": "Deleted the per-user setting. The value for everyone applies.",
+        "ndf": {
+          "unset": "Not set (NDF default or another scope)",
+          "unsetDone": "Cleared the value for everyone of {{name}}.",
+          "locked": "No NDF on your PCs defines this flag, so it can only be cleared.",
+          "reading": "{{machine}}: now {{value}} (decided by {{scope}})",
+          "unused": "{{scope}} {{value}}: {{reason}}"
+        }
+      },
+      "owners": {
+        "empty": "There are no SaaS Owners",
+        "you": "You",
+        "remove": "Delete",
+        "removeOf": "Remove {{name}} from SaaS Owners",
+        "add": "Make SaaS Owner",
+        "added": "Made {{name}} a SaaS Owner.",
+        "already": "{{name}} is already a SaaS Owner.",
+        "removed": "Removed {{name}} from SaaS Owners."
+      },
+      "history": {
+        "empty": "No records",
+        "more": "Load more",
+        "global": "{{flag}}: everyone {{before}} → {{after}}",
+        "user": "{{flag}}: user {{name}} {{before}} → {{after}}",
+        "ownerAdd": "Made {{name}} a SaaS Owner",
+        "ownerRemove": "Removed {{name}} from SaaS Owners",
+        "unset": "Not set",
+        "when": "{{who}} · {{at}}",
+        "migration": "Automatic first setup",
+        "system": "System",
+        "delegation": "{{name}} (Personal Access Token)"
+      }
+    }
+  }
+}

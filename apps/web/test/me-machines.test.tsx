@@ -161,6 +161,11 @@ const machineRow = (over: Row = {}): Row => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   paused: false,
@@ -1061,7 +1066,7 @@ describe("R19 の NDF の認証（#626）", () => {
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths() }) }), at: "/me/machines?item=auth" });
     await until(() => expect(panel(host)).not.toBeNull());
     const text = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!.textContent;
-    // 文言の出典: i18n/ja.json の settings.machines.auth.separateLogin
+    // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.separateLogin
     expect(text).toContain("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。");
     expect(text).not.toContain("両方でログインしないでください");
   });
@@ -1269,7 +1274,7 @@ describe("R19 の NDF の認証（#626）", () => {
     for (const row of [panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, panel(host)!.querySelector('[data-part="ndf-auth-github"]')!]) {
       expect(row.textContent!.split("設定済み")).toHaveLength(2);
       const status = row.querySelector<HTMLElement>('[role="status"]');
-      // 文言の出典: i18n/ja.json の settings.machines.auth.succeeded
+      // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.succeeded
       expect(status?.textContent).toBe("ログインしました。");
       expect(status?.className).toBe("nd-visually-hidden");
     }
@@ -1293,7 +1298,7 @@ describe("R19 の NDF の認証（#626）", () => {
     const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add']), [data-part='ndf-auth-account']")];
     expect(rows.map((row) => row.getAttribute("data-part"))).toEqual(["ndf-auth-github", "ndf-auth-account", "ndf-auth-account", "ndf-auth-codex", "ndf-auth-kiro"]);
     const buttons = (row: HTMLElement) => [...(row.matches("tbody") ? menuOf(row) : row).querySelectorAll(".nd-auth-actions button, .nd-menu-item")].map((b) => b.textContent);
-    // 文言の出典: i18n/ja.json の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
+    // 文言の出典: i18n/messages/ja/settings/ の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
     expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
       [1, "設定済み", ["ログインし直す", "削除"]],
       [1, "設定済み", ["ログインし直す", "削除"]],

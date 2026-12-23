@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -93,7 +94,7 @@ describe("新しい版への入れ替え", () => {
     start({ version });
     expect(await finish()).toBe(EXIT_RESTART);
     expect(await current()).toBe(NEW);
-    expect(await marker()).toEqual({ state: "restarting", from: version, to: next });
+    expect(await marker()).toEqual({ state: "restarting", from: version, to: next, pid: process.pid });
   });
 
   it("段階を知らせながら取得・確認・入れ替えをし、見張りを起こして終了コード 5 で終わる。新しい版は、最初の応答を受けたら入れ替えの印を消す", async () => {
@@ -109,7 +110,7 @@ describe("新しい版への入れ替え", () => {
     // サービスと同じ node で、入れ替える前に動くかを確かめる
     expect(executed).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
     expect(watched).toEqual([["/opt/homebrew/bin/node", previous]]);
-    expect(await marker()).toEqual({ state: "restarting", from: "0.4.0", to: "0.5.0" });
+    expect(await marker()).toEqual({ state: "restarting", from: "0.4.0", to: "0.5.0", pid: process.pid });
     expect((await stat(join(h.dir, RUNTIME_FILE))).mode & 0o777).toBe(0o600);
     expect(await readdir(h.dir)).not.toContain("nd-runtime.next.mjs");
 
@@ -204,6 +205,20 @@ describe("前の版へ戻す", () => {
     expect(h.server.updateReports).toEqual([{ phase: "failed", version: "0.5.0", problem: "rolled_back", from: "0.4.0" }]);
     await h.settle();
     expect(await marker()).toBeNull();
+  });
+
+  it.each<[string, () => number | undefined, string]>([
+    ["新しい版が起きなかった", () => spawnSync(process.execPath, ["-e", ""]).pid, "new_not_started"],
+    ["古い版が終わらなかった", () => process.pid, "old_not_exited"],
+    ["前の版が書いた印で、古い版のプロセスが分からない", () => undefined, "unknown"],
+  ])("戻したことと理由をログに残す: %s（#1902）", async (_, pid, reason) => {
+    await setup();
+    await writeFile(join(h.dir, "nd-runtime.previous.mjs"), OLD);
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.4.0", to: "0.5.0", pid: pid() }));
+    expect(await watchUpdate(h.dir, h.io.io, async () => undefined)).toBe(0);
+    const names = await readdir(join(h.dir, "logs"));
+    const lines = (await Promise.all(names.map((name) => readFile(join(h.dir, "logs", name), "utf8")))).join("").split("\n").filter(Boolean);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({ level: "warn", msg: "runtime_rolled_back", from: "0.4.0", to: "0.5.0", reason })]);
   });
 
   it("新しい版が応答を受けて印を消したら、見張りは何もせずに終わる", async () => {

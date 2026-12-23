@@ -3,23 +3,36 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
+import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
-import { verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
+import { createClock } from "@nd-factory/core/clock";
+import { type RuntimeManifest, verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
+import { openLog } from "./logs.ts";
+import type { RuntimeContainer } from "./runtime-container.ts";
 import { nodeMarker, nodeSwitchDue, type NodeEnv, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
-import { isErrno, readState, writeFileAtomic } from "./state.ts";
+import { isErrno, isProcessAlive, readState, writeFileAtomic } from "./state.ts";
 
 // nd ランタイムが自分を新しい版へ入れ替える（#700。docs/nd-factory/detail/runtime-update.md の「フロントからの更新」）。
 // サーバーの応答は信じず、固定した配布キー（state.json の response_trust）が署名したマニフェストの版と SHA-256 だけを信じる。
-// 入れ替えたら終了コード 5 で終わり、常駐サービスに起こし直させる。コンテナと ndf run は別のプロセスなので止まらない。
+// 入れ替えたら run が終了コード 5 を返し、プロセスはすぐに終わって（endForRestart）、常駐サービスに起こし直させる。コンテナと ndf run は別のプロセスなので止まらない。
 // 新しい版が起きられなければ、切り離して残した前の版の見張り（watchUpdate）が、前の版へ戻して起こし直す
 
-/** 入れ替えて起き直すための終了コード。常駐サービスは 3・4・0 以外で終わると起こし直す */
+/** 入れ替えて起き直すための、`run` の終了コード。プロセスは `endForRestart` で終わる */
 export const EXIT_RESTART = 5;
+
+/**
+ * 新しい版で起き直すために、記録を書き終えた常駐をすぐに終える。
+ * `process.exit` は libuv の作業スレッドの終わりを待つので、ファイルを開く所で止まったスレッドが 1 本でもあると終われない。
+ * 待たずに終わるよう自分に SIGKILL を送る。launchd（SuccessfulExit が偽）と systemd（on-failure）は、シグナルで終わった常駐も起こし直す
+ */
+export function endForRestart(): void {
+  process.kill(process.pid, "SIGKILL");
+}
 /** 見張りを起こすコマンドの名前 */
 export const WATCH_COMMAND = "update-watch";
 /** 見張りに、書き替えた常駐サービスの設定を読み直させる引数（同梱の Node.js へ移るとき） */
@@ -39,9 +52,14 @@ const OUTDATED_POLL_MS = 30_000;
 const NO_RELEASE_POLL_MS = 600_000;
 /** 自動の更新を、進めている作業の終わりまで待つ上限 */
 const BUSY_WAIT_MS = 30 * 60_000;
+/** 本体の版が変わらない更新（コンテナの部分だけ）はハートビートで知らされないので、この間隔で聞く */
+const PART_POLL_MS = 60 * 60_000;
 
-/** 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方 */
-const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), node: nodeMarker.optional() });
+/**
+ * 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方。
+ * pid は入れ替えた古い常駐のプロセス（前の版が書いた印には無い）
+ */
+const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), pid: z.int().min(1).optional(), node: nodeMarker.optional() });
 type UpdateMarker = z.infer<typeof updateMarker>;
 
 async function readMarker(dir: string): Promise<UpdateMarker | null> {
@@ -100,6 +118,8 @@ export type RuntimeUpdaterDeps = {
   watch?: ((nodePath: string, script: string, args: readonly string[]) => void) | undefined;
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える） */
   node?: NodeEnv | undefined;
+  /** nd ランタイムのコンテナの部分の置き先。無ければ、コンテナの部分を入れない */
+  container?: Pick<RuntimeContainer, "stale" | "update"> | undefined;
   log: (kind: string, fields?: Record<string, unknown>) => void;
 };
 
@@ -115,6 +135,8 @@ type UpdateStep = { kind: "failed"; failure: Failed } | { kind: "restart" } | { 
 export type RuntimeUpdater = {
   /** 起動のとき。前の版へ戻されていたら真（その報告を送る要がある） */
   begin(): Promise<boolean>;
+  /** コンテナの部分の新しい版を聞く時刻か */
+  due(): boolean;
   /** 最初の要求の結果を受けた。受け取られていれば、入れ替えの印を消して見張りを終わらせる */
   responded(result: SendResult): Promise<void>;
   /** 入れる版を聞き、今入れるなら入れ替える */
@@ -129,6 +151,9 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   let settled = false;
   let rolledBack: string | null = null;
   let busySinceMs: number | null = null;
+  let askedAtMs = deps.now();
+  /** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
+  const installed = io.scriptPath === join(dir, RUNTIME_FILE);
   const stopped = (): boolean => deps.signal?.aborted === true;
 
   const exchange = async (body: RuntimeUpdateRequest): Promise<SendResult> => {
@@ -155,11 +180,28 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     deps.log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   };
 
-  const install = async (release: RuntimeRelease): Promise<void> => {
+  /** 署名を確かめたマニフェスト。合わなければ null */
+  const manifestOf = async (release: RuntimeRelease): Promise<RuntimeManifest | null> => {
     const trusted = (await readState(dir))?.response_trust?.key;
     const manifest = trusted === undefined ? null : await verifyRuntimeManifest(release.manifest, trusted);
+    return manifest?.version === release.version ? manifest : null;
+  };
+
+  /**
+   * 配っているコンテナの部分を置く。本体が配っている版で動いているときだけ行い、古ければ本体の更新を先にする
+   * （本体の更新に失敗して前の版へ戻ったときは、コンテナの部分も前のままにする）
+   */
+  const updatePart = async (release: RuntimeRelease, auto: boolean): Promise<void> => {
+    if (deps.container === undefined || !installed || release.version !== ctx.version) return;
+    const manifest = await manifestOf(release);
+    // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
+    await deps.container.update(manifest?.container, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), release.url).href, ctx.fetch ?? fetch));
+  };
+
+  const install = async (release: RuntimeRelease): Promise<void> => {
+    const manifest = await manifestOf(release);
     // 古い版の正しいマニフェストを送り返されても、版は下げない
-    if (manifest === null || manifest.version !== release.version || compareVersions(manifest.version, ctx.version) <= 0) throw new UpdateFailure("signature_invalid");
+    if (manifest === null || compareVersions(manifest.version, ctx.version) <= 0) throw new UpdateFailure("signature_invalid");
     const { version } = manifest;
     const current = join(dir, RUNTIME_FILE);
     if (io.scriptPath !== current) throw new UpdateFailure("not_installed");
@@ -183,7 +225,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     await report({ phase: "replacing", version });
     const previous = join(dir, PREVIOUS_FILE);
     await writeFileAtomic(previous, await readFile(current), 0o600);
-    await writeMarker(dir, { state: "restarting", from: ctx.version, to: version });
+    await writeMarker(dir, { state: "restarting", from: ctx.version, to: version, pid: process.pid });
     await writeFileAtomic(current, content, 0o600);
     (deps.watch ?? spawnWatch)(io.nodePath, previous, []);
     await report({ phase: "restarting", version });
@@ -218,7 +260,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason });
       return false;
     }
-    await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, node: switched.marker });
+    await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, pid: process.pid, node: switched.marker });
     // 見張りは今動いている Node.js の実体で起こす（`current` はもう新しい版を指す）
     (deps.watch ?? spawnWatch)(io.execPath, io.scriptPath, switched.marker.service === undefined ? [] : [WATCH_RELOAD]);
     deps.log("node_switched", { node: switched.marker.version, service: switched.marker.service !== undefined });
@@ -226,6 +268,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   };
 
   const step = async (): Promise<UpdateStep> => {
+    askedAtMs = deps.now();
     const result = await exchange(rolledBack === null ? {} : { report: { phase: "failed", version: rolledBack, problem: "rolled_back" } });
     if (result.kind !== "ok") return { kind: "failed", failure: result };
     if (rolledBack !== null) {
@@ -235,6 +278,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     const response = runtimeUpdateResponse.safeParse(result.body).data;
     if (response === undefined) return { kind: "failed", failure: { kind: "retry", reason: "response_invalid" } };
     const { release, wanted } = response;
+    if (release !== null && wanted === null) await updatePart(release, response.auto_update === true);
     if (release === null || wanted === null) return (await moveNode()) ? { kind: "restart" } : { kind: "idle", released: release !== null };
     if (wanted === "auto" && deps.busy()) {
       busySinceMs ??= deps.now();
@@ -248,7 +292,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     begin: async () => {
       const marker = await readMarker(dir);
       // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
-      if (marker === null) return (await nodeSwitchDue(dir, io, node)) !== null;
+      // コンテナの部分をまだ置いていないときも同じ
+      if (marker === null) return (installed && deps.container?.stale() === true) || (await nodeSwitchDue(dir, io, node)) !== null;
       if (marker.state === "rolled_back" && marker.from === ctx.version) {
         rolledBack = marker.to;
         return true;
@@ -257,6 +302,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       if (marker.state === "rolled_back" || marker.to !== ctx.version) await removeMarker(dir);
       return false;
     },
+    due: () => installed && deps.container !== undefined && deps.now() - askedAtMs >= PART_POLL_MS,
     responded,
     step,
     awaitUpdate: async (fallback) => {
@@ -277,6 +323,12 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   };
 }
 
+/** 前の版へ戻す理由。古い常駐がまだ残っていれば、新しい版は起こされてもいない */
+function rollbackReason({ pid }: UpdateMarker): "old_not_exited" | "new_not_started" | "unknown" {
+  if (pid === undefined) return "unknown";
+  return isProcessAlive(String(pid)) ? "old_not_exited" : "new_not_started";
+}
+
 /**
  * 見張り（`update-watch`）。新しい版が要求を送れて印を消すまで待ち、消えなければ前の版へ戻して常駐サービスを起こし直す。
  * `reload` なら、先に書き替えた常駐サービスの設定を読み直させる（同梱の Node.js へ移るとき。常駐の中からは読み直せない）
@@ -293,15 +345,21 @@ export async function watchUpdate(dir: string, io: Io, sleep: (ms: number) => Pr
   }
   const marker = await readMarker(dir);
   if (marker?.state !== "restarting") return 0;
+  // 戻して起こし直すと古い常駐も終わるので、理由は先に見分ける
+  const reason = rollbackReason(marker);
+  const logRolledBack = (): void =>
+    openLog(dir, createClock().epochMs).warn("runtime_rolled_back", { from: marker.from, to: marker.to, reason, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   if (marker.node !== undefined) {
     await rollbackNode(dir, marker.node);
     await writeMarker(dir, { ...marker, state: "rolled_back" });
+    logRolledBack();
     if (marker.node.service !== undefined) return (await reloadService(io, sleep)) ? 0 : 1;
     const [command, args] = restartCommand(io.platform, io.uid);
     return (await io.exec(command, args)).code === 0 ? 0 : 1;
   }
   await writeFileAtomic(join(dir, RUNTIME_FILE), await readFile(join(dir, PREVIOUS_FILE)), 0o600);
   await writeMarker(dir, { ...marker, state: "rolled_back" });
+  logRolledBack();
   const [command, args] = restartCommand(io.platform, io.uid);
   return (await io.exec(command, args)).code === 0 ? 0 : 1;
 }

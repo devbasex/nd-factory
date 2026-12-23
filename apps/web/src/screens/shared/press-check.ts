@@ -114,6 +114,9 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // まだ候補を返していない依頼があれば、2 回目はそれを返す
   "secret_scans.create": REPEATABLE,
   "secret_transfers.create": ask("write.check.twice.secret_transfers_create"),
+  // もう確定したか戻した変更は、2 回目は断られる
+  "setting_plans.apply": REPEATABLE,
+  "setting_plans.revert": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない

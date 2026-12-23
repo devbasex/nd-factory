@@ -10,6 +10,7 @@
 | エディター | [editor/](editor/README.md) |
 | フィーチャートグル | [feature-toggles/](feature-toggles/README.md) |
 | アクションを減らす | [fewer-actions/](fewer-actions/README.md) |
+| Google アカウント連携 | [google-account/](google-account/README.md) |
 | 部品の位置関係 | [layout/](layout/README.md) |
 | ミッションモード | [mission/](mission/README.md) |
 | ndf-home | [ndf-home/](ndf-home/README.md) |
@@ -19,6 +20,8 @@
 | 進捗のパネル | [progress/](progress/README.md) |
 | 作り直す前の画面 | [project/](project/README.md) |
 | 会話の見出し | [session-head/](session-head/README.md) |
+| セッションの一時停止 | [session-pause/](session-pause/README.md) |
+| ターミナルパネル | [terminal/](terminal/README.md) |
 | チャットモード | [ui-v12/](ui-v12/README.md) |
 | 音声入力 | [voice-input/](voice-input/README.md) |
 

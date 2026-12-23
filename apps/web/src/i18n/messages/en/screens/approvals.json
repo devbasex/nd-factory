@@ -1,0 +1,130 @@
+{
+  "screens": {
+    "approvals": {
+      "kinds": {
+        "design": "Design approval",
+        "merge": "Production merge approval",
+        "other": "Other question",
+        "issueRequest": "Issue request",
+        "release": "Release confirmation",
+        "releasePull": "Release pull request merge approval",
+        "ask": "Question",
+        "verify": "Verification request"
+      },
+      "categories": {
+        "design": "Design approval",
+        "release": "Release approval"
+      },
+      "actions": {
+        "filter": "Filter by project",
+        "filterKind": "Filter by kind",
+        "continueRun": "Continue the run",
+        "dismissRun": "Remove from list",
+        "askConversation": "Ask the conversation to fix it",
+        "markDone": "Mark as handled"
+      },
+      "items": {
+        "waiting": "Waiting for you",
+        "allProjects": "All",
+        "unread": "Unread",
+        "waitingFor": "Waiting for {{time}}",
+        "estimate": "Estimate: {{text}}",
+        "organizer": "Started by organizer: {{title}}",
+        "others": "Waiting for someone else",
+        "sent": "Answer sent"
+      },
+      "empty": {
+        "waiting": "Nothing is waiting for you"
+      },
+      "states": {
+        "unreadProjects_one": "{{count}} project could not be read",
+        "unreadProjects_other": "{{count}} projects could not be read"
+      },
+      "titles": {
+        "approval": "Approval request",
+        "question": "A question from Claude",
+        "verification": "Verification request",
+        "permission": "The terminal on your machine is waiting for a choice",
+        "browser": "A command is waiting for approval in a browser",
+        "failure": "Failed issue",
+        "login": "Log in again",
+        "interrupted": "Interrupted run",
+        "resume": "No conversation to handle failures"
+      },
+      "blocks": {
+        "design": "Work on this issue does not start until you answer",
+        "merge": "This change is not merged until you answer",
+        "release": "The release does not go out until you answer",
+        "releasePull": "The release pull request is not merged to production until you answer",
+        "other": "The work behind this request does not continue until you answer",
+        "issueRequest": "The issue is not created until you answer",
+        "ask": "Only the work behind this question is stopped. The conversation can continue",
+        "verify": "The target issue can't be closed until you answer. The conversation can continue",
+        "question": "The conversation is stopped until you answer",
+        "permission": "The conversation is stopped until you choose in the terminal",
+        "browser": "The command and the conversation are stopped until you approve or the code expires",
+        "failure": "This issue does not continue until you act. The conversation can continue",
+        "login": "The session cannot start until you log in again",
+        "loginExpired": "The plan does not start new work until you log in again",
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "resume": "Failures in this session will not be handled until you resume it"
+      },
+      "notes": {
+        "answered": "\"{{title}}\" has been answered",
+        "sent": "Answer to \"{{title}}\" sent",
+        "dismissed": "Removed \"{{title}}\" from the list"
+      },
+      "detail": {
+        "back": "Back to the list",
+        "resize": "Right panel width",
+        "gone": "This is no longer waiting",
+        "conversation": "Open the conversation",
+        "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",
+        "askPreparing": "Receiving the question from your machine. If it does not appear, check the conversation",
+        "permission": "A choice such as a tool permission is shown in the terminal on your machine. It cannot be answered here. Open the terminal with this command and choose",
+        "browser": "\"{{command}}\" is waiting for approval in a browser. Open the URL, enter the code and approve",
+        "url": "URL",
+        "code": "Code",
+        "expires": "Expires",
+        "left": "{{time}} left",
+        "browserCare": "Approve only if you recognize this command. If you do not, open the conversation and stop it",
+        "noReason": "No reason was received. Check the run details",
+        "sessionRepository": "this session's repository",
+        "openRun": "Open the run details",
+        "noConversation": "This session has no conversation that can handle this. Resume the session, or handle it in a new session",
+        "loginExpired": "The sign-in used by the plan has expired. Read the reason below and log in again",
+        "openAuth": "Open NDF sign-ins",
+        "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
+        "openLogin": "Open the preparation screen",
+        "interrupted": {
+          "stop": "Interrupted because the session was stopped. You can continue from where it stopped",
+          "lost": "Interrupted because the process ended partway. You can continue from where it stopped",
+          "notContinued": "The run could not be continued when the session was resumed"
+        },
+        "resumeFirst": "The session is stopped. Resume the session first to continue this run",
+        "continued": {
+          "starting": "Continuing the run on the machine",
+          "started": "The run is continuing. It leaves this list once it is reported as running",
+          "sent": "Asked the machine to continue the run"
+        },
+        "dismissNote": "Removing it does not change the run record, the issue or the pull request. It comes back if the run moves and stops again",
+        "dismissed": "Removed from the list",
+        "stoppedAt": "Stopped at:",
+        "askText": "\"{{title}}\" has stopped.\nReason: {{reason}}\nRecord: ndf run --status in {{record}}\nFind the cause and resolve it with the developer role's own permissions, without asking a person. Confirm first only before irreversible operations (deleting production resources, merging to production, and so on).",
+        "asked": "Asked the conversation to fix it",
+        "markedDone": "Marked as handled",
+        "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "markDoneChanged": "Not marked as handled: the reason for this failure changed after it was shown, or it is no longer in the queue on the machine. The list was reloaded. Check what it shows now and press again",
+        "again": {
+          "stopped": "You continued the run, but it stopped again. Stopped at:",
+          "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
+        },
+        "resume": {
+          "why": "This session has no conversation that can handle failures",
+          "todo": "Resume the session, and the butler or organizer will handle the failures",
+          "count": "Unhandled failures: {{count}}"
+        }
+      }
+    }
+  }
+}

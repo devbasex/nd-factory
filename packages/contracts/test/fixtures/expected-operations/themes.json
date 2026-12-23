@@ -1,0 +1,11 @@
+{
+  "features": {
+    "F43": "ndf-home のリポジトリの登録とテーマを読む操作（#813）"
+  },
+  "operations": {
+    "ndf_homes.list": {},
+    "work_repositories.create": { "ownerOnly": true, "sameTarget": "item" },
+    "themes.list": {},
+    "themes.get": {}
+  }
+}

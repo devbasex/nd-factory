@@ -1,0 +1,92 @@
+{
+  "screens": {
+    "projectSettings": {
+      "sections": {
+        "name": "Name",
+        "repositories": "Repositories",
+        "assignment": "Assignment",
+        "danger": "Danger zone"
+      },
+      "items": {
+        "team": "Assigned team",
+        "transferTo": "Moving to",
+        "transferState": "Move status",
+        "primary": "Primary",
+        "sub": "Sub",
+        "noTransfer": "Not moving",
+        "unread": "Could not read",
+        "removeNote": "Removing a repository from the project keeps it on GitHub",
+        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo"
+      },
+      "empty": {
+        "candidates": "No repositories can be added",
+        "teams": "No team to move to",
+        "places": "Every repository left to add is a location for shared documents. Add another repository, or change the location for shared documents in the project settings"
+      },
+      "transferStates": {
+        "stopping": "Stopping",
+        "waiting": "Waiting for acceptance",
+        "withdrawn": "Cleaning up after withdrawal"
+      },
+      "actions": {
+        "rename": "Rename",
+        "remove": "Remove from project",
+        "transfer": "Move",
+        "withdraw": "Withdraw",
+        "archive": "Archive permanently",
+        "readDocuments": "Read documents",
+        "documentPlaces": "Document location",
+        "saveDocumentPlaces": "Save"
+      },
+      "transfer": {
+        "title": "Move the assignment?",
+        "body_one": "{{count}} running session will be stopped. Its conversation and work are kept. It can be resumed after the move finishes",
+        "body_other": "{{count}} running sessions will be stopped. Their conversations and work are kept. They can be resumed after the move finishes"
+      },
+      "withdraw": {
+        "note": "You can request the transfer again after canceling. Stopped sessions stay stopped. To continue, resume the sessions"
+      },
+      "archive": {
+        "heading": "Archive the project permanently",
+        "lead": "No team will be able to see the project. You cannot undo this.",
+        "title": "Archive the project permanently?",
+        "body_one": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "body_other": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "confirmName": "To confirm, enter the project name \"{{name}}\"",
+        "nameMismatch": "This does not match the project name"
+      },
+      "states": {
+        "renamed": "Renamed",
+        "added": "Added the repository",
+        "removed": "Removed the repository from the project. It is still on GitHub",
+        "transferred": "Started moving the assignment",
+        "withdrawn": "Withdrew the move",
+        "created": "Created the project",
+        "failed": "Could not process",
+        "documentPlacesSaved": "Document location saved"
+      },
+      "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used",
+      "sessionImage": {
+        "title": "Session image",
+        "lead": "Write the tools this project's sessions need as a Dockerfile in {{path}} of {{repository}}. FROM is limited to ${ND_SESSION_IMAGE} (the common image). After the pull request is merged, it applies to new sessions and the next resume.",
+        "noSession": "Start a session (not a consultation) on {{repository}} to create the pull request from that session's PC.",
+        "field": "Contents of {{path}}",
+        "blankNote": "If the repository already has a Dockerfile, no pull request is created and its current contents are shown. Edit from the current contents.",
+        "removeNote": "Creating with an empty field removes the Dockerfile.",
+        "conflict": "The repository's Dockerfile differs from the contents you started from, so no pull request was created. Current contents:",
+        "conflictNone": "The repository has no Dockerfile, so no pull request was created.",
+        "startFrom": "Edit from the current contents",
+        "violation": "Line {{line}}: {{rule}}",
+        "rules": {
+          "from": "FROM must be ${ND_SESSION_IMAGE} or the name of an earlier stage",
+          "copy_from": "COPY --from must be the name of an earlier stage",
+          "mount_from": "The from of RUN --mount must be the name of an earlier stage",
+          "syntax": "The # syntax= directive is not allowed",
+          "onbuild": "ONBUILD is not allowed",
+          "secret": "Contains text shaped like a secret. Secrets cannot be written in the Dockerfile",
+          "too_large": "The Dockerfile is larger than 64 KiB"
+        }
+      }
+    }
+  }
+}

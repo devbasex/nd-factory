@@ -228,7 +228,7 @@ describe("idOf", () => {
 
   it("どの頭も同じ形で作れる", () => {
     for (const kind of ID_KINDS) expect(passes(idOf(kind), `${kind}_${UUID_V7}`)).toBe(true);
-    expect(ID_KINDS).toHaveLength(28);
+    expect(ID_KINDS).toHaveLength(29);
   });
 
   it.each([

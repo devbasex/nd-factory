@@ -6,7 +6,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
-import { globalFlagKey, globalFlagRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
+import { globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -37,6 +37,10 @@ import {
   ndfViewRow,
   queueViewKey,
   talkChunkKey,
+  storageRecordKey,
+  storageRecordRow,
+  storageWatchKey,
+  storageWatchRow,
   talkChunkRow,
   talkViewKey,
   talkViewRow,
@@ -80,6 +84,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
   allowedDomainKey,
@@ -234,6 +239,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: userFlagKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: USR, on: false, updated_at: AT },
+  },
+  notice_flag_mark: {
+    schema: noticeFlagMarkRow,
+    keyOf: noticeFlagMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, introduced_at: AT },
   },
   saas_owner_mark: {
     schema: saasOwnerMarkRow,
@@ -647,6 +658,25 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       expire_at: 1_900_000_000,
     },
   },
+  setting_plan: {
+    schema: settingPlanRow,
+    keyOf: settingPlanKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      user_id: id("usr", 9),
+      plan_id: id("spl", 9),
+      machine_id: id("mch", 9),
+      session_id: id("ses", 9),
+      direct: false,
+      changes: [{ change: { kind: "team_rename", team_id: id("team", 9), name: "acme-sales" }, before: { name: "acme" }, names: { team: "acme", project: null, machine: null }, state: "open" }],
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
   dev_containers: {
     schema: devContainersRow,
     keyOf: devContainersKey,
@@ -711,6 +741,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: talkViewKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), talk: "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f", viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  storage_watch: {
+    schema: storageWatchRow,
+    keyOf: storageWatchKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, machine_id: id("mch", 9), user_id: USR, purge_pending: "1" },
+  },
+  storage_record: {
+    schema: storageRecordRow,
+    keyOf: storageRecordKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, machine_id: id("mch", 9), at: AT, source: "machine", lines: [{ type: "sample", at: AT, free_bytes: 9_000_000_000, total_bytes: 500_000_000_000, stage: "stop" }], expire_at: 1_900_000_000 },
   },
   talk_chunk: {
     schema: talkChunkRow,

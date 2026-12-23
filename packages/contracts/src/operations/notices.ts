@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
@@ -15,7 +16,8 @@ const { read, write, human } = ownedBy("#286");
 const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
-  kind: noticeKind,
+  // 所有PC のストレージの通知（storage）は、この一覧でなくフロントの帯と所有PC に出す
+  kind: noticeKind.exclude(["storage"]),
   // 承認の依頼の ID。spr は、届いてある廃止したスプリントの通知だけが持つ（rows/notices.ts）
   target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
@@ -129,11 +131,13 @@ export const NOTICE_OPERATIONS = [
     after: [{ read: "notification_targets.list", target: "item.destination_id" }],
     examples: { normal: [one({ ...TARGETS[0]!, show_details: true })], edge: [] },
   }),
-  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態。
+  // 本人にその種類の通知のトグルが Off なら、送らずに 404 feature_disabled で断る
   write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: z.strictObject({ destination_id: idOf("dst"), idempotency_key: uuidValue }),
     sameTarget: ["destination_id"],
     result: okItem(z.strictObject({ destination_id: idOf("dst"), sent: z.boolean().nullable(), state: destinationState })),
+    reasons: [FEATURE_DISABLED],
     examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: true, state: "active" } }], edge: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: null, state: "active" } }] },
   }),
   // 外すと宛先の値の秘密も消すため human_only（C1）。外した行は一覧から消えるが、見本は行を消す形を持たないので反映先を持たない

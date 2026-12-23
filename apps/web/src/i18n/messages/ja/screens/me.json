@@ -1,0 +1,299 @@
+{
+  "screens": {
+    "me": {
+      "failed": "操作できませんでした。もう一度試してください",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "サインイン方法",
+        "current": "今のサインイン",
+        "remove": "連携を解除",
+        "removed": "連携を解除しました",
+        "unavailable": "今はこの連携を解除できません",
+        "blockedByOther": "{{idp}} の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください",
+        "blockedBySame": "このサインイン方法の連携は、ほかの操作で解除している途中です。数分待ってから一覧を確認し、残っていればもう一度解除してください",
+        "blockedDone": "ほかの操作でサインイン方法の連携が解除されました。一覧で今のサインイン方法を確認してください",
+        "removeCurrentNote": "今サインインしているサインイン方法の連携を解除すると、この端末からサインアウトします"
+      },
+      "link": {
+        "action": "{{idp}} と連携する",
+        "title": "ほかのユーザーのサインイン方法を統合しますか",
+        "confirm": "統合する",
+        "linked": "サインイン方法を連携しました",
+        "checking": "連携するアカウントを確認しています",
+        "unavailable": "今はサインイン方法を連携できません",
+        "alreadyLinked": "このアカウントは既に連携しています。IdP で別のアカウントを選び直してください",
+        "accountUnidentifiable": "このアカウントはメールアドレスを返さないため、連携できません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+        "moveBody": "{{idp}} の {{account}} は、チームも PC も無いほかのユーザーに連携しています。「統合する」を押すと、このサインイン方法をあなたのユーザーへ統合し、そのユーザーを削除します",
+        "notMovable": "このアカウントは、ほかのユーザーに連携しています。そのユーザーに次のものが残っているため、統合できません",
+        "remaining": {
+          "teams": "チーム",
+          "machines": "PC",
+          "logins": "ほかのサインイン方法",
+          "delegations": "Personal Access Token",
+          "notices": "通知と通知先",
+          "other": "そのほかのデータ"
+        },
+        "linkInvalid": "連携の操作が無効になりました。連携をやり直してください",
+        "cancelled": "連携をキャンセルしました",
+        "refused": "連携できませんでした。もう一度連携をやり直してください",
+        "linkedAccount": "{{idp}} の {{account}} と連携しました。違うアカウントなら「連携を解除」を押してください"
+      },
+      "delegations": {
+        "title": "Personal Access Token",
+        "lead": "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです",
+        "empty": "Personal Access Token はまだありません",
+        "issue": "Personal Access Token を発行",
+        "issueTitle": "Personal Access Token を発行",
+        "issueBody": "操作の種類・プロジェクト・期限を選び、クライアント名を入力してください。値は発行の直後に 1 度だけ表示します",
+        "issueConfirm": "発行する",
+        "issuedTitle": "Personal Access Token を発行しました",
+        "issuedBody": "値はこの 1 回だけ表示します。閉じる前にコピーしてください",
+        "copy": "コピー",
+        "copied": "コピーしました",
+        "tokenLost": "発行は済みましたが、値を表示できません。この Personal Access Token を取り消してから発行し直してください",
+        "lostNote": "値を表示できなかった Personal Access Token があります。取り消してから発行し直してください",
+        "revoke": "取り消す",
+        "revokeTitle": "Personal Access Token を取り消す",
+        "revokeBody": "{{name}} の Personal Access Token を取り消します。取り消すと元に戻せません",
+        "revoked": "Personal Access Token を取り消しました",
+        "expires": "期限",
+        "lastUsed": "最終使用",
+        "unused": "まだ使っていません",
+        "states": {
+          "active": "有効",
+          "revoked": "取り消し済み",
+          "expired": "期限切れ"
+        },
+        "kinds": {
+          "read": "閲覧",
+          "run": "実行",
+          "manage": "管理"
+        },
+        "expiresIn": {
+          "1h": "1 時間",
+          "1d": "1 日",
+          "7d": "7 日",
+          "30d": "30 日"
+        }
+      },
+      "profile": {
+        "save": "設定を保存する",
+        "saved": "設定を保存しました"
+      },
+      "theme": {
+        "names": {
+          "standard": "標準（OS の明暗に合わせる）",
+          "light-modern": "Light Modern（ライト）",
+          "quiet-light": "Quiet Light（ライト）",
+          "solarized-light": "Solarized Light（ライト）",
+          "dark-modern": "Dark Modern（ダーク）",
+          "monokai": "Monokai（ダーク）",
+          "solarized-dark": "Solarized Dark（ダーク）"
+        },
+        "saved": "配色テーマを保存しました",
+        "reverted": "配色テーマを保存できなかったので、前の配色テーマに戻しました。{{reason}}"
+      },
+      "locales": {
+        "ja": "日本語",
+        "en": "English"
+      },
+      "targets": {
+        "title": "通知先",
+        "help": "「承認待ち・問い合わせ」に、承認か回答を待つものが新しく出たときだけ知らせます。押すとその行の詳細を開き、回答するとこの端末の通知は閉じます",
+        "empty": "通知先はまだありません。追加するまで、どこにも知らせません",
+        "kinds": {
+          "web_push": "端末の通知",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "送れます",
+          "invalid": "止まっています",
+          "failed": "送れませんでした"
+        },
+        "stoppedHere": "この環境では止めています",
+        "here": "この端末",
+        "fixPush": "購読が切れています。削除してから、その端末で追加し直してください",
+        "fixSlack": "Slack が宛先を受け付けませんでした。URL を直すには、削除してから追加し直してください",
+        "addDevice": "この端末を追加",
+        "addDeviceBody": "自分だけが使う端末で追加してください。通知はロック画面に出ることがあります。表示したくなければ、端末の設定でロック画面の通知を切ってください。文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "addSlack": "Slack を追加",
+        "addSlackBody": "Slack で Incoming Webhook を作成し、その URL を貼り付けてください。送り先には自分だけの DM を選んでください。チャンネルを選ぶと、参加者の全員に通知が見えます。DM でも、文面に名前がなくても、通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります",
+        "add": "追加",
+        "added": "通知先を追加しました",
+        "test": "テスト送信",
+        "tested": "テスト通知を送りました",
+        "testFailed": "テスト通知を送れませんでした",
+        "testUnknown": "テスト通知が届いたか分かりません。通知先で確認してください。もう一度テスト送信すると、2 通届くことがあります",
+        "withDetails": "詳しい内容を表示する",
+        "withoutDetails": "詳しい内容を表示しない",
+        "showDetails": "詳しい内容を表示する",
+        "hideDetails": "詳しい内容を表示しない",
+        "detailsRisk": "詳しい内容を表示すると、プロジェクトの名前と Issue のタイトルと、依頼のタイトル（通知のタイトル）と、承認する変更の要約が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます。表示しなければ、何を決めるか・Issue の番号・今承認できるかだけを知らせます",
+        "detailsShown": "次の通知から、詳しい内容を表示します",
+        "detailsHidden": "次の通知から、詳しい内容を表示しません",
+        "remove": "削除",
+        "removed": "通知先を削除しました",
+        "denied": "通知が許可されていません。ブラウザーの設定で、このサイトの通知を許可してください",
+        "unsupported": "このブラウザーの通知には対応していません",
+        "subscribeFailed": "この端末を追加できませんでした。もう一度試してください",
+        "noPush": "このブラウザーは通知を受け取れません。iPhone と iPad では、共有のメニューから「ホーム画面に追加」を選び、ホーム画面のアイコンから開いて追加してください",
+        "digestOn": "まとめて受け取る（{{hours}}）",
+        "digestOff": "すぐ受け取る",
+        "digest": "まとめて受け取る",
+        "noDigest": "すぐ受け取る",
+        "digestTitle": "まとめて受け取りますか",
+        "digestBody": "急ぎの判断（ほかに進められる Issue が無く、回答しないと止まるもの）だけをすぐ送り、ほかは決めた時刻に件数をまとめた 1 通で送ります。0 件なら送りません。時刻は、アカウントのタイムゾーンで数えます",
+        "digestHours": "送る時刻（時。カンマで区切る）",
+        "digestHoursInvalid": "0〜23 の時を、9, 13, 17 のようにカンマで区切って入力してください",
+        "hour": "{{hour}} 時",
+        "digestShown": "まとめて受け取るようにしました",
+        "digestHidden": "次の通知から、すぐ受け取ります",
+        "detailsNote": "表示すると、ロック画面や Slack のプレビューを見た人に、プロジェクトの名前と Issue のタイトルが読まれます。表示している間に届いた通知は、表示しないに戻しても取り消せません",
+        "removeNote": "削除すると、その通知先へ送らなくなります。通知は「承認待ち・問い合わせ」に残ります。端末は「この端末を追加」で、Slack は URL を入力し直すと、また追加できます"
+      },
+      "domains": {
+        "help": "登録したドメインの https のリンクは、確認せずに新しいタブで開きます",
+        "empty": "許可されたドメインはまだありません",
+        "wildcard": "サブドメインもまとめて許可するには、*.example.com のように入力します",
+        "add": "追加",
+        "added": "許可されたドメインを追加しました",
+        "remove": "削除",
+        "removeOf": "{{domain}} を削除",
+        "removed": "許可されたドメインを削除しました。次から確認します"
+      },
+      "machines": {
+        "title": "所有PC",
+        "register": "PC を登録",
+        "remove": "登録を解除",
+        "empty": "PC はまだ登録していません",
+        "removed": "登録を解除しました",
+        "places": "収集元",
+        "keyStorage": {
+          "secure_enclave": "キーの保存先: Secure Enclave",
+          "tpm": "キーの保存先: TPM",
+          "file": "キーの保存先: ファイル"
+        },
+        "keyInFile": "このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
+        "collector": {
+          "running": "収集コンテナ: 動いています",
+          "not_running": "収集コンテナ: 動いていません",
+          "docker_unavailable": "収集コンテナ: Docker を使えません",
+          "not_used": "収集コンテナ: 使っていません"
+        },
+        "suspendedReasons": {
+          "token_reused": "登録トークンが盗まれた兆候があるため、停止しました",
+          "owner_reported": "盗難・紛失・不正利用の疑いがあるため、停止しました"
+        },
+        "suspendedHelp": "使い続けるには、登録を解除してから、PC で状態ディレクトリの `bin/nd-runtime init --new-key` を実行してキーを再作成し、登録し直してください",
+        "statusHelp": "会話が出ないときは、PC で `nd-runtime status` を実行すると、見えているセッションと読めないセッションの理由が出ます",
+        "runtimeVersion": "nd ランタイムのバージョン: {{version}}",
+        "autoUpdate": {
+          "help": "新しいバージョンが出ると、動いているセッションを止めずに更新します。オフにしても、更新が必要になったときはフロントで知らせます",
+          "saved": "自動の更新の設定を保存しました"
+        },
+        "removeTitle": "PC の登録を解除しますか",
+        "removeBody": "{{name}} の登録を解除します。このPCの会話は読めなくなります",
+        "removalKinds": {
+          "no_longer_used": "使わなくなった",
+          "compromised": "盗難・紛失・不正利用の疑い"
+        },
+        "teams": {
+          "title": "使用するチーム",
+          "help": "オンにしたチームのプロジェクトを、このPCで開発できます。開始できるのは自分だけです。初めは、所属するすべてのチームがオンです。一度変更すると、後から参加したチームはオフで始まります",
+          "publicHelp": "公開リポジトリのキューは、書き込み権限のある人が作成した Issue だけを開発します",
+          "saved": "使用するチームを保存しました",
+          "offHelp": "オフにすると、すぐに保存します。動いているセッションは終わるまで続き、新しく始めることと再開はできなくなります",
+          "runningNote_one": "{{team}} のセッションが、このPCで {{count}} 件動いています。終わるまで続けます",
+          "runningNote_other": "{{team}} のセッションが、このPCで {{count}} 件動いています。終わるまで続けます",
+          "stopNow": "今すぐ停止",
+          "stopped": "動いているセッションを停止しました。会話と作業内容は残ります"
+        },
+        "concurrency": {
+          "help": "同時に実行する Issue の数です。承認待ちと失敗は数えません。",
+          "machineHelp": "PC 全体の上限は、メモリ不足などを防ぐための値です。通常は、コンテナごとの上限だけを調整してください。空にすると、既定（20 件。メモリの少ない PC では「Docker が使えるメモリ（GB）− 4」件）に戻します。",
+          "keepRunning": "下げても、実行中のものは止めません。承認・回答・見回りで再開したものは、上限を超えても実行し、その間は新しく始めません。",
+          "save": "保存",
+          "saved": "同時実行の上限を保存しました",
+          "value": "コンテナごと {{container}} 件 ・ PC 全体 {{machine}} 件",
+          "valueAuto": "コンテナごと {{container}} 件 ・ PC 全体 自動"
+        }
+      },
+      "register": {
+        "title": "PC を登録する",
+        "updateTitle": "nd ランタイムを更新する",
+        "notReady": "nd ランタイムのファイルを用意できていません",
+        "step": "手順 {{step}} / 3",
+        "download": "nd ランタイムのファイル（nd-runtime.mjs）を取得し、SHA-256 が次の値と同じことを照合します",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux・WSL2",
+        "update": "照合の後に次を実行します。`init` と `register` は実行しません",
+        "next": "次へ",
+        "init": "自分の OS ユーザーのまま（sudo を付けずに）次を実行し、出たフィンガープリントと PC の名前を入力します",
+        "issue": "登録トークンを発行",
+        "token": "登録トークン（このページを閉じると、もう表示できません）",
+        "tokenLost": "トークンを受け取れませんでした。一覧でこのPCの登録を解除して、もう一度登録してください",
+        "register": "次を実行し、聞かれたら登録トークンを貼り付けます",
+        "install": "続けて、常駐サービスとしてインストールします",
+        "noRelay": "送りたくない会話は、次のように起動すれば送りません",
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude"
+      },
+      "setup": {
+        "osLabel": "登録する PC の OS",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows（WSL2）"
+        },
+        "osHint": {
+          "macos": "普段使っているターミナルで実行してください。",
+          "linux": "登録する PC のターミナルで実行してください（SSH で接続しても実行できます）。",
+          "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで実行してください。"
+        },
+        "monitoring": "Netskope など、通信を監視するツールが PC で動いている場合は、登録から最初のセッションが始まるまでオフにしてください。オンのままだと、セッションの準備に必要なファイルを取得できず、失敗することがあります。",
+        "macosPermission": "Docker Desktop を使う Mac では、登録の後に、「node」がほかのアプリのデータへのアクセスを求める窓が出ることがあります。Docker Desktop のデータの保存場所を調べ、ディスクの空きを正しく測るために使うので、「許可」を押してください。許可しない場合は、既定の保存場所の空きを測ります。",
+        "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
+        "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
+        "waiting": "PC からの接続を待っています。接続されると、この表示は自動で変わります。",
+        "reissue": "コードを再発行",
+        "legacy": "以前の方法で登録する",
+        "found": "{{name}}（{{os}}）が見つかりました。",
+        "typeCode": "ターミナルに、次の確認コードを入力してください。入力すると登録が終わり、常駐サービスがインストールされます。",
+        "grants": "登録すると、このアカウントのフロントから、このPCでコンテナの起動とコマンドの実行ができるようになります。コンテナの中の Claude Code の会話をフロントへ送ります。PC のシェルで起動した会話は送りません。",
+        "notYours": "自分で実行したコマンドでなければ、確認コードを人に伝えず、このページを閉じてください。",
+        "installing": "常駐サービスをインストールしています。",
+        "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
+        "dockerMissing": "が動いていません。",
+        "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
+        "storageReserving": "は動いています。PC のディスクに予備の領域を作っています。空き容量が足りなければ、ほかのファイルを片付けてください。",
+        "dockerNotRestarted": "がディスクの満杯で止まり、自動では起動できませんでした。ほかのファイルを片付けてから、Docker を起動してください。",
+        "dockerFix": {
+          "macos": "Docker Desktop をインストールして起動してください。",
+          "linux": "Docker Engine をインストールし、自分の OS ユーザーで docker を実行できるようにしてください（sudo usermod -aG docker $USER の後にログインし直す）。",
+          "wsl": "Windows に Docker Desktop をインストールし、設定の Resources → WSL integration でこのディストリビューションをオンにしてください。"
+        },
+        "runtimeName": "nd ランタイム",
+        "runtimeOutdated": "が古いバージョンです。コードを再発行して、もう一度コマンドを実行してください。",
+        "done": "{{name}} を登録しました。PC が起動している間は、自動で接続します。",
+        "updated": "{{name}} を更新しました。",
+        "expired": "コードの期限が切れました。再発行してください。",
+        "declined": "ターミナルでキャンセルしました。何も登録していません。",
+        "failed": "確認コードを 3 回間違えたので、このコードは使えなくなりました。再発行してください。",
+        "lead": "登録する PC のターミナルでコマンドを 1 つ実行すると、自動で接続します。",
+        "backToSetup": "セットアップに戻る",
+        "backToMachines": "所有PC に戻る",
+        "stages": {
+          "command": "コマンドを実行",
+          "connect": "接続を確認",
+          "environment": "動作環境を確認"
+        },
+        "commandLost": "コマンドは 1 回だけ表示するので、読み込み直した後は表示できません。もう実行したなら、このまま待ってください。まだ実行していなければ、コードを再発行してください。",
+        "codeLost": "確認コードは 1 回だけ表示するので、読み込み直した後は表示できません。表示し直して、ターミナルに入力してください。前の確認コードは使えなくなります。",
+        "renewCode": "確認コードを出し直す",
+        "nextAuth": "次へ: NDF の認証を設定"
+      }
+    }
+  }
+}

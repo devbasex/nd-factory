@@ -1,6 +1,5 @@
 import type { QueueTalk, SessionQueue } from "@nd-factory/contracts/rows/local";
 import { useCallback, useMemo, useState } from "react";
-import { Link } from "react-router";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -8,6 +7,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
+import { SearchLink } from "../shared/place.tsx";
 import { withPanel } from "./side-panel.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -60,9 +60,9 @@ function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; bac
       </p>
       {talk.fallback === null ? null : <p className="nd-note">{t("local.queue.talk.fallback", { reason: talk.fallback })}</p>}
       {id === null ? null : (
-        <Link className="nd-link-block" data-part="talk-open" to={{ search: withPanel(search, { ...back, panel: "talk", talk: id }) }}>
+        <SearchLink className="nd-link-block" data-part="talk-open" search={withPanel(search, { ...back, panel: "talk", talk: id })}>
           {t("local.queue.talk.open")}
-        </Link>
+        </SearchLink>
       )}
     </li>
   );
@@ -177,7 +177,7 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   const back = found?.run == null ? withPanel(search, { panel: "queue" }) : withPanel(search, { panel: "run", repo: found.run.repo, issue: String(found.run.issue) });
   const backLink = (
     <p>
-      <Link to={{ search: back }}>{t("local.queue.talk.back")}</Link>
+      <SearchLink search={back}>{t("local.queue.talk.back")}</SearchLink>
     </p>
   );
   if (found === null) {

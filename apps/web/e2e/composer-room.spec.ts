@@ -92,12 +92,12 @@ test("いつもの入力欄のまわりは、裏の作業の 1 行・入力欄�
 
 test("会話の量が運用上限に達すると、故障でないことと次に起きることが入力欄の上に出て、幅 360 でも崩れない（#881）", async ({ page }) => {
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 360, height: 640 });
-  await open(page, { background: { count: 3, since: ago(5045) } }, [], { used_tokens: 362000, used_percentage: 36, window_size: 1000000, decide_from: 300000, limit: 350000 });
+  await open(page, { background: { count: 3, since: ago(5045) } }, [], { used_tokens: 462000, used_percentage: 46, window_size: 1000000, decide_from: 400000, limit: 450000 });
   const notice = page.locator(".nd-context-limit");
   await expect(notice).toContainText("故障ではありません");
   await expect(notice).toContainText("自動で切り替わり");
   await expect(notice).toContainText("#86・#539・#529");
-  await expect(page.locator('.nd-status [data-cell="context"]')).toHaveText(/コンテキスト 362k \/ 350k（上限）/);
+  await expect(page.locator('.nd-status [data-cell="context"]')).toHaveText(/コンテキスト 462k \/ 450k（上限）/);
   await expect(notice).toBeInViewport({ ratio: 1 });
   await expect(page.locator(".nd-composer-box")).toBeInViewport({ ratio: 1 });
   expect(await notice.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
@@ -128,7 +128,7 @@ const lines = (page: Page) =>
   page.locator(".nd-activity, .nd-dock-line, .nd-dock-text").evaluateAll((all) => all.filter((e) => e.checkVisibility()).map((e) => (e as HTMLElement).dataset["part"] ?? (e as HTMLElement).dataset["activity"]));
 const input = (state: string, over: object = {}) => ({ input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["届いていない、長い文です。".repeat(8)], state, created_at: ago(60), ...over });
 const working = { kind: "working", at: ago(0), since: ago(80) };
-const full = { used_tokens: 362000, used_percentage: 36, window_size: 1000000, decide_from: 300000, limit: 350000 };
+const full = { used_tokens: 462000, used_percentage: 46, window_size: 1000000, decide_from: 400000, limit: 450000 };
 
 type Case = { name: string; state?: object; gates?: readonly string[]; inputs?: readonly object[]; context?: object; idle?: boolean; answers: number; line: string | undefined };
 const CASES: readonly Case[] = [
@@ -319,7 +319,11 @@ test("書きかけの文は、承認待ち・問い合わせへ移って戻っ�
   await field(page).fill("書きかけの文");
   await page.locator('[data-nav="waiting"]').filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/approvals/);
-  await expect(field(page)).toHaveCount(0);
+  // 1024 px 以上では、問い合わせのパネルを会話の横に開くので、会話の入力欄は書きかけのまま見えている。狭い幅では会話を離れる
+  if (page.viewportSize()!.width >= 1024) {
+    await expect(page.locator('[data-panel-host="waiting"]').getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
+    await expect(field(page)).toHaveValue("書きかけの文");
+  } else await expect(field(page)).toHaveCount(0);
   await page.goBack();
   await expect(field(page)).toHaveValue("書きかけの文");
 });

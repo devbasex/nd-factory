@@ -1,0 +1,8 @@
+{
+  "operations": {
+    "delegations.list": {},
+    "delegations.create": { "sameTarget": "item" },
+    "delegations.revoke": { "sameTarget": ["delegation_id"] },
+    "audit_records.list": {}
+  }
+}

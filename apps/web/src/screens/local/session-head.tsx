@@ -123,6 +123,8 @@ type HeadProps = {
   container: ContainerRow | null;
   // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。画面から始めたセッションでなければ null
   control: SessionControl | null;
+  // 操作の進みと理由を、入力欄の上に出しているか（見出しには出さない）
+  noticesDocked: boolean;
   // コンテナの一覧を読み直す
   reload: () => void;
   // 補助パネルを開閉するボタン
@@ -166,7 +168,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -226,7 +228,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           {panelToggle}
         </div>
       </div>
-      {control === null ? null : <ControlNotices control={control} />}
+      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
       {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
       <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>

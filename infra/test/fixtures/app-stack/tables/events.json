@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-events", "logicalId": "DbEventsTable", "apiFnEnv": "EVENTS_TABLE" }

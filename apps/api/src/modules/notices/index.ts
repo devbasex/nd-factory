@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import { DIGEST_HOURS_DEFAULT, digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -7,7 +8,7 @@ import { newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
-import { destinationsOf, languageOf, stateAfter, userPk } from "./deliver.ts";
+import { destinationsOf, languageOf, type NoticeFlags, noticeOn, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { Sender } from "./send.ts";
 
@@ -16,6 +17,7 @@ import type { Sender } from "./send.ts";
 export type NoticeModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & {
   readonly webOrigin: string;
   readonly send: Sender;
+  readonly flags: NoticeFlags;
   readonly secrets: SecretStore;
   // 通知先の秘密の名前の頭
   readonly secretPrefix: string;
@@ -39,13 +41,17 @@ async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) =>
   return out.slice(0, limit);
 }
 
+// 一覧に並べる通知。所有PC のストレージの通知（storage）はプロジェクトを持たず、フロントの帯と所有PC に出す
+type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], "storage"> };
+const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && row.kind !== "storage";
+
 const listHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page;
     const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row);
+    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
     const items = rows.slice(0, limit);
     const last = items.at(-1);
     return {
@@ -126,7 +132,7 @@ const updateHandler: Handler = async (raw, ctx) => {
   return read === null ? NOT_FOUND : withSettings(read, { ...settings, ...(digest_hours === undefined ? {} : { digest_hours: digestHoursOf(digest_hours) }) });
 };
 
-// 止まった通知先にも送る。届けば送れる状態へ戻す
+// 止まった通知先にも送る。届けば送れる状態へ戻す。本人にトグルが Off なら、送らずに 404 feature_disabled で断る
 const testHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -134,6 +140,7 @@ const testHandler =
     const user = personOf(ctx);
     const read = await loadDestination(ctx.db, user, destination_id);
     if (read === null) return NOT_FOUND;
+    if (!(await noticeOn(deps.flags, read.row))) return { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
     const language = await languageOf(ctx.db, user);
     if (!(await ctx.checkRequester())) return { result: failed(409, "state_mismatch"), writes: [] };
     const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);

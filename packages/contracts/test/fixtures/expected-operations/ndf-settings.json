@@ -1,0 +1,15 @@
+{
+  "features": {
+    "F39": "ndf設定を読む操作（#752）"
+  },
+  "operations": {
+    "ndf_settings.list": {},
+    "ndf_setting_changes.get": {},
+    "ndf_setting_changes.create": { "sameTarget": ["machine_id", "scope", "key"] },
+    "ndf_setting_changes.withdraw": { "sameTarget": ["machine_id", "change_id"] },
+    "ndf_setting_pulls.create": { "sameTarget": ["machine_id", "place"] },
+    "machine.ndf_setting_reports.create": { "pending": true },
+    "machine.ndf_settings.list": { "pending": true },
+    "machine.ndf_setting_results.create": { "pending": true }
+  }
+}

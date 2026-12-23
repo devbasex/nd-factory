@@ -64,9 +64,10 @@ export type ForegroundPolling = {
   online: boolean;
 };
 
-export function useForegroundPolling(read: () => Promise<void>, intervalMs: number): ForegroundPolling {
+/** hiddenToo は、置いた欄が見えていなくても読み続けるか（中身をほかの見えているパネルに出しているとき） */
+export function useForegroundPolling(read: () => Promise<void>, intervalMs: number, hiddenToo = false): ForegroundPolling {
   const [state, setState] = useState<ForegroundPolling>({ lastReadAt: null, online: true });
-  const shown = useContext(PollingShownContext);
+  const shown = useContext(PollingShownContext) || hiddenToo;
   // 読み出しの関数が替わっても、タイマーを作り直さない
   const readRef = useRef(read);
   useEffect(() => {

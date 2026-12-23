@@ -1,10 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { Fragment } from "@nd-factory/contracts/docs-fragments";
 
-// 断片から組み立てる文書を、まとめのファイルでなく断片から読む部品（#1825）。まとめのファイルは次の組み立てまで古いことがある
-
-/** 断片 1 つ。`name` はファイルの名前 */
-export type Fragment = { name: string; text: string };
+// 索引の文書（断片から組み立てる）の表の行を照らす部品（#1825）
 
 /** 索引の表の見出し。この見出しの表は、名前とリンクだけを持つ */
 const INDEX_HEADS = ["| 知りたいこと | 文書 |", "| 機能 | 詳細設計書 |", "| 主題 | 文書 |", "| モック | 場所 |"];
@@ -14,16 +10,6 @@ const PROGRESS = /でき(た|て)|作った(?=[。、）]|$)|作っている|こ
 
 /** 索引の表のリンクの列。リンクと、つなぎの「・」だけ */
 const LINKS_ONLY = /^\[[^\]]+\]\([^)]+\)(・\[[^\]]+\]\([^)]+\))*$/;
-
-/** 文書（`docs` からの相対。拡張子なし）の断片を、組み立てる順（順番の数・名前）で読む。断片の無い文書は空 */
-export function fragmentsOf(docs: string, document: string): Fragment[] {
-  const dir = join(docs, "fragments", document);
-  if (!existsSync(dir)) return [];
-  const names = readdirSync(dir).filter((name) => name.endsWith(".md"));
-  return names
-    .toSorted((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10) || (a < b ? -1 : 1))
-    .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }));
-}
 
 /** 索引の表の行と、その表の見出しの断片の順番の数 */
 type IndexRow = Fragment & { head: number };

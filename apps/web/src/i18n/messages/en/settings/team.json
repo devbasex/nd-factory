@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "team": {
+      "roles": {
+        "owner": "Owner",
+        "member": "Member"
+      },
+      "ownerOnly": "Only owners can change these settings. Members see only what they can read.",
+      "name": "Team name",
+      "members": "Members and invitations",
+      "memberCount_one": "{{count}} member",
+      "memberCount_other": "{{count}} members",
+      "invitingCount_one": "{{count}} invited",
+      "invitingCount_other": "{{count}} invited",
+      "github": "GitHub connection",
+      "githubNone": "Needed to create projects",
+      "githubMember": "The team's projects use repositories connected by an owner. Members need no setup.",
+      "repositoryCount_one": "{{count}} repository",
+      "repositoryCount_other": "{{count}} repositories",
+      "projects": "Projects",
+      "editProject": "Settings",
+      "viewProject": "View",
+      "usage": "Usage and limits",
+      "audit": "Audit log",
+      "auditOwner": "Records of approvals, invitations, and setting changes",
+      "auditMember": "Records of your own operations",
+      "solo": "Just you",
+      "soloMembers": "This team is for one person only. To keep your ndf-home repository out of other people's sight, you cannot invite anyone or transfer projects",
+      "backToWork": "Go back to ndf-home and choose a repository",
+      "delete": "Delete team",
+      "deleteValue": "Delete the team and its memberships",
+      "deleteLead": "Deleting {{name}} removes the following. This cannot be undone.",
+      "deleteItems": {
+        "seats": "Memberships ({{count}})",
+        "invitations": "Invitations ({{count}})",
+        "github": "GitHub connections ({{count}})",
+        "others": "The team's secrets and usage records"
+      },
+      "deleteKept": "The audit log remains.",
+      "deleteBlocked": "You cannot delete the team while it has projects. Archive {{names}} permanently or move them to another team first.",
+      "deleteAction": "Delete team",
+      "deleteTitle": "Delete the team",
+      "deleteBody": "{{name}} and the following will be deleted. This cannot be undone. No member will be able to see this team."
+    }
+  }
+}

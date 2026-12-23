@@ -96,6 +96,17 @@ describe("日付のバージョン", () => {
   });
 });
 
+describe("コンテナの部分の更新（#1765）", () => {
+  it("機能 runtime_container を知らせた版にだけ、自動の更新がオンかを返す", async () => {
+    Object.assign(at.e.deps, { release: { version: "2026.1216.2230", manifest: "example.manifest.jws" } });
+    const dated = { version: "2026.1216.2230", features: "runtime_update,runtime_container" };
+    expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null, auto_update: true });
+    expect((await at.ask(undefined, { ...dated, features: "runtime_update" })).body).not.toHaveProperty("auto_update");
+    await at.auto(false);
+    expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null, auto_update: false });
+  });
+});
+
 describe("フロントの「更新する」", () => {
   it("求めると PC に入れる版を返し、知らせた段階と、新しい版で届いたことを一覧に出す", async () => {
     await at.auto(false);

@@ -127,7 +127,7 @@ test("手順に印を付けながら進め、ほかの画面へ移って戻っ�
   await expect(detail(page).locator('[data-part="verify-progress"]')).toHaveText("2 手順のうち 1 手順に印を付けました");
   // 手順どおりに設定の画面へ移り、戻る
   await page.goto("/me");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
   await page.goto(ITEM);
   await expect(detail(page).getByRole("checkbox", { name: "手順 1 を済みにする" })).toBeChecked();
   await expect(detail(page).getByRole("checkbox", { name: "手順 2 を済みにする" })).not.toBeChecked();

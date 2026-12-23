@@ -1,0 +1,49 @@
+{
+  "local": {
+    "status": {
+      "label": "セッションの状態",
+      "effort": "effort {{effort}}",
+      "context": "コンテキスト",
+      "limit5h": "5 時間 {{used}}%",
+      "limit7d": "7 日 {{used}}%",
+      "note": "（注意）",
+      "warn": "（警告）",
+      "reached": "（上限）",
+      "updatedAt": "{{at}}に更新",
+      "staleAt": "{{at}}の値",
+      "stale": "（古い値）",
+      "details": "詳しく",
+      "version": "Claude Code {{version}}",
+      "ndfVersion": "NDF {{version}}",
+      "account": "アカウント {{account}}"
+    },
+    "contextLimit": {
+      "title": "会話の量が上限です。故障ではありません（{{used}}）",
+      "relayed": "新しい会話へ切り替わるのを待っています。引継ぎが終わると自動で切り替わり、このページのまま続けられます。それまで、Claude はほかの操作をできないことがあります。",
+      "other": "新しい会話へ切り替えると続けられます。「ndf relay」で動かしていれば、引継ぎが終わると自動で切り替わります。動かしていなければ、Claude が最後に出す引継ぎのブロックを、新しい会話へ貼ってください。",
+      "waiting_one": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "waiting_other": "裏の作業 {{count}} 件が残っていて、終わるのを待っています。",
+      "runs": "実行中の ndf run: {{runs}}"
+    },
+    "activity": {
+      "moving": "動いています",
+      "thinking": "考えています…",
+      "tool": "{{name}} を実行しています…",
+      "works_one": "{{count}} 件",
+      "works_other": "{{count}} 件",
+      "alsoWorks_one": "裏で {{count}} 件",
+      "alsoWorks_other": "裏で {{count}} 件",
+      "timeTokens": "{{time}} · ↓ {{tokens}} tokens",
+      "facts": "（{{facts}}）",
+      "separator": "・",
+      "asking": "回答を待っています",
+      "disconnected": "接続が切れています。最後に届いたのは {{at}}",
+      "say": {
+        "working": "Claude が作業しています",
+        "background": "裏で作業中",
+        "disconnected": "接続が切れています",
+        "done": "作業が終わりました"
+      }
+    }
+  }
+}

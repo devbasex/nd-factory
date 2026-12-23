@@ -24,6 +24,15 @@ function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "l
   return (CONVERSATION_LANGUAGES as readonly string[]).includes(locale) ? (locale as ConversationLanguage) : DEFAULT_LOCALE;
 }
 
+/** 利用者の設定の値。選んでいないものは読み出しの既定で補う */
+export const profileOf = (user: UserRow) => ({
+  display_name: user.display_name,
+  locale: user.language ?? DEFAULT_LOCALE,
+  conversation_language: conversationLanguageOf(user),
+  time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
+  color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+});
+
 // 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。session-containers.md の「対話の言語」）
 export async function conversationLanguageOfUser(db: Db, userId: string): Promise<ConversationLanguage | null> {
   const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
@@ -64,7 +73,7 @@ function mustRead<L>(codec: Parameters<typeof readRow<L>>[0], raw: StoredRow) {
 }
 
 export const usersGetHandler =
-  (_deps: UserModuleDeps): Handler =>
+  (deps: UserModuleDeps): Handler =>
   async (_item, ctx) => {
     const userId = selfOf(ctx);
     const rows = await partitionOf(ctx.db, userId);
@@ -80,6 +89,7 @@ export const usersGetHandler =
     if (user === null || logins.length === 0) throw new Error("利用者の行かログインの組が無い");
     // 委任には、選んだ範囲の外にあるかもしれない仕事のリポジトリを知らせない（I36）
     const work = ctx.principal.kind === "human" && user.work_project_id !== undefined ? await workProjectOf(ctx.db, userId) : null;
+    const saasAdmin = (await deps.saasOwners?.admin(ctx.db, userId)) ?? null;
     const currentSub = ctx.principal.kind === "human" ? ctx.principal.cognitoSub : null;
     logins.sort((a, b) => (a.linked_at < b.linked_at ? -1 : a.linked_at > b.linked_at ? 1 : a.subject < b.subject ? -1 : 1));
     return {
@@ -87,11 +97,7 @@ export const usersGetHandler =
         ok: true,
         item: {
           user_id: user.user_id,
-          display_name: user.display_name,
-          locale: user.language ?? DEFAULT_LOCALE,
-          conversation_language: conversationLanguageOf(user),
-          time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
-          color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+          ...profileOf(user),
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,
@@ -103,6 +109,7 @@ export const usersGetHandler =
             delete_pending: reservation !== null && reservation.idp === l.idp && reservation.subject === l.subject,
           })),
           ...(work === null ? {} : { work_project_id: work.row.project_id }),
+          ...(saasAdmin === null ? {} : { saas_admin: saasAdmin }),
           version: user.version,
         },
       },

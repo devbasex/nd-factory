@@ -267,8 +267,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
           : null;
   // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
   // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
-  // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけが Esc を受ける。見えない会話の応答を止めない
-  const escStop = online && !busy && !stopping && !voice.recording && (tab?.owner ?? true) ? stop : null;
+  // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
+  const escStop = online && !busy && !stopping && !voice.recording && (tab?.focused ?? true) ? stop : null;
   useEffect(() => {
     if (escStop === null) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {

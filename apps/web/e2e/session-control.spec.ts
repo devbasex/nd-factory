@@ -38,6 +38,8 @@ const become = (world: LocalWorld, over: Record<string, unknown>) => {
 const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete", state: string) => {
   world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
 };
+// 再起動の進みと理由の場所。スマートフォンの幅では、見出しの知らせが本文と流れるので、入力欄の上に出す（#1908）
+const restartNotices = (page: Page): Locator => page.locator((page.viewportSize()?.width ?? 0) < 640 ? '[data-part="dock-restart"]' : ".nd-local-head");
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
 
 async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () => {}): Promise<LocalWorld> {
@@ -129,11 +131,11 @@ test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の�
   become(world, { state: "stopping", step: "stop", restarting: true });
   await head.getByRole("button", { name: "再起動", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  await expect(restartNotices(page).locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
   expect(sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
   // 再起動の途中は、停止と削除で再開を取りやめられる
   await head.getByRole("button", { name: "操作" }).click();
-  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await expect(head.getByRole("button", { name: "再起動をキャンセルして停止", exact: true })).toBeVisible();
   await expect(head.getByRole("button", { name: "削除", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   // マシンが止めた後に、API が再開を指示し、動き出した
@@ -175,9 +177,9 @@ test("「⋯」の「強制モード」は開くたびに外れていて、入�
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
   // 再起動の途中の停止と削除は再開を取りやめるだけなので、強制モードを出さない
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  await expect(restartNotices(page).locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
   await head.getByRole("button", { name: "操作" }).click();
-  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await expect(head.getByRole("button", { name: "再起動をキャンセルして停止", exact: true })).toBeVisible();
   await expect(forceMode).toHaveCount(0);
 });
 
@@ -226,10 +228,11 @@ test("支度が上限を過ぎたら、そう出して強制に切り替えさ�
   const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "settle", restarting: true, updated_at: new Date(Date.now() - 200_000).toISOString() }));
   const head = page.locator(".nd-local-head");
   const prep = head.locator('[data-part="control-prep"]');
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
-  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  await expect(restartNotices(page).locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  const restarting = restartNotices(page).locator('[data-part="control-prep"]');
+  await expect(restarting.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
   accept(world, "restart", "stopping");
-  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await restarting.getByRole("button", { name: "強制に切り替える" }).click();
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
 
   // 削除の支度は、確かめを受けた数のまま強制に切り替える。削除は取りやめさせない
@@ -271,6 +274,65 @@ test("強制削除は、失われるものを示した確かめを通らなけ�
   expect(sent(world, "delete")).toHaveLength(1);
   await confirm.getByRole("button", { name: "変更も含めて強制で削除する" }).click();
   await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: counts, force: true });
+});
+
+// 再起動が進まないときと、取りやめたとき（#1908）
+test("再起動の途中の「停止」は、押す前に再起動をやめることが分かり、押した後と止まった後に、起動しないことと「再開」を出す（#1908）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "settle", restarting: true }));
+  const head = page.locator(".nd-local-head");
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
+  accept(world, "stop", "stopping");
+  const stop = head.getByRole("button", { name: "再起動をキャンセルして停止", exact: true });
+  await expect(stop).toBeVisible();
+  become(world, { state: "stopping", step: "settle", problem: { code: "restart_cancelled", text: "" } });
+  await stop.click();
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  const progress = restartNotices(page).locator('[data-part="control-progress"]');
+  await expect(progress).toContainText("再起動をキャンセルして、停止しています", { timeout: 10_000 });
+  await expect(progress).toContainText("「再開」");
+  await expect(progress).toBeInViewport();
+
+  become(world, { state: "stopped", problem: { code: "restart_cancelled", text: "" } });
+  const reason = restartNotices(page).locator('[data-part="control-problem"]');
+  await expect(reason).toContainText("再起動をキャンセルして停止したため、起動しません", { timeout: 10_000 });
+  await expect(reason).toBeInViewport();
+  await expect(page.locator('[data-control="resume"]:visible')).toHaveCount(1);
+  await expect(page.locator('[data-control="resume"]:visible')).toBeInViewport();
+});
+
+test("再起動が進まないとき、待っている理由と強制への切り替えを、メニューを開かなくても見える所に出す。一覧の行の操作では「停止」より上に出す（#1908）", async ({ page }) => {
+  const late = () => new Date(Date.now() - 200_000).toISOString();
+  const world = await openTalk(page, (w) => {
+    w.machine = { ...w.machine, state: "offline" };
+    become(w, { state: "stopping", step: "settle", restarting: true, updated_at: late() });
+  });
+  const notices = restartNotices(page);
+  const force = notices.getByRole("button", { name: "再起動のまま強制に切り替える" });
+  const overdue = notices.locator('[data-part="control-prep-overdue"]');
+  // nd ランタイムから連絡が無い
+  await expect(notices.locator('[data-part="control-unreachable"]')).toBeInViewport({ timeout: 10_000 });
+  await expect(notices.locator('[data-part="control-unreachable"]')).toContainText("PC の nd ランタイムから連絡がない");
+  await expect(overdue).toHaveCount(0);
+  await expect(force).toBeInViewport();
+  await expect(page.locator('[data-control="stop"]:visible')).toHaveCount(0);
+  expect(await smallTargets(page)).toEqual([]);
+
+  // つながったが、支度の上限を過ぎた
+  world.machine = { ...world.machine, state: "online" };
+  await expect(overdue).toBeInViewport({ timeout: 10_000 });
+  await expect(notices.locator('[data-part="control-unreachable"]')).toHaveCount(0);
+  accept(world, "restart", "stopping");
+  await force.click();
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+  expect(sent(world, "stop")).toEqual([]);
+
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+  await row.getByRole("button", { name: "acme-organizer の操作" }).click();
+  const top = async (name: string) => (await row.getByRole("button", { name, exact: true }).boundingBox())?.y ?? Number.NaN;
+  await expect(row.getByRole("button", { name: "再起動をキャンセルして停止", exact: true })).toBeVisible();
+  expect(await top("再起動のまま強制に切り替える")).toBeLessThan(await top("再起動をキャンセルして停止"));
 });
 
 test("再起動の停止の後に再開を断られたら、停止中のまま理由と「再開」を出す（#1494）", async ({ page }) => {

@@ -1,0 +1,161 @@
+{
+  "nav": {
+    "list": "Session list",
+    "listShort": "List",
+    "waitingList": "Waiting for you",
+    "team": "Manage team {{name}}"
+  },
+  "frame": {
+    "side": {
+      "close": "Close left pane",
+      "open": "Open left pane",
+      "resize": "Left pane width",
+      "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
+    },
+    "panels": {
+      "menuOf": "Panel actions for {{name}}",
+      "splitRight": "Split right",
+      "splitDown": "Split down",
+      "moveTo": "Move to {{name}}",
+      "maximize": "Maximize",
+      "restore": "Restore size",
+      "close": "Close this panel",
+      "reset": "Reset to the initial layout",
+      "resize": "Panel border",
+      "waiting": "Inquiries",
+      "progress": {
+        "open": "Open the progress panel",
+        "following": "Current conversation: {{name}}",
+        "pinned": "Pinned: {{name}}",
+        "pin": "Pin to this session"
+      }
+    },
+    "teams": {
+      "label": "Teams",
+      "all": "All teams",
+      "allShort": "All",
+      "now": "Switch team. Current: {{team}}",
+      "attention_one": "{{count}} needs attention",
+      "attention_other": "{{count}} need attention",
+      "unread": "Teams are not loaded",
+      "createProject": "Create a project in {{team}}"
+    },
+    "bell": {
+      "waiting_one": "{{count}} item waiting for you",
+      "waiting_other": "{{count}} items waiting for you",
+      "unread": "Not loaded",
+      "unreadList": "Items waiting for you are not loaded. They load once you are connected",
+      "where": "{{session}} · {{machine}}",
+      "kinds": {
+        "approval": "Approval",
+        "question": "Question",
+        "verification": "Verification",
+        "failure": "Failed",
+        "login": "Log in again",
+        "permission": "Permission",
+        "browser": "Browser approval",
+        "interrupted": "Interrupted",
+        "resume": "Resume"
+      }
+    },
+    "account": {
+      "title": "Account",
+      "settings": "Settings",
+      "secrets": "Secrets",
+      "notifications": "Notifications",
+      "machines": "Machines",
+      "ndf": "NDF settings",
+      "team": "Team",
+      "teamCount_one": "Member of {{count}} team",
+      "teamCount_other": "Member of {{count}} teams"
+    },
+    "bar": {
+      "online": "Connected",
+      "offline": "Not connected",
+      "machine_one": "{{machine}}: {{count}} active",
+      "machine_other": "{{machine}}: {{count}} active",
+      "account": "Claude account",
+      "service": "nd-factory {{service}}",
+      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
+    },
+    "search": {
+      "title": "Search and commands",
+      "label": "Find sessions, projects, settings, and actions",
+      "results": "Results",
+      "kinds": {
+        "session": "Sessions",
+        "project": "Projects",
+        "setting": "Settings",
+        "action": "Actions"
+      },
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "none": "No results",
+      "truncated": "Showing up to {{count}} per type. Type more to narrow down",
+      "documents": "Documents of {{project}}",
+      "sharedDocuments": "Shared documents of {{project}}"
+    }
+  },
+  "routes": {
+    "signin": {
+      "title": "Sign in"
+    },
+    "home": {
+      "title": "Sessions"
+    },
+    "approvalDetail": {
+      "title": "Approval"
+    },
+    "projectSettings": {
+      "title": "Project settings"
+    },
+    "team": {
+      "title": "Team"
+    },
+    "projectNew": {
+      "title": "Create a project"
+    },
+    "execution": {
+      "title": "Execution"
+    },
+    "usage": {
+      "title": "Usage and cost"
+    },
+    "audit": {
+      "title": "Audit log"
+    },
+    "me": {
+      "title": "Account"
+    },
+    "approvals": {
+      "title": "Waiting for you"
+    },
+    "localSession": {
+      "title": "Local conversation"
+    },
+    "machines": {
+      "title": "Your machines"
+    },
+    "machineNew": {
+      "title": "Register a machine"
+    },
+    "setup": {
+      "title": "Setup"
+    },
+    "documents": {
+      "title": "Documents"
+    },
+    "theme": {
+      "title": "Theme"
+    },
+    "ndfSettings": {
+      "title": "NDF settings"
+    },
+    "pastSessions": {
+      "title": "Past sessions"
+    },
+    "admin": {
+      "title": "SaaS admin"
+    }
+  }
+}

@@ -1,5 +1,7 @@
+import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { digestHoursOf } from "@nd-factory/contracts/rows/notices";
-import { useEffect, useId, useMemo, useState } from "react";
+import { use, useEffect, useId, useMemo, useState } from "react";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
@@ -77,6 +79,9 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
+  // この種類の通知を、この環境で止めているか。まだ読めていない間は、止めていると言わない
+  const flags = use(FeatureFlagsContext);
+  const stopped = (target: Target) => flags.get(NOTICE_FLAGS[target.kind]) === false;
   const riskId = useId();
   const detailsNoteId = useId();
   const removeNoteId = useId();
@@ -191,7 +196,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
                   <span>
                     {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
                   </span>
-                  <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
+                  {stopped(target) ? <StatusBadge tone="stopped" labelKey="screens.me.targets.stoppedHere" /> : null}
+                  {stopped(target) && target.state === "active" ? null : <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />}
                   {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
                   {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
                   <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
@@ -202,7 +208,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
                   <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
                     {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
                   </Button>
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
+                  <Button needsConnection={!online} disabled={action.busy || stopped(target)} onClick={() => test(target)}>
                     {t("screens.me.targets.test")}
                   </Button>
                   <Button needsConnection={!online} disabled={action.busy} onClick={() => remove(target)} aria-describedby={removeNoteId}>

@@ -1,0 +1,12 @@
+{
+  "settings": {
+    "tabs": {
+      "label": "Settings sections",
+      "me": "Account",
+      "machines": "Your machines",
+      "team": "Team",
+      "ndf": "NDF settings",
+      "saas": "SaaS admin"
+    }
+  }
+}

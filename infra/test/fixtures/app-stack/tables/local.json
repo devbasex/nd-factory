@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-local", "logicalId": "DbLocalTable", "apiFnEnv": "LOCAL_TABLE" }

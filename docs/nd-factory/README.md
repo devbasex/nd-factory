@@ -11,16 +11,20 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 機能を環境ごとに On/Off するフィーチャートグルと、SaaS オーナーだけが使う SaaS 管理ページ | [フィーチャートグルと SaaS 管理ページ](feature-toggles.md) |
 | 設定などのページのアクションを減らす直し方と、確認のダイアログの仕分け | [アクションを減らす](fewer-actions.md) |
 | 用語の意味 | [用語集](glossary.md) |
+| PC に Google アカウントをつなぎ、使うと決めたプロジェクトのセッションの AI が Gmail の通知メールを読み、ドキュメント・スライド・スプレッドシートを読み書きする | [Google アカウント連携](google-account.md) |
 | 仕事の続きから始まるフロント | [ミッションモード](mission-mode.md) |
 | テーマ・ndf-home のリポジトリ・開発への渡し方 | [ndf-home で構想を進める場](mission-work.md) |
 | シナリオを選んで問いに答えると、リポジトリ・要件・最初の Issue まで進む | [オンボーディング](onboarding.md) |
 | フロントのすべてのパネルを VS Code のように配置できるようにする | [パネルの配置](panel-layout.md) |
 | 所有PC の nd-factory を休ませる・終了する・切り離す、スリープや通信の切断で作業を壊さない | [PC を休ませる・終了する・切り離す](pc-stop.md) |
 | 何をどの順で作るか | [実装計画](plan.md) |
+| 開発のブランチを `main` だけにし、GitHub Release のタグから本番へ出す。切り替えの手順と戻し方 | [`main` の 1 本で開発し、GitHub Release のタグから本番へ出す](release-from-main.md) |
 | なぜ作り、何ができるか | [要求定義書](requirements.md) |
 | nd ランタイムが PC の Node.js に頼らないよう、PC 本体に小さな常駐を残して Node.js を同梱し、残りをコンテナへ移す | [nd ランタイムを PC 本体の部分とコンテナに分ける](runtime-split.md) |
 | PC で使っている認証情報を、シークレットへ移す | [PC の認証情報を転送する](secret-transfer.md) |
+| 動いているセッションを、会話と作業を終わらせずにその場で凍らせ、すぐに続きから動かす | [セッションの一時停止](session-pause.md) |
 | AI が作った文書を URL で渡す | [共有文書](shared-documents.md) |
+| セッションのコンテナのシェルを、フロントのパネルで開いて打つ | [ターミナルパネル](terminal-panel.md) |
 | オーガナイザーが、検証環境のフロントをブラウザーで確かめる | [検証環境のフロントをブラウザーで確かめる](verification-browser.md) |
 | オーガナイザーが実機の PC（Linux・macOS）で確かめる手段 | [オーガナイザーが実機の PC で確かめる](verification-machines.md) |
 | 会話の入力欄で話し、文字にして入れる | [会話の入力欄の音声入力](voice-input.md) |
@@ -57,6 +61,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | パネルの配置の作り | [detail/panel-layout.md](detail/panel-layout.md) |
+| PC を休ませる・終了する・操作せずに止まるときの作り | [detail/pc-stops.md](detail/pc-stops.md) |
 | 反映のパイプライン | [detail/pipeline.md](detail/pipeline.md) |
 | リポジトリの決まりと NDF の設定 | [detail/repository.md](detail/repository.md) |
 | ランナー | [detail/runner.md](detail/runner.md) |
@@ -73,13 +78,14 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 設置のコマンド | [detail/setup.md](detail/setup.md) |
 | サインインとログイン | [detail/signin.md](detail/signin.md) |
 | PC のストレージの片付け | [detail/storage-cleanup.md](detail/storage-cleanup.md) |
+| PC のストレージの通知 | [detail/storage-notices.md](detail/storage-notices.md) |
 | PC の予備タンクと Docker の復旧 | [detail/storage-reserve.md](detail/storage-reserve.md) |
 | 利用者とチーム | [detail/users-and-teams.md](detail/users-and-teams.md) |
 | 検証環境のフロントの確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
-| 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
-| 画面の土台 | [detail/web-foundation.md](detail/web-foundation.md) |
+| フロントのオフラインとデータ | [detail/web-data.md](detail/web-data.md) |
+| フロントの土台 | [detail/web-foundation.md](detail/web-foundation.md) |
 | 画面のルートと操作 | [detail/web-routes.md](detail/web-routes.md) |
-| 業務の画面 | [detail/web-screens.md](detail/web-screens.md) |
+| 業務のページ | [detail/web-screens.md](detail/web-screens.md) |
 | ndf-home のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 
 まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。受け持つコードが無い設計・大半がまだ無い設計と、決めたことと理由だけを持つ文書は、`covers:` を書けないのでこの階層に置き、できた部分の作りは詳細設計書に書く。

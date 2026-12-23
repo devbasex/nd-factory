@@ -10,7 +10,9 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e568";
 const READ = { timeout: 15_000 };
 
-const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+// フロントは当日の時刻だけを短く出し、前の日の時刻には日付を添える。日付の変わり目に打っても結果が変わらないように、ブラウザーの時計を日本時間の昼に合わせる
+const NOW = new Date("2026-12-22T12:00:00+09:00");
+const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000).toISOString();
 const container = (over: object = {}) =>
   listOf([
     { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000), ...over },
@@ -26,12 +28,13 @@ test("待機モードの間は、進捗の帯に入った時刻と、文を送�
   world.replies["session_containers.list"] = container({ standby_at: ago(600) });
   world.replies["session_queues.list"] = queue;
   pushLines(world, [humanLine(1)]);
+  await page.clock.install({ time: NOW });
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(page.locator("main .nd-chat-flow")).toContainText("発言 1");
 
-  await expect(standby(page)).toContainText(/待機モード（\d{2}:\d{2} から）/, READ);
+  await expect(standby(page)).toContainText("待機モード（11:50 から）", READ);
   await expect(standby(page)).toContainText("メッセージを送ると、見張りとバトラーが戻ります");
   await expect(standby(page)).toBeVisible();
   // 押すものは置かない（帯を開くリンクのほかに、待機モードの操作が無い）
@@ -53,6 +56,7 @@ test("止まったセッションでは、待機モードの印が行に残っ�
   world.replies["session_containers.list"] = container({ state: "stopped", standby_at: ago(600) });
   world.replies["session_queues.list"] = queue;
   pushLines(world, [humanLine(1)]);
+  await page.clock.install({ time: NOW });
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
