@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
-import { githubPublication, githubRequestRow, type GithubRequestRow } from "../rows/local.ts";
+import { githubPublication, githubRequestRow } from "../rows/local.ts";
 import { ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
@@ -11,10 +11,14 @@ const { read, human } = ownedBy("#1597");
 
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 
-const request = z.strictObject(githubRequestRow.pick({ machine_id: true, session_id: true, request_id: true, repository: true, visibility: true, publication: true, state: true, url: true, problem: true, created_at: true, updated_at: true }).shape);
+const request = z.strictObject({
+  ...githubRequestRow.pick({ machine_id: true, session_id: true, request_id: true, repository: true, visibility: true, publication: true, state: true, url: true, problem: true, created_at: true, updated_at: true }).shape,
+  // 本人が会話の末尾から外したか
+  dismissed: z.boolean(),
+});
 type Request = z.infer<typeof request>;
 
-const requestOf = (n: number, over: Partial<GithubRequestRow>): Request => ({
+const requestOf = (n: number, over: Partial<Request>): Request => ({
   machine_id: MACHINE,
   session_id: `ses_${uuid(0xe401)}`,
   request_id: uuid(0xf500 + n),
@@ -26,6 +30,7 @@ const requestOf = (n: number, over: Partial<GithubRequestRow>): Request => ({
   problem: null,
   created_at: "2026-01-03T00:00:00.000Z",
   updated_at: "2026-01-03T00:00:00.000Z",
+  dismissed: false,
   ...over,
 });
 const PUBLICATION = { action: "issue", title: "README の手順が古い", body: "README の「使い方」のコマンドが、今の版では動きません。" } as const;
@@ -57,5 +62,13 @@ export const GITHUB_REQUEST_OPERATIONS = [
       { code: "publication_blocked", status: 409, when: "always" },
     ],
     examples: { normal: [one(requestOf(1, { state: "allowed" }))], edge: [one(requestOf(2, { ...PUBLIC, state: "denied" }))] },
+  }),
+  // 出せなかったか、出せたか分からない文を、本人が会話の末尾から外す。行も期限も変えず、一覧には残る。もう一度送っても変わらない。
+  // 委任に許すと、AI のエージェントが、出せなかったことを本人に見せずに片付けられる
+  human("github_requests.dismiss", ["F43"], "github_requests.list", {}, {
+    item: z.strictObject({ ...TARGET, request_id: githubRequestRow.shape.request_id }),
+    sameTarget: ["request_id"],
+    result: okItem(request),
+    examples: { normal: [one(requestOf(4, { ...PUBLIC, state: "failed", problem: "failed", dismissed: true }))], edge: [one(requestOf(4, { ...PUBLIC, state: "failed", problem: "unknown", dismissed: true }))] },
   }),
 ] as const;
