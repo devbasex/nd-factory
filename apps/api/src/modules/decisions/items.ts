@@ -43,8 +43,8 @@ export function approvalItems(
   ];
 }
 
-/** 答えを渡せなかった依頼を、理由と一緒に待ちへ戻した行 */
+/** 答えを渡せなかった依頼を、理由と一緒に待ちへ戻した行。答えた人はフロントを離れていることが多いので、印を付け直し、人が答えられるならハートビートがもう 1 回知らせる */
 export function returnedRow(approval: ApprovalRow, result: Pick<ApprovalAnswerResult, "reason" | "text">, now: string): ApprovalRow {
   const { answer_id: _answer, delivery_text: _text, ...row } = approval;
-  return { ...row, state: "waiting", waiting_since: now, delivery: "failed", delivery_reason: result.reason, ...(result.text === null ? {} : { delivery_text: redact(result.text) as string }) };
+  return { ...row, state: "waiting", waiting_since: now, notice_pending: true, delivery: "failed", delivery_reason: result.reason, ...(result.text === null ? {} : { delivery_text: redact(result.text) as string }) };
 }
