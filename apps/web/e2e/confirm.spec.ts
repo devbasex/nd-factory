@@ -95,13 +95,11 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めて送る", async ({ page, context }) => {
-  // 承認待ちの一覧（R16）へは、「承認待ち・問い合わせ」の入口からページを読み直さずに移る
-  const bell = {
-    click: async () => {
-      await page.locator('[data-nav="waiting"]:visible').click();
-    },
-  };
-  const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");
+  // 承認待ちの一覧は、「承認待ち・問い合わせ」の入口からページを読み直さずに開く。640 px 以上ではサイドバーに出て、会話を見たまま。640 px 未満ではページ（R16）へ移る
+  const paned = page.viewportSize()!.width >= 640;
+  const bell = page.locator('[data-nav="waiting"]:visible');
+  const row = page.locator(`${paned ? ".nd-side-approvals" : "main"} [data-row="${OPEN}"]`);
+  const unread = row.locator("[data-unread]");
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);
   const send = button(page, "送る");
@@ -114,12 +112,12 @@ test("つながっていないとき、つながってから押す操作は押�
   // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));
   await bell.click();
-  await expect(unread(OPEN)).toBeVisible();
+  await expect(unread).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
 
   await context.setOffline(true);
   // ページを読み直さずに（履歴で）会話へ戻る
-  await page.goBack();
+  if (!paned) await page.goBack();
   await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
   await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("オンラインになると使えます")).toBeVisible();
@@ -127,8 +125,8 @@ test("つながっていないとき、つながってから押す操作は押�
   // 承認待ちの一覧で依頼の行を押すと、通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await bell.click();
-  await expect(unread(OPEN)).toBeVisible();
-  await waitingRow(page, OPEN).getByRole("link").click();
+  await expect(unread).toBeVisible();
+  await row.getByRole("link").click();
   await page.goBack();
   await expect(banner(page)).toContainText("オフライン");
   expect(await sentWith(page, "ntc_")).toEqual([]);

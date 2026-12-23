@@ -10,7 +10,7 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
 import type { SideKindId } from "../../ui/panels.ts";
-import { PanelDockContext } from "./panel-dock.ts";
+import { PanelDockContext, showSideKind } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -48,9 +48,7 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   const showSide = (kind: SideKindId) => {
     // 別の組へ動かした中身は、その組のタブへ移る。閉じたダイアログがフォーカスを元の所へ戻した後に移す
     if (dock?.moved.includes(kind) === true) return void requestAnimationFrame(() => dock.focusMoved(kind));
-    // 最大化した組の後ろに隠れていれば見せる。もう出している中身は畳まない
-    dock?.revealSide();
-    side?.show(kind);
+    if (side !== null) showSideKind(dock, side, kind);
     keepFocus(kind);
   };
 
