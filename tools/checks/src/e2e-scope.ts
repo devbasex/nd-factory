@@ -1,10 +1,10 @@
 /**
- * e2e を打つかを決めるスクリプト（#1779・#1824。設計は docs/nd-factory/detail/ci.md の「e2e に関わらない Pull Request」）。
+ * e2e を打つかを決めるスクリプト（#1779・#1824・#2031。設計は docs/nd-factory/detail/ci.md の「e2e に関わらない Pull Request」）。
  *
  *     node tools/checks/src/e2e-scope.ts <基点のコミット> <先端のコミット>
  *
  * 基点と先端の分岐点から先端までに変わったファイルを git で読み、`e2e=true` か `e2e=false` を 1 行出す。
- * 変わったファイルがすべて e2e の読まない置き場（`OUTSIDE_E2E`）にあるときだけ `e2e=false` にする（#1824）。
+ * 変わったファイルがどれも、e2e の読まない置き場（`OUTSIDE_E2E`。#1824）にあるか、コメントと空白だけの変更（#2031）のときだけ `e2e=false` にする。
  * 基点が空（定期・手動の実行）のときと、変わったファイルが 0 件のときは `e2e=true`。
  * git が読めないときは終了コード 1 で落ち、CI のまとめのジョブ `e2e` が失敗にする。
  */
@@ -12,6 +12,8 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { isCommentOnly } from "./comment-only.ts";
 
 /** git の 1 回の実行の結果。起動できなかったとき `status` は null */
 export type GitResult = { status: number | null; stdout: string };
@@ -58,21 +60,54 @@ export function isOutsideE2e(path: string): boolean {
   return OUTSIDE_E2E.some(({ prefix, except = [] }) => path.startsWith(prefix) && !except.some((kept) => path.startsWith(kept)));
 }
 
+/** 変わったファイル。`before`・`after` は前後の中身の blob。中身だけの変更でない（足した・消した・名前か種別を変えた）ときは持たない */
+export type Change = { path: string; blobs?: { before: string; after: string } };
+
 /** 変わったファイルの並びから、e2e を打つかを決める。0 件は決められないので打つ */
-export function needsE2e(paths: readonly string[]): boolean {
-  return paths.length === 0 || !paths.every(isOutsideE2e);
+export function needsE2e(git: GitRun, changes: readonly Change[]): boolean {
+  return changes.length === 0 || !changes.every((change) => isOutsideE2e(change.path) || hasOnlyCommentChange(git, change));
+}
+
+/** コメントと空白だけの変更か。中身を読めなければ false */
+function hasOnlyCommentChange(git: GitRun, { path, blobs }: Change): boolean {
+  if (blobs === undefined) return false;
+  const before = git(["cat-file", "blob", blobs.before]);
+  const after = git(["cat-file", "blob", blobs.after]);
+  return before.status === 0 && after.status === 0 && isCommentOnly(path, before.stdout, after.stdout);
+}
+
+/** 差を読む git の出力を返す。git が失敗したら例外 */
+function diffOutput(git: GitRun, options: readonly string[], base: string, head: string): string {
+  const got = git(["diff", ...options, "-z", `${base}...${head}`]);
+  if (got.status !== 0) throw new Error(`git diff が終了コード ${String(got.status)} で失敗した（${base}...${head}）`);
+  return got.stdout;
 }
 
 /** 基点と先端の分岐点から先端までに変わったファイルを返す。git が失敗したら例外 */
 export function changedFiles(git: GitRun, base: string, head: string): string[] {
-  const got = git(["diff", "--name-only", "-z", `${base}...${head}`]);
-  if (got.status !== 0) throw new Error(`git diff が終了コード ${String(got.status)} で失敗した（${base}...${head}）`);
-  return got.stdout.split("\0").filter((path) => path !== "");
+  return diffOutput(git, ["--name-only"], base, head)
+    .split("\0")
+    .filter((path) => path !== "");
+}
+
+/**
+ * 変わったファイルを、前後の中身の blob と合わせて返す。名前の変更は、消したファイルと足したファイルに分ける。
+ * 出力は `:<前の種別> <後の種別> <前の blob> <後の blob> <状態>` とパスの組が NUL 区切りで並ぶ
+ */
+export function changesOf(git: GitRun, base: string, head: string): Change[] {
+  const fields = diffOutput(git, ["--raw", "--no-abbrev", "--no-renames"], base, head).split("\0");
+  const changes: Change[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [oldMode, newMode, before = "", after = "", status] = (fields[at] ?? "").replace(/^:/, "").split(" ");
+    const path = fields[at + 1] ?? "";
+    changes.push(status === "M" && oldMode === newMode ? { path, blobs: { before, after } } : { path });
+  }
+  return changes;
 }
 
 /** `GITHUB_OUTPUT` に足す 1 行。基点が空なら git を読まずに打つ */
 export function scopeLine(git: GitRun, base: string, head: string): string {
-  const run = base === "" || needsE2e(changedFiles(git, base, head));
+  const run = base === "" || needsE2e(git, changesOf(git, base, head));
   return `e2e=${String(run)}`;
 }
 
