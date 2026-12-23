@@ -28,8 +28,8 @@ import { itemFailureOf, requestProblem, requestProblemOf } from "./reasons.ts";
 import { bodyFaultOf, replayFingerprintOf } from "./request-body.ts";
 import { readTolerant } from "./tolerant.ts";
 
-// 画面とテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
-// 画面の外のコードのため、zod と操作の表だけを読み、React・DOM・node: の組み込みを import しない
+// フロントとテストが操作を呼ぶ口と、生成したダミーを返す送り手（設計の決定 16）。
+// フロントの外のコードのため、zod と操作の表だけを読み、React・DOM・node: の組み込みを import しない
 
 export type Transport = (op: OperationDef, items: readonly unknown[]) => Promise<{ status: number; body: unknown }>;
 

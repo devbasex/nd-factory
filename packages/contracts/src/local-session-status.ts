@@ -3,13 +3,13 @@ import { utcDateTime } from "./values.ts";
 
 // セッションの状態の形（LocalSessionStatus）。書くのは Claude Code の statusLine が呼ぶ nd ランタイムの
 // `statusline`（apps/nd-runtime/src/statusline.ts）で、送る側の nd ランタイム・サーバー・フロントエンドの 3 者が読む。
-// 項目はどれも省け、欠けた項目は画面に出さない（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。
+// 項目はどれも省け、欠けた項目はフロントに出さない（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。
 // 会話の中身・フルパス・メールアドレスは入れない（書かないのは nd ランタイムの `statusline` の責務で、形では見分けない）
 
 // status のファイルの大きさの上限（バイト）。超えたファイルは nd ランタイムが読まない
 export const LOCAL_STATUS_MAX_BYTES = 4096;
 
-// updated_at からこの秒を過ぎた status を、画面で「古い」として出す
+// updated_at からこの秒を過ぎた status を、フロントで「古い」として出す
 export const LOCAL_STATUS_STALE_SECONDS = 300;
 
 // 使用率の注意と警告のしきい値（%）
@@ -18,7 +18,7 @@ const WARN_FROM = 95;
 
 export type UsageLevel = "plain" | "note" | "warn";
 
-// 使用率の見せ方。画面と端末の 1 行が同じ決まりで出す。無い値と範囲の外の値は null
+// 使用率の見せ方。フロントと端末の 1 行が同じ決まりで出す。無い値と範囲の外の値は null
 export function usageLevel(used: number | undefined): { percent: number; level: UsageLevel } | null {
   if (used === undefined || !(used >= 0 && used <= 100)) return null;
   return { percent: Math.floor(used), level: used >= WARN_FROM ? "warn" : used >= NOTE_FROM ? "note" : "plain" };
@@ -35,7 +35,7 @@ export function tokensText(tokens: number): string {
 // reached は、量が NDF の運用上限に達したこと
 export type ContextLevel = UsageLevel | "reached";
 
-// コンテキストの見せ方。画面と端末の 1 行が同じ決まりで出す。量を送らない古い nd ランタイムの値は、使用率とウィンドウの大きさから逆算する。
+// コンテキストの見せ方。フロントと端末の 1 行が同じ決まりで出す。量を送らない古い nd ランタイムの値は、使用率とウィンドウの大きさから逆算する。
 // 運用上限が届いていれば、量に並べる。判断開始の値からは、使用率が低くても注意にする。量が分からなければ null
 export function contextUsage(context: LocalSessionStatus["context"]): { text: string; level: ContextLevel } | null {
   const { used_tokens: sent, used_percentage: percentage, window_size: size, decide_from: decideFrom, limit } = context ?? {};
@@ -53,7 +53,7 @@ export function contextUsage(context: LocalSessionStatus["context"]): { text: st
 // 値は項目の形か、入れ物を持つ項目なら中の項目の定義
 const str = (max: number) => z.string().max(max);
 const pct = z.number().min(0);
-// コミットの 16 進の ID（短い形も受ける）。画面がファイルのリンクに使う（#624）
+// コミットの 16 進の ID（短い形も受ける）。フロントがファイルのリンクに使う（#624）
 const commit = z.string().regex(/^[0-9a-f]{7,40}$/);
 
 const fields = {
@@ -63,7 +63,7 @@ const fields = {
   // decide_from と limit は、`ndf relay context resolve` が返す判断開始の値と運用上限
   context: { used_tokens: z.int().min(0), used_percentage: pct, window_size: z.int().min(1), decide_from: z.int().min(1), limit: z.int().min(1) },
   // 従量で払うセッションの費用。月額固定か、どちらか分からないセッションには付けない。
-  // 前の nd ランタイムは、どちらでも API 換算の額を `cost_usd` で送る。知らない項目として落ちるので、画面に出ない（#884）
+  // 前の nd ランタイムは、どちらでも API 換算の額を `cost_usd` で送る。知らない項目として落ちるので、フロントに出ない（#884）
   usd_metered: pct,
   rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
   claude_code_version: str(32),

@@ -4,7 +4,7 @@ import type { VerifyWord } from "./rows/decisions.ts";
 // nd-factory が使う `ndf run` の形。打つコマンドの引数と、結果 JSON のうち読む項目（docs/nd-factory/detail/runner.md）。
 // nd ランタイムがこれで打って読み、照合（`npm run ndf-contract`）が同じものを NDF の契約のスキーマと照らす
 
-/** 画面からの答えで打つもの。どれも、セッションのコンテナの中のクローンの根で打つ */
+/** フロントからの答えで打つもの。どれも、セッションのコンテナの中のクローンの根で打つ */
 export type NdfRunCommand = { kind: "approve"; issue: number } | { kind: "reject"; issue: number; reason: string };
 
 /** 打つ引数の配列。理由は人が書く文なので、`--approve` などで始まっても別の引数にならないよう、`--reject=` と 1 つの要素にする */
@@ -113,7 +113,7 @@ export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list", "--all"
 export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
 /**
  * 計画の行（`ndf supervisor --status` の `asking`）の理由が回答の仕方に挙げる `ndf ask` の質問の ID（`ndf ask show <ID>`）。無ければ null。
- * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行を画面に出さない（decisions.md の「人に問うもののただ 1 つの元」）
+ * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行をフロントに出さない（decisions.md の「人に問うもののただ 1 つの元」）
  */
 export const askIdOf = (reason: string | null | undefined): string | null => /`ndf ask show ([0-9a-f]{32})`/.exec(reason ?? "")?.[1] ?? null;
 /** 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける） */

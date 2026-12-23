@@ -52,7 +52,7 @@ export function triageAskText(ask: TriageAsk): string {
     ...(ask.withdrawable ? [`- 取り下げる: nd-approvals withdraw ${ask.digest} --reason <文>`] : []),
   ];
   return [
-    `${ISSUER_NAMES[ask.issuer]}が人への問いを出しました。画面にはまだ出していません。`,
+    `${ISSUER_NAMES[ask.issuer]}が人への問いを出しました。フロントにはまだ出していません。`,
     `内容: ${ask.title}（${where}・区分 ${ask.gate}）`,
     `期限: ${ask.until}（過ぎると元の形のまま人へ出ます）`,
     ...(ask.repeated === true ? [TRIAGE_REPEATED_NOTE] : []),

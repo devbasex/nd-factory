@@ -21,5 +21,5 @@ export const delegationToken = z.string().regex(tokenPattern("ndfd", "usr", "dlg
 // ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分>（マシンは持ち主の利用者に登録する。チームの ID は持たない）
 export const machineToken = z.string().regex(tokenPattern("ndfm", "usr", "mch"));
 
-// ndfr_<利用者の ID>.<マシンの ID>.<秘密の部分>（コマンド 1 つの登録の登録コード。画面が作り、10 分で 1 回だけ使える）
+// ndfr_<利用者の ID>.<マシンの ID>.<秘密の部分>（コマンド 1 つの登録の登録コード。フロントが作り、10 分で 1 回だけ使える）
 export const registrationCode = z.string().regex(tokenPattern("ndfr", "usr", "mch"));

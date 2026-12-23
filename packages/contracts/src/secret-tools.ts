@@ -3,11 +3,11 @@ import data from "../data/secret-tools.json" with { type: "json" };
 import { secretDelivery, secretKind, secretName } from "./rows/secrets.ts";
 
 // シークレットの登録で選べるツール（docs/nd-factory/detail/secrets.md の「登録で選べるツール」）。正本は data/secret-tools.json で、
-// 読み込むときに形を照合する。画面に出す名前と案内は、画面の翻訳のファイルが id ごとに持つ
+// 読み込むときに形を照合する。フロントに出す名前と案内は、フロントの翻訳のファイルが id ごとに持つ
 
 const common = {
   id: z.string().regex(/^[a-z][a-z0-9_]*$/),
-  // 検索で当てる、画面に出す名前のほかの呼び方
+  // 検索で当てる、フロントに出す名前のほかの呼び方
   aliases: z.array(z.string().min(1)).optional(),
 };
 
@@ -28,7 +28,7 @@ const refused = z.strictObject({ ...common, group: z.literal("refused"), url: z.
 export type RegisteredTool = z.infer<typeof registered>;
 export type SecretTool = z.infer<typeof registered> | z.infer<typeof login> | z.infer<typeof refused>;
 
-// 画面に並べる順
+// フロントに並べる順
 export const SECRET_TOOL_GROUPS = [...registered.shape.group.options, "login", "refused"] as const;
 
 export const SECRET_TOOLS: readonly SecretTool[] = z
