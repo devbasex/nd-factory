@@ -418,16 +418,22 @@ export function recreatedUsersTables(deployed: unknown, next: unknown, usersTabl
     });
 }
 
+// 前のテンプレートのデータを持つ資源のうち、次のテンプレートで置き換えか削除になるもの。db-users も除かない。
+// Pull Request の検査（bin/data-loss-check.ts）も同じ判定を使う（#1931）
+export function lostDataResources(deployed: unknown, next: unknown): Array<{ id: string; type: string }> {
+  const after = dataResourcesOf(next, "次の反映");
+  return [...dataResourcesOf(deployed, "反映済み")].filter(([id, r]) => replaced(r, after.get(id))).map(([id, r]) => ({ id, type: r.type }));
+}
+
 // 反映済みのデータを持つ資源のうち、次の反映で置き換えか削除になるもの（論理 ID と種類）。自動の反映では 1 つでもあれば止める（#187）。
 // db-users と見分けた表のうち置き換えになるものが 1 つだけなら、その表は利用者の行を数える検査（#4 の決定 6）に任せて除く。
 // 2 つ以上なら、どれが db-users か決められないので、どれも除かない
 export function replacedDataResources(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
   const users = usersTablesOf(deployed, next, usersTable).filter((t) => t.replaced);
   const counted = users.length === 1 ? users[0]!.id : undefined;
-  const after = dataResourcesOf(next, "次の反映");
-  return [...dataResourcesOf(deployed, "反映済み")]
-    .filter(([id, r]) => id !== counted && replaced(r, after.get(id)))
-    .map(([id, r]) => `${id}（${r.type}）`);
+  return lostDataResources(deployed, next)
+    .filter(({ id }) => id !== counted)
+    .map(({ id, type }) => `${id}（${type}）`);
 }
 
 // IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる

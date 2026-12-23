@@ -1727,6 +1727,17 @@ describe("CI の定義", () => {
     expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
+  it("synth は、Pull Request でマージ先も合成し、データを持つ資源が消えるか置き換わるかを先端と比べる（#1931）", () => {
+    const steps = ci?.doc.jobs?.["synth"]?.steps ?? [];
+    expect(steps.find((step) => String(step.uses).startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(2);
+    const at = (text: string) => steps.findIndex((step) => String(step.run).includes(text));
+    const [head, base, check] = [at("npm run synth"), at('git worktree add --detach "$RUNNER_TEMP/base" HEAD^1'), at('node infra/bin/data-loss-check.ts "$RUNNER_TEMP/base" .')];
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(base).toBeGreaterThan(head);
+    expect(check).toBeGreaterThan(base);
+    expect([steps[base]?.if, steps[check]?.if]).toEqual(["${{ github.event_name == 'pull_request' }}", "${{ github.event_name == 'pull_request' }}"]);
+  });
+
   it("ジョブの名前がワークフローの間で重ならない", () => {
     expect(duplicatedJobs(workflows)).toEqual([]);
   });

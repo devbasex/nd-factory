@@ -130,6 +130,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Pull Request では、合わせたコミットの 1 つ目の親（マージ先）も合成する
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -140,6 +142,22 @@ jobs:
         run: npm run build:web
       - name: 作り物の値で合成する
         run: npm run synth
+      # HEAD は、Pull Request をマージ先に合わせたコミット。依存もマージ先のロックファイルで入れ、マージ先のコードだけで合成する
+      - name: マージ先を取り出す
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          cd "$RUNNER_TEMP/base"
+          npm ci
+      # マージ先が合成できないときは比べずに通す。落とすと、壊れたマージ先を直す Pull Request もマージできない。反映の直前の検査は残る
+      - name: データを持つ資源を消すか置き換えないか
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if ! (cd "$RUNNER_TEMP/base" && npm run build:web && npm run synth); then
+            echo "::warning::マージ先を合成できないので、データを持つ資源が消えるか置き換わるかを確かめていない"
+            exit 0
+          fi
+          node infra/bin/data-loss-check.ts "$RUNNER_TEMP/base" .
 
   # e2e を打つかを決める。e2e に関わらない変更だけの Pull Request では false にし、シャードを動かさない（#1779・#1824）。
   # 落ちたときは出力が空になり、シャードが飛ばされ、まとめのジョブ `e2e` が失敗にする。
