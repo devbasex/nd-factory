@@ -694,7 +694,9 @@ test("一覧の行は、短いセッション ID が付いても高さと名前�
   // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧のページにある
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  // 補足の行は、入りきらない分を折り返す。短いセッション ID が付く前も後も 1 行に収まるよう、フォルダーの名前（name）を短くする。
+  // 長いと、折り返す所がフォントの字幅で変わり、環境によって高さが変わる（#2149）
+  const world = newWorld({ session: sessionRow({ name: "web", container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
   world.replies["session_queues.list"] = listOf([]);
