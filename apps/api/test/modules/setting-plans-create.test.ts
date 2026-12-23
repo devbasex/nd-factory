@@ -18,7 +18,7 @@ import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineConcurrencyUpdateHandler } from "../../src/modules/local/machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "../../src/modules/local/machine-teams.ts";
 import { bodyOf, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { human, INC, MCH, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // ミッションのセッションからの設定の案の受け取りと、確定なしの変更（#1935。docs/nd-factory/detail/api.md の「設定の案」）。
 // 案の行を直に置く確定と「元に戻す」のテストは setting-plans.test.ts にある
@@ -31,7 +31,12 @@ const LIGHT: SettingChange = { kind: "account", color_theme: "dark-modern", conv
 const SECRET = "ghp_" + "Z".repeat(36);
 
 const app = {
-  installation: async () => ({ account: "acme", suspended: false, repositories: [{ repository_id: 1, name: "acme/new-site", private: true }] }),
+  clientId: "acme-client",
+  slug: "acme-nd-factory",
+  exchangeCode: async () => "acme-user-token",
+  // 本人が GitHub で読めるもの
+  installationsOfUser: async () => [{ installation_id: 1001, account: "acme", selection: "all", repositories: [{ repository_id: 1, name: "acme/new-site" }, { repository_id: 2, name: "acme/docs" }] }],
+  installation: async () => ({ account: "acme", state: "active", repositories: [{ repository_id: 1, name: "acme/new-site", private: true }, { repository_id: 2, name: "acme/docs", private: true }] }),
 } as unknown as GithubApp;
 
 const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?: boolean } = {}) => {
@@ -211,9 +216,13 @@ describe("本人の権限を超えない（I46）", () => {
     expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
   });
 
-  it("本人がチームに GitHub App の導入を結んでいなければ、プロジェクトの作成の案を受けない", async () => {
+  it("本人がチームに GitHub App の導入を結んでいなくても、プロジェクトの作成の案を受ける。結ぶまでは確定できない", async () => {
     const w = setup({ linked: false });
-    expect(await w.plan({ kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/new-site" })).toEqual({ result: "refused", reason: "repository_not_allowed", index: 0 });
+    const create: SettingChange = { kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/new-site" };
+    const id = await w.planned(create);
+    const before = JSON.stringify(w.table.rows("projects"));
+    expect(await w.apply(id, 0, create)).toEqual(refusal(409, "repository_not_allowed"));
+    expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
   });
 
   it("案の後に持ち主でなくなれば、確定も断る", async () => {
@@ -235,6 +244,76 @@ describe("本人の権限を超えない（I46）", () => {
   });
 });
 
+describe("同じ案で作るチームに、プロジェクトを作る", () => {
+  const TEAM_CREATE: SettingChange = { kind: "team_create", name: "acme-lab" };
+  const PROJECT_CREATE: SettingChange = { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/new-site", sub_repositories: ["acme/docs"] };
+  const changesOf = async (w: ReturnType<typeof setup>) => (await w.list()).items[0]!["changes"] as { change: Record<string, unknown>; names: object; state: string }[];
+
+  it("チームを確定すると、プロジェクトの作成が、作ったチームを直した名前で指す。本人が許したリポジトリがそろうまでは確定できない", async () => {
+    const w = setup({ linked: false });
+    const id = await w.planned(TEAM_CREATE, PROJECT_CREATE);
+    expect((await changesOf(w))[1]).toMatchObject({ change: PROJECT_CREATE, names: { team: "acme-lab" }, state: "open" });
+    // チームを確定する前は、プロジェクトを作れない
+    expect(await w.apply(id, 1, PROJECT_CREATE)).toEqual(refusal(409, "state_mismatch"));
+
+    const made = (await w.apply(id, 0, { ...TEAM_CREATE, name: "acme-research" })) as unknown as { item: { team_id: string } };
+    const { team_id } = made.item;
+    const { team_change: _, ...fields } = PROJECT_CREATE as Extract<SettingChange, { kind: "project_create" }>;
+    const project = { ...fields, team_id };
+    const [team, planned] = await changesOf(w);
+    expect(team).toMatchObject({ state: "applied" });
+    expect(planned).toMatchObject({ change: project, names: { team: "acme-research" }, state: "open" });
+    expect(planned!.change).not.toHaveProperty("team_change");
+
+    // GitHub に接続し、案に書いてあるもののうち 1 つだけを本人が許す
+    const connect = async (repository_ids: number[]) => {
+      const { item } = (await w.call(ME, "github_installations.start", { team_id })) as unknown as { item: { state: string } };
+      expect(await w.call(ME, "github_installations.verify", { team_id, state: item.state, code: "acme-code" })).toMatchObject({ ok: true });
+      return w.call(ME, "github_installations.link", { team_id, state: item.state, installation_id: 1001, repository_ids });
+    };
+    expect(await w.apply(id, 1, project)).toEqual(refusal(409, "repository_not_allowed"));
+    expect(await connect([1])).toMatchObject({ ok: true });
+    expect(await w.apply(id, 1, project)).toEqual(refusal(409, "repository_not_allowed"));
+    // 本人の読めないリポジトリは、選んでも許されない
+    expect(await connect([1, 3])).toEqual(refusal(409, "github_repository_not_readable"));
+    expect(await w.apply(id, 1, project)).toEqual(refusal(409, "repository_not_allowed"));
+    expect(await connect([1, 2])).toMatchObject({ ok: true });
+    // 済んだチームの作成をやり直さずに、続きを確定できる
+    expect(await w.apply(id, 1, project)).toMatchObject({ ok: true, item: { index: 1, team_id } });
+    expect((await w.read(ME, "projects.list", {})).items).toEqual(expect.arrayContaining([expect.objectContaining({ name: "acme-docs", team_id })]));
+    expect((await w.read(ME, "teams.list", {})).items.filter((row) => row["name"] === "acme-research")).toHaveLength(1);
+  });
+
+  it("前にあるチームの作成を指さない番号と、チームによらず登録できないリポジトリは、案を受けるときに断る", async () => {
+    const w = setup();
+    const refused = (reason: string, index: number) => ({ result: "refused", reason, index });
+    expect(await w.plan(PROJECT_CREATE)).toEqual(refused("item_invalid", 0));
+    expect(await w.plan(PROJECT_CREATE, TEAM_CREATE)).toEqual(refused("item_invalid", 0));
+    expect(await w.plan({ kind: "team_rename", team_id: TEAM, name: "x" }, PROJECT_CREATE)).toEqual(refused("item_invalid", 1));
+    // 作るチームは、今あるチームか同じ案のチームの、どちらか 1 つで指す
+    expect(await w.plan(TEAM_CREATE, { ...PROJECT_CREATE, team_id: TEAM } as SettingChange)).toEqual(refused("item_invalid", 1));
+    expect(await w.plan({ kind: "project_create", name: "x", primary_repository: "acme/new-site" })).toEqual(refused("item_invalid", 0));
+    expect(await w.plan(TEAM_CREATE, { ...PROJECT_CREATE, sub_repositories: ["acme/New-Site"] } as SettingChange)).toEqual(refused("repository_already_added", 1));
+  });
+
+  it("委任からは、接続もプロジェクトの作成も確定できない", async () => {
+    const w = setup();
+    const create: SettingChange = { kind: "project_create", team_id: TEAM, name: "x", primary_repository: "acme/new-site" };
+    const id = await w.planned(create);
+    const before = JSON.stringify(w.table.rows("projects"));
+    const agent = delegation(OWNER);
+    const state = uuid(0x99);
+    const calls: [string, object][] = [
+      ["github_installations.start", { team_id: TEAM }],
+      ["github_installations.verify", { team_id: TEAM, state, code: "acme-code" }],
+      ["github_installations.link", { team_id: TEAM, state, installation_id: 1001, repository_ids: [1] }],
+      ["setting_plans.apply", { plan_id: id, index: 0, change: create }],
+    ];
+    for (const [name, item] of calls) expect(await w.call(agent, name, item), name).toMatchObject({ status: 403, reason: "human_only" });
+    expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
+  });
+});
+
 describe("確定と許可は、マシンの経路から起きない（I47）", () => {
   it("マシンの経路には、確定も「元に戻す」も無い。人に限ったままの操作の種類を書いた案は、形で断る", async () => {
     const logs: string[] = [];
@@ -252,7 +331,7 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
     // 経路のログには変更の種類だけが出て、値は、ログにも行にも操作の記録にも出ない
     expect(logs.join("\n")).toContain("team_create");
     expect(JSON.stringify([logs, refused, e.table.rows("local"), e.table.rows("audit")])).not.toContain(SECRET);
-    for (const path of ["/v1/machine/setting_plans/apply", "/v1/machine/setting_plans/revert", "/v1/setting_plans/apply", "/v1/machine/github_requests/answer"]) expect((await post(path, body({ kind: "team_create", name: "x" }))).statusCode, path).toBe(404);
+    for (const path of ["/v1/machine/setting_plans/apply", "/v1/machine/setting_plans/revert", "/v1/setting_plans/apply", "/v1/machine/github_requests/answer", "/v1/machine/projects/create", "/v1/machine/github_installations/start", "/v1/machine/github_installations/verify", "/v1/machine/github_installations/link"]) expect((await post(path, body({ kind: "team_create", name: "x" }))).statusCode, path).toBe(404);
     // プロジェクトのチームへの割り当て（P2）・席・招待・削除・PC の登録の解除・シークレットの値と、PC から転送の案
     const kinds = [
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },

@@ -12,6 +12,10 @@ export type FakeWorkspace = {
   readonly files: Map<string, string>;
   /** 受けた要求の並び */
   readonly requests: EditorFileRequest[];
+  /** ブラウザーが中継へ開いた接続の数 */
+  connections(): number;
+  /** 次の書き込みを、ファイルには書くが答えを返さずに接続を切ることにする */
+  dropNextWriteReply(): void;
   /** AI がファイルを変えたことを真似る。見張っていれば、変わった知らせを送る */
   change(path: string, content: string): Promise<void>;
 };
@@ -44,7 +48,10 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
   const requests: EditorFileRequest[] = [];
   const watched = new Set<string>();
   const endpoints: RelayEndpoint[] = [];
+  let connections = 0;
+  let dropWriteReply = false;
   await page.routeWebSocket(relayUrl, (socket: WebSocketRoute) => {
+    connections += 1;
     // 鍵を作る間に届いた通は、作り終えてから受ける
     const early: string[] = [];
     let endpoint: RelayEndpoint | null = null;
@@ -63,6 +70,11 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
           for (const path of request.paths) watched.add(path);
         }
         const reply = answer(workspace, request);
+        if (request.op === "write" && dropWriteReply) {
+          dropWriteReply = false;
+          void socket.close();
+          return;
+        }
         endpoint?.send({ channel: item.channel, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
       }
     }).then(async (made) => {
@@ -75,6 +87,10 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
   return {
     files: workspace,
     requests,
+    connections: () => connections,
+    dropNextWriteReply() {
+      dropWriteReply = true;
+    },
     async change(path, content) {
       workspace.set(path, content);
       if (!watched.has(path)) return;

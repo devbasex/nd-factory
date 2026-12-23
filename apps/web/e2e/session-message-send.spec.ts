@@ -29,7 +29,8 @@ test.beforeEach(async ({ page }) => {
   for (const container_id of [MISSION, DEV, STOPPED]) api.addSession({ machine_id: MACHINE, container_id, session_id: "organizer-1", name: "" }, [humanLine(1)]);
   rig = await createRuntimeRig({ sessions: [MISSION, DEV], answer: (route, body) => api.answerMachine(MACHINE, route, body) });
 });
-test.afterEach(() => rig.close());
+// 打たない幅でも afterEach は呼ばれる
+test.afterEach(() => rig?.close());
 
 test("番号と名前で指した動いているセッションのオーガナイザーに、送り元の番号の付いた文が届き、送り元に結果が返る。止まっているセッションと、ミッションでないセッションからは、理由が返る", async () => {
   await rig.addSessionIn(DEV, "organizer-1");

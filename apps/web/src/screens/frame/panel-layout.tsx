@@ -902,7 +902,7 @@ export function PanelLayout({
                 components={COMPONENTS}
                 defaultTabComponent={Tab}
                 rightHeaderActionsComponent={GroupActions}
-                // 浮かせる組と窓を分ける操作は使わない（panel-layout.md の「ライブラリ」）
+                // 浮かせる組と窓を分ける操作は使わない（panel-layout-build.md の「ライブラリ」）
                 disableFloatingGroups
                 // 窓の大きさが変わったときや組を見えなくしたときは、VS Code と同じく列の最後の組が差を受け、ほかの組の幅（左ペインなど）を保つ
                 proportionalLayout={false}

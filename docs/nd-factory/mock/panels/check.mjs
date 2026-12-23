@@ -1,13 +1,13 @@
 // パネルの配置のモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/panels/index.html
 // 写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
-/* global URL, console, document, process */
+/* global URL, console, document, localStorage, process */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
 const base = process.argv[2];
-const SCENES = ["initial", "two", "inbox", "settings", "doc", "terminal", "workspace", "search", "folded"];
+const SCENES = ["initial", "two", "inbox", "request", "answered", "notice", "run", "settings", "doc", "terminal", "workspace", "search", "folded"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -116,11 +116,8 @@ await groupWith("進捗").locator("[data-menu]").click();
 await page.keyboard.press("Escape");
 check("Escape で「⋯」を閉じ、ボタンへフォーカスを戻す", (await page.locator("[data-part=menu]").count()) === 0 && (await page.evaluate(() => document.activeElement?.dataset.menu ?? "")) !== "");
 
-// 8. 会話を見たまま、問い合わせ・設定・共有文書を開く
+// 8. 会話を見たまま、設定・共有文書を開く
 await open("fresh");
-await page.click("[data-act=inbox]");
-check("ベルで問い合わせを開いても会話が見えている", (await visible("text=承認: #1589 パネルの配置の設計")) && (await visible(".composer textarea")));
-check("URL は問い合わせを指す", (await url()) === "/approvals", await url());
 await page.click(".top [data-act=settings]");
 check("設定は会話の組のタブで開く（#1679）", (await groupWith("設定").locator("[role=tab]", { hasText: "nd-factory: パネルの設計" }).count()) === 1 && (await visible("[data-setting=machines]")));
 check("設定は上に探す欄、左に分類、右に項目", (await visible("[aria-label=設定を探す]")) && (await visible("nav[aria-label=設定の分類]")) && (await visible("[data-part=setting-items]")));
@@ -158,7 +155,7 @@ check("「一覧」でセッションの一覧を出す", await visible("[data-s
 await page.click("[data-session=s2]");
 check("選ぶと会話だけを出す", (await visible("[data-single=chat]")) && !(await visible("[data-single=list]")));
 await page.click("[data-act=inbox]");
-check("ベルで問い合わせだけを出す", await visible("[data-single=inbox]"));
+check("ベルで承認待ちの一覧だけを出す", await visible("[data-single=waiting]"));
 check("スマートフォンでは分ける操作が無い", (await page.locator("[data-menu]").count()) === 0);
 
 // 12. アクティビティバーとサイドバー（#1679）
@@ -183,6 +180,7 @@ check("Ctrl B で畳む", !(await sideShown()));
 await page.keyboard.press("Control+b");
 check("Ctrl B で開く", await sideShown());
 await ab("sessions").focus();
+await page.keyboard.press("ArrowDown");
 await page.keyboard.press("ArrowDown");
 await page.keyboard.press("ArrowDown");
 await page.keyboard.press("Enter");
@@ -234,6 +232,118 @@ await page.click("[data-act=phone-back]");
 check("「戻る」で作業場所へ戻る", await visible("[data-single=workspace]"));
 await page.locator("[data-single=workspace] [data-ab=search]").click();
 check("作業場所の上の「検索」で検索を出す", await visible("[data-single=search]"));
+
+// 14. 承認待ちの一覧（サイドバー）と承認待ちの詳細（#2100）。PC の幅
+await page.setViewportSize({ width: 1280, height: 800 });
+await open("fresh");
+const LIST = "承認待ち・問い合わせ";
+const row = (id) => page.locator(`.row[data-item=${id}]`);
+const isPreview = (name) => tab(name).locator("xpath=..").evaluate((el) => el.classList.contains("preview"));
+const groupHas = (text) => page.locator("[data-group]", { has: page.locator("[role=tab]", { hasText: text }) });
+const sameGroup = async (a, b) => (await groupWith(a).getAttribute("data-group")) === (await groupHas(b).getAttribute("data-group"));
+check("アイコンとベルに同じ件数を出す", (await page.locator("#abar [data-ab=waiting] .num").innerText()) === "3" && (await page.locator("#bellCount").innerText()) === "3");
+const urlBefore = await url();
+await ab("waiting").click();
+check("アイコンでサイドバーが承認待ちの一覧に替わり、URL は変わらない", (await sideTitle()) === LIST && (await url()) === urlBefore, await url());
+await ab("waiting").click();
+check("アイコンをもう一度押すと畳む", !(await sideShown()));
+await page.click(".top [data-act=inbox]");
+check("ベルは畳んだサイドバーを開いて一覧を出す", (await sideShown()) && (await sideTitle()) === LIST);
+await page.click(".top [data-act=inbox]");
+check("ベルをもう一度押しても畳まない", await sideShown());
+await row("a1").click();
+check("行を押すと、進捗と同じ組に詳細のプレビューのタブが開く", (await isPreview("承認: #1589")) && (await sameGroup("進捗", "承認: #1589")));
+check("会話と一覧を見たまま読める", (await visible(".composer textarea")) && (await row("a1").isVisible()));
+check("詳細の行に印が付く", (await row("a1").getAttribute("aria-current")) === "true" && (await row("a2").getAttribute("aria-current")) === null);
+check("URL は詳細の行を指す", (await url()) === "/approvals?item=approval:a1", await url());
+check("フォーカスが詳細の題へ移る", (await page.evaluate(() => document.activeElement?.dataset.part)) === "request-title");
+await row("a2").click();
+check("次の行でプレビューが入れ替わる", (await tab("承認: #1589").count()) === 0 && (await tab("質問: リリース").count()) === 1, JSON.stringify(await tabs()));
+await page.locator(".detail textarea").fill("水曜は祝日");
+await row("a1").click();
+check("理由を書き始めた詳細は固定され、残る", (await tab("質問: リリース").count()) === 1 && !(await isPreview("質問: リリース")) && (await tab("承認: #1589").count()) === 1);
+await tab("質問: リリース").click();
+check("書きかけの理由が残る", (await page.locator(".detail textarea").inputValue()) === "水曜は祝日");
+await tab("承認: #1589").click();
+await page.click("[data-answer=承認]");
+check("答えた後も詳細は残り、結果を出す", (await page.locator("[data-part=result]").innerText()).includes("承認") && (await tab("承認: #1589").getAttribute("aria-selected")) === "true");
+check("答えた行は一覧から外れ、件数が減る", (await row("a1").count()) === 0 && (await page.locator("#bellCount").innerText()) === "2");
+await row("a3").dblclick();
+check("行のダブルクリックで固定する", (await tab("検証依頼").count()) === 1 && !(await isPreview("検証依頼")));
+await open("fresh&scene=notice");
+check("通知からは詳細を直に開き、畳んだサイドバーは畳んだまま", (await visible("[data-part=request-title]")) && !(await sideShown()) && (await visible(".composer textarea")));
+
+// 15. 進捗の一覧から実行の詳細（#2100）。PC の幅
+await open("fresh");
+await page.click(".row[data-run='1589']");
+check("実行の詳細は進捗の一覧と同じ組のプレビューのタブで開く", (await isPreview("#1589 パネルの配置")) && (await sameGroup("進捗", "#1589 パネルの配置")));
+check("URL は実行の詳細を指す", (await url()).endsWith("?panel=run&repo=acme/app&issue=1589"), await url());
+await inner("進捗").click();
+check("進捗のタブで一覧へ戻り、行に印が付く", (await page.locator(".row[data-run='1589']").getAttribute("aria-current")) === "true");
+await page.click(".row[data-run='1590']");
+check("次の行でプレビューが入れ替わる（実行）", (await tab("#1589 パネルの配置").count()) === 0 && (await tab("#1590").count()) === 1);
+await ab("waiting").click();
+await row("a1").click();
+check("承認待ちの詳細を開いても、実行の詳細は入れ替わらない", (await tab("#1590").count()) === 1 && (await tab("承認: #1589").count()) === 1);
+// 詳細を下へ分けると、一覧と並べて見られ、次の行はその組で入れ替わる
+await groupHas("#1590").locator("[data-menu]").click();
+await page.click("[data-op=down]");
+check("詳細を一覧と別の組に分けられる", !(await sameGroup("進捗", "承認: #1589")));
+await inner("進捗").click();
+const progressBody = await bodyOf("進捗").boundingBox();
+await tab("#1590").locator("xpath=..").dragTo(bodyOf("進捗"), { targetPosition: { x: progressBody.width / 2, y: 10 } });
+check("実行の詳細と進捗の一覧を並べられる", (await visible(".row[data-run='1589']")) && (await visible("[data-part=run-title]")));
+
+// 16. 前の問い合わせのパネルを持つ配置は、そのパネルだけを外して引き継ぐ
+await open("fresh");
+await page.click("[data-session=s2]");
+await tab("ai-plugins").dblclick();
+await page.evaluate(() => {
+  const kept = JSON.parse(localStorage.getItem("nd-mock-panels"));
+  const right = kept.root.c[2];
+  kept.panels.old = { k: "inbox", p: { item: "a1" } };
+  kept.root.c[2] = { t: "col", s: [50, 50], c: [right, { t: "g", id: "gOld", tabs: ["old"], a: "old" }] };
+  kept.focus = "gOld";
+  delete kept.panels.p6; delete kept.answered; delete kept.cur;
+  kept.root.c[0].tabs = kept.root.c[0].tabs.filter((t) => t !== "p6");
+  localStorage.setItem("nd-mock-panels", JSON.stringify(kept));
+});
+await page.goto(base);
+check("前の配置の会話と進捗が残り、問い合わせのパネルだけが外れる", (await groups()) === 3 && (await tab("ai-plugins").count()) === 1 && (await inner("進捗").count()) === 1, JSON.stringify(await tabs()));
+await ab("waiting").click();
+check("引き継いだ配置でも一覧がサイドバーに出る", (await sideTitle()) === LIST);
+
+// 17. タブレットの幅: サイドバーの一覧と、右の組の詳細のタブ
+await page.setViewportSize({ width: 800, height: 1000 });
+await open("fresh");
+await page.click(".top [data-act=inbox]");
+await row("a1").click();
+check("800 px は一覧と詳細の 2 つの組", (await groups()) === 2 && (await row("a1").isVisible()) && (await visible("[data-part=request-title]")));
+await page.locator(".detail textarea").fill("よい");
+check("800 px でも書き始めると固定する", !(await isPreview("承認: #1589")));
+await page.click("[data-answer=承認]");
+check("800 px でも答えた後に詳細が残る", await visible("[data-part=result]"));
+await inner("進捗").click();
+await page.click(".row[data-run='1589']");
+check("800 px で実行の詳細が同じ組のタブで開く", (await groups()) === 2 && (await visible("[data-part=run-title]")) && (await sameGroup("進捗", "#1589 パネルの配置")));
+
+// 18. スマートフォンの幅: 1 つずつ。詳細に一覧へ戻る操作
+await page.setViewportSize({ width: 390, height: 844 });
+await open("fresh");
+await page.click(".top [data-act=inbox]");
+check("390 px のベルは一覧を 1 つで出し、URL は R16", (await visible("[data-single=waiting]")) && (await url()) === "/approvals", await url());
+await row("a1").click();
+check("390 px で行を押すと詳細を 1 つで出す", (await visible("[data-single=request]")) && !(await visible("[data-single=waiting]")));
+await page.click("[data-answer=承認]");
+check("390 px でも答えた後に詳細が残る", await visible("[data-single=request] [data-part=result]"));
+await page.click("[aria-label=一覧へ戻る]");
+check("「一覧へ戻る」で一覧へ戻り、答えた行が無い", (await visible("[data-single=waiting]")) && (await row("a1").count()) === 0);
+await open("fresh");
+await page.click("[data-single=chat] [data-act=progress]");
+await page.click(".row[data-run='1589']");
+check("390 px で実行の詳細を 1 つで出す", await visible("[data-single=run]"));
+await page.click("[aria-label=進捗へ戻る]");
+check("「進捗へ戻る」で進捗の一覧へ戻る", await visible("[data-single=progress]"));
 
 await browser.close();
 console.log(failed ? "NG" : "OK", failed, "errors", errors);

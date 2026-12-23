@@ -4,7 +4,7 @@ import { chatPanelId, type DockKind, type SessionIds } from "../../ui/panels.ts"
 import { forgetLayout } from "./kept-layout.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
-// Dockview は配置を使う幅でだけ遅れて読み込む（docs/nd-factory/panel-layout.md の「束ねた JS の量」）
+// Dockview は配置を使う幅でだけ遅れて読み込む（docs/nd-factory/panel-layout-build.md の「束ねた JS の量」）
 
 const storage = () => window.localStorage;
 

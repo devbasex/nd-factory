@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
@@ -87,6 +87,9 @@ export type MachineServer = {
   /** GitHub の仲立ちから受けた知らせと、次に返す答え（公開の文は 1 回だけ渡す） */
   githubUpdates: GithubRequestsRequest[];
   githubAnswer: Pick<GithubRequestsResponse, "grants" | "publications">;
+  /** 受けた設定の案と、返す結果 */
+  settingPlans: SettingPlanRequest[];
+  settingPlanResult: (request: SettingPlanRequest) => SettingPlanOutcome;
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -139,6 +142,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     secretScanResults: [],
     githubUpdates: [],
     githubAnswer: { grants: [], publications: [] },
+    settingPlans: [],
+    settingPlanResult: () => ({ result: "refused", reason: "not_mission", index: null }),
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
@@ -187,6 +192,11 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const { publications } = server.githubAnswer;
       server.githubAnswer = { ...server.githubAnswer, publications: [] };
       return reply(res, 200, { grants: server.githubAnswer.grants, publications, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/setting_plans/create")) {
+      const request = settingPlanRequest.parse(json);
+      server.settingPlans.push(request);
+      return reply(res, 200, { result: server.settingPlanResult(request), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_scans/list")) return reply(res, 200, { scans: server.secretScans.map((scan_id) => ({ scan_id })), request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_scans/update")) {

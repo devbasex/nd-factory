@@ -1253,7 +1253,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
-                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} onShown={setPlanKey} onSettings={onSettings} /> : null}
+                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} ready={frame.deviceOpening !== true} kept={kept} onShown={setPlanKey} onSettings={onSettings} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
                 {/* 別のセッションへ送った指示。送れるのはミッションのセッションだけ（#1983） */}

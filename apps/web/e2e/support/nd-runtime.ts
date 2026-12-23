@@ -62,6 +62,8 @@ export type RuntimeRig = {
   runStatusLine(id: string, input: Record<string, unknown>, env?: Record<string, string>): Promise<string>;
   /** 始まっているセッションのコンテナの中で、nd ランタイムのコマンドを標準入力に `input` を渡して打つ。`env` は、会話の環境変数に足すもの */
   runInSession(sessionId: string, args: readonly string[], input: string, env?: Record<string, string>): Promise<{ code: number | null; out: string; err: string }>;
+  /** 同じコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身 */
+  runSettings(sessionId: string, action: "show" | "plan", plan?: unknown): Promise<{ code: number | null; out: string; err: string }>;
   /** 端末キーを作り、登録し、常駐を始める */
   start(): Promise<void>;
   close(): Promise<void>;
@@ -206,6 +208,11 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
       child.stdin.end(JSON.stringify({ session_id: id, cwd: repo, workspace: { current_dir: repo, project_dir: repo }, ...input }));
       await once(child, "close");
       return shown.trim();
+    },
+    runSettings: async (sessionId, action, plan) => {
+      const file = join(root, "plan.json");
+      if (plan !== undefined) await writeFile(file, JSON.stringify(plan));
+      return await runInSession(sessionId, ["nd-settings", action, ...(plan === undefined ? [] : ["--file", file])], "");
     },
     start: async () => {
       await runToEnd(["init"]);
