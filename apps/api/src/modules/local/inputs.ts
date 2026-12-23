@@ -129,7 +129,7 @@ async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSess
 }
 
 // 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）
-async function refusesConsultation(deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession): Promise<boolean> {
+export async function refusesConsultation(deps: LocalDeps, ctx: Pick<HandlerContext, "db">, { machine, session }: { readonly machine: MachineRow; readonly session: Pick<LocalSessionRow, "container_id"> }): Promise<boolean> {
   const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
   return container?.consultation !== undefined && !(await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id));
 }
@@ -267,6 +267,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       if (row.question_id !== null) return true;
       // 出所を読めない前の版は、エージェントの文に人の印を付けてしまうので渡さない（更新するまで渡す前のまま待つ）
       if (row.origin !== undefined && parsed.data.origins !== true) return false;
+      // 別のセッションから届いた文の出所を読めない前の版は、応答の全体を読めなくなるので渡さない。同じ会話の次の文は待たせない
+      if (row.origin === "session_message" && parsed.data.session_messages !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
@@ -278,7 +280,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
   const inputs = await Promise.all(
     rows.map(async (row) => {
-      const { input_id, container_id, session_id, question_id, answers, interrupt, command, origin, state } = row;
+      const { input_id, container_id, session_id, question_id, answers, interrupt, command, origin, from_session, state } = row;
       return {
         input_id,
         container_id,
@@ -289,6 +291,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
         ...(interrupt === undefined ? {} : { interrupt }),
         ...(command === undefined ? {} : { command }),
         ...(origin === undefined ? {} : { origin }),
+        ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }),
         state,
       };
     }),

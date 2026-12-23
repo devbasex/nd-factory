@@ -5313,6 +5313,29 @@
       }
     ],
 
+    "machine.session_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "machine.organizer_wipes.create": [
       {
         "code": "item_invalid",

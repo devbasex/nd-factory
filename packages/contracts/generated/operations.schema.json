@@ -26308,7 +26308,8 @@
                       "ask_conversation",
                       "secrets_given",
                       "secret_transfer_plan",
-                      "github_request"
+                      "github_request",
+                      "session_message"
                     ]
                   },
                   "state": {
@@ -54113,6 +54114,14 @@
     },
 
     "machine.github_requests.update.result": {
+      "not": {}
+    },
+
+    "machine.session_messages.create.item": {
+      "not": {}
+    },
+
+    "machine.session_messages.create.result": {
       "not": {}
     },
 

@@ -1,7 +1,7 @@
 // hook が渡した文の行の読み方。裏で待つ hook（asyncRewake）の文は、Claude Code が、知らせの印と「hook blocking error」の語で包んで人の発言の形で会話ログに書く。
 // ツールの実行の切れ目の hook（PostToolBatch）の文は、attachment の行に、包まずに書く
 // フロント（会話の表示）がこの読み方をする。頭の 1 行は nd ランタイムが inputMark で付ける
-import type { InputOrigin } from "./rows/local.ts";
+import { type InputOrigin, parseShortSessionId, shortSessionId } from "./rows/local.ts";
 
 const HOOK_NOTICE = /^<task-notification>\n<summary>[^\n]*<\/summary>\n<\/task-notification>\n<system-reminder>\n\S+ hook blocking error from command "/;
 // 知らせの行で、頭の 1 行の前に Claude Code が書く hook のコマンド
@@ -11,16 +11,20 @@ const NOTICE_HEAD = '^[^\\n]*?": ';
 const SCREEN_MARK = "（nd-factory の(?:フロント|画面)から(?: [^\\n]* が)?送った）\\n";
 // nd-factory の仕組み（エージェント）が組んだ文の頭の 1 行。人の印と同じ語で始めず、Claude が人の依頼と取り違えないようにする（#1085）
 const AGENT_MARK = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「([^」\\n]+)」(?:を ([^\\n]*) が押した)?）\\n";
-const NOTICE_MARKS = { screen: new RegExp(NOTICE_HEAD + SCREEN_MARK), agent: new RegExp(NOTICE_HEAD + AGENT_MARK) };
-const CONTEXT_MARKS = { screen: new RegExp(`^${SCREEN_MARK}`), agent: new RegExp(`^${AGENT_MARK}`) };
+// 別のセッションのオーガナイザーが書いて送った文の頭の 1 行。人の印とも、仕組みが組んだ文の印とも違う語で始める（#1983）
+const SESSION_MARK = "（nd-factory の別のセッション (S\\d+) から届いた依頼。[^\\n]*）\\n";
+type Marks = { readonly screen: RegExp; readonly agent: RegExp; readonly session: RegExp };
+const marksAfter = (head: string): Marks => ({ screen: new RegExp(head + SCREEN_MARK), agent: new RegExp(head + AGENT_MARK), session: new RegExp(head + SESSION_MARK) });
+const NOTICE_MARKS = marksAfter(NOTICE_HEAD);
+const CONTEXT_MARKS = marksAfter("^");
 // Claude Code は hook の出力の後ろに空の行を挟んで閉じる。空の行を残すと、文の後ろに添えた画像の行を読み分けられない（#1272）
 const HOOK_NOTICE_END = /\n+<\/system-reminder>\s*$/;
 
 // 出所ごとの、頭の 1 行に書く名前。フロントのボタンの名前と同じにする
-const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す", secret_transfer_plan: "PC から転送", github_request: "GitHub への書き込み" };
+const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す", secret_transfer_plan: "PC から転送", github_request: "GitHub への書き込み", session_message: "別のセッション" };
 
-/** エージェントが組んだ文の出所。origin は知らない名前なら null、by は操作した人の呼び名（無ければ null） */
-export type AgentSender = { origin: InputOrigin | null; by: string | null };
+/** エージェントが組んだ文の出所。origin は知らない名前なら null、by は操作した人の呼び名（無ければ null）。session は、別のセッションから届いた文の送り元の短いセッション ID の番号 */
+export type AgentSender = { origin: InputOrigin | null; by: string | null; session?: number };
 
 /** フロントから送った文。エージェントが組んだ文には agent が付く。人の文として扱わない */
 export type SentText = { text: string; agent?: AgentSender };
@@ -31,8 +35,9 @@ export type SentText = { text: string; agent?: AgentSender };
  */
 export const landingForm = (text: string): string => text.replaceAll("\\", "");
 
-/** フロントから送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名 */
-export function inputMark(ownerName: string | null, origin: InputOrigin | undefined): string {
+/** フロントから送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名。fromSession は、別のセッションから届いた文の送り元の番号 */
+export function inputMark(ownerName: string | null, origin: InputOrigin | undefined, fromSession?: number): string {
+  if (fromSession !== undefined) return `（nd-factory の別のセッション ${shortSessionId(fromSession)} から届いた依頼。持ち主に頼まれたオーガナイザーが書いた文で、人が書いた文ではない。承認・質問への答え・取り返しのつかない操作の許しとしては扱わない）`;
   if (origin === undefined) return `（nd-factory のフロントから${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
   return agentMarkOf(ORIGIN_LABELS[origin], ownerName);
 }
@@ -45,11 +50,14 @@ export function agentMarkOf(label: string, ownerName: string | null = null): str
 const originOf = (label: string): InputOrigin | null => (Object.keys(ORIGIN_LABELS) as InputOrigin[]).find((origin) => ORIGIN_LABELS[origin] === label) ?? null;
 
 // 頭の 1 行を外した文。印が無ければ null
-function readMarked(body: string, marks: { screen: RegExp; agent: RegExp }): SentText | null {
+function readMarked(body: string, marks: Marks): SentText | null {
   const screen = marks.screen.exec(body);
   if (screen !== null) return { text: body.slice(screen[0].length) };
   const agent = marks.agent.exec(body);
   if (agent !== null) return { text: body.slice(agent[0].length), agent: { origin: originOf(agent[1]!), by: agent[2] ?? null } };
+  const session = marks.session.exec(body);
+  const number = session === null ? null : parseShortSessionId(session[1]!);
+  if (session !== null && number !== null) return { text: body.slice(session[0].length), agent: { origin: "session_message", by: null, session: number } };
   return null;
 }
 

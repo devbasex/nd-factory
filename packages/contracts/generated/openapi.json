@@ -37147,7 +37147,8 @@
                         "ask_conversation",
                         "secrets_given",
                         "secret_transfer_plan",
-                        "github_request"
+                        "github_request",
+                        "session_message"
                       ]
                     },
                     "state": {
