@@ -145,7 +145,7 @@ test("HTML のソースへ切り替えて読める", async ({ page }) => {
 test("HTML が読める幅で出て、幅の広い表があっても画面は横にはみ出さない", async ({ page }, info) => {
   await openHtml(page);
   const box = (await page.locator("iframe.nd-docs-html").boundingBox())!;
-  if (info.project.name === "desktop") expect(box.width).toBeGreaterThanOrEqual(900);
+  if (info.project.name === "desktop") expect(box.width).toBeGreaterThanOrEqual(880);
   if (info.project.name === "phone") expect(box.width).toBeGreaterThanOrEqual(320);
   expect(box.height).toBeGreaterThanOrEqual(380);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

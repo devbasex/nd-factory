@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {}, toggle: () => {} }} sideControls={null} newSession={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, kind: "session", setWidth: () => {}, toggle: () => {} }} activity={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -75,15 +75,15 @@ describe("枠", () => {
   it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
     const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
     const drawn = (focus: "talk" | "settings") => {
-      const { host } = render(frame({ banner: <p>知らせ</p>, sideControls: <p>開閉</p>, settings: settings(focus) }));
+      const { host } = render(frame({ banner: <p>知らせ</p>, settings: settings(focus) }));
       return {
         side: host.querySelector("#side")?.textContent,
         divider: host.querySelector("#side [role=separator]")?.getAttribute("aria-valuenow"),
         bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
       };
     };
-    expect(drawn("talk")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
-    expect(drawn("settings")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
+    expect(drawn("talk")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
+    expect(drawn("settings")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
   });
 });
 

@@ -128,7 +128,7 @@ test("本文が読める幅で出て、幅の広い表とコードがあって�
   await openDocument(page);
   await expect(page.locator('[data-diagram="drawn"]').first()).toBeVisible({ timeout: 30_000 });
   const width = (await page.locator(".nd-docs-body").boundingBox())!.width;
-  if (info.project.name === "desktop") expect(width).toBeGreaterThanOrEqual(900);
+  if (info.project.name === "desktop") expect(width).toBeGreaterThanOrEqual(880);
   if (info.project.name === "phone") expect(width).toBeGreaterThanOrEqual(320);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -35,7 +35,7 @@ test.describe("パネルの配置で描く幅", () => {
       }
       const [side, chat, panel] = await Promise.all(["#side", "main", ".nd-panel"].map(async (selector) => (await page.locator(selector).boundingBox())!));
       // 左から、左ペイン・会話・進捗の順に並び、進捗は右端まで
-      expect(side!.x).toBe(0);
+      expect(side!.x).toBe(48);
       expect(chat!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 1);
       expect(panel!.x).toBeGreaterThan(chat!.x);
       expect(Math.round(panel!.x + panel!.width)).toBe(width);
@@ -304,13 +304,13 @@ test.describe("パネルを動かす", () => {
     await tab(page, "progress").locator(".dv-default-tab-action").click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
     expect(new URL(page.url()).searchParams.has("panel")).toBe(false);
-    // 左ペインを「⋯」で閉じると、開くボタンだけの細い列になる
+    // サイドバーを「⋯」で閉じると、アクティビティバーだけが残る
     await menuOf(page, "session").click();
     await page.locator('.nd-layout-menu [data-control="close"]').click();
     await expect.poll(() => groups(page)).toEqual([["chat"]]);
-    await expect(page.locator('.nd-frame[data-side="closed"] .nd-side [data-part="side-toggle"]')).toBeVisible();
+    await expect(page.locator('[data-activity-item="session"]')).toBeFocused();
     // 検索・コマンドの「初めの配置に戻す」は、動かした配置を戻す。閉じた左ペインの開閉はそのまま
-    await page.locator('.nd-side [data-part="side-toggle"]').click();
+    await page.locator('[data-activity-item="session"]').click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
     await expect.poll(() => groups(page)).toEqual([["chat", "session"]]);

@@ -28,7 +28,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
-import { chatPanelId, DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
+import { chatPanelId, DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
 import { clampWidth, PANEL_WIDTH, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, type DocumentUrl, documentUrlOf, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -289,24 +289,26 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
   const { t } = useI18n();
   const close = useContext(CloseContext);
   const reset = useContext(ResetContext);
+  const sideKind = useContext(SideKindContext);
   if (activePanel === undefined) return null;
   const kind = activePanel.api.component;
   const others = containerApi.groups.filter((other) => other !== group && other.api.isVisible);
   const maximized = group.api.isMaximized();
   const title = titleOf(activePanel);
+  const fixed = isFixed(activePanel, sideKind);
   return (
     <Menu className="nd-layout-menu" label="⋯" name={t("frame.panels.menuOf", { name: title })}>
       {(done) => (
         <>
           <MenuGroup>
-            {group.panels.length > 1
+            {group.panels.length > 1 && !fixed
               ? (["right", "bottom"] as const).map((position) => (
                   <MenuItem key={position} icon="split" onSelect={() => (done(), activePanel.api.moveTo({ group, position }))} data-control={`split-${position}`}>
                     {t(position === "right" ? "frame.panels.splitRight" : "frame.panels.splitDown")}
                   </MenuItem>
                 ))
               : null}
-            {others.map((other) => (
+            {(fixed ? [] : others).map((other) => (
               <MenuItem key={other.id} icon="move" onSelect={() => (done(), activePanel.api.moveTo({ group: other, position: "center" }))} data-control="move-to">
                 {t("frame.panels.moveTo", { name: groupName(other.panels) })}
               </MenuItem>
@@ -338,6 +340,12 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
 }
 
 const ResetContext = createContext<() => void>(() => {});
+
+// サイドバーに出している中身
+const SideKindContext = createContext<SideKindId>("session");
+
+/** 動かせないパネルか。サイドバーに作業場所か検索を出している間は、動かす操作を出さない */
+const isFixed = (panel: IDockviewPanel, side: SideKindId): boolean => panel.id === "session" && side !== "session";
 
 /**
  * 境目（Dockview の .dv-sash）をキーボードで動かせるようにする。Dockview の無償の部分の境目はポインターだけを受けるので（detail/panel-layout.md の
@@ -401,8 +409,10 @@ function dragSash(sash: HTMLElement, delta: number, across: boolean): void {
 export type PanelLayoutProps = {
   hosts: PanelHosts;
   dock: PanelDock & { state: DockState };
-  // 左ペイン（セッションのパネル）を開いているか。閉じている間は配置から外し、枠が細い列に開くボタンを出す
+  // サイドバー（セッションのパネル）を開いているか。畳んでいる間は配置から外す
   sessionOpen: boolean;
+  // サイドバーに出している中身。タブの題にする
+  sideKind: SideKindId;
   // 初めの配置の大きさ（今の左ペインと、会話の横のパネルの幅）
   widths: InitialWidths;
   // 左ペインを閉じる
@@ -454,6 +464,7 @@ export function PanelLayout({
   hosts,
   dock,
   sessionOpen,
+  sideKind,
   widths,
   onCloseSession,
   panels,
@@ -475,7 +486,7 @@ export function PanelLayout({
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
   const { nameOf } = bodies;
-  const now = { sessionOpen, widths, t, onPlaced, onSessionWidth, panels, session, documentUrl, page, pageTitle, nameOf, location, navigate, settingsOpen, focus, onFocus, onSettingsShown };
+  const now = { sessionOpen, sideKind, widths, t, onPlaced, onSessionWidth, panels, session, documentUrl, page, pageTitle, nameOf, location, navigate, settingsOpen, focus, onFocus, onSettingsShown };
   const latest = useRef(now);
   latest.current = now;
   // 設定のパネルが見えているかを、変わったときだけ知らせる
@@ -509,6 +520,7 @@ export function PanelLayout({
     if (ids !== null) return latest.current.nameOf(ids) ?? latest.current.t(PANEL_KINDS.chat.title);
     if (kind === "page") return latest.current.pageTitle;
     if (kind === "document" && panel.title !== undefined && panel.title !== panel.id) return panel.title;
+    if (kind === "session") return latest.current.t(PANEL_KINDS[latest.current.sideKind].title);
     return isPanelKind(kind) ? latest.current.t(PANEL_KINDS[kind].title) : panel.id;
   };
   const retitle = (api: DockviewApi) => {
@@ -672,7 +684,7 @@ export function PanelLayout({
   const syncSession = (api: DockviewApi) => {
     const panel = api.getPanel("session");
     if (latest.current.sessionOpen && panel === undefined) {
-      api.addPanel({ ...panelOptions("session"), position: { direction: "left" }, title: latest.current.t(PANEL_KINDS.session.title), inactive: true });
+      api.addPanel({ ...panelOptions("session"), position: { direction: "left" }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
     } else if (!latest.current.sessionOpen && panel !== undefined) api.removePanel(panel);
   };
   // 会話の横のパネルの幅。覚えた幅が入らなければ、左ペインの幅を保ち、会話と文書の下限を残した幅まで（横のパネルの下限より狭くはしない）縮める
@@ -800,6 +812,12 @@ export function PanelLayout({
       reportShown(api);
       followFocus(panel);
     });
+    api.onWillDragPanel(({ panel, nativeEvent }) => {
+      if (isFixed(panel, latest.current.sideKind)) nativeEvent.preventDefault();
+    });
+    api.onWillDragGroup(({ group, nativeEvent }) => {
+      if (group.panels.some((panel) => isFixed(panel, latest.current.sideKind))) nativeEvent.preventDefault();
+    });
     // タブをドラッグか「⋯」で動かしたら、プレビューのタブを固定する
     api.onDidMovePanel(({ panel }) => pinTab(panel));
     api.onDidLayoutChange(() => {
@@ -897,6 +915,7 @@ export function PanelLayout({
       <TabBodiesContext value={{ ...bodies, talk: ownerTalk, settings: focus === "settings" }}>
         <CloseContext value={closePanel}>
           <ResetContext value={dock.reset}>
+          <SideKindContext value={sideKind}>
             <div className="nd-panels-root" ref={root}>
               <DockviewReact
                 theme={THEME}
@@ -910,6 +929,7 @@ export function PanelLayout({
                 proportionalLayout={false}
               />
             </div>
+          </SideKindContext>
           </ResetContext>
         </CloseContext>
       </TabBodiesContext>

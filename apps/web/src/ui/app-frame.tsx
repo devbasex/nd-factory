@@ -38,7 +38,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
 // 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
-  const { view, sidePane, bar, banner, settings = null, sessions, documents, children } = props;
+  const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -49,10 +49,10 @@ export function AppFrame(props: AppFrameProps) {
   const tabbed = paneled && sessions !== undefined;
   const panels = useDockPanels(tabbed);
   const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
-  // 左ペインを閉じ、フォーカスを細い列の開くボタンへ移す
+  // サイドバーを畳み、フォーカスをアクティビティバーの今の中身のアイコンへ移す
   const closeSession = () => {
     sidePane.toggle();
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-activity-item="${sidePane.kind}"]`)?.focus());
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -88,6 +88,7 @@ export function AppFrame(props: AppFrameProps) {
         {t("app.skipToMain")}
       </a>
       <FrameHeader {...props} />
+      {activity}
       {
         // 左ペインと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
@@ -112,7 +113,7 @@ export function AppFrame(props: AppFrameProps) {
           />
           {drawn ? (
             <>
-              {createPortal(<FrameSide {...props} paneled={paneled} width={width} onDrag={setDragging} />, hosts.session)}
+              {createPortal(<FrameSide side={props.side} sidePane={sidePane} paneled={paneled} width={width} onDrag={setDragging} />, hosts.session)}
               {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {waitingPlace === null
                 ? null

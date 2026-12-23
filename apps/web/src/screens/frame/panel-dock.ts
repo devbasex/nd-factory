@@ -14,6 +14,8 @@ export type PanelDock = {
   reset: () => void;
   // そのチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
   focusSession: (ids: SessionIds) => boolean;
+  // サイドバーのパネルが、ほかのタブか最大化した組の後ろに隠れていれば、見せて真を返す
+  revealSide: () => boolean;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
@@ -33,6 +35,13 @@ export function createPanelDock(): PanelDock & { state: DockState } {
     focusSession(ids) {
       const panel = state.api?.getPanel(chatPanelId(ids));
       if (panel === undefined) return false;
+      panel.api.setActive();
+      return true;
+    },
+    revealSide() {
+      const panel = state.api?.getPanel("session");
+      if (panel === undefined || panel.api.isVisible) return false;
+      if (state.api!.hasMaximizedGroup()) state.api!.exitMaximizedGroup();
       panel.api.setActive();
       return true;
     },
