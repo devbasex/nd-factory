@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
@@ -131,28 +132,33 @@ test("コンテナの中の nd-settings で出した案が、nd ランタイム�
   test.setTimeout(90_000);
   const state: State = { plans: [] };
   // サーバーの代わり: チームの名前の変更だけを、持ち主でないとして断る。ほかは案の行に写す
+  const received: SettingPlanRequest[] = [];
   const rig = await createRuntimeRig({
-    id: SESSION,
-    answer: ({ changes }) => {
+    sessions: [SESSION],
+    answer: async (route, body) => {
+      if (route !== "setting_plans/create") return null;
+      const request = settingPlanRequest.parse(body);
+      received.push(request);
+      const { changes } = request;
       const refused = changes.findIndex((change) => change.kind === "team_rename");
-      if (refused !== -1) return { result: "refused", reason: "role_insufficient", index: refused };
+      if (refused !== -1) return { result: { result: "refused", reason: "role_insufficient", index: refused } };
       state.plans = [planOf(PLAN, changes.map((change) => entry(change, { before: change.kind === "account" ? { display_name: "acme-dev" } : change.kind === "machine_concurrency" ? { container: 2, machine: null } : {} })))];
-      return { result: "planned", plan_id: PLAN };
+      return { result: { result: "planned", plan_id: PLAN } };
     },
   });
   try {
     await rig.start();
     const w = await open(page, state);
-    const refused = await rig.runSettings("plan", { changes: [{ kind: "team_rename", team_id: TEAM, name: "acme-lab" }] });
+    const refused = await rig.runSettings(SESSION, "plan", { changes: [{ kind: "team_rename", team_id: TEAM, name: "acme-lab" }] });
     expect(refused).toMatchObject({ code: 1, out: "" });
     expect(refused.err).toContain("持ち主ではない");
     await expect(card(page)).toHaveCount(0);
 
     const changes = [TEAM_CREATE, PROJECT_CREATE, { kind: "account", display_name: "acme-owner" }, CONCURRENCY];
-    const planned = await rig.runSettings("plan", { changes });
+    const planned = await rig.runSettings(SESSION, "plan", { changes });
     expect(planned).toMatchObject({ code: 0, err: "" });
     expect(planned.out).toContain("確定するまで何も変わりません");
-    expect(rig.settingPlans.at(-1)).toEqual({ session_id: SESSION, changes });
+    expect(received.at(-1)).toEqual({ session_id: SESSION, changes });
     // カードは 5 秒ごとに読み直す
     await expect(card(page)).toBeVisible({ timeout: 15_000 });
     expect(callsOf(w, "setting_plans.apply")).toEqual([]);
