@@ -11,18 +11,6 @@
     "banned_word": "用語集の検査が、使わない語として探す文字列（.ndf/glossary.json の check.banned.words）。語を変えると検査が見つけられなくなる"
   },
   "files": {
-    ".claude/skills/mock-viewer/SKILL.md": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    ".claude/skills/nd-factory-dev-guidelines/SKILL.md": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
     ".ndf/glossary.json": {
       "lines": 3,
       "reasons": [
@@ -48,9 +36,9 @@
       ]
     },
     ".ndf/settings.json": {
-      "lines": 8,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/api/src/modules/github-idp/authorize.ts": {
@@ -2237,14 +2225,12 @@
     "docs/nd-factory/account-auth.md": {
       "lines": 9,
       "reasons": [
-        "other_product",
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/design.md": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
-        "pending",
         "physical"
       ]
     },
@@ -2468,8 +2454,7 @@
       "lines": 2,
       "reasons": [
         "other_product",
-        "physical",
-        "pending"
+        "physical"
       ]
     },
     "docs/nd-factory/mock/README.md": {
@@ -2838,12 +2823,6 @@
         "pending"
       ]
     },
-    "docs/nd-factory/plan.md": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/requirements.md": {
       "lines": 2,
       "reasons": [
@@ -2859,8 +2838,7 @@
     "docs/nd-factory/verification-browser.md": {
       "lines": 2,
       "reasons": [
-        "other_product",
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/verification-machines.md": {
