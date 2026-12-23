@@ -12,7 +12,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, INC, MCH, MEMBER, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // どのセッションにも結ばない、設定の控えの取り込みの案（#2139。docs/nd-factory/detail/settings-backup.md の「取り込みの案」）。
-// 差分から案を作る操作はまだ無いので、案の行は行を書く部品で直に置く
+// 確定だけを見るので、案の行は行を書く部品で直に置く（差分から案を作る操作は setting-plans-import-create.test.ts）
 
 const ME = human(OWNER);
 const AT = new Date(T0).toISOString();

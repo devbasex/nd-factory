@@ -9,7 +9,7 @@ import { formatOf, titleOf } from "@nd-factory/core/document-title";
 import { failed } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "./document-search.ts";
-import { type ContentsScope, type GithubContents, GithubContentsError } from "./github-app.ts";
+import { type ContentsScope, type GithubApp, type GithubContents, GithubContentsError } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { loadAll, projectPk } from "./rows.ts";
 
@@ -283,12 +283,12 @@ async function reading(
 
 // App が今そのリポジトリを読めるかを確かめてから読む。GitHub の断りは理由にして返す
 export async function readingAt(
-  deps: ProjectModuleDeps,
+  deps: { readonly github?: Pick<GithubApp, "contents"> | null },
   { installation_id, github_repo }: Pick<RepositoryRow, "installation_id" | "github_repo">,
   scope: ContentsScope,
   read: (github: GithubContents) => Promise<HandlerOutput>,
 ): Promise<HandlerOutput> {
-  if (deps.github === null) return refuse("documents_unreadable");
+  if (deps.github == null) return refuse("documents_unreadable");
   try {
     return await read(await deps.github.contents(installation_id, github_repo, scope));
   } catch (error) {

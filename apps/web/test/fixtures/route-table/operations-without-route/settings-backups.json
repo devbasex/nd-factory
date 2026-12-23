@@ -1,4 +1,4 @@
 {
-  "reason": "設定の控えとの差分は、取り込みのフロントを作るまで（#2140）、どのページからも呼ばない",
-  "operations": ["settings_backups.get"]
+  "reason": "設定の控えとの差分と、差分から設定の案を作る操作は、取り込みのフロントを作るまで（#2140）、どのページからも呼ばない",
+  "operations": ["settings_backups.get", "setting_plans.import"]
 }

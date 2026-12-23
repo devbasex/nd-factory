@@ -28,6 +28,7 @@ import { hasSecretScans, secretScanHandlers, secretScansList, secretScansUpdate,
 import { hasSecretTransfers, secretTransferHandlers, secretTransfersDeliver, secretTransfersList, type TransferDelivered } from "./secret-transfers.ts";
 import { settingsBackupGet, type SettingsBackupGiven, settingsBackupUpdate, settingsBackupWanted } from "./settings-backups.ts";
 import { type PlanAudit, settingPlanHandlers, settingPlansCreate } from "./setting-plans.ts";
+import { settingPlanImportHandler } from "./setting-plans-import.ts";
 import type { Operate } from "../operate.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import type { TransferRegister } from "../secrets/index.ts";
@@ -59,7 +60,7 @@ export type LocalDeps = {
   readonly registerTransferred?: TransferRegister;
   // 設定の案から、フロントがふだん呼ぶ操作を呼ぶ（operate.ts）。無ければ、案を受けるか確定するときに投げる
   readonly operate?: Operate;
-  // フィーチャートグル。無ければ、設定の控えの取り込みの案の確定を断る
+  // フィーチャートグル。無ければ、設定の控えの取り込みの案の作成と確定を断る
   readonly flags?: Pick<FeatureFlags, "isOn">;
   // クラウドの 1 時間の証明の発行者と署名。設定のファイルに cloud_federation を書かない設置では無く、証明を出さない
   readonly cloudSigner?: CloudSigner;
@@ -202,10 +203,11 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     ...secretScanHandlers(deps),
     ...secretTransferHandlers(deps),
     ...settingPlanHandlers(deps),
+    "setting_plans.import": settingPlanImportHandler(deps),
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["github_requests.list", "github_requests.answer", "session_messages.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_secrets.give", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "run_talk_messages.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "setting_plans.list", "setting_plans.apply", "setting_plans.revert"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["github_requests.list", "github_requests.answer", "session_messages.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_secrets.give", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "run_talk_messages.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import", "setting_plans.revert"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

@@ -5,50 +5,29 @@ import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { secretCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { SETTINGS_BACKUP_PATHS, type SettingsBackupFile } from "@nd-factory/contracts/settings-backup";
 import { SETTINGS_BACKUP_OPERATIONS } from "../../../../packages/contracts/src/operations/settings-backups.ts";
 import { describe, expect, it } from "vitest";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
-import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { type BackupFiles, BY, COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
 import { delegation, human, id, INC, MCH, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, TEAM, uuid, world } from "./world.ts";
 
 // settings_backups.get。別のサーバーが書いた控えを読み、このサーバーの今の設定との差分を返す
 // （docs/nd-factory/detail/settings-backup.md の「控えとの差分」、I38・I43。#2120）。偽の表と偽の GitHub の上で動かす
 
 const AT = "2026-12-01T00:00:00.000Z";
-const COMMIT = "a".repeat(40);
 const HOME = id("prj", 0x30);
-// 控えを書いた、別のサーバーの ID
-const BY = { server_id: "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b", written_at: "2026-12-23T00:00:00.000Z" };
 const [THERE_TEAM, THERE_PRJ] = [id("team", 0x901), id("prj", 0x901)];
 const TOKEN = `${"ghp_"}${"x".repeat(36)}`;
 const base = { schema_version: 1, version: 1, incarnation: INC } as const;
-
-type Files = Partial<Record<SettingsBackupFile, readonly unknown[] | string>>;
-
-function fakeGithub(files: Files | null, visibility: string, asked: string[]): GithubApp {
-  const text = (given: readonly unknown[] | string) => (typeof given === "string" ? given : JSON.stringify({ ...BY, items: given }));
-  const blob = (file: SettingsBackupFile) => (files?.[file] === undefined ? null : { object: { oid: "b".repeat(40), byteSize: 1, isBinary: false, isTruncated: false, text: text(files[file]) } });
-  return {
-    installation: async () => null,
-    contents: async () => ({
-      query: async (selection: string) => {
-        asked.push(selection);
-        if (selection === "visibility") return { visibility };
-        return { home: files === null ? null : { target: { oid: COMMIT, ...Object.fromEntries((Object.keys(SETTINGS_BACKUP_PATHS) as SettingsBackupFile[]).map((file) => [file, blob(file)])) } } };
-      },
-    }),
-  } as unknown as GithubApp;
-}
 
 const definition = (key: string, scopes: NdfSettingDefinition["scopes"], type: "integer" | "string"): NdfSettingDefinition =>
   ({ key, description: "", description_en: null, unit: null, class: "normal", scopes, pending: false, settable: true, rule: { type } });
 const DEFINITIONS = [definition("run.repairs", ["user"], "integer"), definition("notify.slack_mention", ["user"], "string"), definition("notify.slack_channel", ["user"], "string"), definition("example.pc_only", ["pc"], "string")];
 
-async function setup(files: Files | null, { visibility = "PRIVATE", isOn = true, isRead = true } = {}) {
+async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isOn = true, isRead = true } = {}) {
   const asked: string[] = [];
   const lines: string[] = [];
-  const w = world({ github: fakeGithub(files, visibility, asked), logSink: (line) => lines.push(line) });
+  const w = world({ github: fakeBackupGithub(() => files, { visibility, asked }), logSink: (line) => lines.push(line) });
   w.project(HOME, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", time_zone: "Asia/Tokyo", created_at: AT, work_project_id: HOME }));
