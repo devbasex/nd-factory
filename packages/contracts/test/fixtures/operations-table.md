@@ -122,6 +122,7 @@
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
 | `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
+| `github_requests.dismiss` | `/v1/github_requests/dismiss` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
 | `session_messages.list` | `/v1/session_messages/list` | F43 | ツール | — | 読む（read） |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |

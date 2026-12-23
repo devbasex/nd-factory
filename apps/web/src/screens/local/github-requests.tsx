@@ -1,26 +1,33 @@
 import { PUBLICATION_BODY_MAX, type GithubPublication } from "@nd-factory/contracts/rows/local";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
+import { MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { usePollWhile } from "../shared/poll.ts";
-import { type ReadSpec, rowsOf, useScreenRead } from "../shared/read.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, ReadList } from "../shared/settings-parts.tsx";
 
 // ミッションのセッションが GitHub へ書く前の、本人への依頼のカード（docs/nd-factory/mission-work.md の「読み書きの範囲と守り」、I39・I45）。
+// 会話の末尾には、本人がすることの残る依頼だけを出す。効いている許可と済んだ依頼は、見出しの「⋯」から開くダイアログに出す（#2044）。
 // 書き込み先の許可は後から取り消せるので、確認のダイアログを挟まない。公開と internal のリポジトリへ出す文は、本人が読んだ印を付けた文だけを送る
 
 type Request = ListRow<"github_requests.list">;
 type Publishing = Request & { publication: GithubPublication };
 type Decision = "allow" | "deny" | "posted" | "not_posted";
 type Answer = (request: Request, decision: Decision, read: { visibility: Request["visibility"]; publication: GithubPublication } | null) => void;
+type Client = RouteClient<"R17">;
+type Target = { machineId: string; sessionId: string; returnTo: string };
 
 /** 依頼と、出した結果を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
+/** 済んだ結果を、会話の末尾に見せておく長さ（ミリ秒） */
+const RESULT_MS = 60_000;
 /** GitHub の Issue の題の上限 */
 const TITLE_MAX = 256;
 
@@ -52,10 +59,13 @@ function placeOf(repository: string, publication: GithubPublication): string {
 
 const isPublishing = (request: Request): request is Publishing => request.publication !== null;
 
-type Props = { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionId: string; returnTo: string };
+/** 効いている、書き込み先の許可か */
+const isGranted = (request: Request): boolean => request.state === "allowed" && !isPublishing(request);
+/** 会話の末尾に出す依頼か。答えを待つもの・送るもの（許した後、PC が受け取る前を含む）・閉じていない、出せなかったか分からないもの */
+const isOpen = (request: Request): boolean =>
+  request.state === "asked" || request.state === "sending" || (request.state === "allowed" && isPublishing(request)) || (request.state === "failed" && !request.dismissed);
 
-export function GithubRequests({ client, io, machineId, sessionId, returnTo }: Props) {
-  const { t } = useI18n();
+function useGithubRequests(client: Client, io: ScreenIo, { machineId, sessionId, returnTo }: Target) {
   const spec = useMemo(
     (): ReadSpec<"R17", Request[]> => ({
       reads: [{ op: "github_requests.list", item: { machine_id: machineId, session_id: sessionId } }],
@@ -67,36 +77,138 @@ export function GithubRequests({ client, io, machineId, sessionId, returnTo }: P
   );
   const read = useScreenRead(spec, client, io);
   usePollWhile(read.reload, true, POLL_MS, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "local.github.failed", reload: read.reload });
-  const requests = read.kind === "rows" || read.kind === "empty" ? read.value : [];
+  return read;
+}
+
+function useAnswer(client: Client, io: ScreenIo, { machineId, sessionId, returnTo }: Target, reload: () => void) {
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.github.failed", reload });
+  const ctx = { ids: { machine_id: machineId, session_id: sessionId } };
   const answer: Answer = (request, decision, seen) =>
     action.run(
       "github_requests.answer",
       { request_id: request.request_id, decision, read: seen },
-      { ids: { machine_id: machineId, session_id: sessionId } },
+      ctx,
       decision !== "allow" ? DONE_NOTES[decision] : seen === null ? "local.github.allowedNote" : "local.github.publishNote",
     );
-  if (requests.length === 0) return null;
+  const dismiss = (request: Request) => action.run("github_requests.dismiss", { request_id: request.request_id }, ctx, "local.github.dismissedNote");
+  return { action, answer, dismiss };
+}
+
+// 会話を開いている間に出し終えた文。結果とリンクを RESULT_MS の間だけ見せる
+function useJustSent(requests: readonly Request[] | null): readonly Request[] {
+  const open = useRef(new Set<string>());
+  const [sent, setSent] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const landed: string[] = [];
+    for (const request of requests ?? []) {
+      if (isOpen(request)) open.current.add(request.request_id);
+      else if (open.current.delete(request.request_id) && request.state === "sent") landed.push(request.request_id);
+    }
+    if (landed.length > 0) setSent((prev) => [...prev, ...landed]);
+  }, [requests]);
+  useEffect(() => {
+    if (sent.length === 0) return;
+    const timer = window.setTimeout(() => setSent([]), RESULT_MS);
+    return () => window.clearTimeout(timer);
+  }, [sent]);
+  return (requests ?? []).filter((request) => sent.includes(request.request_id));
+}
+
+// 済んだ操作の文言を、RESULT_MS の後に消す。エラーと、確かめ直しの要るものは残す
+function useFadingNote({ note, busy, left, setNote }: SettingsAction): void {
+  const fades = note !== null && !note.alert && !busy && left === null;
+  useEffect(() => {
+    if (!fades) return;
+    const timer = window.setTimeout(() => setNote(null), RESULT_MS);
+    return () => window.clearTimeout(timer);
+  }, [fades, note, setNote]);
+}
+
+type Props = Target & { client: Client; io: ScreenIo };
+
+export function GithubRequests({ client, io, ...target }: Props) {
+  const { t } = useI18n();
+  const read = useGithubRequests(client, io, target);
+  const { action, answer, dismiss } = useAnswer(client, io, target, read.reload);
+  const requests = valueOf(read);
+  const justSent = useJustSent(requests);
+  useFadingNote(action);
+  const open = (requests ?? []).filter(isOpen);
+  if (open.length === 0 && justSent.length === 0 && action.note === null && action.left === null && action.asked === null) return null;
   const online = io.online();
-  const asked = requests.filter((request) => request.state === "asked");
-  const settled = requests.filter((request) => request.state !== "asked");
   const shared = { action, online, answer };
   return (
     <div className="nd-github-requests" data-part="github-requests">
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
-      {asked.map((request) => (isPublishing(request) ? <PublicationCard key={request.request_id} request={request} {...shared} /> : <GrantCard key={request.request_id} request={request} {...shared} />))}
-      {settled.length === 0 ? null : (
-        <details className="nd-github-request" data-part="github-settled" open={settled.some((request) => request.problem === "unknown")}>
-          <summary>{t("local.github.settled", { count: settled.length })}</summary>
-          <ul>
-            {settled.map((request) => (
-              <Settled key={request.request_id} request={request} {...shared} />
-            ))}
-          </ul>
-        </details>
-      )}
+      {open
+        .filter(({ state }) => state === "asked")
+        .map((request) => (isPublishing(request) ? <PublicationCard key={request.request_id} request={request} {...shared} /> : <GrantCard key={request.request_id} request={request} {...shared} />))}
+      {[...open.filter(({ state }) => state !== "asked"), ...justSent].map((request) => {
+        const name = rowName(t, request);
+        return (
+          <section key={request.request_id} className="nd-github-request" data-part="github-result" data-state={request.state} aria-label={name}>
+            <RequestFace request={request} {...shared} />{" "}
+            {request.state === "failed" ? (
+              <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.dismissLabel", { name })} onClick={() => dismiss(request)}>
+                {t("common.close")}
+              </Button>
+            ) : null}
+          </section>
+        );
+      })}
     </div>
+  );
+}
+
+/** 見出しの「⋯」の、下のダイアログを開く項目。効いている許可の数を添える */
+export function GithubMenuItem({ client, io, onSelect, ...target }: Props & { onSelect: () => void }) {
+  const { t } = useI18n();
+  const count = (valueOf(useGithubRequests(client, io, target)) ?? []).filter(isGranted).length;
+  return (
+    <MenuItem icon="key" onSelect={onSelect}>
+      {count === 0 ? t("local.github.origin") : t("local.github.menuGranted", { count })}
+    </MenuItem>
+  );
+}
+
+/** 効いている許可と、期限の内の済んだ依頼を見るダイアログ。許可はここで取り消せる */
+export function GithubDialog({ client, io, onClose, ...target }: Props & { onClose: () => void }) {
+  const { t } = useI18n();
+  const read = useGithubRequests(client, io, target);
+  const { action, answer } = useAnswer(client, io, target, read.reload);
+  const online = io.online();
+  const rows = (requests: Request[], emptyKey: MessageKey) =>
+    requests.length === 0 ? (
+      <p className="nd-note">{t(emptyKey)}</p>
+    ) : (
+      <ul>
+        {requests.map((request) => (
+          <Settled key={request.request_id} request={request} action={action} online={online} answer={answer} />
+        ))}
+      </ul>
+    );
+  return (
+    <>
+      <FormDialog open title={t("local.github.origin")} body={t("local.github.dialogNote")} closeLabel={t("common.close")} onClose={onClose}>
+        <ActionNotes action={action} online={online} />
+        <ReadList read={read} emptyKey="local.github.noRequests">
+          {(requests) => (
+            <>
+              <section data-part="github-granted">
+                <h3>{t("local.github.granted")}</h3>
+                {rows(requests.filter(isGranted), "local.github.noGranted")}
+              </section>
+              <section data-part="github-settled">
+                <h3>{t("local.github.settled")}</h3>
+                {rows(requests.filter((request) => !isGranted(request) && !isOpen(request)), "local.github.noSettled")}
+              </section>
+            </>
+          )}
+        </ReadList>
+      </FormDialog>
+      <AskDialog action={action} />
+    </>
   );
 }
 
@@ -155,25 +267,26 @@ function PublicationCard({ request, action, online, answer }: CardProps<Publishi
   );
 }
 
-// 答えた後の 1 件。書き込み先の許可は、許可と取り消しを入れ替えられる。断った文は出し直せない（AI がもう一度頼む）
-function Settled({ request, action, online, answer }: CardProps<Request>) {
+/** 行の名前。同じリポジトリへの文を、Issue の題かコメントの宛先の番号で見分ける */
+function rowName(t: ReturnType<typeof useI18n>["t"], { repository, publication }: Request): string {
+  if (publication === null) return t("local.github.grantRow", { repository });
+  return publication.action === "issue" ? t("local.github.issueRow", { repository, title: publication.title }) : t("local.github.commentRow", { repository, number: publication.number });
+}
+
+// 1 件の状態・宛先・GitHub のリンク・出せなかった理由。許した文は、PC が受け取る前も送信中と見せる。
+// 出せたか分からない文には、確かめる先のリンクと、確かめた後の 2 つの操作を付ける。閉じた後も、ダイアログから答えられる
+function RequestFace({ request, action, online, answer }: CardProps<Request>) {
   const { t } = useI18n();
   const { repository, state, url, problem, publication } = request;
-  const name = publication === null ? t("local.github.grantRow", { repository }) : publication.action === "issue" ? t("local.github.issueRow", { repository, title: publication.title }) : t("local.github.commentRow", { repository, number: publication.number });
-  const flip = state === "allowed" ? "deny" : "allow";
+  const name = rowName(t, request);
   return (
-    <li data-state={state}>
-      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state])} /> <span className="nd-plain">{name}</span>{" "}
+    <>
+      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state === "allowed" && isPublishing(request) ? "sending" : state])} /> <span className="nd-plain">{name}</span>{" "}
       {url === null ? null : (
         <a href={url} target="_blank" rel="noopener noreferrer">
           {t("local.github.open")}
         </a>
       )}
-      {publication === null ? (
-        <Button needsConnection={!online} disabled={action.busy} aria-label={t(flip === "deny" ? "local.github.revokeLabel" : "local.github.allowLabel", { repository })} onClick={() => answer(request, flip, null)}>
-          {t(flip === "deny" ? "local.github.revoke" : "local.github.allow")}
-        </Button>
-      ) : null}
       {problem === null ? null : <p className="nd-error">{t(PROBLEMS[problem])}</p>}
       {problem !== "unknown" || publication === null ? null : (
         <p>
@@ -187,6 +300,23 @@ function Settled({ request, action, online, answer }: CardProps<Request>) {
             {t("local.github.notPosted")}
           </Button>
         </p>
+      )}
+    </>
+  );
+}
+
+// ダイアログの 1 件。書き込み先の許可は、許可と取り消しを入れ替えられる。断った文は出し直せない（AI がもう一度頼む）
+function Settled({ request, action, online, answer }: CardProps<Request>) {
+  const { t } = useI18n();
+  const { repository, state } = request;
+  const flip = state === "allowed" ? "deny" : "allow";
+  return (
+    <li data-state={state}>
+      <RequestFace request={request} action={action} online={online} answer={answer} />
+      {isPublishing(request) ? null : (
+        <Button needsConnection={!online} disabled={action.busy} aria-label={t(flip === "deny" ? "local.github.revokeLabel" : "local.github.allowLabel", { repository })} onClick={() => answer(request, flip, null)}>
+          {t(flip === "deny" ? "local.github.revoke" : "local.github.allow")}
+        </Button>
       )}
     </li>
   );

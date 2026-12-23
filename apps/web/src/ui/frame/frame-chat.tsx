@@ -12,6 +12,8 @@ export type FrameSessions = {
   render: (ids: SessionIds) => ReactNode;
   // 「承認待ち・問い合わせ」か会話の無い承認の詳細（R16・R6）を描く
   waiting: (place: Place) => ReactNode;
+  // サイドバーに出す承認待ちの一覧を描く
+  waitingList: () => ReactNode;
   // タブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く
   nameOf: (ids: SessionIds) => string | null;
   // ページのタブの題

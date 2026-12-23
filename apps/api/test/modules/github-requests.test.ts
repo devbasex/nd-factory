@@ -28,9 +28,10 @@ const setup = (over: { mission?: boolean } = {}) => {
   const update = (request: Partial<Parameters<typeof githubRequestsUpdate>[2]> = {}, machine: typeof MACHINE = MACHINE) => githubRequestsUpdate(w.db, machine, { asks: [], results: [], writes: [], ...request }, w.now.ms, { clock: w.clock, audit });
   const list = async (principal = human(OWNER)) => (await w.read(principal, "github_requests.list", { machine_id: MCH, session_id: SES })).items;
   const answer = (n: number, decision: "allow" | "deny" | "posted" | "not_posted", read: object | null = null, principal = human(OWNER)) => w.read(principal, "github_requests.answer", { machine_id: MCH, session_id: SES, request_id: rid(n), decision, read });
+  const dismiss = (n: number, principal = human(OWNER)) => w.read(principal, "github_requests.dismiss", { machine_id: MCH, session_id: SES, request_id: rid(n) });
   const told = () => w.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "github_request").map((row) => String((row as Record<string, unknown>)["answers"]));
   const audits = () => w.table.rows("audit" as never) as Record<string, unknown>[];
-  return { ...w, logs, update, list, answer, told, audits };
+  return { ...w, logs, update, list, answer, dismiss, told, audits };
 };
 
 describe("書き込み先の許可", () => {
@@ -217,6 +218,64 @@ describe("結果の届かない文", () => {
     }
     const unknown = await lost(10 * 60_000);
     expect(await unknown.answer(2, "not_posted", null, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+  });
+});
+
+describe("出せなかった行を閉じる（#2044）", () => {
+  const sentOut = async () => {
+    const at = setup();
+    await at.update({ asks: [PUBLIC_ASK] });
+    await at.answer(2, "allow", READ);
+    await at.update();
+    return at;
+  };
+
+  it("出せなかった文を閉じると印が付き、一覧には残る。期限も更新の時刻も変わらず、押し直しは何も変えない", async () => {
+    const at = await sentOut();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "failed" }] });
+    const [before] = await at.list();
+    expect(before).toMatchObject({ state: "failed", dismissed: false });
+    at.now.ms += 86_400_000;
+    expect(await at.dismiss(2)).toMatchObject({ ok: true, item: { dismissed: true } });
+    expect(await at.dismiss(2)).toMatchObject({ ok: true, item: { dismissed: true } });
+    expect(await at.list()).toEqual([{ ...before, dismissed: true }]);
+    at.now.ms += 6 * 86_400_000;
+    expect(await at.list()).toEqual([]);
+  });
+
+  it("出せたか分からない文も閉じられ、送信中に戻らない", async () => {
+    const at = await sentOut();
+    at.now.ms += 10 * 60_000;
+    expect(await at.dismiss(2)).toMatchObject({ ok: true, item: { state: "failed", problem: "unknown", dismissed: true } });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: "unknown", dismissed: true }]);
+  });
+
+  it("閉じた後に「出ていなかった」を選ぶと印が外れ、もう一度出せなかったときは閉じていない行に戻る", async () => {
+    const at = await sentOut();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "unknown" }] });
+    await at.dismiss(2);
+    expect(await at.answer(2, "not_posted")).toMatchObject({ ok: true, item: { state: "asked", dismissed: false } });
+    await at.answer(2, "allow", READ);
+    await at.update();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "failed" }] });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: "failed", dismissed: false }]);
+  });
+
+  it("答えを待つもの・送信中のもの・効いている許可は閉じられない", async () => {
+    const at = await sentOut();
+    await at.update({ asks: [PRIVATE_ASK] });
+    expect(await at.dismiss(1)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.dismiss(2)).toEqual(refusal(409, "state_mismatch"));
+    await at.answer(1, "allow");
+    expect(await at.dismiss(1)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("ほかの人は 404、委任は人に限る操作として断られる", async () => {
+    const at = await sentOut();
+    await at.update({ results: [{ session_id: SES, request_id: rid(2), url: null, problem: "failed" }] });
+    expect(await at.dismiss(2, human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await at.dismiss(2, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.list()).toMatchObject([{ dismissed: false }]);
   });
 });
 

@@ -4,7 +4,7 @@ import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.j
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
-import { act } from "react";
+import { act, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
@@ -13,6 +13,7 @@ import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
+import { AnsweredContext, WaitingSide } from "../src/screens/waiting-list.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
@@ -802,6 +803,41 @@ describe("承認待ちの一覧（R16）", () => {
     click(buttonNamed(host, "対処済み"));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
     expect(rowIdsIn(host, "waiting")).toEqual([]);
+  });
+
+  it("問い合わせのパネルで対処済みにすると、読み直す前でも、サイドバーの一覧の行も外れる（#2107）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const client = {
+      call: async (name: string, sent: readonly unknown[]) => replyOf(sent.map(() => (name.endsWith(".list") ? { ok: true, items: [], next_cursor: null } : { ok: true, item: {} }))),
+    } as unknown as RouteClient<"R16">;
+    const source = { client, io: chatIo(null), projects: async () => ({ kind: "ok" as const, items: PROJECT_ROWS as never, date: null }) };
+    function Both() {
+      const answered = useState<ReadonlyMap<string, string>>(new Map());
+      return (
+        <AnsweredContext value={answered}>
+          <div data-list="panel">
+            <ApprovalsScreen {...source} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />
+          </div>
+          <div data-list="side">
+            <WaitingSide {...source} />
+          </div>
+        </AnsweredContext>
+      );
+    }
+    // 枠の一覧（bell）は読み直されず、対処済みにした行を持ち続ける
+    const { host } = render(
+      <SessionFeedContext value={{ ...NO_FEED, kind: "ready", bell: [stopped], reload: vi.fn() }}>
+        <Both />
+      </SessionFeedContext>,
+      {},
+      `/approvals?item=${encodeURIComponent(stopped.key)}`,
+    );
+    const side = host.querySelector<HTMLElement>('[data-list="side"]')!;
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([stopped.key]));
+    expect(side.querySelector('[aria-current="true"]')).not.toBeNull();
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([]));
+    expect(side.textContent).toContain("回答や対処を待っているものはありません");
   });
 
   it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {

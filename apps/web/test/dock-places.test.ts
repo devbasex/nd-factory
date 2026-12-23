@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, withoutSession } from "../src/screens/frame/dock-places.ts";
+import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）
 const A = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -104,5 +104,22 @@ describe("覚えた配置を開き直す", () => {
     expect([places.talk, places.pinned, shown(places, "progress"), shown(places, "waiting")]).toEqual([B, true, `${A}?panel=queue`, "/approvals"]);
     const opened = restored(visit(`${B}?panel=queue`), kept);
     expect([opened.pinned, shown(opened, "progress")]).toEqual([false, `${B}?panel=queue`]);
+  });
+});
+
+describe("サイドバーの承認待ちの一覧で選んだ行", () => {
+  it.each([
+    ["/approvals?item=approval%3Aa1&tab=diff", "?item=approval%3Aa1&tab=diff"],
+    ["/p/prj_1/approvals/a1", "?item=approval%3Aa1"],
+    [`${A}?panel=approval&id=a1`, "?item=approval%3Aa1"],
+    [`${A}?panel=queue&id=a1`, ""],
+    [A, ""],
+    ["/me?item=secrets", ""],
+  ] as const)("%s を出している間は「%s」の行を選ぶ", (path, search) => {
+    expect(sideListPlace(at(path))).toMatchObject({ pathname: "/approvals", search });
+  });
+
+  it("材料を出していなければ、どの行も選ばない", () => {
+    expect(sideListPlace(null)).toMatchObject({ pathname: "/approvals", search: "" });
   });
 });
