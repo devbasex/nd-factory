@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
 // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。1024 px 以上では、設定（R14・R19・R9・R23・R26）を
@@ -95,6 +96,29 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
     await expect.poll(() => groups(page)).toEqual([["session"], ["page", "settings"]]);
     expect(pathOf(page)).toBe(path);
   }
+});
+
+test("アカウント欄から開いた設定のパネルは、上に探す欄、左に区分、右に項目を並べ、探すとほかの区分の項目も出して、選ぶとその項目を開く", async ({ page }) => {
+  await openConversation(page);
+  await openFromAccount(page, 'a[href="/me"]');
+  const find = settings(page).getByRole("searchbox", { name: "設定を探す" });
+  const tabs = settings(page).getByRole("navigation", { name: "設定の区分" });
+  const row = settings(page).locator('[data-item="notifications"]');
+  await expect(row).toBeVisible();
+  for (const name of ["アカウント", "所有PC", "チーム", "ndf設定"]) await expect(tabs.getByRole("link", { name })).toBeVisible();
+  const [top, left, right] = [(await find.boundingBox())!, (await tabs.boundingBox())!, (await row.boundingBox())!];
+  expect(top.y + top.height).toBeLessThanOrEqual(left.y);
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+
+  await find.fill("メンバー");
+  await expect(row).toBeHidden();
+  const found = settings(page).locator('[data-part="settings-found"]').getByRole("link", { name: /メンバーと招待/ });
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).include('[data-panel-host="settings"]').analyze();
+  expect(violations).toEqual([]);
+  await found.click();
+  await expect.poll(() => pathOf(page)).toBe(`${TEAM_PATH}?item=members`);
+  await expect(itemBody(page, "members")).toBeVisible();
+  await expect(find).toHaveValue("");
 });
 
 test("つながらない間は、チームの項目を設定のパネルの中だけで開けないと出し、会話は使い続けられる", async ({ page, context }) => {

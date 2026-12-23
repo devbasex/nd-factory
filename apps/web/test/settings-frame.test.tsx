@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach, vi } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } from "../src/screens/settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { click, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // 設定の 4 区分の枠（#621・#752）。要対応の数え方・タブの件数・次に必要な対応・項目の行
 
@@ -58,6 +58,30 @@ describe("設定の枠", () => {
     expect(count(host, "machines")).toBe("2");
     expect(count(host, "team")).toBe("1");
     expect(host.querySelector('[data-tab="machines"]')!.textContent).toContain("要対応 2 件");
+  });
+
+  it("探す欄に書くと、当たる項目を区分をまたいで出し、出していた項目は隠すだけで残す。当たらなければその文を出す", () => {
+    const host = draw([]);
+    const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const found = () => [...host.querySelectorAll('[data-part="settings-found"] a')].map((a) => [a.textContent, a.getAttribute("href")]);
+    typeInto(find, "通知");
+    expect(found()).toEqual([["通知アカウント", "/me?item=notifications"]]);
+    expect(host.querySelector('[data-item="profile"]')!.closest("[hidden]")).not.toBeNull();
+    typeInto(find, "メンバー");
+    expect(found()).toEqual([["メンバーと招待チーム", "/t/team_a?item=members"]]);
+    typeInto(find, "当たらない語");
+    expect([found(), host.querySelector('[data-part="settings-found"]')!.textContent]).toEqual([[], "当てはまる設定はありません"]);
+    typeInto(find, "");
+    expect([host.querySelector('[data-part="settings-found"]'), host.querySelector('[data-item="profile"]')!.closest("[hidden]")]).toEqual([null, null]);
+  });
+
+  it("探して同じ区分の項目を選ぶ URL は、選んでいるマシンを保ち、区分を押すと探す欄を空に戻す", () => {
+    const host = draw([], ITEMS, "/me?machine=mch_a");
+    const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    typeInto(find, "acme");
+    expect(host.querySelector('[data-part="settings-found"] a')!.getAttribute("href")).toBe("/me?machine=mch_a&item=profile");
+    click(host.querySelector('[data-tab="me"]'));
+    expect([find.value, host.querySelector('[data-part="settings-found"]')]).toEqual(["", null]);
   });
 
   it("この区分に要対応が無ければ、ほかの区分の要対応を次の対応に出し、その項目へ移る", () => {

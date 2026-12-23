@@ -1,5 +1,5 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
-import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
+import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
 import { lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -48,7 +48,7 @@ import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
-import { arrangeFlow, placeSent, type Sending, type SentMark } from "./sent-rows.ts";
+import { arrangeFlow, placeSent, type Sending, type SentMark, type SentRow } from "./sent-rows.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
@@ -59,6 +59,7 @@ import { DOCK_KINDS } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { GithubRequests } from "./github-requests.tsx";
+import { SessionMessages } from "./session-messages.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
 import type { DisplaySettings } from "../me.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
@@ -112,13 +113,15 @@ const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length ==
 // 送った文の行の並びの異常を出す、フロントのログ
 const sentLog = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
 
-const senderOf = (origin: InputOrigin | undefined): { fromScreen: true } | { agent: AgentSender } => (origin === undefined ? { fromScreen: true } : { agent: { origin, by: null } });
+const senderOf = ({ origin, fromSession }: SentRow): { fromScreen: true } | { agent: AgentSender } =>
+  origin === undefined ? { fromScreen: true } : { agent: { origin, by: null, ...(fromSession === undefined ? {} : { session: fromSession }) } };
 
-function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "assistant" | "tool" | "system" | "other" {
+function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "session" | "assistant" | "tool" | "system" | "other" {
   switch (unit.kind) {
     case "human":
-      // nd-factory の仕組みが組んだ文は、人の発言と呼ばない
-      return unit.agent === undefined ? "human" : "agent";
+      // nd-factory の仕組みが組んだ文と、別のセッションから届いた文は、人の発言と呼ばない
+      if (unit.agent === undefined) return "human";
+      return unit.agent.origin === "session_message" ? "session" : "agent";
     case "command":
       return "human";
     case "assistant":
@@ -1083,7 +1086,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     return {
       key: row.key,
       mark: () => row.key,
-      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row.origin), attached: row.images, source: { lines: [] } }, row.mark, false),
+      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row), attached: row.images, source: { lines: [] } }, row.mark, false),
     };
   });
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
@@ -1250,9 +1253,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
-                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} onShown={setPlanKey} onSettings={onSettings} /> : null}
+                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} ready={frame.deviceOpening !== true} kept={kept} onShown={setPlanKey} onSettings={onSettings} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
+                {/* 別のセッションへ送った指示。送れるのはミッションのセッションだけ（#1983） */}
+                {container?.consultation?.mission === true ? <SessionMessages client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>

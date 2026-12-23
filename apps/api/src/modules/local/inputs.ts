@@ -108,8 +108,8 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, images, interrupt, origin, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, images, interrupt, origin, from_session, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };

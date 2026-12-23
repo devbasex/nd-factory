@@ -196,6 +196,15 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
   });
 
+  it("別のセッションから届いた文は、人の文とも仕組みが組んだ文とも違う見出しにし、送り元の番号を出す（#1983）", () => {
+    const heading = (agent: object) => view({ ...base, kind: "human", text: "見本: 頼んだ文", images: [], agent } as DisplayUnit).host.querySelector(".nd-note")?.textContent;
+    const received = heading({ origin: "session_message", by: null, session: 12 });
+    expect(received).toContain("別のセッションから届いた依頼: S12");
+    expect(received).not.toContain("フロントから送信したメッセージ");
+    expect(received).not.toContain("nd-factory からの依頼");
+    expect(heading({ origin: "session_message", by: null })).toContain("別のセッションから届いた依頼");
+  });
+
   const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
     view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
 

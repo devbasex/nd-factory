@@ -18,10 +18,11 @@ export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
 /**
  * まだ会話に載っていない文の行。会話の末尾に並べる。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所。
+ * fromSession は、別のセッションから届いた文の送り元の番号。
  * notice は、シークレットを渡した知らせのうち人に見せるもの。発言として出さず、1 行にたたむ。
  * inputId は一覧に出た文の ID（押した直後で一覧に出ていなければ null）。read は、Claude が読んだ（会話ログに載った）のに、読み込んだ会話の発言に当てられない文
  */
-export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; notice?: SecretsNotice; inputId: string | null; read: boolean; mark: SentMark };
+export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; fromSession?: number; notice?: SecretsNotice; inputId: string | null; read: boolean; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表。text は、会話ログの文が打った文と違うときだけ持つ、打ったとおりの文（#1418） */
@@ -96,6 +97,7 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
       images,
       at,
       ...(input?.origin === undefined ? {} : { origin: input.origin }),
+      ...(input?.from_short_id === undefined ? {} : { fromSession: input.from_short_id }),
       ...(notice === null ? {} : { notice }),
       inputId: input?.input_id ?? null,
       read: input?.state === "delivered",

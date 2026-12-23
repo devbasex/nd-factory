@@ -20,6 +20,8 @@
       "projectName": "Project name",
       "value": "{{label}}: {{before}} → {{after}}",
       "auto": "Auto",
+      "waitsForTeam": "This is created after the team is created and connected to the GitHub App",
+      "needsRepositories": "To create the project in the team “{{team}}”, connect to the GitHub App and choose these repositories",
       "assignNote": "To move a project to another team, use “Team” in Settings. Claude cannot do this.",
       "confirm": "Confirm ({{count}})",
       "confirmed": "Settings changed",

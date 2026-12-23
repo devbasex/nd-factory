@@ -43,7 +43,9 @@ const CHANGES = () => [
   entry(CONCURRENCY, { before: { container: 2, machine: null }, names: { ...NAMES, machine: "acme-pc" } }),
 ];
 
-type State = { plans: Row[]; refuse?: { index: number; status: number; reason: string } };
+const installation = (repositories: readonly string[]): Row => ({ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories, private_repositories: [], readers: null });
+
+type State = { plans: Row[]; allowed?: string[]; refuse?: { index: number; status: number; reason: string } };
 
 async function open(page: Page, state: State, mission = true): Promise<LocalWorld> {
   const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
@@ -70,13 +72,19 @@ async function open(page: Page, state: State, mission = true): Promise<LocalWorl
     },
   ]);
   w.replies["setting_plans.list"] = () => listOf(state.plans);
-  // サーバーと同じく、確定した変更の状態を案に残す
+  // チームの導入で許したリポジトリ
+  w.replies["github_installations.list"] = () => listOf((state.allowed ?? ["acme/docs"]).length === 0 ? [] : [installation(state.allowed ?? ["acme/docs"])]);
+  // サーバーと同じく、確定した変更の状態を案に残す。チームを作ったら、番号で指していた変更は作ったチームを指す
   w.replies["setting_plans.apply"] = (item: Row) => {
     const { refuse } = state;
     if (refuse !== undefined && refuse.index === item["index"]) return { ok: false, status: refuse.status, reason: refuse.reason };
-    state.plans = state.plans.map((plan) =>
-      plan["plan_id"] === item["plan_id"] ? { ...plan, changes: (plan["changes"] as Row[]).map((one, i) => (i === item["index"] ? { ...one, change: item["change"], state: "applied" } : one)) } : plan,
-    );
+    const made = item["change"] as Row;
+    const after = (one: Row, i: number): Row => {
+      if (i === item["index"]) return { ...one, change: made, state: "applied" };
+      const { team_change, ...change } = one["change"] as Row;
+      return made["kind"] === "team_create" && team_change === item["index"] ? { ...one, change: { ...change, team_id: TEAM }, names: { ...NAMES, team: made["name"] } } : one;
+    };
+    state.plans = state.plans.map((plan) => (plan["plan_id"] === item["plan_id"] ? { ...plan, changes: (plan["changes"] as Row[]).map(after) } : plan));
     return { ok: true, item: { plan_id: item["plan_id"], index: item["index"] } };
   };
   w.replies["setting_plans.revert"] = (item: Row) => {
@@ -154,6 +162,69 @@ test("コンテナの中の nd-settings で出した案が、nd ランタイム�
   } finally {
     await rig.close();
   }
+});
+
+test("チームの作成・GitHub App の接続・プロジェクトの作成を、会話のカードだけをたどって終えられる。GitHub から戻った後は、済んだ手順をやり直さずに続きから進む", async ({ page }) => {
+  const project = { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/docs", sub_repositories: ["acme/site"] };
+  const state: State = {
+    plans: [planOf(PLAN, [entry(TEAM_CREATE), entry(project, { names: { ...NAMES, team: "acme-lab" } }), entry(CONCURRENCY, { before: { container: 2, machine: null }, names: { ...NAMES, machine: "acme-pc" } })])],
+    allowed: [],
+  };
+  const w = await open(page, state);
+  const FLOW = "01935b4e-7c2a-7d10-8f3e-00000000a401";
+  const readable = ["acme/docs", "acme/site", "acme/private-notes"];
+  w.replies["github_installations.start"] = { ok: true, item: { state: FLOW, install_url: `https://github.com/apps/acme-nd-factory/installations/new?state=${FLOW}`, authorize_url: `https://github.com/login/oauth/authorize?state=${FLOW}` } };
+  w.replies["github_installations.verify"] = {
+    ok: true,
+    item: { state: FLOW, installations: [{ installation_id: 1001, account: "acme", linked: false, selection: "all", repositories: readable.map((name, i) => ({ repository_id: 2001 + i, name, linked: false, elsewhere: false, uses: [] })) }] },
+  };
+  w.replies["github_installations.link"] = (item: Row) => {
+    state.allowed = (item["repository_ids"] as number[]).map((one) => readable[one - 2001]!);
+    return { ok: true, item: { team_id: TEAM, installation_id: 1001 } };
+  };
+  await page.route("https://github.com/login/oauth/authorize**", (route) => route.fulfill({ status: 302, headers: { location: `${new URL(page.url()).origin}/github/return?code=acme-code&state=${FLOW}` } }));
+
+  // チームができるまで、プロジェクトの作成は送らない。直した名前と、外した変更は、GitHub から戻っても残る
+  await card(page).getByLabel("チームの名前").fill("acme-research");
+  await card(page).getByLabel("プロジェクトの名前").fill("acme-handbook");
+  await card(page).getByRole("checkbox", { name: "PC「acme-pc」の同時実行の上限を変更" }).uncheck();
+  await expect(card(page).locator('[data-change="project_create"]')).toContainText("チームを作成した後に、GitHub App に接続して作成します");
+  await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
+  const github = card(page).locator('[data-part="plan-github"]');
+  await expect(github).toContainText("acme-research");
+  await expect(github.getByRole("listitem")).toHaveText(["acme/docs", "acme/site"]);
+  await expect(card(page).getByRole("button", { name: "確定する（0 件）" })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await overflowingLabels(page)).toEqual([]);
+
+  await github.getByRole("button", { name: "GitHub App に接続" }).click();
+  // 戻ると同じ会話のカードで、許すリポジトリを本人が選ぶ
+  await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(3, { timeout: 15_000 });
+  await expect(page).toHaveURL(new RegExp(`${URL_OF}$`));
+  expect(callsOf(w, "github_installations.link")).toEqual([]);
+  await github.getByLabel("acme/private-notes").uncheck();
+  await github.getByRole("button", { name: "選んだリポジトリを接続" }).click();
+  await expect(github).toHaveCount(0);
+  expect(callsOf(w, "github_installations.link")).toEqual([expect.objectContaining({ team_id: TEAM, installation_id: 1001, repository_ids: [2001, 2002] })]);
+
+  await expect(card(page).getByLabel("プロジェクトの名前")).toHaveValue("acme-handbook");
+  await expect(card(page).getByRole("checkbox", { name: "PC「acme-pc」の同時実行の上限を変更" })).not.toBeChecked();
+  await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(2);
+  const { team_change: _, ...rest } = project;
+  expect(callsOf(w, "setting_plans.apply")).toEqual([
+    expect.objectContaining({ index: 0, change: { ...TEAM_CREATE, name: "acme-research" } }),
+    expect.objectContaining({ index: 1, change: { ...rest, team_id: TEAM, name: "acme-handbook" } }),
+  ]);
+});
+
+test("要るリポジトリの一部しか許されていなければ、足りないものだけを示し、足りている変更は先に確定できる", async ({ page }) => {
+  const project = { ...PROJECT_CREATE, sub_repositories: ["acme/site"] };
+  const w = await open(page, { plans: [planOf(PLAN, [entry(TEAM_CREATE), entry(project, { names: { ...NAMES, team: "acme" } })])], allowed: ["Acme/Docs"] });
+  await expect(card(page).locator('[data-part="plan-github"]').getByRole("listitem")).toHaveText(["acme/site"]);
+  await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(1);
+  expect(callsOf(w, "setting_plans.apply").map((item) => item["index"])).toEqual([0]);
 });
 
 test("アカウントと PC の設定の変更も、変える前後の値を読んで確定でき、変えた言語はその場でフロントに当たる", async ({ page }) => {

@@ -709,7 +709,8 @@ textarea {
   padding-block-start: var(--space-2);
 }
 /* GitHub への書き込みの依頼のカード */
-.nd-github-request {
+.nd-github-request,
+.nd-session-message {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   margin-block-start: var(--space-2);
@@ -1376,6 +1377,37 @@ main > [data-part="signout"] {
 .nd-account .nd-count {
   position: static;
   margin-inline-start: var(--space-1);
+}
+.nd-settings-find {
+  inline-size: 100%;
+  max-inline-size: var(--size-field-max);
+  margin-block-end: var(--space-3);
+}
+a.nd-settings-head {
+  text-decoration: none;
+}
+/* パネルの配置の設定のパネルでは、左に区分、右に選んだ区分の項目を並べる。狭く分けたパネルとほかの幅では、区分を上に並べる */
+@container (min-width: 560px) {
+  .nd-settings-columns {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  main > [data-part="signout"] {
+    margin-inline-start: calc(10rem + var(--space-4));
+  }
+  .nd-settings-tabs ul {
+    flex-direction: column;
+    border-block-end: 0;
+  }
+  .nd-settings-tabs a {
+    inline-size: 100%;
+    padding-inline: var(--space-2);
+  }
+  .nd-settings-tabs a[aria-current="page"] {
+    box-shadow: inset 2px 0 0 var(--color-primary-bg);
+  }
 }
 /* 設定の「チーム」の一番上のチームの切り替え。狭い幅でも名前を切らずに折り返す */
 .nd-settings-team {
@@ -2819,6 +2851,7 @@ summary.nd-run-line::after {
   margin-block: var(--space-6) var(--space-2);
 }
 .nd-auth-rows {
+  container: auth-rows / inline-size;
   list-style: none;
   padding-inline-start: 0;
   margin-block: var(--space-2) 0;
@@ -2878,8 +2911,8 @@ summary.nd-run-line::after {
     grid-row: 2;
   }
 }
-/* スマートフォンの幅では、補足と操作を下の段に回し、操作はどの行も左端から並べる */
-@media (max-width: 639px) {
+/* 欄が狭い（スマートフォンの幅・左に区分を並べて狭く分けたパネル）と、補足と操作を下の段に回し、操作はどの行も左端から並べる */
+@container auth-rows (max-width: 560px) {
   .nd-auth-line {
     grid-template-columns: 9rem minmax(0, 1fr);
   }
@@ -2965,8 +2998,26 @@ summary.nd-run-line::after {
 .nd-account-table [data-part="ndf-auth-account-more"] {
   display: none;
 }
+/* 設定のパネルで左に区分を並べた欄では、列を減らさず、戻る時刻を使用率の下に回し、長いメールをセルの中で折り返す */
+@container accounts (max-width: 880px) {
+  .nd-account-reset {
+    display: block;
+    font-size: var(--font-size-note);
+  }
+  .nd-account-kind {
+    white-space: nowrap;
+  }
+  .nd-account-table .nd-account-email {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .nd-account-table th,
+  .nd-account-table td {
+    padding-inline: var(--space-1);
+  }
+}
 /* 欄が狭い（スマートフォンの幅・タブレットで横に一覧を出したとき）と、名前・状態・5 時間・7 日だけを 1 行に残す */
-@container accounts (max-width: 760px) {
+@container accounts (max-width: 680px) {
   .nd-account-label,
   .nd-account-kind,
   .nd-account-reset,
@@ -2992,10 +3043,6 @@ summary.nd-run-line::after {
     font-weight: 600;
     text-decoration: underline;
     cursor: pointer;
-  }
-  .nd-account-table th,
-  .nd-account-table td {
-    padding-inline: var(--space-1);
   }
   /* 長い状態（使用率を取れなかった など）は、はみ出さずにセルの中で折り返す */
   .nd-account-table .nd-account-state {

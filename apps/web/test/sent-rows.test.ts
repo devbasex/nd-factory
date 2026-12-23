@@ -38,6 +38,11 @@ describe("placeSent", () => {
     expect(placeSent([], [asked, input(2, "pending")], false, null, context()).tail.map((row) => row.origin)).toEqual(["ask_conversation", undefined]);
   });
 
+  it("別のセッションから届いた文は、会話に載る前の行にも送り元の番号を持つ（#1983）", () => {
+    const received = { ...input(1, "pending"), origin: "session_message", from_short_id: 12 } as LocalInput;
+    expect(placeSent([], [received], false, null, context()).tail).toMatchObject([{ origin: "session_message", fromSession: 12 }]);
+  });
+
   it("シークレットを渡した知らせは、人に見せるものを持つ。渡し直しただけの知らせは並べず、読むのがいつかの注記は人の文に添える（#2032）", () => {
     const given = (n: number, again: boolean, state = "pending") => ({ ...input(n, state), origin: "secrets_given", answers: [secretsNoticeText([{ name: "ACME_TOKEN", kind: "env", again }], [])] }) as LocalInput;
     const { tail } = placeSent([], [input(1, "pending"), given(2, false), given(3, true)], false, null, context({ working: true }));

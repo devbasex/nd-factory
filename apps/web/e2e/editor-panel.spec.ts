@@ -192,9 +192,9 @@ test.describe("会話の横に並べる幅", () => {
     expectNothingInUrls(page, []);
   });
 
-  test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない", async ({ page }) => {
+  test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない。セッションの一覧を読み直しても、中継へつなぎ直さない", async ({ page }) => {
     await page.clock.install();
-    const { world } = await open(page);
+    const { world, files } = await open(page);
     const extends_ = () => world.calls.filter((call) => call.name === "session_editors.extend");
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
@@ -205,7 +205,9 @@ test.describe("会話の横に並べる幅", () => {
     await expect.poll(() => extends_().map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES, editor_id: EDITOR_ID }]);
     await page.clock.runFor("10:00");
     await expect.poll(() => extends_().length).toBe(2);
+    expect(world.calls.filter((call) => call.name === "session_containers.list").length).toBeGreaterThan(1);
     expect(opens(world)).toBe(1);
+    expect(files.connections()).toBe(1);
   });
 
   test("会話のファイル名:行からパネルでその行を開き、開いていれば開き直さずに移る。GitHub へのリンクは横に残す", async ({ page }) => {
@@ -332,6 +334,38 @@ for (const colorScheme of ["light", "dark"] as const) {
       await alert.getByRole("button", { name: "自分の変更で上書き" }).click();
       await expect(stateText(page)).toHaveText("保存済み");
       expect(writes(files)).toEqual([{ op: "write", path: "src/invoice/list.ts", content: `${LIST} // 自分の変更`, base: sha256(theirs) }]);
+    });
+
+    test("保存の答えが届く前に接続が切れた: 失敗を知らせ、つなぎ直した後の保存は、書けていた自分の中身を AI の変更と取り違えずに書く", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      await typeAtEnd(page, " // 一");
+      files.dropNextWriteReply();
+      await save(page);
+      await expect(panel(page).locator('[data-part="editor-note"]')).toContainText("保存できませんでした");
+      expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 一`);
+      // つなぎ直すと、開いているファイルをもう一度見張らせる
+      await expect.poll(() => files.requests.filter((request) => request.op === "watch").length).toBe(2);
+      await typeAtEnd(page, " // 二");
+      await save(page);
+      await expect(stateText(page)).toHaveText("保存済み");
+      await expect(panel(page).getByRole("alert")).toHaveCount(0);
+      await expect(panel(page).locator('[data-part="editor-note"]')).toHaveCount(0);
+      expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 一 // 二`);
+    });
+
+    test("保存の答えが届く前に接続が切れ、その後に AI が変えた: 上書きせずに知らせる", async ({ page }) => {
+      const { files } = await open(page);
+      await openList(page);
+      await typeAtEnd(page, " // 一");
+      files.dropNextWriteReply();
+      await save(page);
+      await expect.poll(() => files.requests.filter((request) => request.op === "watch").length).toBe(2);
+      const theirs = `${LIST} // 一\n// AI の変更`;
+      files.files.set("src/invoice/list.ts", theirs);
+      await save(page);
+      await expect(panel(page).getByRole("alert")).toContainText("このファイルを AI が変更しました");
+      expect(files.files.get("src/invoice/list.ts")).toBe(theirs);
     });
 
     test("差分を見て選ぶ: 保存しようとして AI の変更に当たったら書かずに知らせ、差分で左右を並べ、「AI の方を採る」で AI の変更を読む", async ({ page }) => {
