@@ -33,7 +33,9 @@ export type SettingPlanResult = z.infer<typeof resultFile>;
 
 const USAGE = `使い方:
   nd-settings show
-      利用者が見られる今の設定（アカウント・チーム・プロジェクト・PC）と、このセッションで出した案の状態を JSON で出す
+      利用者が見られる今の設定と、このセッションで出した案の状態を JSON で出す。出すのは、アカウント・チーム・プロジェクト（リポジトリ・共有文書の置き場・動いているセッション）・
+      PC（NDF の認証の状態）・ndf-home と通知先の有無・シークレットの名前と種類と置き場と渡し方と値の有無。シークレットの値は出ない。
+      項目そのものが無いのは、nd ランタイムかサーバーが前の版で、分からないという意味で、設定が無いという意味ではない
   nd-settings plan --file <案の JSON>
       設定の案を出す。案は {"changes": [<変更>, …]}（${SETTING_PLAN_CHANGES_MAX} 件まで）。変更は次のどれか。ID は nd-settings show の値を使う。
       案のファイルは /tmp に置き、リポジトリの中に置かない

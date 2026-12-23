@@ -31,7 +31,7 @@ const isCancelled = (row: AuthLoginRow, nowMs: number): boolean => row.state ===
 
 const readLogins = async (db: Db, machineId: string): Promise<AuthLoginRow[]> => (await loadAll<AuthLoginRow>(db, authLoginCodec, `MACHINE#${machineId}`, "AUTH#", "local")).map((l) => l.row);
 const readLogin = async (db: Db, machineId: string, loginId: string): Promise<AuthLoginRow | null> => (await load<AuthLoginRow>(db, authLoginCodec, authLoginKey({ machine_id: machineId, login_id: loginId }), "local"))?.row ?? null;
-const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
+export const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
 
 /** この PC の nd ランタイムが、GitHub にログイン済みと知らせているか */
 export const githubReady = async (db: Db, machineId: string): Promise<boolean> => (await readStates(db, machineId))?.items.some((auth) => auth.kind === "github" && auth.state === "ready") ?? false;

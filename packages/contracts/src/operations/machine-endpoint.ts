@@ -11,6 +11,7 @@ import {
   NDF_AUTHS_MAX,
   ndfAccountName,
   ndfAuthKind,
+  ndfAuthState,
   ndfAuthStatus,
   NDF_SETTING_TEXT_MAX,
   NDF_SETTING_VALUE_MAX,
@@ -105,7 +106,7 @@ import {
 import { SETTING_PLAN_CHANGES_MAX, sessionSettingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
-import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
@@ -247,10 +248,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // machine_stop はフロントから休ませる・戻す指示の受け取り（#1769。知らせない版のマシンには、指示を渡せない）。
 // runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
 // repository_prepare はプロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）。
+// current_settings は「設定の案」の今の設定に足した値の読み取り（#2183。知らせない版は知らない項目で応答の全体を読めないので、足した値を載せない）。
 // github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "github_check"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -1066,13 +1068,50 @@ export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(sessionSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
+// 省ける項目は、機能 current_settings を知らせた nd ランタイムにだけ載せる値で、載せるときはどれも載せる（ミッションシナリオの手順書が使う。#2183）。
+// 前の版の API の応答を新しい nd ランタイムが読めるよう、必須にしない。シークレットは値も説明も持たない
+const heldSecret = { name: secretName, kind: secretKind, delivery: secretDelivery, has_value: z.boolean() };
 const currentSettings = z.strictObject({
+  // ndf-home のリポジトリを登録してあるか
+  ndf_home: z.boolean().optional(),
+  // 通知先を 1 つ以上登録してあるか
+  has_notification_target: z.boolean().optional(),
   // 読んだセッションが動いているマシンと、人が話す今の会話（まだ届いていなければ null）。会話へ戻るリンクに使う
   session: z.strictObject({ machine_id: idOf("mch"), conversation_id: wrapperId.nullable() }),
   account: z.strictObject({ display_name: z.string(), locale: z.enum(["ja", "en"]), conversation_language: conversationLanguage, time_zone: timeZone, color_theme: colorTheme }),
   teams: z.array(z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: z.enum(["owner", "member"]) })),
-  projects: z.array(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team"), name: z.string() })),
-  machines: z.array(z.strictObject({ machine_id: idOf("mch"), name: z.string(), enabled_team_ids: z.array(idOf("team")), container: z.int().nullable(), machine: z.int().nullable() })),
+  projects: z.array(
+    z.strictObject({
+      project_id: idOf("prj"),
+      team_id: idOf("team"),
+      name: z.string(),
+      repositories: z.array(z.strictObject({ github_repo: githubRepo, primary: z.boolean() })).optional(),
+      // 共有文書の置き場のリポジトリ。決めていなければ null
+      shared_documents: githubRepo.nullable().optional(),
+      // 本人の PC で動いているセッション。名前を付ける前の行なら name は null
+      sessions: z.array(z.strictObject({ session_id: idOf("ses"), machine_id: idOf("mch"), name: z.string().nullable() })).optional(),
+    }),
+  ),
+  machines: z.array(
+    z.strictObject({
+      machine_id: idOf("mch"),
+      name: z.string(),
+      enabled_team_ids: z.array(idOf("team")),
+      container: z.int().nullable(),
+      machine: z.int().nullable(),
+      // NDF の認証の状態。PC がまだ知らせていなければ null。name は Claude アカウントの名前
+      ndf_auths: z.array(z.strictObject({ kind: ndfAuthKind, name: ndfAccountName.nullable(), state: ndfAuthState })).nullable().optional(),
+    }),
+  ),
+  secrets: z
+    .array(
+      z.discriminatedUnion("holder", [
+        z.strictObject({ holder: z.literal("user"), ...heldSecret }),
+        z.strictObject({ holder: z.literal("team"), team_id: idOf("team"), ...heldSecret }),
+        z.strictObject({ holder: z.literal("project"), project_id: idOf("prj"), ...heldSecret }),
+      ]),
+    )
+    .optional(),
   plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
 });
 export type CurrentSettings = z.infer<typeof currentSettings>;

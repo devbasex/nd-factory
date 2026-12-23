@@ -129,7 +129,7 @@ export type LocalMachineRoutes = {
   // 相談しながら送る転送の案（secret-scans.ts）。要求の照合と記録が確定した後に呼び、行と会話への文を自分で書く
   readonly secretTransferPlansCreate: typeof secretTransferPlansCreate;
   // 設定の案（setting-plans.ts）。要求の照合と記録が確定した後に呼び、行を自分で書く
-  readonly settingPlansCreate: (db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit) => Promise<SettingPlanOutcome>;
+  readonly settingPlansCreate: (db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit, detailed: boolean) => Promise<SettingPlanOutcome>;
   // GitHub の仲立ちの依頼と答え（github-requests.ts）。要求の照合と記録が確定した後に呼び、行と会話への文を自分で書く
   readonly hasGithubRequests: typeof hasGithubRequests;
   readonly githubRequestsUpdate: typeof githubRequestsUpdate;

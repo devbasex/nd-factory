@@ -616,10 +616,10 @@ function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps
   );
 }
 
-// 左ペインを横に並べる幅（ui.css の区切りと同じ）
+// サイドバーを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
-// 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・左ペインの開閉・幅・選んだ中身）
+// 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・サイドバーの開閉・幅・選んだ中身）
 type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
 const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, kind: "session", toggle: () => {}, setWidth: () => {}, show: () => {} } });
 
@@ -677,7 +677,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const answered = useState<ReadonlyMap<string, string>>(new Map());
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
-  // 1024 px 以上では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  // パネルの配置で描く幅では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
   const paneled = useMedia(PANELS_MEDIA);
   const panels = usePanelRoutes(route, params, paneled);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
@@ -766,7 +766,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       waiting={<WaitingLink items={feed.bell} />}
-      // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
+      // 同じメニューの入口は 1 か所だけに出す。サイドバーを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={
         // パネルの配置では、文書の一覧は文書のパネルに出すので、左の列はセッションの一覧のまま

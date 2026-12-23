@@ -97,12 +97,13 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `machine_stop` | フロントから [休ませる・戻す](../pc-stop.md#作った所) 指示の受け取り。知らせないマシンには、指示を渡せない | なし |
 | `runtime_container` | [nd ランタイムのコンテナ](../runtime-split.md#2-で作った形) の部分の受け取り。知らせないマシンには、更新の受け渡しの応答に自動の更新の値を載せない | なし |
 | `repository_prepare` | プロジェクトに足したリポジトリの [`.ndf/` の用意](ndf-settings.md#ndf-の用意) の受け取り。知らせないマシンには渡さず、受け取れる PC を待つ | なし |
+| `current_settings` | `nd-settings show` の [今の設定](api.md#今の設定) に足した値の読み取り。知らせない nd ランタイムへの応答には、足した値を載せない | なし |
 | `github_check` | 結果の届かない公開の文を [GitHub で探す](work-repository.md#github-の仲立ち) 依頼の受け取り。知らせないマシンには渡さず、10 分たったら本人に確かめてもらう | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす
 - 前の版へ戻ったときに古い知らせが残らないよう、ハートビートと更新の受け渡しのたびに書き直す
-- 要求に付ける印（`secrets`・`clis`・`cloud_tokens`・`removals` など）で、その応答だけを変えるものは、今のまま要求の本文で知らせる
+- 要求に付ける印（`secrets`・`clis`・`cloud_tokens`・`removals` など）で、その応答だけを変えるものは、今のまま要求の本文で知らせる。前の版の API が知らない印のある要求を断る経路（`current_settings` を使う `setting_plans/create`）だけは、ヘッダで知らせる
 
 ## 最初にこの仕組みのある版へ上げる
 

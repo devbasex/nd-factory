@@ -449,12 +449,12 @@ async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpRespon
 // ミッションのセッションの、今の設定の読み出しと設定の案の受け取り（api.md の「設定の案」）。要求の照合と記録を先に確定させ、行はその後に書く。
 // 変更の中身は、ログにも操作の記録にも出さない
 async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, log } = exchange;
+  const { auth, json, deps, local, runtime, auditOf, log } = exchange;
   const request = settingPlanRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const { session_id, changes } = request.data;
   return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
-    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf);
+    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf, supportsFeature(runtime, "current_settings"));
     const outcome = result.result === "refused" ? { reason: result.reason } : result.result === "settings" ? {} : { plan_id: result.plan_id };
     log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), ...outcome });
     return { result };
