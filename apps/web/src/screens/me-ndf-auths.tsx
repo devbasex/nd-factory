@@ -706,7 +706,7 @@ export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineI
           ) : (
             <>
               <p className="nd-note">{t("settings.machines.auth.pasteLead")}</p>
-              <TextField label={t("settings.machines.auth.code")} value={code} onChange={setCode} secret />
+              <TextField label={t("settings.machines.auth.code")} value={code} onChange={setCode} secret={{ sending: sealing || action.busy }} />
               <p className="nd-note">{t("settings.machines.auth.sealedNote")}</p>
             </>
           )}

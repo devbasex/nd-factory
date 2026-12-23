@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type LocalWorld, serveLocal } from "./support/local-server.ts";
 import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { checkSecretEye } from "./support/secret-eye.ts";
 import { SECRETS_PROJECT as PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。本番の配信のフロントで、キーボードの操作・
@@ -100,6 +101,23 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await page.getByRole("dialog").getByRole("button", { name: "削除", exact: true }).click();
   await expect(row(page)).toHaveCount(0);
   expect(callsOf(world, "secrets.delete")).toEqual([expect.objectContaining({ holder: "user", version: 2 })]);
+});
+
+test("値の欄は、目のボタンで入力した値を見せて隠せる。変更の欄では、保存済みの値を見せない", async ({ page }) => {
+  await serve(page);
+  await signIn(page, "/me?item=secrets");
+  await section(page).getByRole("button", { name: "シークレットを登録" }).click();
+  await section(page).getByLabel("名前", { exact: true }).fill(NAME);
+  await checkSecretEye(section(page), section(page).getByLabel("値", { exact: true }), VALUE);
+  await section(page).getByRole("button", { name: "登録", exact: true }).click();
+
+  await row(page).getByRole("button", { name: `${NAME} を変更` }).click();
+  const next = section(page).getByLabel("新しい値");
+  await expect(next).toHaveAttribute("type", "password");
+  await section(page).getByRole("button", { name: "入力した値を表示" }).click();
+  await expect(next).toHaveAttribute("type", "text");
+  await expect(next).toHaveValue("");
+  expect(await leaked(page)).toEqual([]);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
