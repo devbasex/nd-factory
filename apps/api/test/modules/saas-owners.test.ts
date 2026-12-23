@@ -8,13 +8,13 @@ import type { AuthSetup, CognitoAdmin, Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import { newMigrateId, type Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { createMigrateHandler, migrateSaas } from "../../src/entries/migrate.ts";
+import { createMigrateHandler, migrateSaas, startEventOf } from "../../src/entries/migrate.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../../src/modules/saas/index.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
@@ -194,6 +194,21 @@ describe("導入の時の移行", () => {
     const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
     await handler({ purpose: "saas", migrate_id: MIGRATE_ID, cursor: null, refused: 0, refusedByReason: {} }, { getRemainingTimeInMillis: () => 60_000 } as Context);
     expect(w.ownerIds()).toEqual([B]);
+  });
+
+  it("スケジュールが起こすと、運用者が起こさなくても流れ、次の回は何も変えない（#2127）", async () => {
+    const w = world();
+    w.user(A, "2026-11-03T00:00:00.000Z");
+    w.user(B, "2026-11-01T00:00:00.000Z");
+    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
+    const run = () => handler(startEventOf({ scheduled: "saas" }, newMigrateId), { getRemainingTimeInMillis: () => 60_000 } as Context);
+    await run();
+    expect(w.ownerIds()).toEqual([B]);
+    const records = w.saasRecords();
+    expect(records).toHaveLength(1);
+    await run();
+    expect(w.ownerIds()).toEqual([B]);
+    expect(w.saasRecords()).toEqual(records);
   });
 
   it("すでに SaaS オーナーが付いた環境では何もしない", async () => {

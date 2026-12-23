@@ -38,6 +38,7 @@ type FakeOptions = {
   profileError?: boolean;
   target?: Target;
   azs?: number;
+  saas?: "done" | "pending" | "none";
 };
 
 type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[] };
@@ -105,6 +106,9 @@ function fake(o: FakeOptions = {}): Fake {
     },
     async readGetAzsCount() {
       return o.azs ?? 3;
+    },
+    async readSaasMigration() {
+      return o.saas ?? "done";
     },
     files: defaultFiles,
     digest: assemblyDigest,
@@ -239,6 +243,12 @@ describe("runDiff", () => {
     expect(rows.every((l) => l.startsWith("  - "))).toBe(true);
     expect(rows.join("\n")).toContain("Google のクライアントの ID が無い");
     expect(rows.join("\n")).toContain("ops.notify_emails");
+  });
+
+  it("利用者が居るのに導入の時の移行が済んでいなければ、diff が知らせる（#2127）", async () => {
+    const f = fake({ saas: "pending" });
+    expect(await runDiff(diffOpts(), f.deps)).toBe(EXIT.OK);
+    expect(f.out.some((l) => l.includes("導入の時の移行が済んでいない"))).toBe(true);
   });
 
   it("足りない設定があっても終了コードは 0 で、AWS へ書かない", async () => {

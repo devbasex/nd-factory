@@ -48,6 +48,11 @@ export function newBackupServerId(): string {
   return v4();
 }
 
+// 表の移しの 1 回の起動の ID（migrate_id）。運用者が渡すものと同じ UUIDv4 にする
+export function newMigrateId(): string {
+  return v4();
+}
+
 // PKCE の code_verifier（RFC 7636）。32 バイトの乱数を base64url（43 字）にする。乱数は ID と同じく uuid の v4 だけから取る
 export function newCodeVerifier(): string {
   const bytes = [...parse(v4()), ...parse(v4())];
