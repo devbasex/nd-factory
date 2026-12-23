@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -143,6 +143,62 @@ export function ProgressPin({ name }: { name: string }) {
   );
 }
 
+/** 見出しのタブの並び。id は描いているパネルの要素の ID */
+function PanelTabs({ id, kind, tabs, onTab }: { id: string; kind: PanelKind; tabs: readonly PanelTab[]; onTab: (search: string) => void }) {
+  const { t } = useI18n();
+  const selected = tabs.findIndex((tab) => tab.kind === kind);
+  // 左右の矢印・Home・End で、隣と端のタブへ移る（WAI-ARIA の tabs の型）
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const last = tabs.length - 1;
+    const to = { ArrowLeft: selected <= 0 ? last : selected - 1, ArrowRight: selected >= last ? 0 : selected + 1, Home: 0, End: last }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    if (to !== selected) onTab(tabs[to]!.search);
+  };
+  return (
+    <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.kind}
+          type="button"
+          role="tab"
+          id={`${id}-tab-${tab.kind}`}
+          aria-selected={tab.kind === kind}
+          aria-controls={tab.kind === kind ? `${id}-body` : undefined}
+          tabIndex={tab.kind === kind ? 0 : -1}
+          onClick={() => {
+            if (tab.kind !== kind) onTab(tab.search);
+          }}
+          data-panel-tab={tab.kind}
+        >
+          {t(`local.panel.${tab.kind}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** パネルを開いたときのフォーカスの移し先。返す ref をパネルの要素に付ける。stay と tabFocus の意味は SidePanel と同じ */
+function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement | null> {
+  const panel = useRef<HTMLElement>(null);
+  // 開いたままのパネルへ、見出しのボタンで移ってきたとき（履歴の状態の focus）は、もう一度フォーカスを移す
+  const place = usePlace();
+  const refocus = (place.state as { focus?: unknown } | null)?.focus === true ? place.key : "";
+  const moves = useRef(!stay);
+  const toTab = useRef(tabFocus);
+  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
+  // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
+  useEffect(() => {
+    const opener = document.activeElement;
+    if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    else if (moves.current) panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [refocus]);
+  return panel;
+}
+
 /**
  * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。dock を渡すと、パネルの配置（1024 px 以上）のそのパネルの描き先へ描く。
  * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
@@ -182,31 +238,7 @@ export function SidePanel({
   const hosts = useContext(DockPanelsContext)?.hosts;
   const host = dock === null ? undefined : hosts?.[dock];
   const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
-  const panel = useRef<HTMLElement>(null);
-  // 開いたままのパネルへ、見出しのボタンで移ってきたとき（履歴の状態の focus）は、もう一度フォーカスを移す
-  const place = usePlace();
-  const refocus = (place.state as { focus?: unknown } | null)?.focus === true ? place.key : "";
-  const moves = useRef(!stay);
-  const toTab = useRef(tabFocus);
-  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
-  // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
-  useEffect(() => {
-    const opener = document.activeElement;
-    if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-    else if (moves.current) panel.current?.focus({ preventScroll: true });
-    return () => {
-      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, [refocus]);
-  const selected = tabs.findIndex((tab) => tab.kind === kind);
-  // 左右の矢印・Home・End で、隣と端のタブへ移る（WAI-ARIA の tabs の型）
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const last = tabs.length - 1;
-    const to = { ArrowLeft: selected <= 0 ? last : selected - 1, ArrowRight: selected >= last ? 0 : selected + 1, Home: 0, End: last }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    if (to !== selected) onTab(tabs[to]!.search);
-  };
+  const panel = usePanelFocus(stay, tabFocus);
   const tabbed = dock === null || tabs.length > 1;
   const content = (
     <>
@@ -216,32 +248,12 @@ export function SidePanel({
         {heading}
         <header className="nd-panel-head" hidden={!tabbed && actions === null}>
           {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
-          {tabbed ? (
-            <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
-              {tabs.map((tab) => (
-                <button
-                  key={tab.kind}
-                  type="button"
-                  role="tab"
-                  id={`${id}-tab-${tab.kind}`}
-                  aria-selected={tab.kind === kind}
-                  aria-controls={tab.kind === kind ? `${id}-body` : undefined}
-                  tabIndex={tab.kind === kind ? 0 : -1}
-                  onClick={() => {
-                    if (tab.kind !== kind) onTab(tab.search);
-                  }}
-                  data-panel-tab={tab.kind}
-                >
-                  {t(`local.panel.${tab.kind}`)}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
           {actions}
           {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
           {dock === null ? <Button onClick={onClose}>{t("common.close")}</Button> : null}
         </header>
-        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? { role: "tabpanel", "aria-labelledby": selected < 0 ? undefined : `${id}-tab-${kind}` } : {})}>
+        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? { role: "tabpanel", "aria-labelledby": tabs.some((tab) => tab.kind === kind) ? `${id}-tab-${kind}` : undefined } : {})}>
           {children}
         </div>
       </aside>
