@@ -99,6 +99,7 @@
   },
   "feature_flag": {
     "notice_web_push": "Send Web Push notifications",
-    "notice_slack": "Send Slack notifications"
+    "notice_slack": "Send Slack notifications",
+    "settings_backup": "Back up settings to ndf-home"
   }
 }

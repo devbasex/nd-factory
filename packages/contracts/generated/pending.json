@@ -132,6 +132,14 @@
     "owner": "#1983"
   },
   {
+    "operation": "machine.settings_backups.get",
+    "owner": "#2119"
+  },
+  {
+    "operation": "machine.settings_backups.update",
+    "owner": "#2119"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

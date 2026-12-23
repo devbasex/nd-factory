@@ -14,7 +14,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
   events: READ_WRITE,
   decisions: [...READ_WRITE, "QueryIndex"],
   audit: ["PutItem"],
-  notices: ["PutItem"],
+  // 引くのは、設定の控えに書く通知の受け取り方（#2119）
+  notices: ["PutItem", "Query"],
   teams: ["GetItem", "Query", "QueryIndex"],
   projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],

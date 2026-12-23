@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "machine.settings_backups.get": { "pending": true },
+    "machine.settings_backups.update": { "pending": true }
+  }
+}
