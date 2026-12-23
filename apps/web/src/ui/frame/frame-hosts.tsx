@@ -23,8 +23,7 @@ type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSession
   onSettingsShown: (shown: boolean) => void;
 };
 
-// 左ペインと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）。
-// パネルの配置では、左ペインを閉じている間は、開くボタンだけの細い列を配置の外に置く
+// 左ペインと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
 export function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings, onSettingsShown, onCloseSession, panels, session, page, documentUrl, bodies, onPlaced }: FrameHostsProps) {
   const { t } = useI18n();
   if (!paneled) {
@@ -36,32 +35,30 @@ export function FrameHosts({ paneled, hosts, dock, sidePane, sessions, settings,
       </>
     );
   }
+  // 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま）
   return (
-    <>
-      {sidePane.open ? null : <HostSlot host={hosts.session} />}
-      {/* 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま） */}
-      <Suspense fallback={null}>
-        <PanelLayout
-          hosts={hosts}
-          dock={dock}
-          sessionOpen={sidePane.open}
-          widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
-          onCloseSession={onCloseSession}
-          panels={panels}
-          session={session}
-          page={page}
-          pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
-          documentUrl={documentUrl}
-          bodies={bodies}
-          settingsOpen={settings?.body != null}
-          focus={settings?.focus ?? "talk"}
-          onFocus={(target) => settings?.onFocus(target)}
-          onCloseSettings={(next) => settings?.onClose(next)}
-          onSettingsShown={onSettingsShown}
-          onSessionWidth={sidePane.setWidth}
-          onPlaced={onPlaced}
-        />
-      </Suspense>
-    </>
+    <Suspense fallback={null}>
+      <PanelLayout
+        hosts={hosts}
+        dock={dock}
+        sessionOpen={sidePane.open}
+        sideKind={sidePane.kind}
+        widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
+        onCloseSession={onCloseSession}
+        panels={panels}
+        session={session}
+        page={page}
+        pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
+        documentUrl={documentUrl}
+        bodies={bodies}
+        settingsOpen={settings?.body != null}
+        focus={settings?.focus ?? "talk"}
+        onFocus={(target) => settings?.onFocus(target)}
+        onCloseSettings={(next) => settings?.onClose(next)}
+        onSettingsShown={onSettingsShown}
+        onSessionWidth={sidePane.setWidth}
+        onPlaced={onPlaced}
+      />
+    </Suspense>
   );
 }

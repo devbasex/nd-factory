@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 import { closePanel, panelToggle } from "./support/panel.ts";
 
-// 補助パネルの開閉と幅（docs/nd-factory/detail/web-screens.md の「補助パネル」、#955）
+// 補助パネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
 
 const DUMMY = "http://localhost:4174";
 const divider = (page: Page) => page.getByRole("separator", { name: "補助パネルの幅" });
@@ -83,7 +83,7 @@ test.describe("会話の横に並べる幅", () => {
     await expectPanel(page, 560);
     await page.setViewportSize({ width: 1100, height: 900 });
     await expectPanel(page, 280);
-    await expect(sideSash(page)).toHaveAttribute("aria-valuenow", String(1100 - 270 - 280));
+    await expect(sideSash(page)).toHaveAttribute("aria-valuenow", String(1100 - 48 - 270 - 280));
     expect(await widthOf(page, ".nd-side")).toBe(270);
     expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
   });

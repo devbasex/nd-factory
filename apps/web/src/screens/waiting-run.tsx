@@ -15,7 +15,7 @@ import { useResume } from "./local/session-secrets.tsx";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 「承認待ち・問い合わせ」で選んだ、失敗したか中断した実行の操作（docs/nd-factory/detail/web-routes.md の「止まった実行の対処」）。
+// 「承認待ち・問い合わせ」で選んだ、失敗したか中断した実行の操作（docs/nd-factory/detail/web-navigation.md の「止まった実行の対処」）。
 // どの行にも、利用者ができる操作を置く（#974）
 
 /** 続きを流し始めてから、止まったままならもう一度押せるようにするまで。nd ランタイムは 1 分ごとにキューを送る */

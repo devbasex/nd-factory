@@ -3,5 +3,5 @@
   "identifier": "settings_backup",
   "context": "project",
   "meaning": "ndf-home の settings/ に置く、ユーザーのスコープの ndf設定と nd-factory の設定（アカウント・持ち主のチーム・プロジェクト・シークレットの名前と置き場と渡し方）の写し。正本はサーバーの DB で、別のサーバーへ引き継ぐために使う。秘密の値・PC に固有の値・サーバーの URL・AWS の値は入れない",
-  "source": "docs/nd-factory/detail/settings-backups.md"
+  "source": "docs/nd-factory/detail/settings-backup.md"
 }

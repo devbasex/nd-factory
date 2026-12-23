@@ -33,7 +33,8 @@ for (const [width, narrow] of [
       return;
     }
     const [left, main, foot] = [(await side.boundingBox())!, (await page.locator("main").boundingBox())!, (await bar.boundingBox())!];
-    expect(left.x).toBe(0);
+    // 左端はアクティビティバー（48 px）
+    expect(left.x).toBe(48);
     expect(main.x).toBeGreaterThanOrEqual(left.x + left.width);
     expect([foot.width, Math.round(foot.y + foot.height)]).toEqual([width, 800]);
     expect(Math.round(left.y + left.height)).toBeLessThanOrEqual(Math.round(foot.y));

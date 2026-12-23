@@ -188,6 +188,19 @@
             "dockerfile_conflict": {
               "current": "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y graphviz\n"
             }
+          },
+          {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e60a",
+            "repository": "acme/web",
+            "changes": [],
+            "state": "open",
+            "number": 42,
+            "conflicts": [],
+            "problem": null,
+            "text": "",
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z",
+            "prepare": true
           }
         ]
       }

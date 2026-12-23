@@ -13,7 +13,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, id, INC, MCH, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, TEAM, uuid, world } from "./world.ts";
 
 // settings_backups.get。別のサーバーが書いた控えを読み、このサーバーの今の設定との差分を返す
-// （docs/nd-factory/detail/settings-backups.md の「控えとの差分」、I38・I43。#2120）。偽の表と偽の GitHub の上で動かす
+// （docs/nd-factory/detail/settings-backup.md の「控えとの差分」、I38・I43。#2120）。偽の表と偽の GitHub の上で動かす
 
 const AT = "2026-12-01T00:00:00.000Z";
 const COMMIT = "a".repeat(40);

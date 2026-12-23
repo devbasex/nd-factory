@@ -1,0 +1,80 @@
+import { type KeyboardEvent, useContext, useRef, useState } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import { Icon } from "../../ui/button.tsx";
+import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
+import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
+import { PanelDockContext } from "./panel-dock.ts";
+import { useShortcut } from "./shortcut.ts";
+import type { SidePane } from "./side-pane.ts";
+
+export type ActivityBarProps = Pick<NewSessionDialogProps, "feed" | "teamId" | "owned"> & {
+  side: Pick<SidePane, "open" | "kind" | "toggle" | "select">;
+  // 設定のパネルを開くか、開いていればそのタブへ移る
+  onSettings: () => void;
+};
+
+type Item = SideKindId | "new" | "settings";
+
+// 上下の矢印・Home・End で移る先の番号。ほかのキーなら undefined
+const nextIndex = (key: string, now: number, count: number): number | undefined => ({ ArrowUp: (now + count - 1) % count, ArrowDown: (now + 1) % count, Home: 0, End: count - 1 })[key];
+
+/**
+ * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。左ペインを横に並べる幅だけで、左端に固定して出す。
+ * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
+ */
+export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProps) {
+  const { t } = useI18n();
+  const dock = useContext(PanelDockContext);
+  const bar = useRef<HTMLDivElement>(null);
+  const [creating, setCreating] = useState(false);
+  const [stop, setStop] = useState<Item>(side.kind);
+  const shortcut = useShortcut("b", () => {
+    // 畳むと消える中身にフォーカスを残さない
+    if (document.activeElement?.closest(".nd-side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${side.kind}"]`)?.focus();
+    side.toggle();
+  });
+  const pick = (kind: SideKindId) => {
+    // ほかのタブの後ろに隠れていれば、畳まずに見せる
+    const revealed = dock?.revealSide() ?? false;
+    if (!revealed || kind !== side.kind) side.select(kind);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
+    const next = nextIndex(event.key, items.indexOf(document.activeElement as HTMLElement), items.length);
+    if (next === undefined) return;
+    event.preventDefault();
+    items[next]!.focus();
+  };
+  const itemProps = (id: Item, name: string) => ({ type: "button", "aria-label": name, title: name, tabIndex: stop === id ? 0 : -1, onFocus: () => setStop(id), "data-activity-item": id }) as const;
+  return (
+    <div className="nd-activity-bar">
+      <div ref={bar} role="toolbar" aria-orientation="vertical" aria-label={t("frame.activity.label")} onKeyDown={onKeyDown}>
+        {SIDE_KINDS.map((kind) => {
+          const name = t(PANEL_KINDS[kind].title);
+          const current = kind === side.kind;
+          return (
+            <button key={kind} {...itemProps(kind, name)} title={current ? t("frame.activity.toggle", { name, key: shortcut }) : name} aria-pressed={current && side.open} onClick={() => pick(kind)}>
+              <Icon>
+                <path d={PANEL_KINDS[kind].sidebar.icon} />
+              </Icon>
+            </button>
+          );
+        })}
+        <button {...itemProps("new", t("local.list.new.action"))} aria-haspopup="dialog" onClick={() => setCreating(true)}>
+          <Icon>
+            <path d="M12 5v14M5 12h14" />
+          </Icon>
+        </button>
+        <button {...itemProps("settings", t("settings.title"))} onClick={onSettings}>
+          <Icon>
+            <circle cx="12" cy="12" r="3" />
+            <circle cx="12" cy="12" r="6.5" />
+            <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" />
+          </Icon>
+        </button>
+      </div>
+      <NewSessionDialog open={creating} onClose={() => setCreating(false)} {...newSession} />
+    </div>
+  );
+}

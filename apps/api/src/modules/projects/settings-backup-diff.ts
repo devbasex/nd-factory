@@ -4,7 +4,7 @@ import { refusedBackupItems, type SettingsBackupFile, type SettingsBackupItem } 
 import { sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { secretPlace, type SettingsItems } from "./settings-backup.ts";
 
-// 控えの項目と、このサーバーの今の設定を比べる（docs/nd-factory/detail/settings-backups.md の「控えとの差分」）。
+// 控えの項目と、このサーバーの今の設定を比べる（docs/nd-factory/detail/settings-backup.md の「控えとの差分」）。
 // 渡すのは、控えの検査を通った項目だけ。今の値も同じ検査を通し、通らない値は「返さない」とだけ示す
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "settings_backups.get" }>;

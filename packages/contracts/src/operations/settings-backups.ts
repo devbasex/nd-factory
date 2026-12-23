@@ -9,7 +9,7 @@ import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
 import { one, PROJECT_A, uuid } from "./samples.ts";
 
-// F43: 本人の ndf-home の設定の控えと、このサーバーの今の設定との差分（docs/nd-factory/detail/settings-backups.md の「控えとの差分」）。読むだけで、何も書かない
+// F43: 本人の ndf-home の設定の控えと、このサーバーの今の設定との差分（docs/nd-factory/detail/settings-backup.md の「控えとの差分」）。読むだけで、何も書かない
 const { read } = ownedBy("#2120");
 
 const file = z.enum(Object.keys(SETTINGS_BACKUP_PATHS) as [SettingsBackupFile, ...SettingsBackupFile[]]);

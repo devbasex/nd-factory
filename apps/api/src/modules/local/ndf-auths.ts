@@ -33,6 +33,9 @@ const readLogins = async (db: Db, machineId: string): Promise<AuthLoginRow[]> =>
 const readLogin = async (db: Db, machineId: string, loginId: string): Promise<AuthLoginRow | null> => (await load<AuthLoginRow>(db, authLoginCodec, authLoginKey({ machine_id: machineId, login_id: loginId }), "local"))?.row ?? null;
 const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
 
+/** この PC の nd ランタイムが、GitHub にログイン済みと知らせているか */
+export const githubReady = async (db: Db, machineId: string): Promise<boolean> => (await readStates(db, machineId))?.items.some((auth) => auth.kind === "github" && auth.state === "ready") ?? false;
+
 type Patch = Partial<Pick<AuthLoginRow, "state" | "url" | "user_code" | "public_key" | "sealed" | "problem" | "stopped" | "phase" | "build_steps" | "phase_reported_at" | "image_started_at" | "expire_at">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの書き込みの片方だけが通る

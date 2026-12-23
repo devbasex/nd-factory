@@ -4,6 +4,7 @@ import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.jso
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { fillOf } from "../src/screens/work/mission-start.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
@@ -17,6 +18,7 @@ type Row = Record<string, unknown>;
 type Doc = { normal: Row[]; edge: Row[] };
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const REPOSITORY = { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/old-name", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] };
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
 
@@ -65,9 +67,15 @@ const settle = async () => {
 
 const installation = (over: Row) => ({ ...((githubDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items[0] as Row), state: "active", repositories: ["acme/notes", "acme/web"], private_repositories: ["acme/notes"], readers: null, ...over });
 
-async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}) {
-  const { client, calls } = clientOf(handlers);
-  const { host } = render(<MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />, {}, "/me?item=work");
+async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED) {
+  const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), ...handlers });
+  const { host } = render(
+    <SessionFeedContext value={feed}>
+      <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
+    </SessionFeedContext>,
+    {},
+    "/me?item=work",
+  );
   await settle();
   return { host, calls };
 }
@@ -132,6 +140,67 @@ describe("ndf-home のリポジトリの登録", () => {
     click(buttonNamed(host, "登録する"));
     await settle();
     expect(host.textContent).toContain("GitHub で非公開（private）と確認できないリポジトリは使えません");
+  });
+});
+
+describe("今の ndf-home と登録の解除", () => {
+  const THEMES = { "themes.list": () => (themesListDoc as unknown as Doc).normal[0]! };
+  const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+  const session = (n: number, over: Row): Row => ({ machine_id: MACHINE, session_id: `ses_01935b4e-7c2a-7d10-8f3e-00000000e42${n}`, project_id: PROJECT, repository: "acme/notes", name: `考えごと ${n}`, state: "stopped", step: null, unsaved: null, ...over });
+  const feedOf = (containers: Row[]): SessionFeed => ({ ...NO_FEED, kind: "ready", machines: [{ machine_id: MACHINE, state: "online", paused: false, containers: "ready", enabled_team_ids: null }], containers }) as unknown as SessionFeed;
+  const open = (containers: Row[], over: Record<string, (item: Row) => unknown> = {}) => openWork({ ...THEMES, "work_repositories.delete": () => ({ ok: true, item: { project_id: PROJECT } }), "session_containers.stop": () => ({ ok: true, item: {} }), ...over }, frameOf(true), PROJECT, () => {}, feedOf(containers));
+  const dialog = () => document.querySelector("dialog");
+  const removals = (calls: { name: string; item: Row }[]) => calls.filter((c) => c.name === "work_repositories.delete").map((c) => c.item);
+
+  it("GitHub の今の名前とリンクを出し、失うものが無ければ確かめずに解除する", async () => {
+    const { host, calls } = await open([]);
+    expect(host.querySelector('[data-section="work-now"] a')?.getAttribute("href")).toBe("https://github.com/acme/notes");
+    click(buttonNamed(host, "登録を解除"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(removals(calls)).toEqual([{ project_id: PROJECT, repo_id: REPOSITORY.repo_id }]);
+  });
+
+  it("GitHub から読めなくても、登録したときの名前を出して解除できる", async () => {
+    const { host, calls } = await open([], { "themes.list": () => ({ ok: false, status: 409, reason: "documents_unreadable" }) });
+    expect(host.querySelector('[data-section="work-now"] a')?.textContent).toBe("acme/old-name");
+    click(buttonNamed(host, "登録を解除"));
+    await settle();
+    expect(removals(calls)).toHaveLength(1);
+  });
+
+  it("動いているセッションがあれば送らず、理由・名前・止める入口と、push していない変更を出す", async () => {
+    const { host, calls } = await open([session(1, { state: "running" }), session(2, { unsaved: { changes: 0, commits: 3, stashes: 0, unknown: false } }), session(3, {}), session(4, { state: "running", project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a012" })]);
+    expect(host.querySelector('[data-part="blocking-sessions"]')).toBeNull();
+    click(buttonNamed(host, "登録を解除"));
+    await settle();
+    expect(removals(calls)).toEqual([]);
+    const names = (part: string) => [...host.querySelectorAll(`[data-part="${part}"] li a`)].map((a) => a.textContent);
+    expect(names("active-sessions")).toEqual(["考えごと 1"]);
+    expect(names("unpushed-sessions")).toEqual(["考えごと 2"]);
+    expect(host.querySelector('[data-part="unpushed"]')?.textContent).toContain("push していないコミット 3 件");
+    click(buttonNamed(host, "停止"));
+    await settle();
+    expect(calls.at(-1)).toMatchObject({ name: "session_containers.stop", item: { machine_id: MACHINE, session_id: session(1, {})["session_id"] } });
+  });
+
+  it("止めてあるセッションとシークレットがあれば、失うものを具体的に確かめてから解除する", async () => {
+    const { host, calls } = await open([session(1, { stop_left: { unpushed: [{ repository: "notes", branch: "mission/1", reason: "rejected" }], runs: [] } })], { "secrets.list": () => list([{ name: "NOTES_TOKEN" }]) });
+    click(buttonNamed(host, "登録を解除"));
+    await settle();
+    expect(removals(calls)).toEqual([]);
+    expect(dialog()?.querySelector('[data-part="lost-sessions"]')?.textContent).toMatch(/考えごと 1.*mission\/1/);
+    expect(dialog()?.querySelector('[data-part="lost-secrets"]')?.textContent).toContain("NOTES_TOKEN");
+    click(buttonNamed(dialog()!, "登録を解除"));
+    await settle();
+    expect(removals(calls)).toHaveLength(1);
+  });
+
+  it("サーバーが動いているセッションで断ったら、その理由を出す", async () => {
+    const { host } = await open([], { "work_repositories.delete": () => ({ ok: false, status: 409, reason: "sessions_not_stopped" }) });
+    click(buttonNamed(host, "登録を解除"));
+    await settle();
+    expect(host.querySelector('[data-section="work-now"] [role="alert"]')?.textContent).toContain("動いているセッションがあるため");
   });
 });
 

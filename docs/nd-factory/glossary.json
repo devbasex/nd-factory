@@ -75,13 +75,13 @@
       "term": "アカウント",
       "context": "identity",
       "meaning": "設定の 4 つの区分（アカウント・所有PC・チーム・ndf設定）の 1 つで、本人に 1 回設定すれば、どの PC からも使えるもの（一般・サインイン方法・通知・シークレットなど）を置く所（R14 `/me`）。Claude や GitHub のアカウントとは別のもので、そちらは「Claude アカウント」「GitHub のアカウント」と書く",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "所有PC",
       "context": "local",
       "meaning": "設定の 4 つの区分（アカウント・所有PC・チーム・ndf設定）の 1 つで、自分が登録した PC（手元のマシン）を選び、登録・動作環境・登録の解除を行う所。PC はチームでなく本人に結ぶので、チームの区分に置かない。設計の文書では「自分のマシン」とも書く",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "NDF の結果 JSON",
@@ -100,7 +100,7 @@
       "identifier": "primary_repository",
       "context": "project",
       "meaning": "チームの中で、リポジトリをメイン（主リポジトリ）にしているプロジェクトを指す行。同時に届いた作成と移しの受け入れを 1 つずつ通し、同じメインのプロジェクトを 2 つ作らせない。主の正本はリポジトリの行が持つ",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "プロジェクトの割り当て",
@@ -116,7 +116,7 @@
       "deprecated": [
         "プロジェクトを閉じる"
       ],
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "委任",
@@ -200,7 +200,7 @@
       "term": "承認の行",
       "context": "notice",
       "meaning": "nd ランタイムがセッションのコンテナから読み、「承認待ち・問い合わせ」へ送る依頼 1 件（`ndf run` の承認・計画の行・`ndf ask` の質問・検証依頼）。コンテナの中では `nd-approvals` で 1 行ずつ見られ、同じ Issue か同じ digest の行が 2 つ以上あれば「重なり」の印が付く",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "承認待ち・問い合わせ",
@@ -210,7 +210,7 @@
         "対応待ち",
         "対応待ちの一覧"
       ],
-      "source": "docs/nd-factory/detail/web-routes.md"
+      "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
       "term": "受け持つ者がいる失敗",
@@ -491,19 +491,19 @@
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App をインストールしたもの。チームのオーナーが接続すると、その人が読めることを確認して許可したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが接続できる。フロントでは「GitHub App のインストール先」と出す",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "GitHub App 連携",
       "context": "project",
       "meaning": "チームの設定の項目と、プロジェクトの作成のページの見出しで、GitHub App をインストールし（「GitHub App インストール」）、インストール済みの App に接続して（「GitHub App に接続」）、チームで使うリポジトリを選ぶ機能。設計の文書の「GitHub App を結ぶ」「GitHub との接続」に当たる",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "未接続のリポジトリ",
       "context": "project",
       "meaning": "GitHub App 連携でリポジトリを選び直すとき、もう接続した GitHub App の導入のリポジトリのうち、今の接続で許していないもの（接続の後に GitHub で増えたものを含む）。フロントではチェックを外した状態で「未接続」と印を付けて出す。比べるのはリポジトリの ID",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "持ち込みのキー",
@@ -539,14 +539,14 @@
       "term": "短いセッション ID",
       "context": "execution",
       "meaning": "フロントから始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "プロジェクトの設定の写し",
       "identifier": "session_project",
       "context": "execution",
       "meaning": "nd-factory のフロントで設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "開発コンテナ",
@@ -571,7 +571,7 @@
       "term": "Docker のサイドカー",
       "context": "execution",
       "meaning": "docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "source": "docs/nd-factory/detail/session-containers.md"
     },
     {
       "term": "一時のサイドカー",
@@ -676,13 +676,13 @@
       "term": "登録コード",
       "context": "execution",
       "meaning": "手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "確認コード",
       "context": "execution",
       "meaning": "マシンの登録で、見つかった端末が本人のものかを確認するためにフロントにだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "配布キー",
@@ -884,7 +884,7 @@
       "identifier": "origin",
       "context": "local",
       "meaning": "フロントから会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し（シークレットを渡した知らせだけは 1 行にたたむ）、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "応答の停止",
@@ -896,7 +896,7 @@
       "term": "ツールの実行の切れ目",
       "context": "local",
       "meaning": "Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。フロントから応答の途中に送った文を、応答を止めずに会話へ渡す",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "共有ディレクトリ",
@@ -908,7 +908,7 @@
       "term": "画像の一時置き場",
       "context": "local",
       "meaning": "フロントから会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "セッションファイル",
@@ -1190,7 +1190,7 @@
       "term": "対処済みにする",
       "context": "execution",
       "meaning": "続けられる実行の無い止まったキューの項目（リリースの失敗など）を、「承認待ち・問い合わせ」から外す操作。理由の違う失敗は、また出る。実行のある行を外すのは「一覧から削除」",
-      "source": "docs/nd-factory/detail/web-routes.md"
+      "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
       "term": "同時実行の上限",
@@ -1208,7 +1208,7 @@
       "term": "画面ログインの無い常駐",
       "context": "execution",
       "meaning": "nd ランタイムを動かす OS ユーザーが画面にログインしていない間も動く常駐（利用者が自分で作った LaunchDaemon や、SSH だけで使うマシンの常駐）。macOS の Secure Enclave の端末キーはこの間は使えないので、端末キーをファイルに置いて（`--key-storage file`）登録する",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "動作環境",
@@ -1330,13 +1330,13 @@
       "term": "左ペイン",
       "context": "platform",
       "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（1024 px 未満の文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
-      "source": "docs/nd-factory/detail/web-routes.md"
+      "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
       "term": "補助パネル",
       "context": "platform",
       "meaning": "Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料・検証依頼・セッションのエディターのどれか 1 つを出す",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/web-panels.md"
     },
     {
       "term": "パネル",
@@ -1429,13 +1429,13 @@
       "term": "検索・コマンド",
       "context": "platform",
       "meaning": "ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "セットアップ",
       "context": "platform",
       "meaning": "サインイン直後から最初のセッションまでの 6 つのステップの案内。済んだかは今の状態から決める",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "標準の質問",
@@ -1471,13 +1471,13 @@
       "term": "プロジェクトの Dockerfile",
       "context": "execution",
       "meaning": "プロジェクトの主リポジトリの `.ndf/session.Dockerfile`。共通のイメージを `FROM` にして、そのプロジェクトのセッションに要る道具を足す。宛て先のブランチに入ったものだけを使い、設定のページかオーガナイザーが Pull Request で変える",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "source": "docs/nd-factory/detail/project-images.md"
     },
     {
       "term": "プロジェクトのイメージ",
       "context": "execution",
       "meaning": "nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "source": "docs/nd-factory/detail/project-images.md"
     },
     {
       "term": "Kiro の入口",
@@ -1489,7 +1489,7 @@
       "term": "処理中の印",
       "context": "platform",
       "meaning": "マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "独自のドメイン",
@@ -1676,7 +1676,7 @@
       "term": "配色テーマ",
       "context": "identity",
       "meaning": "フロントの配色。標準（OS の明暗に合わせる）と、VS Code に入っているライト 3 つ・ダーク 3 つから、利用者が設定の「アカウント」かアカウント欄で選ぶ。アカウントの設定に置くので、どの端末でも同じ配色になる。仕事のリポジトリの「テーマ」とは別のもの",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "退会",

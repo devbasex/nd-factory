@@ -27,7 +27,7 @@ import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 import { confirmServiceReached } from "./status.ts";
 
-// `setup`: フロントに出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machines.md の「コマンド 1 つの登録」）。
+// `setup`: フロントに出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machine-setup.md の「コマンド 1 つの登録」）。
 // 登録先のアカウントを出し、フロントにだけ出ている確認コードを打ってもらう。確認コードの値は端末に出さない。
 // token を受けるまでは常駐サービスを入れず、やめたときは、この回に作ったキーと配布物を消す。
 // 登録コード・確認コード・token はログにも表示にも出さない

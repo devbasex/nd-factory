@@ -2,7 +2,7 @@ import { type EditorFileTarget, editorFileTarget } from "@nd-factory/core/editor
 import { createContext, type ReactNode, useContext } from "react";
 import { useI18n } from "../../i18n/context.ts";
 
-// 会話・判断資料の根拠・承認資料の差分のファイルの名前から、エディターのパネルでその行を開く入口（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
+// 会話・判断資料の根拠・承認資料の差分のファイルの名前から、エディターのパネルでその行を開く入口（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開けるのは、会話のページがエディターを開ける（持ち主のセッションのコンテナで、幅が 640 px 以上）ときだけで、そのほかは null を渡し、今までどおり GitHub だけを開く
 
 export type EditorOpener = (target: EditorFileTarget) => void;

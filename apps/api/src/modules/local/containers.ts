@@ -48,7 +48,7 @@ import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
 import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
@@ -372,6 +372,8 @@ type Resumable = { readonly can: Startable; readonly secretIds: readonly string[
 
 // 再開してよいかの照らし（席・プロジェクト・使用するチーム・相談の決まり・渡すシークレットとクラウド）。再開と再起動で同じものを通す
 async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow, row: SessionContainerRow, item: ChangeItem): Promise<Resumable | HandlerOutput> {
+  // 登録を解除した ndf-home のセッション。会話は読めるので、再開できない理由を返す
+  if ((await loadProject(ctx.db, row.project_id))?.row.current_team_id === undefined && (await isWorkSession(ctx.db, row))) return refuse(409, "work_repository_removed");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const materials = item.materials ?? row.consultation?.materials ?? [];
@@ -778,7 +780,7 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   });
 }
 
-// 始めるか動いているセッションごとの、プロジェクトの設定の写し（session-containers.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
+// 始めるか動いているセッションごとの、プロジェクトの設定の写し（session-claude.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
 // シークレットとクラウドは、そのセッションに渡すと決めたものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
 export async function sessionProjects(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionProjectOf[]> {
   const rows = (await readContainers(db, machineId)).filter(isActive);
@@ -821,7 +823,7 @@ export async function sessionSecretsWanted(db: Db, { machineId, userId }: { read
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
-// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（session-containers.md の「短いセッション ID」）。
+// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（session-claude.md の「短いセッション ID」）。
 // 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない。
 // ミッションのセッションには、指示を送る先を選べるように、持ち主の席のあるチームのセッションの全部を載せる（session-messages.md）
 export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
@@ -960,7 +962,7 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withClis なら、渡すシークレットと、証明を渡すクラウドが要る CLI を start に添える。
 // withCloudTokens なら、クラウドの 1 時間の証明を渡すと決めた start に印を付ける。受け取れない前の版には付けず、連携を渡さない
 // withHandoffs なら、「前のセッションから続ける」で始めた最初の start に印を付ける。再開では付けない（置いた文書は、新しい会話が書き直していることがある）
-// withLanguages なら、start に持ち主の対話の言語を載せる（session-containers.md の「対話の言語」）
+// withLanguages なら、start に持ち主の対話の言語を載せる（session-claude.md の「対話の言語」）
 // withHandovers なら、まだ渡していない hand を、渡す文を添えて 1 回だけ返す。返す前に行の texts を消し、二度と返さない。消せなければ返さない（次の要求で返す）。
 // 渡した後の hand と、withHandovers でない前の版への hand は返さない
 // withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない

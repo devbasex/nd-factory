@@ -35,8 +35,27 @@ else if (line.startsWith("pr create")) {
   console.log("https://github.com/" + opt("--repo") + "/pull/" + number);
 } else process.exit(9);
 `;
+const SECRET = `ghp_${"A1b2".repeat(9)}`;
+// ndf project は、測った値（秘密の形を含む）を --out と出力に出し、設定には項目の名前と不明の印だけを書く
 const NDF = `#!/usr/bin/env node
 const fs = require("node:fs");
+if (process.argv[2] === "project") {
+  const opt = (name) => process.argv[process.argv.indexOf(name) + 1];
+  const say = (o) => console.log(JSON.stringify(o));
+  console.log("${SECRET}"); console.error("${SECRET}");
+  if (process.env.NO_MEASURE) { say({ cause: { kind: "unknown", detail: "測れない" } }); process.exit(1); }
+  if (process.argv[3] === "measure") fs.writeFileSync(opt("--out"), JSON.stringify({ test: "${SECRET}" }));
+  else {
+    JSON.parse(fs.readFileSync(opt("--measure"), "utf8"));
+    fs.mkdirSync(".ndf/analysis", { recursive: true });
+    fs.writeFileSync(".ndf/analysis/.gitignore", "*");
+    fs.writeFileSync(".ndf/analysis/project.json", "${SECRET}");
+    fs.writeFileSync(".ndf/project.json", JSON.stringify({ version: 1, test: { unknown: "回答が無い" } }));
+    if (process.env.OUTSIDE) fs.writeFileSync("outside", "x");
+  }
+  say({ status: "ok" });
+  process.exit(0);
+}
 const [, command, , , ...rest] = process.argv.slice(2);
 const path = ".ndf/settings.json";
 const data = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : { version: 1 };
@@ -153,7 +172,7 @@ describe("settings-pull", () => {
     expect(await prs()).toEqual([]);
   });
 
-  describe("プロジェクトの Dockerfile（session-images.md の「編集のしかた」）", () => {
+  describe("プロジェクトの Dockerfile（project-images.md の「編集のしかた」）", () => {
     const TEXT = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
     const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
     const fileOn = async (branch: string): Promise<string> => await sh(`git -C origin.git show ${branch}:.ndf/session.Dockerfile`);
@@ -192,7 +211,65 @@ describe("settings-pull", () => {
   });
 });
 
-// プロジェクトの Dockerfile を読む手順（session.sh の project-dockerfile。docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。
+// プロジェクトに足したリポジトリの .ndf/ の用意（docs/nd-factory/detail/ndf-settings.md の「.ndf/ の用意」）
+describe("settings-prepare", () => {
+  const PREPARE = "nd-factory/ndf-prepare-0001";
+  const prepare = async (more: Record<string, string> = {}, own = PREPARE) => {
+    const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
+    const { code, out, err } = await run("bash", [SCRIPT, "settings-prepare", REPO, own], { ...origin, ...more });
+    return { code, out, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as unknown) : null };
+  };
+  /** 既定のブランチから .ndf/ を消す */
+  const without = async (more = "true") => await upstream({}, "main", `rm -rf .ndf; ${more}`);
+  const made = { state: "open", number: 41, conflicts: [] };
+
+  it(".ndf/ の無いリポジトリに、NDF の作った設定だけを足す Pull Request を出す。2 回打っても増えない", async () => {
+    await without();
+    expect(await prepare()).toMatchObject({ code: 0, answer: made });
+    expect(await sh(`git -C origin.git diff --name-only main ${PREPARE}`)).toBe(".ndf/project.json");
+    expect(await prs()).toMatchObject([{ headRefName: PREPARE, baseRefName: "main" }]);
+    expect((await prepare()).answer).toEqual(made);
+    // 別のプロジェクトに同じリポジトリを足しても、開いている Pull Request を使う
+    expect((await prepare({}, "nd-factory/ndf-prepare-0002")).answer).toEqual(made);
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it(".ndf/ のあるリポジトリには、何も出さない", async () => {
+    expect((await prepare()).answer).toEqual({ state: "unchanged", number: null, conflicts: [] });
+    expect([await prs(), await sh("git -C origin.git branch --format='%(refname:short)'")]).toEqual([[], "main"]);
+  });
+
+  it("測った秘密の値を、リポジトリにも Pull Request の文にも出力にも出さない", async () => {
+    await without();
+    const { out, err } = await prepare();
+    const pushed = await sh(`git -C origin.git log -p ${PREPARE}`);
+    expect(pushed).toContain(".ndf/project.json");
+    expect([out, err, pushed, await readFile(join(root, "prs.json"), "utf8")].filter((text) => text.includes(SECRET))).toEqual([]);
+  });
+
+  it("push の後に落ちていたら、同じブランチで Pull Request を作る", async () => {
+    await without();
+    expect((await prepare({ NO_CREATE: "1" })).code).toBe(22);
+    const tip = await sh(`git -C origin.git rev-parse ${PREPARE}`);
+    expect((await prepare()).answer).toEqual(made);
+    expect(await sh(`git -C origin.git rev-parse ${PREPARE}`)).toBe(tip);
+  });
+
+  it("失敗は終了コードで見分け、Pull Request を作らない", async () => {
+    await without();
+    expect((await prepare({ NO_LOGIN: "1" })).code).toBe(10);
+    expect((await prepare({ NO_PUSH: "1" })).code).toBe(11);
+    expect(await prepare({ NO_MEASURE: "1" })).toMatchObject({ code: 21, err: expect.stringContaining("測れない") as unknown });
+    expect((await prepare({ OUTSIDE: "1" })).code).toBe(21);
+    await without("echo .ndf > .gitignore");
+    expect(await prepare()).toMatchObject({ code: 21, err: expect.stringContaining(".gitignore") as unknown });
+    await sh("rm -rf origin.git && git init -q --bare -b main origin.git");
+    expect((await prepare()).code).toBe(12);
+    expect(await prs()).toEqual([]);
+  });
+});
+
+// プロジェクトの Dockerfile を読む手順（session.sh の project-dockerfile。docs/nd-factory/detail/project-images.md の「プロジェクトのイメージ」）。
 // 設定の Pull Request と同じ取り出し方と宛て先のブランチを使うので、同じ手元の bare のリポジトリと偽の ndf で打つ
 describe("project-dockerfile", () => {
   const DOCKERFILE = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y postgresql-client\n";

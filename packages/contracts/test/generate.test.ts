@@ -73,6 +73,7 @@ const GENERATED = [
   `${DUMMY_DIR}/documents.history.json`,
   `${DUMMY_DIR}/ndf_homes.list.json`,
   `${DUMMY_DIR}/work_repositories.create.json`,
+  `${DUMMY_DIR}/work_repositories.delete.json`,
   `${DUMMY_DIR}/themes.list.json`,
   `${DUMMY_DIR}/themes.get.json`,
   `${DUMMY_DIR}/settings_backups.get.json`,

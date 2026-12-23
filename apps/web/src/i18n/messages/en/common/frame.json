@@ -10,7 +10,12 @@
       "close": "Close left pane",
       "open": "Open left pane",
       "resize": "Left pane width",
-      "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
+      "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset",
+      "soon": "Coming soon"
+    },
+    "activity": {
+      "label": "Activity bar",
+      "toggle": "{{name}} ({{key}} to toggle)"
     },
     "panels": {
       "menuOf": "Panel actions for {{name}}",

@@ -2,6 +2,7 @@ import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
 import { projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { cond, deleteIfVersion, replaceRead } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
@@ -60,7 +61,7 @@ export const repositoriesAddHandler =
     const projectWrite = claims(ctx, item.project_id)
       ? replaceRead({ table: "projects", codec: projectCodec, read: project, next: project.row, onConflict: "rebuild" })
       : projectUnchanged(project);
-    return { result: { ok: true, item: { repo_id: repoId, project_id: item.project_id } }, writes: [write, projectWrite, owned.seatCheck] };
+    return { result: { ok: true, item: { repo_id: repoId, project_id: item.project_id } }, writes: [write, projectWrite, prepareToCreate(deps.clock, { userId: owned.person, projectId: item.project_id, repository: found.name }), owned.seatCheck] };
   };
 
 export const repositoriesUpdateHandler: Handler = async (raw, ctx) => {

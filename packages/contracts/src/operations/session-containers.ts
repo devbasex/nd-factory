@@ -70,7 +70,7 @@ const sessionContainer = z.strictObject({
   // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「フロント」）
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージ（主リポジトリの .ndf/session.Dockerfile）を用意できず、共通のイメージで始めた理由。
-  // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
+  // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
@@ -275,6 +275,8 @@ const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
 // GitHub で private と確かめられない（I38）。相談のセッションだけ
+// 登録を解除した ndf-home のセッション。会話は残るが、再開できない
+const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "always" } as const;
 const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
@@ -361,7 +363,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(RESUME_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す

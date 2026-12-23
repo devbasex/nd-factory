@@ -785,7 +785,7 @@ textarea {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧とページを 1 つずつ出す */
+/* 枠（web-navigation.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧とページを 1 つずつ出す */
 :root {
   --nd-top-space: var(--size-header);
   /* 古い版の知らせの高さ。出ている間だけ、notice-height.ts が測った値を入れる */
@@ -1093,8 +1093,9 @@ textarea {
   white-space: nowrap;
 }
 
-/* 左ペインの開閉の操作と、左右のペインの分割線。スマートフォンでは出さない */
-.nd-side-control,
+/* アクティビティバーと、サイドバーのまだ無い中身と、左右のペインの分割線。スマートフォンでは出さない */
+.nd-activity-bar,
+.nd-side-soon,
 .nd-side-divider {
   display: none;
 }
@@ -1664,27 +1665,59 @@ a.nd-settings-head {
     display: grid;
     /* 左ペインの幅。覚えた幅が広くても、狭い画面では本文を残す。補助パネルが横にある間は、会話とパネルの下限も残す */
     --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw), var(--nd-side-room, 100vw));
-    grid-template-columns: var(--nd-side) minmax(0, 1fr);
+    /* 本文の左端。アクティビティバーとサイドバーの分 */
+    --nd-left: calc(var(--size-activity) + var(--nd-side));
+    grid-template-columns: var(--size-activity) var(--nd-side) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
   }
-  /* 閉じている間は、開くボタンだけの細い列を残す。会話を送っても見え、見出しや会話に重ならない */
+  /* 畳んでいる間は、アクティビティバーだけを残す */
   .nd-frame[data-side="closed"] {
-    --nd-side: calc(var(--size-target-min) + 2 * var(--space-1));
+    --nd-side: 0px;
+    grid-template-columns: var(--size-activity) minmax(0, 1fr);
   }
-  .nd-side-controls {
+  .nd-activity-bar {
+    display: block;
+    position: sticky;
+    inset-block-start: var(--nd-top-space);
+    align-self: start;
+    block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
+    background: var(--color-side);
+    border-inline-end: 1px solid var(--color-border);
+  }
+  .nd-activity-bar > [role="toolbar"] {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: column;
+    block-size: 100%;
+    overflow-y: auto;
+    scrollbar-width: none;
   }
-  .nd-side-control {
-    display: inline-flex;
+  .nd-activity-bar > [role="toolbar"] > button {
+    flex: none;
+    display: flex;
     align-items: center;
     justify-content: center;
+    min-block-size: var(--size-activity);
+    margin: 0;
     padding: 0;
-    border: 0;
+    /* 出している中身は、左端の色の線で示す */
+    border: 0 solid transparent;
+    border-inline-width: 3px;
+    border-radius: 0;
     background: none;
+    /* 列の端で切れないよう、フォーカスの線を内側に描く */
+    outline-offset: -2px;
   }
-  .nd-side-control:hover {
+  .nd-activity-bar > [role="toolbar"] > button:hover {
     background: var(--color-hover);
+  }
+  .nd-activity-bar > [role="toolbar"] > button[aria-pressed="true"] {
+    border-inline-start-color: var(--color-focus);
+  }
+  .nd-activity-bar > [role="toolbar"] > [data-activity-item="new"] {
+    border-block-start: 1px solid var(--color-border);
+  }
+  .nd-activity-bar > [role="toolbar"] > [data-activity-item="settings"] {
+    margin-block-start: auto;
   }
   .nd-header,
   .nd-bar {
@@ -1715,20 +1748,16 @@ a.nd-settings-head {
     padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
   }
-  .nd-frame[data-side="closed"] .nd-side {
-    padding-inline: var(--space-1);
-    border: 0;
-    background: none;
-  }
-  .nd-frame[data-side="closed"] .nd-side-controls {
-    flex-direction: column;
-  }
-  .nd-frame[data-side="closed"] .nd-side > :not(.nd-side-controls) {
+  .nd-frame[data-side="closed"] .nd-side,
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-divider) {
     display: none;
   }
-  /* 細い列が余白を兼ねるので、本文の側の余白を詰める */
-  .nd-frame[data-side="closed"] .nd-body > main {
-    padding-inline-start: var(--space-2);
+  .nd-side-soon {
+    display: block;
+    padding: var(--space-2);
+  }
+  .nd-side-soon > h2 {
+    font-size: var(--font-size-body);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
   .nd-side-divider {
@@ -1789,7 +1818,7 @@ a.nd-settings-head {
     white-space: nowrap;
   }
   /* 右端のバージョンは、ほかの値の残りの幅だけを使う。収まらなければ、幅 0 の先頭の次の 2 行目へ送って隠し、
-     つながり・マシン・使用率を先に残す（web-routes.md の「下端の帯」） */
+     つながり・マシン・使用率を先に残す（web-navigation.md の「下端の帯」） */
   .nd-bar [data-fact="version"] {
     display: flex;
     flex: 1 1 0;
@@ -2999,7 +3028,7 @@ summary.nd-run-line::after {
   }
 }
 /* 欄が狭い（スマートフォンの幅・タブレットで横に一覧を出したとき）と、名前・状態・5 時間・7 日だけを 1 行に残す */
-@container accounts (max-width: 680px) {
+@container accounts (max-width: 640px) {
   .nd-account-label,
   .nd-account-kind,
   .nd-account-reset,
@@ -3190,7 +3219,7 @@ input.nd-head-name {
 }
 @media (min-width: 640px) {
   .nd-panel {
-    inset-inline-start: var(--nd-side);
+    inset-inline-start: var(--nd-left);
   }
   /* 入力欄の無い会話の下端の固定の領域（動いていることの 1 行・ステータス行） */
   :root:has(.nd-chat-dock) {
@@ -3376,19 +3405,19 @@ input.nd-head-name {
   .nd-frame:has(.nd-panel) {
     /* 会話の欄の下限と、左右の余白と、スクロールバーの分。残りを左ペインとパネルで分け、足りなければ左ペインを先に縮める */
     --nd-chat-room: calc(var(--size-chat-min) + var(--space-8) + 2 * var(--space-4));
-    --nd-side-room: calc(100vw - var(--nd-chat-room) - var(--size-panel-min));
-    --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-side));
+    --nd-side-room: calc(100vw - var(--size-activity) - var(--nd-chat-room) - var(--size-panel-min));
+    --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-left));
     --nd-panel-default: var(--size-panel);
     /* --nd-panel-width は、人が変えた幅（side-panel.tsx が入れる） */
     --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-width, var(--nd-panel-default)), var(--nd-panel-max));
   }
   /* 資料とエディターは広く使うので、初めは会話 2・資料 3 の幅にする */
   .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
-    --nd-panel-default: calc((100vw - var(--nd-side)) * 0.6);
+    --nd-panel-default: calc((100vw - var(--nd-left)) * 0.6);
   }
   /* エディターを広げた形（&wide=1）。会話を隠し、左ペインの右から画面の幅いっぱいに出す */
   .nd-panel[data-wide="true"] {
-    inset-inline-start: var(--nd-side);
+    inset-inline-start: var(--nd-left);
     inline-size: auto;
     max-inline-size: none;
   }
@@ -4221,7 +4250,7 @@ li[data-step-state="done"] .nd-setup-no {
   display: contents;
 }
 /* パネルの配置（1024 px 以上。screens/frame/panel-layout.tsx）。ヘッダーと下端の帯の間を Dockview が並べ、ページはスクロールしない。
-   中身はパネルの中でスクロールする。左ペインを閉じている間は、開くボタンだけの細い列を配置の左に置く */
+   中身はパネルの中でスクロールする。配置の左にアクティビティバーを固定する */
 /* 幅が 1024 px を下回ってから配置を外すまでの間も、Dockview が前の幅で描いた箱でページを横に広げない */
 .nd-panels-root {
   /* hidden と違い、スクロールする箱にしない。フォーカスで配置の全体が送られない */
@@ -4230,14 +4259,11 @@ li[data-step-state="done"] .nd-setup-no {
 }
 @media (min-width: 1024px) {
   .nd-frame:has(> .nd-panels-root) {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: var(--size-activity) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     block-size: 100dvh;
     min-block-size: 0;
     overflow: hidden;
-  }
-  .nd-frame[data-side="open"]:has(> .nd-panels-root) {
-    grid-template-columns: minmax(0, 1fr);
   }
   .nd-frame:has(> .nd-panels-root) > .nd-header {
     position: static;
@@ -4247,7 +4273,7 @@ li[data-step-state="done"] .nd-setup-no {
     min-block-size: 0;
     block-size: 100%;
   }
-  .nd-frame:has(> .nd-panels-root) > .nd-slot > .nd-side {
+  .nd-frame:has(> .nd-panels-root) > .nd-activity-bar {
     position: static;
     block-size: 100%;
   }

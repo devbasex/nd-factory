@@ -445,6 +445,7 @@ export function RecentChanges({ changes, editing, rows }: { changes: Changes; ed
                     <li key={key}>{value === null ? t("settings.ndf.pulls.remove", { key }) : t("settings.ndf.pulls.set", { key, value: valueText(t, { value }, unitOf.get(key) ?? null) })}</li>
                   ))}
                   {pull.dockerfile === undefined ? null : <li>{t(pull.dockerfile === "write" ? "settings.ndf.pulls.dockerfile" : "settings.ndf.pulls.dockerfileRemove", { path: SESSION_DOCKERFILE_PATH })}</li>}
+                  {pull.prepare === true ? <li>{t("settings.ndf.pulls.prepare")}</li> : null}
                 </ul>
                 <PullProblem pull={pull} />
                 {pull.state === "pending" ? (

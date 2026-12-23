@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { matchPath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
+import { matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -35,7 +35,7 @@ import { showTheme } from "../ui/color-theme.ts";
 import { urlTextOf } from "../screens/documents/document-url.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
-import { SideControls } from "../screens/frame/side-controls.tsx";
+import { ActivityBar } from "../screens/frame/activity-bar.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
@@ -603,7 +603,7 @@ const PANED = "(min-width: 640px)";
 
 // 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・左ペインの開閉・幅・選んだ中身）
 type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
-const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, kind: "session", toggle: () => {}, setWidth: () => {} } });
+const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, kind: "session", toggle: () => {}, setWidth: () => {}, select: () => {} } });
 
 // 席を失ったチームを選んだままなら「すべてのチーム」にする
 const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => (feed.teams?.some((team) => team.team_id === teamId) === true ? teamId : null);
@@ -637,6 +637,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const { search } = useLocation();
+  const navigate = useNavigate();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
@@ -661,7 +662,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const paneled = useMedia(PANELS_MEDIA);
   const panels = usePanelRoutes(route, params, paneled);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
-  // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
+  // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-navigation.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
   // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
   const screenOf = (shown: Shown, kept: boolean) => {
@@ -699,6 +700,11 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     choice.setTeam(next);
     setPicked((before) => ({ teamId: next, count: (before?.count ?? 0) + 1 }));
   };
+  // 設定のパネルを開いていれば、開いていた項目のままそのタブへ移る
+  const openSettings = () => {
+    if (paneled && panels.settings !== null) panels.onFocus("settings");
+    else void navigate(routePath("R14"));
+  };
   const header: HeaderTeam = { selected: teamId, picked, select: choice.setTeam };
   const account = (
     <AccountMenu
@@ -718,7 +724,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={(route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
-      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
+      activity={paned ? <ActivityBar side={choice.side} onSettings={openSettings} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}

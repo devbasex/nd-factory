@@ -177,11 +177,11 @@ describe("OPERATIONS", () => {
     expect([isPending(pending.item), isPending(pending.result)]).toEqual([true, true]);
   });
 
-  it("全部か無かは projects.create（5）と repositories.add（19）だけ", () => {
+  it("全部か無かは projects.create（3）と repositories.add（16）だけ", () => {
     const marked = OPERATIONS.filter((op) => op.allOrNothing !== null).map((op) => [op.name, op.allOrNothing?.maxItems]);
     expect(marked).toEqual([
-      ["projects.create", 5],
-      ["repositories.add", 19],
+      ["projects.create", 3],
+      ["repositories.add", 16],
     ]);
   });
 

@@ -11,7 +11,7 @@ import { type BackupFileText, buildSettingsBackup, type SkippedSetting } from ".
 import { currentRepository } from "../projects/work-repository.ts";
 import { isWorkRepositoryPrivate } from "./consultations.ts";
 
-// 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/settings-backups.md の「控えの状態」）。
+// 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。
 // 書くのは持ち主の PC の nd ランタイムで、ここは状態の行だけを書く。トグル settings_backup を見るのは呼び手
 
 /** 書いた控えを、今の設定と比べ直す間隔。比べるたびに設定の行をすべて読むので、ハートビートごとには比べない */

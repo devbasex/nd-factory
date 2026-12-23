@@ -383,6 +383,20 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect((await w.one(human(OWNER), "repositories.list", { project_id: projectId })).items).toHaveLength(3);
   });
 
+  it("足したリポジトリごとに、.ndf/ の用意を利用者の下に残す。断った要求では残さない", async () => {
+    const w = world();
+    const prepares = () => w.table.rows("local").map(({ pk, repository, project_id, prepare, state, machine_id }) => ({ pk, repository, project_id, prepare, state, machine_id }));
+    const projectId = await w.created(["acme/repo-1"]);
+    const row = (repository: string) => ({ pk: `USER#${OWNER}`, repository, project_id: projectId, prepare: true, state: "pending", machine_id: null });
+    expect(prepares()).toEqual(expect.arrayContaining([row("acme/Web"), row("acme/repo-1")]));
+    expect(prepares()).toHaveLength(2);
+    const add = (github_repo: string) => w.one(human(OWNER), "repositories.add", { project_id: projectId, github_repo, idempotency_key: w.key() });
+    expect(await add("acme/repo-2")).toMatchObject({ ok: true });
+    expect(prepares()).toContainEqual(row("acme/repo-2"));
+    expect(await add("acme/repo-2")).toMatchObject({ ok: false });
+    expect(prepares()).toHaveLength(3);
+  });
+
   it("操作の上限いっぱいの要素でも 1 つのトランザクションに収まる", async () => {
     const w = world();
     await w.link(human(OWNER), "owner", Array.from({ length: 130 }, (_, k) => 2001 + k));

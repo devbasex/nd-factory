@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SideControls } from "../src/screens/frame/side-controls.tsx";
-import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
+import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
 import { NO_FEED } from "../src/screens/local/session-feed.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。ドラッグと並べ方は e2e/side-pane.spec.ts が見る
+// アクティビティバーと、サイドバーの開閉・幅・選んだ中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。ドラッグと並べ方は e2e/side-pane.spec.ts と e2e/activity-bar.spec.ts が見る
 
 afterEach(() => {
   unmountAll();
@@ -17,20 +16,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Pane({ paned = true }: { paned?: boolean }) {
+function Pane() {
   const pane = useSidePane();
   return (
     <>
+      <ActivityBar side={pane} onSettings={() => {}} feed={NO_FEED} teamId={null} owned={[]} />
       <div className="nd-side">
-        <SideControls open={pane.open} toggle={pane.toggle} paned={paned} feed={NO_FEED} teamId={null} owned={[]} />
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
-      <p>{`${pane.open} ${pane.width}`}</p>
+      <p>{`${pane.open} ${pane.width} ${pane.kind}`}</p>
     </>
   );
 }
-const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="side-toggle"]')!;
+const icon = (host: HTMLElement, id: string) => host.querySelector<HTMLButtonElement>(`[data-activity-item="${id}"]`)!;
 const shown = (host: HTMLElement) => host.querySelector("p")!.textContent;
+const pressed = (host: HTMLElement) => [...host.querySelectorAll('[aria-pressed="true"]')].map((e) => e.getAttribute("aria-label"));
 const press = (init: KeyboardEventInit) => {
   const event = new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true, ...init });
   act(() => void window.dispatchEvent(event));
@@ -41,17 +41,30 @@ it("既定の幅は、見た目の値と同じ", () => {
   expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
 });
 
-describe("開閉の操作", () => {
-  it("閉じている間だけ「新しいセッション」を並べ、開閉と幅を描き直しの後も保つ", () => {
+describe("アクティビティバー", () => {
+  it("アイコンで中身を替え、今の中身のアイコンで畳み、描き直しの後も中身・開閉・幅を保つ", () => {
     const { host } = render(<Pane />);
-    expect(host.querySelector('[data-part="side-new-session"]')).toBeNull();
     click(host.querySelector("[data-inside]"));
-    expect(toggleOf(host).getAttribute("aria-label")).toBe("左ペインを閉じる");
-    click(toggleOf(host));
-    expect(toggleOf(host).getAttribute("aria-label")).toBe("左ペインを開く");
-    expect(host.querySelector('[data-part="side-new-session"]')).not.toBeNull();
+    click(icon(host, "workspace"));
+    expect([shown(host), pressed(host)]).toEqual(["true 320 workspace", ["作業場所"]]);
+    click(icon(host, "workspace"));
+    expect([shown(host), pressed(host)]).toEqual(["false 320 workspace", []]);
     unmountAll();
-    expect(shown(render(<Pane />).host)).toBe("false 320");
+    const again = render(<Pane />).host;
+    expect(shown(again)).toBe("false 320 workspace");
+    click(icon(again, "search"));
+    expect(shown(again)).toBe("true 320 search");
+  });
+
+  it("タブキーで止まるアイコンは 1 つだけで、上下の矢印・Home・End で移る", () => {
+    const { host } = render(<Pane />);
+    const stops = () => [...host.querySelectorAll('[role="toolbar"] [tabindex="0"]')].map((e) => e.getAttribute("data-activity-item"));
+    const key = (name: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+    expect(stops()).toEqual(["session"]);
+    act(() => icon(host, "session").focus());
+    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
+    expect(visited).toEqual([["workspace"], ["search"], ["new"], ["settings"], ["session"], ["settings"], ["session"]]);
+    expect(document.activeElement).toBe(icon(host, "session"));
   });
 
   it("端末に読み書きできなくても、既定の幅で開き、開いている間は操作が効く", () => {
@@ -61,32 +74,22 @@ describe("開閉の操作", () => {
       });
     }
     const { host } = render(<Pane />);
-    expect(shown(host)).toBe("true 270");
+    expect(shown(host)).toBe("true 270 session");
     click(host.querySelector("[data-inside]"));
-    click(toggleOf(host));
-    expect(shown(host)).toBe("false 320");
+    click(icon(host, "session"));
+    expect(shown(host)).toBe("false 320 session");
   });
 
-  it("Ctrl B で開閉し、閉じるときは左ペインの中のフォーカスをボタンへ移す。macOS では ⌘B だけを取る", () => {
+  it("Ctrl B で開閉し、畳むときはサイドバーの中のフォーカスをアイコンへ移す。macOS では ⌘B だけを取る", () => {
     const { host } = render(<Pane />);
-    host.querySelector<HTMLElement>("[data-inside]")!.focus();
+    act(() => host.querySelector<HTMLElement>("[data-inside]")!.focus());
     expect(press({ metaKey: true })).toBe(false);
     expect(press({ ctrlKey: true })).toBe(true);
-    expect([shown(host), document.activeElement === toggleOf(host)]).toEqual(["false 270", true]);
-    // 閉じている間だけの「新しいセッション」から開いても、フォーカスを失わない
-    host.querySelector<HTMLElement>('[data-part="side-new-session"]')!.focus();
-    press({ ctrlKey: true });
-    expect([shown(host), document.activeElement === toggleOf(host)]).toEqual(["true 270", true]);
-    press({ ctrlKey: true });
+    expect([shown(host), document.activeElement === icon(host, "session")]).toEqual(["false 270 session", true]);
     unmountAll();
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const mac = render(<Pane />).host;
-    expect([press({ ctrlKey: true }), shown(mac)]).toEqual([false, "false 270"]);
-    expect([press({ metaKey: true }), shown(mac)]).toEqual([true, "true 270"]);
-  });
-
-  it("左ペインを横に並べない幅では、キーを取らず、何も覚えない", () => {
-    const { host } = render(<Pane paned={false} />);
-    expect([press({ ctrlKey: true }), shown(host), window.localStorage.getItem(PANEL_LAYOUT_KEY)]).toEqual([false, "true 270", null]);
+    expect([press({ ctrlKey: true }), shown(mac)]).toEqual([false, "false 270 session"]);
+    expect([press({ metaKey: true }), shown(mac)]).toEqual([true, "true 270 session"]);
   });
 });

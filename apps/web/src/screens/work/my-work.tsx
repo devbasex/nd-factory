@@ -1,5 +1,5 @@
 import { NDF_HOME_NAME, type NdfHomeFound, ndfHomePlan } from "@nd-factory/contracts/ndf-home";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -13,10 +13,11 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { NdfHomeCreate } from "./ndf-home-create.tsx";
+import { NdfHomeNow } from "./ndf-home-now.tsx";
 import { ThemeList } from "./theme-list.tsx";
 
 // 設定の「アカウント」（R14）の「ndf-home」（docs/nd-factory/detail/work-repository.md）。ndf-home のリポジトリを登録するまでは、
-// 作る・つなぐ欄と今あるものを選ぶ手順を、登録した後はテーマの一覧を出す。手順の途中は、1 人だけのチームと GitHub App の導入の今の状態から決めるので、
+// 作る・つなぐ欄と今あるものを選ぶ手順を、登録した後は今のリポジトリと「登録を解除」とテーマの一覧を出す。手順の途中は、1 人だけのチームと GitHub App の導入の今の状態から決めるので、
 // 離れても続きから始まる
 
 type Client = RouteClient<"R14">;
@@ -117,13 +118,32 @@ function MaterialSetting() {
   );
 }
 
+// 登録した後の表示。リポジトリの今の名前は、テーマの一覧と一緒に GitHub から読む
+function Registered({ client, io, projectId, onRemoved }: { client: Client; io: ScreenIo; projectId: string; onRemoved: () => void }) {
+  const [currentName, setCurrentName] = useState<string | null>(null);
+  return (
+    <>
+      <NdfHomeNow {...{ client, io, projectId, currentName, onRemoved }} />
+      <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
+    </>
+  );
+}
+
 // 設定の項目は閉じていても描かれるので、開くまで GitHub を読まない
 export function MyWork({ projectId, ...props }: MyWorkProps) {
+  const { t } = useI18n();
   const [search] = useSearchParams();
+  // 解除したプロジェクト。登録の前の表示に戻った後も、解除したことを出す
+  const [removed, setRemoved] = useState<string | null>(null);
   if (search.get("item") !== "work") return null;
   return (
     <>
-      {projectId === null ? <Register {...props} /> : <ThemeList client={props.client} io={props.io} projectId={projectId} />}
+      {projectId === null && removed !== null ? (
+        <p className="nd-note" role="status" data-part="work-removed">
+          {t("screens.work.remove.done")}
+        </p>
+      ) : null}
+      {projectId === null ? <Register {...props} /> : <Registered key={projectId} client={props.client} io={props.io} projectId={projectId} onRemoved={() => setRemoved(projectId)} />}
       <MaterialSetting />
     </>
   );

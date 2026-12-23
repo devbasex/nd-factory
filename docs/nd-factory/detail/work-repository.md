@@ -12,7 +12,12 @@ covers:
   - "apps/nd-runtime/src/github-rules.ts"
   - "packages/core/src/handover-check.ts"
   - "apps/nd-runtime/src/onboarding-command.ts"
-  - "apps/web/src/screens/work/**"
+  - "apps/web/src/screens/work/mission-start.tsx"
+  - "apps/web/src/screens/work/my-work.tsx"
+  - "apps/web/src/screens/work/ndf-home-create.tsx"
+  - "apps/web/src/screens/work/theme-list.tsx"
+  - "apps/web/src/screens/work/theme.tsx"
+  - "apps/web/src/screens/work/work-notes.tsx"
   - "packages/contracts/src/operations/themes.ts"
   - "packages/contracts/src/operations/github-requests.ts"
   - "packages/contracts/src/ndf-home.ts"
@@ -25,19 +30,19 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 操作 | `packages/contracts/src/operations/themes.ts` | ndf-home の候補（`ndf_homes.list`）・登録（`work_repositories.create`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
+| 操作 | `packages/contracts/src/operations/themes.ts` | ndf-home の候補（`ndf_homes.list`）・登録（`work_repositories.create`）・登録の解除（`work_repositories.delete`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
 | 印と名前 | `packages/contracts/src/ndf-home.ts` | 初めの名前 `ndf-home`・印 `ndf-home.json` の形と形の版の読み分け・空いている名前・GitHub の作成のページの URL・作るかつなぐかの決め（`ndfHomePlan`）。フロントと API が同じものを使う |
 | 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
-| 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
+| 登録と解除 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。[登録の解除](ndf-home-removal.md#登録の解除)。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub の仲立ち | `apps/nd-runtime/src/github-rules.ts`・`github-gate.ts`・`github-links.ts`・`modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | [GitHub の仲立ち](#github-の仲立ち) の規則・送り出し・コンテナとのつなぎと、本人への依頼・答え・カード |
-| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。今のリポジトリと「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
-GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
+GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [プロジェクトの登録と割り当て](projects.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
 
 ## 登録
 
@@ -62,9 +67,9 @@ sequenceDiagram
 | 決まり | 中身 |
 | --- | --- |
 | 登録の値 | 1 人だけのチームであることを示すチームの行の印（`solo`）と、利用者の行のプロジェクトの ID（`work_project_id`）の 2 つ。プロジェクトの行に印は付けない。同じ事実を 2 か所に持たないためである |
-| 1 人に 1 つ | プロジェクトの作成と利用者の行の書き込みを、同じトランザクションで行う。並んだ登録は、利用者の行の版で片方だけが通る。プロジェクトを永久にアーカイブすると、別のリポジトリを登録できる |
+| 1 人に 1 つ | プロジェクトの作成と利用者の行の書き込みを、同じトランザクションで行う。並んだ登録は、利用者の行の版で片方だけが通る。[解除](ndf-home-removal.md#登録の解除) すると、また登録できる |
 | 文書の置き場 | リポジトリの全部。フォルダの分け方を決めないためである |
-| 読める人の数 | 100 人まで数え、伝えるだけで登録は止めない。会社の組織に置く人もいるためである。App の権限が足りずに数えられなければ、GitHub の設定を見るよう案内する。本物の App で数えられるかは、まだ試していない（[GitHub の文書で調べたこと](users-and-teams.md#共有文書の置き場)） |
+| 読める人の数 | 100 人まで数え、伝えるだけで登録は止めない。会社の組織に置く人もいるためである。App の権限が足りずに数えられなければ、GitHub の設定を見るよう案内する。本物の App で数えられるかは、まだ試していない（[GitHub の文書で調べたこと](projects.md#共有文書の置き場)） |
 
 断る理由は次のとおりである。GitHub に確かめられないときも登録しない。
 
@@ -75,7 +80,7 @@ sequenceDiagram
 | 409 `repository_not_allowed` | 本人の導入で読めるリポジトリに無い |
 | 409 `repository_not_private` | GitHub で `private` でない。`public` と、会社の全員が読める `internal` が当たる |
 | 409 `repository_in_project` | 本人に見えるほかのプロジェクトが登録している。そのチームの人に見えてしまう |
-| 409 `repository_is_document_place` | 本人に見えるプロジェクトの [共有文書の置き場](users-and-teams.md#共有文書の置き場) である。チームに見せる文書を混ぜない |
+| 409 `repository_is_document_place` | 本人に見えるプロジェクトの [共有文書の置き場](projects.md#共有文書の置き場) である。チームに見せる文書を混ぜない |
 | 409 `primary_repository_taken` | 同じチームのほかのプロジェクトのメインである |
 
 逆に、ndf-home のリポジトリをほかのプロジェクトへ足そうとすると 409 `repository_is_work` で断る。見るのは本人の分だけである。ほかの人の ndf-home のリポジトリだと答えると、登録していることを知らせてしまう。
@@ -86,7 +91,7 @@ sequenceDiagram
 
 | 入口 | 出すもの |
 | --- | --- |
-| セットアップ（R18）の「ndf-home を作成」 | 名前 `ndf-home` を埋めた欄と「GitHub で作る」「あとで作る」。App を入れる前で GitHub を読めないので、同じ名前があるかは見ない。押したことを端末に覚え、ステップを済んだものにする（[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ)） |
+| セットアップ（R18）の「ndf-home を作成」 | 名前 `ndf-home` を埋めた欄と「GitHub で作る」「あとで作る」。App を入れる前で GitHub を読めないので、同じ名前があるかは見ない。押したことを端末に覚え、ステップを済んだものにする（[サインイン直後のセットアップ](web-settings.md#サインイン直後のセットアップ)） |
 | 設定の「アカウント」の「ndf-home」（R14）の「ndf-home を作る」 | 1 人だけのチームが無ければ、名前 `ndf-home` で作る欄。あれば `ndf_homes.list` を読み、下の表で決めたものを 1 つ出す |
 | 同じ所の「今あるリポジトリを選ぶ」 | 今までの登録の手順（[登録](#登録)）。本人が名指しで選んだものは、印が無くても登録できる |
 
@@ -102,7 +107,7 @@ sequenceDiagram
 
 - GitHub の作成のページは、名前・private・持ち主を URL の `name`・`visibility`・`owner` で受ける（GitHub の文書「Creating a new repository」の query parameters の表で確かめた）。持ち主は `@me`（サインインしている本人）にする。App を入れる前の本人の GitHub の名前を nd-factory は知らないためである
 - 印の無い、中身のあるものを出さないのは、名前から出す案だけである。「今あるリポジトリを選ぶ」で名指しで選んだものは登録できる。前から使っていた構想のリポジトリを ndf-home にする道を残すためで、印はその後の最初のミッションのセッションで足す
-- 指す先だけを変える差し替えは、まだ作っていない。今は [mission-work.md の「やめる・替える」](../mission-work.md#ndf-home-のリポジトリの登録) のとおり、プロジェクトを永久にアーカイブしてから登録し直す
+- 指す先だけを変える差し替えは、まだ作っていない。今は [解除](ndf-home-removal.md#登録の解除) してから登録し直す
 
 印 `ndf-home.json` の形は、種類 `ndf-home`・形の版（整数。今は `1`）・ランダムな ID（UUID）・作った日（`YYYY-MM-DD`）の 4 つだけで、知らないキーがあれば印と認めない。秘密やサーバーの名前が紛れ込んだファイルを印として受けないためである。印を書くのは、最初のミッションのセッションの AI である（[作る順](../mission-work.md#作る順と子の-issue) の 3）。
 
@@ -116,9 +121,9 @@ sequenceDiagram
 | --- | --- | --- |
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、ndf-home のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
-| I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める。設定の控えの中身も渡さず、控えも読まない（[控えの状態](settings-backups.md#控えの状態)・[控えとの差分](settings-backups.md#控えとの差分)） | 同上。相談と push は `consultations.test.ts`、控えは `settings-backups.test.ts` と `settings-backup-get.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
+| I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める。設定の控えは、サーバーが中身を渡さず、コンテナも書く前に聞き直す。控えも読まない（[控えの状態](settings-backup.md#控えの状態)・[控えとの差分](settings-backup.md#控えとの差分)） | 同上。相談と push は `consultations.test.ts`、控えは `settings-backups.test.ts`・`settings-backup-get.test.ts`・`settings-backup-git.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)）。ミッションのセッションから公開と `internal` のリポジトリへは、本人が読んで確定した文だけを、API が照らしてから nd ランタイムへ 1 回だけ渡す（[GitHub の仲立ち](#github-の仲立ち)） | `handovers.test.ts`・`consultation-issue.test.ts`・`github-requests.test.ts`・`github-gate.test.ts` |
-| I43 | [控えのファイル](settings-backups.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、ログと操作の記録には出さない。[控えとの差分](settings-backups.md#控えとの差分) も、検査を通った項目だけを返す。リポジトリへの書き出しと取り込みの確定は、まだ作っていない | `settings-backup-get.test.ts`・`packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts` |
+| I43 | [控えのファイル](settings-backup.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、nd ランタイムも書く前に検査し直す。ログと操作の記録には出さない。[控えとの差分](settings-backup.md#控えとの差分) も、検査を通った項目だけを返す。取り込みの確定は、まだ無い | `settings-backup-get.test.ts`・`packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts`・`settings-backups-run.test.ts` |
 | I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
 | I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
 | I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
@@ -222,7 +227,7 @@ flowchart LR
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取り込むときにセッションのブランチを起こす（`consult-import` の 3 つ目の引数）。2 回目からは既定のブランチを `origin` へ取り込むだけで、セッションのブランチは進めない |
 | マージ | nd ランタイムが送った差分のコミットが前に指示したものと違えば、API が人の確定を待たずに `push` を指示する（[ndf-home のマージ](../mission-work.md#セッションとしてのミッションモード)）。nd ランタイムは `mission-push` で、コミットをセッションのブランチへ push し、既定のブランチへの Pull Request を作って（開いていればそれを使い）、マージのコミットでマージする。既定のブランチへは直に push しない。ただし既定のブランチの無い空のリポジトリでは、Pull Request を作れないので、最初のコミットで既定のブランチを作る |
 | 同時に進めたとき | マージは GitHub が作るので、ほかのセッションが先に既定のブランチを進めていても、互いの変更を上書きしない。ぶつかれば GitHub がマージせず、`push_conflict` で止めて既定のブランチを作業場所の `origin` へ取り込む。同じコミットはもう一度指示しない。AI は区切りの commit の前に `origin` の既定のブランチを `git merge` で取り込み、ぶつかった所は利用者に聞いてから commit する。次の区切りのコミットで、また指示する |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-containers.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 版 | [使える機能](runtime-update.md#使える機能の知らせ) に `mission` の無い nd ランタイムのマシンでは始めない（409 `runtime_outdated`）。前の版は、セッションのブランチを起こさず、`mission` の印も読めない |
@@ -277,7 +282,7 @@ sequenceDiagram
 | 1 回だけ出す | API は渡した印を先に書いてから、確定した文を nd ランタイムへ渡す。応答が途中で失われても渡し直さず、10 分たっても結果が無ければ「出せたか分からない」と見せる。二重に出すより、人が GitHub で確かめる方を選んだ |
 | 出す直前 | nd ランタイムが公開の範囲と数の ID を聞き直し、読んだときと違えば出さない（`repository_changed`） |
 | 上限と期限 | 答えていない依頼はセッションごとに 20 件まで。同じ依頼は 1 件にまとめる。行は、最後に変わってから 7 日で消え、許可もそこで切れる。会話を消すと一緒に消える |
-| 知らせ | 答えと結果を、[仕組みが組んだ文](machine-inputs.md#フロントから会話へ文を送る) として会話へ送る。出所は `github_request` |
+| 知らせ | 答えと結果を、[仕組みが組んだ文](machine-messages.md#フロントから会話へ文を送る) として会話へ送る。出所は `github_request` |
 
 受け入れた残り: 許可したリポジトリの、既定でないブランチへの上書きの push（force push）は見分けられない。`git push` の要求の中に、上書きかどうかの印が無いためである。守りたいブランチは、GitHub のブランチの保護で守る。
 
@@ -412,6 +417,6 @@ sequenceDiagram
 
 ## これから作るもの
 
-- [設定の控え](settings-backups.md) の書き出し・取り込みの確定・フロント
 - 相談に使うマシンの「使用するチーム」に、このチームを入れるか聞く手順と、会話を残す期間・学習への利用の設定の案内
 - 最後に開いたテーマを端末に覚え、ミッションのセッションの開始のページの「前回の続き」に出す（今は最後に触った順）
+- [ndf-home の控えと引継ぎ](settings-backup.md) の取り込みの確定とフロント

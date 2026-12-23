@@ -68,6 +68,8 @@ const pull = z.strictObject({
   repository: z.string(),
   changes: z.array(ndfRepositoryChange.omit({ expected: true })).max(NDF_PULL_CHANGES_MAX),
   dockerfile: z.enum(["write", "remove"]).optional(),
+  // プロジェクトに足したリポジトリの .ndf/ の用意
+  prepare: z.literal(true).optional(),
   state: z.enum([...ndfPullState.options, "expired"]),
   ...ndfPullOutcome,
   created_at: at,
@@ -112,7 +114,7 @@ const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof 
   updated_at: "2026-01-02T23:58:30.000Z",
   ...over,
 });
-// changes（ndf設定の値）と dockerfile（主リポジトリのプロジェクトの Dockerfile。session-images.md の「編集のしかた」）の、少なくともどちらかを変える
+// changes（ndf設定の値）と dockerfile（主リポジトリのプロジェクトの Dockerfile。project-images.md の「編集のしかた」）の、少なくともどちらかを変える
 const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });
@@ -141,7 +143,7 @@ export const NDF_SETTING_OPERATIONS = [
       normal: [one({ machine_id: MACHINE, repository_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { value: "200000", state: "pending" }), changeOf(1, {})], pulls: [pullOf(6, {})] })],
       edge: [
         one({ machine_id: MACHINE, repository_writable: false, user_values: [], user_problems: [], changes: [], pulls: [] }),
-        one({ machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" }), pullOf(9, { changes: [], dockerfile: "write", state: "conflict", number: null, dockerfile_conflict: { current: "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y graphviz\n" } })] }),
+        one({ machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" }), pullOf(9, { changes: [], dockerfile: "write", state: "conflict", number: null, dockerfile_conflict: { current: "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y graphviz\n" } }), pullOf(10, { changes: [], prepare: true })] }),
       ],
     },
   }),

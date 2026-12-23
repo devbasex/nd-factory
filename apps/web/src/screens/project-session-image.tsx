@@ -13,7 +13,7 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// プロジェクトの設定の「セッションのイメージ」（docs/nd-factory/detail/session-images.md の「編集のしかた」）。主リポジトリの .ndf/session.Dockerfile を、
+// プロジェクトの設定の「セッションのイメージ」（docs/nd-factory/detail/project-images.md の「編集のしかた」）。主リポジトリの .ndf/session.Dockerfile を、
 // ndf設定のリポジトリの変更と同じ経路（ndf_setting_pulls.create）で Pull Request にする。Pull Request は、持ち主の主リポジトリのセッションがある PC が作る。
 // 保存の前に、nd ランタイムが組み立ての前に打つものと同じ守りの検査を掛ける。戻せる操作なので、確かめのモーダルは出さない
 

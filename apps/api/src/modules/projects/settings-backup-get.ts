@@ -9,7 +9,7 @@ import { readCurrentSettings, SETTINGS_BACKUP_FILES } from "./settings-backup.ts
 import { type BackupItems, diffSettings, type Indexed, type SettingsBackupResult } from "./settings-backup-diff.ts";
 import { currentRepository } from "./work-repository.ts";
 
-// settings_backups.get。本人の ndf-home の設定の控えを読み、このサーバーの今の設定との差分を返す（docs/nd-factory/detail/settings-backups.md の
+// settings_backups.get。本人の ndf-home の設定の控えを読み、このサーバーの今の設定との差分を返す（docs/nd-factory/detail/settings-backup.md の
 // 「控えとの差分」）。DB には何も書かない。控えの中身と外した項目の値は、ログにも例外の文にも出さない
 
 type FileState = SettingsBackupResult["files"][number];

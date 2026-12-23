@@ -1,10 +1,13 @@
 import type { NdfPullResult } from "@nd-factory/contracts/machine-endpoint";
-import type { MachineRow, NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { authStatesCodec, type MachineRow, type NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
+import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { describe, expect, it } from "vitest";
 import { hasNdfSettingChanges, ndfSettingResultsCreate, ndfSettingsForMachine } from "../../src/modules/local/ndf-setting-changes.ts";
+import { prepareToCreate } from "../../src/modules/local/ndf-setting-pulls.ts";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
-import { delegation, human, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // ndf設定のリポジトリの変更（#752。detail/ndf-settings.md の「リポジトリの変更」）。キーの名前は作り物
 
@@ -89,7 +92,71 @@ describe("Pull Request にする変更", () => {
   });
 });
 
-// プロジェクトの Dockerfile（#1576。detail/session-images.md の「編集のしかた」）。リポジトリの変更と同じ行で PC へ渡す
+// プロジェクトに足したリポジトリの .ndf/ の用意（#1601。detail/ndf-settings.md の「.ndf/ の用意」）
+describe(".ndf/ の用意", () => {
+  const FEATURES = { runtime_features: ["repository_settings" as const, "repository_prepare" as const] };
+  const prepared = async (over: Parameters<typeof setup>[0] = FEATURES) => {
+    const s = await setup(over);
+    const github = (state: "ready" | "unset", machine_id = MCH) =>
+      s.w.table.seed("local", writeRow(authStatesCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id, items: [{ kind: "github", name: null, state, usage_percent: null, resets_at: null }], reported_at: new Date(s.w.now.ms).toISOString() }));
+    github("ready");
+    await writeAtomically(s.w.db, [prepareToCreate(s.w.clock, { userId: OWNER, projectId: PRJ, repository: "acme/Web" })]);
+    return { ...s, github };
+  };
+
+  it("持ち主の PC に渡し、Pull Request の番号を残して、マージまで追う", async () => {
+    const s = await prepared();
+    expect(await s.due()).toBe(true);
+    const handed = await s.hand();
+    expect(handed).toMatchObject({ enabled_team_ids: [TEAM], pulls: [{ team_id: TEAM, repository: "acme/Web", number: null, changes: [], prepare: true }] });
+    const id = handed!.pulls[0]!.change_id;
+    await s.report(id, { number: 42 });
+    expect((await s.get()).pulls).toMatchObject([{ change_id: id, repository: "acme/Web", prepare: true, state: "open", number: 42 }]);
+    expect(await s.due()).toBe(false);
+    s.w.now.ms += 61_000;
+    await s.w.read(human(OWNER), "ndf_settings.list", { machine_id: MCH, place: SES });
+    expect((await s.hand())?.pulls).toEqual([{ change_id: id, team_id: TEAM, repository: "acme/Web", number: 42, changes: [] }]);
+    await s.report(id, { state: "merged", number: 42 });
+    expect((await s.get()).pulls).toMatchObject([{ state: "merged" }]);
+  });
+
+  it("渡した PC のほかには渡さない", async () => {
+    const s = await prepared();
+    const other = { ...FEATURES, containers: "ready" as const, runtime_version: "2026.1216.2230" };
+    s.w.machine(MCH2, OWNER, other);
+    s.github("ready", MCH2);
+    const on = { machine_id: MCH2, user_id: OWNER, ...other };
+    expect(await hasNdfSettingChanges(s.w.db, on, s.w.now.ms)).toBe(true);
+    await s.hand();
+    expect(await hasNdfSettingChanges(s.w.db, on, s.w.now.ms)).toBe(false);
+    expect((await s.hand())?.pulls).toHaveLength(1);
+  });
+
+  it.each([
+    ["用意を知らない版の PC", { runtime_features: ["repository_settings" as const] }],
+    ["プロジェクトのチームに使用しない PC", { ...FEATURES, enabled_team_ids: [OTHER_TEAM] }],
+  ])("%sには渡さず、受け取れる PC を待つ", async (_name, over) => {
+    const s = await prepared(over);
+    expect([await s.due(), await s.hand(), (await s.get()).pulls[0]?.["state"]]).toEqual([false, undefined, "pending"]);
+  });
+
+  it("GitHub にログインするまで待ってから渡す", async () => {
+    const s = await prepared();
+    s.github("unset");
+    expect([await s.due(), await s.hand()]).toEqual([false, undefined]);
+    s.github("ready");
+    expect((await s.hand())?.pulls).toHaveLength(1);
+  });
+
+  it("渡す前にリポジトリの登録が外れたら、渡さずに閉じる", async () => {
+    const s = await prepared();
+    s.w.project(PRJ, OTHER_TEAM);
+    expect(await s.hand()).toBeUndefined();
+    expect((await s.get()).pulls).toMatchObject([{ state: "failed", problem: "repo_not_allowed" }]);
+  });
+});
+
+// プロジェクトの Dockerfile（#1576。detail/project-images.md の「編集のしかた」）。リポジトリの変更と同じ行で PC へ渡す
 describe("プロジェクトの Dockerfile", () => {
   const TEXT = "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
   const SEEN = "a".repeat(64);

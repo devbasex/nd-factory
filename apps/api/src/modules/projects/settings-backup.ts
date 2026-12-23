@@ -11,9 +11,9 @@ import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "./rows.ts";
 
-// 設定の控えの中身を DB から組む（docs/nd-factory/detail/settings-backups.md）。
+// 設定の控えの中身を DB から組む（docs/nd-factory/detail/settings-backup.md の「ndf-home の控えと引継ぎ」）。
 // 行をそのまま写さず、控えに入れると決めた列だけを選ぶ。シークレットは名前の行だけを読み、値の行を読まない。
-// 呼ぶのは、控えの中身をマシンへ渡す部品（../local/settings-backups.ts）と、控えとの差分を返す操作（settings-backup-get.ts）
+// 呼ぶのは、控えの中身をマシンへ渡す部品（../local/settings-backups.ts）と、控えとの差分を返す操作（settings-backup-get.ts）。GitHub へ書くのは nd ランタイム
 
 /** 控えのファイル 1 つ */
 export type BackupFileText = { readonly path: (typeof SETTINGS_BACKUP_PATHS)[SettingsBackupFile]; readonly text: string };

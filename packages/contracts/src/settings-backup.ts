@@ -7,7 +7,7 @@ import { valueRefusal } from "./secret-rules.ts";
 import { isSecretKey, secretShapeIn } from "./secret-shapes.ts";
 import { colorTheme, conversationLanguage, githubRepo, languageTag, timeZone, utcDateTime } from "./values.ts";
 
-// ndf-home の settings/ に置く、設定の控えのファイルの形と検査（docs/nd-factory/detail/settings-backups.md）。
+// ndf-home の settings/ に置く、設定の控えのファイルの形と検査（docs/nd-factory/detail/settings-backup.md の「ndf-home の控えと引継ぎ」）。
 // 正本はサーバーの DB で、控えは別のサーバーへ引き継ぐための写しである。書くときも読むときも同じ検査を通し、秘密の値・PC に固有の値・
 // メールアドレス・サーバーの URL・AWS の値を含む項目を外す（I43）。外した理由に、値は含めない
 

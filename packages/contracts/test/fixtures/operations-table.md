@@ -59,6 +59,7 @@
 | `documents.history` | `/v1/documents/history` | F38 | ツール | — | 読む（read） |
 | `ndf_homes.list` | `/v1/ndf_homes/list` | F43 | ツール | — | 読む（read） |
 | `work_repositories.create` | `/v1/work_repositories/create` | F43 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
+| `work_repositories.delete` | `/v1/work_repositories/delete` | F43 | 依頼と材料の読み出しだけ（`repositories.list`） | `human_only` | 書く |
 | `themes.list` | `/v1/themes/list` | F43 | ツール | — | 読む（read） |
 | `themes.get` | `/v1/themes/get` | F43 | ツール | — | 読む（read） |
 | `settings_backups.get` | `/v1/settings_backups/get` | F43 | ツール | — | 読む（read） |

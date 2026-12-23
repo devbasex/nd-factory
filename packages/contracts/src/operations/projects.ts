@@ -18,14 +18,14 @@ const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
 // projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 6 + 10 = 16 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// 6 + 10 = 16 件と、リポジトリごとの .ndf/ の用意の行の 1 + 10 = 11 件。repositories.add はリポジトリの行・プロジェクトの行・.ndf/ の用意の行・記録の行・冪等の済みの行の 5 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 5 × 17 + 2 = 87 件、repositories.add は 19 × 5 + 2 = 97 件
+// projects.create は 3 × 28 + 2 = 86 件、repositories.add は 16 × 6 + 2 = 98 件
 const SUB_REPOSITORIES_MAX = 10;
-const PROJECTS_CREATE_MAX_ITEMS = 5;
-const REPOSITORIES_ADD_MAX_ITEMS = 19;
+const PROJECTS_CREATE_MAX_ITEMS = 3;
+const REPOSITORIES_ADD_MAX_ITEMS = 16;
 
 // プロジェクトの名前（フロントの「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
@@ -38,7 +38,7 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
-  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/projects.md の「共有文書の置き場」）。決めていなければ null。
   // リポジトリを選ぶページが、登録できないものを選ぶ前に示すために読む
   shared_document_repository: githubRepo.nullable(),
 });
@@ -90,7 +90,7 @@ type RepositoryListRow = z.infer<typeof repositoryListRow>;
 export const READERS_MAX = 100;
 
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
-// （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
+// （docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
 const installationRow = z.strictObject({
   installation_id: z.int().min(1),
   team_id: idOf("team"),
@@ -277,10 +277,12 @@ const INCOMING: IncomingTransferRow = {
 };
 
 // 割り当ての移行の間と、資格情報の差し替えの保留の間は 409（I20）
-const TRANSFER_BLOCKED = [
+export const TRANSFER_BLOCKED = [
   { code: "project_transfer_in_progress", status: 409, when: "always" },
   { code: "credential_rotation_in_progress", status: 409, when: "always" },
 ] as const;
+
+export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always" } as const;
 
 // 移した後と取り下げた後の 1 件。見本のプロジェクトごとに、変えた後の行
 const transferred = (p: ProjectDetail, state: z.infer<typeof transferView>["state"]): ProjectDetail => ({
@@ -428,7 +430,7 @@ export const PROJECT_OPERATIONS = [
       edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [], private_repositories: [], readers: 100 }])],
     },
   }),
-  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。
   // start は取引を作り、App を入れる URL と、もう入れてある App を結ぶための認可の URL を返す。state はどちらの URL にも入っている
   human("github_installations.start", ["F5"], "github_installations.list", OWNER_ONLY_IDEMPOTENT, {
     item: z.strictObject({ team_id: idOf("team"), idempotency_key: uuidValue }),
@@ -623,7 +625,7 @@ export const PROJECT_OPERATIONS = [
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
     // 差し替えの途中・割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
-    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sessions_not_stopped", status: 409, when: "always" }],
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, SESSIONS_NOT_STOPPED],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   // 指せない理由は、プロジェクトに登録していないリポジトリ・GitHub App がそのリポジトリの Issue を読めない（App の権限か導入の範囲）・

@@ -245,9 +245,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
 // machine_stop はフロントから休ませる・戻す指示の受け取り（#1769。知らせない版のマシンには、指示を渡せない）。
 // runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
+// repository_prepare はプロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -571,7 +572,7 @@ export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(tru
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
-// language は、持ち主の対話の言語（選んでいなければフロントの表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）。
+// language は、持ち主の対話の言語（選んでいなければフロントの表示の言語）で、start にだけ付く（session-claude.md の「対話の言語」）。
 // force は、強制再起動・強制停止・強制削除の stop と delete にだけ付く。区切りを待たず、会話の ID と止めた実行の番号だけを残して止める（session-restarts.md の「止める前の支度と強制」）。
 // handover は、人が読んだ文と送信先と、そのときの公開の範囲（hand のときだけ）。同じ指示は 1 回だけ返し、返した後は texts をサーバーに残さない（work-repository.md の「既存のプロジェクトへ伝える」）
 export const handoverInstruction = z.strictObject({ repository: githubRepo, private: z.boolean(), texts: handoverTexts });
@@ -594,7 +595,7 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと。
-  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない
+  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional(), project_image: projectImageProblem.optional() }),
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
@@ -772,7 +773,7 @@ export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
 export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
 export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
-// セッションのコンテナの中の AI に伝える、短いセッション ID（session-containers.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
+// セッションのコンテナの中の AI に伝える、短いセッション ID（session-claude.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
 // 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
 export const SESSION_NUMBER_ENTRIES_MAX = 100;
 export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
@@ -782,7 +783,7 @@ export type SessionNumbers = z.infer<typeof sessionNumbers>;
 const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 
-// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（session-containers.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
+// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（session-claude.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
 // consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
 export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
@@ -920,8 +921,8 @@ export const ndfSettingsRequest = z.strictObject({});
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
-// 番号があれば、その Pull Request がまだ開いているかだけを確かめる
-export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
+// 番号があれば、その Pull Request がまだ開いているかだけを確かめる。prepare なら、.ndf/ の無いリポジトリへ、NDF に作らせた設定を足す
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional(), prepare: z.literal(true).optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。フロントから 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
@@ -1176,7 +1177,7 @@ export const sessionMessageResponse = z.strictObject({
 });
 export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
 
-// ---- 設定の控え（#2119。settings-backups.md の「控えの状態」） ----
+// ---- 設定の控え（#2119。settings-backup.md の「控えの状態」） ----
 
 export const settingsBackupGetRequest = z.strictObject({});
 // 書く中身。digest は中身の要約値で、結果に添えて返す。repository は ndf-home の今の名前。commit は、このサーバーが前に控えを書いたコミットで、
@@ -1193,7 +1194,7 @@ export const settingsBackupGetResponse = z.strictObject({ backup: settingsBackup
 export type SettingsBackupGetResponse = z.infer<typeof settingsBackupGetResponse>;
 
 const pullNumber = z.int().min(1);
-// written は既定のブランチへ入った（commit はそのコミット。リポジトリの控えが既に同じ中身なら、pull_number は null）、stopped はほかで変わっていたので Pull Request を開いたまま止めた。
+// written は既定のブランチへ入った（commit は、控えを書いたコミット。マージのコミットではない。リポジトリの控えが既に同じ中身なら、pull_number は null）、stopped はほかで変わっていたので Pull Request を開いたまま止めた。
 // 書けなかったときは送らない。待つ時間が過ぎると、サーバーがもう一度指示を出す
 export const settingsBackupUpdateRequest = z.strictObject({
   digest: sha256Hex,

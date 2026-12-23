@@ -27,7 +27,8 @@ type PanelKind = {
   // 会話の組か文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
-  sidebar?: true;
+  // icon はアクティビティバーの絵（24 x 24 の線の path）
+  sidebar?: { icon: string };
 };
 
 const ALL_WIDTHS: readonly DeviceWidth[] = ["phone", "tablet", "desktop"];
@@ -43,10 +44,10 @@ const CHAT_ROOM = 64;
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
-  session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: true },
-  // 作業場所と検索は、まだどこからも開けない
-  workspace: { title: "frame.panels.workspace", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: true },
-  search: { title: "frame.panels.search", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: true },
+  session: { title: "routes.home.title", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  // 作業場所と検索は中身がまだ無い。サイドバーには「これから作ります」を出し、パネルとしては開けない
+  workspace: { title: "frame.panels.workspace", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: null, widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false, one: "panel", content: true },
   documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
@@ -64,9 +65,9 @@ type PanelKinds = typeof PANEL_KINDS;
 export type PanelKindId = { [K in keyof PanelKinds]: PanelKinds[K]["draws"] extends null ? never : K }[keyof PanelKinds];
 
 /** サイドバーの中身の種類 */
-export type SideKindId = { [K in keyof PanelKinds]: PanelKinds[K] extends { sidebar: true } ? K : never }[keyof PanelKinds];
+export type SideKindId = { [K in keyof PanelKinds]: PanelKinds[K] extends { sidebar: object } ? K : never }[keyof PanelKinds];
 
-/** サイドバーの中身。種類の表の並びのまま @internal */
+/** サイドバーの中身。種類の表の並びのまま */
 export const SIDE_KINDS: readonly SideKindId[] = (Object.keys(PANEL_KINDS) as (keyof PanelKinds)[]).filter((id): id is SideKindId => "sidebar" in PANEL_KINDS[id]);
 
 export const isSideKind = (id: unknown): id is SideKindId => SIDE_KINDS.some((kind) => kind === id);
