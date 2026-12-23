@@ -55,7 +55,7 @@ const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => 
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
   if (go === undefined) return undefined;
-  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : "layout" in go ? `layout:${go.layout}` : `team:${go.teamList}`;
+  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : "side" in go ? `side:${go.side}` : "layout" in go ? `layout:${go.layout}` : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
@@ -231,16 +231,31 @@ describe("開いた面", () => {
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("新しいセッション");
     expect(host.querySelector('[data-part="new-session"]')).not.toBeNull();
   });
-  it("左ペインの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
+  it("サイドバーの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
-    expect([labels(true), labels(false), labels(null)]).toEqual([["左ペインを閉じる"], ["左ペインを開く"], []]);
+    expect([labels(true), labels(false), labels(null)]).toEqual([["サイドバーを畳む"], ["サイドバーを開く"], []]);
     const toggle = vi.fn();
-    const { host, input } = show(vi.fn(), { open: true, toggle });
+    const { host, input } = show(vi.fn(), { open: true, kind: "session", toggle, select: vi.fn() });
     click(host.querySelector('[data-nav="search"]'));
-    typeInto(input(), "左ペイン");
+    typeInto(input(), "サイドバーを畳む");
     press(input()!, "Enter");
     expect(toggle).toHaveBeenCalledOnce();
     expect(input()).toBeNull();
+  });
+  it("サイドバーの中身を選ぶと、その中身を出す。もう出している中身は畳まない。横に並べない幅（null）では出さない", () => {
+    const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => "side" in row.go).map((row) => row.label);
+    expect([labels(false), labels(null)]).toEqual([["サイドバー: セッション", "サイドバー: 作業場所", "サイドバー: 検索"], []]);
+    // open と今の中身・選ぶ中身・select に渡るもの
+    for (const [open, picked, selected] of [[true, "workspace", [["workspace"]]], [true, "session", []], [false, "session", [["session"]]]] as const) {
+      const select = vi.fn();
+      const { host, input } = show(vi.fn(), { open, kind: "session", toggle: vi.fn(), select });
+      click(host.querySelector('[data-nav="search"]'));
+      typeInto(input(), "サイドバー:");
+      click(host.querySelector(`[data-candidate="action:side-${picked}"]`));
+      expect(select.mock.calls).toEqual(selected);
+      expect(input()).toBeNull();
+      unmountAll();
+    }
   });
   it("初めの配置に戻すは、パネルの配置を描いている幅だけに出す", () => {
     const of = (layout: boolean) => all({ layout }).filter((row) => row.id === "action:reset-layout").map((row) => [row.label, toOf(row.id, all({ layout }))]);
