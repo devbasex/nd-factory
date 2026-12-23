@@ -59,7 +59,7 @@ flowchart LR
 
 | 置くもの | 中身 |
 | --- | --- |
-| 正本 | `packages/contracts/data/mission-scenarios/`。`.claude-plugin/plugin.json` と、Skill ごとの `skills/<ID>/SKILL.md` |
+| 正本 | `packages/contracts/data/mission-scenarios/`。プラグインの定義 `plugin.json`（`.claude-plugin/` の中）と、Skill ごとの `SKILL.md`（`skills/` の下の、ID を名前にしたフォルダの中） |
 | 生成物 | `npm run generate` が、一覧 `generated/mission-scenarios.json`（ID と、言語ごとの名前と説明。並びが順）と、ファイルの中身 `generated/mission-scenario-files.json` を作る。フロントに手順書の本文を束ねないよう、2 つに分ける。頭の値が足りない・日本語か英語の文が無い・ID がフォルダの名前と違う・順が重なるときは、生成を止める |
 | コンテナの中の置き場 | nd ランタイムが、始めるたびに Claude Code を起こす前に、`session.sh` の `mission-scenarios` を root で打って置く。フォルダもファイルも、だれにも書けない許可にする。ミッションのセッションでないかトグルが Off なら、前に置いたものを消す。プロジェクトのセッションでは何もしない |
 | `claude` の入口 | ミッションのセッションの会話で、置き場があるときだけ `--plugin-dir` を付ける。裏の実行と `claude plugin list` などのコマンドには付けない |
