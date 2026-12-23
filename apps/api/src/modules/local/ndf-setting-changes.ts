@@ -51,7 +51,7 @@ const expireAt = (ms: number): number => Math.floor(ms / 1000);
 
 // 所有PC の変更と、廃止したコンテナの変更（NDF_CHANGE_IN#）
 const readMachineChanges = async (db: Db, machineId: string): Promise<NdfChangeRow[]> => (await loadAll<NdfChangeRow>(db, ndfChangeCodec, `MACHINE#${machineId}`, "NDF_CHANGE", "local")).map((l) => l.row);
-const readUserSettings = async (db: Db, userId: string): Promise<NdfUserSettingsRow | null> => (await load<NdfUserSettingsRow>(db, ndfUserSettingsCodec, ndfUserSettingsKey({ user_id: userId }), "local"))?.row ?? null;
+export const readUserSettings = async (db: Db, userId: string): Promise<NdfUserSettingsRow | null> => (await load<NdfUserSettingsRow>(db, ndfUserSettingsCodec, ndfUserSettingsKey({ user_id: userId }), "local"))?.row ?? null;
 const readReceipt = async (db: Db, machineId: string): Promise<NdfUserReceiptRow | null> => (await load<NdfUserReceiptRow>(db, ndfUserReceiptCodec, ndfUserReceiptKey({ machine_id: machineId }), "local"))?.row ?? null;
 
 const isOpen = (row: NdfChangeRow, nowMs: number): boolean => (row.state === "pending" || row.state === "handed") && nowMs - Date.parse(row.created_at) < KEEP_MS;
