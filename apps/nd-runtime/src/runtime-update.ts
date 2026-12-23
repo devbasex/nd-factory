@@ -9,6 +9,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { type RuntimeManifest, verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
+import { download, type DownloadLimits } from "./download.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
 import { openLog } from "./logs.ts";
@@ -42,8 +43,7 @@ const NEXT_FILE = "nd-runtime.next.mjs";
 const PREVIOUS_FILE = "nd-runtime.previous.mjs";
 export const UPDATE_FILE = "update.json";
 
-const DOWNLOAD_TIMEOUT_MS = 60_000;
-const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
+const DOWNLOAD_LIMITS: DownloadLimits = { timeoutMs: 60_000, maxBytes: 32 * 1024 * 1024, redirect: "error" };
 /** 見張りが前の版へ戻すまでの長さ。常駐サービスの起こし直しの待ち（10 秒）と、最初のハートビートまでを十分に含む */
 const WATCH_STEP_MS = 5_000;
 const WATCH_STEPS = 60;
@@ -89,19 +89,6 @@ class UpdateFailure extends Error {
     super(problem);
     this.problem = problem;
   }
-}
-
-async function download(url: string, doFetch: typeof fetch): Promise<Uint8Array> {
-  const response = await doFetch(url, { redirect: "error", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  if (!response.ok || response.body === null) throw new Error(`状態 ${response.status}`);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > DOWNLOAD_MAX_BYTES) throw new Error("配布物が大きすぎる");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
 }
 
 export type RuntimeUpdaterDeps = {
@@ -195,7 +182,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     if (deps.container === undefined || !installed || release.version !== ctx.version) return;
     const manifest = await manifestOf(release);
     // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
-    await deps.container.update(manifest?.container, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), release.url).href, ctx.fetch ?? fetch));
+    await deps.container.update(manifest?.container, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), release.url).href, ctx.fetch ?? fetch, DOWNLOAD_LIMITS));
   };
 
   const install = async (release: RuntimeRelease): Promise<void> => {
@@ -209,7 +196,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     await report({ phase: "fetching", version });
     // 配布物は大きく、署名したマニフェストの SHA-256 で確かめるので、横断の部品の callHttp（JSON の要求）を通さない
     // eslint-disable-next-line no-restricted-globals -- 上の理由
-    const content = await download(release.url, ctx.fetch ?? fetch).catch(() => {
+    const content = await download(release.url, ctx.fetch ?? fetch, DOWNLOAD_LIMITS).catch(() => {
       throw new UpdateFailure("fetch_failed");
     });
     await report({ phase: "verifying", version });
