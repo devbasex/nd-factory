@@ -59,6 +59,8 @@ import { DOCK_KINDS } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { GithubRequests } from "./github-requests.tsx";
+import { SettingPlans } from "./setting-plans.tsx";
+import type { DisplaySettings } from "../me.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
@@ -616,10 +618,10 @@ function openedRun(search: string): { repo: string; issue: number } | null {
   return repo === null || issue === undefined ? null : { repo, issue: Number(issue) };
 }
 
-type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null };
+type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
-export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
+export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings }: LocalSessionProps) {
   const { t } = useI18n();
   // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む（screens/frame/panel-layout.tsx の ChatSlot）
   const tab = useContext(SessionTabContext);
@@ -729,6 +731,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       choose: (text) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids }, "local.safety.sent"),
     };
   }, [answers, stopped, s.inputs, online, action, machineId, containerId, currentId]);
+  // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
+  const [planKey, setPlanKey] = useState("");
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
@@ -1198,7 +1202,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
                 dataState="messages"
-                followKey={tailKeys === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys}`}
+                followKey={tailKeys === "" && planKey === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys} ${planKey}`}
                 onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
@@ -1246,6 +1250,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
+                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} onShown={setPlanKey} onSettings={onSettings} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
               </ConversationFlow>
@@ -1316,7 +1321,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 }
 
 /** ルートの値から R17 のページを組む */
-export function LocalSessionScreen({ client, io, frame, self, params }: RouteScreenProps<"R17">) {
+export function LocalSessionScreen({ client, io, frame, self, params, onSettings }: RouteScreenProps<"R17"> & Pick<LocalSessionProps, "onSettings">) {
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";
   const sessionId = params["sessionId"] ?? "";
@@ -1329,5 +1334,5 @@ export function LocalSessionScreen({ client, io, frame, self, params }: RouteScr
       </>
     );
   }
-  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} />;
+  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} onSettings={onSettings} />;
 }

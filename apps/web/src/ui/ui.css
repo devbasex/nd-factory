@@ -2371,6 +2371,18 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
 }
+/* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
+.nd-setting-plans {
+  min-inline-size: 0;
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+.nd-setting-change {
+  padding-block: var(--space-2);
+}
 /* 押せる範囲は決めた大きさのまま、見える印だけを文字に合わせた大きさにする */
 input:is([type="checkbox"], [type="radio"]) {
   appearance: none;

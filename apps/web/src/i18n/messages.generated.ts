@@ -29,6 +29,7 @@ import enLocalRender from "./messages/en/local/render.json";
 import enLocalSafety from "./messages/en/local/safety.json";
 import enLocalSessionActions from "./messages/en/local/session-actions.json";
 import enLocalSession from "./messages/en/local/session.json";
+import enLocalSettingPlans from "./messages/en/local/setting-plans.json";
 import enLocalStart from "./messages/en/local/start.json";
 import enLocalStatus from "./messages/en/local/status.json";
 import enLocalVerify from "./messages/en/local/verify.json";
@@ -88,6 +89,7 @@ import jaLocalRender from "./messages/ja/local/render.json";
 import jaLocalSafety from "./messages/ja/local/safety.json";
 import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
 import jaLocalSession from "./messages/ja/local/session.json";
+import jaLocalSettingPlans from "./messages/ja/local/setting-plans.json";
 import jaLocalStart from "./messages/ja/local/start.json";
 import jaLocalStatus from "./messages/ja/local/status.json";
 import jaLocalVerify from "./messages/ja/local/verify.json";
@@ -149,6 +151,7 @@ export const en = {
   ...enLocalSafety,
   ...enLocalSessionActions,
   ...enLocalSession,
+  ...enLocalSettingPlans,
   ...enLocalStart,
   ...enLocalStatus,
   ...enLocalVerify,
@@ -237,6 +240,7 @@ export const en = {
     ...enLocalSafety["local"],
     ...enLocalSessionActions["local"],
     ...enLocalSession["local"],
+    ...enLocalSettingPlans["local"],
     ...enLocalStart["local"],
     ...enLocalStatus["local"],
     ...enLocalVerify["local"],
@@ -304,6 +308,7 @@ export const ja = {
   ...jaLocalSafety,
   ...jaLocalSessionActions,
   ...jaLocalSession,
+  ...jaLocalSettingPlans,
   ...jaLocalStart,
   ...jaLocalStatus,
   ...jaLocalVerify,
@@ -392,6 +397,7 @@ export const ja = {
     ...jaLocalSafety["local"],
     ...jaLocalSessionActions["local"],
     ...jaLocalSession["local"],
+    ...jaLocalSettingPlans["local"],
     ...jaLocalStart["local"],
     ...jaLocalStatus["local"],
     ...jaLocalVerify["local"],

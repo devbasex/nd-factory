@@ -386,6 +386,11 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
+// 手元の会話。設定の案でアカウントの言語などが変わったら、フロント全体へ反映する
+function SessionBody(props: RouteScreenProps<"R17">) {
+  return <LocalSessionScreen {...props} onSettings={useContext(SettingsContext)} />;
+}
+
 // アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
 // 本番は、今のログインの連携の解除とサインアウトを、起動が渡したサインアウトの部品で行う
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
@@ -427,7 +432,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R9: (p) => <TeamRoute {...p} />,
   R14: (p) => <MeRoute {...p} />,
   R16: (p) => <ApprovalsRoute {...p} />,
-  R17: routed("R17", LocalSessionScreen),
+  R17: routed("R17", SessionBody),
   R18: (p) => <SetupRoute {...p} />,
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
@@ -542,11 +547,13 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
+  // URL の会話（SessionBody）と同じく、設定の案の変更をフロント全体へ反映する
+  const onSettings = useContext(SettingsContext);
   const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
   const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onSettings={onSettings} />}
     </GuardedScreen>
   );
 }
