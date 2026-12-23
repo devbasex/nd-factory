@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { createRuntimeRig } from "./support/nd-runtime.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1934。docs/nd-factory/detail/api.md の「設定の案」）。
@@ -123,6 +124,44 @@ test("AI が書いた案を読み、名前を直し、選んだ変更だけを�
   ]);
   // 選ばなかった変更は案のまま残る
   await expect(card(page).locator('[data-change="machine_concurrency"]')).toHaveAttribute("data-state", "open");
+});
+
+test("コンテナの中の nd-settings で出した案が、nd ランタイムを通って会話の末尾のカードに出て、確定できる。権限の無い案は、理由がコマンドに出て、カードは出ない（#2078）", async ({ page }) => {
+  // nd ランタイムの子プロセスを何度も起こすので、既定の 30 秒より長く待つ
+  test.setTimeout(90_000);
+  const state: State = { plans: [] };
+  // サーバーの代わり: チームの名前の変更だけを、持ち主でないとして断る。ほかは案の行に写す
+  const rig = await createRuntimeRig({
+    id: SESSION,
+    answer: ({ changes }) => {
+      const refused = changes.findIndex((change) => change.kind === "team_rename");
+      if (refused !== -1) return { result: "refused", reason: "role_insufficient", index: refused };
+      state.plans = [planOf(PLAN, changes.map((change) => entry(change, { before: change.kind === "account" ? { display_name: "acme-dev" } : change.kind === "machine_concurrency" ? { container: 2, machine: null } : {} })))];
+      return { result: "planned", plan_id: PLAN };
+    },
+  });
+  try {
+    await rig.start();
+    const w = await open(page, state);
+    const refused = await rig.runSettings("plan", { changes: [{ kind: "team_rename", team_id: TEAM, name: "acme-lab" }] });
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("持ち主ではない");
+    await expect(card(page)).toHaveCount(0);
+
+    const changes = [TEAM_CREATE, PROJECT_CREATE, { kind: "account", display_name: "acme-owner" }, CONCURRENCY];
+    const planned = await rig.runSettings("plan", { changes });
+    expect(planned).toMatchObject({ code: 0, err: "" });
+    expect(planned.out).toContain("確定するまで何も変わりません");
+    expect(rig.settingPlans.at(-1)).toEqual({ session_id: SESSION, changes });
+    // カードは 5 秒ごとに読み直す
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+    expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+    await card(page).getByRole("button", { name: "確定する（4 件）" }).click();
+    await expect(card(page)).toContainText("設定を変更しました");
+    expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual(changes);
+  } finally {
+    await rig.close();
+  }
 });
 
 test("チームの作成・GitHub App の接続・プロジェクトの作成を、会話のカードだけをたどって終えられる。GitHub から戻った後は、済んだ手順をやり直さずに続きから進む", async ({ page }) => {
