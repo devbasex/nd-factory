@@ -28,11 +28,12 @@ export function createPrivateRepositoryCheck(github: GithubApp | null, log: Logg
   };
 }
 
-const rowsOf = async (db: Db, holderId: string): Promise<SecretRow[]> => (await loadAll(db, secretCodec, secretKey({ holder_id: holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row);
+/** 置き場 1 つのシークレットの行。値は読まない */
+export const secretRowsOf = async (db: Db, holderId: string): Promise<SecretRow[]> => (await loadAll(db, secretCodec, secretKey({ holder_id: holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row);
 
 /** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行と、前のチームが登録した行は含めない */
 export async function readSessionSecrets(db: Db, { userId, projectId, teamId }: SessionOwner): Promise<SessionSecret[]> {
-  const [user, project, team] = await Promise.all([userId === null ? [] : rowsOf(db, userId), rowsOf(db, projectId), rowsOf(db, teamId)]);
+  const [user, project, team] = await Promise.all([userId === null ? [] : secretRowsOf(db, userId), secretRowsOf(db, projectId), secretRowsOf(db, teamId)]);
   const selected = (row: SecretRow) => row.project_ids?.includes(projectId) === true;
   return [
     ...user.filter(selected).map((row) => ({ holder: "user" as const, row })),
