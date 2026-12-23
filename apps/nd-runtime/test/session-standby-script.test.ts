@@ -27,6 +27,7 @@ beforeEach(async () => {
   const ndf = `#!/bin/sh
 echo "$*" >> "${root}/ndf.log"
 case "$*" in
+  "--version") echo "ndf 12.7.0" ;;
   "supervisor --status") cat "${root}/supervisor.json" ;;
   "run --status") cat "${root}/runs.json" ;;
   "relay ls") cat "${root}/relay.json" ;;
@@ -195,7 +196,7 @@ describe("待機モードから戻す（#1568）", () => {
     expect(butler).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("supervisor --detach")).toBeGreaterThan(butler);
     // 計画が流す工程の AI の運用上限も、オーガナイザーと同じ（#1900）
-    expect(await readFile(join(root, "supervisor-limit"), "utf8")).toBe("350000");
+    expect(await readFile(join(root, "supervisor-limit"), "utf8")).toBe("450000");
     // 人が中断していなかったので、中断を書かない
     expect(calls).not.toContain("supervisor --pause");
   });
