@@ -76,6 +76,13 @@ export const SIDE_KINDS: readonly SideKindId[] = (Object.keys(PANEL_KINDS) as Pa
 
 export const isSideKind = (id: unknown): id is SideKindId => SIDE_KINDS.some((kind) => kind === id);
 
+/** スマートフォンの幅で、下端の帯から 1 つで開く中身（docs/nd-factory/panel-layout.md の「幅ごとの形」） */
+export const BAND_KINDS = ["session", "workspace"] as const satisfies readonly SideKindId[];
+export type BandKind = (typeof BAND_KINDS)[number];
+
+/** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
+export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
+
 /** サイドバーに出す中身。選んだ中身を別の組へ動かしていれば、残りの初めの 1 つ。すべて動かしていれば null */
 export const shownSideKind = (kind: SideKindId, moved: readonly SideKindId[]): SideKindId | null => [kind, ...SIDE_KINDS].find((id) => !moved.includes(id)) ?? null;
 

@@ -74,7 +74,7 @@ test("ミッションモードを選ぶと、リポジトリとブランチの�
 
   // スマートフォンの幅では、会話を開くとセッションの一覧が隠れるので、一覧へ戻ってから開く
   const toList = async () => {
-    if (page.viewportSize()!.width < 640 && new URL(page.url()).pathname.startsWith("/m/")) await page.getByRole("link", { name: "セッションの一覧" }).click();
+    if (page.viewportSize()!.width < 640 && new URL(page.url()).pathname.startsWith("/m/")) await page.locator('[data-nav="list"]').click();
   };
   const open = async () => {
     await toList();

@@ -327,7 +327,7 @@ test("再起動が進まないとき、待っている理由と強制への切�
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
   expect(sent(world, "stop")).toEqual([]);
 
-  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator('[data-nav="list"]').click();
   const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
   await row.getByRole("button", { name: "acme-organizer の操作" }).click();
   const top = async (name: string) => (await row.getByRole("button", { name, exact: true }).boundingBox())?.y ?? Number.NaN;
@@ -586,7 +586,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
 test("一覧の行からも、停止・再開・削除ができる", async ({ page }) => {
   const world = await openTalk(page);
   // 狭い幅では、一覧は最初のページにある
-  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
+  if ((page.viewportSize()?.width ?? 0) < 768) await page.locator('[data-nav="list"]').click();
   const row = page.locator(`.nd-sessions [data-local-session="claude-1"]`);
   const actions = row.getByRole("button", { name: "acme-organizer の操作" });
   await actions.click();
@@ -827,7 +827,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
 
   test("左の一覧の行でも、同じ部品の同じ形で並ぶ", async ({ page }) => {
     await openTalk(page, (at) => become(at, { short_id: 12 }));
-    if (page.viewportSize()!.width < 768) await page.locator(".nd-to-list").click();
+    if (page.viewportSize()!.width < 768) await page.locator('[data-nav="list"]').click();
     const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
     await row.getByRole("button", { name: "acme-organizer の操作" }).click();
     const panel = row.locator(".nd-menu-panel");
