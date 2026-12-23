@@ -752,6 +752,13 @@ export class AppStack extends Stack {
     const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(fn);
 
+    // 前のエディターのオリジンの置き場。空で、だれも使わない。データを持つ種類の資源を消す反映は直前の検査が止めるので、消す経路ができるまで残す（#1982）
+    new Bucket(this, "EditorBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
       stage.grantManagementApiAccess(user);
