@@ -20,6 +20,7 @@ import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVers
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
+import { humanContextOf } from "../operate.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
 import { cloudDeliveries } from "../local/session-clouds.ts";
@@ -307,16 +308,7 @@ export function createTransferRegister(deps: SecretModuleDeps): TransferRegister
   const update = updateHandler(deps);
   return async (db, clock, userId, { target, kind, value }) => {
     if ((target.holder === "team") !== (target.team_id !== null)) return refusedAs("not_found");
-    const ctx: HandlerContext = {
-      principal: { kind: "human", userId, cognitoSub: "", sessionId: "", boundAuthTime: "", authTime: 0 },
-      authz: { decision: "allow", projectId: null, role: null },
-      clock,
-      db,
-      sessionRevokedAt: null,
-      checkRequester: (async () => false) as HandlerContext["checkRequester"],
-      attemptId: newId("aud", clock),
-      requestScope: new Map(),
-    };
+    const ctx = humanContextOf(db, clock, userId);
     const holder = target.team_id === null ? { holder: "user" as const } : { holder: "team" as const, team_id: target.team_id };
     const settings = { kind, delivery: target.delivery, project_ids: target.project_ids, value };
     let output = await create({ ...holder, name: target.name, ...settings }, ctx);

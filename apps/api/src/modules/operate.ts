@@ -2,7 +2,10 @@ import { isPending } from "@nd-factory/contracts/operation";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import { operationByName, type OperationName } from "@nd-factory/contracts/operations";
 import { authorize, type ConfirmationStage, type ScopeReader } from "@nd-factory/core/authorize";
+import type { Clock } from "@nd-factory/core/clock";
+import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newId } from "@nd-factory/core/ids";
 
 // サーバーの中から、フロントがふだん呼ぶ操作を、同じ形の検証・同じ認可・同じハンドラーで呼ぶ（docs/nd-factory/detail/api.md の「設定の案」）。
 // 書き込みは返すだけで、確定するのは呼び手である
@@ -25,3 +28,21 @@ export function createOperate(deps: { readonly scope: ScopeReader; readonly stag
     return handler(parsed.data, { ...ctx, authz });
   };
 }
+
+/** 本人として操作のハンドラーを呼ぶときの文脈。人の要求を持たないので、外へ働きかける直前の要求元の照合（checkRequester）は通さない */
+export const humanContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({
+  principal: { kind: "human", userId, cognitoSub: "", sessionId: "", boundAuthTime: "", authTime: 0 },
+  authz: { decision: "allow", projectId: null, role: null },
+  clock,
+  db,
+  sessionRevokedAt: null,
+  checkRequester: (async () => false) as HandlerContext["checkRequester"],
+  attemptId: newId("aud", clock),
+  requestScope: new Map(),
+});
+
+const PLANNING = Symbol("operate.planning");
+
+/** 設定の案を受けるときの文脈。確定ではないので、呼ばれた操作は、この関数で確かめられないことを確定のときに任せてよい */
+export const planningContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({ ...humanContextOf(db, clock, userId), requestScope: new Map([[PLANNING, true]]) });
+export const isPlanning = (ctx: HandlerContext): boolean => ctx.requestScope.get(PLANNING) === true;
