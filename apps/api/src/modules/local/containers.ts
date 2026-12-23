@@ -48,7 +48,7 @@ import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
 import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
@@ -372,6 +372,8 @@ type Resumable = { readonly can: Startable; readonly secretIds: readonly string[
 
 // 再開してよいかの照らし（席・プロジェクト・使用するチーム・相談の決まり・渡すシークレットとクラウド）。再開と再起動で同じものを通す
 async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow, row: SessionContainerRow, item: ChangeItem): Promise<Resumable | HandlerOutput> {
+  // 登録を解除した ndf-home のセッション。会話は読めるので、再開できない理由を返す
+  if ((await loadProject(ctx.db, row.project_id))?.row.current_team_id === undefined && (await isWorkSession(ctx.db, row))) return refuse(409, "work_repository_removed");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const materials = item.materials ?? row.consultation?.materials ?? [];

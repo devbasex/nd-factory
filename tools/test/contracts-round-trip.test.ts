@@ -241,8 +241,8 @@ const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
 const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
-/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
-const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
+/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携の 12 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
+const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "work_repositories.delete", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {

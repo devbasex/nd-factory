@@ -5,8 +5,8 @@ import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { commitSha, githubRepo, repoPath } from "../values.ts";
 import { at } from "./fields.ts";
-import { OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
-import { PRIMARY_TAKEN, REPOSITORY_IS_DOCUMENT_PLACE } from "./projects.ts";
+import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { PRIMARY_TAKEN, REPOSITORY_IS_DOCUMENT_PLACE, SESSIONS_NOT_STOPPED, TRANSFER_BLOCKED } from "./projects.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F43: 仕事のリポジトリの登録と、テーマを読む操作（docs/nd-factory/detail/work-repository.md）。
@@ -153,6 +153,14 @@ export const THEME_OPERATIONS = [
     ],
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     examples: { normal: [one({ project_id: PROJECT_A, team_id: `team_${uuid(0xa001)}` })], edge: [] },
+  }),
+  // 登録を外す。プロジェクトを永久にアーカイブし、GitHub のリポジトリには何もしない。repo_id は、操作の記録に残すために受け、今の登録と違えば断る
+  human("work_repositories.delete", ["F43"], "repositories.list", { ...OWNER_ONLY, auditKeys: ["project_id", "repo_id"] }, {
+    item: z.strictObject({ project_id: idOf("prj"), repo_id: idOf("repo") }),
+    sameTarget: ["project_id"],
+    reasons: [...TRANSFER_BLOCKED, SESSIONS_NOT_STOPPED],
+    result: okItem(z.strictObject({ project_id: idOf("prj") })),
+    examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   read("themes.list", ["F43"], {
     item: z.strictObject({ project_id: idOf("prj") }),

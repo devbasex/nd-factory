@@ -23,6 +23,8 @@ export const sessionContainerState = z.enum(["preparing", "running", "stopping",
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
+/** まだ動いているかもしれないセッションか。準備中と止めている途中のほか、止めるか消すのに失敗したものを含む。プロジェクトのアーカイブと ndf-home の登録の解除を断る */
+export const isContainerActive = ({ state, step }: { readonly state: SessionContainerState; readonly step: string | null }): boolean => (state === "failed" ? step === "stop" || step === "delete" : state !== "stopped");
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（session-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
 // sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
 // 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）

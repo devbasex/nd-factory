@@ -1,4 +1,4 @@
-import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isContainerActive, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { ProjectRow } from "@nd-factory/contracts/rows/projects";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -12,18 +12,13 @@ import { stopWrites } from "./containers.ts";
 
 // プロジェクトのセッション。割り当てを移す操作と、プロジェクトを永久にアーカイブする操作が使う（docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」）
 
-const ACTIVE: ReadonlySet<SessionContainerRow["state"]> = new Set(["preparing", "resuming", "running", "stopping", "deleting"]);
-
-// 止めるか消すのに失敗したコンテナは、まだ動いているかもしれない
-const isActive = (row: SessionContainerRow): boolean => ACTIVE.has(row.state) || (row.state === "failed" && (row.step === "stop" || row.step === "delete"));
-
 /** 今のチームの人のマシンで動いている（準備中と止めている途中を含む）、プロジェクトのセッション */
 export async function activeSessions(db: Db, project: Pick<ProjectRow, "project_id" | "current_team_id">): Promise<SessionContainerRow[]> {
   if (project.current_team_id === undefined) return [];
   const seats = await readTeamSeats(db, project.current_team_id as Id<"team">);
   const machines = (await Promise.all(seats.map((s) => readOwnerMachines(db, s.row.user_id as Id<"usr">)))).flat();
   const rows = await Promise.all(machines.map((m) => readContainers(db, m.machine_id)));
-  return rows.flat().filter((row) => row.project_id === project.project_id && isActive(row));
+  return rows.flat().filter((row) => row.project_id === project.project_id && isContainerActive(row));
 }
 
 /** 割り当てを移すプロジェクトのセッションに、止める指示を出す。何度呼んでも同じ結果になり、並んだ書き込みに外れた分は定期の処理の次の回が続ける */
