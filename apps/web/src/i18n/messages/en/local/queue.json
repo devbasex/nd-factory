@@ -40,6 +40,7 @@
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting a decision",
+        "continuing": "Waiting to continue",
         "approval_held": "Before approval (waiting for conflicts or other problems to be fixed)",
         "human_work": "Awaiting post-merge checks",
         "waiting_on": "Waiting for start conditions",
@@ -83,6 +84,17 @@
         "unhandledNote": "Asked the butler and organizer, but the failure was not handled",
         "history": "History",
         "asked": "Asked {{who}}"
+      },
+      "ask": {
+        "approval": "Waiting for your approval",
+        "question": "Waiting for your answer to a question",
+        "verification": "Waiting for your answer to a verification request",
+        "openApproval": "Open the approval",
+        "openQuestion": "Open the question",
+        "openVerification": "Open the verification request",
+        "triaging": "Being checked by {{who}}",
+        "answered": "Your answer was received. Waiting for the run to continue",
+        "unknown": "Waiting for the run to continue"
       },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",

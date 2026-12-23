@@ -14,6 +14,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { isOpenAsk } from "./queue-ask.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
 import { type MaterialPanel, panelOfGate, withPanel } from "./side-panel.tsx";
 
@@ -26,6 +27,8 @@ type SessionRow = ListRow<"local_sessions.list">;
 export type SessionApprovals = {
   // この会話で、人が今答えられる待っている依頼。待ち始めた古い順。「承認待ち・問い合わせ」と同じく answerable が偽のものを外す（#1714）
   waiting: readonly ApprovalRow[];
+  // この会話で待っている依頼のすべて。今は答えられないもの（オーガナイザーが先に捌いているものなど）も含む。進捗が「判断待ち」のわけを分けるのに使う（#2095）
+  asks: readonly ApprovalRow[];
   // 読み直す。横の資料で答えが確定したときに呼ぶ
   reload: () => void;
 };
@@ -61,15 +64,16 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   }, [listed, reload]);
 
   const rows = valueOf(read);
-  return { waiting: sessionWaiting(rows ?? [], session), reload };
+  const asks = sessionAsks(rows ?? [], session);
+  return { waiting: asks.filter(isOpenAsk), asks, reload };
 }
 
 /**
- * この会話で、人が今答えられる待っている依頼。待ち始めた古い順。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。
- * 「承認待ち・問い合わせ」（bell-items.ts の openApprovals）と同じく、API の判定 answerable が偽のものを数えない。前の版の写しは answerable を持たない
+ * この会話で待っている依頼。待ち始めた古い順。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。
+ * 回答待ちに数えるのは、「承認待ち・問い合わせ」（bell-items.ts の openApprovals）と同じく、API の判定 answerable が偽でないもの（isOpenAsk）だけ
  */
-function sessionWaiting(rows: readonly ApprovalRow[], session: Pick<SessionRow, "machine_id" | "container_id"> | null): ApprovalRow[] {
-  const byId = new Map(rows.filter((row) => row.state === "waiting" && row.answerable !== false && session !== null && isAtSession(row.place, session)).map((row) => [row.approval_id, row]));
+function sessionAsks(rows: readonly ApprovalRow[], session: Pick<SessionRow, "machine_id" | "container_id"> | null): ApprovalRow[] {
+  const byId = new Map(rows.filter((row) => row.state === "waiting" && session !== null && isAtSession(row.place, session)).map((row) => [row.approval_id, row]));
   return [...byId.values()].sort((a, b) => (a.waiting_since ?? "").localeCompare(b.waiting_since ?? ""));
 }
 
@@ -138,12 +142,12 @@ export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]
   );
 }
 
-/** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail はフロントから始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
-export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
+/** 実行の詳細のパネル。その実行の承認待ちの行を添える。repository はその実行のリポジトリ（repositoryOfRun）、detail はフロントから始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
+export function RunPanel({ waiting, repository, detail }: { waiting: readonly ApprovalRow[]; repository: string | null; detail: ReactNode | null }) {
   const { t } = useI18n();
   const params = new URLSearchParams(usePlace().search);
   const issue = params.get("issue");
-  const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, params.get("repo"), Number(issue)));
+  const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, repository, Number(issue)));
   return (
     <>
       {own.length === 0 ? null : <WaitingRows rows={own} />}

@@ -33,7 +33,7 @@ function worldOf(detail: Row = MERGE): LocalWorld {
       {
         machine_id: MACHINE,
         session_id: CONTAINER,
-        queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [{ kind: "issue", repo: "api", name: "#34", result: "asking", reason: null, title: null, position: null, waits: null }], runs: [{ repo: "api", issue: 34, result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", steps: null }] },
+        queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [{ kind: "issue", repo: "api", github: "acme/api", name: "#34", result: "asking", reason: null, title: null, position: null, waits: null }], runs: [{ repo: "api", github: "acme/api", issue: 34, result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", steps: null }] },
         received_at: "2026-01-02T00:00:00.000Z",
       },
     ]),
@@ -86,13 +86,12 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
     await expect(panel(page).locator('[data-part="merge-line"]')).toHaveText(/^main へ · [0-9a-f]{7}$/);
     expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "含まれる Pull Request"]);
   };
-  // 進捗には承認待ち・問い合わせの枠も「回答する」も置かず、計画の行は判断待ちの状態だけを出す（#1432）。行から、資料を添えた実行の詳細へ進む
+  // 進捗には承認待ち・問い合わせの枠を置かず（#1432）、Issue の行に「回答する」を添える（#2095）。行から、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
   await expect(queue.locator('section[data-card="ci_merge"]')).toHaveCount(1);
-  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveCount(0);
-  await expect(queue.locator('[data-entry="api/#34"] [data-line="state"]')).toHaveText("判断待ち");
-  await queue.getByRole("link", { name: /^#34/ }).click();
+  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
+  await queue.locator('[data-entry="api/#34"] a.nd-run-line').click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
 
@@ -101,6 +100,30 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
   await page.goto(`/p/${String(MERGE["project_id"])}/approvals/${ID}?notice=${notice}`);
   await same();
   await expect.poll(() => world.calls.some((c) => c.name === "notices.mark_read" && c.item["notice_id"] === notice)).toBe(true);
+});
+
+test("実行の詳細の「承認待ちの詳細を開く」を押すと、「承認待ち・問い合わせ」のその行が開く。答えられる行が無くなれば、リンクも「承認を待っている」も出さない（#2095）", async ({ page }) => {
+  const world = worldOf();
+  const [queue] = (world.replies["session_queues.list"] as { items: { queue: { items: Row[]; runs: Row[] } }[] }).items;
+  // 計画に行が無く、実行の記録だけが承認を待つ理由のまま残る形
+  queue!.queue.items = [];
+  queue!.queue.runs[0]!["reason"] = "本番へのマージの承認を待っている";
+  await open(page, world, `${SESSION}?panel=run&repo=api&issue=34`);
+  const run = page.getByRole("complementary", { name: "実行の詳細" });
+  const ask = run.locator('[data-part="run-ask"]');
+  await expect(ask).toContainText("承認を待っています");
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await ask.getByRole("link", { name: "承認待ちの詳細を開く" }).click();
+  await expect(page).toHaveURL(`/approvals?item=approval%3A${ID}`);
+  await expect(page.locator('main [data-part="detail"]')).toContainText("請求の API の本番へのマージ");
+
+  world.replies["approvals.list"] = listOf([]);
+  await page.goto(`${SESSION}?panel=run&repo=api&issue=34`);
+  await expect(ask).toHaveText("実行の続きが始まるのを待っています");
+  await expect(ask.getByRole("link")).toHaveCount(0);
+  await expect(run).not.toContainText("承認を待っている");
 });
 
 test("見出しのタブで、承認資料から進捗へ移り、同じ資料へ戻れる。実行の詳細でも同じ（#1149）", async ({ page }) => {
@@ -131,7 +154,7 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
 
   // 実行の詳細を開くと、資料のタブは実行の詳細に替わる
   if ((await asked.getAttribute("open")) === null) await asked.locator("summary").click();
-  await queue.getByRole("link", { name: /^#34/ }).click();
+  await queue.locator('[data-entry="api/#34"] a.nd-run-line').click();
   const runUrl = page.url();
   await expect(tabs.getByRole("tab")).toHaveText(["進捗", "実行の詳細"]);
   await tab("進捗").click();

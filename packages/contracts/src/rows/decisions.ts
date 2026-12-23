@@ -224,6 +224,9 @@ export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler"
 /** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
 export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
 
+/** 期限の前で、今捌いている者。人へ出したか期限を過ぎていれば null */
+export const triagedBy = (row: TriageFacts, nowMs: number): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
+
 /** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
 export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
   if (isTriaging(row)) return isHeld(row, nowMs) ? null : "timed_out";

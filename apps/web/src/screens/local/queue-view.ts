@@ -570,6 +570,13 @@ export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known:
   return new Set(found.map((repo) => repo.toLowerCase())).size === 1 ? found[0]! : null;
 }
 
+/** 実行の詳細の URL の repo（キューの行のリポジトリの名前。無いか `-` ならセッションのリポジトリ）の、GitHub の owner/name。引けなければ null */
+export function repositoryOfRun(queue: SessionQueue | null, repo: string | null, known: Parameters<typeof githubOfEntry>[1]): string | null {
+  const name = repo ?? "-";
+  const github = [...(queue?.items ?? []), ...(queue?.runs ?? [])].find((row) => row.repo === name && row.github != null)?.github ?? null;
+  return githubOfEntry({ repo: name, github }, known);
+}
+
 /** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
 export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false, triage: FailureTriage | null = null): QueueEntry | null {
   if (queue === null || name === null) return null;
