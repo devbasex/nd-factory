@@ -76,7 +76,6 @@ import { RELEASE_METADATA } from "./runtime-release.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
-import { editorHeadersCode } from "./editor-headers.ts";
 
 // アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -722,7 +721,6 @@ export class AppStack extends Stack {
 
   // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。チケットの表（オンデマンド・TTL）・
   // 中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理とチケットの表の読み書きだけを持つ。
-  // エディターのオリジンの資源（配信・置き場・ヘッダーの関数）は、もう何も載せず、だれも使わない。消すのは承認を受けてから行う（同じ文書の「残る作業」）
   // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
   private addEditorRelay(props: { names: AppResourceNames; webOrigin: string }, users: readonly NodejsFunction[]): void {
     const { names } = props;
@@ -754,28 +752,12 @@ export class AppStack extends Stack {
     const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(fn);
 
-    const bucket = new Bucket(this, "EditorBucket", {
+    // 前のエディターのオリジンの置き場。空で、だれも使わない。データを持つ種類の資源を消す反映は直前の検査が止めるので、消す経路ができるまで残す（#1982）
+    new Bucket(this, "EditorBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN,
-    });
-    const oac = new S3OriginAccessControl(this, "EditorOriginAccess", { originAccessControlName: names.editorOriginAccess });
-    const headers = new CloudFrontFunction(this, "EditorHeaders", {
-      functionName: names.editorHeadersFunction,
-      code: FunctionCode.fromInline(editorHeadersCode({ appOrigin: props.webOrigin, relayUrl: stage.url })),
-      runtime: FunctionRuntime.JS_2_0,
-      autoPublish: true,
-    });
-    const distribution = new Distribution(this, "EditorDistribution", {
-      comment: names.editorDistributionComment,
-      defaultRootObject: "index.html",
-      priceClass: PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: S3BucketOrigin.withOriginAccessControl(bucket, { originAccessControl: oac }),
-        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        functionAssociations: [{ function: headers, eventType: FunctionEventType.VIEWER_RESPONSE }],
-      },
     });
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
@@ -784,7 +766,6 @@ export class AppStack extends Stack {
       user.addEnvironment(API_ENV_NAMES.editorRelayUrl, stage.url);
       user.addEnvironment(API_ENV_NAMES.editorRelayEndpoint, stage.callbackUrl);
     }
-    new CfnOutput(this, "EditorOrigin", { value: `https://${distribution.distributionDomainName}` });
   }
 
   // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える

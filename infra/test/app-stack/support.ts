@@ -54,7 +54,7 @@ export function onlyResource(template: Template, type: string): FoundResource {
   return soleResource(template, type, (r) => r.Type === type);
 }
 
-// フロントの配信（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）と分ける
+// フロントの配信（説明が <prefix>-<environment>-web）
 export function webDistribution(template: Template): FoundResource {
   return soleResource(template, "フロントの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown } | undefined)?.Comment === "acme-test-web");
 }

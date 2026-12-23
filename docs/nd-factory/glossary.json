@@ -609,7 +609,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。AWS の資源だけが、消すまで残る",
+      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。配信はスタックから外し、空の S3 の置き場だけが、消すまで残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {

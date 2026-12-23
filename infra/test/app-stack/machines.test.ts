@@ -66,7 +66,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのオリジンだけ）", () => {
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、消すまで残すエディターの空の置き場だけ）", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
