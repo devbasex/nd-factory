@@ -69,18 +69,19 @@ async function open(page: Page, repos: readonly string[], narrowest = false, sho
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
-  await expect(card(page, "moving").locator("[data-entry]")).toHaveCount(2);
+  await expect(card(page, "develop").locator("[data-entry]")).toHaveCount(2);
   return world;
 }
 
-test("「実行中 n / 上限」の n と進行中の行の数と帯の数が、スロットを使う実行の数にそろい、CI・マージ待ちは別の組に並んで上限を超えたと言わない", async ({ page }) => {
+test("「実行中 n / 上限」の n と開発の行の数と帯の数が、スロットを使う実行の数にそろい、CI とマージを待つ実行は別のカードに並んで上限を超えたと言わない", async ({ page }) => {
   await open(page, ["web"]);
   const body = panel(page);
   await expect(body.locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
   await expect(body.locator('[data-part="queue-over"]')).toHaveCount(0);
-  await expect(card(page, "moving").locator('[data-part="card-name"]')).toHaveText("進行中 2");
-  await expect(card(page, "ci_merge").locator('[data-part="card-name"]')).toHaveText("CI・マージ待ち 3");
-  expect(await card(page, "ci_merge").locator("[data-entry]").evaluateAll((all) => all.map((e) => e.getAttribute("data-entry")))).toEqual(["web/#1403", "web/#1404", "web/patch"]);
+  await expect(card(page, "develop").locator('[data-part="card-name"]')).toHaveText("開発 2");
+  await expect(card(page, "ci_merge").locator('[data-part="card-name"]')).toHaveText("CI・マージ 2");
+  expect(await card(page, "ci_merge").locator("[data-entry]").evaluateAll((all) => all.map((e) => e.getAttribute("data-entry")))).toEqual(["web/#1403", "web/#1404"]);
+  expect(await card(page, "release").locator("[data-entry]").evaluateAll((all) => all.map((e) => e.getAttribute("data-entry")))).toEqual(["web/patch"]);
   await expect(card(page, "ci_merge").locator('[data-part="group-note"]')).toContainText("同時実行の上限に数えません");
   // 見出しの帯も同じ数
   await expect(band(page).locator('[data-group="running"]')).toHaveText("実行中 2");
@@ -100,7 +101,7 @@ for (const [form, repos] of [
     const rows = body.locator("[data-entry]");
     await expect(rows.first()).toBeVisible();
     // 持ち手のある順番待ちの行も測る
-    await expect(card(page, "waiting").locator('[data-part="order-handle"]')).toHaveCount(repos.length + 1);
+    await expect(card(page, "before").locator('[data-part="order-handle"]')).toHaveCount(repos.length + 1);
     // ラベルの欄が「対処する」になる、人へ回した失敗の行（#1656）も測る
     await expect(card(page, "failed").locator('[data-part="handle"]')).toHaveCount(repos.length - 1);
     const measured = await rows.evaluateAll((all) =>
@@ -139,7 +140,7 @@ for (const [form, repos] of [
       await expect(body.locator('[data-part="repo-branch"]')).toHaveCount(0);
     } else {
       await expect(body.locator('[data-part="queue-repo"]')).toHaveCount(0);
-      await expect(card(page, "waiting").locator('[data-part="repo-name"]')).toHaveText(["plugins", "web"]);
+      await expect(card(page, "before").locator('[data-part="repo-name"]')).toHaveText(["plugins", "web"]);
     }
     expect(await page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
     expect(await smallTargets(page)).toEqual([]);
@@ -153,8 +154,8 @@ test("ラベルを開くと元の状況の文が読め、もう一度押すと�
   const label = row.locator(".nd-run-label");
   await expect(label).toHaveText("CI 待ち 4/5");
   await expect(label).toHaveAttribute("title", /CI を待ってマージする/);
-  await expect(card(page, "moving").locator('[data-entry="web/#1401"] .nd-run-label')).toHaveText("build 1/5");
-  await expect(card(page, "waiting").locator('[data-entry="web/#1410"] .nd-run-label')).toHaveText("1 番目");
+  await expect(card(page, "develop").locator('[data-entry="web/#1401"] .nd-run-label')).toHaveText("build 1/5");
+  await expect(card(page, "before").locator('[data-entry="web/#1410"] .nd-run-label')).toHaveText("1 番目");
   const text = row.locator('[data-part="row-label-text"]');
   await expect(text).toHaveCount(0);
   await label.click();
@@ -170,23 +171,23 @@ test("ラベルを開くと元の状況の文が読め、もう一度押すと�
 
 test("リポジトリが増えても減っても、行の位置は枝の見出しの分しか動かない", async ({ page }) => {
   const world = await open(page, ["web"]);
-  const top = () => card(page, "moving").locator('[data-entry="web/#1401"]').evaluate((el) => el.getBoundingClientRect().top - el.closest(".nd-panel-body")!.getBoundingClientRect().top);
+  const top = () => card(page, "develop").locator('[data-entry="web/#1401"]').evaluate((el) => el.getBoundingClientRect().top - el.closest(".nd-panel-body")!.getBoundingClientRect().top);
   const before = await top();
   world.replies["session_queues.list"] = listOf([queueOf(["web", "plugins"])]);
-  await expect(card(page, "waiting").locator('[data-part="repo-name"]')).toHaveCount(2, { timeout: 15_000 });
-  const head = await card(page, "moving").locator('[data-part="repo-name"]').evaluate((el) => el.getBoundingClientRect().height);
-  // 進行中のカードの中の枝の見出し 1 つ分だけ下がる
-  expect(Math.abs((await top()) - before - head)).toBeLessThanOrEqual(2);
+  await expect(card(page, "before").locator('[data-part="repo-name"]')).toHaveCount(2, { timeout: 15_000 });
+  const head = await card(page, "develop").locator('[data-part="repo-name"]').evaluate((el) => el.getBoundingClientRect().height);
+  // 上にあるリリース・CI・マージと、開発のカードの枝の見出しの分だけ下がる
+  expect(Math.abs((await top()) - before - 3 * head)).toBeLessThanOrEqual(2);
   world.replies["session_queues.list"] = listOf([queueOf(["web"])]);
   await expect(panel(page).locator('[data-part="repo-branch"]')).toHaveCount(0, { timeout: 15_000 });
   expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
-  // 枝の有無で、帯と進行中の数は変わらない
+  // 枝の有無で、帯と実行中の数は変わらない
   await expect(panel(page).locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
   if (!isWide(page)) return;
   await expect(band(page).locator('[data-group="running"]')).toHaveText("実行中 2");
 });
 
-test("工程 merge の中でも、衝突を解いている実行は進行中に入り、CI・マージ待ちの行は CI を待つのか先のマージを待つのかを出す（#1734）", async ({ page }) => {
+test("工程 merge の中でも、衝突を解いている実行は開発に入り、CI・マージの行は CI を待つのか先のマージを待つのかを出す（#1734）", async ({ page }) => {
   // NDF のスロットの状態（slot）とマージの工程の中の今（merge_phase）を持つ形。#1401 は build、#1402 は merge で衝突を解いている（どちらもスロットを使う）
   const shown = queueOf(["web"]);
   const facts: Readonly<Record<string, Pick<Item, "slot" | "merge_phase">>> = {
@@ -202,7 +203,7 @@ test("工程 merge の中でも、衝突を解いている実行は進行中に�
   };
   await open(page, ["web"], false, { ...shown, queue });
   await expect(panel(page).locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
-  await expect(card(page, "moving").locator('[data-entry="web/#1402"] .nd-run-label')).toHaveText("衝突の解消 4/5");
+  await expect(card(page, "develop").locator('[data-entry="web/#1402"] .nd-run-label')).toHaveText("衝突の解消 4/5");
   await expect(card(page, "ci_merge").locator('[data-entry="web/#1403"] .nd-run-label')).toHaveText("CI 待ち 4/5");
   await expect(card(page, "ci_merge").locator('[data-entry="web/#1404"] .nd-run-label')).toHaveText("先のマージ待ち 4/5");
 });

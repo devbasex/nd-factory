@@ -156,7 +156,26 @@ describe("新しい版への入れ替え", () => {
     expect(await current()).toBe(OLD);
   });
 
-  it("自動の更新は、作業の途中なら 30 分まで待つ。画面で求めた更新は待たない", async () => {
+  it("配布物が上限の 32 MiB を超えたら、取得の失敗を知らせる。転送（リダイレクト）は断る", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    const chunk = new Uint8Array(1024 * 1024);
+    const redirects: unknown[] = [];
+    const large = () => new Response(new ReadableStream({ start: (c) => (Array.from({ length: 33 }, () => c.enqueue(chunk)), c.close()) }));
+    start({
+      fetch: async (input, init) => {
+        if (String(input) !== URL_OF_RELEASE) return await fetch(input, init);
+        redirects.push(init?.redirect);
+        return large();
+      },
+    });
+    await h.runUntil(() => phases().includes("failed"));
+    expect(h.server.updateReports.at(-1)).toMatchObject({ problem: "fetch_failed" });
+    expect(redirects[0]).toBe("error");
+    expect(await current()).toBe(OLD);
+  });
+
+  it("自動の更新は、作業の途中なら 30 分まで待つ。フロントで求めた更新は待たない", async () => {
     await setup();
     const updater = createRuntimeUpdater({
       dir: h.dir,
@@ -184,7 +203,7 @@ describe("前の版へ戻す", () => {
   it.each([
     ["linux", "systemctl", ["--user", "restart", "nd-runtime.service"]],
     ["darwin", "launchctl", ["kickstart", "-k", "gui/1000/nd-factory.nd-runtime"]],
-  ] as const)("%s: 5 分たっても印が消えなければ、見張りが前の版を置いて起こし直し、前の版が画面へ知らせる", async (platform, command, args) => {
+  ] as const)("%s: 5 分たっても印が消えなければ、見張りが前の版を置いて起こし直し、前の版がフロントへ知らせる", async (platform, command, args) => {
     await setup();
     await writeFile(join(h.dir, RUNTIME_FILE), NEW);
     await writeFile(join(h.dir, "nd-runtime.previous.mjs"), OLD);

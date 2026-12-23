@@ -13,7 +13,7 @@ import { containerKey } from "./session-list.ts";
 import { useSessionName } from "./session-nav.tsx";
 
 // 開始のページで元のセッションを選んだ後の、今作った空のセッションの片付け（docs/nd-factory/detail/web-screens.md の「空のセッションの片付け」）。
-// 元のセッションの再開に数分かかり、その間に画面を移れるので、枠に 1 つだけ置く。未保存の変更は、マシンの nd ランタイムが数えて止める
+// 元のセッションの再開に数分かかり、その間にページを移れるので、枠に 1 つだけ置く。未保存の変更は、マシンの nd ランタイムが数えて止める
 
 type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -146,7 +146,7 @@ export function useSessionCleanup(client: Client, io: ScreenIo, feed: SessionFee
   return useMemo(() => ({ kept, discard, cancel, dismiss }), [kept, discard, cancel, dismiss]);
 }
 
-/** 空のセッションを残したことの知らせ。どの画面へ移っていても読めるよう、枠に出す */
+/** 空のセッションを残したことの知らせ。どのページへ移っていても読めるよう、枠に出す */
 export function SessionKeptNotice() {
   const { kept } = useContext(SessionCleanupContext);
   return kept.length === 0 ? null : <KeptNotice />;

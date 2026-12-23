@@ -186,9 +186,14 @@ requeue_waiting() {
   start_recorded "$runs"
   rm -f "$file"
 }
-# このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替える値にする。
-# NDF は設定 relay.context_limit と比べて小さい方を使う
-context_limit=350000
+# このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約より先に、中継が切り替える値にする。
+# 自動要約の窓に 600,000 を渡す NDF（12.7.0 以降。devbasex/ai-plugins#7023）なら 450,000 にする。前の版と、版を読めないときは、
+# 自動要約が約 36.7 万（1M のモデルの既定）で動くので 350,000 にする。NDF は設定 relay.context_limit と比べて小さい方を使う
+context_limit() {
+  local version
+  version=$(ndf --version 2> /dev/null) || version=
+  if [[ "$version" =~ ^ndf\ [0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s\n' 12.7.0 "${version#ndf }" | sort -C -V; then echo 450000; else echo 350000; fi
+}
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る。
 # 1 行目は、前の版が渡した案内を `claude` の手順が見分ける印なので、変えない（「画面」の語も残す。#1508）
 guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
@@ -247,6 +252,7 @@ EOF
 - Issue の作成・開発の工程・ndf supervisor は使わない。
 EOF
   fi
+  if [ -s "$mission" ] && [ -s "$onboarding" ]; then onboarding_guide; fi
   if [ -n "${3-}" ]; then
     local file="$3/theme.md"
     [ "$3" != . ] || file=theme.md
@@ -260,6 +266,21 @@ EOF
   else
     echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
   fi
+}
+# オンボーディングのシナリオの定義と上限（docs/nd-factory/onboarding.md の「NDF との分担」）。nd ランタイムがミッションのセッションにだけ root で置き、中の利用者は読むだけ
+onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
+# オンボーディングの進め方の案内。NDF の Skill theme に、決まった問いの並びと掘り下げの上限を受ける形ができるまで、ここに書く
+onboarding_guide() {
+  cat << EOF
+- 利用者の文が「シナリオ「<名前>」（<ID>）で始める」の形なら、オンボーディングである。シナリオの定義と上限は $onboarding にあり、読むだけにする。オンボーディングでは、次の決まりを Skill theme の決まりより先に使う。
+- requirements.md の読み書きは node /opt/nd-session/nd-runtime.mjs onboarding（以下 onboarding）だけで行い、手で先頭の YAML を書かない。onboarding start <テーマのフォルダ> <ID> で作り（theme.md も同じフォルダに置く）、onboarding answer <ファイル> に標準入力の JSON で答えを渡す。どれも次に問うものを JSON で出し、onboarding next <ファイル> でも出る。
+- 文に「作りたいもの」があれば、そこに答えのある定義の問いは問わず、その答えを先に {"answers": {"<問いの ID>": {"text": "<答え>", "ai": false}}} で渡す。
+- 定義の問いは、next が出した順と文のまま、まとめて 1 回の標準の質問（AskUserQuestion）に渡す。選択肢は label、説明は example にする。選んだ理由は聞かない。答えは {"answers": {"<問いの ID>": {"text": "<答え>", "option": "<選択肢の ID>", "ai": false}}} で渡す。「おまかせ」と答えた問いは AI が推す案で決め、ai を true にする。
+- 定義の問いが済む（next が probe を出す）と掘り下げる。答えの全体を読み、決まらないと作るものが変わる点を 1 つ選んで、標準の質問で 1 つだけ問う。会話の文に書くのは問いと「なぜ聞くか」の 1 行だけにし、考えた過程は書かない。答えは {"probe": {"viewpoint": "<観点>", "question": "<問い>", "text": "<答え>", "ai": false}} で渡す。
+- 掘り下げは 3 つのときだけ終える。聞くことが無い（onboarding finish <ファイル> none）、上限に達した（next が review を出す。finish limit）、利用者が「ここまででまとめる」と言った（finish user）。上限か「ここまででまとめる」で残った点と答えの無い問いは、AI が推す案で決め、{"decided": {"answers": {...}, "probes": [{"viewpoint", "question", "text"}]}} で渡す。AI が決めたこととして残る。
+- onboarding が秘密の形の文字で断ったら、その答えを書かず、会話で利用者に知らせ、秘密の値を除いた答えを聞き直す。
+- 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。
+EOF
 }
 # ミッションのセッションの git と gh を、コンテナの中の仲立ちの受け口（github-links.ts の GATE_PORT と GATE_SOCKET）へ向ける。GitHub のログインは置かない。
 # gh は宛先のホストに token が無いと動かないので、GitHub では使えない印を渡す。渡す環境変数を 1 行に 1 つ出す
@@ -400,7 +421,7 @@ if os.access(loader, os.R_OK):
     env["BASH_ENV"] = loader
 else:
     env.pop("BASH_ENV", None)
-os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$context_limit" "$@"
+os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$(context_limit)" "$@"
 }
 # リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
 fetch_repo() {
@@ -1265,7 +1286,7 @@ start)
   echo "$theme ${5-} ${6-}" > "$consultation"
   if [ -n "${7-}" ]; then echo "$7" > "$mission"; else rm -f "$mission"; fi
   settle_stopping
-  # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
+  # フロントの置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
   printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
   # アカウントの置き場は同じ PC のセッションで共有するので、アカウントの projects は自分の置き場へのリンクにしない

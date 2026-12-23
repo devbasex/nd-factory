@@ -38,8 +38,8 @@ afterEach(() => rm(repo, { recursive: true, force: true }));
 
 it("束ねた中身の変わらない変更ではバージョンが変わらず、変わる変更ではその時刻になる", { timeout: 60_000 }, async () => {
   expect(await runtimeVersion(repo)).toBe("2026.1216.900");
-  // 画面だけの変更、nd ランタイムのテスト、nd ランタイムが読む契約の注釈、使わない依存
-  await change("apps/web.ts", () => "画面");
+  // フロントだけの変更、nd ランタイムのテスト、nd ランタイムが読む契約の注釈、使わない依存
+  await change("apps/web.ts", () => "フロント");
   await change("apps/nd-runtime/example.test.ts", () => "テスト");
   await change("packages/contracts/src/operations/machine-endpoint.ts", (text) => `${text}\n// 注釈\nexport const UNUSED_BY_RUNTIME = 1;\n`);
   await change("package-lock.json", (text) => JSON.stringify({ ...JSON.parse(text), example: 1 }));
@@ -59,6 +59,10 @@ it("束ねた中身の変わらない変更ではバージョンが変わらず�
   // 同梱する Node.js のバージョン
   await change(".node-version", () => "99.0.0\n");
   expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
-  await change("apps/web.ts", () => "画面の直し");
+  await change("apps/web.ts", () => "フロントの直し");
   expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
+  // コンテナの部分だけの変更では、本体の版は変わらず、コンテナの部分の版だけが変わる（#1765）
+  await change("apps/nd-runtime/src/container-main.ts", (text) => text.replace('"知らない頼みです"', '"知らない頼み"'));
+  expect(await runtimeVersion(repo)).toBe("2026.1216.1700");
+  expect(await runtimeVersion(repo, "container")).toBe("2026.1216.1900");
 });

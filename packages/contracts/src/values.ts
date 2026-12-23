@@ -39,7 +39,7 @@ export const awsAccountId = z.string().regex(AWS_ACCOUNT_ID);
 export const languageTag = z.string().regex(/^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/);
 
 // 対話の言語（セッションの AI が応答する言語）として選べる BCP 47 の言語の名前。表示の名前は Intl.DisplayNames で引き、言語を足すときはここだけを足す。
-// 画面の表示の言語（ja・en）はどれもこの中にあり、対話の言語を選んでいない利用者は画面の表示の言語に従う（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
+// フロントの表示の言語（ja・en）はどれもこの中にあり、対話の言語を選んでいない利用者はフロントの表示の言語に従う（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
 export const CONVERSATION_LANGUAGES = ["ja", "en", "zh-Hans", "zh-Hant", "ko", "es", "fr", "de"] as const;
 export const conversationLanguage = z.enum(CONVERSATION_LANGUAGES);
 export type ConversationLanguage = z.infer<typeof conversationLanguage>;

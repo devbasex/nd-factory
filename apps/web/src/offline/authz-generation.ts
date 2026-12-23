@@ -38,7 +38,7 @@ export function generationStoreOf(storage: () => Storage | null): GenerationStor
   };
 }
 
-// 画面の localStorage。window の無い環境（Node のテスト）では読めない世代になる
+// フロントの localStorage。window の無い環境（Node のテスト）では読めない世代になる
 export const localGeneration = (): GenerationStore =>
   generationStoreOf(() => (typeof window === "undefined" ? null : window.localStorage));
 

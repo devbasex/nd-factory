@@ -1,0 +1,68 @@
+{
+  "local": {
+    "list": {
+      "title": "Sessions",
+      "state": {
+        "attention": "Needs attention",
+        "stopFailed": "Stop failed",
+        "startFailed": "Start failed",
+        "running": "Running",
+        "idle": "Awaiting input",
+        "unknown": "Unknown state",
+        "stopped": "Stopped"
+      },
+      "mode": {
+        "label": "Arrange the list",
+        "state": "By state",
+        "machine": "By machine"
+      },
+      "new": {
+        "action": "New session"
+      },
+      "empty": "No sessions",
+      "emptyTeam": "No sessions for this team",
+      "failed": "Could not load the session list",
+      "stopped_one": "{{count}} stopped",
+      "stopped_other": "{{count}} stopped",
+      "activeOf": "{{active}} active / {{total}} total",
+      "containerStopped": "Container stopped",
+      "ended": "Conversation ended",
+      "readableUntil": "(readable until {{date}})",
+      "unknownNote": "The nd runtime does not report a state. Update it, then send the next message to see the state",
+      "otherAttention_one": "{{count}} other session needs attention",
+      "otherAttention_other": "{{count}} other sessions need attention",
+      "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
+      "unassigned_other": "{{count}} sessions with no known team are listed under \"All teams\"",
+      "showAll": "Show all teams",
+      "past": "{{title}} ({{count}})",
+      "unsaved_one": "{{count}} with unsaved changes",
+      "unsaved_other": "{{count}} with unsaved changes",
+      "pin": "Pin to the left pane",
+      "unpin": "Unpin",
+      "pinned": "Pinned",
+      "remove": "Hide from the left pane"
+    },
+    "past": {
+      "note": "Sessions that are stopped or failed to start or stop, and whose containers remain, are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
+      "search": "Search by name, machine, branch, and more",
+      "filter": {
+        "label": "Filter",
+        "all": "All ({{count}})",
+        "unsaved": "With unsaved changes ({{count}})"
+      },
+      "noMatch": "No matching sessions",
+      "unreachable": "Cannot connect to machine {{name}} ({{count}}). Once it connects, its sessions appear here and can be deleted.",
+      "select": "Select {{name}}",
+      "selectAll": "Select everything shown ({{count}})",
+      "delete": "Delete selected sessions ({{count}})",
+      "sending": "Requesting deletion",
+      "sent": "Deletions requested: {{count}}. Sessions found to have unsaved changes are kept and marked.",
+      "notSent": "Deletions that could not be requested: {{count}}. Delete them again.",
+      "confirm": {
+        "title": "Delete selected sessions? ({{count}})",
+        "body": "This deletes the containers and the work in them, and cannot be undone. A session whose unsaved changes differ from the counts shown here is kept.",
+        "unsaved": "Sessions with unsaved changes that will also be deleted: {{count}}. The following changes will be lost."
+      }
+    }
+  }
+}

@@ -117,6 +117,7 @@
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
 | `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
+| `session_messages.list` | `/v1/session_messages/list` | F43 | ツール | — | 読む（read） |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auths.update` | `/v1/ndf_auths/update` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
@@ -142,6 +143,9 @@
 | `secret_scans.create` | `/v1/secret_scans/create` | F44 | 依頼と材料の読み出しだけ（`secret_scans.list`） | `human_only` | 書く |
 | `secret_transfers.list` | `/v1/secret_transfers/list` | F44 | ツール | — | 読む（read） |
 | `secret_transfers.create` | `/v1/secret_transfers/create` | F44 | 依頼と材料の読み出しだけ（`secret_transfers.list`） | `human_only` | 書く |
+| `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
+| `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_plans.revert` | `/v1/setting_plans/revert` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -196,8 +200,10 @@
 | `/v1/machine/secret_transfers/list` |
 | `/v1/machine/secret_transfers/deliver` |
 | `/v1/machine/secret_transfer_plans/create` |
+| `/v1/machine/setting_plans/create` |
 | `/v1/machine/run_talk_messages/create` |
 | `/v1/machine/github_requests/update` |
+| `/v1/machine/session_messages/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -213,6 +219,7 @@
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
+| F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルート `/v1/machine/session_messages/create` | #1983 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
@@ -236,6 +243,7 @@
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
+| F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
@@ -245,7 +253,7 @@
 | F47 の SaaS 管理（`saas_flags.*`・`saas_owners.*`・`saas_audit_records.list`） | #1751 |
 | F47 の、SaaS 管理ページが利用者を指す読み出し（`saas_users.get`） | #1752 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
-| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |
+| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。フロントは #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |
 | F26〜F29（`machines.*` を利用者本人が自分のマシンに対して呼ぶ形・`local_sessions.list`・`local_messages.list`・`local_inputs.*`）と、手元の会話向けの `/v1/machine/…` のルート（`local_messages/create`・`local_inputs/list`・`local_input_results/create`。ハートビートにも項目を足す） | #399（登録・読み出し・送信）・#400（答え）・#401（会話を送る・取り下げる） |
 

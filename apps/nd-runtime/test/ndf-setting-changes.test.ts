@@ -7,7 +7,7 @@ import type { CommandResult } from "../src/command.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "../src/ndf-setting-changes.ts";
 import { type PcSettings, pcSettingsPath } from "../src/ndf-settings.ts";
 
-// 画面で変えた ndf設定を PC のファイルへ書き、コンテナへ渡す（docs/nd-factory/detail/ndf-settings.md）。キーと値は作り物
+// フロントで変えた ndf設定を PC のファイルへ書き、コンテナへ渡す（docs/nd-factory/detail/ndf-settings.md）。キーと値は作り物
 
 const metrics = { format: 1, ndf_version: "12.3.20" };
 const ok = (items: object[] = []): CommandResult => ({ code: 0, stdout: JSON.stringify({ items, metrics }), stderr: "" });
@@ -31,7 +31,7 @@ describe("createNdfSettingsWriter", () => {
   const read = async (scope: "user" | "pc"): Promise<unknown> => JSON.parse(await readFile(path(scope), "utf8"));
   /** 一時のコンテナの NDF が `check` の答えを返す */
   const writer = (check: (files: PcSettings) => CommandResult | Promise<CommandResult> = () => ok()) =>
-    createNdfSettingsWriter({ pathOf: path, runnerOf: async (files) => async (command) => (command === "schema" ? SCHEMA : Object.keys(files).length === 0 ? ok() : await check(files)), onResult: () => undefined, onProblem: () => undefined });
+    createNdfSettingsWriter({ flagNamesPath: join(home, "ndf-flag-names.json"), pathOf: path, runnerOf: async (files) => async (command) => (command === "schema" ? SCHEMA : Object.keys(files).length === 0 ? ok() : await check(files)), onResult: () => undefined, onProblem: () => undefined });
 
   it("所有PC の値を足し、変え、消す。ほかのキーと書き方は残す", async () => {
     await put("pc", '{"version":1,"sample":{"other":"x"},"queue":{"concurrency":2}}');
@@ -49,7 +49,7 @@ describe("createNdfSettingsWriter", () => {
     expect(w.results()).toBeNull();
   });
 
-  it("画面で見ていた値から変わっていれば、書かずに今の値を返す。もう望む値なら、済みにする", async () => {
+  it("フロントで見ていた値から変わっていれば、書かずに今の値を返す。もう望む値なら、済みにする", async () => {
     await put("pc", '{"version":1,"sample":{"limit":3}}');
     const w = writer();
     await w.accept({ user: null, changes: [change({ expected: "5" })] });
@@ -104,6 +104,50 @@ describe("createNdfSettingsWriter", () => {
     await w.accept({ user: { version: 3, values: [{ key: "sample.mode", value: '"ask"' }] }, changes: [] });
     expect(w.results()?.user).toEqual({ version: 3, problem: "sample.mode" });
     expect(await read("user")).toMatchObject({ sample: { limit: 6 } });
+  });
+
+  describe("管理で決めた NDF のフラグ（#1701）", () => {
+    const flag = (name: string, on: boolean) => ({ name: `features.${name}`, on });
+
+    it("受けたフラグだけを書き、手で書いた値は残す。受けなくなったフラグは、起き直した後でも消す", async () => {
+      await put("user", '{"version":1,"sample":{"limit":1},"features":{"mine":true}}');
+      await writer().acceptFlags([flag("digest", false), flag("review", true)]);
+      expect(await read("user")).toEqual({ version: 1, sample: { limit: 1 }, features: { mine: true, digest: false, review: true } });
+      await writer().acceptFlags([flag("review", false)]);
+      expect(await read("user")).toEqual({ version: 1, sample: { limit: 1 }, features: { mine: true, review: false } });
+      await writer().acceptFlags([]);
+      expect(await read("user")).toEqual({ version: 1, sample: { limit: 1 }, features: { mine: true } });
+    });
+
+    it("決めたフラグが無ければ、ファイルを作らない。同じ値を受け直しても、NDF に確かめ直さない", async () => {
+      let checks = 0;
+      const w = writer(() => ((checks += 1), ok()));
+      await w.acceptFlags([]);
+      await expect(read("user")).rejects.toThrow();
+      await w.acceptFlags([flag("digest", false)]);
+      await w.acceptFlags([flag("digest", false)]);
+      expect(await read("user")).toEqual({ version: 1, features: { digest: false } });
+      expect(checks).toBe(1);
+    });
+
+    it("NDF が断った中身は書かず、変わるまで確かめ直さない。今だけ確かめられなければ、次に試し直す", async () => {
+      let answer = DOWN;
+      let checks = 0;
+      const w = writer(() => ((checks += 1), answer));
+      await w.acceptFlags([flag("digest", true)]);
+      answer = refused("features.digest の形が違う");
+      await w.acceptFlags([flag("digest", true)]);
+      await w.acceptFlags([flag("digest", true)]);
+      expect(checks).toBe(2);
+      await expect(read("user")).rejects.toThrow();
+    });
+
+    it("ユーザーの設定の変更と続けて届いても、どちらも書く", async () => {
+      const w = writer();
+      await Promise.all([w.accept({ user: null, changes: [change()] }), w.acceptFlags([flag("digest", false)]), w.accept({ user: null, changes: [] })]);
+      expect(await read("pc")).toMatchObject({ sample: { limit: 8 } });
+      expect(await read("user")).toEqual({ version: 1, features: { digest: false } });
+    });
   });
 });
 

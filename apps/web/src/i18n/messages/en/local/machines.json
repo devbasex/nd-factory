@@ -1,0 +1,56 @@
+{
+  "local": {
+    "notices": {
+      "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
+      "offlineNever": "Not connected to the machine. Claude Code on the machine has not necessarily stopped",
+      "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
+      "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
+      "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
+      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
+      "dockerUnavailable": "Docker is stopped. Start Docker on the PC to continue",
+      "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
+      "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
+      "dockerSettingsBlocked": "Click \"Allow\" on {{name}}. The Mac is asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly. If you do not allow it, the default location is measured. If you closed the prompt or clicked \"Don't Allow\", turn on \"node\" in System Settings > Privacy & Security > Full Disk Access on the Mac, then run `launchctl kickstart -k gui/$(id -u)/nd-factory.nd-runtime` in Terminal",
+      "updateSteps": "How to update"
+    },
+    "runtimeUpdate": {
+      "action": "Update",
+      "requested": "Update requested",
+      "available": "A new version of nd runtime, {{version}}, is available. Running sessions do not stop when you update",
+      "unsupported": "This version cannot be updated from the screen. Update it once on the machine with the steps below. After that, you can update from the screen and it also updates automatically",
+      "offline": "The update starts when the machine connects",
+      "done": "nd runtime was updated to {{version}}",
+      "phase": {
+        "requested": "Telling the machine to update to {{version}}",
+        "fetching": "Downloading {{version}}",
+        "verifying": "Checking the signature and contents of {{version}}",
+        "replacing": "Replacing with {{version}}",
+        "restarting": "Restarting on {{version}} and reconnecting"
+      },
+      "problem": {
+        "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
+        "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
+        "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
+        "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
+        "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
+        "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
+        "no_response": "The update to {{version}} has not progressed for 10 minutes. Check the power and network of the machine, then update again"
+      }
+    },
+    "machines": {
+      "title": "Local machines",
+      "state": {
+        "online": "Online",
+        "offline": "Not connected",
+        "paused": "Paused",
+        "pending": "Waiting for registration",
+        "suspended": "Suspended"
+      },
+      "noHeartbeat": "No connection from the machine yet",
+      "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
+    }
+  }
+}

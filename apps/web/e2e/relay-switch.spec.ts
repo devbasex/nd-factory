@@ -27,7 +27,7 @@ function switchOver(world: LocalWorld, from: string, to: string, hour: number, l
   world.others = [...world.others.map((other) => (other["session_id"] === from ? { ...other, ...ended } : other)), sessionRow({ session_id: to, name: world.session?.["name"], continues: from, started_at: at, last_chunk_at: at })];
 }
 
-/** 画面から始めたセッションのコンテナ */
+/** フロントから始めたセッションのコンテナ */
 const container = (session_id: string, state: "running" | "stopped") => ({
   ...{ machine_id: newWorld().machine["machine_id"], session_id, state, project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000a01", repository: "acme/web", branch: null, name: null },
   ...{ short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, step: null, problem: null, unsaved: null },
@@ -84,7 +84,7 @@ test("開いたまま切り替わると、操作なしで区切りの 1 行と�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include("main .nd-chat-flow").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
-  // 狭い幅では、一覧は別の画面になる
+  // 狭い幅では、一覧は別のページになる
   if (page.viewportSize()!.width < 640) await page.getByRole("link", { name: "セッションの一覧" }).click();
   else await expect(page.locator(".nd-session[aria-current=page]")).toHaveCount(1);
   await expect(row(page)).toHaveCount(1);
@@ -129,6 +129,33 @@ test("前の会話へ巻き戻って起動し直されると、開いたまま�
   await page.goto(urlOf().replace("organizer-1", "next-1"));
   await expect(flow(page)).toContainText("巻き戻った後の応答", READ);
   await expect(page.locator(".nd-composer-box textarea")).toBeEnabled();
+});
+
+test("止まっているセッションでも、つながりの途中の会話の URL から、最後に動いていた会話が出る（#1901）", async ({ page }) => {
+  const world = started();
+  switchOver(world, "organizer-1", "next-1", 1, [handover(11), reply("a-1", "1 回目の続き")]);
+  switchOver(world, "next-1", "next-2", 2, [handover(21), reply("a-2", "2 回目の続き")]);
+  // 最初の会話へ巻き戻って続きを書いた後、置き場ごと止まった
+  const at = "2026-01-02T03:00:00.000Z";
+  const stopped = { place_state: "stopped", state: { kind: "ended", at } };
+  world.session = { ...world.session, ...stopped, started_at: at, last_chunk_at: at };
+  world.others = world.others.map((other) => ({ ...other, ...stopped }));
+  // 最新のページから読まないと届かない数にする
+  pushLines(world, Array.from({ length: 1200 }, (_, n) => reply(`b-${n}`, `巻き戻った後の応答 ${n}`)));
+  // 止まった置き場の会話の最初の読み出しは、会話を出した後に失敗する
+  let failed = 0;
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await page.route("**/v1/local_sessions/list", async (route) => {
+    if (failed > 0 || !(route.request().postData() ?? "").includes('"ended"')) return route.fallback();
+    failed += 1;
+    await expect(flow(page)).toContainText("1 回目の続き", READ);
+    return route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" }, json: {} });
+  });
+  await signIn(page, urlOf().replace("organizer-1", "next-1"));
+  await expect(flow(page)).toContainText("巻き戻った後の応答 1199", READ);
+  expect(failed).toBe(1);
+  expect(world.calls.filter((c) => c.name === "local_messages.list" && c.item["session_id"] === "organizer-1" && c.item["direction"] === "older")).not.toEqual([]);
 });
 
 test("つながりの分からない会話を開くと、停止中や再開と出さず、同じセッションで動いている会話へ移れる（#885）", async ({ page }) => {

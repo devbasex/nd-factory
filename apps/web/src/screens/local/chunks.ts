@@ -62,8 +62,8 @@ export function askedQuestionsOf(rows: readonly MessageRow[], openIds: readonly 
   });
 }
 
-// 中継が切り替えた会話と起動し直した会話は、前に頼んでいる
-const ASKED_KINDS: ReadonlySet<DisplayUnit["kind"]> = new Set(["human", "command", "relay_switch", "relay_prompt"]);
+// 中継が切り替えた会話と起動し直した会話は、前に頼んでいる。シークレットを渡した会話も、使い始めた会話とみなす
+const ASKED_KINDS: ReadonlySet<DisplayUnit["kind"]> = new Set(["human", "command", "relay_switch", "relay_prompt", "secrets_notice"]);
 /** 人が何か頼んだ会話か */
 export const isAsked = (units: readonly DisplayUnit[]): boolean => units.some((unit) => ASKED_KINDS.has(unit.kind));
 

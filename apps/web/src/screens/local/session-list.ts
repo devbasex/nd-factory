@@ -26,7 +26,7 @@ const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "
 const STOPPED_STATES = STOPPED_CONTAINER_STATES;
 const STARTING_STATES: readonly ContainerRow["state"][] = ["preparing", "resuming"];
 
-/** 会話のあるセッションのコンテナ。画面から始めたものでなければ null */
+/** 会話のあるセッションのコンテナ。フロントから始めたものでなければ null */
 export const containerOfRow = (row: Pick<SessionRow, "machine_id" | "container_id">, containers: readonly ContainerRow[]): ContainerRow | null =>
   containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id) ?? null;
 
@@ -58,11 +58,11 @@ export type StateFacts = {
   container: ContainerRow | null;
   // そのコンテナのキューに実行中の Issue があるか
   queueRunning: boolean;
-  // PC で画面からの回答を許していない開発コンテナの会話か
+  // PC でフロントからの回答を許していない開発コンテナの会話か
   refused: boolean;
 };
 
-/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。失敗したコンテナは停止中と分ける。画面から答えられない問いは要対応にしない */
+/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。失敗したコンテナは停止中と分ける。フロントから答えられない問いは要対応にしない */
 export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning, refused }: StateFacts): ListState {
   if (containerStopped) return failedStateOf(container) ?? "stopped";
   const known = STATE_OF[stateKindOf(row)];
@@ -83,7 +83,7 @@ export type ListedSession = SessionData & {
   state: ListState;
   // コンテナが止まっているか消えた。会話が終わっただけのものと分ける
   containerStopped: boolean;
-  // セッションのコンテナ。停止・再開・削除の対象。画面から始めたものでなければ null
+  // セッションのコンテナ。停止・再開・削除の対象。フロントから始めたものでなければ null
   container: ContainerRow | null;
   // そのコンテナの今の会話か（会話のまだ無いセッションを含む）。停止中なら、再開できるセッションである
   isCurrent: boolean;
@@ -174,7 +174,7 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
 
 /**
  * 会話のまだ無いセッションの行。準備の途中のものと、準備に失敗したものが当たる。
- * 置き場と会話の ID の両方にコンテナの ID を入れるので、行を押すと準備の画面が開く
+ * 置き場と会話の ID の両方にコンテナの ID を入れるので、行を押すと準備のページが開く
  */
 export function containersWithoutSession({ machines, sessions, containers = [], queueRunning = new Set(), teamOf = () => null }: Omit<ListSource, "now">): readonly ListedSession[] {
   const byId = new Map(machines.map((machine) => [machine.machine_id, machine]));

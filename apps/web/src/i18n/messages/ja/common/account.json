@@ -1,0 +1,89 @@
+{
+  "errors": {
+    "reason": {
+      "last_login": "最後のサインイン方法は連携を解除できません。先に別のサインイン方法を連携してください",
+      "login_delete_in_progress": "ほかのサインイン方法の連携を解除しています。終わってからやり直してください",
+      "link_invalid": "連携の操作が無効になりました。連携をやり直してください",
+      "already_linked": "このアカウントは既に連携しています。IdP で別のアカウントを選び直してください",
+      "account_unidentifiable": "このアカウントはメールアドレスを返さないため、連携できません。IdP の側でメールアドレスを共有するか、別のアカウントを選んでください",
+      "login_not_movable": "ほかのユーザーにチームや PC などが残っているため、サインイン方法を統合できません",
+      "first_signin": "初めてのサインインです。新しく始めるかを選んでください",
+      "result_unknown": "サインイン方法の連携を解除できたか確認できませんでした。設定の「アカウント」で確認してください",
+      "delegation_ended": "専用の Personal Access Token が切れたため止まりました",
+      "too_many_teams": "所属チームが多すぎて、一度に退会できません。いくつかのチームから先に抜けてください"
+    }
+  },
+  "operations": {
+    "users_update": "アカウントの設定を変更する",
+    "notices_mark_read": "通知を既読にする",
+    "users_delete": "退会する"
+  },
+  "fields": {
+    "delegations_create": {
+      "client_name": {
+        "label": "クライアント名",
+        "required": "クライアント名を入力してください",
+        "tooLong": "クライアント名が長すぎます",
+        "invalid": "クライアント名を入力し直してください"
+      },
+      "kind": {
+        "label": "操作の種類",
+        "required": "操作の種類を選んでください",
+        "invalid": "操作の種類を選び直してください"
+      },
+      "project_ids": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを 1 つ以上選んでください",
+        "tooFew": "プロジェクトを 1 つ以上選んでください",
+        "tooMany": "プロジェクトが多すぎます",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "expires_at": {
+        "label": "期限",
+        "required": "期限を選んでください",
+        "invalid": "期限を選び直してください"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "users_update": {
+      "display_name": {
+        "label": "表示名",
+        "tooLong": "表示名が長すぎます",
+        "invalid": "表示名を入力し直してください"
+      },
+      "locale": {
+        "label": "言語",
+        "required": "言語を選んでください",
+        "invalid": "言語を選び直してください"
+      },
+      "conversation_language": {
+        "label": "対話の言語",
+        "invalid": "対話の言語を選び直してください"
+      },
+      "time_zone": {
+        "label": "タイムゾーン",
+        "required": "タイムゾーンを選んでください",
+        "tooLong": "タイムゾーンの名前が長すぎます",
+        "invalid": "タイムゾーンを選び直してください"
+      },
+      "color_theme": {
+        "label": "配色テーマ",
+        "invalid": "配色テーマを選び直してください"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack の Incoming Webhook の URL",
+        "required": "URL を入力してください",
+        "invalid": "https://hooks.slack.com/services/ で始まる URL を入力してください"
+      }
+    }
+  }
+}

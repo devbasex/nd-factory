@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { hasNews, readSecretsNotice, secretsNoticeText } from "../src/secrets-notice.ts";
+
+// シークレットを渡した知らせの文。AI に届く文と、フロントが人に見せるものを同じ所で確かめる（#2032）
+
+const token = { name: "ACME_TOKEN", kind: "env", description: "見本の用途", again: false } as const;
+const config = { name: "AWS_CONFIG_FILE", kind: "file", again: false } as const;
+const USAGE = "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。";
+
+describe("シークレットを渡した知らせの文", () => {
+  it("初めて渡したものの名前を読む。説明が複数行でも、説明の中の文を取り違えない", () => {
+    const text = secretsNoticeText([{ ...token, description: "1 行目\n次の行\n`acme` を試す" }, config], []);
+    expect(readSecretsNotice(text)).toEqual({ names: ["ACME_TOKEN", "AWS_CONFIG_FILE"], missing: [] });
+  });
+
+  it("この部品ができる前に送った文も読める（会話ログに残っている）", () => {
+    const text = `このセッションにシークレットが追加されました。値はここに書きません。\n- ACME_TOKEN（環境変数）: 見本の用途\n${USAGE}`;
+    expect(readSecretsNotice(text)).toEqual({ names: ["ACME_TOKEN"], missing: [] });
+    expect(secretsNoticeText([token], [])).toBe(text);
+  });
+
+  it("渡し直したものは、AI への文には名前・種類・用途を書き、人に見せる名前には入れない", () => {
+    const text = secretsNoticeText([{ ...token, again: true }, config], []);
+    expect(text).toContain("- ACME_TOKEN（環境変数）: 見本の用途");
+    expect(readSecretsNotice(text)?.names).toEqual(["AWS_CONFIG_FILE"]);
+    const again = readSecretsNotice(secretsNoticeText([{ ...token, again: true }], []))!;
+    expect(hasNews(again)).toBe(false);
+  });
+
+  it("入れられなかった CLI は、渡し直しただけでも人に見せる", () => {
+    const notice = readSecretsNotice(secretsNoticeText([{ ...config, again: true }], ["aws", "gcloud"]))!;
+    expect(notice).toEqual({ names: [], missing: ["aws", "gcloud"] });
+    expect(hasNews(notice)).toBe(true);
+  });
+
+  it("知らせの形でない文は null", () => {
+    expect(readSecretsNotice("見本: ほかの文")).toBeNull();
+    expect(readSecretsNotice(`見本\n${USAGE}`)).toBeNull();
+  });
+});

@@ -188,7 +188,7 @@ describe("ログインのキャッシュ", () => {
     expect((await row()).login).toMatchObject({ form_version: LOGIN_FORM_VERSION });
   });
 
-  // 前の版の画面が残したキャッシュは、読まずに消す（条件 44）
+  // 前の版のフロントが残したキャッシュは、読まずに消す（条件 44）
   it.each([
     ["版の列が無い", undefined],
     ["版が古い", LOGIN_FORM_VERSION - 1],

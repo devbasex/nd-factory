@@ -68,7 +68,7 @@ describe("composeApp", () => {
     expect(document.documentElement.dataset["nd"]).toBeUndefined();
   });
 
-  it("本番の mode のつなぐ入口は、画面を開いたセッションの token で login_links.create を送る", async () => {
+  it("本番の mode のつなぐ入口は、フロントを開いたセッションの token で login_links.create を送る", async () => {
     const deps = await composeApp({ window });
     const fetch = vi
       .spyOn(window, "fetch")
@@ -81,7 +81,7 @@ describe("composeApp", () => {
     fetch.mockRestore();
   });
 
-  it("本番の mode の送信の口は、画面を開いたセッションの token で大域の fetch へ送る", async () => {
+  it("本番の mode の送信の口は、フロントを開いたセッションの token で大域の fetch へ送る", async () => {
     const deps = await composeApp({ window });
     const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json([{ ok: true, item: { waiting: 1, stopped: 0 } }]));
     const send = deps.sender({ baseUrl: "https://api.example.com", session: async () => OPENED_SESSION, opened: OPENED, refresh: async () => true });
@@ -228,7 +228,7 @@ describe("senderFor", () => {
       return { fetch, send };
     }
 
-    it("フラグが無く、メモリのセッションが画面を開いたセッションと同じなら、その token で送る", async () => {
+    it("フラグが無く、メモリのセッションがフロントを開いたセッションと同じなら、その token で送る", async () => {
       const { fetch, send } = noDevice({});
       expect(await send(COUNTS)).toMatchObject({ kind: "response", owner: OPENED });
       expect(authOf(fetch)).toBe("Bearer token-opened");
@@ -246,7 +246,7 @@ describe("senderFor", () => {
   });
 
   describe("ログインの切り替えの後で、端末のデータを使えるとき", () => {
-    it("送るセッションが画面を開いたセッションと違えば、端末のデータを読まずに fetch を呼ばない", async () => {
+    it("送るセッションがフロントを開いたセッションと違えば、端末のデータを読まずに fetch を呼ばない", async () => {
       const fetch = apiFetch();
       const send = senderFor("device", {
         ...base,
@@ -267,7 +267,7 @@ describe("senderFor", () => {
 
 const OTHER = { userId: OTHER_SESSION.userId, fingerprint: OTHER_SESSION.fingerprint };
 
-// #4 の画面のサインアウトの部品。Cognito と Web Push は作り物
+// #4 のフロントのサインアウトの部品。Cognito と Web Push は作り物
 describe("signoutPortOf", () => {
   const CONFIG = { api_url: "https://api.example.com", authority: "https://acme-test.auth.example.com", client_id: "example-app-client", login_ready: true, idps: ["google" as const] };
   type Auth = SignoutPortDeps["auth"];
@@ -314,7 +314,7 @@ describe("signoutPortOf", () => {
     expect(window.localStorage.getItem(PANEL_LAYOUT_KEY)).toBeNull();
   });
 
-  it("画面の設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {
+  it("フロントの設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {
     const { port } = await portWith(cached);
     expect([port.apiUrl, port.authority, port.clientId]).toEqual([CONFIG.api_url, CONFIG.authority, CONFIG.client_id]);
     expect(await port.memoryToken()).toBe("token-memory");

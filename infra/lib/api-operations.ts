@@ -50,6 +50,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.extend",
   "github_requests.list",
   "github_requests.answer",
+  "session_messages.list",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -67,6 +68,9 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "secret_scans.create",
   "secret_transfers.list",
   "secret_transfers.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.revert",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）と、クラウドの連携（#1019）

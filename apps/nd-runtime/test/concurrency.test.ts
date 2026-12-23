@@ -28,7 +28,7 @@ describe("マシン全体の既定", () => {
     expect(machineDefault(0)).toBe(20);
   });
 
-  it("画面で決めた値は、メモリから決める既定より優先する。決めていなければコンテナごとは 5", () => {
+  it("フロントで決めた値は、メモリから決める既定より優先する。決めていなければコンテナごとは 5", () => {
     expect(limitsOf({ container: null, machine: null }, 8 * GIB)).toEqual({ container: 5, machine: 4 });
     expect(limitsOf({ container: 3, machine: 30 }, 8 * GIB)).toEqual({ container: 3, machine: 30 });
   });

@@ -33,7 +33,7 @@ const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE)
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
+// フロントが作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
 // セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
@@ -52,7 +52,7 @@ export function shellCommand(containerId: string, container: Pick<ContainerRow, 
   return `docker exec -it -e TERM=xterm-256color -w ${folder} nd-${containerId} bash`;
 }
 
-/** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
+/** 会話につなぐコマンド。フロントが作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
 export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
   return SESSION_CONTAINER.test(row.container_id)
     ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} ${ATTACH}`, attach: true }
@@ -119,10 +119,12 @@ type HeadProps = {
   state: ListState;
   // 会話だけが終わり、同じセッションで別の会話が動いている。「停止中」と出さない
   ended: boolean;
-  // セッションのコンテナ。画面から始めたセッションでなければ null
+  // セッションのコンテナ。フロントから始めたセッションでなければ null
   container: ContainerRow | null;
-  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。画面から始めたセッションでなければ null
+  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。フロントから始めたセッションでなければ null
   control: SessionControl | null;
+  // 操作の進みと理由を、入力欄の上に出しているか（見出しには出さない）
+  noticesDocked: boolean;
   // コンテナの一覧を読み直す
   reload: () => void;
   // 補助パネルを開閉するボタン
@@ -166,7 +168,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -226,7 +228,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           {panelToggle}
         </div>
       </div>
-      {control === null ? null : <ControlNotices control={control} />}
+      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
       {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
       <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>

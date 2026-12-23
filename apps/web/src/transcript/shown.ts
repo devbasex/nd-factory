@@ -1,3 +1,4 @@
+import { hasNews } from "@nd-factory/contracts/secrets-notice";
 import { isAgentCall } from "./fold.ts";
 import { isSafetyCall } from "./safety.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./types.ts";
@@ -33,6 +34,8 @@ function visibleUnits(units: readonly DisplayUnit[], detail: boolean): readonly 
 // 出さない単位は null。思考を除いて中身の残らない応答も出さない
 function shownUnit(unit: DisplayUnit, detail: boolean): DisplayUnit | null {
   if (unit.kind === "internal") return detail ? unit : null;
+  // 前に知らせたシークレットを渡し直しただけの知らせは、切り替えを入れても出さない
+  if (unit.kind === "secrets_notice") return hasNews(unit) ? unit : null;
   if (unit.kind === "sidechain") {
     const units = visibleUnits(unit.units, detail);
     return units.length === 0 && unit.units.length > 0 ? null : { ...unit, units };

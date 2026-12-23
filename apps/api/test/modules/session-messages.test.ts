@@ -1,0 +1,273 @@
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec, machineCodec, type SessionContainerRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
+import { seatCodec } from "@nd-factory/contracts/rows/teams";
+import { describe, expect, it } from "vitest";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import type { Clock } from "@nd-factory/core/clock";
+import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
+import { bodyOf, fakeConnections, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import * as user from "./world.ts";
+
+// ミッションのセッションのオーガナイザーから、別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
+
+const uuid = (n: number): string => `01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}`;
+const ses = (n: number) => `ses_${uuid(n)}` as const;
+const AT = new Date(NOW).toISOString();
+const [MISSION, DEV, THEIRS] = [ses(1), ses(2), ses(3)];
+const [MCH2, OTHER_MCH, OTHER] = [`mch_${uuid(2)}`, `mch_${uuid(3)}`, `usr_${uuid(2)}`] as const;
+const TEAM = `team_${uuid(1)}` as const;
+const TEXT = "#12 を次に流してください";
+const CREATE = "/v1/machine/session_messages/create";
+const LIST = "/v1/machine/local_inputs/list";
+
+async function setup() {
+  const connections = fakeConnections();
+  const e = await newEnv({ local: { connections } });
+  const container = (over: Partial<SessionContainerRow>) =>
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, session_id: DEV, project_id: `prj_${uuid(1)}`, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over } as SessionContainerRow));
+  const conversation = (machine_id: string, container_id: string, role: "organizer" | "butler" = "organizer") =>
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id, container_id, session_id: `${role}-1`, name: "", role, started_at: AT, files: {}, next_seq: 1, expire_at: Math.floor(NOW / 1000) + 86_400 } as never));
+  const machine = async (machine_id: string, user_id: string) => e.table.seed("local", writeRow(machineCodec, machineRowOf(await makeKey(), "other", { machine_id, user_id } as never)));
+  for (const user_id of [OWNER, OTHER]) e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, team_id: TEAM, user_id, role: "member", added_at: AT } as never));
+  await machine(MCH2, OWNER);
+  await machine(OTHER_MCH, OTHER);
+  const mission = { session_id: MISSION, short_id: 1, name: "相談", repository: "acme/ndf-home", consultation: { theme_id: `thm_${uuid(1)}`, web: true, mission: true } } as Partial<SessionContainerRow>;
+  container(mission);
+  conversation(MCH, MISSION);
+  container({ session_id: DEV, short_id: 2, name: "開発" });
+  conversation(MCH, DEV);
+  container({ machine_id: OTHER_MCH as never, session_id: THEIRS, short_id: 3, name: "ほかの人" });
+  conversation(OTHER_MCH, THEIRS);
+
+  let { token, nonce } = await register(e);
+  const step = async (path: string, body: unknown) => {
+    const response = await send(e, { path, token, nonce, body });
+    nonce = serverNonceOf(response) || nonce;
+    const parsed = bodyOf(response);
+    if (typeof parsed["token"] === "string") token = parsed["token"];
+    return { status: response.statusCode, body: parsed };
+  };
+  const post = async (over: object = {}) => (await step(CREATE, { request_id: uuid(100), session_id: MISSION, to_short_id: 2, to_name: "開発", text: TEXT, ...over })).body["result"];
+  const inputs = () => e.table.rows("local").filter((row) => String(row["sk"]).startsWith("INPUT#"));
+  return { e, connections, container, conversation, mission, step, post, inputs };
+}
+
+const refused = (reason: string) => ({ result: "refused", reason });
+
+describe("別のセッションへ指示を送る", () => {
+  it("ミッションのセッションから、番号と名前で指した動いているセッションのオーガナイザーへ、送り元の付いた文を 1 つ残す", async () => {
+    const at = await setup();
+    at.conversation(MCH, DEV, "butler");
+    expect(await at.post()).toEqual({ result: "accepted", input_id: expect.stringMatching(/^inp_/) });
+    expect(at.inputs()).toEqual([expect.objectContaining({ machine_id: MCH, container_id: DEV, session_id: "organizer-1", answers: [TEXT], origin: "session_message", from_session: { session_id: MISSION, short_id: 1, request_id: uuid(100) }, state: "pending" })]);
+  });
+
+  it("持ち主の別のマシンのセッションへも送れる", async () => {
+    const at = await setup();
+    at.container({ machine_id: MCH2 as never, session_id: ses(4), short_id: 4, name: "別の PC" });
+    at.conversation(MCH2, ses(4));
+    expect(await at.post({ to_short_id: 4, to_name: "別の PC" })).toMatchObject({ result: "accepted" });
+    expect(at.inputs()).toMatchObject([{ machine_id: MCH2, container_id: ses(4) }]);
+  });
+
+  it("命令の形の文にも命令の印を付けず、問いの ID も付けない（承認と質問への答えにならない）", async () => {
+    const at = await setup();
+    await at.post({ text: "/compact" });
+    const [row] = at.inputs();
+    expect(row).toMatchObject({ question_id: null, answers: ["/compact"] });
+    expect(row).not.toHaveProperty("command");
+  });
+
+  it.each([
+    ["相談だがミッションでない", { consultation: { theme_id: `thm_${uuid(1)}`, web: true } }],
+    ["開発のセッション", { consultation: undefined }],
+    ["止まっているミッション", { state: "stopped" }],
+  ])("送り元が、動いているミッションのセッションでなければ断る: %s", async (_name, over) => {
+    const at = await setup();
+    at.container({ ...at.mission, ...over } as Partial<SessionContainerRow>);
+    expect(await at.post()).toEqual(refused("not_mission"));
+    expect(at.inputs()).toEqual([]);
+  });
+
+  it("ほかの人のセッションを送り元にできない", async () => {
+    const at = await setup();
+    at.container({ ...at.mission, machine_id: OTHER_MCH as never, session_id: THEIRS });
+    expect(await at.post({ session_id: THEIRS })).toEqual(refused("not_mission"));
+  });
+
+  it("ほかの人のセッションの番号は、名前が合っていても、無い番号と同じ応答にする", async () => {
+    const at = await setup();
+    const theirs = await at.post({ to_short_id: 3, to_name: "ほかの人" });
+    const missing = await at.post({ to_short_id: 99, to_name: "ほかの人" });
+    expect(theirs).toEqual(refused("not_found"));
+    expect(missing).toEqual(theirs);
+    expect(at.inputs()).toEqual([]);
+  });
+
+  it("持ち主の席が無いチームのセッションは、無い番号と同じに断る", async () => {
+    const at = await setup();
+    at.container({ session_id: DEV, short_id: 2, name: "開発", team_id: `team_${uuid(9)}` });
+    expect(await at.post()).toEqual(refused("not_found"));
+  });
+
+  it.each(["stopped", "failed", "stopping", "resuming", "preparing", "deleting"] as const)("%s のセッションへは、始めずに理由を返す", async (state) => {
+    const at = await setup();
+    at.container({ session_id: DEV, short_id: 2, name: "開発", state });
+    expect(await at.post()).toEqual(refused("not_running"));
+    expect(at.inputs()).toEqual([]);
+    expect(at.e.table.rows("local").find((row) => row["sk"] === `CONTAINER#${DEV}`)).toMatchObject({ state, instruction: null, generation: 1 });
+  });
+
+  it("名前が違う・自分自身・オーガナイザーの会話が無い送り先へは送らない", async () => {
+    const at = await setup();
+    at.container({ session_id: ses(5), short_id: 5 });
+    expect(await at.post({ to_name: "前の名前" })).toEqual(refused("name_mismatch"));
+    expect(await at.post({ to_short_id: 1, to_name: "相談" })).toEqual(refused("same_session"));
+    expect(await at.post({ to_short_id: 5, to_name: null })).toEqual(refused("no_organizer"));
+    expect(at.inputs()).toEqual([]);
+  });
+
+  it("送り先が相談で、ndf-home を private と確かめられなければ送らない（I38）", async () => {
+    const at = await setup();
+    at.container({ ...at.mission, session_id: DEV, short_id: 2, name: "開発" });
+    expect(await at.post()).toEqual(refused("repository_not_private"));
+  });
+
+  it.each([
+    ["ndf-home のリポジトリの名前", "acme/ndf-home の memo を見て"],
+    ["テーマの ID", `thm_${uuid(1)} の続き`],
+    ["秘密の形", `鍵は ghp_${"a".repeat(36)} です`],
+  ])("ndf-home の手掛かりと秘密の形のある文は送らない: %s", async (_name, text) => {
+    const at = await setup();
+    expect(await at.post({ text })).toEqual(refused("text_blocked"));
+    expect(at.inputs()).toEqual([]);
+  });
+
+  it("同じ依頼の送り直しは、送り先が止まった後でも前の文を返し、二重に残さない。別の依頼は別の文になる", async () => {
+    const at = await setup();
+    const first = await at.post();
+    at.container({ session_id: DEV, short_id: 2, name: "開発", state: "stopped" });
+    expect(first).toMatchObject({ result: "accepted" });
+    expect(await at.post()).toEqual(first);
+    expect(at.inputs()).toHaveLength(1);
+    at.container({ session_id: DEV, short_id: 2, name: "開発" });
+    await at.post({ request_id: uuid(101) });
+    expect(at.inputs()).toHaveLength(2);
+  });
+
+  it("文を残した後に、送り先のマシンへ入力があると知らせる。断ったときは知らせない", async () => {
+    const at = await setup();
+    at.e.table.seed("local", { pk: `USER#${OWNER}`, sk: `CONNECTION#${MCH}`, schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: AT, expire_at: Math.floor(NOW / 1000) + 3600 });
+    await at.post({ to_short_id: 99 });
+    expect(at.connections.posted).toEqual([]);
+    await at.post();
+    expect(at.connections.posted.map(({ data }) => JSON.parse(data) as unknown)).toEqual([{ type: "input" }]);
+  });
+
+  it("操作の記録には送り元と送り先と結果だけを残し、文は残さない", async () => {
+    const at = await setup();
+    await at.post();
+    await at.post({ to_short_id: 99, request_id: uuid(101) });
+    const audits = at.e.table.rows("audit").filter((row) => row["operation"] === "machine.session_messages.create");
+    expect(audits.map((row) => (row["result"] as { reasons: string[] }).reasons)).toEqual([[], ["not_found"]]);
+    expect(audits[0]?.["target_ids"]).toEqual(expect.arrayContaining([MISSION, DEV]));
+    expect(JSON.stringify(audits)).not.toContain(TEXT);
+  });
+
+  it("照合の後にマシンの行が変わっていれば 409 で、文を残さない", async () => {
+    const at = await setup();
+    at.e.afterMachineRead = () => at.e.table.seed("local", { ...(at.e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });
+    const response = await at.step(CREATE, { request_id: uuid(100), session_id: MISSION, to_short_id: 2, to_name: "開発", text: TEXT });
+    expect(response.status).toBe(409);
+    expect(at.inputs()).toEqual([]);
+  });
+});
+
+describe("マシンへの受け渡し", () => {
+  it("読めると知らせた nd ランタイムにだけ、送り元の番号と渡す。知らせない版には渡さず、同じ会話の後の文は待たせない", async () => {
+    const at = await setup();
+    await at.post();
+    const [row] = at.inputs();
+    const later = "inp_ffffffff-ac96-774b-bcce-000000000001";
+    const { from_session: _from, origin: _origin, ...plain } = row as Record<string, unknown>;
+    at.e.table.seed("local", { ...plain, sk: `INPUT#${later}`, input_id: later, answers: ["人の文"] });
+    const list = async (body: object) => (await at.step(LIST, { messages: true, origins: true, commands: true, ...body })).body["inputs"] as Record<string, unknown>[];
+
+    expect((await list({})).map((input) => input["answers"])).toEqual([["人の文"]]);
+    expect(at.inputs().map((input) => input["state"])).toEqual(["pending", "pending"]);
+    expect(await list({ session_messages: true })).toEqual([{ input_id: row?.["input_id"], container_id: DEV, session_id: "organizer-1", question_id: null, answers: [TEXT], origin: "session_message", from_short_id: 1, state: "pending" }]);
+  });
+});
+
+describe("送り元の会話と送り先の会話での読み方と取り下げ", () => {
+  const [FROM, TO] = [`ses_${user.uuid(0x61)}`, `ses_${user.uuid(0x62)}`] as const;
+  const request = (n: number, text: string) => ({ request_id: `01890a5d-ac96-474b-8cce-${String(n).padStart(12, "0")}`, session_id: FROM, to_short_id: 2, to_name: "開発", text });
+
+  // 送り元は MCH のミッションのセッション、送り先は同じ持ち主の別のマシン MCH2 の開発のセッション
+  function sentWorld() {
+    const w = user.world();
+    const at = new Date(user.T0).toISOString();
+    w.session({ session_id: FROM, short_id: 1, name: "相談", repository: "acme/ndf-home", consultation: { theme_id: `thm_${user.uuid(0x71)}`, web: true, mission: true } });
+    w.session({ machine_id: user.MCH2, session_id: TO, short_id: 2, name: "開発" });
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: user.INC, machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", name: "", role: "organizer", started_at: at, files: {}, next_seq: 1, expire_at: Math.floor(user.T0 / 1000) + 86_400 } as never));
+    const post = async (n: number, text: string) => {
+      const { result, writes } = await sessionMessageCreate({} as never, w.db, { user_id: user.OWNER, machine_id: user.MCH } as MachineRow, request(n, text), w.clock as Clock);
+      expect(result.result).toBe("accepted");
+      await w.db.transactWrite(writes as never);
+      w.now.ms += 1_000;
+      return (result as { input_id: string }).input_id;
+    };
+    const sent = async (principal = user.human(user.OWNER), session_id: string = FROM) => (await w.read(principal, "session_messages.list", { machine_id: user.MCH, session_id })).items;
+    const received = async () => (await w.read(user.human(user.OWNER), "local_inputs.list", { machine_id: user.MCH2, container_id: TO, session_id: "organizer-1" })).items;
+    const withdraw = (input_id: string) => w.read(user.human(user.OWNER), "local_inputs.withdraw", { machine_id: user.MCH2, input_id });
+    const move = (input_id: string, over: object) => {
+      const row = w.table.rows("local").find((one) => one["input_id"] === input_id)!;
+      w.table.seed("local", { ...row, ...over });
+    };
+    return { ...w, post, sent, received, withdraw, move };
+  }
+
+  it("送り元には全文・送り先・状態を送った順に返し、送り先の会話には全文と送り元の番号を返す", async () => {
+    const w = sentWorld();
+    const first = await w.post(1, `${TEXT}\n続きの行`);
+    const second = await w.post(2, "次の指示");
+    w.move(first, { state: "failed", failure: "not_delivered" });
+    const place = { machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", to: { short_id: 2, name: "開発" } };
+    expect(await w.sent()).toEqual([
+      { ...place, input_id: first, text: `${TEXT}\n続きの行`, state: "failed", failure: "not_delivered", created_at: expect.any(String) },
+      { ...place, input_id: second, text: "次の指示", state: "pending", created_at: expect.any(String) },
+    ]);
+    expect(await w.received()).toMatchObject([{ input_id: first, answers: [`${TEXT}\n続きの行`], origin: "session_message", from_short_id: 1 }, { input_id: second, from_short_id: 1 }]);
+  });
+
+  it("送り元でないセッション・ほかの人・委任には、空を返す", async () => {
+    const w = sentWorld();
+    await w.post(1, TEXT);
+    expect(await w.sent(user.human(user.OWNER), user.SES)).toEqual([]);
+    expect(await w.sent(user.human(user.MEMBER))).toEqual([]);
+    expect(await w.sent(user.delegation(user.OWNER))).toEqual([]);
+  });
+
+  it("送り先のチームの席が無くなったら、送り先の番号と名前を返さない", async () => {
+    const w = sentWorld();
+    await w.post(1, TEXT);
+    await w.unseat(user.TEAM, user.OWNER);
+    expect(await w.sent()).toMatchObject([{ text: TEXT, to: null }]);
+  });
+
+  it("渡す前の文は取り下げられ、両方の会話で取り下げた状態になる", async () => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    expect(await w.withdraw(input)).toMatchObject({ ok: true });
+    expect(await w.sent()).toMatchObject([{ state: "withdrawn" }]);
+    expect(await w.received()).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  it.each(["claimed", "delivered"])("渡し始めた後（%s）の文は取り下げられない", async (state) => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    w.move(input, { state });
+    expect(await w.withdraw(input)).toMatchObject({ ok: false, status: 409, reason: "already_delivered" });
+    expect(await w.sent()).toMatchObject([{ state }]);
+  });
+});

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
@@ -20,6 +20,7 @@ import { usePanelWidth } from "./local/panel-width.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
+import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
@@ -30,7 +31,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } from "./waiting-detail.tsx";
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
-// （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこの画面がプロジェクトごとに読み
+// （docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。承認と `ndf ask` の質問はこのページがプロジェクトごとに読み
 // （読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだ一覧（入口の件数と同じ値）を使う
 
 /** 種類の文言と色 */
@@ -65,7 +66,7 @@ function rowsOf<N extends "approvals.list" | "notices.list">(
   return (parts[op] ?? []) as ListRow<N>[];
 }
 
-/** 一覧の 1 行。承認の依頼は、この画面の読み出しと枠が読んだ一覧のどちらか先に読めた方から作る */
+/** 一覧の 1 行。承認の依頼は、このページの読み出しと枠が読んだ一覧のどちらか先に読めた方から作る */
 type Entry = {
   key: string;
   kind: BellKind;
@@ -152,11 +153,11 @@ const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => an
 
 type EntryFeed = Pick<SessionFeed, "machines" | "containers">;
 
-// この画面が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つものとほかの人の答えを待つものに分ける
+// このページが読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つものとほかの人の答えを待つものに分ける
 function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
   const itemOf = new Map(items.map((item) => [item.key, item]));
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
-  // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
+  // フロントから答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
   // 人が今答えても進まない依頼（API の判定 answerable が偽。オーガナイザーが先に捌いている依頼を含む。#1385）は並べない。前の版の写しは answerable を持たない
   const rows = approvals.filter((r) => r.state === "waiting" && r.answerable !== false && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
@@ -381,7 +382,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const open = useMarkRead(writer, unread);
 
   const feed = useContext(SessionFeedContext);
-  const { pathname, search } = useLocation();
+  const { pathname, search } = usePlace();
   const navigate = useNavigate();
   const value = valueOf(read);
   const items = feed.bell ?? [];
@@ -476,9 +477,9 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
         {selectedKey === null ? null : (
           <section ref={detail} id={DETAIL_ID} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
             <p className="nd-waiting-back">
-              <Link className="nd-link-block" to={{ search: hrefOf(null) }}>
+              <SearchLink className="nd-link-block" search={hrefOf(null)}>
                 {t("screens.approvals.detail.back")}
-              </Link>
+              </SearchLink>
             </p>
             {selected === null ? (
               // 読めていない間は、もう待っていないと言わない
@@ -512,7 +513,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
   const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
-      <Link className="nd-queue-row" to={{ search: to }} onClick={onOpen} aria-current={current ? "true" : undefined}>
+      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} aria-current={current ? "true" : undefined}>
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>
@@ -540,7 +541,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         <span className="nd-note nd-waiting-blocks" data-part="blocks">
           {t(entry.blocks)}
         </span>
-      </Link>
+      </SearchLink>
     </li>
   );
 }

@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -54,7 +54,9 @@ const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
 const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
 const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
+const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
+const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
@@ -328,12 +330,12 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
 }
 
 async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, auditOf, nowMs, log } = exchange;
   const reports = sessionReportsRequest.safeParse(json);
   if (!reports.success) return problem(400, "body_invalid");
   // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
   const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
-  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice) }));
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
 }
 
 // セッションに渡すシークレットと、クラウドの 1 時間の証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
@@ -442,6 +444,21 @@ async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpRespon
   });
 }
 
+// ミッションのセッションの、今の設定の読み出しと設定の案の受け取り（api.md の「設定の案」）。要求の照合と記録を先に確定させ、行はその後に書く。
+// 変更の中身は、ログにも操作の記録にも出さない
+async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = settingPlanRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id, changes } = request.data;
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
+    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf);
+    const outcome = result.result === "refused" ? { reason: result.reason } : result.result === "settings" ? {} : { plan_id: result.plan_id };
+    log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), ...outcome });
+    return { result };
+  });
+}
+
 // GitHub の仲立ちの依頼・結果・扱った書き込みの受け取りと、本人の答えの受け渡し（detail/work-repository.md の「GitHub の仲立ち」）。扱った書き込みは、
 // 要求の照合と一緒に 1 件ずつ操作の記録に残す。残すのは宛先のリポジトリの ID・種類・結果だけで、名前と文はログにも記録にも出さない
 async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
@@ -455,6 +472,22 @@ async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
     const handed = await local.githubRequestsUpdate(deps.db, auth.row, request.data, nowMs, notice);
     log.info("GitHub の仲立ちの知らせを受けた", { machine_id: auth.machineId, asks: asks.length, results: results.length, writes: writes.length, publications: handed.publications.length });
     return handed;
+  });
+}
+
+// ミッションのセッションから別のセッションへ送る文の受け取り（detail/session-messages.md）。文の行は、要求の照合と記録と 1 回のトランザクションで書く。
+// 同じマシンの要求はマシンの行の版で 1 つずつ確定するので、送り直した依頼が並んでも二重に残らない。文はログにも操作の記録にも出さない
+async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = sessionMessageRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const { result, to, writes } = await local.sessionMessageCreate(deps.db, auth.row, request.data, deps.clock);
+  const audit = auditOf(result.result === "refused" ? { targetIds: { session_id }, reasons: [result.reason] } : { targetIds: { session_id, ...(to === null ? {} : { to_session_id: to.session_id }), input_id: result.input_id } });
+  return commitAndReply(exchange, [...writes, audit], async () => {
+    log.info("別のセッションへの文を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { input_id: result.input_id }) });
+    if (to !== null) await local.wakeForInput(deps.db, auth.userId, to.machine_id);
+    return { result };
   });
 }
 
@@ -522,7 +555,7 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
     if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
     const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps.release, nowMs);
     const { release, downloads } = deps;
-    return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted };
+    return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };
   return commitAndReply(exchange, [auditOf()], bodyOf, { last_heartbeat_at: nowIso, ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
 }
@@ -555,7 +588,9 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
   [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
+  [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
+  [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
 ]);
 

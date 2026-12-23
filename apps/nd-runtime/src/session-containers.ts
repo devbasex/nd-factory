@@ -13,6 +13,7 @@ import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
+import { onboardingDefinitions } from "./onboarding-command.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -22,12 +23,12 @@ import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
-// 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
+// フロントからの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
 // どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
 export const LABEL = "dev.nd-factory";
-const RELAY_VOLUME = "nd-relay";
+export const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
 export const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
@@ -82,6 +83,8 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** 前の版を片付けるイメージの名前 */
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
+/** オンボーディングのシナリオの定義と上限を置くファイル（session.sh の onboarding）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
+const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
 /** セッションの利用者（イメージの USER）。作業場所の持ち主 */
 const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
@@ -159,6 +162,8 @@ export type SessionManagerDeps = {
   docker: CommandRunner;
   /** 収集コンテナの名前 */
   collectorName: string;
+  /** nd ランタイムのコンテナが収集コンテナに代わっているか。代わっていれば、収集コンテナを作らない（runtime-container.ts） */
+  collectorReplaced?: () => boolean;
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
@@ -168,7 +173,7 @@ export type SessionManagerDeps = {
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
   now?: () => number;
-  /** 空いているメモリ（バイト）。省くと OS の値。画面が新しいセッションのマシンを勧める順に使う */
+  /** 空いているメモリ（バイト）。省くと OS の値。フロントが新しいセッションのマシンを勧める順に使う */
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
@@ -317,6 +322,10 @@ export type SessionManager = {
    * 無ければ作らない（最初のセッションが作る）。起こすのは通常のコンテナを動かしてよいときだけにする（呼び手が判定を通す）。投げない
    */
   keepCollector(): Promise<void>;
+  /** nd ランタイムのコンテナが動かないときに、収集コンテナを作り直す。投げない */
+  restoreCollector(): Promise<void>;
+  /** nd ランタイムのコンテナに置き換えたので、nd ランタイムが作った収集コンテナを消す。投げない */
+  removeCollector(): Promise<void>;
 };
 
 class SessionFailure extends Error {
@@ -346,6 +355,29 @@ export function stopScript(container: string, repository: string, force: boolean
   return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
 }
 
+/** 止める手順の出力の「step: <段階>」の行を、出るたびに `step` へ渡す読み手。`step` が投げても、出力の読みは続ける */
+export function stepsOut(step: (step: NonNullable<z.infer<typeof sessionStep>>) => void): (text: string) => void {
+  let rest = "";
+  return (text) => {
+    const lines = `${rest}${text}`.split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
+      try {
+        if (at?.success === true) step(at.data);
+      } catch {
+        // 新しい世代の指示に替わった。手順が終わった後に打ち切る
+      }
+    }
+  };
+}
+
+/** 止める前の支度の打ち切りの印を置く手順（session.sh の interrupt）を打つ `docker` の引数 */
+export const interruptScript = (container: string): string[] => ["exec", container, ...SCRIPT, "interrupt"];
+
+/** 動いているコンテナの中で、保存していないものを数える手順（session.sh の unsaved）を打つ `docker` の引数。読むだけで何も変えない */
+export const unsavedScript = (container: string): string[] => ["exec", container, ...SCRIPT, "unsaved"];
+
 /** 手順の出力の「standby_at: <時刻>」の行から、待機モードに入った時刻。無ければ null */
 function standbyAtOf(stdout: string): string | null {
   const line = stdout.split("\n").find((l) => l.startsWith(STANDBY_PREFIX));
@@ -366,6 +398,12 @@ export function sessionNames(sessionId: string, machineId: string) {
     // NDF_MACHINE と同じ値。NDF が GitHub のラベルに入れるので、50 字までに収まるよう ID の末尾だけにする
     host: `nd-${sessionId.slice(-12)}`,
   };
+}
+
+/** コンテナのイメージの ID。コンテナが無いか、Docker に聞けなければ null */
+export async function containerImage(docker: CommandRunner, container: string, timeoutMs: number): Promise<string | null> {
+  const found = await docker(["container", "inspect", "--format", "{{.Image}}", container], { timeoutMs }).catch(() => null);
+  return found?.code === 0 ? found.stdout.trim() || null : null;
 }
 
 /** 認証ボリュームの中の置き場と、コンテナの中の場所（machine-auth.md の「認証情報の置き場」） */
@@ -434,7 +472,7 @@ export function handedUrls(stdout: string): string[] {
   return [...stdout.matchAll(/^issue: (\S+)$/gm)].map((m) => m[1]!).filter((url) => issueUrl.safeParse(url).success);
 }
 
-/** session.sh の clone の出力から、画面へ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
+/** session.sh の clone の出力から、フロントへ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
 function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
   const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];
   if (ndf === undefined) return undefined;
@@ -1132,6 +1170,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /** 収集コンテナを用意する。nd ランタイムが作った収集コンテナが、取った最新と違うイメージなら作り直す（収集は、置いた配布物が消えても置き直す） */
   const ensureCollector = async (): Promise<void> => {
+    if (deps.collectorReplaced?.() === true) return;
     const { collectorName: name } = deps;
     const latest = await pullLatest(COLLECTOR_IMAGE, "collector_image_not_pulled");
     const state = await run(["container", "inspect", "--format", "{{.State.Running}} {{.Image}} {{.Config.Image}}", name]);
@@ -1146,6 +1185,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } else if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
     const made = await launch(["run", "--detach", "--name", name, "--restart", "no", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  /** 収集コンテナを消す。利用者が別のイメージで作ったものは残す */
+  const removeCollector = async (): Promise<void> => {
+    const state = await run(["container", "inspect", "--format", "{{.Config.Image}}", deps.collectorName]);
+    const from = state.stdout.trim();
+    if (state.code !== 0 || (from !== COLLECTOR_IMAGE && from !== FORMER_COLLECTOR_IMAGE)) return;
+    if ((await run(["rm", "--force", deps.collectorName])).code !== 0) deps.onProblem("collector_not_removed");
   };
 
   const keepCollector = async (): Promise<void> => {
@@ -1465,7 +1512,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
       "--env",
       `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
-      // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
+      // `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
       // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
       ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
       ...volume(names.work, WORK),
@@ -1536,6 +1583,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
     // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
     const mission = missionBranchOf(i);
+    // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
+    if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
     await refreshHook(i.session_id);
@@ -1653,23 +1702,6 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } catch {
       return null;
     }
-  };
-
-  /** 止める手順の出力を行ごとに読み、「step: <段階>」の行を支度の段階として知らせる */
-  const stepsOut = (step: Step): ((text: string) => void) => {
-    let rest = "";
-    return (text) => {
-      const lines = `${rest}${text}`.split("\n");
-      rest = lines.pop() ?? "";
-      for (const line of lines) {
-        const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
-        try {
-          if (at?.success === true) step(at.data);
-        } catch {
-          // 新しい世代の指示に替わった。手順が終わった後に打ち切る
-        }
-      }
-    };
   };
 
   /** 新しい世代の指示が来ていれば、この指示を打ち切る */
@@ -1881,7 +1913,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         latest.set(i.session_id, i.generation);
         // 前の世代の止める手順が支度をしていれば、打ち切りの印を置く。置けなければ、支度が終わるのを待ってから新しい指示に進む
         const prep = preparing.get(i.session_id);
-        if (prep !== undefined && prep.generation < i.generation) void run(["exec", prep.container, ...SCRIPT, "interrupt"]).catch(() => undefined);
+        if (prep !== undefined && prep.generation < i.generation) void run(interruptScript(prep.container)).catch(() => undefined);
         working.add(key);
         const before = tails.get(i.session_id) ?? Promise.resolve();
         tails.set(
@@ -2017,6 +2049,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     keepCollector: async () => {
       await keepCollector().catch(() => undefined);
+    },
+    restoreCollector: async () => {
+      await ensureCollector().catch(() => deps.onProblem("collector_not_restored"));
+    },
+    removeCollector: async () => {
+      await removeCollector().catch(() => undefined);
     },
     checkSidecars: async () => {
       if (checkingSidecars) return;

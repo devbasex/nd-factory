@@ -1,6 +1,6 @@
 import { askFixText, failureTitle } from "@nd-factory/contracts/queue-failures";
 import { afterEach, describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
@@ -276,7 +276,7 @@ describe("ベルに並べるもの", () => {
     expect(withAttention(source.rows, items)).toEqual(source.rows);
   });
 
-  it("会話の残っていない承認は、通知と同じく承認資料だけの画面を開く", () => {
+  it("会話の残っていない承認は、通知と同じく承認資料だけのページを開く", () => {
     const [item] = bellItems(sourceOf([], { approvals: [approval("apr_1")] }))!;
     expect(item?.to).toBe("/p/prj_a/approvals/apr_1");
     expect(item?.sessionKey).toBeNull();
@@ -339,7 +339,7 @@ describe("席を失ったチーム", () => {
   });
 });
 
-describe("画面から答えられない開発コンテナ（#952）", () => {
+describe("フロントから答えられない開発コンテナ（#952）", () => {
   const everything = (id: string, containerId: string) =>
     session(id, "asking", {
       container_id: containerId,
@@ -440,7 +440,7 @@ describe("「承認待ち・問い合わせ」の入口の描き方（#994）", 
   const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
   const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとその画面を開く", (place) => {
+  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとそのページを開く", (place) => {
     const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
     expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
     expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
@@ -586,7 +586,7 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     for (const [result, waits] of [["stopped", added], ["lost", added], ["stopped", held], ["lost", held]] as const) {
       const row = rowOf([], [run({ result, ...waits })], { triager: null });
       expect([result, kinds(row), kinds(row, 24 * 60 * MINUTE), failuresOf(row, false, NOW + 24 * 60 * MINUTE)]).toEqual([result, [], [], []]);
-      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.other.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
+      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.waiting_on.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
     }
     // ほかの理由の止まりは、計画に載るのを待った後、捌く会話が無ければ再開の案内として出る
     expect(kinds(rowOf([], [run({ reason: "検査が落ちた" })], { triager: null }), 3 * MINUTE)).toEqual([["resume", null]]);
@@ -647,7 +647,7 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     expect(found).toMatchObject({ kind: "login", about: { type: "login", reason: "ログインが切れている" }, to: expect.stringContaining("item=auth") });
   });
 
-  it("API が会話へ送る文は、画面の「会話に対処を頼む」が日本語で送る文と同じ", () => {
+  it("API が会話へ送る文は、フロントの「会話に対処を頼む」が日本語で送る文と同じ", () => {
     const template = ja.screens.approvals.detail.askText;
     const fact = { repo: "web", github: "acme/web", name: "#3", title: "絞り込み", reason: "止まった" };
     const text = (reason: string, record: string) => template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", reason).replace("{{record}}", record);

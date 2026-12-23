@@ -1,7 +1,7 @@
 import type { MessageKey } from "../i18n/translate.ts";
 import { ROUTE_OPERATIONS } from "./route-operations.generated.ts";
 
-// 画面マップの表。ルーター・ナビゲーション・e2e・操作の対応の検査がこの表を読む
+// ルートマップの表。ルーター・ナビゲーション・e2e・操作の対応の検査がこの表を読む
 
 export type RouteId = keyof typeof ROUTE_OPERATIONS;
 type RouteGroup = "signin" | "main" | "project" | "team" | "me";
@@ -52,7 +52,7 @@ export function routePath(id: RouteId): string {
   return route.path;
 }
 
-/** 画面の題の文言のキー */
+/** ページの題の文言のキー */
 export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
 
 const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));

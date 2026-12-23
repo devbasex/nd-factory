@@ -1,0 +1,34 @@
+{
+  "local": {
+    "verify": {
+      "read": "手順を読む",
+      "target": "対象",
+      "targetValue": "{{ref}} {{title}}（{{version}}）",
+      "purpose": "目的",
+      "whyYou": "理由",
+      "cost": "時間と影響",
+      "preparation": "準備",
+      "steps": "手順",
+      "progress": "{{total}} 手順のうち {{done}} 手順に印を付けました",
+      "mark": "手順 {{n}} を済みにする",
+      "open": "開く所",
+      "do": "すること",
+      "expect": "こうなれば正しい",
+      "rollback": "戻し方",
+      "differentStep": "違った手順",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "メモ",
+      "happened": "起きたこと",
+      "reason": "できない理由",
+      "noSecrets": "パスワード・トークン・鍵などの秘密の値は書かないでください。書いた文は Issue に残ります",
+      "later": "「後で」と入力する",
+      "laterText": "後で",
+      "sendDifferent": "期待と違うと回答する",
+      "sendCannot": "できないと回答する",
+      "stepRequired": "違った手順を選んでください",
+      "happenedRequired": "起きたことを入力してください",
+      "reasonRequired": "できない理由を入力してください。後でなら「後で」と入力してください",
+      "answeredStep": "違った手順"
+    }
+  }
+}

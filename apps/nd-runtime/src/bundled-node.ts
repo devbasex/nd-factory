@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { download, type DownloadLimits } from "./download.ts";
 import type { Io } from "./io.ts";
 import { isErrno } from "./state.ts";
 
@@ -13,8 +14,8 @@ import { isErrno } from "./state.ts";
 /** 公式の配布物の OS と CPU の名前（`node-v<版>-<名前>.tar.gz`）。WSL2 は Linux のものを使う */
 export const NODE_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"] as const;
 export type NodePlatform = (typeof NODE_PLATFORMS)[number];
-/** 同梱する Node.js の版と、OS と CPU ごとの配布物の SHA-256 */
-export type NodeDist = { version: string; sha256: Readonly<Record<NodePlatform, string>> };
+/** 同梱する Node.js の版と、OS と CPU ごとの配布物の SHA-256 と、同じ版の公式のイメージ（nd ランタイムのコンテナ。要約値で固定する） */
+export type NodeDist = { version: string; sha256: Readonly<Record<NodePlatform, string>>; image: string };
 
 /** 束ねるとき（scripts/bundle.ts）に、`.node-version` の版と公式の SHASUMS256.txt から入れる。束ねていないテストでは無い */
 declare const __ND_NODE_DIST__: NodeDist | undefined;
@@ -24,8 +25,7 @@ export const NODE_DIST: NodeDist | null = typeof __ND_NODE_DIST__ === "undefined
 export const NODE_DIST_ORIGIN = "https://nodejs.org/dist";
 const NODE_DIR = "node";
 const CURRENT = "current";
-const DOWNLOAD_TIMEOUT_MS = 300_000;
-const DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+const DOWNLOAD_LIMITS: DownloadLimits = { timeoutMs: 300_000, maxBytes: 256 * 1024 * 1024 };
 
 export const nodeArchiveName = (version: string, platform: NodePlatform): string => `node-v${version}-${platform}.tar.gz`;
 
@@ -54,19 +54,6 @@ export type NodeSource = { archive: string } | { fetch: typeof fetch; origin: st
 
 export type NodeInstallResult = { ok: true } | { ok: false; reason: "unsupported" | "fetch_failed" | "digest_mismatch" | "start_failed" };
 
-async function download(url: string, doFetch: typeof fetch): Promise<Buffer> {
-  const response = await doFetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  if (!response.ok || response.body === null) throw new Error(`状態 ${response.status}`);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > DOWNLOAD_MAX_BYTES) throw new Error("配布物が大きすぎる");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
 /**
  * `dist` の版を `node/<版>/` に置き、`--version` で動くことを確かめる。`current` はまだ替えない。
  * 置いてあって動けば取り直さない。失敗したら途中のものを消して理由を返す
@@ -77,7 +64,7 @@ export async function installBundledNode(stateDir: string, dist: NodeDist, platf
   if (await runs(join(target, "bin", "node"), dist.version, io)) return { ok: true };
   let content: Buffer;
   try {
-    content = "archive" in source ? await readFile(source.archive) : await download(`${source.origin}/v${dist.version}/${nodeArchiveName(dist.version, platform)}`, source.fetch);
+    content = "archive" in source ? await readFile(source.archive) : await download(`${source.origin}/v${dist.version}/${nodeArchiveName(dist.version, platform)}`, source.fetch, DOWNLOAD_LIMITS);
   } catch {
     return { ok: false, reason: "fetch_failed" };
   }

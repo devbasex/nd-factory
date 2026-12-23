@@ -44,7 +44,7 @@ for (const [view, width, height] of [["phone", 390, 844], ["pc", 1280, 800]]) {
   }
 }
 
-// 並べて比べる画面
+// 並べて比べるフロント
 await page.setViewportSize({ width: 1760, height: 900 });
 for (const color of ["light", "dark"]) {
   await page.goto(`${base}?color=${color}`);

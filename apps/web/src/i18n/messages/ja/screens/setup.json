@@ -1,0 +1,83 @@
+{
+  "screens": {
+    "setup": {
+      "welcome": "nd-factory へようこそ",
+      "joinedTitle": "{{team}} に参加しました",
+      "doneTitle": "セットアップが完了しました",
+      "lead_one": "あと {{count}} ステップで開発を始められます。途中で閉じても、続きから再開できます。",
+      "lead_other": "あと {{count}} ステップで開発を始められます。途中で閉じても、続きから再開できます。",
+      "doneLead": "左の「新しいセッション」から、いつでも開発を始められます。",
+      "progress": "{{total}} ステップ中 {{done}} ステップ完了",
+      "blocked": "「{{step}}」を済ませると進められます",
+      "separator": "、",
+      "states": {
+        "done": "完了",
+        "open": "進められます",
+        "blocked": "待ち"
+      },
+      "steps": {
+        "team": {
+          "title": "チームを作成",
+          "lead": "プロジェクト・メンバー・利用額は、チームごとに管理します。1 人で使う場合も作成します。",
+          "invited": "招待されている場合は、チームを作成せずに、オーナーから受け取った招待リンクを開いてください。"
+        },
+        "join": {
+          "title": "チームに参加",
+          "value": "参加するチーム: {{teams}}"
+        },
+        "home": {
+          "title": "ndf-home を作成",
+          "lead": "構想と記録と、設定の控えを置く、あなた専用の非公開（private）のリポジトリです。GitHub の新しいリポジトリのページを、名前を埋めて開きます。作成して戻ると、次の GitHub App のインストールで選べます。",
+          "later": "あとで作成",
+          "laterNote": "設定の「アカウント」の「ndf-home」から、いつでも作成できます。"
+        },
+        "github": {
+          "title": "GitHub App 連携",
+          "lead": "GitHub App をインストールして、開発に使うリポジトリを選びます。GitHub での操作が終わると、セットアップに戻り、接続まで済みます。",
+          "approval": "組織にインストールできるのは管理者です。管理者でない場合は承認の依頼が送られ、承認を待つ間も、PC の登録と NDF の認証へ進めます。"
+        },
+        "machine": {
+          "title": "PC を登録",
+          "lead": "Claude セッションは、あなたの PC のコンテナで動きます。普段使っている PC か、SSH で接続できるサーバーを 1 台登録してください。",
+          "terminal": "ターミナルを使うのは、ここでコマンドを 1 つ実行するときだけです。",
+          "fix": "動作環境を直す"
+        },
+        "auth": {
+          "title": "NDF の認証を設定",
+          "lead": "PC の中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可するだけで設定できます。",
+          "action": "認証を設定する"
+        },
+        "session": {
+          "title": "最初のセッションを開始",
+          "lead": "次の内容でセッションを開始します。開始後は、リポジトリの状態に合わせて、最初にすることを提案します。",
+          "action": "セッションを開始",
+          "createAction": "プロジェクトを作成してセッションを開始",
+          "createPlan": "プロジェクト「{{project}}」（メインのリポジトリは {{repository}}）を作成し、{{machine}} で開始します。",
+          "startPlan": "プロジェクト「{{project}}」（メインのリポジトリは {{repository}}）を、{{machine}} で開始します。",
+          "repository": "メインのリポジトリ",
+          "change": "変更",
+          "noMachine": "使える PC がありません",
+          "noProject": "参加したチームにプロジェクトがありません。チームのオーナーがプロジェクトを作成すると、ここから開始できます。",
+          "noRepository": "GitHub App 連携で選んだリポジトリがありません。設定の「GitHub App 連携」でリポジトリを選んでください。"
+        }
+      },
+      "later": {
+        "title": "あとで設定できること",
+        "open": "設定",
+        "notifications": "通知を受け取る",
+        "notificationsLead": "承認依頼・失敗・完了を、ブラウザーなどに通知します",
+        "members": "メンバーを招待",
+        "membersLead": "招待リンクを作成して渡します",
+        "spendCap": "月間上限額を設定",
+        "spendCapLead": "上限に達すると新しい実行を止めます",
+        "logins": "サインイン方法を追加",
+        "loginsLead": "Google と GitHub のどちらからでもサインインできるようにします"
+      },
+      "entry": {
+        "title": "セットアップ",
+        "left_one": "あと {{count}} ステップ",
+        "left_other": "あと {{count}} ステップ"
+      }
+    }
+  }
+}

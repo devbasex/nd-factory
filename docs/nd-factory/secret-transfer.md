@@ -1,6 +1,6 @@
 # PC の認証情報を転送する
 
-利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「ndf-home」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3（探す場所の一覧・推す扱いの判定・nd ランタイムの読み手・`secret_scans.*` と `machine.secret_scans.*`・ハートビートの `has_secret_scans`）と、4（`secret_transfers.*`・受け取りの関数 `secret-intake`・`machine.secret_transfers.*`・nd ランタイムの使える機能 `secret_transfer`）と、5（アカウントとチームの「PC から転送」の行ごとの登録先・確定・結果）と、6（`nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・フロントの「AI の案」）と、7（会話への文を含め、値が残らないことのテスト）を作った。2 はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
+利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「ndf-home」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3（探す場所の一覧・推す扱いの判定・nd ランタイムの読み手・`secret_scans.*` と `machine.secret_scans.*`・ハートビートの `has_secret_scans`）と、4（`secret_transfers.*`・受け取りの関数 `secret-intake`・`machine.secret_transfers.*`・nd ランタイムの使える機能 `secret_transfer`）と、5（アカウントとチームの「PC から転送」の行ごとの登録先・確定・結果）と、6（`nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・フロントの「AI の案」・[設定の案](detail/api.md#設定の案) としての確定）と、7（会話への文を含め、値が残らないことのテスト）を作った。2 はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
 
 「ndf-home」は、AI が利用者の代わりに作業を進めるための 1 人のチームである（[ndf-home で構想を進める場](mission-work.md)）。セッションの中の AI が利用者の代わりに動くには、PC で使っている認証がセッションでも使えないといけない。今は、利用者がフロントの「シークレット」に 1 件ずつ手で写すしかない。
 
@@ -239,7 +239,7 @@ sequenceDiagram
     A->>C: 会話へ「フロントで案を読んで確定してください」の 1 行
     S->>A: secret_scans.list（案つき）
     U->>S: 案を読んで直し、確定する
-    S->>A: secret_transfers.create（human_only）
+    S->>A: setting_plans.apply（human_only）
 ```
 
 | 決まり | 理由 |
@@ -249,11 +249,13 @@ sequenceDiagram
 | 依頼と案は、共有ディレクトリを通して nd ランタイムへ渡す。コンテナに登録の token も端末キーも渡さない | [I29](detail/machine-security.md#受け持つ不変条件) を変えない |
 | 案は候補の ID・登録先の置き場・名前・渡し方と、行ごとの理由の文だけを持つ。値の欄は形の上で無い。知らない候補の ID や「写せない」の候補を含む案は、受けるときに断る | 案から値は作れない。断られる案をフロントに出さない |
 | 案の渡すプロジェクトに書けるのは、その相談で人が [材料](mission-work.md#材料を足す) に選んだプロジェクトと、「ndf-home」のプロジェクトだけ。ほかは空にし、フロントで人が選ぶ | AI が読めるのは人が選んだプロジェクトだけという [承認で決めたこと](mission-work.md#承認で決めたこと) の 4 を変えない |
-| 案は探した結果ごとに最新の 1 つだけを持ち、探した結果と同じ 1 日で消える | 古い案で確定させない |
-| 確定は、フロントでの `secret_transfers.create` だけ。案の ID は記録のために添えるだけで、送る範囲はフロントが出した行の明示で決める | 案を読んだ後に案が書き換わっても、読んでいない行は送られない（[始めるページ](detail/secrets.md#始めるとき) の `secret_ids` と同じ考え） |
+| 案は、同じセッションの、まだ確定していない前の転送の案を置き換え、探した結果と同じ 1 日で消える。ほかの種類の設定の案とは置き換え合わない | 古い案で確定させない。転送の案を書いただけで、確定を待つほかの設定の案を消さない |
+| 確定は、フロントでの本人の操作だけ。案を初期値にした一覧は [設定の案](detail/api.md#設定の案) の `setting_plans.apply` で確定し、その中で `secret_transfers.create` と同じ認可と同じ処理を通す。案の無い一覧と、前の版が探した結果の行に書いた案は `secret_transfers.create` で確定する。送る範囲は、どちらもフロントが出した行の明示で決める | 案を読んだ後に案が書き換わっても、読んでいない行は送られない（[始めるページ](detail/secrets.md#始めるとき) の `secret_ids` と同じ考え） |
 
 - AI は候補の名前を会話に書いてよい。名前は値ではなく、本人だけが読める会話である。値を会話に貼るよう頼まないことを、コマンドの案内（`--help` と最初の出力）に書く
 - 案を受けたら、API が会話へ「フロントで案を読んで確定してください」と 1 行を送り、フロントの「PC から転送」を開くリンクを添える（[仕組みが組んだ文](detail/machine-inputs.md#フロントから会話へ文を送る) と同じ道）
+- 案は、[設定の案](detail/api.md#設定の案) の行に種類 `secret_transfer` として書き、探した結果の行には書かない。`secret_scans.list` は、確定を待つ案をその行から引いて探した結果に付ける。前の版が探した結果の行に書いた案は、期限の 1 日で消えるまで読む
+- ミッションのセッションでは、会話の末尾のカードにも案の件数と、登録先の置き場の「シークレット」のページへのリンクを出す。名前と理由を読んで確定するのは、そのページだけである
 - **探すのも案を出すのも `machine.secret_transfer_plans.create` の 1 つの経路にした**。探すときは案の行を空にして送り、API が「ndf-home」のチームの動いているセッションかを確かめてから、nd ランタイムがコンテナへ候補を返す。フロントの依頼に答える `machine.secret_scans.update` は、依頼の ID を持たないコンテナからの探しには使えず、使うとセッションを確かめる前に名前がコンテナへ出るため（[Value 9](../../.ndf/mvv.md)）。案は、nd ランタイムがそのコンテナのために最後に探した候補（メモリ）にだけ当て、コンテナが書いた候補を使わない。nd ランタイムが起き直して候補を持たなければ、もう一度探すよう断る
 
 ### 採らなかった案（相談の入口）
@@ -269,18 +271,19 @@ sequenceDiagram
 | 操作 | 呼べる者 | 中身 |
 | --- | --- | --- |
 | `secret_scans.create` | 本人（`human_only`） | 自分の PC を指して探す依頼を作る。まだ候補を返していない依頼があれば、新しく作らずにそれを返す。応答は依頼の行の配列 |
-| `secret_scans.list` | 本人 | 探した結果（候補）と、最新の AI の案。委任には 404 |
-| `secret_transfers.create` | 本人（`human_only`） | 確定。候補ごとの登録先を明示する |
+| `secret_scans.list` | 本人 | 探した結果（候補）と、確定を待つ AI の案。委任には 404 |
+| `secret_transfers.create` | 本人（`human_only`） | 案の無い転送の確定。候補ごとの登録先を明示する |
+| `setting_plans.apply` | 本人（`human_only`） | AI の案の確定。候補ごとの登録先の明示は `secret_transfers.create` と同じ |
 | `secret_transfers.list` | 本人 | 確定と、候補ごとの結果 |
 | `machine.secret_scans.list`・`machine.secret_scans.update` | その PC の nd ランタイム | 探す依頼を読み、候補を返す |
-| `machine.secret_transfer_plans.create` | その PC の nd ランタイム | 「ndf-home」のセッションで探した候補と、案を出す。探した結果の行を新しく作り、案があれば会話へ 1 行を送る |
+| `machine.secret_transfer_plans.create` | その PC の nd ランタイム | 「ndf-home」のセッションで探した候補と、案を出す。探した結果の行を新しく作り、案があれば設定の案の行も作って、会話へ 1 行を送る |
 | `machine.secret_transfers.list` | その PC の nd ランタイム | 確定の行を読む |
 | `machine.secret_transfers.deliver` | その PC の nd ランタイム | 値を送る。`secret-intake-fn` が受ける |
 
 - 取得・作成・更新とも配列で受け渡す（[Value 2](../../.ndf/mvv.md)）
-- 探した結果・案・確定の行は、テーブル `local` に利用者ごとに置き、1 日の TTL で消す。シークレットそのものは今のテーブル `secrets` に置く。同じ事実を 2 か所に持たない（[Value 10](../../.ndf/mvv.md)）
+- 探した結果と確定の行はテーブル `local` に PC ごとに、案は設定の案の行として利用者ごとに置き、1 日の TTL で消す。シークレットそのものは今のテーブル `secrets` に置く。同じ事実を 2 か所に持たない（[Value 10](../../.ndf/mvv.md)）
 - [操作の記録](detail/api.md#操作の記録) には、だれが・どの PC へ・何件を探したか、どの確定で・どのシークレットの ID を作るか置き換えたかを残す。名前・場所・値は書かない
-- 転送を扱えない nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) に `secret_transfer` を入れない。`secret_transfers.create` は、その PC に 409 `runtime_outdated` を返し、フロントが更新を案内する
+- 転送を扱えない nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) に `secret_transfer` を入れない。`secret_transfers.create` と案の確定は、その PC に 409 `runtime_outdated` を返し、フロントが更新を案内する
 
 ## 調べた製品と考え方
 
@@ -328,7 +331,7 @@ sequenceDiagram
 | 3 | `secret-sources.json` と nd ランタイムの読み手、`secret_scans.*` と `machine.secret_scans.*`。作った | 候補の名前・種類・場所・推す扱い（T1・T2・T4・T5） |
 | 4 | `secret_transfers.*`・`secret-intake-fn`・`machine.secret_transfers.*`。作った | 確定した分だけの登録・AI と他人から確定と送信ができない（T2・T3） |
 | 5 | フロントの「PC から転送」と e2e。アカウントとチームの置き場で、行ごとの登録先・確定・結果まで作った | フロントの受け入れ条件 |
-| 6 | `nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・フロントの「AI の案」。作った | 相談で作った案の確定 |
+| 6 | `nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・フロントの「AI の案」・設定の案としての確定。作った | 相談で作った案の確定 |
 | 7 | ログと記録と会話に値が残らないことの通しのテスト。作った | T1 |
 
 検証環境では、検証用の PC に作り物の値を置き、メニューからの転送で登録され、新しいセッションで環境変数として読めることを確かめる。

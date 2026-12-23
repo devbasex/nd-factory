@@ -1,0 +1,11 @@
+{
+  "features": {
+    "F38": "文書ビューアの操作（#721）"
+  },
+  "operations": {
+    "documents.list": {},
+    "documents.get": {},
+    "documents.search": {},
+    "documents.history": {}
+  }
+}

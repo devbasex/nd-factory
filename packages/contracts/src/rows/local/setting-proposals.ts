@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { idOf } from "../../ids.ts";
+import { rowCodec } from "../../row-codec.ts";
+import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
+import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
+import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry } from "./secret-transfers.ts";
+
+// 設定の案の行。ファイルの名前に plan を使わない（理由は operations/setting-proposals.ts の先頭と同じ）
+
+// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+
+// 1 つの案の変更の数の上限
+export const SETTING_PLAN_CHANGES_MAX = 10;
+// 案の行を残す長さ（秒）。過ぎた案は確定できない
+export const SETTING_PLAN_TTL_SECONDS = 86_400;
+// プロジェクトに足すサブのリポジトリの数の上限（projects.create と同じ）
+const SETTING_SUB_REPOSITORIES_MAX = 10;
+const settingName = z.string().min(1).max(100);
+
+// ミッションのセッションの AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
+// 移し・席・招待・削除・PC の登録と解除・シークレットの値の種類は無い（人に限ったままにするもの）
+const SESSION_SETTING_CHANGES = [
+  z.strictObject({ kind: z.literal("team_create"), name: settingName }),
+  z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName }),
+  z.strictObject({ kind: z.literal("project_create"), team_id: idOf("team"), name: settingName, primary_repository: githubRepo, sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional() }),
+  z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName }),
+  z.strictObject({
+    kind: z.literal("account"),
+    display_name: z.string().min(1).max(32).optional(),
+    locale: z.enum(["ja", "en"]).optional(),
+    conversation_language: conversationLanguage.optional(),
+    time_zone: timeZone.optional(),
+    color_theme: colorTheme.optional(),
+  }),
+  z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
+  z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
+] as const;
+export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
+export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
+
+// PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
+// note は AI が書いた理由の文で、人が確定した行には無い
+const secretTransferChange = z.strictObject({
+  kind: z.literal("secret_transfer"),
+  machine_id: idOf("mch"),
+  scan_id: idOf("scn"),
+  entries: z.array(secretTransferPlanEntry.partial({ note: true })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+
+// 案の行が持つ変更の種類の全部
+export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange]);
+export type SettingChange = z.infer<typeof settingChange>;
+
+// 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
+const settingBeforeValue = z.union([z.string(), z.int(), z.null()]).optional();
+const settingBefore = z.strictObject({
+  name: settingBeforeValue,
+  display_name: settingBeforeValue,
+  locale: settingBeforeValue,
+  conversation_language: settingBeforeValue,
+  time_zone: settingBeforeValue,
+  color_theme: settingBeforeValue,
+  use: settingBeforeValue,
+  container: settingBeforeValue,
+  machine: settingBeforeValue,
+});
+
+// 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
+export const settingPlanChange = z.strictObject({
+  change: settingChange,
+  before: settingBefore,
+  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable() }),
+  // open は確定を待つ、applied は変えた、reverted は「元に戻す」で戻した
+  state: z.enum(["open", "applied", "reverted"]),
+});
+export type SettingPlanChange = z.infer<typeof settingPlanChange>;
+
+// 会話の AI が書いた設定の案 1 つ（USER#<利用者> / SETTING_PLAN#<案の ID>）。上書き。確定するまで何も変えない。
+// direct は、確定なしで変えたもの（戻せる表示の好みだけ）。フロントに「元に戻す」を出す
+export const settingPlanRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  plan_id: idOf("spl"),
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  direct: z.boolean(),
+  changes: z.array(settingPlanChange).min(1).max(SETTING_PLAN_CHANGES_MAX),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SettingPlanRow = z.infer<typeof settingPlanRow>;
+export const settingPlanKey = (row: Pick<SettingPlanRow, "user_id" | "plan_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `SETTING_PLAN#${row.plan_id}` });
+export const settingPlanCodec = rowCodec({ latest: { version: 1, schema: settingPlanRow }, writeVersion: 1, keyOf: settingPlanKey });

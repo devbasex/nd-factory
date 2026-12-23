@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, localSessionCodec, type MachineRow, type MachineStopMark, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
+import { createLogger, type Logger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate, sessionsResume } from "../../src/modules/local/containers.ts";
+import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
+import { createMachineHandler } from "../../src/modules/machines/endpoint.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
@@ -49,6 +53,27 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
 };
 
 describe("始める・停止・再開・削除", () => {
+  it("休ませている PC と、休ませる指示をまだ受けていない PC では、始める・再開・再起動を machine_stopped で断り、停止はできる（#1769）", async () => {
+    const at = setup();
+    const [running, stopped] = [await at.running(), await at.running()];
+    await at.change("stop", stopped);
+    await at.report(stopped, { kind: "stopped" });
+    const mark: MachineStopMark = { kind: "rest", generation: 3, stopped_at: "2026-12-21T03:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
+    const stop = (over: Partial<MachineStopMark>) => ({ stop: { mark: { ...mark, ...over }, progress: null, received_at: "2026-12-21T03:30:00.000Z" } });
+    const resting: Partial<MachineRow>[] = [stop({}), stop({ phase: "stopping" }), { stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } }];
+    for (const over of resting) {
+      // つながっていなくても、休ませていることを理由にする
+      at.machine(MCH, OWNER, { containers: "ready", last_heartbeat_at: "2026-01-01T00:00:00.000Z", ...over });
+      expect(await at.create()).toEqual(refusal(409, "machine_stopped"));
+      expect(await at.change("resume", stopped)).toEqual(refusal(409, "machine_stopped"));
+      expect(await at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id: running }, false)).toEqual(refusal(409, "machine_stopped"));
+    }
+    expect(await at.change("stop", running)).toMatchObject({ ok: true });
+    // 戻している途中は、もう休ませていない
+    at.machine(MCH, OWNER, { containers: "ready", ...stop({ phase: "starting" }) });
+    expect(await at.create()).toMatchObject({ ok: true });
+  });
+
   it("始めると指示が残り、段階が一覧に出て、終わると動いている状態になる", async () => {
     const at = setup();
     const session = await at.created();
@@ -215,10 +240,10 @@ describe("始める・停止・再開・削除", () => {
 
 describe("再起動（#1494）", () => {
   // nd ランタイムの知らせ。エンドポイントと同じく持ち主を添える（再開の照らしに使う）
-  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object) => {
+  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object, log?: Logger) => {
     const generation = (await at.instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
     const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
-    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice);
+    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice, log);
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
@@ -258,13 +283,63 @@ describe("再起動（#1494）", () => {
     expect(await at.list()).toMatchObject([{ state: "stopping" }]);
     expect((await at.list())[0]).not.toHaveProperty("restarting");
     await reportAs(at, stopped, { kind: "stopped" });
-    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
     expect(await at.instructions()).toEqual([]);
+    // 「再開」で起動し、取りやめた理由は消える
+    await at.change("resume", stopped);
+    expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
+    await reportAs(at, stopped, { kind: "running" });
+    // 再起動でない停止には、理由を残さない
+    await at.change("stop", stopped);
+    await reportAs(at, stopped, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
 
     const deleted = await at.running();
     await restart(at, deleted);
     expect(await at.change("delete", deleted)).toMatchObject({ ok: true, item: { state: "deleting" } });
     expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${deleted}` })).not.toHaveProperty("restart_at");
+  });
+
+  it("再起動を取りやめた後に強制停止へ切り替えても、取りやめた理由を残す（#1908）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await at.change("stop", session);
+    await at.change("stop", session, { force: true });
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
+  });
+
+  type At = ReturnType<typeof setup>;
+  it.each([
+    ["取りやめ", async (at: At, id: string) => void (await at.change("stop", id)), { kind: "stopped" }, { reason: "restart_cancelled" }],
+    ["止める指示の失敗", async () => undefined, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } }, { reason: "stop_failed" }],
+    ["再開の断り", async (at: At) => void (await at.use(TEAM, "off_keep")), { kind: "stopped" }, { reason: "resume_refused", detail: "team_not_enabled" }],
+  ])("再起動が再開まで進まずに終わったら、理由をログに残す: %s（#1908）", async (_name, meanwhile, ending, expected) => {
+    const lines: string[] = [];
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await meanwhile(at, session);
+    await reportAs(at, session, ending, createLogger({ request_id: "req-1", fn: "api", endpoint: "machine" }, (line) => lines.push(line)));
+    const { machine_id, session_id, level, force, reason, detail } = JSON.parse(lines[0] ?? "{}");
+    expect({ count: lines.length, machine_id, session_id, level, force, reason, detail }).toEqual({ count: 1, machine_id: MCH, session_id: session, level: "warn", force: false, detail: undefined, ...expected });
+    // コマンドの出力は載せない
+    expect(lines.join()).not.toContain("docker stop");
+  });
+
+  it("再開まで進んだ再起動と、再起動でない停止では、ログに残さない（#1908）", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ request_id: "req-1", fn: "api", endpoint: "machine" }, (line) => lines.push(line));
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "step", step: "settle" }, log);
+    await reportAs(at, session, { kind: "stopped" }, log);
+    await reportAs(at, session, { kind: "running" }, log);
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" }, log);
+    expect(lines).toEqual([]);
   });
 
   it("止める段で失敗したら、再開せずに失敗の段階と理由を残す", async () => {
@@ -332,6 +407,14 @@ describe("満杯で Docker が止まる前に動いていたセッションの�
     expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
     expect(await ask(at, session)).toEqual({ settled: [session], started: false });
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 2 }]);
+  });
+
+  it("休ませる指示と並んだら、済んだと返さず、断った理由も残さない（戻すときに再開する。#1769）", async () => {
+    const at = setup();
+    const session = await fallen(at);
+    at.machine(MCH, OWNER, { containers: "ready", stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } });
+    expect(await ask(at, session)).toEqual({ settled: [], started: false });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
   });
 
   it("人が止めたセッションは再開しない。止まった後に人が再開して止め直したものも同じ", async () => {
@@ -1070,6 +1153,19 @@ describe("ハートビート", () => {
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
   });
 
+  it("HTTP の経路でも、再起動が再開まで進まずに終わった理由が、要求の ID の付いたログに残る（#1908）", async () => {
+    const lines: string[] = [];
+    const e = await newEnv();
+    const at = { ...e, handler: createMachineHandler({ ...e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const session_id = `ses_${uuid(1)}` as const;
+    const time = new Date(T0).toISOString();
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "stopping", step: "stop", problem: { code: "restart_cancelled", text: "" }, unsaved: null, generation: 2, instruction: "stop", confirmed: null, created_at: time, updated_at: time } as never));
+    const heartbeat = await send(at, { body: heartbeatBody({}, e.key) });
+    const reported = await send(at, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id, generation: 2, kind: "stopped" }] }, token: bodyOf(heartbeat)["token"] as string, nonce: serverNonceOf(heartbeat) });
+    expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["recorded"]]);
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => line.reason !== undefined)).toMatchObject([{ request_id: expect.any(String), endpoint: "machine", session_id, reason: "restart_cancelled" }]);
+  });
+
   it("PC 本体のストレージの空きを測れていないことを machines.list に出し、測れるようになって載らなくなったら消す（#1902）", async () => {
     const e = await newEnv();
     const shown = () => machineView(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#")) as never, localLimitsOf({}), T0).storage_unmeasured;
@@ -1472,7 +1568,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
     return { ...w, send, beat, asks, audits, listed };
   };
-  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
+  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\nフロントにはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
   const digestOf = (name: string, reason: string | null) => createHash("sha256").update(JSON.stringify(["web", name, reason])).digest("hex");
   const ask = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 

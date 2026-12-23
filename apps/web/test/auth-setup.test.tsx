@@ -181,7 +181,7 @@ describe("足りない認証", () => {
     ],
     ["Claude アカウントをすべて「使わない」にしても、必須の 1 件は求める", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github")], unused: [unused("claude", "main"), unused("claude", "sub"), unused("codex"), unused("kiro")] } }, "あと 1 件", ["Claude アカウント"]],
     [
-      "ほかの PC の API キーは、画面からログインしないので求めない（#1238）",
+      "ほかの PC の API キーは、フロントからログインしないので求めない（#1238）",
       { [HOME]: { statuses: [status("github"), status("claude", "main"), { ...status("claude", "key"), account: { kind: "api_key", email: null, org_name: null, state: "usable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: null } }] } },
       { [WORK]: { statuses: [status("github"), status("claude", "main")] } },
       "設定済み",
@@ -192,7 +192,7 @@ describe("足りない認証", () => {
     const machines = { ...others, ...own };
     const host = panel(serverOf(machines), { states: Object.fromEntries(Object.keys(machines).map((id) => [id, "online"])) });
     await until(() => expect(line(host, WORK)?.querySelector(".nd-badge")?.textContent).toContain(count));
-    // 文言の出典: i18n/ja.json の settings.authSetup.missingNames・none
+    // 文言の出典: i18n/messages/ja/settings/auth-setup.json の settings.authSetup.missingNames・none
     expect(line(host, WORK)!.querySelector(".nd-auth-note")!.textContent).toBe(names.length === 0 ? "足りない認証はありません" : `足りない認証: ${names.join("、")}`);
   });
 
@@ -338,7 +338,7 @@ describe("続けて許可", () => {
 describe("この PC では使わない（#896）", () => {
   // 送る前に形を見る取り消しの操作に渡すので、本物の形の ID にする
   const OPEN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
-  // 文言の出典: i18n/ja.json の settings.machines.auth.stopUsing・use
+  // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.stopUsing・use
   const item = (host: HTMLElement, name: string) => [...wizard(host)!.querySelectorAll<HTMLElement>("ol li")].find((li) => li.textContent!.startsWith(name))!;
 
   it("選ぶと足りない件数から外れ、一覧から「使う」に戻すとまた数える。PC がつながっていなくても戻せる", async () => {
@@ -385,7 +385,7 @@ describe("この PC では使わない（#896）", () => {
 });
 
 describe("Claude アカウントを追加（#927）", () => {
-  // 文言の出典: i18n/ja.json の settings.machines.auth.addAccount と settings.authSetup の add*
+  // 文言の出典: i18n/messages/ja/settings/ の settings.machines.auth.addAccount と settings.authSetup の add*
   const ADD = "Claude アカウントを追加";
   const START = "追加を始める";
   const form = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-add"]');

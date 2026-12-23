@@ -151,7 +151,7 @@ const HELD_ID = `apr_${uuid(0xd0b2)}`;
 const HELD_PLACE = { ...PLACE, container_id: "dev-3-a7b8c9" };
 const APPROVAL_CHANGED = `apr_${uuid(0xd052)}`;
 
-// 待ち始めた時刻は、API の返す順にせず混ぜる。画面が古い順に並べ直すことを確かめられるようにする
+// 待ち始めた時刻は、API の返す順にせず混ぜる。フロントが古い順に並べ直すことを確かめられるようにする
 const APPROVALS: ApprovalListRow[] = [
   approval(APPROVAL_A, "design", {
     title: "ログイン画面の設計の承認",
@@ -172,7 +172,7 @@ const APPROVALS: ApprovalListRow[] = [
   approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
-  // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、画面は並べない
+  // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、フロントは並べない
   approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false }),
 ];
 
@@ -332,7 +332,7 @@ const RELEASE_PULL: ApprovalDetail = {
       head: HEAD,
       into: "承認すると main へマージし、本番へ反映され得る",
       deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
-      // 同じ文の危険は、画面で 1 行と件数にまとめる
+      // 同じ文の危険は、フロントで 1 行と件数にまとめる
       risks: ["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"],
       reask: null,
     },

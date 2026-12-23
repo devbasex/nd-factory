@@ -116,12 +116,20 @@
     "owner": "#1505"
   },
   {
+    "operation": "machine.setting_plans.create",
+    "owner": "#1598"
+  },
+  {
     "operation": "machine.run_talk_messages.create",
     "owner": "#1458"
   },
   {
     "operation": "machine.github_requests.update",
     "owner": "#1597"
+  },
+  {
+    "operation": "machine.session_messages.create",
+    "owner": "#1983"
   },
   {
     "operation": "machine.organizer_wipes.create",

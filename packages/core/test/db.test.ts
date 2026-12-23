@@ -1,5 +1,5 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { describe, expect, it } from "vitest";
 import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, writeAtomically, WriteConversionError, WriteUnavailableError } from "../src/conditional-write.ts";
 import { createLogger } from "../src/log.ts";
@@ -33,6 +33,30 @@ describe("createDb", () => {
     const db = createDb(client, NAMES);
     expect(await db.get("idempotency", { pk: "usr_x#op#k", sk: null }, true)).toBeNull();
     expect(inputOf(sent[0], GetCommand)).toEqual({ TableName: "acme-dev-db-idempotency", Key: { pk: "usr_x#op#k" }, ConsistentRead: true });
+  });
+
+  it("getMany は 100 件ずつに分け、読む列だけを求め、表が返しきれなかった鍵を読み直す", async () => {
+    const table = "acme-dev-db-local";
+    let left = true;
+    const { sent, client } = fakeClient((command) => {
+      const { Keys, ...rest } = (command as BatchGetCommand).input.RequestItems![table]!;
+      const cut = left ? 1 : 0;
+      left = false;
+      const rest1 = Keys!.slice(Keys!.length - cut);
+      return { Responses: { [table]: Keys!.slice(0, Keys!.length - cut) }, UnprocessedKeys: cut === 0 ? {} : { [table]: { ...rest, Keys: rest1 } } };
+    });
+    const keys = Array.from({ length: 150 }, (_, i) => ({ pk: "MACHINE#m", sk: `SESSION#${i}` }));
+    const rows = await createDb(client, NAMES).getMany("local", keys, true, ["sk", "name"]);
+    expect(rows.map((row) => row["sk"]).sort()).toEqual(keys.map((key) => key.sk).sort());
+    const requests = sent.map((command) => (inputOf(command, BatchGetCommand)["RequestItems"] as Record<string, { Keys: unknown[] }>)[table]!);
+    expect(requests.map((r) => r.Keys.length).sort((a, b) => a - b)).toEqual([1, 50, 100]);
+    for (const request of requests) expect(request).toMatchObject({ ConsistentRead: true, ProjectionExpression: "#c0, #c1", ExpressionAttributeNames: { "#c0": "sk", "#c1": "name" } });
+  });
+
+  it("getMany は鍵が無ければ何も送らない", async () => {
+    const { sent, client } = fakeClient();
+    expect(await createDb(client, NAMES).getMany("local", [], true, ["sk"])).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it("query は鍵の条件と強い整合と上限を渡す", async () => {

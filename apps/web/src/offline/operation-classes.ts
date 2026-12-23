@@ -77,6 +77,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "ndf_setting_pulls.create": ONLINE,
   "secret_scans.create": ONLINE,
   "secret_transfers.create": ONLINE,
+  "setting_plans.apply": ONLINE,
+  "setting_plans.revert": ONLINE,
   "local_inputs.create": ONLINE,
   "local_input_images.create": ONLINE,
   "local_inputs.withdraw": ONLINE,
@@ -133,7 +135,7 @@ export function missingChecks(operation: string, check: Readonly<Record<string, 
   });
 }
 
-// 照合の値がそろわない確定待ちは保存しない。画面は対象を読み直すよう求める
+// 照合の値がそろわない確定待ちは保存しない。フロントは対象を読み直すよう求める
 export class MissingCheckError extends Error {
   override name = "MissingCheckError";
   readonly operation: string;

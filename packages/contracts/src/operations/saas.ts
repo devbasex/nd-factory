@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { flagName } from "../feature-flags.ts";
+import { FEATURE_FLAGS_MAX, flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { NDF_SETTING_TEXT_MAX, ndfSettingValue } from "../rows/local.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -33,18 +34,47 @@ const OWNERS = [
 const levelValue = z.strictObject({ on: z.boolean(), version });
 const userValue = z.strictObject({ user_id: idOf("usr"), display_name: displayName, on: z.boolean(), version });
 
+// NDF のフラグ（種類 ndf）だけが持つもの（#1701）。説明は、呼んだ人のマシンの NDF の定義のまま。どのマシンの定義にも無ければ editable が偽で、値を外すことだけができる。
+// readings は、呼んだ人のマシンごとの `ndf settings list` の答えのまま（値・決めたスコープ・使わなかった値）で、ここでは計算しない
+const ndfFlagInfo = z.strictObject({
+  description: z.string().max(NDF_SETTING_TEXT_MAX),
+  description_en: z.string().max(NDF_SETTING_TEXT_MAX).nullable(),
+  editable: z.boolean(),
+  readings: z.array(z.strictObject({ machine_id: idOf("mch"), machine_name: z.string().max(100), setting: ndfSettingValue })).max(FEATURE_FLAGS_MAX),
+});
+
 // フラグの 1 行。定義（種類・片付けの期限）・全体の値・利用者の段の一覧
 const flagRow = z.strictObject({
   name: flagName,
-  kind: z.enum(["release", "ops"]),
+  kind: z.enum(["release", "ops", "ndf"]),
   remove_by: z.iso.date().nullable(),
   global: levelValue.nullable(),
   users: z.array(userValue).max(1_000),
+  ndf: ndfFlagInfo.optional(),
 });
 
 const FLAGS = [
   { name: "notice.web_push", kind: "ops", remove_by: null, global: { on: false, version: 2 }, users: [{ user_id: SELF, display_name: "acme", on: true, version: 1 }] },
   { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [] },
+  {
+    name: "features.sample",
+    kind: "ndf",
+    remove_by: null,
+    global: { on: false, version: 1 },
+    users: [],
+    ndf: {
+      description: "見本の機能を使うか",
+      description_en: "Whether the sample feature is used",
+      editable: true,
+      readings: [
+        {
+          machine_id: `mch_${uuid(0xb101)}`,
+          machine_name: "acme-note",
+          setting: { key: "features.sample", scope: "user", value: "false", path: null, merged: [], unused: [{ scope: "pc", value: "true", path: null, reason: "larger" }] },
+        },
+      ],
+    },
+  },
 ] as const;
 
 // 変える段。全体か、利用者の段（user_id を持つ）

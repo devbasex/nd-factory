@@ -1,5 +1,6 @@
 import { createContext, useLayoutEffect, useRef, useState } from "react";
 import type { HostedKindId } from "../../ui/panels.ts";
+import type { DockPanels } from "./dock-places.ts";
 
 // パネルの中身の描き先（docs/nd-factory/detail/panel-layout.md の「入れた版と境目のキーボード」）。中身は React の portal でこの要素へ描き、
 // 描き先の要素だけを枠か Dockview のパネルへ付け替える。幅が 1024 px を跨いで並べ方が替わっても、中身の部品を作り直さない（会話の状態とフォーカスを保つ）
@@ -17,7 +18,7 @@ export function usePanelHosts(): PanelHosts {
       host.dataset["panelHost"] = kind;
       return host;
     };
-    return { session: hostOf("session"), page: hostOf("page"), side: hostOf("side"), settings: hostOf("settings") };
+    return { session: hostOf("session"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), editor: hostOf("editor"), settings: hostOf("settings") };
   });
   return hosts;
 }
@@ -48,7 +49,7 @@ export function HostSlot({ host, onPlaced }: { host: HTMLElement; onPlaced?: () 
 }
 
 /**
- * 補助パネルの描き先と、開いたことをパネルの配置へ知らせる口（screens/frame/panel-layout.tsx の PanelDock の openSide）。
+ * 会話の横のパネルの描き先と、それぞれが出している場所（screens/frame/dock-places.ts）。会話の部品が、自分の会話を指すパネルの中身を描く。
  * パネルの配置で描く幅（1024 px 以上）だけ渡し、ほかの幅では null（補助パネルを会話の中に描く）
  */
-export const SidePanelHostContext = createContext<{ host: HTMLElement; open: (close: () => void) => () => void; wide: (wide: boolean) => void } | null>(null);
+export const DockPanelsContext = createContext<(DockPanels & { hosts: PanelHosts }) | null>(null);

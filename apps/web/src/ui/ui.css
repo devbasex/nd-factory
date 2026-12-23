@@ -211,7 +211,7 @@ textarea {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
-/* サインインの画面（R1・#718）。画面の中央に幅を絞ったカードを置く。狭い幅では左右の余白を残して幅いっぱいにする */
+/* サインインのページ（R1・#718）。画面の中央に幅を絞ったカードを置く。狭い幅では左右の余白を残して幅いっぱいにする */
 .nd-signin {
   display: flex;
   flex-direction: column;
@@ -709,7 +709,8 @@ textarea {
   padding-block-start: var(--space-2);
 }
 /* GitHub への書き込みの依頼のカード */
-.nd-github-request {
+.nd-github-request,
+.nd-session-message {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   margin-block-start: var(--space-2);
@@ -765,7 +766,7 @@ textarea {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧と画面を 1 つずつ出す */
+/* 枠（web-routes.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧とページを 1 つずつ出す */
 :root {
   --nd-top-space: var(--size-header);
   /* 古い版の知らせの高さ。出ている間だけ、notice-height.ts が測った値を入れる */
@@ -1654,7 +1655,7 @@ a.nd-settings-head {
   }
 }
 
-/* タブレットと PC: 左の列と画面を並べ、下端に帯を置く */
+/* タブレットと PC: 左の列とページを並べ、下端に帯を置く */
 @media (min-width: 640px) {
   :root {
     --nd-bar-height: var(--size-bar);
@@ -1847,7 +1848,7 @@ a.nd-settings-head {
   }
 }
 
-/* 保留の一覧と、仮の画面の操作 */
+/* 保留の一覧と、仮のページの操作 */
 .nd-held {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
@@ -1902,7 +1903,7 @@ a.nd-settings-head {
   border-block-start: 1px solid var(--color-border);
 }
 
-/* 「承認待ち・問い合わせ」。幅の広い画面では一覧の右に材料と答えの欄を並べ、狭い画面では選ぶと入れ替える */
+/* 「承認待ち・問い合わせ」。問い合わせのパネルが広ければ一覧の右に材料と答えの欄を並べ、狭いパネルと狭い画面では選ぶと入れ替える */
 .nd-waiting-blocks {
   flex-basis: 100%;
 }
@@ -1925,12 +1926,14 @@ a.nd-settings-head {
 .nd-waiting-detail:focus {
   outline: none;
 }
-@media (max-width: 1023px) {
-  .nd-waiting[data-selected="true"] > .nd-waiting-list {
-    display: none;
-  }
+.nd-waiting[data-selected="true"] > .nd-waiting-list {
+  display: none;
 }
-@media (min-width: 1024px) {
+/* 入れ物 nd-panel-body は、パネルの配置（1024 px 以上）の本文の欄だけが持つ */
+@container nd-panel-body (min-width: 40rem) {
+  .nd-waiting[data-selected="true"] > .nd-waiting-list {
+    display: block;
+  }
   /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
      一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
@@ -2131,6 +2134,15 @@ a.nd-settings-head {
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* スマートフォンの幅で入力欄の上に出す、再起動の進みと理由 */
+.nd-dock-restart {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-dock-restart p {
+  margin: 0;
+}
 /* 停止中の案内と、その横の「再開」 */
 .nd-composer-resume {
   display: flex;
@@ -2219,7 +2231,7 @@ a.nd-settings-head {
   justify-content: center;
   padding: 0;
 }
-/* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）を画面の本文の全体にし、
+/* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）をページの本文の全体にし、
    答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
 .nd-answers {
   display: contents;
@@ -2371,7 +2383,7 @@ a.nd-settings-head {
   margin: 0;
   padding: 0;
 }
-/* チェックボックスとラジオボタンは、クラスを付けなくても、どの画面でも同じ見た目にする */
+/* チェックボックスとラジオボタンは、クラスを付けなくても、どのページでも同じ見た目にする */
 label:has(> input:is([type="checkbox"], [type="radio"])) {
   display: flex;
   align-items: center;
@@ -2390,6 +2402,18 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   padding: var(--space-2) var(--space-3) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
+}
+/* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
+.nd-setting-plans {
+  min-inline-size: 0;
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+.nd-setting-change {
+  padding-block: var(--space-2);
 }
 /* 押せる範囲は決めた大きさのまま、見える印だけを文字に合わせた大きさにする */
 input:is([type="checkbox"], [type="radio"]) {
@@ -2720,7 +2744,7 @@ summary.nd-run-line::after {
 /*
  * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で順番待ちを分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
  * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
- * どのカードも見出しを押して開閉する。待ち・済みの組は閉じて始まり、見出しを薄い普通の文字にする
+ * どのカードも見出しを押して開閉する。工程のカードを上に、状態のカードを下に置き、状態のカードは閉じて始まり、見出しを薄い普通の文字にする（#2035）
  */
 .nd-queue-card {
   margin-block-start: var(--space-3);
@@ -2765,22 +2789,43 @@ summary.nd-run-line::after {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
-.nd-queue-card[data-card="moving"] .nd-run-line strong,
-.nd-queue-card[data-card="moving"] [data-part="row-ref"] {
+.nd-queue-card[data-card="develop"] .nd-run-line strong,
+.nd-queue-card[data-card="develop"] [data-part="row-ref"] {
   font-weight: 400;
+}
+/* 着手前のカードの、条件か前工程を待つ行。1 行にたたんで始める（#2035） */
+.nd-queue-held {
+  padding-inline: var(--space-1);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-queue-held > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  color: var(--color-muted);
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-held > ul {
+  margin: 0;
+  padding: 0;
 }
 .nd-queue-card > details[open] > summary {
   border-block-end: 1px solid var(--color-border);
 }
-.nd-queue-card > details > summary::-webkit-details-marker {
+.nd-queue-card > details > summary::-webkit-details-marker,
+.nd-queue-held > summary::-webkit-details-marker {
   display: none;
 }
-.nd-queue-card > details > summary::after {
+.nd-queue-card > details > summary::after,
+.nd-queue-held > summary::after {
   margin-inline-start: auto;
   content: "›";
   content: "›" / "";
 }
-.nd-queue-card > details[open] > summary::after {
+.nd-queue-card > details[open] > summary::after,
+.nd-queue-held[open] > summary::after {
   content: "⌄";
   content: "⌄" / "";
 }
@@ -3992,7 +4037,7 @@ li[data-step-state="done"] .nd-setup-no {
   visibility: hidden;
 }
 /* HTML の文書の枠。中身の高さを測れないので、画面の残りの高さにして中で送る。
-   背景を書かない HTML は黒い字を白い紙に描く前提なので、暗い配色の画面でも白の上に描く */
+   背景を書かない HTML は黒い字を白い紙に描く前提なので、暗い配色のフロントでも白の上に描く */
 .nd-docs-html {
   display: block;
   inline-size: 100%;
@@ -4113,6 +4158,33 @@ li[data-step-state="done"] .nd-setup-no {
   max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
   overflow-y: auto;
 }
+/* 進捗のパネルの上の、どのセッションの進捗かと、固定の切り替え */
+.nd-progress-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-progress-pin > [data-part="progress-of"] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-progress-pin > .nd-button-box {
+  flex: none;
+}
+.nd-progress-pin button {
+  white-space: nowrap;
+}
+.nd-progress-pin button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-panel-head[hidden] {
+  display: none;
+}
 /* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
 .nd-panel-tabs {
   display: flex;
@@ -4204,7 +4276,7 @@ li[data-step-state="done"] .nd-setup-no {
     --nd-bar-height: 0px;
     /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
     --nd-visible-height: 100cqb;
-    /* 補助パネルは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
+    /* 進捗・問い合わせ・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
     --nd-panel-space: var(--space-6);
   }
   .nd-panels .nd-slot,
@@ -4221,16 +4293,12 @@ li[data-step-state="done"] .nd-setup-no {
     position: relative;
     block-size: 100%;
     overflow-y: auto;
-    container-type: size;
+    container: nd-panel-body / size;
   }
   /* ページの代わりにこの欄がスクロールするので、フォーカスで送った要素を、下に留めた会話の下端の領域（.nd-chat-dock）の下端の余白の下へ隠さない。
      その領域の中の入力欄へフォーカスしたときに会話を送らないよう、余白の分だけにする */
   .nd-panels .nd-body:has(.nd-chat-dock) {
     scroll-padding-block-end: var(--space-2);
-  }
-  /* 補助パネルは隣のパネルにあり、会話に重ならないので、会話の右に余白を足さない */
-  .nd-panels .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
-    padding-inline-end: var(--nd-panel-space);
   }
   .nd-panels .nd-panel {
     position: static;

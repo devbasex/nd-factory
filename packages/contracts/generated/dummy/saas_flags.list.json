@@ -27,6 +27,42 @@
           "remove_by": null,
           "global": null,
           "users": []
+        },
+        {
+          "name": "features.sample",
+          "kind": "ndf",
+          "remove_by": null,
+          "global": {
+            "on": false,
+            "version": 1
+          },
+          "users": [],
+          "ndf": {
+            "description": "見本の機能を使うか",
+            "description_en": "Whether the sample feature is used",
+            "editable": true,
+            "readings": [
+              {
+                "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000b101",
+                "machine_name": "acme-note",
+                "setting": {
+                  "key": "features.sample",
+                  "scope": "user",
+                  "value": "false",
+                  "path": null,
+                  "merged": [],
+                  "unused": [
+                    {
+                      "scope": "pc",
+                      "value": "true",
+                      "path": null,
+                      "reason": "larger"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
         }
       ],
       "next_cursor": null

@@ -61,7 +61,7 @@ export const designFinding = z.strictObject({
 });
 
 // NDF が項目ごとに知らせる状態。値がある（known）・無いと確かめた（none。何が無いか）・取れなかった（unavailable。理由）。
-// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。画面は「この NDF は知らせない」と出す
+// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。フロントは「この NDF は知らせない」と出す
 const told = <S extends z.ZodRawShape>(shape: S) =>
   z.discriminatedUnion("state", [z.strictObject({ state: z.literal("known"), ...shape }), z.strictObject({ state: z.literal("none"), detail: materialLine }), z.strictObject({ state: z.literal("unavailable"), reason: materialLine })]);
 const lineList = z.array(materialLine).max(MATERIAL_ITEMS_MAX);
@@ -208,7 +208,7 @@ export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 // オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
 export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
 export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
-// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちでフロントに出さない、human は人へ出した（欄の無い前の行も同じ）
 export const triageState = z.enum(["butler", "organizer", "human"]);
 export type TriageState = z.infer<typeof triageState>;
 // 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
@@ -218,7 +218,7 @@ export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
 type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
-/** バトラーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
+/** バトラーかオーガナイザーが捌いている（フロントに出さない）か。期限の前かは問わない */
 export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
 
 /** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
@@ -256,7 +256,7 @@ export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
 // 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
 export const RELAY_DOCUMENT_KINDS = ["mock", "file", "issue", "commit"] as const;
-// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、画面のリンクで開いて読む
+// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、フロントのリンクで開いて読む
 export const RELAY_EXCERPT_LINES = 24;
 export const RELAY_EXCERPT_MAX = 1_500;
 export const RELAY_FILES_MAX = 10;
@@ -370,7 +370,7 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
-  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
+  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていないか、答えを渡せずに待ちへ戻った。答えられるようになったら 1 回だけ知らせて消す。
   // この印の無い行（前の版が作った行を含む）は、もう知らせてある
   notice_pending: z.literal(true).optional(),
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う

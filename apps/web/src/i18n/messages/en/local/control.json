@@ -1,0 +1,107 @@
+{
+  "local": {
+    "control": {
+      "projectImage": {
+        "title": "The project image could not be built, so the session started from the common image. Tools added in the Dockerfile are not installed",
+        "reason": {
+          "invalid": "The Dockerfile breaks the safety rules. Lines and rules:",
+          "build_failed": "The build failed. End of the output:",
+          "timed_out": "The build did not finish within the time limit",
+          "check_failed": "The session tools did not start in the built image. Output:",
+          "unreadable": "Could not read .ndf/session.Dockerfile in the main repository"
+        },
+        "next": "Fix .ndf/session.Dockerfile in the main repository. The change applies to new sessions and the next resume"
+      },
+      "menuOf": "Actions for {{name}}",
+      "group": {
+        "view": "View",
+        "tools": "Tools",
+        "session": "Session"
+      },
+      "stop": "Stop",
+      "resume": "Resume",
+      "restart": "Restart",
+      "delete": "Delete",
+      "forceMode": "Force mode",
+      "forceRestart": "Force restart",
+      "forceStop": "Force stop",
+      "forceDelete": "Force delete",
+      "cancelRestart": "Cancel restart and stop",
+      "stopSent": "Stop requested",
+      "restartCancelSent": "Restart canceled and stop requested. The session will not start again after it stops. To start it, select Resume once it has stopped",
+      "restartSent": "Restart requested. The session will stop and then resume",
+      "deleteSent": "Delete requested",
+      "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
+      "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
+      "unreachable": "Waiting because the nd runtime on the PC is not responding. It continues from where it left off once the PC reconnects",
+      "forceDeleteSent": "Switched to force delete. Stopping without waiting for development to reach a checkpoint, then deleting",
+      "cancelSent": "Stop canceled. The preparation before stopping is cut short and the session keeps running",
+      "state": {
+        "preparing": "Preparing",
+        "stopping": "Stopping",
+        "deleting": "Deleting",
+        "unsaved": "Has unsaved changes",
+        "standby": "Standby"
+      },
+      "progress": {
+        "preparing": "Preparing the session",
+        "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restartCancelled": "Restart canceled. Stopping. The session will not start again after it stops. To start it, select Resume once it has stopped",
+        "restarting": "Restarting. The session resumes right after it stops",
+        "deleting": "Checking for unsaved changes and deleting"
+      },
+      "prep": {
+        "settle": "Preparing to stop: pausing plans and runs at a checkpoint (up to 150 seconds)",
+        "handoff": "Preparing to stop: asking each running conversation to bring its handoff document up to date (up to 120 seconds per conversation)",
+        "push": "Preparing to stop: pushing unpushed commits to their own branches (up to 60 seconds per repository)",
+        "overdue": "Preparation has passed its time limit. Keep waiting, or switch to force",
+        "forceRestartNow": "Keep restarting, but switch to force",
+        "forceNow": "Switch to force",
+        "cancel": "Cancel"
+      },
+      "unsaved": {
+        "kept": "There are unsaved changes. To delete, press “Delete” and check the counts.",
+        "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
+        "unknown": "The unsaved changes could not be counted. There may be changes left"
+      },
+      "left": {
+        "unpushed": "Some branches could not be pushed before stopping. The commits remain in the session's workspace.",
+        "branch": "{{branch}} in {{repository}} ({{reason}})",
+        "reason": {
+          "protected": "protected branches are not pushed",
+          "rejected": "GitHub refused the push",
+          "failed": "the push failed"
+        },
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume.",
+        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume.",
+        "handoffMissed": "Conversations whose handoff document was not updated before stopping: {{names}}. The documents keep their previous contents, and resuming continues the same conversations.",
+        "handoffSkipped": {
+          "unsupported": "This session's NDF cannot update handoff documents, so the session stopped without updating them. Resuming continues the same conversations.",
+          "failed": "Could not confirm whether the handoff documents were updated before stopping. Resuming continues the same conversations."
+        }
+      },
+      "confirm": {
+        "delete": {
+          "title": "Delete this session?",
+          "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Delete session"
+        },
+        "deleteUnsaved": {
+          "title": "Delete unsaved changes too?",
+          "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Delete including changes"
+        },
+        "forceDelete": {
+          "title": "Force delete this session?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes the container and the work in it. This cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Force delete session"
+        },
+        "forceDeleteUnsaved": {
+          "title": "Force delete unsaved changes too?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes it. The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Force delete including changes"
+        }
+      }
+    }
+  }
+}

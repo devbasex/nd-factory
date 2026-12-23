@@ -23,7 +23,7 @@ import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
-/** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
+/** 読む資料 1 件。href は GitHub で開く URL、to はこのページの中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
  * content は取り次ぎの資料が持つ中身（#1506）、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
 type OutlineDocument = {
   readonly title: string;
@@ -335,7 +335,7 @@ function originalOutline(
 
 /**
  * 依頼 1 件の 5 つの並び。取り次ぎの資料があればそれから組み、前の版の資料（決めることと要点が無い）はタイトルと要約で埋める。
- * titled は、画面の枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
+ * titled は、フロントの枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
  */
 export function outlineOf(
   approval: Approval,
@@ -356,7 +356,7 @@ export function outlineOf(
           options: relay.options,
           documents: relayDocuments(relay, t, repo),
         };
-  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つの画面に 2 回出さない）
+  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つのページに 2 回出さない）
   const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(
     plainText,
   );

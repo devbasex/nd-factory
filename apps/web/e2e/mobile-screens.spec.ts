@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { MOBILE_SCREENS } from "./support/mobile-screens.ts";
 
-// 主な画面のスマートフォンの機種の枠でのスクリーンショットを、ライトとダークで前のスクリーンショットと比べる（#1273）。
+// 主なページのスマートフォンの機種の枠でのスクリーンショットを、ライトとダークで前のスクリーンショットと比べる（#1273）。
 // 文字の描き方は OS とフォントで変わるので、playwright.screens.config.ts で、前のスクリーンショットを撮ったのと同じ Playwright のイメージの中で打つ。
 // スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」にある
 
-// コミットごとと NDF の更新ごとに変わる表示。場所を残したまま見えなくして撮る（設定の画面のサービスのバージョンとコミットの番号・
+// コミットごとと NDF の更新ごとに変わる表示。場所を残したまま見えなくして撮る（設定のページのサービスのバージョンとコミットの番号・
 // 下端の帯のバージョン・会話の状態の「詳しく」の NDF のバージョン）
 const VARYING = '[data-part="service-version"], [data-fact="version"], [data-cell="ndf"] { visibility: hidden; }';
 

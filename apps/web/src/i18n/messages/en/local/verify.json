@@ -1,0 +1,34 @@
+{
+  "local": {
+    "verify": {
+      "read": "Read the steps",
+      "target": "Target",
+      "targetValue": "{{ref}} {{title}} ({{version}})",
+      "purpose": "Purpose",
+      "whyYou": "Why you",
+      "cost": "Time and impact",
+      "preparation": "Preparation",
+      "steps": "Steps",
+      "progress": "{{done}} of {{total}} steps checked",
+      "mark": "Mark step {{n}} as done",
+      "open": "Where",
+      "do": "What to do",
+      "expect": "Expected result",
+      "rollback": "How to undo",
+      "differentStep": "Step that differed",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "Note",
+      "happened": "What happened",
+      "reason": "Why you can't",
+      "noSecrets": "Do not write secret values such as passwords, tokens, or keys. What you write is kept in the issue",
+      "later": "Write “later”",
+      "laterText": "Later",
+      "sendDifferent": "Answer not as expected",
+      "sendCannot": "Answer can't do",
+      "stepRequired": "Choose the step that differed",
+      "happenedRequired": "Enter what happened",
+      "reasonRequired": "Enter why you can't. If later, write “later”",
+      "answeredStep": "Step that differed"
+    }
+  }
+}

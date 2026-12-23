@@ -33,7 +33,7 @@ const VALUES: NdfSettingValue[] = [
     path: ".ndf/project.json",
     merged: [],
     unused: [
-      { ...fromDefault, value: "350000", reason: "overridden" },
+      { ...fromDefault, value: "450000", reason: "overridden" },
       { scope: "user", value: "300000", path: "~/.config/ndf/settings/user.json", reason: "overridden" },
       { scope: "pc", value: "250000", path: "~/.config/ndf/settings/pc.json", reason: "overridden" },
     ],
@@ -60,7 +60,7 @@ const change = z.strictObject({
   created_at: at,
   updated_at: at,
 });
-// リポジトリの変更 1 回分（まとめて 1 つの Pull Request）。number は Pull Request の番号、conflicts は、宛て先の値が画面で見ていた値と違ったキーと今の値。
+// リポジトリの変更 1 回分（まとめて 1 つの Pull Request）。number は Pull Request の番号、conflicts は、宛て先の値がフロントで見ていた値と違ったキーと今の値。
 // dockerfile は、プロジェクトの Dockerfile を書いた（write）か消した（remove）か。変えていなければ無い。
 // dockerfile_conflict は、宛て先の Dockerfile が見ていた中身と違ったときの今の中身で、リポジトリごとに最も新しい変更にだけ付ける
 const pull = z.strictObject({
@@ -147,7 +147,7 @@ export const NDF_SETTING_OPERATIONS = [
   }),
   // 1 つのキーを、1 つのスコープで追加・変更・削除する。ユーザーはすぐ保存し、所有PC は PC が受け取ってから反映する。
   // 廃止したコンテナのスコープ（#1196）は、形で断る。
-  // expected は、画面で見ていたそのスコープの値（無ければ null）。今の値と違えば変えない
+  // expected は、フロントで見ていたそのスコープの値（無ければ null）。今の値と違えば変えない
   human("ndf_setting_changes.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["machine_id", "change_id"] }, {
     fields: VALUE_FIELDS,
     item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), scope: ndfPcFileScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),

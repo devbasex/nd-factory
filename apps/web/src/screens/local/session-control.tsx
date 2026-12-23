@@ -15,7 +15,7 @@ import { useGive, useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
 // （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
-// 枠の一覧の行と、会話（R17）の見出しが使う。画面は指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
+// 枠の一覧の行と、会話（R17）の見出しが使う。フロントは指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
 
 type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = ListRow<"machines.list">;
@@ -48,7 +48,10 @@ export function prepOf(container: Pick<ContainerRow, "state" | "step" | "force" 
   return { step: container.step, overdue: limit !== null && nowMs - Date.parse(container.updated_at) > limit };
 }
 
-// 再起動の途中（停止の後にサーバーが再開を指示する）に出す操作。停止か削除を押すと、再開しない
+/** 再起動の途中（停止の後に、サーバーが再開を指示する）か */
+const isRestarting = (container: Pick<ContainerRow, "state" | "restarting">): boolean => container.state === "stopping" && container.restarting === true;
+
+// 再起動の途中に出す操作。停止か削除を押すと、再開しない
 const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
 // 止める指示が失敗したセッション（理由 stop_failed）に出す操作。コンテナが動いたままのことがあるので、もう一度止められるようにする（#1602）
@@ -56,8 +59,7 @@ const STOP_FAILED_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
 /** 今の状態で出す操作 */
 function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation">): readonly ControlKind[] {
-  const restarting = container.state === "stopping" && container.restarting === true;
-  const kinds = restarting ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
+  const kinds = isRestarting(container) ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
   // 相談のセッションにはシークレットを渡さない
   return kinds.filter((kind) => kind !== "give" || container.consultation === null);
 }
@@ -72,6 +74,13 @@ const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
   stopping: "local.control.progress.stopping",
   deleting: "local.control.progress.deleting",
 };
+
+/** 途中のセッションの進みの文言。途中でなければ undefined */
+function progressOf(container: ContainerRow): MessageKey | undefined {
+  if (isRestarting(container)) return "local.control.progress.restarting";
+  if (container.state === "stopping" && container.problem?.code === "restart_cancelled") return "local.control.progress.restartCancelled";
+  return PROGRESS[container.state];
+}
 
 /** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする @internal */
 export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
@@ -104,6 +113,8 @@ export type SessionControl = {
   asking: { kind: "delete"; unsaved: Unsaved | null; force: boolean } | null;
   // 止める前の支度の段階と、その段階が上限を過ぎたか（session-restarts.md の「支度の進みと切り替え」）。支度の間でなければ null
   prep: { step: PrepStep; overdue: boolean } | null;
+  // 途中のまま、PC の nd ランタイムから連絡が無い（つながるまで進まない）
+  unreachable: boolean;
   // 支度の途中から強制に切り替える（再起動は再開の印を残したまま、削除は確かめた数のまま）
   forceNow: () => void;
   // 止める支度を取りやめ、動かし続ける（止める途中だけ）
@@ -123,7 +134,7 @@ type ControlSource<R extends "R2" | "R17"> = {
   reload: () => void;
 };
 
-/** 停止・再開・削除の口。画面から始めたセッションでなければ null */
+/** 停止・再開・削除の口。フロントから始めたセッションでなければ null */
 export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload }: ControlSource<R>): SessionControl | null {
   const navigate = useNavigate();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
@@ -132,12 +143,12 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
   const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
-  // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
+  // 準備の段階と失敗の直し方は準備のページが出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
   // 再起動と停止は、強制でも再開すれば続けられるので、確かめずにすぐ送る
   const send = (kind: "restart" | "stop", force = false) => {
     setSent({ at: container?.updated_at ?? "", kind });
-    action.run(kind === "restart" ? "session_containers.restart" : "session_containers.stop", force ? { force: true } : {}, { ids }, SENT[kind][force ? 1 : 0]);
+    action.run(kind === "restart" ? "session_containers.restart" : "session_containers.stop", force ? { force: true } : {}, { ids }, kind === "stop" && container !== null && isRestarting(container) ? "local.control.restartCancelSent" : SENT[kind][force ? 1 : 0]);
   };
   const give = useGive(
     client,
@@ -148,7 +159,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     () => send("restart"),
   );
   if (container === null) return null;
-  const restarting = container.state === "stopping" && container.restarting === true;
+  const restarting = isRestarting(container);
 
   return {
     container,
@@ -169,6 +180,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     },
     asking,
     prep: prepOf(container, io.clock.epochMs()),
+    unreachable: progressOf(container) !== undefined && machine !== null && machineBlock(machine, null, "unknown") === "offline",
     forceNow: () => {
       setSent({ at: container.updated_at, kind: container.state === "deleting" ? "delete" : restarting ? "restart" : "stop" });
       if (container.state === "deleting") action.run("session_containers.delete", { force: true }, { ids }, "local.control.forceDeleteSent");
@@ -233,7 +245,7 @@ export function ControlItems({ control, only, after, force = false }: ControlIte
           control.press(kind, forced !== undefined);
         }}
       >
-        {t(forced ?? LABELS[kind])}
+        {t(forced ?? (kind === "stop" && isRestarting(control.container) ? "local.control.cancelRestart" : LABELS[kind]))}
       </MenuItem>
     );
   });
@@ -377,14 +389,15 @@ function PrepNotes({ control }: { control: SessionControl }) {
           {t(text)}
         </p>
       )}
-      {prep.overdue ? (
+      {/* つながらない間は、上限でなく、つながるのを待っていることを出す（ProgressNotices） */}
+      {prep.overdue && !control.unreachable ? (
         <p role="status" data-part="control-prep-overdue">
           {t("local.control.prep.overdue")}
         </p>
       ) : null}
       <div className="nd-control-buttons">
         <Button data-control="force-now" disabled={busy} onClick={control.forceNow}>
-          {t("local.control.prep.forceNow")}
+          {t(isRestarting(control.container) ? "local.control.prep.forceRestartNow" : "local.control.prep.forceNow")}
         </Button>
         {control.container.state === "stopping" ? (
           <Button data-control="cancel" disabled={busy} onClick={control.cancel}>
@@ -396,12 +409,14 @@ function PrepNotes({ control }: { control: SessionControl }) {
   );
 }
 
-/** 途中であること・失敗の直し方・残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ */
-export function ControlNotices({ control }: { control: SessionControl }) {
+/** 再起動の途中か、再起動を取りやめた後か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
+export const isRestartNoticed = ({ container }: SessionControl): boolean => isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
+
+/** 途中であること・待っている理由・支度の操作・失敗の直し方 */
+export function ProgressNotices({ control }: { control: SessionControl }) {
   const { t } = useI18n();
-  const { container, asking, action } = control;
-  const progress = container.state === "stopping" && container.restarting === true ? "local.control.progress.restarting" : PROGRESS[container.state];
-  const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
+  const { container } = control;
+  const progress = progressOf(container);
   return (
     <>
       {progress === undefined ? null : (
@@ -409,8 +424,13 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           <WorkingNote label={t(progress)} />
         </div>
       )}
+      {control.unreachable ? (
+        <p role="status" data-part="control-unreachable">
+          {t("local.control.unreachable")}
+        </p>
+      ) : null}
       {control.prep === null ? null : <PrepNotes control={control} />}
-      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
+      {/* 再起動を取りやめたときと、再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
       {PROBLEM_STATES.includes(container.state) && container.problem !== null ? (
         <div role="alert" data-part="control-problem" data-code={container.problem.code}>
           <p>{t(reasonKey(container.problem.code))}</p>
@@ -418,6 +438,18 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           {container.problem.code === "stop_failed" ? <ControlButtons control={control} only={["stop"]} /> : null}
         </div>
       ) : null}
+    </>
+  );
+}
+
+/** ProgressNotices と、残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ。docked は、ProgressNotices を別の場所に出しているか */
+export function ControlNotices({ control, docked = false }: { control: SessionControl; docked?: boolean }) {
+  const { t } = useI18n();
+  const { container, asking, action } = control;
+  const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
+  return (
+    <>
+      {docked ? null : <ProgressNotices control={control} />}
       {container.unsaved === null ? null : (
         <p role="status" data-part="control-unsaved">
           {t("local.control.unsaved.kept")} <UnsavedCounts unsaved={container.unsaved} />

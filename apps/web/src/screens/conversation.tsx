@@ -43,7 +43,7 @@ class KeepPlace extends Component<{ watch: unknown; take: () => () => void }> {
 }
 
 // フレームごとに step を呼ぶ。step が false を返すか、limit フレームを過ぎたら終わる（ended）。利用者が自分でスクロールしたとき（user）と、
-// 新しく始めたり画面を離れたりして前のものをやめたとき（replaced）も止め、done に止まった理由を渡す
+// 新しく始めたりページを離れたりして前のものをやめたとき（replaced）も止め、done に止まった理由を渡す
 type FramesEnd = "ended" | "user" | "replaced";
 type RunFrames = (step: () => boolean, limit: number, done?: (end: FramesEnd) => void) => void;
 function useFrames(): RunFrames {

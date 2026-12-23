@@ -1,9 +1,9 @@
-// よくする作業のアクションを、実物の画面を操作して数える（docs/nd-factory/fewer-actions.md の「数え方」）。
+// よくする作業のアクションを、実物のフロントを操作して数える（docs/nd-factory/fewer-actions.md の「数え方」）。
 // 使い方（リポジトリの根で。先に apps/web で npm run build と npx vite build --mode dummy を済ませ、
 // npx vite preview と npx vite preview --mode dummy を起動しておく）:
 //   node docs/nd-factory/mock/fewer-actions/count.mjs [書き出す場所] [作業の番号…]
-// 書き出す場所（既定はこのファイルの隣）に、1 手ずつの記録 counts.json と、画面の写し now/<番号>-<幅>.webp を書く。
-// 1 つでも最後まで進めなければ終了コード 1 で終わる。nd-factory の画面の外の手（ターミナル・IdP・GitHub・Claude の画面）は
+// 書き出す場所（既定はこのファイルの隣）に、1 手ずつの記録 counts.json と、ページの写し now/<番号>-<幅>.webp を書く。
+// 1 つでも最後まで進めなければ終了コード 1 で終わる。nd-factory のフロントの外の手（ターミナル・IdP・GitHub・Claude の画面）は
 // 操作できないので、out で手の数を書いて分ける
 /* global Buffer, URL, console, document, process, setTimeout, window */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -154,13 +154,13 @@ async function registerMachine(u, world) {
   u.out("押す", "ターミナルで Enter を押す");
   world.replies["machine_registrations.get"] = registration({ step: "found", name: "acme-pc", os: "linux" });
   await screen.locator('[data-step="found"]').waitFor();
-  u.wait("確認コードが画面に出るのを待って戻る");
-  u.copy("画面の確認コードをターミナルへ写す");
+  u.wait("確認コードがフロントに出るのを待って戻る");
+  u.copy("フロントの確認コードをターミナルへ写す");
   u.out("入れる", "ターミナルで確認コードを入れる");
   world.replies["machine_registrations.get"] = registration({ step: "ready", name: "acme-pc", os: "linux", containers: "ready" });
   world.replies["machines.list"] = listOf([world.machine]);
   await screen.locator('[data-step="done"]').waitFor();
-  u.wait("インストールが終わるのを待って画面へ戻る");
+  u.wait("インストールが終わるのを待ってページへ戻る");
 }
 // 許可したドメインが 1 件も無い、初めての人の形で数える。外のリンクの確認が毎回出る
 async function openOutside(u, name) {
@@ -253,7 +253,7 @@ const TASKS = {
     world.replies["ndf_auths.get"] = auths();
     await serve(u, world, "/me/machines/new");
     world.replies["machine_registrations.get"] = registration({ step: "ready", name: "acme-pc", os: "linux", containers: "ready" });
-    await u.move("登録の画面の「次へ: NDF の認証を設定」を押す", main(u).getByRole("link", { name: "次へ: NDF の認証を設定" }));
+    await u.move("登録のページの「次へ: NDF の認証を設定」を押す", main(u).getByRole("link", { name: "次へ: NDF の認証を設定" }));
     await allowAll(u, world);
   }],
   M3: ["PC で使用するチームを 1 つオフにする", async (u) => {
@@ -476,7 +476,7 @@ const TASKS = {
     world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
     await u.press("名前が入ったまま「作成」を押す", button(dialog(u), "作成"));
     await gone(dialog(u));
-    // 2. GitHub。結ぶ欄は T2 と同じ画面なので、GitHub の画面の手と「接続」をここで足す
+    // 2. GitHub。結ぶ欄は T2 と同じページなので、GitHub の画面の手と「接続」をここで足す
     await u.move("「GitHub App 連携を設定する」を押す", step("github").getByRole("link", { name: "GitHub App 連携を設定する" }));
     await button(body(u, "github"), "GitHub App インストール").waitFor();
     u.steps.push({ kind: "移る", label: "「GitHub App インストール」を押す", scrolled: false, outside: false });

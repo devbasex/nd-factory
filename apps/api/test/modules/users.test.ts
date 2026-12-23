@@ -101,6 +101,7 @@ const ctxOf = (table: FakeTable, principal: Principal, over: Partial<HandlerCont
     sessionRevokedAt: null,
     checkRequester: (async () => true) as unknown as HandlerContext["checkRequester"],
     attemptId: "attempt",
+    requestScope: new Map(),
     ...over,
   }) as HandlerContext;
 

@@ -233,7 +233,7 @@ describe("statusline", () => {
     expect(await readdir(sessions)).toEqual([]);
   });
 
-  it("80% からの注意と 95% からの警告も、画面と同じ言葉で出す", () => {
+  it("80% からの注意と 95% からの警告も、フロントと同じ言葉で出す", () => {
     expect(statusLineText({ schema: 1, context: { used_tokens: 320000, used_percentage: 80 }, rate_limits: { five_hour_used_percentage: 95.5, seven_day_used_percentage: 101 } })).toBe("コンテキスト 320k（注意） · 5 時間 95%（警告）");
   });
 });

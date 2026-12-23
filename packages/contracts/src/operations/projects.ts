@@ -12,7 +12,7 @@ import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
-// 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く
+// R8・R10 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
 const { human: humanCloud } = ownedBy("#1019");
 
@@ -27,7 +27,7 @@ const SUB_REPOSITORIES_MAX = 10;
 const PROJECTS_CREATE_MAX_ITEMS = 5;
 const REPOSITORIES_ADD_MAX_ITEMS = 19;
 
-// プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
+// プロジェクトの名前（フロントの「プロジェクトを作る」の 1〜100 字）
 const projectName = z.string().min(1).max(100);
 const githubUrl = z.string().regex(/^https:\/\/github\.com\//).max(300);
 const teamName = z.string().min(1).max(100);
@@ -39,11 +39,11 @@ const projectListRow = z.strictObject({
   team_id: idOf("team"),
   name: z.string().min(1),
   // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
-  // リポジトリを選ぶ画面が、登録できないものを選ぶ前に示すために読む
+  // リポジトリを選ぶページが、登録できないものを選ぶ前に示すために読む
   shared_document_repository: githubRepo.nullable(),
 });
 
-// 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
+// 割り当てを移す途中の状態（rows/projects.ts の transfer）。フロントは移す先と状態だけを読む。
 // stopping は止めている途中、waiting は止め終えて移す先の持ち主の受け入れを待つ、withdrawn は取り下げた後の片づけの途中
 const transferView = z.strictObject({
   transfer_id: idOf("trf"),
@@ -105,7 +105,7 @@ const installationRow = z.strictObject({
 });
 
 // 開いている GitHub の Issue の行。開始のページ（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
-// rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
+// rank は NDF の棚卸しの順位で、無ければ null（フロントは順位順、無ければ更新の新しい順に並べる）
 const issueCandidateRow = z.strictObject({
   project_id: idOf("prj"),
   repository: githubRepo,
@@ -218,7 +218,7 @@ const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
 // 文書の読み方を変える入力欄（R9 のプロジェクトの項目）
 const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_paths: docPaths });
 
-// 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
+// フロントを通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
 
 // 呼び出した人に見えるプロジェクトの、共有文書の置き場。登録すると、Issue とセッションの候補に出る
@@ -465,7 +465,7 @@ export const PROJECT_OPERATIONS = [
           z.strictObject({
             installation_id: githubId,
             account: z.string().min(1).max(39),
-            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
+            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽ならフロントは候補をすべて選んで出す
             linked: z.boolean(),
             // GitHub で App に許したリポジトリの範囲。selected（選んだリポジトリだけ）なら、フロントは選ぶ欄を出さずに結べる（fewer-actions.md の T2）
             selection: z.enum(["all", "selected"]),
@@ -568,7 +568,7 @@ export const PROJECT_OPERATIONS = [
     after: [{ read: "repositories.list", target: "item.repo_id" }],
     examples: { normal: REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
   }),
-  // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）。主は外せない
+  // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）。主は外せない
   write("repositories.remove", ["F5"], "manage", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
@@ -578,7 +578,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
   // 受け入れ先のチームに届いた移行の一覧（R9）。受け入れた後は一覧から消えるが、書いた後の見本は行を消す形を持たないので、
-  // 受け入れは反映先を持たない（画面は確定の後に読み直す）
+  // 受け入れは反映先を持たない（フロントは確定の後に読み直す）
   read("project_transfers.list", ["F6"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
     result: okList(incomingTransferRow),

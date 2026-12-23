@@ -223,6 +223,78 @@ describe("止まっているセッションの片付け", () => {
     expect(fake.pc.has(cleanupSidecarName(SES, MACHINE_ID))).toBe(false);
     expect(inner.cache).toBe(15 * GB);
   });
+
+  /** 当てはまる最初の操作を、`open` を呼ぶまで止める Docker。操作は `open` の後に行う */
+  const heldAt = (fake: ReturnType<typeof fakeDocker>, match: (args: readonly string[]) => boolean) => {
+    let open = (): void => undefined;
+    let reached = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    let held = false;
+    const docker: CommandRunner = async (args, opts) => {
+      if (!held && match(args)) {
+        held = true;
+        reached();
+        await gate;
+      }
+      return await fake.runner(args, opts);
+    };
+    return { docker, arrived, open: () => open() };
+  };
+  const cleanupName = cleanupSidecarName(SES, MACHINE_ID);
+  const starts = (fake: ReturnType<typeof fakeDocker>) => fake.calls.filter((c) => c[0] === "run" && c.includes("--detach"));
+
+  it.each([
+    { at: "サイドカーの状態を読む間", match: (a: readonly string[]) => a[0] === "container", started: 0 },
+    { at: "最初の rm の間", match: (a: readonly string[]) => a[0] === "rm", started: 0 },
+    { at: "docker run の間", match: (a: readonly string[]) => a[0] === "run", started: 1 },
+  ])("$at に再開されたら、release が戻った後に一時のサイドカーは動いておらず、後から起きることも無い", async ({ match, started }) => {
+    const fake = fakeDocker();
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, false, inner);
+    const { docker, arrived, open } = heldAt(fake, match);
+    const { cleaner, warns } = cleanerOf(fake, { now: T0 }, { docker });
+    const ticking = cleaner.tick("normal");
+    await arrived;
+    let left: boolean | null = null;
+    const releasing = cleaner.release(SES).then(() => (left = fake.pc.has(cleanupName)));
+    open();
+    await Promise.all([ticking, releasing]);
+    expect(left).toBe(false);
+    expect(fake.pc.has(cleanupName)).toBe(false);
+    expect(starts(fake)).toHaveLength(started);
+    expect(inner.cache).toBe(15 * GB);
+    expect(warns).toEqual([]);
+  });
+
+  it("片付け終わったものを消す間に再開されたら、消し終わるまで release は戻らない", async () => {
+    const fake = fakeDocker();
+    addSession(fake, SES, false, { cache: 0, containers: [] });
+    const { docker, arrived, open } = heldAt(fake, (a) => a[0] === "rm" && fake.pc.has(cleanupName));
+    const { cleaner } = cleanerOf(fake, { now: T0 }, { docker });
+    const ticking = cleaner.tick("normal");
+    await arrived;
+    let left: boolean | null = null;
+    const releasing = cleaner.release(SES).then(() => (left = fake.pc.has(cleanupName)));
+    open();
+    await Promise.all([ticking, releasing]);
+    expect(left).toBe(false);
+  });
+
+  it("release が戻って本物のサイドカーを起こしている間に片付けが始まっても、一時のサイドカーを起こさない", async () => {
+    const fake = fakeDocker();
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, false, inner);
+    const clock = { now: T0 };
+    const { cleaner } = cleanerOf(fake, clock);
+    await cleaner.release(SES);
+    await cleaner.tick("normal");
+    expect(starts(fake)).toEqual([]);
+    // 起こし終わるはずの時間を過ぎても止まっていれば、また片付ける
+    clock.now = T0 + HOUR;
+    await cleaner.tick("normal");
+    expect(inner.cache).toBe(10 * GB);
+  });
 });
 
 describe("段階と片付け", () => {

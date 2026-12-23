@@ -1,0 +1,6 @@
+{
+  "term": "マージ後の確認",
+  "context": "platform",
+  "meaning": "進捗のカードの 1 つ。マージの後、リリースの前に行う確認の工程で、確認の Issue と、作りが済んで確認だけが残る Issue を並べる（英語は Post-merge checks）。Issue の状態の「マージ後の確認待ち」とは分ける",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

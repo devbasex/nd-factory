@@ -401,8 +401,12 @@ function Ago({ iso, text }: { iso: string; text: string | null }) {
 function RowControl({ client, io, container, machine, feed, shown, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; shown: string; returnTo: string }) {
   const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
-  return control === null ? null : (
+  if (control === null) return null;
+  // 再起動の途中は、待っている理由と強制への切り替えを、再起動をやめる「停止」より先に出す
+  const noticesFirst = container.restarting === true;
+  return (
     <>
+      {noticesFirst ? <ControlNotices control={control} /> : null}
       <ForceMode control={control}>
         {(force, toggle) => (
           <>
@@ -417,7 +421,7 @@ function RowControl({ client, io, container, machine, feed, shown, returnTo }: {
           </>
         )}
       </ForceMode>
-      <ControlNotices control={control} />
+      {noticesFirst ? null : <ControlNotices control={control} />}
     </>
   );
 }

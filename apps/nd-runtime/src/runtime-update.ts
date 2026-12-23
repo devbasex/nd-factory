@@ -3,14 +3,17 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
+import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
-import { verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
+import { type RuntimeManifest, verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
+import { download, type DownloadLimits } from "./download.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
 import { openLog } from "./logs.ts";
+import type { RuntimeContainer } from "./runtime-container.ts";
 import { nodeMarker, nodeSwitchDue, type NodeEnv, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
 import { isErrno, isProcessAlive, readState, writeFileAtomic } from "./state.ts";
@@ -40,8 +43,7 @@ const NEXT_FILE = "nd-runtime.next.mjs";
 const PREVIOUS_FILE = "nd-runtime.previous.mjs";
 export const UPDATE_FILE = "update.json";
 
-const DOWNLOAD_TIMEOUT_MS = 60_000;
-const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
+const DOWNLOAD_LIMITS: DownloadLimits = { timeoutMs: 60_000, maxBytes: 32 * 1024 * 1024, redirect: "error" };
 /** 見張りが前の版へ戻すまでの長さ。常駐サービスの起こし直しの待ち（10 秒）と、最初のハートビートまでを十分に含む */
 const WATCH_STEP_MS = 5_000;
 const WATCH_STEPS = 60;
@@ -50,6 +52,8 @@ const OUTDATED_POLL_MS = 30_000;
 const NO_RELEASE_POLL_MS = 600_000;
 /** 自動の更新を、進めている作業の終わりまで待つ上限 */
 const BUSY_WAIT_MS = 30 * 60_000;
+/** 本体の版が変わらない更新（コンテナの部分だけ）はハートビートで知らされないので、この間隔で聞く */
+const PART_POLL_MS = 60 * 60_000;
 
 /**
  * 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方。
@@ -87,19 +91,6 @@ class UpdateFailure extends Error {
   }
 }
 
-async function download(url: string, doFetch: typeof fetch): Promise<Uint8Array> {
-  const response = await doFetch(url, { redirect: "error", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  if (!response.ok || response.body === null) throw new Error(`状態 ${response.status}`);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > DOWNLOAD_MAX_BYTES) throw new Error("配布物が大きすぎる");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
 export type RuntimeUpdaterDeps = {
   dir: string;
   io: Io;
@@ -114,6 +105,8 @@ export type RuntimeUpdaterDeps = {
   watch?: ((nodePath: string, script: string, args: readonly string[]) => void) | undefined;
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える） */
   node?: NodeEnv | undefined;
+  /** nd ランタイムのコンテナの部分の置き先。無ければ、コンテナの部分を入れない */
+  container?: Pick<RuntimeContainer, "stale" | "update"> | undefined;
   log: (kind: string, fields?: Record<string, unknown>) => void;
 };
 
@@ -129,6 +122,8 @@ type UpdateStep = { kind: "failed"; failure: Failed } | { kind: "restart" } | { 
 export type RuntimeUpdater = {
   /** 起動のとき。前の版へ戻されていたら真（その報告を送る要がある） */
   begin(): Promise<boolean>;
+  /** コンテナの部分の新しい版を聞く時刻か */
+  due(): boolean;
   /** 最初の要求の結果を受けた。受け取られていれば、入れ替えの印を消して見張りを終わらせる */
   responded(result: SendResult): Promise<void>;
   /** 入れる版を聞き、今入れるなら入れ替える */
@@ -143,6 +138,9 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   let settled = false;
   let rolledBack: string | null = null;
   let busySinceMs: number | null = null;
+  let askedAtMs = deps.now();
+  /** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
+  const installed = io.scriptPath === join(dir, RUNTIME_FILE);
   const stopped = (): boolean => deps.signal?.aborted === true;
 
   const exchange = async (body: RuntimeUpdateRequest): Promise<SendResult> => {
@@ -169,11 +167,28 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     deps.log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   };
 
-  const install = async (release: RuntimeRelease): Promise<void> => {
+  /** 署名を確かめたマニフェスト。合わなければ null */
+  const manifestOf = async (release: RuntimeRelease): Promise<RuntimeManifest | null> => {
     const trusted = (await readState(dir))?.response_trust?.key;
     const manifest = trusted === undefined ? null : await verifyRuntimeManifest(release.manifest, trusted);
+    return manifest?.version === release.version ? manifest : null;
+  };
+
+  /**
+   * 配っているコンテナの部分を置く。本体が配っている版で動いているときだけ行い、古ければ本体の更新を先にする
+   * （本体の更新に失敗して前の版へ戻ったときは、コンテナの部分も前のままにする）
+   */
+  const updatePart = async (release: RuntimeRelease, auto: boolean): Promise<void> => {
+    if (deps.container === undefined || !installed || release.version !== ctx.version) return;
+    const manifest = await manifestOf(release);
+    // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
+    await deps.container.update(manifest?.container, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), release.url).href, ctx.fetch ?? fetch, DOWNLOAD_LIMITS));
+  };
+
+  const install = async (release: RuntimeRelease): Promise<void> => {
+    const manifest = await manifestOf(release);
     // 古い版の正しいマニフェストを送り返されても、版は下げない
-    if (manifest === null || manifest.version !== release.version || compareVersions(manifest.version, ctx.version) <= 0) throw new UpdateFailure("signature_invalid");
+    if (manifest === null || compareVersions(manifest.version, ctx.version) <= 0) throw new UpdateFailure("signature_invalid");
     const { version } = manifest;
     const current = join(dir, RUNTIME_FILE);
     if (io.scriptPath !== current) throw new UpdateFailure("not_installed");
@@ -181,7 +196,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     await report({ phase: "fetching", version });
     // 配布物は大きく、署名したマニフェストの SHA-256 で確かめるので、横断の部品の callHttp（JSON の要求）を通さない
     // eslint-disable-next-line no-restricted-globals -- 上の理由
-    const content = await download(release.url, ctx.fetch ?? fetch).catch(() => {
+    const content = await download(release.url, ctx.fetch ?? fetch, DOWNLOAD_LIMITS).catch(() => {
       throw new UpdateFailure("fetch_failed");
     });
     await report({ phase: "verifying", version });
@@ -240,6 +255,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   };
 
   const step = async (): Promise<UpdateStep> => {
+    askedAtMs = deps.now();
     const result = await exchange(rolledBack === null ? {} : { report: { phase: "failed", version: rolledBack, problem: "rolled_back" } });
     if (result.kind !== "ok") return { kind: "failed", failure: result };
     if (rolledBack !== null) {
@@ -249,6 +265,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     const response = runtimeUpdateResponse.safeParse(result.body).data;
     if (response === undefined) return { kind: "failed", failure: { kind: "retry", reason: "response_invalid" } };
     const { release, wanted } = response;
+    if (release !== null && wanted === null) await updatePart(release, response.auto_update === true);
     if (release === null || wanted === null) return (await moveNode()) ? { kind: "restart" } : { kind: "idle", released: release !== null };
     if (wanted === "auto" && deps.busy()) {
       busySinceMs ??= deps.now();
@@ -262,7 +279,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     begin: async () => {
       const marker = await readMarker(dir);
       // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
-      if (marker === null) return (await nodeSwitchDue(dir, io, node)) !== null;
+      // コンテナの部分をまだ置いていないときも同じ
+      if (marker === null) return (installed && deps.container?.stale() === true) || (await nodeSwitchDue(dir, io, node)) !== null;
       if (marker.state === "rolled_back" && marker.from === ctx.version) {
         rolledBack = marker.to;
         return true;
@@ -271,6 +289,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       if (marker.state === "rolled_back" || marker.to !== ctx.version) await removeMarker(dir);
       return false;
     },
+    due: () => installed && deps.container !== undefined && deps.now() - askedAtMs >= PART_POLL_MS,
     responded,
     step,
     awaitUpdate: async (fallback) => {

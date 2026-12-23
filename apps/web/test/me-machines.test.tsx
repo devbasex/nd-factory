@@ -88,7 +88,7 @@ function Url() {
   return null;
 }
 
-// R20。読み直しは、今の URL で描き直して表す（画面の状態は消える）
+// R20。読み直しは、今の URL で描き直して表す（フロントの状態は消える）
 function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   const { client, calls } = clientOf(o.handler);
   const screen = (over: Pick<ScreenOptions, "device"> & { frame?: FrameState }) => (
@@ -219,7 +219,7 @@ const machinesHandler =
 
 const machines = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="local-machines"]')!;
 const machineItem = (host: HTMLElement) => host.querySelector<HTMLElement>(`[data-machine="${MACHINE}"]`);
-// R20 の画面と、今の段
+// R20 のページと、今の段
 const reg = () => document.querySelector<HTMLElement>('[data-part="machine-register"]')!;
 const step = () => reg().querySelector("[data-step]")?.getAttribute("data-step");
 const LEGACY = "/me/machines/new?legacy=1";
@@ -495,7 +495,7 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
     expect(buttonNamed(host, "更新の手順") !== undefined).toBe(manual);
   });
 
-  it("画面から更新できない版では、1 回だけ PC で更新する手順を出す", async () => {
+  it("フロントから更新できない版では、1 回だけ PC で更新する手順を出す", async () => {
     const { host } = await open(update({ supported: false }), { runtime_version: "0.2.0" });
     expect(part(host)!.textContent).toContain("1 回だけ PC で更新すると");
     expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
@@ -512,7 +512,7 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
 });
 
 describe("R20 の前の手順の登録", () => {
-  it("3 つの手順が順に出て、画面を離れると token が消える", async () => {
+  it("3 つの手順が順に出て、ページを離れると token が消える", async () => {
     const { calls } = registerScreen({ at: LEGACY, handler: machinesHandler([]) });
     await until(() => expect(reg().textContent).toContain(DOWNLOAD.url));
     expect(step()).toBe("1");
@@ -540,7 +540,7 @@ describe("R20 の前の手順の登録", () => {
     }
     // hook の手順も、開発コンテナを作り直す手順も出さない（#794）
     for (const gone of ["hook-install", "nd-relay", "docker"]) expect(text).not.toContain(gone);
-    // 画面を離れると token はどこにも残らない。同じ URL を読み直すと、やり直す案内を出す
+    // ページを離れると token はどこにも残らない。同じ URL を読み直すと、やり直す案内を出す
     expect(url).toBe("/me/machines/new?legacy=3");
     unmountAll();
     expect(document.body.innerHTML).not.toContain(TOKEN);
@@ -798,7 +798,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     await until(() => expect(count(calls, "machine_registrations.create")).toBe(2));
   });
 
-  it("登録コードを作り終える前に前の手順へ移っても、遅れて届いた結果で元の画面へ戻さない", async () => {
+  it("登録コードを作り終える前に前の手順へ移っても、遅れて届いた結果で元のページへ戻さない", async () => {
     let finish = (_reply: unknown) => {};
     const created = new Promise((resolve) => (finish = resolve));
     const { calls } = registerScreen({ handler: machinesHandler([], { "machine_registrations.create": () => created }) });
@@ -985,7 +985,7 @@ describe("R19 の NDF の認証（#626）", () => {
       "固定=固定している",
     ]);
     expect(rows()[0]!.querySelector(".nd-account-open")!.getAttribute("aria-expanded")).toBe("true");
-    // API キーは画面からログインし直さず、外さないので、操作のメニューを出さない
+    // API キーはフロントからログインし直さず、外さないので、操作のメニューを出さない
     expect(rows()[2]!.querySelector(".nd-account-menu")).toBeNull();
     expect(buttonNamed(rows()[2]!, "ログインし直す")).toBeUndefined();
     expect(buttonNamed(rows()[2]!, "削除")).toBeUndefined();
@@ -1066,7 +1066,7 @@ describe("R19 の NDF の認証（#626）", () => {
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths() }) }), at: "/me/machines?item=auth" });
     await until(() => expect(panel(host)).not.toBeNull());
     const text = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!.textContent;
-    // 文言の出典: i18n/ja.json の settings.machines.auth.separateLogin
+    // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.separateLogin
     expect(text).toContain("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。");
     expect(text).not.toContain("両方でログインしないでください");
   });
@@ -1103,7 +1103,7 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(await key.open(sent["sealed"] as never)).toBe(PLAIN);
   });
 
-  it("認証コードとログインの URL とコードを、画面の URL・端末の写し・端末の保存先・ログに残さない（#668）", async () => {
+  it("認証コードとログインの URL とコードを、ページの URL・端末の写し・端末の保存先・ログに残さない（#668）", async () => {
     const { createOpeningKey } = await import("@nd-factory/core/sealed-code");
     const key = await createOpeningKey();
     const logged: unknown[][] = [];
@@ -1274,7 +1274,7 @@ describe("R19 の NDF の認証（#626）", () => {
     for (const row of [panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, panel(host)!.querySelector('[data-part="ndf-auth-github"]')!]) {
       expect(row.textContent!.split("設定済み")).toHaveLength(2);
       const status = row.querySelector<HTMLElement>('[role="status"]');
-      // 文言の出典: i18n/ja.json の settings.machines.auth.succeeded
+      // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.succeeded
       expect(status?.textContent).toBe("ログインしました。");
       expect(status?.className).toBe("nd-visually-hidden");
     }
@@ -1298,7 +1298,7 @@ describe("R19 の NDF の認証（#626）", () => {
     const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add']), [data-part='ndf-auth-account']")];
     expect(rows.map((row) => row.getAttribute("data-part"))).toEqual(["ndf-auth-github", "ndf-auth-account", "ndf-auth-account", "ndf-auth-codex", "ndf-auth-kiro"]);
     const buttons = (row: HTMLElement) => [...(row.matches("tbody") ? menuOf(row) : row).querySelectorAll(".nd-auth-actions button, .nd-menu-item")].map((b) => b.textContent);
-    // 文言の出典: i18n/ja.json の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
+    // 文言の出典: i18n/messages/ja/settings/ の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
     expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
       [1, "設定済み", ["ログインし直す", "削除"]],
       [1, "設定済み", ["ログインし直す", "削除"]],

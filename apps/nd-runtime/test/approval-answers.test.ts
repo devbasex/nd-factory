@@ -331,7 +331,7 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     ["#7", APPROVAL, 7, "request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
     ["release", PULL, null, "approved", null, ["--approve=release", `--head=${MERGE.head}`]],
     ["release", PULL, null, "request_changes", "--approve", ["--reject=release", `--head=${MERGE.head}`, "--reason=--approve"]],
-  ] as const)("新しい NDF では、%s の承認・却下を文でなく、対象と画面が見せた資料の先頭のコミットを持つ決まった形で 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, args) => {
+  ] as const)("新しい NDF では、%s の承認・却下を文でなく、対象とフロントが見せた資料の先頭のコミットを持つ決まった形で 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, args) => {
     const ndf = fakeNdf([item]);
     const { process, clock } = await setup(ndf.runner);
     const answer = answerOf(await digestOf(ndf, name), issue, { word, reason });
@@ -427,7 +427,7 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
       return ((await readSessionApprovals([place(ndf)]))[0]?.approvals ?? []).map(({ issue, step }) => [issue, step]);
     };
 
-    it("画面に出すのは `ndf ask` の質問の 1 行だけで、承認ゲート（材料を持つ行）は今のとおり承認の行に出る", async () => {
+    it("フロントに出すのは `ndf ask` の質問の 1 行だけで、承認ゲート（材料を持つ行）は今のとおり承認の行に出る", async () => {
       expect(await read([ASK])).toEqual([
         [7, "approve_merge"],
         [null, "ask"],
@@ -495,7 +495,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
     return { calls, place: { container_id: containerId, run: (command: string): CommandRunner => (command === "git" ? git : command === "sh" ? sh : command === "gh" ? gh : ndf) } };
   }
 
-  it("主リポジトリのコンテナで、計画の asking の repo がサブリポジトリのクローンなら、そのリポジトリの名前で承認の依頼にし、画面の承認をそのクローンで渡す", async () => {
+  it("主リポジトリのコンテナで、計画の asking の repo がサブリポジトリのクローンなら、そのリポジトリの名前で承認の依頼にし、フロントの承認をそのクローンで渡す", async () => {
     const factory = container(SESSION, "factory", [MAIN, SUB], [SUB_APPROVAL, MAIN_QUESTION, ELSEWHERE]);
     const places = await readSessionApprovals([factory.place]);
     expect(places.map(({ repository, approvals }) => ({ repository, approvals: approvals.map(({ repository: r, issue }) => [r, issue]) }))).toEqual([
@@ -512,7 +512,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
     expect(approvalRequest.safeParse(request).error?.issues).toBeUndefined();
     expect(request).toMatchObject({ container_id: SESSION, repository: "acme/plugins", issue: 7 });
 
-    // 画面で承認・却下した答えは、サブリポジトリのクローンの中のスーパーバイザーへ渡る
+    // フロントで承認・却下した答えは、サブリポジトリのクローンの中のスーパーバイザーへ渡る
     for (const [word, reason, args] of [
       ["approved", null, ["--approve=7", `--head=${MERGE.head}`]],
       ["request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],

@@ -26,7 +26,7 @@ dir="$root/$id"
 mkdir -p "$dir/sessions" "$dir/in" "$dir/projects" "$dir/accounts"
 chmod 700 "$dir"
 
-# Docker がこのコンテナに付けた ID と表示の名前を残す（後片付けと、画面の置き場の見出しに使う）
+# Docker がこのコンテナに付けた ID と表示の名前を残す（後片付けと、フロントの置き場の見出しに使う）
 docker_id=$(sed -n 's#.*/docker/containers/\([0-9a-f]\{64\}\)/.*#\1#p' "$mountinfo" | head -n 1)
 name=$(printf '%s' "${ND_RELAY_CONTAINER_NAME:-$(hostname)}" | tr -d '"\\' | cut -c1-64)
 if [ -n "$docker_id" ]; then

@@ -5,7 +5,7 @@ import { isInputRefused } from "../shared/dev-container-input.tsx";
 import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
-// PC から届いた値だけで決め、動いているかを画面の側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
+// PC から届いた値だけで決め、動いているかをフロントの側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -26,13 +26,13 @@ export type Activity =
   | { kind: "disconnected"; at: number };
 
 export type ActivitySource = {
-  // この画面がつながっているか
+  // このページがつながっているか
   online: boolean;
   machine: MachineRow | null;
   session: SessionRow;
   // コンテナが止まっているか、準備の途中
   stopped: boolean;
-  // この会話に当たるキュー。画面から始めたセッションの今の会話でなければ null
+  // この会話に当たるキュー。フロントから始めたセッションの今の会話でなければ null
   queue: SessionQueue | null;
   // 待っている承認か質問がある
   approvalsWaiting: boolean;
@@ -87,7 +87,7 @@ const isBrowserWaiting = (state: SessionState, now: number): boolean => state.br
 /** 会話が人の答え（問い・端末の選択画面・ブラウザーでの承認）を待っているか */
 const isAsking = (state: SessionState, browser: boolean): boolean => state.kind === "asking" || state.terminal_waiting === true || browser;
 
-/** 画面かマシンがつながっていないか、最後に届いた時刻から STATE_FRESH_MS を過ぎたか */
+/** フロントかマシンがつながっていないか、最後に届いた時刻から STATE_FRESH_MS を過ぎたか */
 const isDisconnected = (online: boolean, machine: MachineRow | null, at: number, now: number): boolean => !online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS;
 
 /** 最後に届いた時刻。終わった会話の時刻は進まないので、裏の実行だけが残るときはハートビートの時刻を見る */
@@ -115,7 +115,7 @@ export function activityOf({ online, machine, session, stopped, queue, approvals
   if (at === null) return null;
   if (isDisconnected(online, machine, at, now)) return { kind: "disconnected", at };
   if (isAsking(state, browser)) {
-    // 画面から答えられない開発コンテナの会話は、回答待ちと言わない
+    // フロントから答えられない開発コンテナの会話は、回答待ちと言わない
     return refused ? background : { kind: "asking", background };
   }
   if (state.kind === "working") return { ...workOf(session, units), background: background?.count ?? 0 };

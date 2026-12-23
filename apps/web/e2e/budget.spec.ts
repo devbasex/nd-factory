@@ -11,8 +11,8 @@ import { changesOf, MACHINE as NDF_MACHINE, PROJECT as NDF_PROJECT, SES as NDF_S
 import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
-// 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
-// 端末の通知と Slack の中の操作は数えず、開く画面の URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
+// 始まりのページから終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
+// 端末の通知と Slack の中の操作は数えず、開くページの URL を始まりに置いて、開く 1 手と 1 ページだけを数える。
 // 待ち時間は回線を 4G 相当に絞って測り、記録するだけで合否には使わない。記録の不足は全体の終わり（merge-timings.ts）が落とす。
 // 見本の ID は packages/contracts/src/operations/ の見本と同じ
 
@@ -45,7 +45,7 @@ async function begin(page: Page, end: Locator, after?: () => Promise<void>): Pro
   return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
 }
 
-// 「承認待ち・問い合わせ」（R16）の行を押して、同じ画面の右（狭い幅では入れ替わり）に資料を開き、「承認」の 1 手で確定する
+// 「承認待ち・問い合わせ」（R16）の行を押して、同じページの右（狭い幅では入れ替わり）に資料を開き、「承認」の 1 手で確定する
 async function approveFromQueue(page: Page, run: Run): Promise<Run> {
   await run.tap(queueRow(page, APPROVAL));
   await run.tap(button(page, "承認"));
@@ -74,7 +74,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await run.tap(page.getByRole("button", { name: "送る" }));
     return run;
   },
-  // セッションの一覧の「新しいセッション」→「開始」の 2 手で準備の画面が出る。準備の画面へは確定の結果として自分で移るので、ページに数えない
+  // セッションの一覧の「新しいセッション」→「開始」の 2 手で準備のページが出る。準備のページへは確定の結果として自分で移るので、ページに数えない
   "S1 始める": async (page) => {
     const world = newWorld();
     const created = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -152,8 +152,8 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await run.tap(queueRow(page, APPROVAL));
     return run;
   },
-  // 本番の配信物で、利用者プールの認可を差し替えて通す。サインイン済みでサインインの画面（R1）を開き、
-  // 「Google でサインイン」の 1 手と IdP の画面の後に、最初の画面（R2）が開く
+  // 本番の配信物で、利用者プールの認可を差し替えて通す。サインイン済みでサインインのページ（R1）を開き、
+  // 「Google でサインイン」の 1 手と IdP の画面の後に、最初のページ（R2）が開く
   サインインから: async (page) => {
     await stubNetwork(page, { loginReady: true, finishLogin: true });
     await signIn(page, `${PROD}/signin`);
@@ -189,7 +189,8 @@ for (const scene of BUDGET_SCENES) {
 
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
-  const end = main(page).locator('[data-section="others"]');
+  // 1024 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
+  const end = page.locator("#main").locator('[data-section="others"]');
   const counter = countActions(page, end);
   await counter.tap(page.locator(".nd-logo"));
   await expect(page).not.toHaveURL(QUEUE);

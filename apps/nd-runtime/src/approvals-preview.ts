@@ -13,7 +13,7 @@ import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
 // セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
 // nd ランタイムがこのコンテナからフロントへ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
-// サーバーの側の重ね合わせと画面の描き方は、ここでは見えない
+// サーバーの側の重ね合わせとフロントの描き方は、ここでは見えない
 
 /** 今のコンテナを指す場所。コンテナの ID はサーバーへ送らないので、見分けるための仮の値 */
 const THIS_CONTAINER = "this-container";

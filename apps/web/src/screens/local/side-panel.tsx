@@ -1,8 +1,11 @@
-import { type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
-import { SidePanelHostContext } from "../frame/panel-hosts.tsx";
+import { DockPanelsContext } from "../frame/panel-hosts.tsx";
+import { Loading } from "../../ui/loading.tsx";
+import { usePlace } from "../shared/place.tsx";
+import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
@@ -67,6 +70,13 @@ export function withSeenPanel(search: string, seen: string): string {
 
 const PANEL_ID = "side-panel";
 
+const PanelIcon = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" />
+  </Icon>
+);
+
 /** 補助パネルを開閉するボタン。絵は左ペインのボタンを左右に返したもので、開いている間は右の欄を塗る */
 export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => void }) {
   const { t } = useI18n();
@@ -81,10 +91,17 @@ export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => voi
       onClick={toggle}
       data-part="panel-toggle"
     >
-      <Icon>
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" />
-      </Icon>
+      <PanelIcon />
+    </button>
+  );
+}
+
+/** 進捗のパネルを開くか、開いていればフォーカスを移すボタン。パネルの配置で描く幅で、会話の見出しに置く */
+export function ProgressOpen({ open }: { open: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="nd-panel-toggle" aria-label={t("local.panel.queue")} title={t("frame.panels.progress.open")} onClick={open} data-part="panel-toggle">
+      <PanelIcon />
     </button>
   );
 }
@@ -102,9 +119,92 @@ export function panelTabs(search: string, content: string): PanelTab[] {
   return kind === null || kind === "queue" ? [queue] : [queue, { kind, search: withSeenPanel(search, content) }];
 }
 
+/** 読んでいる途中の会話を指すパネルに出す、読み込み中の表示。パネルの配置で描く幅だけで出す */
+export function DockLoading() {
+  const dock = useContext(DockPanelsContext);
+  const { pathname } = usePlace();
+  if (dock === null) return null;
+  return DOCK_KINDS.map((kind) => (dock.places[kind]?.pathname === pathname ? createPortal(<Loading />, dock.hosts[kind], kind) : null));
+}
+
+/** 進捗のパネルの上に出す、どのセッションの進捗かと、固定の切り替え */
+export function ProgressPin({ name }: { name: string }) {
+  const { t } = useI18n();
+  const dock = useContext(DockPanelsContext);
+  if (dock === null) return null;
+  const { pinned } = dock.places;
+  return (
+    <p className="nd-progress-pin">
+      <span data-part="progress-of">{t(pinned ? "frame.panels.progress.pinned" : "frame.panels.progress.following", { name })}</span>
+      <Button onClick={dock.togglePin} aria-pressed={pinned} data-part="progress-pin">
+        {t("frame.panels.progress.pin")}
+      </Button>
+    </p>
+  );
+}
+
+/** 見出しのタブの並び。id は描いているパネルの要素の ID */
+function PanelTabs({ id, kind, tabs, onTab }: { id: string; kind: PanelKind; tabs: readonly PanelTab[]; onTab: (search: string) => void }) {
+  const { t } = useI18n();
+  const selected = tabs.findIndex((tab) => tab.kind === kind);
+  // 左右の矢印・Home・End で、隣と端のタブへ移る（WAI-ARIA の tabs の型）
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const last = tabs.length - 1;
+    const to = { ArrowLeft: selected <= 0 ? last : selected - 1, ArrowRight: selected >= last ? 0 : selected + 1, Home: 0, End: last }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    if (to !== selected) onTab(tabs[to]!.search);
+  };
+  return (
+    <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.kind}
+          type="button"
+          role="tab"
+          id={`${id}-tab-${tab.kind}`}
+          aria-selected={tab.kind === kind}
+          aria-controls={tab.kind === kind ? `${id}-body` : undefined}
+          tabIndex={tab.kind === kind ? 0 : -1}
+          onClick={() => {
+            if (tab.kind !== kind) onTab(tab.search);
+          }}
+          data-panel-tab={tab.kind}
+        >
+          {t(`local.panel.${tab.kind}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 中身の欄を、選んでいるタブと結ぶ属性。タブに無い種類なら結ばない */
+const tabPanelProps = (id: string, kind: PanelKind, tabs: readonly PanelTab[]) => ({ role: "tabpanel", "aria-labelledby": tabs.some((tab) => tab.kind === kind) ? `${id}-tab-${kind}` : undefined });
+
+/** パネルを開いたときのフォーカスの移し先。返す ref をパネルの要素に付ける。stay と tabFocus の意味は SidePanel と同じ */
+function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement | null> {
+  const panel = useRef<HTMLElement>(null);
+  // 開いたままのパネルへ、見出しのボタンで移ってきたとき（履歴の状態の focus）は、もう一度フォーカスを移す
+  const place = usePlace();
+  const refocus = (place.state as { focus?: unknown } | null)?.focus === true ? place.key : "";
+  const moves = useRef(!stay);
+  const toTab = useRef(tabFocus);
+  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
+  // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
+  useEffect(() => {
+    const opener = document.activeElement;
+    if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    else if (moves.current) panel.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [refocus]);
+  return panel;
+}
+
 /**
- * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。パネルの配置で描く幅（1024 px 以上）では、補助パネルのパネルの描き先へ描く。stay は、開いてもフォーカスを移さないか。
- * tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
+ * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。dock を渡すと、パネルの配置（1024 px 以上）のそのパネルの描き先へ描く。
+ * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
  */
 export function SidePanel({
   kind,
@@ -116,6 +216,8 @@ export function SidePanel({
   onClose,
   wide = false,
   actions = null,
+  dock = null,
+  heading = null,
   children,
 }: {
   kind: PanelKind;
@@ -129,72 +231,36 @@ export function SidePanel({
   wide?: boolean;
   // 見出しに置く、種類ごとのボタン（エディターの「広げる」「戻す」）
   actions?: ReactNode;
+  // 描くパネル。パネルの配置で描く幅だけ渡す
+  dock?: DockKind | null;
+  // 見出しの上に出す行（進捗のパネルの、どのセッションか）
+  heading?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const slot = useContext(SidePanelHostContext);
-  const panel = useRef<HTMLElement>(null);
-  const closing = useRef(onClose);
-  closing.current = onClose;
-  // パネルの配置で描く幅では、開いている間だけ配置に補助パネルを出す。中のフォーカスを移す前（useEffect の前）に出す
-  useLayoutEffect(() => slot?.open(() => closing.current()), [slot]);
-  // エディターを広げた形（&wide=1）は、パネルの配置では補助パネルの組を最大化する
-  useLayoutEffect(() => slot?.wide(wide), [slot, wide]);
-  const moves = useRef(!stay);
-  const toTab = useRef(tabFocus);
-  // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
-  // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
-  useEffect(() => {
-    const opener = document.activeElement;
-    if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-    else if (moves.current) panel.current?.focus({ preventScroll: true });
-    return () => {
-      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);
-  const selected = tabs.findIndex((tab) => tab.kind === kind);
-  // 左右の矢印・Home・End で、隣と端のタブへ移る（WAI-ARIA の tabs の型）
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const last = tabs.length - 1;
-    const to = { ArrowLeft: selected <= 0 ? last : selected - 1, ArrowRight: selected >= last ? 0 : selected + 1, Home: 0, End: last }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    if (to !== selected) onTab(tabs[to]!.search);
-  };
+  const hosts = useContext(DockPanelsContext)?.hosts;
+  const host = dock === null ? undefined : hosts?.[dock];
+  const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
+  const panel = usePanelFocus(stay, tabFocus);
+  const tabbed = dock === null || tabs.length > 1;
   const content = (
     <>
       {/* パネルの配置では、幅は配置の境目で変える */}
-      {slot === null ? <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" /> : null}
-      <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
-        <header className="nd-panel-head">
-          <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.kind}
-                type="button"
-                role="tab"
-                id={`${PANEL_ID}-tab-${tab.kind}`}
-                aria-selected={tab.kind === kind}
-                aria-controls={tab.kind === kind ? `${PANEL_ID}-body` : undefined}
-                tabIndex={tab.kind === kind ? 0 : -1}
-                onClick={() => {
-                  if (tab.kind !== kind) onTab(tab.search);
-                }}
-                data-panel-tab={tab.kind}
-              >
-                {t(`local.panel.${tab.kind}`)}
-              </button>
-            ))}
-          </div>
+      {dock === null ? <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" /> : null}
+      <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
+        {heading}
+        <header className="nd-panel-head" hidden={!tabbed && actions === null}>
+          {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
+          {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
           {actions}
-          {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す） */}
-          <Button onClick={onClose}>{t("common.close")}</Button>
+          {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
+          {dock === null ? <Button onClick={onClose}>{t("common.close")}</Button> : null}
         </header>
-        <div className="nd-panel-body" id={`${PANEL_ID}-body`} role="tabpanel" aria-labelledby={selected < 0 ? undefined : `${PANEL_ID}-tab-${kind}`}>
+        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
           {children}
         </div>
       </aside>
     </>
   );
-  return slot === null ? content : createPortal(content, slot.host);
+  return host === undefined ? content : createPortal(content, host);
 }

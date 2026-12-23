@@ -266,7 +266,7 @@ describe("本人のほかに見せない（I36）", () => {
     w.table.seed("notices", writeRow(destinationCodec, { schema_version: 1, version: 1, incarnation: INC, destination_id: `dst_${uuid(1)}`, user_id: OWNER, kind: "slack", secret_name: "acme/notify/1", fingerprint: "f".repeat(64), last4: "abcd", state: "active", show_details: true, created_at: AT } as never));
     const sent: string[] = [];
     const send = async (to: { show_details?: boolean }, message: Message) => (sent.push(messageText(message, "ja", to as never, (text) => text)), "sent" as const);
-    await deliverNotice({ db: w.db, clock: w.clock, log: w.log, send: send as never, webOrigin: "https://app.example.com" }, { pk: String(notice["pk"]), sk: String(notice["sk"]) });
+    await deliverNotice({ db: w.db, clock: w.clock, log: w.log, send: send as never, flags: { isOn: async () => true }, webOrigin: "https://app.example.com" }, { pk: String(notice["pk"]), sk: String(notice["sk"]) });
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toMatch(/Notes|秘密の題|12/);
   });

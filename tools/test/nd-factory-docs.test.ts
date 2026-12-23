@@ -13,7 +13,21 @@ const DOCS = join(ROOT, "docs", "nd-factory");
 const DETAIL = join(DOCS, "detail");
 const OPERATIONS = join(ROOT, "docs", "operations");
 
-const details = readdirSync(DETAIL).filter((name) => name.endsWith(".md"));
+/** 用語集の文書。もとのデータから作り、Git で追わないので、無くても文書の一式にある */
+const GLOSSARY = "glossary.md";
+
+/** `place`（DOCS からの相対）の直下の文書の名前。Git で追わないまとめの文書は、手元に無くても、断片の置き場があれば数える（#1914） */
+function documentsIn(place: string): string[] {
+  const fragments = join(DOCS, "fragments", place);
+  const split = readdirSync(fragments, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && readdirSync(join(fragments, entry.name)).some((name) => name.endsWith(".md")))
+    .map(({ name }) => `${name}.md`);
+  return [...new Set([...readdirSync(join(DOCS, place)).filter((name) => name.endsWith(".md")), ...split])].toSorted();
+}
+
+const details = documentsIn("detail");
+/** この階層の文書（用語集を除く） */
+const tops = documentsIn("").filter((name) => name !== GLOSSARY);
 
 function trackedFiles(): string[] {
   const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -33,8 +47,9 @@ function covered(path: string, glob: string): boolean {
 /** 断片から組み立てる文書（DOCS からの相対。拡張子なし） */
 const ASSEMBLED = ["README", "design", "mock/README"];
 
-/** 文書の本文。断片から組み立てる文書は、次の組み立てまで古いことがあるので、断片を読む */
+/** 文書の本文。断片から組み立てる文書は Git に無いので、断片を読む。用語集の文書は見出しを数えない */
 function textOf(path: string): string {
+  if (path === join(DOCS, GLOSSARY)) return "";
   const fragments = fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, ""));
   return fragments.length === 0 ? readFileSync(path, "utf8") : fragments.map(({ text }) => text).join("\n");
 }
@@ -69,7 +84,7 @@ const OVERSIZED = ["detail/decisions.md", "detail/local-conversation.md", "detai
 
 /** 文書の一式の、目安を超えた文書の名前（DOCS からの相対） */
 function oversized(limit: number): string[] {
-  const names = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)];
+  const names = [...tops, ...details.map((name) => `detail/${name}`)];
   return names.filter((name) => Buffer.byteLength(textOf(join(DOCS, name))) > limit);
 }
 
@@ -147,6 +162,15 @@ describe("文書の一式 docs/nd-factory/", () => {
     }
   });
 
+  it("まとめの文書を Git で追わず、すべて .gitignore に入れる（#1914）", () => {
+    const list = (...args: string[]) => execFileSync("git", [...args], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((path) => path !== "");
+    const split = [...tops, ...details.map((name) => `detail/${name}`), "mock/README.md"].filter((name) => fragmentsOf(DOCS, name.replace(/\.md$/, "")).length > 0);
+    const built = [...split, GLOSSARY, "glossary/platform.md"].map((name) => `docs/nd-factory/${name}`).toSorted();
+    expect(split).toContain("detail/machines.md");
+    expect(list("ls-files", "--", ...built)).toEqual([]);
+    expect(list("check-ignore", "--no-index", "--", ...built).toSorted()).toEqual(built);
+  });
+
   it("covers にテスト・README・文書のパスを書かない", () => {
     const found = details.flatMap((name) => coversFindings(`docs/nd-factory/detail/${name}`, textOf(join(DETAIL, name))));
     expect(found, NOT_COVERED_FIX).toEqual([]);
@@ -175,7 +199,7 @@ describe("文書の一式 docs/nd-factory/", () => {
   });
 
   /** README の索引に載せる文書（DOCS からの相対）。README は索引を持つ側なので除く */
-  const documents = [...readdirSync(DOCS).filter((name) => name.endsWith(".md") && name !== "README.md"), ...details.map((name) => `detail/${name}`)];
+  const documents = [...tops.filter((name) => name !== "README.md"), GLOSSARY, ...details.map((name) => `detail/${name}`)];
 
   it("README の索引が、この階層の文書とすべての詳細設計書を 1 度ずつ指す", () => {
     expect(unlisted(indexRows(fragmentsOf(DOCS, "README")), documents)).toEqual([]);
@@ -235,7 +259,7 @@ describe("文書の一式 docs/nd-factory/", () => {
 
   it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {
     const docs = [
-      ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
+      ...[...tops, ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
       ...ASSEMBLED.filter((name) => name.includes("/")).map((name) => join(DOCS, `${name}.md`)),
       ...readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(DOCS, "mock", name, "README.md")),
       ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
@@ -250,12 +274,22 @@ describe("文書の一式 docs/nd-factory/", () => {
       }
       return anchors;
     };
+    /** 断片か用語集のもとのデータから作る文書か。手元に無くても、公開した文書にはある。断片を読むのは文書ごとに 1 度だけにする */
+    const builtCache = new Map<string, boolean>();
+    const built = (path: string): boolean => {
+      let found = builtCache.get(path);
+      if (found === undefined) {
+        found = path === join(DOCS, GLOSSARY) || fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, "")).length > 0;
+        builtCache.set(path, found);
+      }
+      return found;
+    };
     const broken = docs.flatMap((from) =>
       [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
         if (/^[a-z]+:/i.test(link)) return [];
         const [path = "", anchor] = decodeURIComponent(link).split("#");
         const to = path === "" ? from : resolve(dirname(from), path);
-        const ok = existsSync(to) && (anchor === undefined || anchorsCached(to).has(anchor));
+        const ok = (existsSync(to) || built(to)) && (anchor === undefined || anchorsCached(to).has(anchor));
         return ok ? [] : [`${relative(ROOT, from)}: ${link}`];
       }),
     );

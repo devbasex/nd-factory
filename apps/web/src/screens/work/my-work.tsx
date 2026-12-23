@@ -104,7 +104,7 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">)
   );
 }
 
-// ミッションモードの最初の画面に考える材料を出すか（docs/nd-factory/mission-work.md の「考える材料」）。端末ごとに覚え、既定は出す
+// ミッションモードの最初のページに考える材料を出すか（docs/nd-factory/mission-work.md の「考える材料」）。端末ごとに覚え、既定は出す
 function MaterialSetting() {
   const { t } = useI18n();
   const [off, setOff] = useRememberedFlag(MATERIAL_OFF_KEY);

@@ -8,6 +8,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { App, type AppDeps, unlinkCurrentOf } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
@@ -127,6 +128,7 @@ type Options = {
   idps?: MeProps["idps"];
   webPushPublicKey?: string;
   onSettings?: MeProps["onSettings"];
+  flags?: FeatureFlagValues;
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
@@ -138,6 +140,7 @@ type Options = {
 function meScreen(o: Options = {}) {
   const { client, calls } = clientOf(o.handler ?? handlerOf());
   const view = render(
+    <FeatureFlagsContext value={o.flags ?? new Map()}>
     <MeScreen
       client={client as RouteClient<"R14">}
       io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
@@ -152,7 +155,8 @@ function meScreen(o: Options = {}) {
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
       {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
-    />,
+    />
+    </FeatureFlagsContext>,
     createI18n(o.locale ?? "ja", "UTC", () => NOW),
   );
   return { ...view, calls };
@@ -494,7 +498,7 @@ describe("つないだ知らせと外した知らせ", () => {
   });
 });
 
-// #4 の受け入れ条件 2。一覧は画面の設定の値の idps だけから出し、結んだ IdP は外す
+// #4 の受け入れ条件 2。一覧はフロントの設定の値の idps だけから出し、結んだ IdP は外す
 describe("つなぐ候補", () => {
   it.each([
     [["google", "github"], ["GitHub と連携する"]],
@@ -611,7 +615,7 @@ function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZ
 }
 
 describe("呼び名・言語・時刻帯の変更", () => {
-  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語を画面へ渡して読み直す", async () => {
+  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語をフロントへ渡して読み直す", async () => {
     const onSettings = vi.fn();
     const { host, calls } = meScreen({ device: null, onSettings });
     await until(() => expect(profile(host)).not.toBeNull());
@@ -628,7 +632,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     await until(() => expect(calls.filter((c) => c.name === "users.get").length).toBeGreaterThan(before));
   });
 
-  it("対話の言語を、画面の表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
+  it("対話の言語を、フロントの表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(profile(host)).not.toBeNull());
     const field = profile(host).querySelectorAll("select")[1]!;
@@ -660,7 +664,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
 });
 
 // #4 の受け入れ条件 50・65（要求仕様書の番号 26・41）。App が持つ言語と時刻帯が、保存の後に切り替わる
-describe("設定の変更が画面全体に反映される", () => {
+describe("設定の変更がフロント全体に反映される", () => {
   const owner = { userId: SESSION.userId, fingerprint: SESSION.fingerprint };
   const sender: ApiSender = async ({ name }) => {
     const handler = handlerOf();
@@ -719,7 +723,7 @@ describe("設定の変更が画面全体に反映される", () => {
   });
 });
 
-describe("委任（画面の名前は Personal Access Token）", () => {
+describe("委任（フロントの名前は Personal Access Token）", () => {
   // サーバーの側（#11）ができるまで設定に出ないので、節を直に描く
   function delegations(o: Pick<Options, "handler" | "device" | "isCurrent" | "locale"> = {}) {
     const { client, calls } = clientOf(o.handler ?? handlerOf());
@@ -759,7 +763,7 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     click(dialogButton("発行する"));
   }
 
-  it("発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async () => {
+  it("発行のダイアログは token を 1 度だけ出し、閉じた後のフロントに出さない", async () => {
     const { host, calls } = delegations();
     await issue(host);
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
@@ -1106,6 +1110,19 @@ describe("R14 の通知先（F15）", () => {
     click(toggle);
     expect(dialog()).toBeNull();
     await until(() => expect(sentOf(calls, "notification_targets.update")).toEqual([expect.objectContaining({ show_details: true })]));
+  });
+
+  it("トグルが Off の種類の行にだけ、この環境では止めていることを出し、テスト送信を押せなくする。読めていない間は出さない（#1753）", async () => {
+    const rows = [target({ state: "active" }), target({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f2ff", kind: "web_push", state: "active" })];
+    const options = { handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows) }) };
+    const rowsOf = (host: HTMLElement) => [...targets(host).querySelectorAll<HTMLElement>("[data-target]")];
+    const { host } = meScreen({ ...options, flags: new Map([["notice.slack", false], ["notice.web_push", true]]) });
+    await until(() => expect(rowsOf(host)).toHaveLength(2));
+    expect(rowsOf(host).map((row) => [row.textContent?.includes("この環境では止めています"), row.textContent?.includes("送れます"), buttonNamed(row, "テスト送信")?.disabled])).toEqual([[true, false, true], [false, true, false]]);
+
+    const unread = meScreen(options);
+    await until(() => expect(rowsOf(unread.host)).toHaveLength(2));
+    expect(targets(unread.host).textContent).not.toContain("この環境では止めています");
   });
 
   it("削除の影響と足し直し方を、押す前から削除の説明に書く（#1546）", async () => {

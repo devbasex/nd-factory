@@ -1,5 +1,5 @@
 // SHA-256（FIPS 180-4）を依存なしで計算する。形の正本は zod だけに依存する決まり（.dependency-cruiser.cjs の
-// contracts-depends-on-zod-only）のため node:crypto を読まず、画面の束ね（ブラウザー）でも同じ値を出す。
+// contracts-depends-on-zod-only）のため node:crypto を読まず、フロントの束ね（ブラウザー）でも同じ値を出す。
 // 使うのは秘密を扱わない、鍵から決まる値（row-codec.ts の旧形式の補いの incarnation）だけで、秘密の要約・比べには使わない
 // （秘密の SHA-256 は core の auth が node:crypto で計算する）。値は node:crypto の createHash("sha256") と同じ（sha256.test.ts が照らす）
 

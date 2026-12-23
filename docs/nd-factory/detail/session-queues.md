@@ -51,7 +51,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 並び順を受ける印（`order`） | 名前が `supervisor` で読め、順番待ちの行があり、`ndf --version` が 12.4.31 以上のときだけ true | 項目を付けない。フロントは [並び順を変える](local-conversation.md#順番待ちの並び順を変える) 持ち手を出さない |
 | ほかのマシンが流している Issue の今の工程（`holder.step`。キューの 1 件） | `items[].holder.step`（`locked` の項目だけ）。ロックを持つマシンの名前と最後に進んだ時刻は、フロントに出さないので送らない | 項目を付けない。前のバージョンの NDF が掛けたロックでは工程が null。フロントは状態の語だけを出す |
 | 確かめる元の Issue の番号の一覧（`verifies`。キューの 1 件） | `items[].verifies`（[確認の Issue](local-conversation.md#確認の-issue) だけ。確かめの Issue は順番待ち・流している間・待つステップのどれでも出る。版の確認の Issue は [NDF に求める口](runner.md#ndf-に求める口)）。1 以上の整数だけを、重ねず小さい順に 50 件まで写し、1 つも残らなければ付けない | 項目を付けない。NDF 12.4.33 までは出さず、フロントは普通の Issue と同じに出す |
-| スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で進行中と CI・マージ待ちを分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
+| スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で「開発」と「CI・マージ」を分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。フロントは今の工程と状態だけを出す |
 | 工程ごとの経過が無い理由（`steps_missing`） | 経過が null のとき、1 件を指して読めて `step_progress` が無ければ `unsupported`、読まなかったか読めなかったら `not_read` | 前の nd ランタイムは送らない。フロントは `not_read` とみなす |
 | 実行の会話の要約（実行の `talks`。[実行の会話の履歴](#実行の会話の履歴)） | `ndf run --status <番号>` の項目の `talks` のうち、会話のキーが `run:` で始まるもの | null（12.4.25 より前）。1 件を指して読まなかった実行と、前の nd ランタイムでは項目を付けない |

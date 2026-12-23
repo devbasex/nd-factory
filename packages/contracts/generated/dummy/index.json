@@ -108,6 +108,7 @@
   "session_editors.extend": "session_editors.extend.json",
   "github_requests.list": "github_requests.list.json",
   "github_requests.answer": "github_requests.answer.json",
+  "session_messages.list": "session_messages.list.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auths.update": "ndf_auths.update.json",
@@ -133,6 +134,9 @@
   "secret_scans.create": "secret_scans.create.json",
   "secret_transfers.list": "secret_transfers.list.json",
   "secret_transfers.create": "secret_transfers.create.json",
+  "setting_plans.list": "setting_plans.list.json",
+  "setting_plans.apply": "setting_plans.apply.json",
+  "setting_plans.revert": "setting_plans.revert.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -182,7 +186,9 @@
   "machine.secret_transfers.list": null,
   "machine.secret_transfers.deliver": null,
   "machine.secret_transfer_plans.create": null,
+  "machine.setting_plans.create": null,
   "machine.run_talk_messages.create": null,
   "machine.github_requests.update": null,
+  "machine.session_messages.create": null,
   "machine.organizer_wipes.create": null
 }

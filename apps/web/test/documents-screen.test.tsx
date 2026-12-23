@@ -6,7 +6,7 @@ import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「画面」）
+// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「ページ」）
 
 type Row = Record<string, unknown>;
 const PROJECT_ID = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "nd-factory",
   "short_name": "nd-factory",
-  "description": "NDF の開発の工程を、承認と判断に集中して回す画面",
+  "description": "NDF の開発の工程を、承認と判断に集中して回すフロント",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

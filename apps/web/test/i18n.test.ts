@@ -3,10 +3,9 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
-import en from "../src/i18n/en.json";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
-import ja from "../src/i18n/ja.json";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
+import { en, ja } from "../src/i18n/messages.generated.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
@@ -95,14 +94,14 @@ describe("ja の文言の言葉（#690）", () => {
     expect([t("routes.machines.title"), t("settings.tabs.machines"), t("frame.account.machines"), t("screens.me.machines.title"), t("local.machines.title")]).toEqual(Array(5).fill("所有PC"));
   });
 
-  it("同じものは、どの画面でも同じ名前で出す", () => {
+  it("同じものは、どのページでも同じ名前で出す", () => {
     expect([t("routes.audit.title"), t("settings.team.audit")]).toEqual(["監査ログ", "監査ログ"]);
     expect([t("screens.me.logins.title"), t("settings.me.logins")]).toEqual(["サインイン方法", "サインイン方法"]);
     expect(t("screens.approvalDetail.items.issues")).toBe("Issue");
   });
 });
 
-// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
+// ページ R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
 // 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
 describe("#4 の 21 操作の理由のコードの文", () => {
   const operations = OPERATIONS.filter((op) => op.owner === "#4");

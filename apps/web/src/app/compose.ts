@@ -98,7 +98,7 @@ type SceneBase = {
   baseUrl: string;
   fetch: typeof fetch;
   ops?: GuardedDeps["ops"];
-  // 画面を開いたセッション。送るセッションがこれと違えば送らない
+  // フロントを開いたセッション。送るセッションがこれと違えば送らない
   opened: SessionOwner;
   // 送るセッション。期限切れの取り直しもここで済ませる
   session: () => Promise<ApiSession | null>;
@@ -110,7 +110,7 @@ export type SenderSceneDeps = {
   "no-device": SceneBase & { flagged: () => boolean };
 };
 
-// 錠の中でセッションを読み直し、送るセッションと画面を開いたセッションの両方と同じときだけ送る
+// 錠の中でセッションを読み直し、送るセッションとフロントを開いたセッションの両方と同じときだけ送る
 function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"] {
   return async (_call, owner) => {
     if (flagged() || !sameSession(owner, d.opened)) return "session";
@@ -119,7 +119,7 @@ function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"
   };
 }
 
-/** 場面に合う照合の関数で送信の口を作る。画面とルートごとのクライアントは、どの場面の口かを読まない @internal */
+/** 場面に合う照合の関数で送信の口を作る。フロントとルートごとのクライアントは、どの場面の口かを読まない @internal */
 export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]): ApiSender {
   const base = { baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session };
   switch (scene) {
@@ -129,7 +129,7 @@ export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]
     }
     case "device": {
       const deps = d as SenderSceneDeps["device"];
-      // 端末の照合は createApiSender が持つ。画面を開いたセッションと違うセッションは、端末のデータを読む前に外す
+      // 端末の照合は createApiSender が持つ。フロントを開いたセッションと違うセッションは、端末のデータを読む前に外す
       return createApiSender({
         ...deps,
         session: async () => {
@@ -161,7 +161,7 @@ export type SignoutPortDeps = {
   log: ReturnType<typeof createLogger>;
 };
 
-/** サインアウトと連携の解除の手順へ渡す、画面の外の部品を組む @internal */
+/** サインアウトと連携の解除の手順へ渡す、フロントの外の部品を組む @internal */
 export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
   const { win, auth } = d;
   const openDb = () => DEVICE_PARTS.openDeviceDb({ onClosed: DEVICE_PARTS.forgetDeviceMemory });
@@ -287,7 +287,7 @@ function restart(win: BrowserEnv["window"], api: ApiSource): void {
 // problem は開けなかった理由。開けたら null
 type OpenedDevice = { db: DeviceDb | null; send: ApiSender; problem: DeviceProblem | null };
 
-// 端末のデータの持ち主かログインの行が、画面を開いたセッションと合わない
+// 端末のデータの持ち主かログインの行が、フロントを開いたセッションと合わない
 class OwnerMismatch extends Error {
   override readonly name = "OwnerMismatch";
 }
@@ -319,7 +319,7 @@ type DeviceOpener = {
 };
 
 /**
- * 画面を開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
+ * フロントを開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
  * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にし、reopen で開き直す
  */
 function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): DeviceOpener {
@@ -441,7 +441,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
           send,
           readers: DEVICE_PARTS.createReaders(send),
           connectivity,
-          // 次の回までに取り直す。取り直せないときは、画面の読み書きが受けた 401 がサインインへ戻す
+          // 次の回までに取り直す。取り直せないときは、フロントの読み書きが受けた 401 がサインインへ戻す
           onAuth: () => void api.refresh().catch(() => false),
           onStale: () => restart(win, api),
         });

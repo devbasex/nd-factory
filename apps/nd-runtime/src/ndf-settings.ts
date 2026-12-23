@@ -49,7 +49,7 @@ const FORMAT = 1;
 const READ_TIMEOUT_MS = 30_000;
 /** 一時のコンテナの起動を含めて待つ上限 */
 const ONE_OFF_TIMEOUT_MS = 60_000;
-/** 同じ場所を読み直す間隔の下限。画面を見ている間のハートビート（60 秒ごと）の応答のたびに、1 回読む */
+/** 同じ場所を読み直す間隔の下限。フロントを見ている間のハートビート（60 秒ごと）の応答のたびに、1 回読む */
 const REREAD_MS = 55_000;
 /** 値をサービスへ送ってよい区分。NDF が足した知らない区分は、実行の中身を決めるものと同じく送らない */
 const SENT_CLASSES: ReadonlySet<string> = new Set(["normal", "guard"]);
@@ -60,7 +60,7 @@ const TEXT_LIMITS = [NDF_SETTING_VALUE_MAX, NDF_SETTING_TEXT_MAX, 200] as const;
 
 /** 同時実行の上限は、nd ランタイムがコンテナごとに割り振るので（runner.md）、ここでは変えさせない */
 const CONCURRENCY_KEY = "queue.concurrency";
-/** 画面の 1 つの欄で確かめられない、JSON Schema の語。使う定義には形を付けず、変えられないキーにする */
+/** フロントの 1 つの欄で確かめられない、JSON Schema の語。使う定義には形を付けず、変えられないキーにする */
 const OPEN_WORDS = ["const", "multipleOf", "format", "anyOf", "oneOf", "allOf", "not", "if", "$ref"];
 
 const ARGS: Readonly<Record<SettingsQuery, readonly string[]>> = {
@@ -198,7 +198,7 @@ function fit<T>(build: (max: number) => T[]): T[] {
 
 const parseAll = <T>(schema: z.ZodType<T>, items: readonly unknown[]): T[] => items.flatMap((item) => schema.safeParse(item).data ?? []);
 
-/** 画面の 1 つの欄で表せる形。表せなければ付けない */
+/** フロントの 1 つの欄で表せる形。表せなければ付けない */
 function ruleOf(definition: Readonly<Record<string, unknown>>): Pick<NdfSettingDefinition, "rule"> {
   if (OPEN_WORDS.some((word) => word in definition)) return {};
   const words = Object.keys(ndfSettingRule.shape).filter((word) => definition[word] !== undefined);
@@ -305,7 +305,7 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
 
 export type NdfSettingsReader = {
   /**
-   * 読むべき場所があれば、裏で 1 つずつ読み始める。読むのは、まだ読んでいない場所・`stamp` の変わった場所・画面で見ている場所（`viewed`）。
+   * 読むべき場所があれば、裏で 1 つずつ読み始める。読むのは、まだ読んでいない場所・`stamp` の変わった場所・フロントで見ている場所（`viewed`）。
    * `atMs` は呼び出し側が読んだ今の時刻で、読んだ時刻として送る。`places` に無くなった場所（止めたコンテナ）は忘れ、次に現れたときに読み直す
    */
   poll(places: readonly SettingsPlace[], viewed: string | null, atMs: number): void;
@@ -324,7 +324,7 @@ export function createNdfSettingsReader(deps: { signal?: AbortSignal | undefined
 
   const isDue = ({ place, stamp }: SettingsPlace, viewed: string | null, atMs: number): boolean => {
     const last = tried.get(place);
-    // 読めた後に PC の設定が変わったら、画面の人が待っていることがあるので、すぐ読む
+    // 読めた後に PC の設定が変わったら、フロントの人が待っていることがあるので、すぐ読む
     if (last === undefined || (last.stamp !== null && last.stamp !== stamp)) return true;
     return (last.stamp === null || place === viewed) && atMs - last.atMs >= REREAD_MS;
   };
@@ -342,7 +342,7 @@ export function createNdfSettingsReader(deps: { signal?: AbortSignal | undefined
     poll: (places, viewed, atMs) => {
       if (reading) return;
       for (const known of [tried, definitions]) for (const place of known.keys()) if (!places.some((p) => p.place === place)) known.delete(place);
-      // 画面の人が待っている場所から読む
+      // フロントの人が待っている場所から読む
       const targets = places.filter((p) => isDue(p, viewed, atMs)).sort((a, b) => Number(b.place === viewed) - Number(a.place === viewed));
       if (targets.length === 0) return;
       reading = true;

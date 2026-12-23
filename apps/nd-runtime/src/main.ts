@@ -10,6 +10,7 @@ import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
+import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
@@ -63,7 +64,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
   dev-containers input <on|off>              自分で作成したコンテナの会話への、フロントからの送信と回答を許可する・止める（既定は off）
-  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話をフロントと連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、フロントからの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、フロントへ送るファイルに書く（Claude Code の statusLine が実行する）
@@ -75,6 +76,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
+  onboarding start|next|answer|finish        ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -170,7 +172,7 @@ const COMMANDS = new Map<string, Command>([
     "collect",
     async (rest, io, deps) => {
       // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-      // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+      // `--dev` はフロントから表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
       const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
       if (args === null) return EXIT_USAGE;
       const stdout = deps.stdout ?? process.stdout;
@@ -320,6 +322,7 @@ const COMMANDS = new Map<string, Command>([
       return await sessionDockerfileCommand(rest[0], io);
     },
   ],
+  ["onboarding", async (rest, io) => await onboardingCommand(rest, io)],
   [
     "editor-files",
     async (rest, io, deps) => {

@@ -10,7 +10,7 @@ import { cloneFor, type SessionPlace } from "./session-approvals.ts";
 import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
-// 画面からの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
+// フロントからの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
 // 起き直した後も打つ回数の上限を守れるように、打つ前にファイルへ書く
 
 /** 打った答えの記録（状態ディレクトリの中） */

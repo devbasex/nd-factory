@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { closePanel } from "./support/panel.ts";
 
-// 会話の画面の読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
+// 会話のページの読み方と入力（#618）。Enter での送信・変換中の Enter・補助パネルの開閉と読んでいた位置・下へ戻るボタン
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -70,7 +70,7 @@ test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の�
   await expect.poll(() => sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
 });
 
-test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。ブラウザーの「戻る」でも閉じる", async ({ page }) => {
+test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。1 つずつ開く幅では、ブラウザーの「戻る」でも閉じる", async ({ page }) => {
   await openChat(page, 20);
   // 途中まで戻って読む。長い応答の 2 つ目の段落を、読んでいる所にする
   const reading = flow(page).locator("article", { hasText: "応答 10 の段落です" }).locator(".nd-document > p").nth(1);
@@ -87,7 +87,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   const width = () => flow(page).evaluate((el) => el.getBoundingClientRect().width);
   const wide = await width();
 
-  // 開くボタンは中身の Issue が置くので、画面の中の移動と同じ形で URL の値を変える
+  // 開くボタンは中身の Issue が置くので、フロントの中の移動と同じ形で URL の値を変える
   await page.evaluate(() => {
     history.pushState({}, "", `${location.pathname}?panel=queue`);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
@@ -119,7 +119,9 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   });
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/panel=/);
+  // パネルの配置では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは閉じない（panel-layout.md の「URL と戻る」）
+  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);
 });
@@ -301,7 +303,7 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
   await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
 });
 
-// 画面から送った文が、会話ログに載った行（待つ hook が渡した形）
+// フロントから送った文が、会話ログに載った行（待つ hook が渡した形）
 const screenLine = (id: string, text: string, at: string) => {
   const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
   return JSON.stringify({ type: "user", uuid: `s-${id}`, timestamp: at, origin: { kind: "task-notification" }, message: { role: "user", content } });
@@ -312,7 +314,7 @@ const sentRows = (page: Page) => flow(page).locator("li").filter({ has: page.loc
 test("押した直後に欄が空になり、末尾に送った文の行が出る。会話に渡った後も同じ行のまま状態だけ変わり、二重に出ない（#1044）", async ({ page }) => {
   const world = await openChat(page, 1);
   const inputId = "inp_01935b4e-7c2a-7d10-8f3e-00000000e303";
-  // 作成の返事を止めて、押した直後の画面を見る
+  // 作成の返事を止めて、押した直後のページを見る
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/v1/local_inputs/create", async (route) => {
@@ -363,9 +365,9 @@ test("「送りました」の間に会話の発言が届くと、同じ行の�
   await page.keyboard.press("Enter");
   await expect(sentRows(page)).toContainText("送りました");
   await sentRows(page).evaluate((el) => el.setAttribute("data-probe", "1"));
-  // PC が載ったと確かめる前に、画面が会話ログの行を読む
+  // PC が載ったと確かめる前に、フロントが会話ログの行を読む
   pushLines(world, [screenLine("1", `${text}\n`, new Date().toISOString())]);
-  // 会話ログの行が画面に届いた（元の行を開ける）のを待ってから数える。末尾の行が残っていると、同じ文の吹き出しが 2 つになる
+  // 会話ログの行がフロントに届いた（元の行を開ける）のを待ってから数える。末尾の行が残っていると、同じ文の吹き出しが 2 つになる
   const rows = flow(page).locator("li").filter({ hasText: text });
   await expect(rows.getByRole("button", { name: "元の行を表示" })).toHaveCount(1);
   await expect(rows).toHaveCount(1);
@@ -401,7 +403,7 @@ test("5 回続けて送り、「送りました」の間に会話の発言が届
       await expect(bubbles(n).locator('[data-part="sent-state"]')).toContainText("Claude が読みました");
     }
     pushLines(world, [screenLine(`5-${n}`, `${textOf(n)}\n`, new Date().toISOString())]);
-    // 発言が画面に届いた時点で数える。奇数の回は、まだ「送りました」のまま
+    // 発言がフロントに届いた時点で数える。奇数の回は、まだ「送りました」のまま
     await expect(bubbles(n).getByRole("button", { name: "元の行を表示" })).toHaveCount(1);
     await expect(bubbles(n)).toHaveCount(1);
     row().state = "delivered";

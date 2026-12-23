@@ -6,6 +6,7 @@ import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import { isPlanning } from "../operate.ts";
 import { load, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
@@ -23,6 +24,15 @@ function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "l
   const locale = user.language ?? DEFAULT_LOCALE;
   return (CONVERSATION_LANGUAGES as readonly string[]).includes(locale) ? (locale as ConversationLanguage) : DEFAULT_LOCALE;
 }
+
+/** 利用者の設定の値。選んでいないものは読み出しの既定で補う */
+export const profileOf = (user: UserRow) => ({
+  display_name: user.display_name,
+  locale: user.language ?? DEFAULT_LOCALE,
+  conversation_language: conversationLanguageOf(user),
+  time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
+  color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+});
 
 // 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。session-containers.md の「対話の言語」）
 export async function conversationLanguageOfUser(db: Db, userId: string): Promise<ConversationLanguage | null> {
@@ -88,11 +98,7 @@ export const usersGetHandler =
         ok: true,
         item: {
           user_id: user.user_id,
-          display_name: user.display_name,
-          locale: user.language ?? DEFAULT_LOCALE,
-          conversation_language: conversationLanguageOf(user),
-          time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
-          color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
+          ...profileOf(user),
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,
@@ -163,6 +169,7 @@ export const usersUpdateHandler =
       expect: { version: read.stored.version, incarnation: read.stored.incarnation },
       onConflict: "version_mismatch",
     });
-    deps.log?.info("設定を更新した", { result: "updated" });
+    // 設定の案を受けるときの確かめでは、書き込みが捨てられることがある。書いたかは、案を受けた側がログに残す
+    if (!isPlanning(ctx)) deps.log?.info("設定を更新した", { result: "updated" });
     return { result: { ok: true, item: { version: user.version + 1 } }, writes: [write] };
   };

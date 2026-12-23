@@ -11,7 +11,7 @@ export const settingsAfterHeader = (picked: string | null, opened: string): stri
 // ヘッダーで選んだチーム。見え方だけの選びなので、URL でなく端末に残す（web-routes.md の「ナビゲーション」）。
 // null は「すべてのチーム」。端末のデータを使えないときは、開いている間だけ覚える
 export function useSelectedTeam(device: ScreenDevice | null): readonly [string | null, (teamId: string | null) => void] {
-  // undefined は、この画面でまだ選んでいない
+  // undefined は、このページでまだ選んでいない
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [stored, setStored] = useState<string | null>(null);
   useEffect(() => {

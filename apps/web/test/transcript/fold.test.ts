@@ -109,7 +109,7 @@ describe("foldEntries の正常", () => {
     expect(units[2]).toMatchObject({ text: "見本: 次の指示" });
   });
 
-  it("画面から送った文の印を単位へ写し、元の行を参照する", () => {
+  it("フロントから送った文の印を単位へ写し、元の行を参照する", () => {
     const entry = { ...classifyLine(sourceLine(human("u-a", "見本: 送った文"), 3)), kind: "human", text: "見本: 送った文", fromScreen: true } as const;
     expect(foldEntries([entry])).toEqual([{ kind: "human", key: "L3", at: null, text: "見本: 送った文", images: [], fromScreen: true, source: { lines: [3] } }]);
   });

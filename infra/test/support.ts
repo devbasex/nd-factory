@@ -53,10 +53,14 @@ export function newApp(): App {
 export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
 const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
 
+export const ND_RUNTIME_CONTAINER_CONTENT = "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n";
+
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
   const file = join(dir, "nd-runtime.mjs");
   writeFileSync(file, content);
+  // 束ねるときに隣へ書く、コンテナの部分（#1765）
+  writeFileSync(join(dir, "nd-runtime-container.mjs"), ND_RUNTIME_CONTAINER_CONTENT);
   // 束ねるときに隣へ書く、登録のスクリプト（#1718）
   writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
   return file;
@@ -219,12 +223,6 @@ function distributionViolations(id: string, p: Record<string, unknown>): StackRu
   return out;
 }
 
-// フロントの配信か（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）はフロントのルートを持たないので、配信の決まりを当てない
-function isWebDistribution(p: Record<string, unknown>): boolean {
-  const comment = (p.DistributionConfig as { Comment?: unknown } | undefined)?.Comment;
-  return typeof comment === "string" && comment.endsWith("-web");
-}
-
 // 合成の出力を 9 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
@@ -243,7 +241,7 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });
-    if (r.Type === "AWS::CloudFront::Distribution" && isWebDistribution(p)) out.push(...distributionViolations(id, p));
+    if (r.Type === "AWS::CloudFront::Distribution") out.push(...distributionViolations(id, p));
   }
   return out;
 }

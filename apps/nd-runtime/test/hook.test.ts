@@ -112,7 +112,7 @@ describe("hook", () => {
   });
 });
 
-describe("hook: 画面から表示を始めた開発コンテナ（#793）", () => {
+describe("hook: フロントから表示を始めた開発コンテナ（#793）", () => {
   const ID = "web-dev-1-a1b2c3";
   let base: string;
   const script = () => join(base, "nd-runtime.mjs");
@@ -139,7 +139,7 @@ describe("hook: 画面から表示を始めた開発コンテナ（#793）", () 
     expect(await listSessions(place(), ID)).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
   });
 
-  it("対話の会話では、止まっている間に画面の文を、質問が出ている間に画面の答えを受け取る（#794）", async () => {
+  it("対話の会話では、止まっている間にフロントの文を、質問が出ている間にフロントの答えを受け取る（#794）", async () => {
     const env = { CLAUDE_CODE_ENTRYPOINT: "cli" };
     await run("hook", { script: script(), stdin: input(), env });
     const waiting = run("hook", { script: script(), args: ["wait"], stdin: input({ hook_event_name: "Stop", source: undefined }), env });
@@ -268,7 +268,7 @@ describe("hook: Claude Code の問い", () => {
     return question.question_id;
   }, { timeout: 4_000 });
 
-  it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
+  it("問いが開いている間は印を置いて待ち、フロントの答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
     const waiting = run("hook", { stdin: ask() });
     const questionId = await opened();
     await putAnswer(relayDir, SESSION, questionId, ANSWER);
@@ -282,7 +282,7 @@ describe("hook: Claude Code の問い", () => {
     expect(await readdir(join(relayDir, "questions"))).toEqual([]);
   });
 
-  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後の画面の答えは置けない", async () => {
+  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後のフロントの答えは置けない", async () => {
     const waiting = run("hook", { stdin: ask() });
     const questionId = await opened();
     await run("hook", { stdin: answered(["いいえ", "A"]) });
@@ -292,7 +292,7 @@ describe("hook: Claude Code の問い", () => {
     expect(await listQuestions(relayDir)).toEqual([]);
   });
 
-  it("画面の答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
+  it("フロントの答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
     const waiting = run("hook", { stdin: ask() });
     await putAnswer(relayDir, SESSION, await opened(), ANSWER);
     await waiting;
@@ -335,7 +335,7 @@ describe("hook: Claude Code の問い", () => {
   });
 });
 
-describe("hook: 画面から会話へ送る文", () => {
+describe("hook: フロントから会話へ送る文", () => {
   const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
   const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory のフロントから ops が送った）\nテストも足して" };
   const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
@@ -640,7 +640,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     expect(text).not.toContain("問わずに");
   });
 
-  it("画面で設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {
+  it("フロントで設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {
     await contextOf(input());
     expect(await contextOf(prompt("続けて"))).toBeNull();
     await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
@@ -908,7 +908,7 @@ describe("hook-install・hook-uninstall", () => {
     });
   });
 
-  it("利用者の statusLine があれば、入れても外しても変えず、画面に出ないことを知らせる", async () => {
+  it("利用者の statusLine があれば、入れても外しても変えず、フロントに出ないことを知らせる", async () => {
     const statusLine = { type: "command", command: "bash ~/.claude/my-statusline.sh", padding: 0 };
     await writeFile(settings, JSON.stringify({ statusLine }));
     const installed = await run("hook-install", { script });

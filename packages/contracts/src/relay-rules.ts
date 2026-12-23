@@ -153,5 +153,5 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",
   "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行。points と同じ文は書かない）を書く。URL と抜粋は書かない",
   "- 設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして必ず置く。モックが無ければ、no_mock に無い理由（見た目を変えない設計なら、そのこと）を 1 行で書く",
-  "- 資料の中身（変わるファイル・CI の結果・抜粋）は、仕組みが実物から取って画面に出す。Issue は owner/name#番号:節の見出し（例 #12:受け入れ条件）で読ませる節を、ファイルは :行-行 で読ませる行を指す",
+  "- 資料の中身（変わるファイル・CI の結果・抜粋）は、仕組みが実物から取ってフロントに出す。Issue は owner/name#番号:節の見出し（例 #12:受け入れ条件）で読ませる節を、ファイルは :行-行 で読ませる行を指す",
 ];

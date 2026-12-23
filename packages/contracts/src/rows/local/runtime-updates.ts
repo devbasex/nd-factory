@@ -1,0 +1,23 @@
+import { z } from "zod";
+import { utcDateTime } from "../../values.ts";
+
+// nd ランタイムの更新の様子
+
+// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）の段階。requested は持ち主がフロントで求めてまだ PC が始めていない、
+// fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
+export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
+export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
+// 更新できなかった理由。fetch_failed は取得できない、signature_invalid と digest_mismatch は確かめられず入れなかった、
+// node_missing は常駐サービスの使う node が無い、start_failed は新しい版が動かず入れ替えなかった、replace_failed はファイルを置けない、
+// rolled_back は入れ替えた後に起きられず前の版へ戻した、not_installed は決まった場所に置かれた nd ランタイムで動いていない
+export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
+export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
+// version は入れる（入れた）版。started_at はこの更新を始めた時刻、at は段階が最後に変わった時刻
+export const runtimeUpdate = z.object({
+  phase: runtimeUpdatePhase,
+  version: z.string().min(1).max(64),
+  problem: runtimeUpdateProblem.optional(),
+  started_at: utcDateTime,
+  at: utcDateTime,
+});
+export type RuntimeUpdate = z.infer<typeof runtimeUpdate>;

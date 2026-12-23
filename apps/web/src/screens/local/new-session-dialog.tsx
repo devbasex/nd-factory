@@ -97,7 +97,7 @@ function filled<K extends string>(key: K, value: string): Partial<Record<K, stri
 
 type MachineFieldProps = { choices: readonly MachineChoice[]; machine: MachineChoice | undefined; onChange: (machineId: string) => void; onClose: () => void };
 
-/** マシンを選ぶ欄。選べないマシンの理由と直す画面、選べるマシンが無いときのマシンの設定への案内を添える */
+/** マシンを選ぶ欄。選べないマシンの理由と直すページ、選べるマシンが無いときのマシンの設定への案内を添える */
 function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps) {
   const { t } = useI18n();
   return (
@@ -219,7 +219,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();
-    // 停止中なら、再開のボタンのある準備の画面へ移る
+    // 停止中なら、再開のボタンのある準備のページへ移る
     void navigate(kind === "stopped" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
   };
 

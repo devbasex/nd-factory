@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import base, { DUMMY_SERVER, MOBILE_PROJECT, PROD_SERVER, SCREEN_SPECS } from "./playwright.config.ts";
 
-// 主な画面のスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、CI の e2e-screens とスクリーンショットの更新は、
+// 主なページのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、CI の e2e-screens とスクリーンショットの更新は、
 // 同じ Playwright のイメージ（ci.yml の e2e-screens の container）の中で打つ。手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」。
 // 差が出たら、前と今のスクリーンショットと差の画像を outputDir に残し、CI が成果物に上げる
 export default defineConfig({

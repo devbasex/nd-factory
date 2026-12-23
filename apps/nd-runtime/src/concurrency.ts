@@ -20,7 +20,7 @@ const APPLY = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && { ndf --output-format=json
 /** スーパーバイザーが居ないときの終了コード */
 const NO_RUNNER = 3;
 
-/** 持ち主が画面で決めた値。決めていない段は null（既定を使う） */
+/** 持ち主がフロントで決めた値。決めていない段は null（既定を使う） */
 export type ConcurrencySettings = { readonly container: number | null; readonly machine: number | null };
 
 /** 1 つのコンテナの、今回読めた数 */
@@ -45,7 +45,7 @@ export function machineDefault(memoryBytes: number | null): number {
   return Math.max(1, Math.min(MACHINE_CONCURRENCY_DEFAULT, Math.round(memoryBytes / GIB) - MEMORY_RESERVE_GB));
 }
 
-/** 使う 2 段の上限。画面で決めた値は、メモリから決める既定より優先する */
+/** 使う 2 段の上限。フロントで決めた値は、メモリから決める既定より優先する */
 export function limitsOf(settings: ConcurrencySettings, memoryBytes: number | null): { container: number; machine: number } {
   return { container: settings.container ?? CONTAINER_CONCURRENCY_DEFAULT, machine: settings.machine ?? machineDefault(memoryBytes) };
 }

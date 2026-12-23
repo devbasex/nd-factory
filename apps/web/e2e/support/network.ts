@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, type Request, type Route } from "@playwright/test";
 
-// 利用者プールの認可と token、API、画面の設定の値をブラウザーのネットワークの手前で差し替える。
+// 利用者プールの認可と token、API、フロントの設定の値をブラウザーのネットワークの手前で差し替える。
 // 製品のコードは本物の URL を /config.json から読むだけで、試験のための分岐を持たない
 
 export const AUTH = "https://acme-test.auth.example.com";
@@ -32,7 +32,7 @@ export const SELF = {
   version: 1,
 };
 
-/** サインインの画面を開き、Google を選ぶ。戻りの完了は呼んだ側が画面の表示で待つ */
+/** サインインのページを開き、Google を選ぶ。戻りの完了は呼んだ側がフロントの表示で待つ */
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click();
@@ -83,7 +83,7 @@ export type StubOptions = {
   // API が順に返す状態コード。尽きた後は 200
   apiStatus?: number[];
   configStatus?: number;
-  // 画面を独自のドメインへ移した設置の設定の値（origin_moved）にする
+  // フロントを独自のドメインへ移した設置の設定の値（origin_moved）にする
   originMoved?: boolean;
   tokenStatus?: number;
   // 起動の 2 つの操作のほかも、生成した見本（packages/contracts）で答える

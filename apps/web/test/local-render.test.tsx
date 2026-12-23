@@ -136,7 +136,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
     expect(host.querySelector('a[href^="https://example.com"]')).toBeNull();
     const trigger = buttonNamed(host, "外");
     expect(trigger).toBeDefined();
-    // 手元のホストは文字だけ、画面の中は Link
+    // 手元のホストは文字だけ、フロントの中は Link
     expect(buttonNamed(host, "手元")).toBeUndefined();
     expect(host.querySelector('a[href="/approvals"]')).not.toBeNull();
     click(trigger);
@@ -196,6 +196,15 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
   });
 
+  it("別のセッションから届いた文は、人の文とも仕組みが組んだ文とも違う見出しにし、送り元の番号を出す（#1983）", () => {
+    const heading = (agent: object) => view({ ...base, kind: "human", text: "見本: 頼んだ文", images: [], agent } as DisplayUnit).host.querySelector(".nd-note")?.textContent;
+    const received = heading({ origin: "session_message", by: null, session: 12 });
+    expect(received).toContain("別のセッションから届いた依頼: S12");
+    expect(received).not.toContain("フロントから送信したメッセージ");
+    expect(received).not.toContain("nd-factory からの依頼");
+    expect(heading({ origin: "session_message", by: null })).toContain("別のセッションから届いた依頼");
+  });
+
   const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
     view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
 
@@ -217,6 +226,24 @@ describe("UnitView の種類ごとの描き方", () => {
     click(buttonNamed(host, "バックグラウンドの作業"));
     expect(host.querySelector("h2")?.textContent).toBe("見本の報告");
     expect(host.querySelector("strong")).not.toBeNull();
+  });
+
+  const secretsNotice = (names: string[], missing: string[]) => view({ ...base, kind: "secrets_notice", text: "見本: AI への文", names, missing }).host;
+
+  it("シークレットを渡した知らせは 1 行に畳み、押すと名前だけを出す（#2032）", () => {
+    const host = secretsNotice(["ACME_TOKEN", "ACME_PROD"], []);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ シークレットを受け取りました");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "シークレットを受け取りました"));
+    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["ACME_TOKEN", "ACME_PROD"]);
+    expect(host.textContent).not.toContain("見本: AI への文");
+  });
+
+  it("入れられなかったクラウドの CLI は、押さなくても見える。渡し直しただけでも出す（#2032）", () => {
+    expect(secretsNotice(["AWS_CONFIG_FILE"], ["aws"]).textContent).toContain("aws をインストールできませんでした");
+    const again = secretsNotice([], ["aws", "gcloud"]);
+    expect(again.textContent).toContain("aws・gcloud をインストールできませんでした");
+    expect(again.textContent).not.toContain("シークレットを受け取りました");
   });
 
   it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {

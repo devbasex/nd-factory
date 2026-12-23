@@ -24,7 +24,7 @@ export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: Mes
   failed: { message: "local.editor.blocks.failed", next: "retry" },
 };
 
-/** 開く前に画面が知らせる空きのメモリの下限（docs/nd-factory/detail/session-editor.md の「メモリ」） */
+/** 開く前にフロントが知らせる空きのメモリの下限（docs/nd-factory/detail/session-editor.md の「メモリ」） */
 const EDITOR_MEMORY_MIN_BYTES = 1.5 * 1024 ** 3;
 
 /** 開いた後に中継が切れてから、つながらないと出すまでの長さ */

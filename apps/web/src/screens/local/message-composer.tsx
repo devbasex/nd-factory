@@ -70,7 +70,7 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
-  // 画面から再開できるセッションか。止まっている間の文は、再開した後に渡る
+  // フロントから再開できるセッションか。止まっている間の文は、再開した後に渡る
   resumable: boolean;
   // 同じセッションで動いている別の会話のパス。この会話は終わっているので、再開でなくそこへ案内する。無ければ null
   runningPath?: string | null;
@@ -82,7 +82,7 @@ export type MessageComposerProps = {
   send(text: string, images: readonly File[], onFailed: () => void): void;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
-  /** 許可か承認を待っている間の、答える画面の行き先。待っていなければ null */
+  /** 許可か承認を待っている間の、答えるページの行き先。待っていなければ null */
   approvalPath: string | null;
   /** 今の応答を止める。止められる応答が無ければ null */
   stop: (() => void) | null;
@@ -108,6 +108,8 @@ export type MessageComposerProps = {
 
 /** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
 const TOUCH = "(pointer: coarse) and (hover: none)";
+
+const isFromSession = (input: LocalInput): boolean => input.origin === "session_message";
 
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
@@ -244,7 +246,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const keepFocus = (event: MouseEvent) => {
     if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button, a, summary") !== null) event.preventDefault();
   };
-  const messages = inputs.filter(isMessage);
+  // シークレットを渡した知らせは人の文でないので、欄へ戻す・取り下げる文に数えない。渡せなかったことは、会話の流れの行に出る
+  const messages = inputs.filter((input) => isMessage(input) && input.origin !== "secrets_given");
   const waiting = messages.findLast((input) => input.state === "pending");
   const stopping = stopState === "stopping";
   // 文を会話の待ちから外してから、欄へ戻す。送り直しも人が Enter で送るので、同じ文が 2 回渡らない
@@ -252,7 +255,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     setWithdrawing(input.state === "pending");
     // 画像は取り下げると一時置き場からも消えるので、欄へは戻せない
     withdraw(input.input_id, input.images === undefined ? done : "local.message.image.notReturned", () => {
-      if (input.answers.length > 0) setText((last) => appendTo(last, input.answers.join("\n")));
+      // 別のセッションから届いた文は人の文でないので、欄へ戻さない
+      if (input.answers.length > 0 && !isFromSession(input)) setText((last) => appendTo(last, input.answers.join("\n")));
       box.current?.focus({ preventScroll: true });
     });
   };
@@ -266,8 +270,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
   // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
-  // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
-  // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけが Esc を受ける。見えない会話の応答を止めない
+  // window で受けるのは、document とフロントの中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
+  // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
   const escStop = online && !busy && !stopping && !voice.recording && (tab?.focused ?? true) ? stop : null;
   useEffect(() => {
     if (escStop === null) return;
@@ -292,8 +296,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     if (input.state === "failed") {
       return (
         <div className="nd-sent-actions">
-          {/* 停止中は、戻す欄が無い */}
-          {stopped ? null : (
+          {/* 停止中は、戻す欄が無い。別のセッションから届いた文は、人の文として送り直させない */}
+          {stopped || isFromSession(input) ? null : (
             <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
               {t("local.message.resend")}
             </Button>

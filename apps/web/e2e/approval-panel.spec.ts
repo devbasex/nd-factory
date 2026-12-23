@@ -11,7 +11,7 @@ import { closePanel } from "./support/panel.ts";
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
-// 承認が待つのは、画面から始めたセッションのコンテナの中
+// 承認が待つのは、フロントから始めたセッションのコンテナの中
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
 const GETS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));
@@ -33,7 +33,7 @@ function worldOf(detail: Row = MERGE): LocalWorld {
       {
         machine_id: MACHINE,
         session_id: CONTAINER,
-        queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [{ kind: "issue", repo: "api", name: "#34", result: "asking", reason: null, title: null, position: null, waits: null }], runs: [] },
+        queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [{ kind: "issue", repo: "api", name: "#34", result: "asking", reason: null, title: null, position: null, waits: null }], runs: [{ repo: "api", issue: 34, result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", steps: null }] },
         received_at: "2026-01-02T00:00:00.000Z",
       },
     ]),
@@ -89,9 +89,8 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
   // 進捗には承認待ち・問い合わせの枠も「回答する」も置かず、計画の行は判断待ちの状態だけを出す（#1432）。行から、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.locator('section[data-card="other"]')).toHaveCount(1);
+  await expect(queue.locator('section[data-card="ci_merge"]')).toHaveCount(1);
   await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveCount(0);
-  await queue.locator('section[data-card="other"] summary').click();
   await expect(queue.locator('[data-entry="api/#34"] [data-line="state"]')).toHaveText("判断待ち");
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
@@ -105,6 +104,7 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
 });
 
 test("見出しのタブで、承認資料から進捗へ移り、同じ資料へ戻れる。実行の詳細でも同じ（#1149）", async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 1024, "パネルの配置では、進捗と承認資料は別のパネルに開く（dock-panels.spec.ts）");
   const world = worldOf();
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
   const tabs = page.locator(".nd-panel-head").getByRole("tablist");
@@ -115,9 +115,9 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await tab("進捗").click();
   await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
   const queue = page.getByRole("complementary", { name: "進捗" });
-  // 計画が問うている行は、そのほかの状態のカードに並ぶ（#1432・#1433）
-  const later = queue.locator('section[data-card="other"] > details');
-  await expect(later.locator('[data-entry="api/#34"]')).toHaveCount(1);
+  // マージの承認の判断を待つ行は、CI・マージのカードに並ぶ（#1432・#2035）
+  const asked = queue.locator('section[data-card="ci_merge"] > details');
+  await expect(asked.locator('[data-entry="api/#34"]')).toHaveCount(1);
   await expect(tab("進捗")).toHaveAttribute("aria-selected", "true");
   await expect(tab("進捗")).toBeFocused();
 
@@ -130,7 +130,7 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
 
   // 実行の詳細を開くと、資料のタブは実行の詳細に替わる
-  if ((await later.getAttribute("open")) === null) await later.locator("summary").click();
+  if ((await asked.getAttribute("open")) === null) await asked.locator("summary").click();
   await queue.getByRole("link", { name: /^#34/ }).click();
   const runUrl = page.url();
   await expect(tabs.getByRole("tab")).toHaveText(["進捗", "実行の詳細"]);

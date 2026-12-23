@@ -72,7 +72,7 @@ const runtimeStateSchema = z.looseObject({
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
   /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
-  /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
+  /** フロントで選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
   dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
   /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
   cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),

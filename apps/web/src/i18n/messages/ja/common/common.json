@@ -1,0 +1,104 @@
+{
+  "app": {
+    "name": "nd-factory",
+    "skipToMain": "本文へ移る"
+  },
+  "common": {
+    "retry": "もう一度",
+    "cancel": "キャンセル",
+    "back": "戻る",
+    "loading": "読み込んでいます",
+    "needsConnection": "オンラインになると使えます",
+    "close": "閉じる",
+    "working": {
+      "steps": "{{step}} / {{total}} 段",
+      "elapsed": "経過 {{minutes}} 分 {{seconds}} 秒"
+    }
+  },
+  "boot": {
+    "configUnavailable": "フロントの設定を読み込めませんでした",
+    "loginWaiting": "サインインの設定を待っています",
+    "returning": "戻り先を処理しています",
+    "failed": "フロントを起動できませんでした"
+  },
+  "me": {
+    "userId": "ユーザー ID",
+    "since": "利用を始めた日時"
+  },
+  "state": {
+    "empty": "まだ何もありません",
+    "emptyNext": "セッションの一覧へ移る",
+    "notFound": "見つからないか、見る権限がありません",
+    "notFoundNext": "セッションの一覧へ移る",
+    "offlineNotCached": "オンラインになると表示できます",
+    "offlineNotCachedNext": "セッションの一覧へ移る"
+  },
+  "update": {
+    "stale": "このフロントは古いバージョンのため、一部の操作が動きません",
+    "apply": "新しいバージョンに切り替える",
+    "switching": "切り替えています。終わると、フロントが自動で開き直します",
+    "stuck": "切り替わりませんでした。前のバージョンの処理が終わっていないためと考えられます。nd-factory のタブをすべて閉じてから、開き直してください",
+    "writing": "入力中の内容か、送信中の操作か、開いているダイアログがあるので切り替えていません。どのタブでも、終えるか、そのページを離れると、自動で切り替わります"
+  },
+  "offline": {
+    "banner": "オフライン",
+    "lastReceived": "最終受信 {{time}}",
+    "pending_one": "確定待ち {{count}} 件",
+    "pending_other": "確定待ち {{count}} 件",
+    "held_one": "送れなかった操作が {{count}} 件あります",
+    "held_other": "送れなかった操作が {{count}} 件あります",
+    "reloadFailed": "読み直せませんでした（{{time}}）",
+    "showHeld": "内容を確認する",
+    "rejected": "「{{operation}}」は受け付けられませんでした: {{reason}}"
+  },
+  "pending": {
+    "waiting": "オンラインになってから確定",
+    "unknown": "結果未確認",
+    "deadline": "期限 {{time}}",
+    "withdraw": "取り下げる"
+  },
+  "money": {
+    "noCurrency": "通貨の無い金額は表示できません"
+  },
+  "result": {
+    "confirmed": "確定しました",
+    "rejected": "食い違いがあり、確定していません",
+    "unknown": "結果を確認できませんでした",
+    "expired": "期限が過ぎたため送りませんでした",
+    "saveFailed": "保存できませんでした",
+    "checkMissing": "読んだときの内容がそろっていないため、保存しませんでした。対象を開き直してから、もう一度操作してください"
+  },
+  "externalLink": {
+    "title": "外のサイトを開きます",
+    "body": "次の URL を新しいタブで開きます。",
+    "open": "開く",
+    "always": "今後、{{domain}} は確認せずに開く",
+    "notAllowed": "{{domain}} を許可されたドメインに登録できませんでした（{{reason}}）。次も確認します"
+  },
+  "plans": {
+    "unlimited": "上限なし"
+  },
+  "copy": {
+    "action": "コピー",
+    "done": "コピーしました",
+    "failed": "コピーできませんでした",
+    "message": "発言をコピー",
+    "code": "コードをコピー",
+    "command": "コマンドをコピー",
+    "deviceCode": "コードをコピー",
+    "url": "URL をコピー",
+    "document": "本文をコピー"
+  },
+  "device": {
+    "owner": {
+      "banner": "この端末に残っているデータは、別のサインインのものです。サインインし直すと、この端末に保存できるようになります",
+      "action": "サインインし直す",
+      "discards_one": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます",
+      "discards_other": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます"
+    }
+  },
+  "feature_flag": {
+    "notice_web_push": "Web Push の通知を送る",
+    "notice_slack": "Slack の通知を送る"
+  }
+}

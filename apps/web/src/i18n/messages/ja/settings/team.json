@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "team": {
+      "roles": {
+        "owner": "オーナー",
+        "member": "メンバー"
+      },
+      "ownerOnly": "変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。",
+      "name": "チームの名前",
+      "members": "メンバーと招待",
+      "memberCount_one": "{{count}} 人",
+      "memberCount_other": "{{count}} 人",
+      "invitingCount_one": "招待中 {{count}} 人",
+      "invitingCount_other": "招待中 {{count}} 人",
+      "github": "GitHub App 連携",
+      "githubNone": "プロジェクトの作成に必要です",
+      "githubMember": "チームのプロジェクトは、オーナーが接続したリポジトリを使います。メンバーの設定は不要です。",
+      "repositoryCount_one": "リポジトリ {{count}} 件",
+      "repositoryCount_other": "リポジトリ {{count}} 件",
+      "projects": "プロジェクト",
+      "editProject": "設定",
+      "viewProject": "表示",
+      "usage": "利用量と上限",
+      "audit": "監査ログ",
+      "auditOwner": "承認・招待・設定の変更の記録",
+      "auditMember": "自分の操作だけを表示します",
+      "solo": "1 人だけのチーム",
+      "soloMembers": "このチームは 1 人だけのチームです。ndf-home のリポジトリがほかの人に見えないように、招待も、プロジェクトの移管もできません",
+      "backToWork": "「ndf-home」に戻って、リポジトリを選ぶ",
+      "delete": "チームを消す",
+      "deleteValue": "チームとメンバーの登録を消します",
+      "deleteLead": "{{name}} を消すと、次のものを消します。元に戻せません。",
+      "deleteItems": {
+        "seats": "メンバーの登録（{{count}} 人）",
+        "invitations": "招待（{{count}} 件）",
+        "github": "GitHub との接続（{{count}} 件）",
+        "others": "チームのシークレットと利用量の記録"
+      },
+      "deleteKept": "監査ログは残ります。",
+      "deleteBlocked": "プロジェクトが残っているため、チームを消せません。{{names}} を、先に永久にアーカイブするか、別のチームへ移管してください。",
+      "deleteAction": "チームを消す",
+      "deleteTitle": "チームを消す",
+      "deleteBody": "{{name}} と次のものを消します。元に戻せません。メンバー全員がこのチームを見られなくなります。"
+    }
+  }
+}

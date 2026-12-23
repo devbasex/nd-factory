@@ -18,3 +18,23 @@ docs/nd-factory/mock/mission/shots/
 docs/nd-factory/mock/documents/shots/
 docs/nd-factory/mock/panels/shots/
 docs/nd-factory/mock/editor/shots/
+# まとめの文書。断片（docs/nd-factory/fragments/）と用語集のもとのデータから組み立てるので、Git で追わない
+# （docs/nd-factory/detail/repository.md の「まとめの文書と断片」）
+/docs/nd-factory/README.md
+/docs/nd-factory/design.md
+/docs/nd-factory/disk-space.md
+/docs/nd-factory/requirements.md
+/docs/nd-factory/mock/README.md
+/docs/nd-factory/detail/contracts.md
+/docs/nd-factory/detail/decisions.md
+/docs/nd-factory/detail/local-conversation.md
+/docs/nd-factory/detail/machine-security.md
+/docs/nd-factory/detail/machines.md
+/docs/nd-factory/detail/secrets.md
+/docs/nd-factory/detail/storage-reserve.md
+/docs/nd-factory/detail/web-data.md
+/docs/nd-factory/detail/web-foundation.md
+/docs/nd-factory/detail/web-routes.md
+/docs/nd-factory/detail/web-screens.md
+/docs/nd-factory/glossary.md
+/docs/nd-factory/glossary/*.md

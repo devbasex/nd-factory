@@ -1,0 +1,161 @@
+{
+  "nav": {
+    "list": "セッションの一覧",
+    "listShort": "一覧",
+    "waitingList": "承認待ち・問い合わせ",
+    "team": "チーム {{name}} の管理"
+  },
+  "frame": {
+    "side": {
+      "close": "左ペインを閉じる",
+      "open": "左ペインを開く",
+      "resize": "左ペインの幅",
+      "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す"
+    },
+    "panels": {
+      "menuOf": "{{name}} のパネルの操作",
+      "splitRight": "右に分ける",
+      "splitDown": "下に分ける",
+      "moveTo": "{{name}} へ移動",
+      "maximize": "最大化する",
+      "restore": "元の大きさに戻す",
+      "close": "このパネルを閉じる",
+      "reset": "初めの配置に戻す",
+      "resize": "パネルの境目",
+      "waiting": "問い合わせ",
+      "progress": {
+        "open": "進捗のパネルを開く",
+        "following": "今見ている会話: {{name}}",
+        "pinned": "固定中: {{name}}",
+        "pin": "このセッションに固定"
+      }
+    },
+    "teams": {
+      "label": "チーム",
+      "all": "すべてのチーム",
+      "allShort": "全チーム",
+      "now": "チームを切り替える。今: {{team}}",
+      "attention_one": "要対応 {{count}} 件",
+      "attention_other": "要対応 {{count}} 件",
+      "unread": "チームを読み込めていません",
+      "createProject": "{{team}} にプロジェクトを作成"
+    },
+    "bell": {
+      "waiting_one": "回答や対処を待っているもの {{count}} 件",
+      "waiting_other": "回答や対処を待っているもの {{count}} 件",
+      "unread": "読み込めていません",
+      "unreadList": "一覧を読み込めていません。オンラインになると表示できます",
+      "where": "{{session}} ・ {{machine}}",
+      "kinds": {
+        "approval": "承認",
+        "question": "質問",
+        "verification": "検証依頼",
+        "failure": "失敗",
+        "login": "再ログイン",
+        "permission": "ツールの許可",
+        "browser": "ブラウザーでの承認",
+        "interrupted": "中断",
+        "resume": "再開"
+      }
+    },
+    "account": {
+      "title": "アカウント",
+      "settings": "設定",
+      "secrets": "シークレット",
+      "notifications": "通知",
+      "machines": "所有PC",
+      "ndf": "ndf設定",
+      "team": "チーム",
+      "teamCount_one": "{{count}} チームに所属",
+      "teamCount_other": "{{count}} チームに所属"
+    },
+    "bar": {
+      "online": "接続中",
+      "offline": "オフライン",
+      "machine_one": "{{machine}} 起動中 {{count}}",
+      "machine_other": "{{machine}} 起動中 {{count}}",
+      "account": "Claude アカウント",
+      "service": "nd-factory {{service}}",
+      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
+    },
+    "search": {
+      "title": "検索・コマンド",
+      "label": "セッション・プロジェクト・設定・操作を探す",
+      "results": "候補",
+      "kinds": {
+        "session": "セッション",
+        "project": "プロジェクト",
+        "setting": "設定",
+        "action": "操作"
+      },
+      "found_one": "{{count}} 件",
+      "found_other": "{{count}} 件",
+      "none": "見つかりません",
+      "truncated": "種類ごとに {{count}} 件まで表示しています。文字を追加すると絞り込めます",
+      "documents": "{{project}} の文書",
+      "sharedDocuments": "{{project}} の共有文書"
+    }
+  },
+  "routes": {
+    "signin": {
+      "title": "サインイン"
+    },
+    "home": {
+      "title": "セッション"
+    },
+    "approvalDetail": {
+      "title": "承認の詳細"
+    },
+    "projectSettings": {
+      "title": "プロジェクトの設定"
+    },
+    "team": {
+      "title": "チーム"
+    },
+    "projectNew": {
+      "title": "プロジェクトを作成"
+    },
+    "execution": {
+      "title": "実行環境"
+    },
+    "usage": {
+      "title": "利用量と費用"
+    },
+    "audit": {
+      "title": "監査ログ"
+    },
+    "me": {
+      "title": "アカウント"
+    },
+    "approvals": {
+      "title": "承認待ち・問い合わせ"
+    },
+    "localSession": {
+      "title": "セッション"
+    },
+    "machines": {
+      "title": "所有PC"
+    },
+    "machineNew": {
+      "title": "PC を登録"
+    },
+    "setup": {
+      "title": "セットアップ"
+    },
+    "documents": {
+      "title": "文書"
+    },
+    "theme": {
+      "title": "テーマ"
+    },
+    "ndfSettings": {
+      "title": "ndf設定"
+    },
+    "pastSessions": {
+      "title": "過去のセッション"
+    },
+    "admin": {
+      "title": "SaaS 管理"
+    }
+  }
+}

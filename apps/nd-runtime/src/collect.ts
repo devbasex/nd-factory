@@ -35,7 +35,7 @@ const SWEEP_AFTER_DAYS = 30;
 /** 後片付けの間隔（ミリ秒） */
 export const SWEEP_EVERY_MS = 86_400_000;
 
-// 画面から表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
+// フロントから表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
 /** コンテナの ID のファイル */
 export const DEV_CONTAINER_ID_FILE = "container-id";
 /** 共有ディレクトリの親。`<動かした利用者の番号>/<コンテナの ID>/` を、hook が作る */
@@ -59,6 +59,17 @@ export type CollectorContext = {
   bundlePath: string;
   /** 配布物の要約値と、収集コンテナに置いたと確かめた置き先（同じ回の中の確かめ直しを省く） */
   cache: { target?: string; placed?: string };
+  /** nd ランタイムのコンテナの通り道。開いている間は、収集コンテナの代わりにここへ頼む（runtime-container.ts） */
+  part?: CollectPart;
+};
+
+export type CollectPart = {
+  /** 通り道が開いているか */
+  open(): boolean;
+  /** 収集コンテナを置き換え終えたか。通り道が切れている間は、収集コンテナが無いことを「使っていない」とみなさない */
+  replaced(): boolean;
+  /** `collectRequest` を 1 つ頼む。形は呼ぶ側が確かめる。失敗は投げる */
+  collect(request: CollectRequest): Promise<unknown>;
 };
 
 export type Cursor = Extract<CollectRequest, { op: "collect" }>["cursors"][number];
@@ -75,13 +86,17 @@ export const createDockerRunner = (): DockerRunner => createCommandRunner("docke
 
 /** 収集コンテナの状態。`docker inspect` が「無い」なら not_used、止まっていれば not_running、`docker` を呼べなければ docker_unavailable */
 async function inspectCollector(ctx: CollectorContext): Promise<"running" | CollectorUnavailable> {
+  if (ctx.part?.open() === true) return "running";
   let result: DockerResult;
   try {
     result = await ctx.docker(["inspect", "--format", "{{.State.Running}}", ctx.name], { timeoutMs: COLLECT_TIMEOUT_MS });
   } catch {
     return "docker_unavailable";
   }
-  if (result.code !== 0) return /no such (object|container)/i.test(`${result.stdout}${result.stderr}`) ? "not_used" : "docker_unavailable";
+  if (result.code !== 0) {
+    if (!/no such (object|container)/i.test(`${result.stdout}${result.stderr}`)) return "docker_unavailable";
+    return ctx.part?.replaced() === true ? "not_running" : "not_used";
+  }
   return result.stdout.trim() === "true" ? "running" : "not_running";
 }
 
@@ -113,8 +128,19 @@ async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
   return target;
 }
 
-/** 収集コンテナの中で配布物を `op` で 1 回打ち、標準出力の形を確かめて返す。失敗は投げる（`code` が ENOENT なら docker が無い） */
+/** 応答の形を確かめる。中身はセッションから来るので、形の違うものは投げる */
+export function parseCollected(request: CollectRequest, json: unknown): CollectResponse {
+  const parsed = collectResponse.safeParse(json);
+  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
+  return parsed.data;
+}
+
+/**
+ * 要求を 1 つ行う。nd ランタイムのコンテナの通り道が開いていればそこへ頼み、開いていなければ、収集コンテナの中で配布物を 1 回打つ。
+ * 失敗は投げる（`code` が ENOENT なら docker が無い）
+ */
 async function execCollector(ctx: CollectorContext, request: CollectRequest): Promise<CollectResponse> {
+  if (ctx.part?.open() === true) return parseCollected(request, await ctx.part.collect(request));
   const target = await ensureCollectorBundle(ctx);
   const result = await ctx.docker(["exec", "-i", ctx.name, "node", target, "collect"], { input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
   if (result.code !== 0) {
@@ -128,9 +154,7 @@ async function execCollector(ctx: CollectorContext, request: CollectRequest): Pr
   } catch {
     throw new CollectorFailure("output");
   }
-  const parsed = collectResponse.safeParse(json);
-  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
-  return parsed.data;
+  return parseCollected(request, json);
 }
 
 /** 実行の会話の会話ログを、offset から 1 チャンク読ませる（#1458）。収集コンテナを使えないか読めなければ投げる */
@@ -515,6 +539,12 @@ async function readTalk(root: string, { container_id, path, offset }: Extract<Co
 export async function collectCommand(root: string, stdin: Readable, stdout: Writable, rootsOf: ProjectsRoots = containerProjectsRoots): Promise<number> {
   const request = await readRequest(stdin);
   if (request === null) return 2;
+  await writeResponse(stdout, await collectResponseOf(root, request, rootsOf));
+  return 0;
+}
+
+/** 1 つの要求を `root` の下で行い、応答を返す（collectCommand と、nd ランタイムのコンテナの部分が使う） */
+export async function collectResponseOf(root: string, request: CollectRequest, rootsOf: ProjectsRoots = containerProjectsRoots): Promise<CollectResponse> {
   let response: CollectResponse;
   if (request.op === "sweep") {
     response = { op: "sweep", removed: [...(await sweepContainers(root, new Set(request.docker_ids), request.now))] };
@@ -562,8 +592,7 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
     }
     response = { op: "collect", ...body };
   }
-  await writeResponse(stdout, response);
-  return 0;
+  return response;
 }
 
 async function readRequest(stdin: Readable): Promise<CollectRequest | null> {
@@ -579,7 +608,7 @@ async function readRequest(stdin: Readable): Promise<CollectRequest | null> {
 const writeResponse = (stdout: Writable, response: CollectResponse): Promise<void> =>
   new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
 
-// ---- 画面から表示を始めた開発コンテナの中 ----
+// ---- フロントから表示を始めた開発コンテナの中 ----
 
 /** 利用者 1 人分の `collect --user-root <root>` を、その利用者で動かし、標準出力を返す。失敗は投げる */
 export type RunAsUser = (owner: { uid: number; gid: number }, root: string, input: string) => string;

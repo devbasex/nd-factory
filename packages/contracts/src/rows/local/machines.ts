@@ -1,0 +1,155 @@
+import { z } from "zod";
+import { idOf } from "../../ids.ts";
+import { rowCodec } from "../../row-codec.ts";
+import { utcDateTime } from "../../values.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
+import { containerId } from "./conversation-ids.ts";
+import { DEV_CONTAINERS_MAX, devContainerRequest } from "./dev-containers.ts";
+import { machineStopMark, machineStopOrder, machineStopProgress } from "./machine-stops.ts";
+import { NDF_AUTHS_MAX, unusedAuth } from "./ndf-auths.ts";
+import { runtimeUpdate } from "./runtime-updates.ts";
+import { ownerName } from "./shared.ts";
+import { machineStorage, storageAlert, storageSilence } from "./storage.ts";
+
+// マシンと、その台数・接続の行
+
+// 置き場の一覧の長さの上限と、保存した量の日ごとの地図の長さの上限
+export const PLACES_MAX = 32;
+export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
+export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
+export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);
+export const placeState = z.enum(["running", "stopped", "removed"]);
+
+// 置き場（コンテナ）の 1 件
+export const placeEntry = z.object({
+  container_id: containerId,
+  container_name: z.string().min(1).max(64).nullable(),
+  state: placeState,
+  last_seen_at: utcDateTime,
+  removed_at: utcDateTime.optional(),
+});
+export type PlaceEntry = z.infer<typeof placeEntry>;
+
+// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）。
+// storage_reserving は、Docker は動いているが予備タンクを確かめる前で、コンテナを起こさない。docker_not_restarted は、満杯で止まった Docker を
+// 決めた回数で起こせずに止めた（docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）
+export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old", "storage_reserving", "docker_not_restarted"]);
+export type ContainerHostState = z.infer<typeof containerHostState>;
+
+// 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
+export const tokenDigests = z.object({
+  current: sha256Hex,
+  sent: sha256Hex.optional(),
+  retired: z.array(sha256Hex).max(5),
+});
+
+// 同時実行の上限（#628。runner.md の「同時実行の上限」）。コンテナごとの既定は NDF の工程の定義の値と同じ 5、マシン全体の既定は 20 で、
+// メモリの少ないマシンでは「Docker が使えるメモリ（GB） − 4」まで下げる。持ち主が決められる値の上限は、1 台のマシンに作れるコンテナの数に合わせる
+export const CONTAINER_CONCURRENCY_DEFAULT = 5;
+export const MACHINE_CONCURRENCY_DEFAULT = 20;
+export const CONTAINER_CONCURRENCY_MAX = 64;
+export const MACHINE_CONCURRENCY_MAX = 64;
+// PC からの連絡が途絶える前に、nd ランタイムが送る理由
+export const offlineReason = z.enum(["user_stopped", "sleep", "shutdown"]);
+export type OfflineReason = z.infer<typeof offlineReason>;
+
+// マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
+export const machineRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  // 登録した時点の、持ち主の呼び名。最初のハートビートの応答に載せる
+  owner_name: ownerName,
+  name: z.string().min(1).max(64),
+  fingerprint: z.string().min(1).max(128),
+  key_storage: keyStorage.optional(),
+  token_sha256: tokenDigests,
+  server_nonce: z.string().min(1).max(64).optional(),
+  recent_jtis: z.array(z.string().min(1).max(128)).max(450),
+  state: machineState,
+  suspended_at: utcDateTime.optional(),
+  suspend_reason: z.enum(["token_reused", "owner_reported"]).optional(),
+  deleted_at: utcDateTime.optional(),
+  removal_kind: z.enum(["no_longer_used", "compromised", "owner_deleted"]).optional(),
+  last_heartbeat_at: utcDateTime.optional(),
+  runtime_version: z.string().min(1).max(64).optional(),
+  // 最後に知らせた、nd ランタイムが使える機能の名前。この項目ができる前の行には無い
+  runtime_features: z.array(z.string().min(1).max(64)).max(32).optional(),
+  clock_skew_seconds: z.int().optional(),
+  // nd ランタイムが、署名を検証できない応答を受けたと最後に報告した時刻
+  response_unverified_at: utcDateTime.optional(),
+  collector_state: collectorState.optional(),
+  // 最後のハートビートの値（nd pause の間は真）
+  paused: z.boolean().optional(),
+  places: z.array(placeEntry).max(PLACES_MAX).optional(),
+  // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
+  containers: containerHostState.optional(),
+  // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
+  free_memory_bytes: z.int().min(0).optional(),
+  // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
+  storage: machineStorage.optional(),
+  // 最後のハートビートの値。予備タンクを作れていないか、Docker を起こせずに止めている
+  reserve_missing: z.boolean().optional(),
+  // 最後のハートビートが送った、これから途絶える理由。次のハートビートで消える（null）
+  offline_reason: offlineReason.nullable().optional(),
+  // 今のストレージの通知と、最後の途絶えの知らせ（docs/nd-factory/disk-space.md の「知らせ方」）。知らせごとの記録は通知の行、確認の記録は storageRecordRow が持つ
+  storage_alert: storageAlert.nullable().optional(),
+  storage_silence: storageSilence.nullable().optional(),
+  // 途絶えを見張る行（storageWatchRow）を置いてあるか
+  storage_watched: z.boolean().optional(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていない（#1902）。知らせない前の版では偽
+  storage_unmeasured: z.boolean().optional(),
+  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）。まだ知らせていなければ無い
+  docker_settings_blocked: z.boolean().optional(),
+  // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
+  enabled_team_ids: z.array(idOf("team")).optional(),
+  // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
+  container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
+  machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示。最後に知らせた一覧に無いコンテナの分は、ハートビートのたびに落とす
+  dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
+  // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話へのフロントからの送信と回答を許しているか（#794）。無ければ許していない
+  dev_container_input: z.boolean().optional(),
+  // 持ち主がこの PC では使わないと決めた認証（#896）。足りない認証に数えない。秘密の値ではない
+  unused_auths: z.array(unusedAuth).max(NDF_AUTHS_MAX).optional(),
+  // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
+  runtime_auto_update: z.boolean().optional(),
+  // 最後の nd ランタイムの更新（#700）
+  runtime_update: runtimeUpdate.optional(),
+  // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す
+  stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻
+  stop_wanted: z.strictObject({ order: machineStopOrder, at: utcDateTime }).optional(),
+  // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
+  rate_window_start: z.int().min(0).optional(),
+  rate_window_count: z.int().min(0).optional(),
+  // UTC の日付 YYYY-MM-DD から、その日に受けたチャンクの本文のバイト数への写像（31 個まで）
+  stored_bytes_by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.int().min(0)).optional(),
+  // セッションの状態の行のキー <コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒への写像（256 個まで）
+  status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
+  created_at: utcDateTime,
+});
+export type MachineRow = z.infer<typeof machineRow>;
+export const machineKey = (row: MachineRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE#${row.machine_id}` });
+
+// マシンの数（USER#<持ち主> / MACHINE_COUNT）。登録を解除していないマシンの数。上書き
+export const machineCountRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  active: z.int().min(0),
+});
+export type MachineCountRow = z.infer<typeof machineCountRow>;
+export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
+
+// WebSocket の接続（USER#<持ち主> / CONNECTION#<マシン>）。上書き。接続の最長の後に TTL
+export const connectionRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  connection_id: z.string().min(1).max(128),
+  connected_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectionRow = z.infer<typeof connectionRow>;
+export const connectionKey = (row: ConnectionRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` });
+
+export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
+export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });

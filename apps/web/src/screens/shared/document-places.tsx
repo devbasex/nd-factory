@@ -35,7 +35,7 @@ export function useDocumentPlaces(client: RouteClient<"R9">, io: ScreenIo, retur
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
   const refused = isPlaceRefusal(action);
-  // 画面を開いた後に置き場になったので、どのプロジェクトのものかを読み直す
+  // ページを開いた後に置き場になったので、どのプロジェクトのものかを読み直す
   useEffect(() => {
     if (refused) reload();
   }, [refused, reload]);

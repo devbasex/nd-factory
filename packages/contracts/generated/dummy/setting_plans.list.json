@@ -1,0 +1,132 @@
+{
+  "operation": "setting_plans.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "plan_id": "spl_01935b4e-7c2a-7d10-8f3e-00000000f601",
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+          "direct": false,
+          "changes": [
+            {
+              "change": {
+                "kind": "team_create",
+                "name": "acme-sales"
+              },
+              "before": {},
+              "names": {
+                "team": null,
+                "project": null,
+                "machine": null
+              },
+              "state": "open"
+            },
+            {
+              "change": {
+                "kind": "project_rename",
+                "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+                "name": "acme-site"
+              },
+              "before": {
+                "name": "acme-web"
+              },
+              "names": {
+                "team": null,
+                "project": "acme-web",
+                "machine": null
+              },
+              "state": "applied"
+            },
+            {
+              "change": {
+                "kind": "machine_concurrency",
+                "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+                "container": 4,
+                "machine": null
+              },
+              "before": {
+                "container": 2,
+                "machine": null
+              },
+              "names": {
+                "team": null,
+                "project": null,
+                "machine": "acme-pc"
+              },
+              "state": "open"
+            }
+          ],
+          "created_at": "2026-01-03T00:00:00.000Z",
+          "expires_at": "2026-01-04T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "plan_id": "spl_01935b4e-7c2a-7d10-8f3e-00000000f602",
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+          "direct": true,
+          "changes": [
+            {
+              "change": {
+                "kind": "account",
+                "color_theme": "dark-modern"
+              },
+              "before": {
+                "color_theme": "standard"
+              },
+              "names": {
+                "team": null,
+                "project": null,
+                "machine": null
+              },
+              "state": "applied"
+            }
+          ],
+          "created_at": "2026-01-03T00:00:00.000Z",
+          "expires_at": "2026-01-04T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

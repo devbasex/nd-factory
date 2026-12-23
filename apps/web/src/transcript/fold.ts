@@ -1,4 +1,5 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
+import type { SecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import type { Logger } from "@nd-factory/core/log";
 import { commandText } from "./subagent.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef, LineEntry, RawReason, TaskNoticeStatus, ToolResult } from "./types.ts";
@@ -24,6 +25,7 @@ type Building =
   | { kind: "compact"; key: string; at: string | null; summary: string | null; source: { lines: number[] } }
   | { kind: "system"; key: string; at: string | null; level: "error" | "warning"; text: string; source: { lines: number[] } }
   | { kind: "task_notice"; key: string; at: string | null; status: TaskNoticeStatus; name: string; summary: string; body: string | null; source: { lines: number[] } }
+  | ({ kind: "secrets_notice"; key: string; at: string | null; text: string; source: { lines: number[] } } & SecretsNotice)
   | { kind: "internal"; key: string; count: number; types: string[]; source: { lines: number[] } }
   | { kind: "sidechain"; key: string; agentId: string; entries: LineEntry[]; source: { lines: number[] } }
   | { kind: "raw"; key: string; reason: RawReason; type: string | null; text: string }
@@ -227,6 +229,9 @@ function foldEntry(fold: Fold, entry: LineEntry): void {
     case "task_notice":
       units.push({ kind: "task_notice", key, at: entry.at, status: entry.status, name: entry.name, summary: entry.summary, body: entry.body, source: sourceOf(entry) });
       break;
+    case "secrets_notice":
+      units.push({ kind: "secrets_notice", key, at: entry.at, text: entry.text, names: entry.names, missing: entry.missing, source: sourceOf(entry) });
+      break;
     case "assistant_part":
       foldAssistantPart(fold, entry);
       break;
@@ -264,7 +269,7 @@ export function foldEntries(entries: readonly LineEntry[]): readonly DisplayUnit
   return fold.units.map(finish);
 }
 
-// 表示の形へ分けられない行（raw）があったことを、件数と理由と type の値だけで画面のログに出す。1 つの会話につき 1 回にするため、
+// 表示の形へ分けられない行（raw）があったことを、件数と理由と type の値だけでフロントのログに出す。1 つの会話につき 1 回にするため、
 // 会話ごとに 1 つ作る。元の行の文・ファイルのパス・ツールの入力は出さない（design-detail-frontend.md の「ログと記録の出力」）
 export function createRawReporter(logger: Pick<Logger, "warn">): (units: readonly DisplayUnit[]) => void {
   let reported = false;

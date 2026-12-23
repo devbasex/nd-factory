@@ -37,7 +37,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched`・`docker_settings_blocked`（[macOS の許可](#macos-の許可の案内) が無く、Docker Desktop の設定を読めない） |
 | 見張りの行 `MACHINE#<マシン>` / `STORAGE_WATCH` | 知らせが注意以上の間だけ置き、索引 `purge-pending` に載せる。定期の処理が全体を走査せずに見張るマシンを引く |
 | 記録の行 `MACHINE#<マシン>` / `STORAGE_LOG#<時刻>#<元>` | 追記だけ。元は `machine`（PC が送った推移と出来事）・`owner`（確認。だれが・人か委任か）・`server`（途絶えの理由が分かった）。90 日で消す（TTL） |
-| 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
+| 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は、[通知のトグル](saas-admin.md#通知のトグル) が On の Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
 | 操作 `machine_storage_alerts.acknowledge` | 知らせと途絶えの知らせを確認する。持ち主本人のログインと、手元のマシンを許した `run` の委任から打てる。ほかの人のマシンは 404、確認するものが無ければ 409 `state_mismatch`、確認済みなら前の時刻を返す |
 
 - **知らせの行は、ハートビートの書き込みと同じトランザクションで書く**。ハートビートは 1 分ごとに来るので、繰り返しの時刻はハートビートで判定する

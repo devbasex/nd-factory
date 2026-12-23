@@ -6,6 +6,7 @@ import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { FEATURE_FLAG_OPERATIONS } from "./feature-flags.ts";
 import { GITHUB_REQUEST_OPERATIONS } from "./github-requests.ts";
+import { SESSION_MESSAGE_OPERATIONS } from "./session-messages.ts";
 import { SAAS_OPERATIONS } from "./saas.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
@@ -25,11 +26,12 @@ import { HIDDEN_FROM_DELEGATION as NDF_AUTHS_HIDDEN } from "./ndf-auths.ts";
 import { SECRET_SCAN_OPERATIONS, SECRET_SCANS_HIDDEN_FROM_DELEGATION } from "./secret-scans.ts";
 import { SECRET_TRANSFER_OPERATIONS, SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION } from "./secret-transfers.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
+import { SETTING_PLAN_OPERATIONS, SETTING_PLANS_HIDDEN_FROM_DELEGATION } from "./setting-proposals.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
 // 委任には在ることも見せない操作（要素ごとの 404 で断る）
-export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION] as const;
+export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION, ...SETTING_PLANS_HIDDEN_FROM_DELEGATION] as const;
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
@@ -52,12 +54,14 @@ export const OPERATIONS = [
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
   ...GITHUB_REQUEST_OPERATIONS,
+  ...SESSION_MESSAGE_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
   ...DEV_CONTAINER_OPERATIONS,
   ...NDF_SETTING_OPERATIONS,
   ...SECRET_OPERATIONS,
   ...SECRET_SCAN_OPERATIONS,
   ...SECRET_TRANSFER_OPERATIONS,
+  ...SETTING_PLAN_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...FEATURE_FLAG_OPERATIONS,
@@ -70,7 +74,7 @@ export const OPERATIONS = [
 export type Operation = (typeof OPERATIONS)[number];
 export type OperationName = Operation["name"];
 
-// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。画面はこれを呼ぶ項目と入口を出さない（#958）。
+// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。フロントはこれを呼ぶ項目と入口を出さない（#958）。
 // 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
 export const UNSERVED_OPERATIONS = [
   "delegations.list",

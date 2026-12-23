@@ -12,6 +12,7 @@ import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
+import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
@@ -168,6 +169,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   const devRequests = keptDevRequests(row, request);
   const set = machineSet(auth, request, context, devRequests, nowMs);
+  const stopped = stopColumns(row, request, new Date(nowMs).toISOString());
+  Object.assign(set, stopped.set);
   const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   const storage = storageHeartbeat(row, request, nowMs);
@@ -178,7 +181,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", set, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", set, remove: stopped.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
     also,
     context.log,
   );
@@ -211,6 +214,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
+  // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
+  const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
   // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
   const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
@@ -240,6 +245,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...approvalsReply,
       ...flagged("has_session_instructions", hasSessionInstructions || resumes.started || resumed === true),
       ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
+      ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
@@ -255,6 +261,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("storage_acknowledged", acknowledgedLevelOf(row, storage.set)),
       ...given("owner", language === null ? null : { language, machine_name: row.name }),
       ...given("feature_flags", featureFlags),
+      ...given("ndf_features", ndfFeatures),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),

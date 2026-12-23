@@ -1,10 +1,12 @@
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import type { JWK } from "jose";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   normalizeInterval,
   OUTDATED_FILE,
@@ -66,7 +68,7 @@ describe("sendSigned", () => {
     expect(result.kind).toBe("ok");
     expect(server.requests[0]!.path).toBe("/v1/machine/heartbeats/create");
     expect(server.requests[0]!.headers[RUNTIME_VERSION_HEADER.toLowerCase()]).toBe("0.1.7");
-    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,repository_settings,cloud_tokens,images,handoff,editor,consultation_diff,consultation_materials,handover,secret_transfer,session_dockerfile,mission");
+    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,repository_settings,cloud_tokens,images,handoff,editor,consultation_diff,consultation_materials,handover,secret_transfer,session_dockerfile,mission,machine_stop,runtime_container");
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
@@ -127,6 +129,56 @@ describe("sendSigned", () => {
     expect(state.machine_state).toBe("pending");
     expect(state.server_nonce).toBe("server-nonce-0001");
     expect(state.token).toBe(TOKEN);
+  });
+
+  describe("応答が返り切らないとき", () => {
+    /** 時間の上限。`abort` で、上限を過ぎたことにする */
+    let limit: AbortController;
+    beforeEach(() => {
+      limit = new AbortController();
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("上限は、API の関数の時間の上限より長く、切れているとみなす 180 秒の半分より短い", async () => {
+      server = await startServer((_req, res) => reply(res, 200, {}));
+      await seed(server.origin);
+      await sendSigned("heartbeats/create", BODY, context());
+      const ms = vi.mocked(AbortSignal.timeout).mock.calls[0]![0];
+      expect(ms).toBeGreaterThan(API_FUNCTION_TIMING.functionTimeoutSeconds * 1000);
+      expect(ms).toBeLessThan(90_000);
+    });
+
+    it("応答のヘッダーが返らなければ、上限でつながらないときと同じに扱う", async () => {
+      // 要求は受けるが、応答しない
+      server = await startServer(() => limit.abort());
+      await seed(server.origin);
+      expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: "network" });
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it.each([
+      ["止まった", () => limit.abort()],
+      ["切れた", (res: ServerResponse) => res.destroy()],
+    ])("本文の途中で%sら、つながらないときと同じに扱い、状態を進めない", async (_name, interrupt) => {
+      let sent: ServerResponse | undefined;
+      server = await startServer((_req, res) => {
+        sent = res;
+        res.writeHead(200, { "content-type": "application/json", "DPoP-Nonce": "server-nonce-0002" });
+        res.write('{"request_interval_seconds":');
+      });
+      await seed(server.origin, { server_nonce: "server-nonce-0001" });
+      // ヘッダーを受け取ってから、本文を途切れさせる
+      const headersThenInterrupt: typeof fetch = async (...args) => {
+        const response = await fetch(...args);
+        interrupt(sent!);
+        return response;
+      };
+      expect(await sendSigned("heartbeats/create", BODY, context({ fetch: headersThenInterrupt }))).toEqual({ kind: "retry", reason: "network" });
+      expect(await readState(dir)).toMatchObject({ machine_state: "pending", server_nonce: "server-nonce-0001" });
+    });
   });
 
   it.each([500, 502, 503])("%i では状態を進めず、同じ token で送り直せる", async (status) => {

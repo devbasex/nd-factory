@@ -6,7 +6,7 @@ import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.t
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
 
-// 設定の画面を、生成したサンプルのダミーで通して確かめる。設定の「アカウント」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
+// 設定のページを、生成したサンプルのダミーで通して確かめる。設定の「アカウント」（R14。#28 の受け入れ条件 16）・「自分のマシン」（R19）・
 // 「チーム」（R9）。項目は ?item= で開いて操作する（#621）。
 // empty の見本は、呼び名が未設定でサインインの手段が 1 つだけの利用者（packages/contracts/src/operations/users.ts）
 
@@ -15,7 +15,7 @@ const DUMMY = "http://localhost:4174";
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 
-// サーバーの側ができるまで、画面に出さない項目（settings/served-items.ts）。一覧から外れると、中身の確かめも流れる
+// サーバーの側ができるまで、フロントに出さない項目（settings/served-items.ts）。一覧から外れると、中身の確かめも流れる
 const unserved = (name: string) => UNSERVED_OPERATIONS.some((op) => op === name);
 
 test.beforeEach(async ({ page }) => {
@@ -38,7 +38,7 @@ test("R14 で新しくつなぐときは確認のダイアログを出さずに�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ出し、離れた後の画面に出さない（#619・#668）", async ({ page }) => {
+test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ出し、離れた後のページに出さない（#619・#668）", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines`);
   await page.locator('main [data-part="local-machines"]').getByRole("button", { name: "PC を登録", exact: true }).click();
   const screen = page.locator('main [data-part="machine-register"]');
@@ -52,7 +52,7 @@ test("R19 の「マシンを登録」は R20 を開いてコマンドを 1 つ�
   expect(await page.content()).not.toContain(command);
 });
 
-test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出し、離れた後の画面に出さない", async ({ page }) => {
+test("R20 の前の手順の登録は 3 つの手順で token を 1 度だけ出し、離れた後のページに出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/me/machines/new`);
   const screen = page.locator('main [data-part="machine-register"]');
   await screen.getByRole("button", { name: "以前の方法で登録する", exact: true }).click();
@@ -116,7 +116,21 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async ({ page }) => {
+// 作り物の API は、Web Push を On・Slack を Off で返す
+test("R14 の通知先は、トグルが Off の種類の行にだけ「この環境では止めています」と出し、テスト送信を押せない（#1753）", async ({ page }) => {
+  await page.goto(`${DUMMY}/me?item=notifications`);
+  const section = page.locator('main [data-part="notification-targets"]');
+  const [device, slack] = [section.locator("[data-target]").filter({ hasText: "ab01" }), section.locator("[data-target]").filter({ hasText: "ab02" })];
+  await expect(slack.getByText("この環境では止めています")).toBeVisible();
+  await expect(slack.getByRole("button", { name: "テスト送信", exact: true })).toBeDisabled();
+  await expect(device).toContainText("送れます");
+  await expect(device).not.toContainText("この環境では止めています");
+  await expect(device.getByRole("button", { name: "テスト送信", exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R14 の委任の発行のダイアログは token を 1 度だけ出し、閉じた後のフロントに出さない", async ({ page }) => {
   test.skip(unserved("delegations.list"), "サーバーの側ができるまで出さない（#11）");
   await page.goto(`${DUMMY}/me?item=delegations`);
   await expect(main(page).locator("[data-delegation]").first()).toBeVisible();

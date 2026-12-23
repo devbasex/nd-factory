@@ -84,7 +84,7 @@ module.exports = {
     {
       name: "screens-use-route-client-only",
       comment:
-        "フロントは、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、画面一覧の表（web-routes.md）の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
+        "フロントは、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、ページ一覧の表（web-routes.md）の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
       severity: "error",
       from: { path: "^apps/web/src/screens/" },
       to: {

@@ -23,17 +23,17 @@ import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
   type FailureTriage,
-  cardOf,
+  entriesIn,
   findEntry,
   githubOfEntry,
   GROUPS,
   hasQueue,
-  LATER_GROUPS,
   minutesOf,
   movedIndex,
   movedName,
   type OrderMove,
   orderOf,
+  placedNames,
   type QueueCard,
   type QueueEntry,
   type QueueGroup,
@@ -43,6 +43,8 @@ import {
   repoLabel,
   type SessionQueue,
   SLOT_FREEING_STEP,
+  STAGE_CARDS,
+  STATE_CARDS,
   type StateLabel,
   stepLabel,
   stepNow,
@@ -51,6 +53,7 @@ import {
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
+import { SearchLink } from "../shared/place.tsx";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -61,7 +64,7 @@ const NONE: readonly ApprovalRow[] = [];
 
 /**
  * 行のリポジトリの GitHub の owner/name を引くのに使う、知っているリポジトリ（#1153）。session はセッションのリポジトリ、repositories はプロジェクトに
- * 登録したリポジトリ（サブリポジトリを含む）。会話の画面が渡し、無ければ nd ランタイムが送った値だけで引く
+ * 登録したリポジトリ（サブリポジトリを含む）。会話のページが渡し、無ければ nd ランタイムが送った値だけで引く
  */
 export type KnownRepos = { session: string | null; repositories: readonly string[] };
 export const KnownReposContext = createContext<KnownRepos>({ session: null, repositories: [] });
@@ -87,10 +90,26 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /**
- * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。順番待ちに並ぶ人の確認を待つ確認の Issue も、利用者の回答が
+ * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。人の確認を待つ Issue も、利用者の回答が
  * 要る承認待ちと見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { failed: "failed", running: "running", ci_merge: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = {
+  failed: "failed",
+  running: "running",
+  ci_merge: "running",
+  approval_held: "neutral",
+  asking: "neutral",
+  elsewhere: "running",
+  paused: "stopped",
+  waiting: "pending",
+  answered: "pending",
+  blocked: "pending",
+  waiting_on: "pending",
+  human_work: "pending",
+  verifying: "done",
+  other: "neutral",
+  done: "done",
+};
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -106,7 +125,7 @@ type QueueBandProps = {
   queue: SessionQueue | null;
   halted: boolean;
   search: string;
-  // 画面から始めたセッションのコンテナか。ほかの会話は実行を読めない
+  // フロントから始めたセッションのコンテナか。ほかの会話は実行を読めない
   session: boolean;
   onOpen: () => void;
   // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null
@@ -139,7 +158,7 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers, sta
     <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
       {session ? (
         <>
-          <Link className="nd-queue-open" to={{ search: withPanel(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
+          <SearchLink className="nd-queue-open" search={withPanel(search, { panel: "queue" })} onClick={onOpen} aria-label={t("local.queue.band.open")} />
           <strong>{t("local.panel.queue")}</strong>
         </>
       ) : null}
@@ -213,7 +232,10 @@ function useStatus(): (entry: QueueEntry) => string {
       case "elsewhere":
         return join(label, entry.elsewhereStep);
       case "waiting":
-      case "blocked": {
+      case "answered":
+      case "blocked":
+      case "waiting_on":
+      case "human_work": {
         if (entry.verifies !== null) return t("local.queue.summary.verifies", { count: entry.verifies.length });
         const wait = waits.find((w) => "issues" in w && w.issues !== "") ?? waits[0];
         if (entry.position !== null && entry.group === "waiting") return t("local.queue.position", { n: entry.position });
@@ -221,6 +243,9 @@ function useStatus(): (entry: QueueEntry) => string {
         if ("text" in wait) return wait.text;
         return wait.issues === "" ? t(wait.key, { issues: "" }) : t("local.queue.summary.blockedBy", { issues: wait.issues });
       }
+      case "approval_held":
+      case "asking":
+      case "verifying":
       case "other":
       case "done":
         return label;
@@ -238,7 +263,7 @@ const MERGE_PHASES: Readonly<Record<string, MessageKey>> = {
 };
 
 /**
- * 行のラベル（#1674）。スロットを使う実行と CI・マージ待ちは、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
+ * 行のラベル（#1674）。スロットを使う実行と、CI とマージを待つ実行は、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
  * 元の状況の文（工程の名前・待つ理由・NDF の理由の文）は full に持ち、ツールチップとラベルを開いた中で読む
  */
 function useRowLabel(): (entry: QueueEntry, override?: string | null) => RowLabelText {
@@ -316,17 +341,17 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
       {handle}
       {idField}
       {fold === null ? (
-        <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
+        <SearchLink className="nd-run-line" search={to} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
           {line}
-        </Link>
+        </SearchLink>
       ) : (
         <details className="nd-run-fold">
           <summary className="nd-run-line">{line}</summary>
           {fold}
-          <Link className="nd-note" data-part="row-detail" to={{ search: to }} aria-current={current ? "true" : undefined}>
+          <SearchLink className="nd-note" data-part="row-detail" search={to} aria-current={current ? "true" : undefined}>
             {head === "" ? null : <span className="nd-visually-hidden">{head} </span>}
             <OpenDetail />
-          </Link>
+          </SearchLink>
         </details>
       )}
       {action ?? <RowLabel label={label} head={head} />}
@@ -596,36 +621,53 @@ function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry;
   );
 }
 
+/** 着手前のカードの、条件か前工程を待つ行。件数つきの 1 行にたたんで始め、押すと開く。開くと順番を待つ行が埋もれるため（#2035） */
+function HeldRows({ count, children }: { count: number; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <details className="nd-queue-held" data-part="before-held">
+      <summary>{t("local.queue.held", { count })}</summary>
+      <ul className="nd-local-rows">{children}</ul>
+    </details>
+  );
+}
+
 /** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない種類の行があるときに置く */
 const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { ci_merge: "local.queue.groupNote.ci_merge" };
 
+/** 見出しと件数だけを出して、閉じて始めるカード。マージ後の確認は、何日も残りうるので閉じて始める */
+const CLOSED_CARDS: ReadonlySet<QueueCard> = new Set<QueueCard>(["verify", ...STATE_CARDS]);
+/** 行が無くてもカードを出し、無いことを 1 行で出す工程 */
+const EMPTY_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { develop: "local.queue.cardEmpty.develop", before: "local.queue.cardEmpty.before" };
+
 /**
- * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・順番待ち）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
+ * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。held は、着手前のカードの、条件か前工程を待つ行（HeldRows）。count はその分も含み、empty は children に行が無いか。
  * 開閉はカードが持つので、値の更新では変わらない
  */
-function Card({ card, count, children, note: extra = null }: { card: QueueCard; count: number; children: ReactNode; note?: ReactNode }) {
+function Card({ card, count, empty = count === 0, children, note: extra = null, held = null }: { card: QueueCard; count: number; empty?: boolean; children: ReactNode; note?: ReactNode; held?: ReactNode }) {
   const { t } = useI18n();
-  const later = card !== "moving" && card !== "ci_merge" && card !== "waiting";
-  const [open, setOpen] = useState(!later);
-  const label = later ? t(`local.queue.group.${card}`) : t(`local.queue.card.${card}`);
+  const [open, setOpen] = useState(!CLOSED_CARDS.has(card));
+  const label = t(`local.queue.card.${card}`);
   const note = GROUP_NOTES[card];
+  const emptyNote = EMPTY_NOTES[card];
   return (
-    <section className="nd-queue-card" data-card={card} data-later={later ? "" : undefined} aria-label={label}>
+    <section className="nd-queue-card" data-card={card} data-later={(STATE_CARDS as readonly QueueCard[]).includes(card) ? "" : undefined} aria-label={label}>
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary>
           <span data-part="card-name">
             {label} <span className="nd-note">{count}</span>
           </span>
         </summary>
-        {count === 0 && (card === "moving" || card === "waiting") ? (
-          <p className="nd-note" data-part="card-empty">{t(card === "moving" ? "local.queue.cardEmpty.moving" : "local.queue.cardEmpty.waiting")}</p>
+        {note === undefined ? null : (
+          <p className="nd-note" data-part="group-note">
+            {t(note)}
+          </p>
+        )}
+        {held}
+        {empty && emptyNote !== undefined ? (
+          <p className="nd-note" data-part="card-empty">{t(emptyNote)}</p>
         ) : (
           <>
-            {note === undefined ? null : (
-              <p className="nd-note" data-part="group-note">
-                {t(note)}
-              </p>
-            )}
             {extra}
             <ul className="nd-local-rows">{children}</ul>
           </>
@@ -680,8 +722,6 @@ export function QueuePanelBody({
   if (!hasQueue(queue)) return unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
   const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
   const { slots } = view;
-  // 組の並び（GROUPS）のまま、カードごとに分ける
-  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
   // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
   const shown = GROUPS.flatMap((group) => view.groups[group]);
   const branches = [...new Set(shown.map(branchOf))];
@@ -690,10 +730,13 @@ export function QueuePanelBody({
   const isShown = (repo: string, issue: number): boolean => shown.some((entry) => entry.repo === repo && entry.issue === issue);
   const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={requestOf(entry, waiting, isShown)} search={search} now={now} place={place} {...extra} />;
   const rowsOf = (entries: readonly QueueEntry[]) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} />;
-  const moving = inCard("moving");
-  const ciMerge = inCard("ci_merge");
+  const before = entriesIn(view.groups, "before");
+  const isQueued = ({ group }: QueueEntry): boolean => group === "waiting" || group === "answered";
+  const held = before.filter((entry) => !isQueued(entry));
   // 動かした並びは、NDF の結果が届くまで、読み直した値に重ねて出す
-  const queued = ordering === null ? inCard("waiting") : withOrders(inCard("waiting"), ordering.orders);
+  const orders = ordering?.orders ?? new Map<string, readonly string[]>();
+  const queued = withOrders(before.filter(isQueued), orders);
+  const beforeOrdering = ordering === null ? null : { ...ordering, move: (repo: string, names: readonly string[]) => ordering.move(repo, placedNames(orderOf(withOrders(view.groups.waiting, orders), repo), names)) };
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
@@ -718,43 +761,49 @@ export function QueuePanelBody({
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
-      <Card key="moving" card="moving" count={moving.length}>
-        {rowsOf(moving)}
-      </Card>
-      {ciMerge.length === 0 ? null : (
-        <Card key="ci_merge" card="ci_merge" count={ciMerge.length}>
-          {rowsOf(ciMerge)}
-        </Card>
-      )}
-      <Card
-        key="waiting"
-        card="waiting"
-        count={queued.length}
-        note={
-          ordering === null ? null : (
-            <>
-              {ordering.problem === null ? null : (
-                <p className="nd-note" role="alert" data-part="order-problem">
-                  {ordering.problem}
-                </p>
-              )}
-              {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
-                <p className="nd-note" data-part="order-scope">
-                  {t("local.queue.order.scope")}
-                </p>
-              )}
-              <OrderAskDialog ordering={ordering} />
-            </>
-          )
+      {STAGE_CARDS.map((card) => {
+        if (card === "before") {
+          return (
+            <Card
+              key={card}
+              card={card}
+              count={before.length}
+              empty={queued.length === 0}
+              held={held.length === 0 ? null : <HeldRows count={held.length}>{rowsOf(held)}</HeldRows>}
+              note={
+                ordering === null ? null : (
+                  <>
+                    {ordering.problem === null ? null : (
+                      <p className="nd-note" role="alert" data-part="order-problem">
+                        {ordering.problem}
+                      </p>
+                    )}
+                    {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
+                      <p className="nd-note" data-part="order-scope">
+                        {t("local.queue.order.scope")}
+                      </p>
+                    )}
+                    <OrderAskDialog ordering={ordering} />
+                  </>
+                )
+              }
+            >
+              {beforeOrdering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={beforeOrdering} render={render} tree={tree} />}
+            </Card>
+          );
         }
-      >
-        {ordering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={ordering} render={render} tree={tree} />}
-      </Card>
-      {LATER_GROUPS.map((group) => {
+        const rows = entriesIn(view.groups, card);
+        return rows.length === 0 && EMPTY_NOTES[card] === undefined ? null : (
+          <Card key={card} card={card} count={rows.length}>
+            {rowsOf(rows)}
+          </Card>
+        );
+      })}
+      {STATE_CARDS.map((card) => {
         // 行の無い組は出さない
-        const rows = inCard(group);
+        const rows = entriesIn(view.groups, card);
         return rows.length === 0 ? null : (
-          <Card key={group} card={group} count={rows.length}>
+          <Card key={card} card={card} count={rows.length}>
             {rowsOf(rows)}
           </Card>
         );
@@ -786,7 +835,7 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
               </li>
             ))}
           </ul>
-          {entry.human ? <p className="nd-note" data-part="run-conditions-done">{t("local.queue.run.conditionsDone")}</p> : null}
+          {entry.group === "human_work" ? <p className="nd-note" data-part="run-conditions-done">{t("local.queue.run.conditionsDone")}</p> : null}
         </section>
       )}
     </>
@@ -834,7 +883,7 @@ export function RunDetailBody({ queue, halted, repo, name, search, now, triage =
   const entry = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
   const back = (
     <p>
-      <Link to={{ search: withPanel(search, { panel: "queue" }) }}>{t("local.queue.run.back")}</Link>
+      <SearchLink search={withPanel(search, { panel: "queue" })}>{t("local.queue.run.back")}</SearchLink>
     </p>
   );
   if (entry === null) {

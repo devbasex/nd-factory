@@ -22,7 +22,7 @@ const [MERGE_ID, ASK_ID] = [String(MERGE["approval_id"]), String(ASK["approval_i
 const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as { machine_id: string; container_id: string };
 // 1 つ目は承認と `ndf ask` の質問を待つ会話、2 つ目は標準の質問などで止まっている会話
 const FIRST = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
-// 画面から始めたセッションのコンテナ。キューを持つのはこれだけ
+// フロントから始めたセッションのコンテナ。キューを持つのはこれだけ
 const STARTED = "ses_01935b4e-7c2a-7d10-8f3e-00000000e763";
 const SECOND = `/m/${MACHINE}/c/dev-2/sessions/second-1`;
 
@@ -403,10 +403,11 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
     { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const asking: Row = { kind: "issue", repo: "api", name: "#34", result: "asking", reason: "本番へのマージを承認するか", title: "請求の API", position: null, waits: null };
+  const askedRun: Row = { repo: "api", issue: 34, title: "請求の API", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
   const waitingRun: Row = { repo: "-", issue: 8, title: "作業 8", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
-  world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [asking], runs: [waitingRun] }, received_at: at }]);
+  world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [asking], runs: [askedRun, waitingRun] }, received_at: at }]);
   await open(page, world, "/approvals");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ち・問い合わせ");
+  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
   // オーガナイザーが捌いている間は、承認待ち・問い合わせにも入口の件数にも出ない
   await expect(rows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
@@ -414,10 +415,9 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   // 進捗のパネルにも、承認待ち・問い合わせの枠と「回答する」を出さず、行の状態だけを出す
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
-  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "順番待ち", "そのほかの状態"]);
+  await expect(progress.locator('section[data-card="ci_merge"]')).toHaveCount(1);
+  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["CI・マージ", "開発", "着手前"]);
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
-  await progress.locator('section[data-card="other"] summary').click();
   for (const key of ["api/#34", "-/#8"]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText("判断待ち");
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
   await expect(page.locator(".nd-queue-band")).not.toContainText("回答待ち");
@@ -433,7 +433,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
   // 進捗のパネルには、人へ出た後も依頼の行と「回答する」を出さない
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
-  await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
+  await expect(progress.locator('section[data-card="ci_merge"]')).toHaveCount(1);
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
   await expect(progress).not.toContainText("請求の API の本番へのマージ");
 });
@@ -519,9 +519,9 @@ test("ブラウザーでの承認は、承認されないまま期限が切れ�
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
-test("どの画面からも 1 回で一覧を開け、件数が見える", async ({ page }) => {
+test("どのページからも 1 回で一覧を開け、件数が見える", async ({ page }) => {
   await open(page, worldOf([MERGE_ID, ASK_ID]), FIRST);
-  // サインインの戻りが終わってから、ほかの画面を直に開く
+  // サインインの戻りが終わってから、ほかのページを直に開く
   await expect(entry(page).locator("[data-count]")).toHaveText("2");
   for (const path of [FIRST, "/", "/me", "/me/machines", `/p/${String(MERGE["project_id"])}/approvals/${MERGE_ID}`]) {
     await page.goto(path);
@@ -530,7 +530,7 @@ test("どの画面からも 1 回で一覧を開け、件数が見える", async
     await expect(entry(page), path).toBeInViewport();
     await entry(page).click();
     await expect(page, path).toHaveURL("/approvals");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("承認待ち・問い合わせ");
+    await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
   }
 });

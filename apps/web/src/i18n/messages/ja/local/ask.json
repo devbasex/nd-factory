@@ -1,0 +1,64 @@
+{
+  "local": {
+    "answer": {
+      "text": "ほかの回答を入力する",
+      "send": "回答を送信",
+      "withdraw": "取り下げる",
+      "pending": "PC への送信待ち",
+      "claimed": "PC へ渡しています",
+      "delivered": "PC の Claude Code が受け取りました",
+      "failed": "渡せませんでした。PC のターミナルで先に回答したか、質問が閉じています",
+      "sent": "回答を送信しました",
+      "withdrawn": "回答を取り下げました",
+      "actionFailed": "送れませんでした",
+      "ask": "質問する",
+      "askDraft": "「{{question}}」について質問です。",
+      "onTerminal": "回答は PC のターミナルで行います",
+      "delegate": "おまかせ",
+      "delegated": "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）",
+      "step": "{{index}} / {{total}}",
+      "back": "1 つ戻る",
+      "next": "次へ"
+    },
+    "ask": {
+      "read": "判断資料を読む",
+      "decide": "決めること",
+      "blocked": "なぜ聞いているか",
+      "findings": "分かったこと",
+      "options": "選択肢と、選ぶと変わること",
+      "recommended": "推奨",
+      "recommendation": "推奨: {{option}}",
+      "reason": "推奨の理由",
+      "changesIf": "推奨が変わる場合",
+      "reversible": "後から変更できるか",
+      "notTold": "書かれていません",
+      "compare": "比べる観点",
+      "changes": "選ぶと変わること",
+      "sample": "見本",
+      "evidenceKinds": {
+        "file": "ファイル",
+        "issue": "Issue・PR",
+        "output": "コマンドの出力"
+      },
+      "command": "実行したコマンド: {{command}}",
+      "clipped": "上限を超えたので、抜粋を省略しました",
+      "redacted": "機密情報の可能性がある値を隠しました",
+      "openGithub": "GitHub で開く",
+      "tabs": {
+        "label": "判断資料の見出し",
+        "overview": "概要",
+        "compare": "選択肢の比較",
+        "evidence": "根拠"
+      },
+      "answer": "回答する",
+      "noOption": "選ばない（文だけで回答する）",
+      "note": "回答の文（任意）",
+      "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認の依頼で回答してください",
+      "restartNote": "会話から、このセッションの再起動を頼まれています。「再起動」を押すまで、セッションは止まりません。押すと、止める前の支度をしてから停止し、再開します",
+      "restartDecline": "再起動しない",
+      "restartAccepted": "再起動を始めました",
+      "restartDeclined": "再起動しません",
+      "answeredOption": "選んだ選択肢"
+    }
+  }
+}

@@ -846,7 +846,7 @@ describe("runCommand: WebSocket と wake", () => {
     expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });
 
-  it("つなぎ直したら、60 秒の間隔を待たずに画面からの入力を読む", async () => {
+  it("つなぎ直したら、60 秒の間隔を待たずにフロントからの入力を読む", async () => {
     ws = await startSocketServer();
     h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
     h.start();
@@ -1133,7 +1133,7 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
   });
 });
 
-describe("runCommand: 画面からの問いへの答え", () => {
+describe("runCommand: フロントからの問いへの答え", () => {
   const QUESTION = `${"0123456789abcdef".repeat(2)}-1`;
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: QUESTION, answers: ["はい"], state: "pending", ...over });
@@ -1248,7 +1248,7 @@ describe("runCommand: 画面からの問いへの答え", () => {
   });
 });
 
-describe("runCommand: 画面から会話へ送る文", () => {
+describe("runCommand: フロントから会話へ送る文", () => {
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: null, answers: ["テストも足して"], state: "pending", ...over });
   const fileOf = (relay: string, kind: string): string => join(relay, "messages", `w-org.${kind}`);
@@ -1473,8 +1473,8 @@ describe("runCommand: 画面から会話へ送る文", () => {
 
   describe("中継が会話を切り替えたとき", () => {
     const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
-    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
-      h = await createHarness();
+    const begin = async (server: Parameters<typeof createHarness>[0] = {}): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness(server);
       await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
       await become(h.fake.relay, "idle");
       h.start();
@@ -1486,6 +1486,8 @@ describe("runCommand: 画面から会話へ送る文", () => {
       await rm(join(relay, "sessions", "w-org.json"));
       for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
     };
+    /** 渡せなかった文について残したログ */
+    const undelivered = (harness: Harness) => harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "message_not_delivered");
     const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
       await addSession(harness, id, { content: jsonlLine(2), continues });
       await writeFile(at(harness.fake.relay, id, "busy"), "1");
@@ -1511,6 +1513,36 @@ describe("runCommand: 画面から会話へ送る文", () => {
       expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
       expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
       expect(harness.server.invalid).toBe(0);
+    });
+
+    it("会話の一覧を読んでから文を置くまでに前の会話が終わっても、シークレットの知らせを失敗にせず、続きの会話へ 1 回だけ渡す（#2043）", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given" })];
+      await harness.runUntil(() => harness.server.paths.some((p) => p.endsWith("/local_inputs/list")));
+      await end(relay);
+      await harness.runFor(20_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await land(relay, "w-next");
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(undelivered(harness)).toEqual([]);
+    });
+
+    it("続きの会話が始まらず渡せなかった知らせは、理由と出所を診断のログに残し、文の中身は書かない（#2043）", async () => {
+      const { harness, relay } = await begin({ server: { interval: 60 } });
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given", answers: ["見本の知らせ ACME_TOKEN"] })];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
+      await harness.settle();
+      expect(undelivered(harness)).toMatchObject([{ session_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
+      expect(harness.io.err.join("\n")).not.toContain("ACME_TOKEN");
     });
 
     it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
@@ -2335,7 +2367,7 @@ describe("runCommand: 会話の状態", () => {
     expect(states()).toEqual(["claimed", "delivered"]);
   });
 
-  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、画面で見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
+  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、フロントで見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2372,7 +2404,7 @@ describe("runCommand: 会話の状態", () => {
     const sent = h.server.settingReports.length;
     await h.runFor(200_000);
     expect(h.server.settingReports).toHaveLength(sent);
-    // `ndf settings` で変えた値は、画面で見ている間の次の読み直しで届く
+    // `ndf settings` で変えた値は、フロントで見ている間の次の読み直しで届く
     limit = 8;
     h.server.settingsViewed = id;
     await h.runUntil(() => of(id).at(-1)?.reading.values[0]?.value === "8");
@@ -2394,7 +2426,7 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
-  it("ndf設定: 画面で変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
+  it("ndf設定: フロントで変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2431,6 +2463,49 @@ describe("runCommand: 会話の状態", () => {
     const text = (scope: string): Promise<string> => readFile(join(h!.fake.home, ".config", "ndf", "settings", `${scope}.json`), "utf8");
     expect(JSON.parse(await text("pc"))).toEqual({ version: 1, sample: { limit: 8 } });
     expect(received).toEqual([["user", await text("user")], ["pc", await text("pc")]]);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  it("管理で決めた NDF のフラグ: 動いているセッションのユーザーのコピーへ決めたフラグだけを渡し、値が変わると渡し直す。一時停止の間は渡さない（#1701）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const fake = fakeDocker(await relayRoot(h), { ps: [] });
+    const output = (items: object[]) => ({ code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.6.4" } }), stderr: "" });
+    const received: { scope: string | undefined; data: unknown }[] = [];
+    const collector = createCollectorContext(
+      async (args, opts) => {
+        if (!args.includes("settings") && !args.some((arg) => arg.includes("ndf"))) return await fake.run(args, opts);
+        if (args.includes("receive")) return received.push({ scope: args[args.indexOf("--scope") + 1], data: JSON.parse(String(opts?.input)) }), output([]);
+        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "features.digest", type: "boolean", description: "見本", scopes: ["user"], class: "normal", settable: true, pending: false }]);
+        return args.at(-1) === "list" ? output([{ kind: "setting", key: "features.digest", value: true, scope: "user", unused: [] }]) : { code: 1, stdout: "", stderr: "" };
+      },
+      {},
+      join(h.dir, "nd-runtime.mjs"),
+    );
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+    };
+    h.server.ndfFeatures = [{ name: "features.digest", on: true }];
+    h.start({ collector, sessionDocker });
+    await h.runUntil(() => received.length === 1);
+    h.server.ndfFeatures = [{ name: "features.digest", on: false }];
+    await h.runUntil(() => received.length === 2);
+    // 同じ値の間は渡し直さない
+    await h.runFor(200_000);
+    expect(received).toEqual([
+      { scope: "user", data: { version: 1, features: { digest: true } } },
+      { scope: "user", data: { version: 1, features: { digest: false } } },
+    ]);
+    await writeFile(join(h.dir, "paused"), "");
+    await h.runFor(70_000);
+    h.server.ndfFeatures = [];
+    await h.runFor(200_000);
+    expect(received).toHaveLength(2);
+    await rm(join(h.dir, "paused"));
+    await h.runUntil(() => received.length === 3);
+    expect(received.at(-1)).toEqual({ scope: "user", data: { version: 1 } });
     expect(h.server.invalid).toBe(0);
   });
 
@@ -2500,6 +2575,43 @@ describe("runCommand: 会話の状態", () => {
       { input_id: inputOf(1, "").input_id, state: "delivered" },
     ]);
     expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(false);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  // 端末へ打つ手順（terminal.ts の TYPE_COMMAND）の終了コードごとの扱い。もう一度見た端末が打てない形なら、手順を起こさない
+  it.each([
+    ["打つ前に会話のプロセスが無くなった", { code: 1 }, false, { state: "pending" }, "missing"],
+    ["文字を打ったが Enter を打てたか分からない", { code: 9 }, false, { state: "failed", failure: "unconfirmed" }, "half"],
+    ["claimed を記した後に、人が端末に書きかけた", { code: 0 }, true, { state: "failed", failure: "not_delivered" }, null],
+  ] as const)("許す命令を打てなかったときは、理由に合う結果を返す: %s", async (_, { code }, drafted, expected, reason) => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    const RULE_LINE = "─".repeat(40);
+    let typed = 0;
+    const claimed = () => h!.server.inputResults.some((r) => r.state === "claimed");
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (args.includes("capture-pane")) return { code: 0, stdout: [RULE_LINE, `❯\u00a0${drafted && claimed() ? "書きかけ" : ""}`, RULE_LINE].join("\n"), stderr: "" };
+      if (args.some((arg) => arg.includes("send-keys -t session -l"))) {
+        typed += 1;
+        return { code, stdout: "", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const input_id = "inp_0190a0b0-0000-7000-8000-000000000001";
+    h.server.inputs = [{ input_id, container_id: id, session_id: "w-org", question_id: null, answers: ["/clear"], command: true as const, state: "pending" as const }];
+    await h.runUntil(() => h!.server.inputResults.length >= 2);
+    expect(h.server.inputResults.slice(0, 2)).toEqual([{ input_id, state: "claimed" }, { input_id, ...expected }]);
+    expect(typed).toBe(drafted ? 0 : 1);
+    const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "command_not_typed");
+    expect(logged.map((line) => line["reason"])).toEqual(reason === null ? [] : [reason]);
     expect(h.server.invalid).toBe(0);
   });
 
@@ -2659,7 +2771,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
         documents.push({ target, places: JSON.parse(opts?.input ?? "") as unknown });
         return ok("");
       }
-      // 画面で選ばれて置くとき。中には、会話が 1 つある
+      // フロントで選ばれて置くとき。中には、会話が 1 つある
       if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
         dev.containerId = args.at(-3)!;
         await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1), continues: [] });
@@ -2707,7 +2819,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect([muted.lists(), muted.execs]).toEqual([[], []]);
   });
 
-  it("画面で選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
+  it("フロントで選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
     const at = await prepare();
     const want = (show: boolean) => (at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show, requested_at: "2026-12-10T01:00:00.000Z" }]);
     want(true);
@@ -2859,14 +2971,53 @@ describe("runCommand: 休ませた PC の印の写し（#1721）", () => {
     expect(await readStopMark(h.dir)).toBeNull();
   });
 
+  it("フロントで押した「戻す」は、押したときの世代が今の印と違えば行わず、受けたと返して指示を消してもらう（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
+    const order = "0193a000-0000-7000-8000-000000000001";
+    server.stopWanted = { kind: "start", order_id: order, generation: 1 };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped", generation: 2 });
+  });
+
+  it("フロントで押した「休ませる」は、印を書いてから受けたと返し、以後のハートビートにフロントから止めた印を載せる（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    const order = "0193a000-0000-7000-8000-000000000002";
+    server.stopWanted = { kind: "rest", order_id: order, force: false };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    const taken = server.heartbeats.find((beat) => beat.stop_taken === order);
+    expect(taken?.stop).toMatchObject({ kind: "rest", from: "front" });
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ kind: "rest", from: "front" });
+  });
+
   it("休ませている間は毎回印を載せ、印を消さない", async () => {
     h = await createHarness({ server: { interval: 60 } });
     await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
     h.start();
     await h.runUntil(() => h!.server.heartbeats.length >= 2, 200);
 
-    for (const beat of h.server.heartbeats) expect(beat.stop).toMatchObject({ phase: "stopped", generation: 2 });
+    // 理由 user_stopped で、サーバーは連絡の途絶えの知らせを出さない
+    for (const beat of h.server.heartbeats) expect(beat).toMatchObject({ stop: { phase: "stopped", generation: 2 }, offline_reason: "user_stopped" });
     expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped" });
+  });
+
+  it("常駐が止まる前の最後のハートビートにも印を載せる。載せないと、サーバーが休ませていないとみなして写しを消す（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify({ ...mark("stopped", 2), kind: "quit" }), { mode: 0o600 });
+    h.start({ powerWatch: () => () => undefined });
+    await h.runUntil(() => h!.server.heartbeats.length >= 1);
+    const count = h.server.heartbeats.length;
+    await h.stop();
+
+    expect(h.server.heartbeats.slice(count)).toEqual([expect.objectContaining({ offline_reason: "user_stopped", stop: expect.objectContaining({ kind: "quit", phase: "stopped", generation: 2 }) })]);
   });
 });
 

@@ -1,9 +1,9 @@
-import { readRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, SAAS_AUDIT_PK, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { SAAS_AUDIT_PK, type AuditRow } from "@nd-factory/contracts/rows/audit";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
+import { parsed, userOf } from "../audit/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 
@@ -19,15 +19,6 @@ function isCursor(value: string): boolean {
 }
 
 const sortKeyOf = (row: AuditRow): string => (row.item_index === undefined ? `${row.at}#${row.audit_id}` : `${row.at}#${row.audit_id}#${String(row.item_index).padStart(3, "0")}`);
-
-function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
-  const read = readRow(auditCodec, raw);
-  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
-  return read.row;
-}
-
-// 人か、人の委任の記録の、その人
-const userOf = ({ actor }: AuditRow): Id<"usr"> | null => (actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null);
 
 // 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
 function actorOf(row: AuditRow, names: ReadonlyMap<string, string>) {

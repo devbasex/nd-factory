@@ -59,6 +59,9 @@ import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scan
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
+import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
+import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
+import settingPlansRevert from "@nd-factory/contracts/generated/dummy/setting_plans.revert.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
@@ -125,6 +128,7 @@ import consultationsPush from "@nd-factory/contracts/generated/dummy/consultatio
 import consultationsHand from "@nd-factory/contracts/generated/dummy/consultations.hand.json";
 import githubRequestsAnswer from "@nd-factory/contracts/generated/dummy/github_requests.answer.json";
 import githubRequestsList from "@nd-factory/contracts/generated/dummy/github_requests.list.json";
+import sessionMessagesList from "@nd-factory/contracts/generated/dummy/session_messages.list.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
@@ -295,6 +299,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
+  "session_messages.list": sessionMessagesList as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
@@ -318,6 +323,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secret_scans.list": secretScansList as DummyDoc,
   "secret_scans.create": secretScansCreate as DummyDoc,
   "secret_transfers.list": secretTransfersList as DummyDoc,
+  "setting_plans.list": settingPlansList as DummyDoc,
+  "setting_plans.apply": settingPlansApply as DummyDoc,
+  "setting_plans.revert": settingPlansRevert as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
@@ -632,7 +640,7 @@ export type DummyApp = {
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
   frameSend: ApiSender;
-  // 画面の時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
+  // フロントの時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
   clock: Clock;
   screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
@@ -647,7 +655,7 @@ const LINK_KEY = "nd.dummy.link";
 const LINK_FLOW_ID = "dummy-link-flow";
 
 // R14 のサインインの手段をつなぐ入口のダミー。IdP へ移る代わりに、IdP から戻った状態（照合したアカウントの確認を待つ段）を
-// 作り物の値で sessionStorage に置き、画面を読み込み直す。確定は送らず、結んだ段を返す
+// 作り物の値で sessionStorage に置き、ページを読み込み直す。確定は送らず、結んだ段を返す
 function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): LinkLogin {
   const read = (): LinkFlow | null => {
     const raw = win.sessionStorage.getItem(LINK_KEY);
@@ -681,7 +689,7 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 }
 
 // R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
-// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
+// 片づけてサインインのページへ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
     if (!connectivity.online()) return { kind: "unavailable" };

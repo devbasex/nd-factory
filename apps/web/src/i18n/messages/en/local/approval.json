@@ -1,0 +1,21 @@
+{
+  "local": {
+    "approval": {
+      "read": "Read the approval material",
+      "ask": "Ask a question",
+      "askDraft": "I have a question about the approval material for \"{{title}}\".",
+      "waiting": "Waiting for approval",
+      "empty": "No approval is waiting in this conversation.",
+      "noRun": "This run was not found"
+    },
+    "relay": {
+      "from": "The organizer looked into this and summarized what you need to decide",
+      "evidence": "Evidence",
+      "original": "Original material",
+      "options": "Choices",
+      "note": "Notes (optional)",
+      "optionRequired": "Choose one of the choices",
+      "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
-import { evaluatedFlag, FEATURE_FLAGS_MAX } from "../feature-flags.ts";
+import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../feature-flags.ts";
 import {
   agentId,
   authLoginPhase,
@@ -43,7 +43,7 @@ import {
   handoffBody,
   handoffFacts,
   handoffName,
-  INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
+  INPUT_ANSWER_MAX, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -97,7 +97,11 @@ import {
   githubRequestRow,
   githubSendProblem,
   secretTransferResult,
+  machineStopMark,
+  machineStopOrder,
+  machineStopProgress,
 } from "../rows/local.ts";
+import { SETTING_PLAN_CHANGES_MAX, sessionSettingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
@@ -107,7 +111,7 @@ import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
-import { commitSha, conversationLanguage, githubRepo, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -128,8 +132,10 @@ const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
+const { self: selfSetting } = ownedBy("#1598");
 const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
+const { self: selfMessage } = ownedBy("#1983");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -169,10 +175,14 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
   // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
+  // ミッションのセッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
+  selfSetting("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
   // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
   selfTalk("machine", "machine.run_talk_messages.create", "write"),
   // GitHub の仲立ちが、本人への依頼・公開の文の結果・扱った書き込みを送り、許可と出してよい文を受け取る。宛先の名前と文は記録に残さない
   selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。どのセッションからどのセッションへ送ったかを残し、文は残さない
+  selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -191,7 +201,7 @@ export type RegistrationClaimRequest = z.infer<typeof registrationClaimRequest>;
 export const registrationClaimResponse = z.strictObject({ account: z.string().max(32), update: z.boolean() });
 export type RegistrationClaimResponse = z.infer<typeof registrationClaimResponse>;
 
-// 確認: 画面の確認コード。null は端末で断った
+// 確認: フロントの確認コード。null は端末で断った
 export const registrationConfirmRequest = z.strictObject({ confirm_code: z.string().regex(/^\d{6}$/).nullable() });
 export type RegistrationConfirmRequest = z.infer<typeof registrationConfirmRequest>;
 // registered は新しい登録で、端末キーに結んだ token を返す。updated は登録済みのマシンの更新。declined は断った
@@ -216,9 +226,9 @@ export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（runtime-update.md の「使える機能の知らせ」）。
-// runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
+// runtime_update はフロントの操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
-// cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
+// cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始めるページが更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
 // handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
 // editor はセッションのエディターの接続チケットの受け取りと中継への接続（知らせない版のマシンでは、エディターを開けない）。
@@ -228,9 +238,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
 // session_dockerfile はリポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）。
 // mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
+// machine_stop はフロントから休ませる・戻す指示の受け取り（#1769。知らせない版のマシンには、指示を渡せない）。
+// runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -249,7 +261,7 @@ export type MachineProblem = z.infer<typeof machineProblem>;
 
 // ---- チャンク ----
 
-// 要求の再送の間隔（秒）。画面を見ている間は 2、見ていなければ 60（設計書の決定 11）
+// 要求の再送の間隔（秒）。フロントを見ている間は 2、見ていなければ 60（設計書の決定 11）
 export const requestIntervalSeconds = z.union([z.literal(2), z.literal(60)]);
 
 // base64 の文字列（改行なし・= で埋める）の形。長い文字列でも正規表現の戻りが起きないよう、文字の集合と長さの 4 の倍数で見る
@@ -376,7 +388,7 @@ export const chunkResult = z.discriminatedUnion("result", [
 
 export const chunkResponse = z.strictObject({
   results: z.array(chunkResult).max(BATCH_MAX_CHUNKS),
-  // 常に空の配列。画面からの入力は machine.local_inputs.list で渡す（前の版の nd ランタイムがこの形を確かめるので、項目は残す）
+  // 常に空の配列。フロントからの入力は machine.local_inputs.list で渡す（前の版の nd ランタイムがこの形を確かめるので、項目は残す）
   inputs: z.array(z.never()),
   request_interval_seconds: requestIntervalSeconds,
 });
@@ -526,7 +538,7 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 
 // 相談の材料のプロジェクト 1 つ（docs/nd-factory/detail/work-repository.md の「材料を足す」）。nd ランタイムが、リポジトリから Issue・文書・MVV を読んで写しを作る。
 // repositories は登録したリポジトリで主を先に置き、branch と doc_paths は文書ビューアと同じ版と置き場（branch が null なら既定のブランチ）。
-// progress は、持ち主のマシンのそのプロジェクトのセッションのキューと実行（画面の進捗と同じ値。工程の細目は載せない）
+// progress は、持ち主のマシンのそのプロジェクトのセッションのキューと実行（フロントの進捗と同じ値。工程の細目は載せない）
 export const consultationMaterial = z.strictObject({
   project_id: idOf("prj"),
   name: z.string().min(1).max(100),
@@ -554,7 +566,7 @@ export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(tru
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
-// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）。
+// language は、持ち主の対話の言語（選んでいなければフロントの表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）。
 // force は、強制再起動・強制停止・強制削除の stop と delete にだけ付く。区切りを待たず、会話の ID と止めた実行の番号だけを残して止める（session-restarts.md の「止める前の支度と強制」）。
 // handover は、人が読んだ文と送信先と、そのときの公開の範囲（hand のときだけ）。同じ指示は 1 回だけ返し、返した後は texts をサーバーに残さない（work-repository.md の「既存のプロジェクトへ伝える」）
 export const handoverInstruction = z.strictObject({ repository: githubRepo, private: z.boolean(), texts: handoverTexts });
@@ -682,28 +694,6 @@ export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
-// 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
-// kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
-// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前。
-// 操作せずに止まった（突然の停止・Docker の終了・OS の終了）後の再開も、from が os の starting で頼む。broken は、起こす前の確かめで壊れたリポジトリが見つかり、起こさないセッション（写しだけが持つ）
-export const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
-/** 壊れたリポジトリの一覧の上限と、作業場所からの相対の場所の長さの上限 */
-export const BROKEN_REPOSITORIES_MAX = 16;
-export const BROKEN_REPOSITORY_NAME_MAX = 200;
-export const brokenSession = z.strictObject({ session_id: idOf("ses"), repositories: z.array(z.string().min(1).max(BROKEN_REPOSITORY_NAME_MAX)).min(1).max(BROKEN_REPOSITORIES_MAX) });
-export type BrokenSession = z.infer<typeof brokenSession>;
-export const machineStopMark = z.strictObject({
-  kind: z.enum(["rest", "quit", "detach"]),
-  generation: z.int().min(1),
-  stopped_at: utcDateTime,
-  from: z.enum(["front", "pc", "os"]),
-  sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
-  phase: z.enum(["stopping", "stopped", "starting"]),
-  left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
-  broken: z.array(brokenSession).max(SESSION_CONTAINERS_MAX).optional(),
-});
-export type MachineStopMark = z.infer<typeof machineStopMark>;
-
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -741,10 +731,14 @@ export const heartbeatRequest = z
     resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
-    // 開発コンテナの会話への画面からの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
+    // 開発コンテナの会話へのフロントからの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
     dev_container_input: z.boolean().optional(),
     // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
     stop: machineStopMark.optional(),
+    // フロントから受けた休ませる・戻す操作の、止める途中の進みと失敗。印（stop）は strictObject で前の版の API が知らない項目を断るので、分けて載せる
+    stop_progress: machineStopProgress.optional(),
+    // 応答の stop_wanted を受けた ID。サーバーは、同じ ID の指示を消す
+    stop_taken: uuid.optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -764,7 +758,7 @@ export const heartbeatRequest = z
 export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 
 // セッションのコンテナの `nd-doc` に伝える、共有文書の置き場（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。秘密は入らない。
-// github_repo は、決めていなければ null。team_id は、置き場を決める画面の URL に使う
+// github_repo は、決めていなければ null。team_id は、置き場を決めるページの URL に使う
 export const sharedDocumentPlace = z.object({ web_origin: z.url(), team_id: idOf("team"), project_id: idOf("prj"), github_repo: githubRepo.nullable() });
 export type SharedDocumentPlace = z.infer<typeof sharedDocumentPlace>;
 const sessionDocumentPlace = z.object({ session_id: idOf("ses"), place: sharedDocumentPlace });
@@ -830,7 +824,7 @@ export const heartbeatResponse = z.object({
   dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
-  // 持ち主が進捗の画面で詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
+  // 持ち主が進捗のパネルで詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
   queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
   // 持ち主が進捗のパネルで開いている実行の会話と、サーバーが次に受ける会話ログの位置。開いている間だけ載せる。nd ランタイムは、
   // その会話ログの offset からの続きを machine.run_talk_messages.create で送る（#1458）
@@ -840,7 +834,7 @@ export const heartbeatResponse = z.object({
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
   resumes_settled: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
-  // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
+  // 持ち主が ndf設定のページで見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
@@ -864,9 +858,14 @@ export const heartbeatResponse = z.object({
   // 受けた止めた印の世代。戻している途中（starting）の印は、Docker の状態を読めた回にだけ、止めたセッションの再開を書いてから載せる。
   // nd ランタイムは、自分の印の世代と同じなら印を消す（違えば、受けた後に印を書き換えたので残す）
   stop_seen: z.int().min(1).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
+  stop_wanted: machineStopOrder.optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
   // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
+  // マシンの持ち主のユーザーのスコープに書く NDF のフラグの全部（#1701）。決めていないフラグは載せない。nd ランタイムは、前に受けて今は無いフラグを消す。
+  // 一時停止の間と、値を読めなかった回は、項目ごと載せない（nd ランタイムは前の値を保つ）
+  ndf_features: z.array(ndfFlag).max(FEATURE_FLAGS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -888,10 +887,12 @@ export type RuntimeUpdateRequest = z.infer<typeof runtimeUpdateRequest>;
 // 配っている版の配布物。manifest は、配布キーで署名した配布のマニフェスト（コンパクト JWS）で、nd ランタイムが自分で確かめる
 export const runtimeRelease = z.strictObject({ version: z.string().min(1).max(64), url: z.string().min(1), manifest: z.string().min(1).max(4096) });
 export type RuntimeRelease = z.infer<typeof runtimeRelease>;
-// wanted は、今入れるか。requested は持ち主が画面で求めた、auto は自動の更新、null は今は入れない。release が null なら、入れる版が無い
+// wanted は、今入れるか。requested は持ち主がフロントで求めた、auto は自動の更新、null は今は入れない。release が null なら、入れる版が無い
 export const runtimeUpdateResponse = z.strictObject({
   release: runtimeRelease.nullable(),
   wanted: z.enum(["requested", "auto"]).nullable(),
+  // 自動の更新がオンか。本体の版が変わらない更新（コンテナの部分だけ）を入れるかを、nd ランタイムが決める。機能 runtime_container を知らせた版にだけ載せる
+  auto_update: z.boolean().optional(),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type RuntimeUpdateResponse = z.infer<typeof runtimeUpdateResponse>;
@@ -908,14 +909,14 @@ export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 // 1 回に渡す変更の数の上限。残りは次の回に渡す
 export const NDF_CHANGE_BATCH_MAX = 50;
 export const ndfSettingsRequest = z.strictObject({});
-// 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+// 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、フロントで見ていた今の値（無ければ null）
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
 // 番号があれば、その Pull Request がまだ開いているかだけを確かめる
 export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
-// user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
+// user はユーザーの設定の全体と版。フロントから 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
   user: z.strictObject({ version: z.int().min(1), values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX) }).nullable(),
   changes: z.array(machineNdfChange).max(NDF_CHANGE_BATCH_MAX),
@@ -1042,6 +1043,32 @@ export const secretTransferPlanResponse = z.strictObject({
 export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
 export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
+// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+
+// ミッションのセッションが出す案。changes が空なら、今の設定を読むだけ
+export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(sessionSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
+export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
+// 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
+const currentSettings = z.strictObject({
+  account: z.strictObject({ display_name: z.string(), locale: z.enum(["ja", "en"]), conversation_language: conversationLanguage, time_zone: timeZone, color_theme: colorTheme }),
+  teams: z.array(z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: z.enum(["owner", "member"]) })),
+  projects: z.array(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team"), name: z.string() })),
+  machines: z.array(z.strictObject({ machine_id: idOf("mch"), name: z.string(), enabled_team_ids: z.array(idOf("team")), container: z.int().nullable(), machine: z.int().nullable() })),
+  plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
+});
+export type CurrentSettings = z.infer<typeof currentSettings>;
+// planned は案を残した（フロントでの確定を待つ）、applied は確定なしで変えた。refused の reason は断った理由（not_mission・secret_like と、
+// 変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
+export const settingPlanResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [
+    z.strictObject({ result: z.literal("settings"), settings: currentSettings }),
+    z.strictObject({ result: z.enum(["planned", "applied"]), plan_id: idOf("spl") }),
+    z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).nullable() }),
+  ]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SettingPlanOutcome = z.infer<typeof settingPlanResponse>["result"];
+
 // ---- NDF の認証のログイン（#626。machine-auth.md の「フロントからの認証」） ----
 
 // removals は、認証を外す指示と取り消しを受けられる nd ランタイムだけが付ける。付けない前の版には、どちらも返さない
@@ -1056,7 +1083,7 @@ export const machineAuthLogin = z.strictObject({
   removal: z.literal(true).optional(),
 });
 export type MachineAuthLogin = z.infer<typeof machineAuthLogin>;
-// cancelled は、画面で取り消し、マシンがまだ止め終えたと知らせていないログイン（failed の cancelled を知らせるまで返す）
+// cancelled は、フロントで取り消し、マシンがまだ止め終えたと知らせていないログイン（failed の cancelled を知らせるまで返す）
 export const authLoginsResponse = z.strictObject({ logins: z.array(machineAuthLogin).max(NDF_AUTHS_MAX), cancelled: z.array(idOf("aul")).max(NDF_AUTHS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // waiting は URL を出したこと（デバイスの形はコード、暗号文を戻す種類は公開鍵を添える）、received は暗号文を受け取ったこと（サーバーは暗号文を消す）。
@@ -1074,14 +1101,15 @@ export const authReportsRequest = z
   .refine((v) => v.reports.length > 0 || v.statuses !== undefined, { message: "reports か statuses のどちらかを載せる" });
 export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// ---- 手元の入力（画面からの、問いへの答えと会話の文。#400・#401） ----
+// ---- 手元の入力（フロントからの、問いへの答えと会話の文。#400・#401） ----
 
 // 1 回に渡す入力と、1 回に受ける結果の数の上限
 export const INPUT_BATCH_MAX = 16;
 
 // messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
-// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional() });
+// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける。
+// session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -1098,6 +1126,8 @@ export const machineInput = z.strictObject({
   command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
   origin: inputOrigin.optional(),
+  // 別のセッションから届いた文にだけ付く、送り元の短いセッション ID の番号。頭の 1 行に書く
+  from_short_id: sessionNumber.optional(),
   state: z.enum(["pending", "claimed"]),
 });
 export type MachineInput = z.infer<typeof machineInput>;
@@ -1119,9 +1149,27 @@ export const inputResultsRequest = z.strictObject({ results: z.array(inputResult
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
 export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
+// ---- 別のセッションへ指示を送る（#1983。session-messages.md） ----
+
+// session_id は送り元のミッションのセッション。送り先は短いセッション ID の番号で指し、to_name は送り元が見ている送り先の名前（名前が無ければ null）で、今の名前と照らす。
+// request_id は送り元が文ごとに決め、送り直しても変えない
+export const sessionMessageRequest = z.strictObject({ request_id: uuid, session_id: idOf("ses"), to_short_id: sessionNumber, to_name: sessionName.nullable(), text: z.string().trim().min(1).max(INPUT_ANSWER_MAX) });
+export type SessionMessageRequest = z.infer<typeof sessionMessageRequest>;
+// 断る理由。not_mission は送り元が動いているミッションのセッションでない、not_found は無い番号（ほかの人のセッションも同じ）、same_session は送り元と同じ、
+// name_mismatch は名前が違う、not_running は止まっているか動く途中、no_organizer はオーガナイザーの会話が無い、
+// repository_not_private は送り先が相談で ndf-home を private と確かめられない、text_blocked は文に秘密の形か ndf-home の手掛かりがある
+export const sessionMessageRefusal = z.enum(["not_mission", "not_found", "same_session", "name_mismatch", "not_running", "no_organizer", "repository_not_private", "text_blocked"]);
+export type SessionMessageRefusal = z.infer<typeof sessionMessageRefusal>;
+// accepted は、渡す前の入力として残した（まだ届いていない）
+export const sessionMessageResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("accepted"), input_id: idOf("inp") }), z.strictObject({ result: z.literal("refused"), reason: sessionMessageRefusal })]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
+
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
-// update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定の画面で見る場所を開いたか、設定を変えたこと、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings"]) });
+// update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定のページで見る場所を開いたか、設定を変えたこと、stop は休ませる・戻す操作があること、wake は見ている人が来たことだけを知らせる
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings", "stop"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

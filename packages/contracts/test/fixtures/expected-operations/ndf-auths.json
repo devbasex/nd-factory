@@ -1,0 +1,15 @@
+{
+  "features": {
+    "F34": "NDF の認証の操作（#626）"
+  },
+  "operations": {
+    "ndf_auths.get": {},
+    "ndf_auths.delete": { "sameTarget": "item" },
+    "ndf_auths.update": { "sameTarget": ["machine_id", "kind", "name"] },
+    "ndf_auth_logins.create": { "sameTarget": "item" },
+    "ndf_auth_logins.code": { "sameTarget": ["login_id"] },
+    "ndf_auth_logins.cancel": { "sameTarget": ["login_id"] },
+    "machine.auth_logins.list": { "pending": true },
+    "machine.auth_reports.create": { "pending": true }
+  }
+}

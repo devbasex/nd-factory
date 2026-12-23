@@ -10,7 +10,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
-// 検証依頼と質問は、画面から始めたセッションのコンテナの中で待つ
+// 検証依頼と質問は、フロントから始めたセッションのコンテナの中で待つ
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e407";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
 const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));
@@ -121,13 +121,13 @@ test("詳細に、5 つの並び（目的・理由・時間と影響と対象へ
   expect((await new AxeBuilder({ page }).include('main [data-part="detail"]').withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
 });
 
-test("手順に印を付けながら進め、ほかの画面へ移って戻っても印が残る", async ({ page }) => {
+test("手順に印を付けながら進め、ほかのページへ移って戻っても印が残る", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), ITEM);
   await detail(page).getByRole("checkbox", { name: "手順 1 を済みにする" }).check();
   await expect(detail(page).locator('[data-part="verify-progress"]')).toHaveText("2 手順のうち 1 手順に印を付けました");
-  // 手順どおりに設定の画面へ移り、戻る
+  // 手順どおりに設定のページへ移り、戻る
   await page.goto("/me");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
   await page.goto(ITEM);
   await expect(detail(page).getByRole("checkbox", { name: "手順 1 を済みにする" })).toBeChecked();
   await expect(detail(page).getByRole("checkbox", { name: "手順 2 を済みにする" })).not.toBeChecked();
@@ -188,12 +188,15 @@ test("期待どおりで答えて NDF に届くと、一覧・会話・件数の
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
-test("進捗の確認の Issue の行から、それが確かめる元の Issue の検証依頼を開ける", async ({ page }) => {
+test("進捗の「マージ後の確認」に並ぶ元の Issue の行から、その検証依頼を開ける", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  // 元の Issue（#123）は行に出ず、確認の Issue（#130）が順番待ちのカードに並ぶ（#1659）
-  await expect(progress.locator('[data-entry="api/#123"]')).toHaveCount(0);
-  const row = progress.locator('section[data-card="waiting"] [data-entry="api/#130"]');
+  // 元の Issue（#123）と確認の Issue（#130）が並ぶ（#2035）。依頼は元の Issue の行だけに添える
+  const card = progress.locator('section[data-card="verify"]');
+  await card.locator(":scope > details > summary").click();
+  await expect(card.locator("[data-entry]")).toHaveCount(2);
+  await expect(card.locator('[data-entry="api/#130"] [data-part="answer"]')).toHaveCount(0);
+  const row = card.locator('[data-entry="api/#123"]');
   await row.getByRole("link", { name: /回答する/ }).click();
   await expect(page).toHaveURL(ITEM);
   await expect(detail(page).locator('[data-part="verify-steps"]')).toContainText("設定 → シークレット");

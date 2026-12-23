@@ -1,0 +1,195 @@
+{
+  "local": {
+    "queue": {
+      "band": {
+        "open": "進捗を開く",
+        "answer": "回答待ち {{count}}",
+        "failed": "失敗 {{count}}",
+        "running": "実行中 {{count}}",
+        "paused": "中断 {{count}}",
+        "waiting": "順番待ち {{count}}",
+        "waitingUnknown": "順番待ち 不明",
+        "blocked": "前工程待ち {{count}}",
+        "none": "実行はありません",
+        "approvalsUnreadable": "承認を読めません（更新が必要）",
+        "standby": "待機モード（{{time}} から）",
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります"
+      },
+      "groupNote": {
+        "ci_merge": "スロットを返して CI とマージを待つ実行と、マージの承認を待つものです。同時実行の上限に数えません"
+      },
+      "slots": "実行中 {{running}} / {{limit}}",
+      "slotsNoLimit": "実行中 {{running}}",
+      "over": "再開した Issue があるため、一時的に上限を超えています",
+      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、「着手前」に表示されます",
+      "approvalsUnreadable": "このセッションの NDF が返す計画の形のバージョンを読めないため、承認と問い合わせを表示できません。承認を待っているものがあるかもしれません。NDF か nd ランタイムを更新してください",
+      "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
+      "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
+      "beforeResume": "セッションを再開しました。次の読み取りまで、停止したときの状態を表示しています",
+      "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と順番待ちの Issue がここに出ます",
+      "position": "{{n}} 番目",
+      "releaseName": "リリース（{{name}}）",
+      "verifyOf": "{{issues}} の確認",
+      "received": "最終読み込み",
+      "reason": "理由: {{reason}}",
+      "result": {
+        "running": "実行中",
+        "queued": "順番待ち",
+        "blocked": "前工程待ち",
+        "locked": "ほかの PC が実行中",
+        "answered": "回答の送信待ち",
+        "asking": "判断待ち",
+        "approval_held": "承認の前（衝突などが直るのを待つ）",
+        "human_work": "マージ後の確認待ち",
+        "waiting_on": "着手の条件待ち",
+        "release": "リリースの判断待ち",
+        "stuck": "失敗",
+        "repeated": "同じ失敗が続いたため停止",
+        "auth_stopped": "認証切れで停止",
+        "escalated": "レフェリーが直せず停止",
+        "verifying": "確認待ち",
+        "done": "完了",
+        "lost": "中断",
+        "paused": "中断",
+        "skipped_closed": "クローズ済みのためスキップ",
+        "closed_after_stop": "止まった後に閉じた",
+        "closed": "Issue はクローズ済み"
+      },
+      "wait": {
+        "slot": "スロットが空けば開始",
+        "blocked_by": "前工程: {{issues}}",
+        "account_limit": "アカウントの上限待ち",
+        "auth": "再認証待ち",
+        "paused": "中断中",
+        "other_machine": "ほかの PC が実行中"
+      },
+      "holder": {
+        "plan": "計画への追加待ち",
+        "referee": "レフェリーが対応中",
+        "butler": "バトラーが対応中",
+        "organizer": "オーガナイザーが対応中"
+      },
+      "holderName": {
+        "plan": "計画",
+        "referee": "レフェリー",
+        "butler": "バトラー",
+        "organizer": "オーガナイザー"
+      },
+      "escalated": {
+        "todo": "あなたがすること",
+        "why": "人に回した理由",
+        "unhandled": "捌けなかった",
+        "unhandledNote": "バトラーとオーガナイザーへ頼みましたが、捌かれませんでした",
+        "history": "経過",
+        "asked": "{{who}}へ頼んだ"
+      },
+      "summary": {
+        "stoppedAt": "{{step}} で停止",
+        "blockedBy": "{{issues}} の完了を待っています",
+        "verifies_one": "確認 · {{count}} 件",
+        "verifies_other": "確認 · {{count}} 件",
+        "answer": "回答する",
+        "handle": "対処する"
+      },
+      "label": {
+        "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "{{name}} の状況（{{label}}）を開く"
+      },
+      "run": {
+        "holder": "受け持ち: {{who}}。次の時刻を過ぎても解決しなければ、「承認待ち・問い合わせ」に出ます:",
+        "back": "進捗へ戻る",
+        "tokens": "{{used}} トークン（ほかにキャッシュの読み取り {{cached}}）",
+        "cost": "費用",
+        "started": "開始日時",
+        "updated": "最終更新",
+        "step": "今の工程: {{step}}",
+        "stoppedStep": "停止した工程: {{step}}",
+        "steps": "工程",
+        "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを表示しています",
+        "stepsLoading": "工程ごとの経過を読み込んでいます。開いている間に、次の読み取りで出ます",
+        "output": "失敗した工程の出力の末尾",
+        "truncated": "（先頭部分は省略しています）",
+        "retries": "やり直し {{count}} 回",
+        "duration": "{{m}} 分 {{s}} 秒",
+        "pr": "PR #{{pr}}",
+        "notFound": "この実行は、このセッションにありません",
+        "place": "{{at}} / {{total}}",
+        "conditions": "確認すること",
+        "conditionsDone": "確認したら、Issue の本文でその条件の行を「- [x]」にするか、本文の「進行」に結果を書くと、済みになります",
+        "open": "詳細を開く"
+      },
+      "step": {
+        "done": "完了",
+        "running": "実行中",
+        "failed": "失敗",
+        "waiting": "承認待ち",
+        "pending": "未着手",
+        "skipped": "スキップ"
+      },
+      "card": {
+        "release": "リリース",
+        "verify": "マージ後の確認",
+        "ci_merge": "CI・マージ",
+        "develop": "開発",
+        "before": "着手前",
+        "failed": "失敗",
+        "elsewhere": "ほかの PC が実行中",
+        "paused": "中断",
+        "other": "そのほかの状態",
+        "done": "完了"
+      },
+      "cardEmpty": {
+        "develop": "開発している実行はありません",
+        "before": "順番を待つ Issue はありません"
+      },
+      "order": {
+        "handle": "{{name}} の並び順を変更",
+        "top": "先頭へ",
+        "up": "1 つ上へ",
+        "down": "1 つ下へ",
+        "menu": "{{name}} を動かす",
+        "scope": "並び順はリポジトリごとです。ほかのリポジトリの Issue の間へは動かせません",
+        "sending": "並び順を NDF へ渡しています",
+        "failed": "並び順を変更できなかったため、元の順に戻しました。理由: {{reason}}",
+        "unknown": "NDF から結果が届きませんでした"
+      },
+      "talk": {
+        "list": "AI の会話",
+        "judgeCard": "計画の判断の会話",
+        "judgeNote": "ndf supervisor が計画を判断した会話です。リポジトリごとに 1 つで、ほかの Issue の判断も入ります",
+        "form": {
+          "resume": "続ける会話",
+          "secretary": "常駐の会話",
+          "other": "会話（{{form}}）"
+        },
+        "steps": "工程: {{steps}}",
+        "live": "続いている",
+        "ended": "終了",
+        "open": "会話を読む",
+        "fallback": "今の形に替えた理由: {{reason}}",
+        "readOnly": "この会話は読むだけです。指示はセッションの会話で頼んでください",
+        "loading": "会話を読み込んでいます",
+        "offline": "PC がオンラインになると読み込みます",
+        "unsupported": "このバージョンの NDF は会話の履歴を返しません。NDF を更新すると読めます",
+        "fresh": "この工程は会話を残さない形で呼んだので、履歴はありません",
+        "freshSteps": "次の工程は会話を残さない形で呼んだので、履歴はありません: {{steps}}",
+        "gone": "会話の記録は {{at}} に消えました（終わってから 14 日残します）",
+        "goneNoTime": "会話の記録は消えました（終わってから 14 日残します）",
+        "outside": "会話の記録が決まった収集元の外にあるため、読みませんでした",
+        "notFound": "この会話は、今の進捗にありません",
+        "back": "戻る",
+        "flow": "実行の会話の履歴"
+      },
+      "held": "条件を待つ Issue {{count}}"
+    }
+  }
+}

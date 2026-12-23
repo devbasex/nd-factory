@@ -12,7 +12,7 @@ import { type ListedSession, listSessions, openNdfVersion } from "../src/screens
 import { createI18n } from "../src/i18n/context.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
-// 最初の画面（R2）と、枠のアカウント欄・下端の帯
+// 最初のページ（R2）と、枠のアカウント欄・下端の帯
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-describe("最初の画面（R2）", () => {
+describe("最初のページ（R2）", () => {
   it("最後に開いたセッションが今も一覧にあれば、その会話を開く", async () => {
     const { path } = show({ last: ROW as never });
     await settle();

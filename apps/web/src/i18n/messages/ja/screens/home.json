@@ -1,0 +1,10 @@
+{
+  "screens": {
+    "home": {
+      "choose": "一覧からセッションを選んでください",
+      "start": "まだセッションがありません。登録した PC で Claude Code を始めると、ここに出ます",
+      "register": "まだ PC がありません。PC を登録すると、その PC の Claude Code の会話がここに出ます",
+      "openMachines": "PC を登録する"
+    }
+  }
+}

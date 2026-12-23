@@ -1,5 +1,5 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { globalFlagCodec, noticeFlagMarkCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
@@ -9,13 +9,21 @@ import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { whenFlagOn } from "../../src/modules/saas/index.ts";
 import { bodyOf, newEnv, OWNER as MACHINE_OWNER, register } from "./machine-harness.ts";
-import { delegation, human, INC, MEMBER, OWNER, refusal, world } from "./world.ts";
+import { delegation, human, INC, MEMBER, OWNER, refusal, world as emptyWorld } from "./world.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
 
 // フィーチャートグルの読み出し（feature_flags.get）・Off の機能を断る部品・ハートビートの応答（#1750）。振り分けと本物のハンドラーを偽の表の上で動かす
 
-type World = ReturnType<typeof world>;
+type World = ReturnType<typeof emptyWorld>;
+
+// 通知のトグルの導入を終えた印
+const MARK = writeRow(noticeFlagMarkCodec, { schema_version: 1, incarnation: INC, introduced_at: AT });
+const world = (): World => {
+  const w = emptyWorld();
+  w.table.seed("saas", MARK);
+  return w;
+};
 
 const putGlobal = (w: World, name: string, on: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, on, updated_at: AT }));
 const putUser = (w: World, user_id: typeof OWNER, name: string, on: boolean) =>
@@ -26,7 +34,13 @@ const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.from
 
 describe("feature_flags.get", () => {
   it("値の無い環境では、定義のどのフラグも Off で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false });
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false });
+  });
+
+  it("導入の時の移行が済むまでは、値の無い通知のフラグを On とみなし、SaaS オーナーが決めた値はそのまま効く", async () => {
+    const w = emptyWorld();
+    putGlobal(w, "notice.slack", false);
+    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {
@@ -35,8 +49,8 @@ describe("feature_flags.get", () => {
     putGlobal(w, "notice.slack", true);
     putUser(w, OWNER, "notice.web_push", true);
     putUser(w, OWNER, "notice.slack", false);
-    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false });
-    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true });
+    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false, onboarding: false });
+    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true, onboarding: false });
   });
 
   it("返すのは名前と真偽だけで、ほかの利用者の On/Off と利用者の ID を含まない", async () => {
@@ -44,7 +58,7 @@ describe("feature_flags.get", () => {
     putUser(w, MEMBER, "notice.web_push", true);
     putUser(w, MEMBER, "unknown.flag", true);
     const result = await flagsOf(w);
-    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false });
+    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false, onboarding: false });
     for (const flag of result.flags) expect(Object.keys(flag).sort()).toEqual(["name", "on"]);
     expect(JSON.stringify(result)).not.toContain(MEMBER);
   });
@@ -64,6 +78,7 @@ describe("feature_flags.get", () => {
     expect(await flags.valuesFor(OWNER)).toEqual([
       { name: "notice.web_push", on: false },
       { name: "notice.slack", on: false },
+      { name: "onboarding", on: false },
     ]);
     expect(lines.join("\n")).toContain("フィーチャートグルの値を読めず");
   });
@@ -100,11 +115,13 @@ describe("whenFlagOn（Off の機能の操作を断る部品）", () => {
 describe("ハートビートの応答の feature_flags", () => {
   it("マシンの持ち主に効く値を、名前と真偽で載せる", async () => {
     const e = await newEnv();
+    e.table.seed("saas", MARK);
     e.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: MACHINE_OWNER, on: true, updated_at: AT }));
     const { response } = await register(e);
     expect(bodyOf(response)["feature_flags"]).toEqual([
       { name: "notice.web_push", on: true },
       { name: "notice.slack", on: false },
+      { name: "onboarding", on: false },
     ]);
   });
 

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { showDocumentList } from "./support/document-panel.ts";
+import { panelToggle } from "./support/panel.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -85,7 +86,7 @@ for (const width of [1024, 1280]) {
     // フォーカスの移動は履歴に積まない
     expect(await page.evaluate(() => history.length)).toBe(before);
     // 会話から進捗を開いても、どのパネルも窓の外へはみ出さない
-    await page.getByRole("button", { name: "補助パネル", exact: true }).click();
+    await panelToggle(page).click();
     await expect(page.locator(".nd-panel")).toBeVisible();
     const panel = await boxOf(page, ".nd-panel");
     expect(Math.round(panel.x + panel.width)).toBeLessThanOrEqual(width);

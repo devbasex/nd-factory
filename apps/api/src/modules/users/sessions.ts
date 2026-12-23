@@ -39,7 +39,7 @@ export const sessionsCreateHandler =
       }
       const userId = newId("usr", deps.clock);
       const nowIso = deps.clock.iso();
-      // その環境で最初に作られた利用者なら、同じトランザクションで最初の SaaS オーナーにする（既に利用者の居る環境では付けず、導入の時の移行に任せる）
+      // 利用者の居ない環境で最初に作られた利用者なら、同じトランザクションで最初の SaaS オーナーにする（移行をまだ流していない環境では付けず、移行に任せる）
       const saas = (await deps.saasOwners?.first(ctx.db, userId, nowIso)) ?? { writes: [], changes: [] };
       deps.log?.info("サインインを処理した", { result: "first" });
       return {

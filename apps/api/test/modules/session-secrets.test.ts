@@ -9,6 +9,7 @@ import type { Principal } from "@nd-factory/core/auth";
 import { createLogger } from "@nd-factory/core/log";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
+import { readSecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { sessionInstructions, sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
@@ -352,6 +353,47 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     await give(v, [config]);
     await placed(v, 1);
     expect((await notices(v))[0]?.text).not.toContain("入れられませんでした");
+  });
+
+  it("一度外れたシークレットを渡し直すと、AI への文には名前と用途が載り、人に見せるものは無い。新しいものと一緒なら、新しいものだけを見せる（#2032）", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1", { delivery: "ask", description: "本番の読み取り用" });
+    const other = await w.secret("project", "ACME_OTHER", "other-value-1", { delivery: "ask" });
+    live(w, first);
+    conversation(w, "organizer");
+    // 渡す組から外して再開し、動いている状態に戻す。知らせた記録は残る
+    const resumedWithout = (generation: number) => {
+      const before = row(w)!;
+      w.session({ secret_ids: [first as never], live_secrets: true, generation, secrets_revision: before["secrets_revision"] as number, secrets_placed: { revision: before["secrets_revision"] as number, secret_ids: [first as never] }, secrets_noticed: before["secrets_noticed"] as never });
+    };
+    const texts = async () => (await notices(w)).map(({ text }) => text);
+    await give(w, [added]);
+    await placed(w, 1);
+    expect((await texts()).map(readSecretsNotice)).toEqual([{ names: ["ACME_PROD"], missing: [] }]);
+
+    resumedWithout(2);
+    await give(w, [added]);
+    expect(await placed(w, 2, 2)).toEqual(["recorded"]);
+    const again = (await texts()).filter((text) => readSecretsNotice(text)?.names.length === 0);
+    expect(again).toHaveLength(1);
+    expect(again[0]).toContain("ACME_PROD（環境変数）: 本番の読み取り用");
+
+    resumedWithout(3);
+    await give(w, [added, other]);
+    await placed(w, 3, 3);
+    expect((await texts()).map((text) => readSecretsNotice(text)?.names)).toContainEqual(["ACME_OTHER"]);
+    expect(JSON.stringify([w.table.rows("local"), audits(w)])).not.toMatch(/prod-value-1|other-value-1/);
+  });
+
+  it("知らせる会話が無ければ、知らせたことにしない", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1");
+    live(w, first);
+    await give(w, [added]);
+    expect(await placed(w, 1)).toEqual(["recorded"]);
+    expect(row(w)).not.toHaveProperty("secrets_noticed");
   });
 
   it("置いた後にまた足していれば、その知らせは受けず、次に届けた組で足したものをまとめて知らせる。バトラーのいないセッションはオーガナイザーだけ", async () => {

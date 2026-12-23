@@ -23,7 +23,7 @@ const { human: humanItem } = ownedBy("#974");
 const { human: humanOrder } = ownedBy("#1580");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
-// F43: テーマの画面での相談と「文書に書く」（#819）。push していない差分を読む
+// F43: テーマのページでの相談と「文書に書く」（#819）。push していない差分を読む
 const { read: readDiff } = ownedBy("#819");
 // F43: 相談から既存のプロジェクトへ伝える（#821）。人が読んだ文だけを、本人の GitHub のログインで Issue にする
 const { human: humanHand } = ownedBy("#821");
@@ -42,7 +42,7 @@ const sessionContainer = z.strictObject({
   branch: branchName.nullable(),
   // セッションの名前。人が決めなければ、始めたときに付けた名前（リポジトリの名前と始めた時刻）。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
   name: sessionName.nullable(),
-  // 短いセッション ID の番号（画面と会話では S<番号>）。持ち主ごとの連番で変わらない。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
+  // 短いセッション ID の番号（フロントと会話では S<番号>）。持ち主ごとの連番で変わらない。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
   short_id: sessionNumber.nullable(),
   // マシンがクローンして確かめた、NDF の設定の有無とブランチ。まだ知らせていなければ null
   repository_facts: repositoryFacts.nullable(),
@@ -65,9 +65,9 @@ const sessionContainer = z.strictObject({
   standby_at: at.optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
-  // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
+  // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせる
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
-  // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「画面」）
+  // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「フロント」）
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージ（主リポジトリの .ndf/session.Dockerfile）を用意できず、共通のイメージで始めた理由。
   // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
@@ -256,9 +256,9 @@ const force = z.literal(true).optional();
 const STOP_FIELDS = z.strictObject({ force });
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional(), force });
 
-// 実行 1 つを指す。updated_at は画面が見せた最終更新で、その後に動いていれば断る
+// 実行 1 つを指す。updated_at はフロントが見せた最終更新で、その後に動いていれば断る
 const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: at });
-// 実行の無いキューの項目 1 つを指す。repo・name はキューの項目の値、reason は画面が見せた理由で、理由が変われば新しい失敗として、また出す
+// 実行の無いキューの項目 1 つを指す。repo・name はキューの項目の値、reason はフロントが見せた理由で、理由が変われば新しい失敗として、また出す
 const QUEUE_ITEM = z.strictObject({ ...TARGET, repo: dismissedItem.shape.repo, name: dismissedItem.shape.name, reason: dismissedItem.shape.reason });
 
 const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionContainerState }));
@@ -277,7 +277,10 @@ const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
-const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
+// 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
+const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;
+
+const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
 // ticket は 60 秒で切れ、エディターのパネルが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
@@ -305,7 +308,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     rowId: "session_id",
     examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING])], after: { "session_containers.create": CREATED } },
   }),
-  // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、画面が詳細を開いている実行で、人が読むと、
+  // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、フロントが詳細を開いている実行で、人が読むと、
   // nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
   readQueue("session_queues.list", ["F31"], {
     item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), run: queueRunTarget.optional() }),
@@ -399,7 +402,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     examples: { normal: [target(1, "running")], edge: [] },
   }),
-  // 実行の記録・Issue・PR は変えない。画面が見せたものと違う理由で止まれば、また出る
+  // 実行の記録・Issue・PR は変えない。フロントが見せたものと違う理由で止まれば、また出る
   humanItem("session_queue_items.dismiss", ["F31"], "session_containers.list", {}, {
     item: QUEUE_ITEM,
     sameTarget: ["session_id", "repo", "name"],
@@ -430,7 +433,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   }),
   // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
   // diff_changed は、最後に届いた差分のコミットが commit と違う（読み直しを求める）。diff_behind は、GitHub のブランチが差分の元より先へ進んだ（取り込んで作り直す）。
-  // diff_incomplete は、差分が大きすぎて画面に全部を出せていない
+  // diff_incomplete は、差分が大きすぎてフロントに全部を出せていない
   humanConsult("consultations.push", ["F43"], "session_containers.list", {}, {
     item: z.strictObject({ ...TARGET, commit: commitSha }),
     sameTarget: ["session_id"],

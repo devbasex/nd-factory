@@ -336,6 +336,24 @@ describe("始める・停止・再開・削除", () => {
       expect(await m.state()).toMatchObject({ sessions: [{ state: "running" }] });
     });
 
+    it.each([
+      ["支度の途中", false],
+      ["コンテナを止めた後、知らせる前", true],
+    ])("再起動の%sに nd ランタイムが起き直しても、渡り直した停止の指示を終えて知らせ、続く始める指示で動き出す（#1908）", async (_name, halted) => {
+      const docker = fakeDocker();
+      const before = manager(holdStop(docker).held);
+      await process(before, instruction());
+      // 前の nd ランタイムは、止まった知らせを送らずに消える（止める手順の終わりを受け取らない）
+      before.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      if (halted) (docker.containers.get(NAMES.container) as Made).running = false;
+
+      const after = manager(docker);
+      expect(await process(after, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+      expect(await process(after, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      expect(await after.state()).toMatchObject({ sessions: [{ state: "running" }] });
+    });
+
     it("支度の間に強制の停止へ切り替えたら、支度を打ち切って強制で止める", async () => {
       const docker = fakeDocker();
       const { held, release } = holdStop(docker);
@@ -2186,7 +2204,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
-  it("画面が詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
+  it("フロントが詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
     const docker = fakeDocker();
@@ -2308,7 +2326,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats.at(-1)?.reports).toBeUndefined();
   });
 
-  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、画面の回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
+  it("コンテナの中の会話が ndf ask で出した質問を、依頼の資料として送り、フロントの回答をコンテナの中で ndf ask answer で渡す（#629）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
     const docker = fakeDocker();
@@ -2659,6 +2677,34 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     const before = docker.calls.length;
     expect(await process(m, mission({ kind: "push", generation: 3, commit: COMMIT }))).toMatchObject([{ kind: "failed", step: "push", problem: { code: "push_conflict" } }]);
     expect(docker.calls.slice(before).filter((c) => c.includes("consult-import")).map((c) => c.slice(-2))).toEqual([["acme/notes", BRANCH]]);
+  });
+
+  it("ミッションのセッションにだけ、シナリオの定義を Claude Code の起動の前に root で読むだけで置き、ほかの相談では消す（#1813）", async () => {
+    const FILE = "/opt/nd-session/onboarding.json";
+    const claudeAt = (docker: FakeDocker) => docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+    const docker = fakeDocker();
+    const mission = consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    expect((await process(manager(docker), mission))[0]?.kind).toBe("running");
+    const at = docker.calls.findIndex((c) => c.includes(FILE));
+    expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+    expect(docker.calls[at]?.join(" ")).toContain("644");
+    const placed = JSON.parse(docker.inputs.find((c) => c.args.includes(FILE))?.input ?? "") as { scenarios: { id: string }[] };
+    expect(placed.scenarios.map((s) => s.id)).toEqual(["browser-game", "phone-game", "free"]);
+    expect(at).toBeLessThan(claudeAt(docker));
+
+    const other = fakeDocker();
+    expect((await process(manager(other), consulting()))[0]?.kind).toBe("running");
+    expect(other.calls.filter((c) => c.includes(FILE))).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", FILE]]);
+  });
+
+  it("シナリオの定義を置けなければ記録に残し、ミッションのセッションは始める", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("/opt/nd-session/onboarding.json") ? bad(1, "") : await docker.runner(args, opts));
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const mission = consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    expect((await process(m, mission))[0]?.kind).toBe("running");
+    expect(problems).toContain("onboarding_not_placed");
   });
 
   it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
@@ -3184,15 +3230,15 @@ describe("session.sh", () => {
   /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く。
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
   const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
-  /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
-  const spawned = async ({ more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<Spawned> => {
+  /** 版 `version` を答える偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
+  const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
     for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
     await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
     // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
     const ndf = `#!/bin/sh
 case "$1 $2" in
-"relay context") echo '{"metrics":{"limit":350000}}' ;;
+"--version ") echo "ndf ${version}" ;;
 ${relaySpawn()}
 "relay account") echo '{"items":[{}]}' ;;
 "relay ls") echo '{"items":[]}' ;;
@@ -3409,20 +3455,37 @@ esac
       const butler = (await spawnedAs("butler")) as Spawned;
       expect((await readFile(join(root, "order"), "utf8")).split("\n").filter((line) => line !== "")).toEqual(["session", "butler"]);
       expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
-      // セッションの案内（画面の文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
+      // セッションの案内（フロントの文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
       expect(split(butler).guide.startsWith(split(organizer).guide)).toBe(true);
       for (const part of [BUTLER_HEAD, /nd-approvals answer・escalate・withdraw/, /butler-<リポジトリ名>\.md/, /session_id から ~\/\.claude\/projects\/\*\/<session_id>\.jsonl/, /ndf ask で人に問う/]) expect(split(butler).guide).toMatch(part);
       expect(split(organizer).guide).not.toContain(BUTLER_HEAD);
     });
 
-    it("start: オーガナイザーとバトラーに、通常の自動要約の動く量（約 36.7 万）より小さい同じ運用上限を渡す（#810・#1900）", async () => {
-      expect((await spawned()).limit).toBe("350000");
-      expect((await spawnedAs("butler"))?.limit).toBe("350000");
+    it("start: オーガナイザーとバトラーに、通常の自動要約の動く量より小さい同じ運用上限を渡す（#810・#1900）", async () => {
+      expect((await spawned()).limit).toBe("450000");
+      expect((await spawnedAs("butler"))?.limit).toBe("450000");
+    });
+
+    it.each([
+      ["12.6.10", "350000"],
+      ["12.7.0", "450000"],
+      ["12.10.0", "450000"],
+      ["13.0.0", "450000"],
+      ["", "350000"],
+    ])("start: NDF の版が「%s」なら運用上限は %s。自動要約の窓を渡さない版と、版を読めないときは上げない（#1958）", async (version, limit) => {
+      expect((await spawned({ version })).limit).toBe(limit);
+      expect((await spawnedAs("butler"))?.limit).toBe(limit);
+    });
+
+    it("start: 前の版で起こした tmux のサーバーに 350,000 が残っていても、新しく起こす会話は 450,000 になる（#1900・#1958）", async () => {
+      await writeFile(join(root, "server-limit"), "350000");
+      expect((await spawned()).limit).toBe("450000");
+      expect((await spawnedAs("butler"))?.limit).toBe("450000");
     });
 
     it("バトラーが先に立っても、後に立つオーガナイザーの運用上限は変わらない（#1900）", async () => {
       expect(await keep([organizerRow(false)])).toBe(0);
-      expect((await spawned()).limit).toBe("350000");
+      expect((await spawned()).limit).toBe("450000");
       expect((await readFile(join(root, "order"), "utf8")).split("\n")[0]).toBe("butler");
     });
 
@@ -3451,7 +3514,7 @@ esac
       const bin = join(root, "bin");
       for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
       if (saved !== null) await writeFile(join(root, ".nd", "consultation"), saved);
-      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n"--version ") echo "ndf 12.7.0" ;;\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
       return await new Promise((resolve) => execFile("bash", [script, "butler"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error) => resolve(error === null ? 0 : Number(error.code))));
     };
@@ -3466,7 +3529,7 @@ esac
       const butler = (await spawnedAs("butler")) as Spawned;
       expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
       expect(split(butler).guide).toContain(BUTLER_HEAD);
-      expect(butler.limit).toBe("350000");
+      expect(butler.limit).toBe("450000");
       expect(await spawnedAs("session")).toBeNull();
     });
 
@@ -3529,7 +3592,7 @@ esac
     ["再開するとき", "--resume", []],
     ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
     ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
-  ])("start: 許可の確かめを外して起動し（#1126）、画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
+  ])("start: 許可の確かめを外して起動し（#1126）、フロントから送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
     if (how === "--resume") {
       const projects = join(root, ".claude", "projects", "web");
       await mkdir(projects, { recursive: true });
@@ -3589,7 +3652,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
 
   describe("claude の入口: 会話を切り替える中継が古い案内を渡しても、今の案内で起動する（#1099）", () => {
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
+    // 前の版の案内。1 行目だけが今の版と同じで、フロントの文の扱いが無い
     const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
     const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
@@ -3792,6 +3855,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
 echo "$*" >> "${root}/ndf.log"
 [ "$1 $3" != "run --detach" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/run-limit"
 case "$*" in
+"--version") echo "ndf 12.7.0" ;;
 "run --status") if [ -e "${root}/halted" ]; then echo '${runs("stopped_by_user")}'; else echo '${runs("running")}'; fi ;;
 "${known} --status") echo '${queue}' ;;
 "${unknown} "*) exit 2 ;;
@@ -3806,7 +3870,7 @@ esac
     const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
     expect(log.filter((line) => line.startsWith("run") && line !== "run --status")).toEqual(["run --stop 567", "run 567 --detach"]);
     // 工程の AI の運用上限も、オーガナイザーと同じ（#1900）
-    expect(await readFile(join(root, "run-limit"), "utf8")).toBe("350000");
+    expect(await readFile(join(root, "run-limit"), "utf8")).toBe("450000");
     // 先に人が止めていた #9 は残さない
     expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
     // 止める前に番号を書いてあり、印を残した後に消す（#886）
@@ -4045,7 +4109,7 @@ esac
       expect(await has("fetched")).toBe(false);
     });
 
-    it("Claude アカウントは ndf relay account list の oauth と API キーの行を、同じ順で、画面に出す項目だけにして出す（#1238）", async () => {
+    it("Claude アカウントは ndf relay account list の oauth と API キーの行を、同じ順で、フロントに出す項目だけにして出す（#1238）", async () => {
       const row = { name: "main", kind: "oauth", email: "ops@example.com", org_name: "acme", state: "使える", percent: 10, five_hour: 10, seven_day: 5, five_hour_resets_at: "2026-12-18T05:00:00+00:00", seven_day_resets_at: null, pinned: true, fetched_at: "2026-12-18T00:00:00+00:00", error: null };
       const list = JSON.stringify({
         items: [

@@ -30,7 +30,7 @@ const placeRow = z.strictObject({
   removed_at: at.nullable(),
 });
 
-// 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
+// 手元のマシンの 1 行（R14 のページのマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
 // オフラインは最後のハートビートの時刻から導く（保存する状態ではない）。止めた理由は止めたマシンだけが持つ
 const machineRow = z.strictObject({
   machine_id: idOf("mch"),
@@ -82,14 +82,14 @@ const machineRow = z.strictObject({
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
-  // 最後のハートビートの値。開発コンテナの会話への画面からの送信と回答を、PC で許しているか（#794）
+  // 最後のハートビートの値。開発コンテナの会話へのフロントからの送信と回答を、PC で許しているか（#794）
   dev_container_input: z.boolean(),
   // 会話の文に添えた画像を受け取れる版の nd ランタイムか
   input_images: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
-  // supported は、この PC の版が画面の操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
+  // supported は、この PC の版がフロントの操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
   runtime_update: z.strictObject({
     available_version: z.string().min(1).max(64).nullable(),
     supported: z.boolean(),
@@ -220,7 +220,7 @@ export const MACHINE_OPERATIONS = [
       edge: [],
     },
   }),
-  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("machines.delete", ["F18"], "machines.list", IDEMPOTENT, {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
@@ -228,7 +228,7 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す
+  // 反映先を持たない。フロントは確定の後に読み直す
   humanTeams("machine_teams.update", ["F35"], "machines.list", {}, {
     fields: TEAM_FIELDS,
     item: itemWith(TEAM_FIELDS, { machine_id: idOf("mch"), team_id: idOf("team") }),
@@ -236,7 +236,7 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled_team_ids: z.array(idOf("team")) })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled_team_ids: [] } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
+  // 反映先を持たない。フロントは確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
   humanConcurrency("machine_concurrency.update", ["F35"], "machines.list", {}, {
     fields: CONCURRENCY_FIELDS,
     item: itemWith(CONCURRENCY_FIELDS, { machine_id: idOf("mch") }),

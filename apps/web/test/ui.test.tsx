@@ -70,6 +70,21 @@ describe("枠", () => {
     expect(header.querySelector('[data-nav="list"]')?.getAttribute("href")).toBe("/");
     expect(render(frame({ newSession: <button type="button">新しいセッション</button> })).host.querySelector(".nd-header")?.textContent).not.toContain("新しいセッション");
   });
+
+  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）
+  it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
+    const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
+    const drawn = (focus: "talk" | "settings") => {
+      const { host } = render(frame({ banner: <p>知らせ</p>, sideControls: <p>開閉</p>, settings: settings(focus) }));
+      return {
+        side: host.querySelector("#side")?.textContent,
+        divider: host.querySelector("#side [role=separator]")?.getAttribute("aria-valuenow"),
+        bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
+      };
+    };
+    expect(drawn("talk")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
+    expect(drawn("settings")).toEqual({ side: "開閉一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
+  });
 });
 
 describe("押すと開く面", () => {
@@ -450,14 +465,14 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub とルートマップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
   });
 
-  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+  it("フロントと同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
     const markdown = "[別](https://example.com/approvals)";
     expect(body(markdown).querySelector("a")).toBeNull();
     expect(body(markdown).textContent).toContain("別");

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-// 端末のデータベース（IndexedDB の nd-device）を、画面の外から読む e2e の部品
+// 端末のデータベース（IndexedDB の nd-device）を、フロントの外から読む e2e の部品
 
 /** 端末のデータベースにある写しの種類（写しごとに 1 つ）。データベースか保存先がまだ無ければ空 */
 export const snapshotKinds = (page: Page): Promise<string[]> =>

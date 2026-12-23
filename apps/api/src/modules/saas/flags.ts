@@ -1,5 +1,5 @@
-import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, type EvaluatedFlag, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
-import { FLAGS_PK, globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, NOTICE_FLAGS, type EvaluatedFlag, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import { FLAG_MARK_SK_PREFIX, FLAGS_PK, globalFlagCodec, noticeFlagMarkCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import { decideFlag } from "@nd-factory/core/feature-flags";
@@ -13,18 +13,23 @@ import { loadAll } from "../projects/rows.ts";
 // 読んだ値を関数の記憶に置く長さ。変えてから効くまで最大でこの長さ
 export const FLAG_CACHE_MS = 30_000;
 
-// db-saas の値。全体の値と、利用者ごとの値
+// db-saas の値。全体の値と、利用者ごとの値と、通知のトグルの導入を終えるまでの値
 type FlagTable = {
   readonly global: ReadonlyMap<string, boolean>;
   readonly users: ReadonlyMap<string, ReadonlyMap<string, boolean>>;
+  readonly introduction: ReadonlyMap<string, boolean>;
 };
 
-// 区切り FLAGS を強整合で読む。形の合わない行があれば投げる（評価は既定値の Off になる）
+// 導入の時の移行が済むまでの通知のフラグの値（rows/saas.ts の noticeFlagMarkRow）
+const BEFORE_INTRODUCTION: ReadonlyMap<string, boolean> = new Map(Object.values(NOTICE_FLAGS).map((name) => [name, true]));
+
+// 区切り FLAGS を強整合で読む。印を先に読む。移行は利用者の値の後に印を書くので、印があれば、後から読む利用者の値はそろっている。形の合わない行があれば投げる（評価は既定値の Off になる）
 async function readFlagTable(db: Db): Promise<FlagTable> {
+  const marks = await loadAll(db, noticeFlagMarkCodec, FLAGS_PK, FLAG_MARK_SK_PREFIX, "saas");
   const [globals, users] = await Promise.all([loadAll(db, globalFlagCodec, FLAGS_PK, "GLOBAL#", "saas"), loadAll(db, userFlagCodec, FLAGS_PK, "USER#", "saas")]);
   const byUser = new Map<string, Map<string, boolean>>();
   for (const { row } of users) byUser.set(row.user_id, (byUser.get(row.user_id) ?? new Map<string, boolean>()).set(row.name, row.on));
-  return { global: new Map(globals.map(({ row }) => [row.name, row.on])), users: byUser };
+  return { global: new Map(globals.map(({ row }) => [row.name, row.on])), users: byUser, introduction: marks.length === 0 ? BEFORE_INTRODUCTION : new Map() };
 }
 
 // 読んだ値を ttlMs の間だけ使い回す。同時の評価は読みかけの 1 回を待つ。読めなかった回は置かず、次の評価で読み直す
@@ -53,7 +58,7 @@ function saasFlagProvider(read: () => Promise<FlagTable>): Provider {
     resolveBooleanEvaluation: async (flagKey: string, _defaultValue: boolean, context: EvaluationContext): Promise<ResolutionDetails<boolean>> => {
       const table = await read();
       const user = context.targetingKey === undefined ? undefined : table.users.get(context.targetingKey);
-      return { value: decideFlag(flagKey, { ...(user === undefined ? {} : { user }), global: table.global }), reason: StandardResolutionReasons.TARGETING_MATCH };
+      return { value: decideFlag(flagKey, { ...(user === undefined ? {} : { user }), global: table.global, introduction: table.introduction }), reason: StandardResolutionReasons.TARGETING_MATCH };
     },
     resolveStringEvaluation: typeMismatch,
     resolveNumberEvaluation: typeMismatch,

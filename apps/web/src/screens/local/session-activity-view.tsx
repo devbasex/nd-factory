@@ -1,9 +1,9 @@
 import type { Clock } from "@nd-factory/core/clock";
 import { useEffect, useRef } from "react";
-import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDuration, formatRelative } from "../../i18n/format.ts";
 import { type Activity, activityOf, type ActivitySource, shortTokens } from "./session-activity.ts";
+import { SearchLink } from "../shared/place.tsx";
 import { useTicker } from "../shared/poll.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の描き方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）
@@ -93,9 +93,9 @@ function Line({ activity, now, queueSearch, onOpenQueue }: { activity: Exclude<A
     </>
   );
   return works !== null ? (
-    <Link to={{ search: queueSearch }} onClick={onOpenQueue}>
+    <SearchLink search={queueSearch} onClick={onOpenQueue}>
       {body}
-    </Link>
+    </SearchLink>
   ) : (
     <p>{body}</p>
   );

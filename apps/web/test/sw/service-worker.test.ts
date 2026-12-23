@@ -83,7 +83,7 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("first");
   });
 
-  it("オフラインでは画面の URL に保存した殻を返し、API は保存から返さない", async () => {
+  it("オフラインではページの URL に保存した殻を返し、API は保存から返さない", async () => {
     let up = true;
     const sw = await load((path) => (up ? online("first")(path) : offline()));
     await sw.lifecycle("install");
@@ -141,7 +141,7 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("running");
   });
 
-  it("画面が切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
+  it("フロントが切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
     const quiet = await load(online("first"));
     await quiet.lifecycle("install");
     await quiet.lifecycle("activate");
@@ -174,7 +174,7 @@ describe("Service Worker", () => {
     const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
     await press(url);
     expect(sw.calls).toEqual(["close", `open ${url}`]);
-    // 画面の外の URL は開かない
+    // フロントの外の URL は開かない
     await press("https://example.com/");
     expect(sw.calls).toEqual(["close", `open ${url}`, "close"]);
   });

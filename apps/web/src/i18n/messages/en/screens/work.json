@@ -1,0 +1,92 @@
+{
+  "screens": {
+    "work": {
+      "teamName": "ndf-home",
+      "home": {
+        "title": "Create ndf-home",
+        "name": "Repository name",
+        "nameNote": "It is created as a private repository under your account. You can keep using it even if you rename it on GitHub later",
+        "create": "Create on GitHub",
+        "unmarked": "{{repository}} exists but has no ndf-home mark (ndf-home.json). nd-factory does not write to unrelated repositories, so create one with another name",
+        "connectLead": "{{repository}} has the ndf-home mark. It was used on another server. Connect it instead of creating a new one",
+        "connect": "Connect",
+        "adoptLead": "{{repository}} is empty. Use it as your ndf-home?",
+        "adopt": "Use as is",
+        "existing": "Choose an existing repository"
+      },
+      "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
+      "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
+      "start": "Start registration",
+      "started": "Created the team \"ndf-home\" for you alone",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub",
+      "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
+      "choose": "ndf-home repository",
+      "notPrivate": "Not private, so it cannot be registered",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "full": "At least {{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "unknown": "We could not check how many people can read this repository on GitHub. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "register": "Register",
+      "registered": "Registered your ndf-home repository",
+      "failed": "Something went wrong. Wait a moment and try again",
+      "exposed": "{{repository}} is no longer private on GitHub. Other people can read its documents",
+      "exposedOpen": "Open its GitHub settings",
+      "themes": "Themes",
+      "noThemes": "There are no themes yet. Put a theme.md in a folder to make that folder a theme",
+      "themesOmitted": "Showing up to 100 themes. There are {{omitted}} more",
+      "folders": "Folders that are not themes yet",
+      "folderRoot": "(top of the repository)",
+      "folderDocuments": "Documents: {{documents}}",
+      "foldersOmitted": "There are {{omitted}} more folders",
+      "truncated": "GitHub returned only part of the file list because there are many files. Some themes and folders are not shown",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "done": "Done"
+      },
+      "latest": "Last decision: {{text}}",
+      "next": "Next to think about: {{text}}",
+      "updated": "Last updated",
+      "problem": {
+        "id_missing": "theme.md has no valid ID, so this cannot be opened as a theme",
+        "id_duplicated": "This ID is used twice. Give it a different ID from the theme.md in the other folder"
+      },
+      "openFile": "Read theme.md as a document",
+      "back": "All themes",
+      "sections": {
+        "aim": "Aim",
+        "decisions": "Decisions and reasons",
+        "undecided": "Not decided yet",
+        "next": "Next to think about",
+        "handed": "Handed over"
+      },
+      "nothing": "Nothing yet",
+      "noHeading": "Notes",
+      "documents": "Documents",
+      "noDocuments": "This theme has no documents yet",
+      "documentsOmitted": "There are {{omitted}} more documents",
+      "material": "Show one line of material to think about per day on the start page of mission sessions (this device)",
+      "mission": {
+        "continue": "Continue with this theme",
+        "continuePrompt": "Let us continue the theme \"{{name}}\" ({{path}}). Read theme.md and the documents in the same folder before you start",
+        "makeTheme": "Make a theme",
+        "makeThemePrompt": "Make the folder {{folder}} a theme. Read the documents in it and draft theme.md",
+        "begin": "Start thinking",
+        "beginLead": "Give it a short name to start a mission session. The AI creates the theme folder and theme.md and writes them to ndf-home through a pull request",
+        "name": "Short name",
+        "beginStart": "Start thinking",
+        "beginPrompt": "I want to start thinking about \"{{name}}\" as a new theme. Create a folder under themes/ and first decide the aim with me",
+        "machine": "PC to use",
+        "machines": "Open PC settings",
+        "noMachine": "No PC can run a mission session.",
+        "started": "Started preparing the mission session",
+        "failed": "Could not start the mission session. Wait a while and try again"
+      }
+    }
+  }
+}

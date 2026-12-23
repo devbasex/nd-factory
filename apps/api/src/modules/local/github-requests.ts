@@ -1,6 +1,6 @@
 import type { GithubAsk, GithubRequestsRequest, GithubRequestsResponse, GithubSend, GithubSendResult } from "@nd-factory/contracts/machine-endpoint";
 import { GITHUB_ASK_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
-import { GITHUB_REQUEST_TTL_SECONDS, type GithubPublication, githubRequestCodec, githubRequestKey, type GithubRequestRow, type GithubVisibility, type LocalSessionRow, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { GITHUB_REQUEST_TTL_SECONDS, type GithubPublication, githubRequestCodec, githubRequestKey, type GithubRequestRow, type GithubVisibility, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -12,7 +12,7 @@ import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
-import { isExpired, readSessions } from "./rows.ts";
+import { isExpired, type ListedSessionRow, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -158,8 +158,8 @@ const samePublication = (a: GithubPublication | null, b: GithubPublication | nul
 const isAsked = (rows: readonly GithubRequestRow[], ask: GithubAsk): boolean =>
   rows.some((row) => row.session_id === ask.session_id && row.repository_id === ask.repository_id && row.state !== "failed" && samePublication(row.publication, ask.publication));
 
-/** 依頼を受けるセッション。動いているミッションのセッションだけ */
-const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
+/** 依頼と、別のセッションへの文を受けるセッション。動いているミッションのセッションだけ */
+export const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
 
 /** 依頼と、出した結果を行に書き、答えを渡す。grants は今効いている許可の全部、publications は初めて渡す、本人が確定した文 */
 export async function githubRequestsUpdate(db: Db, machine: Pick<MachineRow, "machine_id">, request: GithubRequestsRequest, nowMs: number, notice: GithubNotice): Promise<Omit<GithubRequestsResponse, "request_interval_seconds">> {
@@ -203,7 +203,7 @@ async function recordResult(rows: GithubRequestRow[], result: GithubSendResult, 
   rows[at] = (await write(row, { state: result.problem === null ? "sent" : "failed", url: result.url, problem: result.problem })) ?? row;
 }
 
-type Settling = { readonly machineId: Id<"mch">; readonly sessions: readonly LocalSessionRow[]; readonly notice: GithubNotice; readonly nowMs: number };
+type Settling = { readonly machineId: Id<"mch">; readonly sessions: readonly ListedSessionRow[]; readonly notice: GithubNotice; readonly nowMs: number };
 
 /** 行を書き換え、決まったことを会話へ 1 行で知らせる。並んだ答えに外れたら null（次の回に渡す） */
 async function settle(db: Db, { machineId, sessions, notice, nowMs }: Settling, row: GithubRequestRow, set: Partial<GithubRequestRow>): Promise<GithubRequestRow | null> {
