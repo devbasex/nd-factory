@@ -4245,8 +4245,36 @@
         "status": 409
       },
       {
+        "code": "ndf_setting_not_allowed",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_invalid",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_changed",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_not_read",
+        "status": 409
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "repository_in_project",
+        "status": 409
+      },
+      {
         "code": "not_copyable",
         "status": 400
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
       }
     ],
 

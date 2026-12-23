@@ -1,11 +1,10 @@
 import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
-import { DIGEST_HOURS_DEFAULT } from "@nd-factory/contracts/rows/notices";
 import { SETTINGS_BACKUP_PATHS, type SettingsBackupFile, type SettingsBackupItem, type SettingsBackupRefusal, type SettingsBackupStamp, writeSettingsBackup } from "@nd-factory/contracts/settings-backup";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { readUserSettings } from "../local/ndf-setting-changes.ts";
-import { destinationsOf } from "../notices/deliver.ts";
+import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { secretRowsOf } from "../secrets/delivery.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
@@ -38,9 +37,7 @@ async function notifications(db: Db, userId: string): Promise<SettingsBackupItem
   const found = (await destinationsOf(db, userId)).map(({ row }) => ({
     key: "notification" as const,
     kind: row.kind,
-    show_details: row.show_details ?? false,
-    digest: row.digest ?? false,
-    digest_hours: row.digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+    ...receivingOf(row),
   }));
   return byKey([...new Map(found.map((item) => [JSON.stringify(item), item])).values()], (item) => JSON.stringify(item));
 }

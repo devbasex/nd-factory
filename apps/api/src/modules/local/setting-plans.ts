@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { CurrentSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type ImportSettingChange, importSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
+import { importRefusal } from "@nd-factory/contracts/settings-backup";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -13,6 +15,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
+import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, reservedReasonOf } from "../projects/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
@@ -21,10 +24,12 @@ import { profileOf } from "../users/profile.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine, readInputs } from "./inputs.ts";
+import { readUserSettings } from "./ndf-setting-changes.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
 
 // 設定の案の受け取り・読み出し・確定・元に戻す（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
+// 設定の控えの取り込みの案（detail/settings-backup.md の「取り込みの案」）は、どのセッションにも結ばない同じ行で、同じ確定を通す。
 // 設定ごとの書き込みは持たず、フロントがふだん呼ぶ操作を本人の権限で呼ぶ（I14・I46）。案を受けるときは、確定なしで変えるもののほかは、その書き込みを捨てて断る理由だけを見る。案の中身（名前など）は、ログにも操作の記録にも出さない
 
 type Values = SettingPlanChange["before"];
@@ -78,8 +83,15 @@ const markWrite = (read: Loaded<SettingPlanRow>, next: SettingPlanRow, clock: Cl
 
 const isTransfer = ({ changes }: Pick<SettingPlanRow, "changes">): boolean => changes.some(({ change }) => change.kind === "secret_transfer");
 
-/** 案の行を作る書き込み。確定を待つ案は、同じセッションの、何も確定していない前の案を置き換える。PC から転送の案とほかの設定の案は、互いに置き換えない */
-export async function planWrites(db: Db, clock: Clock, plan: Pick<SettingPlanRow, "user_id" | "machine_id" | "session_id" | "direct" | "changes">): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
+type SessionPlan = Pick<SettingPlanRow, "user_id" | "direct" | "changes"> & { readonly machine_id: string; readonly session_id: string };
+/** どのセッションにも結ばない、設定の控えの取り込みの案。どれも確定を待つ */
+type ImportPlan = { readonly user_id: SettingPlanRow["user_id"]; readonly direct: false; readonly machine_id?: never; readonly session_id?: never; readonly changes: (Omit<SettingPlanChange, "change"> & { readonly change: ImportSettingChange })[] };
+
+/**
+ * 案の行を作る書き込み。確定を待つ案は、同じセッションの、何も確定していない前の案を置き換える。取り込みの案は、前の取り込みの案だけを置き換える。
+ * PC から転送の案とほかの設定の案は、互いに置き換えない
+ */
+export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | ImportPlan): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
   const planId = newId("spl", clock);
   const now = clock.iso();
   const row = { ...plan, version: 1, plan_id: planId, created_at: now, updated_at: now, expire_at: Math.floor(clock.epochMs() / 1000) + SETTING_PLAN_TTL_SECONDS };
@@ -127,6 +139,30 @@ async function machineCall(db: Db, userId: Id<"usr">, change: ChangeOf<"machine_
   return team === null ? null : { operation: "machine_teams.update", item, before: { use: teamEnabled(machine, change.team_id) ? "on" : "off" }, names: { ...NO_NAMES, team: team.row.name, machine: machine.name } };
 }
 
+/** ユーザーのスコープの ndf設定。操作は、フロントで見ている PC を求めるので、本人の PC の 1 台を渡す。書く先は PC によらず、すべての PC へ渡る */
+async function ndfUserCall(db: Db, clock: Clock, userId: Id<"usr">, { key, value }: ChangeOf<"ndf_user_setting">): Promise<Call | null> {
+  const [settings, machines] = await Promise.all([readUserSettings(db, userId), readOwnerMachines(db, userId)]);
+  const machine = machines.find(({ state }) => state !== "deleted");
+  const current = settings?.values.find((setting) => setting.key === key)?.value ?? null;
+  return machine === undefined ? null : { operation: "ndf_setting_changes.create", item: { machine_id: machine.machine_id, scope: "user", key, value, expected: current, idempotency_key: newIdempotencyKey(clock) }, before: { value: current }, names: NO_NAMES };
+}
+
+/** 登録済みの通知先の受け取り方 */
+async function notificationCall(db: Db, userId: Id<"usr">, { kind: _, ...item }: ChangeOf<"notification_target">): Promise<Call | null> {
+  const found = (await destinationsOf(db, userId)).find(({ row }) => row.destination_id === item.destination_id);
+  return found === undefined ? null : { operation: "notification_targets.update", item, before: receivingOf(found.row), names: NO_NAMES };
+}
+
+/** 今あるプロジェクトに足すリポジトリと、共有文書の置き場 */
+async function projectRepositoryCall(db: Db, clock: Clock, { kind, ...item }: ChangeOf<"repository_add" | "shared_document_place">): Promise<Call | null> {
+  const project = await loadProject(db, item.project_id);
+  if (project === null) return null;
+  const names = { ...NO_NAMES, project: project.row.name };
+  return kind === "repository_add"
+    ? { operation: "repositories.add", item: { ...item, idempotency_key: newIdempotencyKey(clock) }, before: {}, names }
+    : { operation: "shared_document_places.update", item: { ...item, version: project.row.version }, before: { github_repo: project.row.shared_documents?.github_repo ?? null }, names };
+}
+
 /** プロジェクトのセッションの開始。番号で指すプロジェクトは、まだ無い */
 async function sessionCall(db: Db, clock: Clock, userId: Id<"usr">, { kind: _, ...fields }: ChangeOf<"session_create">): Promise<Call | null> {
   if (fields.project_id === undefined) return null;
@@ -139,6 +175,15 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
   switch (change.kind) {
     case "team_create":
       return { operation: "teams.create", item: { name: change.name, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
+    case "solo_team_create":
+      return { operation: "teams.create", item: { name: change.name, solo: true, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
+    case "ndf_user_setting":
+      return await ndfUserCall(db, clock, userId, change);
+    case "notification_target":
+      return await notificationCall(db, userId, change);
+    case "repository_add":
+    case "shared_document_place":
+      return await projectRepositoryCall(db, clock, change);
     case "team_rename": {
       const team = await readTeam(db, change.team_id as Id<"team">);
       return team === null ? null : { operation: "teams.update", item: { team_id: change.team_id, name: change.name, version: team.row.version }, before: { name: team.row.name }, names: { ...NO_NAMES, team: team.row.name } };
@@ -188,14 +233,16 @@ const operateOf = (deps: LocalDeps): Operate => {
 // ---- 持ち主の 3 つの操作 ----
 
 function planView(row: SettingPlanRow) {
-  return { plan_id: row.plan_id, machine_id: row.machine_id, session_id: row.session_id, direct: row.direct, changes: row.changes, created_at: row.created_at, expires_at: new Date(row.expire_at * 1000).toISOString() };
+  const session = row.session_id === undefined ? {} : { machine_id: row.machine_id, session_id: row.session_id };
+  return { plan_id: row.plan_id, ...session, direct: row.direct, changes: row.changes, created_at: row.created_at, expires_at: new Date(row.expire_at * 1000).toISOString() };
 }
 
 const listHandler: Handler = async (raw, ctx) => {
-  const { machine_id, session_id } = raw as { readonly machine_id: string; readonly session_id: string };
-  const machine = await ownerMachine(ctx, machine_id);
-  if (machine === null) return failedWith("not_found");
-  const plans = (await openPlansOf(ctx.db, machine.user_id, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
+  const { machine_id, session_id } = raw as { readonly machine_id?: string; readonly session_id?: string };
+  // セッションを指さなければ、どのセッションにも結ばない案
+  const userId = machine_id !== undefined ? (await ownerMachine(ctx, machine_id))?.user_id : ctx.principal.kind === "human" ? ctx.principal.userId : undefined;
+  if (userId === undefined) return failedWith("not_found");
+  const plans = (await openPlansOf(ctx.db, userId, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
   return { result: { ok: true, items: plans.map(planView), next_cursor: null }, writes: [] };
 };
 
@@ -214,6 +261,18 @@ const subjectOf = (change: SettingChange) => {
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
 };
 
+/**
+ * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
+ * ほかが案と違えば断る。案の行に、書けない種類か控えに入れない値（PC に固有の値・秘密の形の文字など）が混ざっていても、ここで止める
+ */
+async function importRefused(deps: LocalDeps, userId: Id<"usr">, planned: SettingChange, given: SettingChange): Promise<HandlerOutput | null> {
+  if ((await deps.flags?.isOn("settings_backup", userId)) !== true) return { result: { ok: false, status: FEATURE_DISABLED.status, reason: FEATURE_DISABLED.code }, writes: [] };
+  const change = importSettingChange.safeParse(planned);
+  if (!change.success || importRefusal(change.data) !== null) return failedWith("item_invalid");
+  const wanted = planned.kind === "project_create" && given.kind === "project_create" ? { ...planned, team_id: given.team_id } : planned;
+  return isDeepStrictEqual(wanted, given) ? null : failedWith("state_mismatch");
+}
+
 /** 確定する。変えるのは、フロントがふだん呼ぶ操作の書き込みで、案の行の状態を同じトランザクションで書く */
 const applyHandler =
   (deps: LocalDeps): Handler =>
@@ -223,7 +282,11 @@ const applyHandler =
     if (plan === null) return failedWith("not_found");
     const { userId, read } = plan;
     const planned = read.row.changes[item.index];
-    if (planned === undefined || planned.state !== "open" || read.row.direct || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
+    if (planned === undefined || planned.state !== "open" || read.row.direct) return failedWith("state_mismatch");
+    if (read.row.session_id === undefined) {
+      const refused = await importRefused(deps, userId, planned.change, item.change);
+      if (refused !== null) return refused;
+    } else if (!isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     // 同じ案で作るチームかプロジェクトを、まだ確定していない
     if (isWaitingForMade(item.change)) return failedWith("state_mismatch");
     const prepared = await prepare(operateOf(deps), ctx, userId, item.change);
@@ -232,7 +295,7 @@ const applyHandler =
     // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
     if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
-    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
+    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
     const applied = withState(read.row, item.index, "applied", item.change);
     const next = { ...applied, changes: applied.changes.map((entry) => pointingToMade(entry, item.index, item.change, made)) };
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };

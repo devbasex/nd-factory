@@ -3,8 +3,10 @@ import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { digestHours } from "../notices.ts";
 import { firstMessage } from "./conversation-ids.ts";
 import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
+import { ndfWrittenSetting } from "./ndf-setting-changes.ts";
 import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry } from "./secret-transfers.ts";
 import { branchName, sessionName } from "./session-containers.ts";
 
@@ -20,30 +22,37 @@ export const SETTING_PLAN_TTL_SECONDS = 86_400;
 const SETTING_SUB_REPOSITORIES_MAX = 10;
 const settingName = z.string().min(1).max(100);
 
+// 取り込みの案も使う種類
+const teamCreate = z.strictObject({ kind: z.literal("team_create"), name: settingName });
+const teamRename = z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName });
+// 作るチームは、今あるチーム（team_id）か、同じ案の前の team_create の番号（team_change）のどちらか 1 つで指す（JSON Schema で表せないので、案を受ける側が照らす）。
+// そのチームを確定すると、サーバーが team_change を、作ったチームの team_id に置き換える
+const projectCreate = z.strictObject({
+  kind: z.literal("project_create"),
+  team_id: idOf("team").optional(),
+  team_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
+  name: settingName,
+  primary_repository: githubRepo,
+  sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional(),
+});
+const projectRename = z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName });
+const account = z.strictObject({
+  kind: z.literal("account"),
+  display_name: z.string().min(1).max(32).optional(),
+  locale: z.enum(["ja", "en"]).optional(),
+  conversation_language: conversationLanguage.optional(),
+  time_zone: timeZone.optional(),
+  color_theme: colorTheme.optional(),
+});
+
 // ミッションのセッションの AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
 // 移し・席・招待・削除・PC の登録と解除・シークレットの値の種類は無い（人に限ったままにするもの）
 const SESSION_SETTING_CHANGES = [
-  z.strictObject({ kind: z.literal("team_create"), name: settingName }),
-  z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName }),
-  // 作るチームは、今あるチーム（team_id）か、同じ案の前の team_create の番号（team_change）のどちらか 1 つで指す（JSON Schema で表せないので、案を受ける側が照らす）。
-  // そのチームを確定すると、サーバーが team_change を、作ったチームの team_id に置き換える
-  z.strictObject({
-    kind: z.literal("project_create"),
-    team_id: idOf("team").optional(),
-    team_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
-    name: settingName,
-    primary_repository: githubRepo,
-    sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional(),
-  }),
-  z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName }),
-  z.strictObject({
-    kind: z.literal("account"),
-    display_name: z.string().min(1).max(32).optional(),
-    locale: z.enum(["ja", "en"]).optional(),
-    conversation_language: conversationLanguage.optional(),
-    time_zone: timeZone.optional(),
-    color_theme: colorTheme.optional(),
-  }),
+  teamCreate,
+  teamRename,
+  projectCreate,
+  projectRename,
+  account,
   z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
   z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
   // プロジェクトのセッションの開始。プロジェクトは project_create のチームと同じく、今あるもの（project_id）か、同じ案の前の project_create の番号（project_change）のどちらか 1 つで指す。
@@ -71,8 +80,25 @@ const secretTransferChange = z.strictObject({
   entries: z.array(secretTransferPlanEntry.partial({ note: true })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
 
+// 設定の控えから取り込むときだけの種類（detail/settings-backup.md の「取り込みの案」）。ミッションのセッションの AI は書けない。値は控えの検査を通ったもの
+const IMPORT_ONLY_CHANGES = [
+  // ユーザーのスコープの ndf設定。value は値の JSON の文字列
+  z.strictObject({ kind: z.literal("ndf_user_setting"), ...ndfWrittenSetting.shape }),
+  // このサーバーに登録済みの通知先 1 つの受け取り方。宛先は控えに無いので、登録はしない
+  z.strictObject({ kind: z.literal("notification_target"), destination_id: idOf("dst"), show_details: z.boolean(), digest: z.boolean(), digest_hours: digestHours }),
+  // 1 人だけのチームの作成
+  z.strictObject({ kind: z.literal("solo_team_create"), name: settingName }),
+  // 今あるプロジェクトに足すサブのリポジトリと、共有文書の置き場
+  z.strictObject({ kind: z.literal("repository_add"), project_id: idOf("prj"), github_repo: githubRepo }),
+  z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo }),
+] as const;
+
+// 取り込みの案に書ける変更の種類。PC とセッションを指す種類と、控えに無い表示名は無い。作るプロジェクトのチームは案に書かず、本人が確定で選ぶ（P2）
+export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true, team_change: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES]);
+export type ImportSettingChange = z.infer<typeof importSettingChange>;
+
 // 案の行が持つ変更の種類の全部
-export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange]);
+export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange, ...IMPORT_ONLY_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
@@ -87,6 +113,11 @@ const settingBefore = z.strictObject({
   use: settingBeforeValue,
   container: settingBeforeValue,
   machine: settingBeforeValue,
+  value: settingBeforeValue,
+  github_repo: settingBeforeValue,
+  show_details: z.boolean().optional(),
+  digest: z.boolean().optional(),
+  digest_hours: digestHours.optional(),
 });
 
 // 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
@@ -99,13 +130,14 @@ export const settingPlanChange = z.strictObject({
 });
 export type SettingPlanChange = z.infer<typeof settingPlanChange>;
 
-// 会話の AI が書いた設定の案 1 つ（USER#<利用者> / SETTING_PLAN#<案の ID>）。上書き。確定するまで何も変えない。
+// 設定の案 1 つ（USER#<利用者> / SETTING_PLAN#<案の ID>）。上書き。確定するまで何も変えない。
+// machine_id と session_id は案を書いたセッション。どちらも無い行は、どのセッションにも結ばない取り込みの案（importSettingChange の種類だけを持つ）。前の版の行はどちらも持つ。
 // direct は、確定なしで変えたもの（戻せる表示の好みだけ）。フロントに「元に戻す」を出す
 export const settingPlanRow = overwriteRow(1, {
   user_id: idOf("usr"),
   plan_id: idOf("spl"),
-  machine_id: idOf("mch"),
-  session_id: idOf("ses"),
+  machine_id: idOf("mch").optional(),
+  session_id: idOf("ses").optional(),
   direct: z.boolean(),
   changes: z.array(settingPlanChange).min(1).max(SETTING_PLAN_CHANGES_MAX),
   created_at: utcDateTime,

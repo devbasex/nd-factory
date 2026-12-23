@@ -120,8 +120,43 @@
     },
     {
       "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_invalid"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_changed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_not_read"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_in_project"
+    },
+    {
+      "ok": false,
       "status": 400,
       "reason": "not_copyable"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
     }
   ],
   "byRole": null,

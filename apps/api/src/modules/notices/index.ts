@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
-import { DIGEST_HOURS_DEFAULT, digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -8,7 +8,7 @@ import { newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
-import { destinationsOf, languageOf, type NoticeFlags, noticeOn, stateAfter, userPk } from "./deliver.ts";
+import { destinationsOf, languageOf, type NoticeFlags, noticeOn, receivingOf, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { Sender } from "./send.ts";
 
@@ -75,15 +75,13 @@ const markReadHandler =
     return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, digest, digest_hours, created_at }: DestinationRow) => ({
+const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at, ...row }: DestinationRow) => ({
   destination_id,
   kind,
   last4,
   fingerprint,
   state,
-  show_details: show_details ?? false,
-  digest: digest ?? false,
-  digest_hours: digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+  ...receivingOf(row),
   created_at,
 });
 
