@@ -693,6 +693,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       digest: "a".repeat(64),
       commit: "b".repeat(40),
       pull_number: 12,
+      written_at: AT,
       checked_at: AT,
       handed: { machine_id: id("mch", 9), digest: "c".repeat(64), handed_at: AT },
       updated_at: AT,

@@ -8,6 +8,7 @@ import { userCodec } from "@nd-factory/contracts/rows/users";
 import { SETTINGS_BACKUP_OPERATIONS } from "../../../../packages/contracts/src/operations/settings-backups.ts";
 import { describe, expect, it } from "vitest";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
+import { settingsBackupGet, settingsBackupUpdate, settingsBackupWanted } from "../../src/modules/local/settings-backups.ts";
 import { type BackupFiles, BY, COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
 import { delegation, human, id, INC, MCH, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, TEAM, uuid, world } from "./world.ts";
 
@@ -27,7 +28,8 @@ const DEFINITIONS = [definition("run.repairs", ["user"], "integer"), definition(
 async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isOn = true, isRead = true } = {}) {
   const asked: string[] = [];
   const lines: string[] = [];
-  const w = world({ github: fakeBackupGithub(() => files, { visibility, asked }), logSink: (line) => lines.push(line) });
+  const github = fakeBackupGithub(() => files, { visibility, asked });
+  const w = world({ github, logSink: (line) => lines.push(line) });
   w.project(HOME, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", time_zone: "Asia/Tokyo", created_at: AT, work_project_id: HOME }));
@@ -41,9 +43,18 @@ async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isOn =
   const got = async () => {
     const result = await get();
     expect(SETTINGS_BACKUP_OPERATIONS[0].result.safeParse(result).error).toBeUndefined();
-    return result.item as { files: object[]; differences: object[]; secrets: object[]; refused: object[]; commit: string | null };
+    return result.item as { backup: { state: string; written_at: string | null }; files: object[]; differences: object[]; secrets: object[]; refused: object[]; commit: string | null };
   };
-  return { ...w, asked, lines, settings, secret, get, got };
+  // nd ランタイムが中身を受け取り、結果を返すまで。書いたか止めた時刻を返す
+  const report = async (state: "written" | "stopped") => {
+    const machine = { machine_id: MCH, user_id: OWNER };
+    expect(await settingsBackupWanted(w.db, machine, w.now.ms)).toBe(true);
+    const { backup } = await settingsBackupGet(github, w.db, machine, w.now.ms);
+    const outcome = state === "written" ? ({ state, commit: COMMIT, pull_number: 7 } as const) : ({ state, pull_number: 7 } as const);
+    expect(await settingsBackupUpdate(w.db, machine, { digest: backup!.digest, outcome }, w.now.ms)).toBe("recorded");
+    return new Date(w.now.ms).toISOString();
+  };
+  return { ...w, asked, lines, settings, secret, get, got, report };
 }
 
 const project = (over: object = {}) => ({ project_id: THERE_PRJ, team_id: THERE_TEAM, name: "acme-web", repositories: [{ github_repo: "acme/web", primary: true }, { github_repo: "acme/api", primary: false }, { github_repo: "acme/docs", primary: false }], ...over });
@@ -142,6 +153,49 @@ describe("控えとの差分", () => {
     const before = JSON.stringify(tables.map((name) => s.table.rows(name)));
     await s.got();
     expect(JSON.stringify(tables.map((name) => s.table.rows(name)))).toBe(before);
+  });
+});
+
+describe("控えの状態", () => {
+  const values = (value: string) => [{ key: "run.repairs", value }];
+
+  it("1 度も書いていなければ、まだ書いていないと返し、書いた時刻は無い", async () => {
+    expect((await (await setup(null)).got()).backup).toEqual({ state: "pending", written_at: null });
+  });
+
+  it("書いた後は、書いた時刻を返す。PC が比べ直す前でも、設定が変わればその場で「まだ書いていない」になり、元に戻せば「書いた」に戻る", async () => {
+    const s = await setup({});
+    s.settings(values("3"));
+    const written_at = await s.report("written");
+    s.now.ms += 1_000;
+    expect((await s.got()).backup).toEqual({ state: "written", written_at });
+    const before = JSON.stringify(s.table.rows("local").filter((row) => row["sk"] === "SETTINGS_BACKUP"));
+    s.settings(values("4"));
+    expect((await s.got()).backup).toEqual({ state: "pending", written_at });
+    expect(JSON.stringify(s.table.rows("local").filter((row) => row["sk"] === "SETTINGS_BACKUP"))).toBe(before);
+    s.settings(values("3"));
+    expect((await s.got()).backup).toEqual({ state: "written", written_at });
+  });
+
+  it("ほかで変わって止まった控えは、設定が変わっても止まったままで、前に書いた時刻を返す", async () => {
+    const s = await setup({});
+    s.settings(values("3"));
+    const written_at = await s.report("written");
+    s.settings(values("4"));
+    s.now.ms += 11 * 60_000;
+    await s.report("stopped");
+    s.settings(values("5"));
+    expect((await s.got()).backup).toEqual({ state: "stopped", written_at });
+  });
+
+  it("別の ndf-home に変えた後は、前のリポジトリの状態と時刻を出さない", async () => {
+    const s = await setup({});
+    await s.report("written");
+    const next = id("prj", 0x31);
+    s.project(next, TEAM);
+    s.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x31), project_id: next, github_repo: "acme/ndf-home-2", installation_id: 1001, primary: true, added_at: AT }));
+    s.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", time_zone: "Asia/Tokyo", created_at: AT, work_project_id: next }));
+    expect(await s.get(human(OWNER), next)).toMatchObject({ ok: true, item: { backup: { state: "pending", written_at: null } } });
   });
 });
 

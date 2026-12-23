@@ -62,7 +62,7 @@ export async function settingsBackupWanted(db: Db, machine: Owned, nowMs: number
   if (projectId === null) return false;
   const read = await loadState(db, machine.user_id);
   const now = new Date(nowMs).toISOString();
-  const fresh = { project_id: projectId, state: "pending" as const, digest: null, commit: null, pull_number: null, checked_at: now, handed: null };
+  const fresh = { project_id: projectId, state: "pending" as const, digest: null, commit: null, pull_number: null, written_at: null, checked_at: now, handed: null };
   if (read === null) {
     const item = rowToCreate(settingsBackupCodec, { version: 1, user_id: machine.user_id, server_id: newBackupServerId(), ...fresh, updated_at: now });
     return (await writeAtomically(db, [putIfAbsent({ table: "local", item, onConflict: "fail" })])).ok;
@@ -81,6 +81,14 @@ export async function settingsBackupWanted(db: Db, machine: Owned, nowMs: number
       return isChanged && isSaved;
     }
   }
+}
+
+/** フロントに出す控えの状態。PC がつながっていない間の変更も出せるよう、書いた控えは今の設定とその場で比べる。行は書き換えない */
+export async function settingsBackupStatus(db: Db, { userId, projectId }: { readonly userId: Id<"usr">; readonly projectId: string }, nowMs: number): Promise<{ readonly state: SettingsBackupRow["state"]; readonly written_at: string | null }> {
+  const row = (await loadState(db, userId))?.row;
+  if (row === undefined || row.project_id !== projectId) return { state: "pending", written_at: null };
+  const isChanged = row.state === "written" && (await contentOf(db, row, nowMs)).digest !== row.digest;
+  return { state: isChanged ? "pending" : row.state, written_at: row.written_at ?? null };
 }
 
 export type SettingsBackupGiven = { readonly backup: SettingsBackupHanded; readonly skipped: readonly SkippedSetting[] } | { readonly backup: null; readonly reason: "not_wanted" | "repository_not_private" };
@@ -108,6 +116,6 @@ export async function settingsBackupUpdate(db: Db, machine: Pick<Owned, "machine
   const handed = read?.row.handed ?? null;
   if (read === null || handed === null || handed.machine_id !== machine.machine_id || handed.digest !== digest) return "closed";
   // 渡した後に変わった設定は、渡した時刻から数えて比べ直す
-  const written = outcome.state === "written" ? { digest, commit: outcome.commit, checked_at: handed.handed_at } : {};
+  const written = outcome.state === "written" ? { digest, commit: outcome.commit, written_at: handed.handed_at, checked_at: handed.handed_at } : {};
   return (await save(db, read, { state: outcome.state, pull_number: outcome.pull_number, handed: null, ...written }, nowMs)) ? "recorded" : "closed";
 }
