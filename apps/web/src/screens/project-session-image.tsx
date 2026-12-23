@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { PullBadge, PullLink, PullProblem } from "./ndf-settings-edit.tsx";
 import { type Changes, type Pull, pullStatusOf } from "./ndf-settings-view.ts";
+import { digestOf } from "./shared/digest.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -20,12 +21,6 @@ type Container = ListRow<"session_containers.list">;
 type Target = { readonly projectId: string; readonly repository: string };
 
 const WAIT_RELOAD_MS = 3_000;
-
-/** UTF-8 の中身の SHA-256（16 進）。PC が宛て先の中身と照らす値 */
-async function digestOf(text: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /** Pull Request を作る PC とセッション。持ち主の、主リポジトリの相談でないセッションのうち、最も新しく動いたもの */
 function sessionFor(containers: readonly Container[], { projectId, repository }: Target): Container | null {
