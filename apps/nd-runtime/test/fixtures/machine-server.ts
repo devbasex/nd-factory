@@ -30,7 +30,7 @@ export type MachineServer = {
   streams: Map<string, Buffer>;
   /** 手元の会話（`container/session/agent`）と会話ログの ID の組ごとの次のオフセット（本物のサーバーと同じく、ラッパーの ID ごとに分ける） */
   offsets: Map<string, number>;
-  /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
+  /** フロントからの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
   inputs: MachineInput[];
   inputResults: InputResult[];
   /** 承認への答え（渡せなかった結果を受けるまで返す）と、受けた結果 */
@@ -53,11 +53,11 @@ export type MachineServer = {
   approvals: ApprovalRequest[];
   /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
-  /** 画面で選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
+  /** フロントで選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
   devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
-  /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
+  /** フロントで見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
   settingsViewed: string | null;
-  /** 画面で詳細を開いている実行（応答の `queue_run_viewed`）。null なら載せない */
+  /** フロントで詳細を開いている実行（応答の `queue_run_viewed`）。null なら載せない */
   queueRunViewed: HeartbeatResponse["queue_run_viewed"] | null;
   /** 頼まれた再開（要求の `resume_sessions`）を済んだと返すか（応答の `resumes_settled`） */
   settlesResumes: boolean;
@@ -71,7 +71,7 @@ export type MachineServer = {
   /** ユーザーのスコープに書く NDF のフラグ（応答の `ndf_features`）。null なら載せない */
   ndfFeatures: NonNullable<HeartbeatResponse["ndf_features"]> | null;
   settingReports: NdfSettingReportRequest[];
-  /** 画面で変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
+  /** フロントで変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
   settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
   settingResults: NdfSettingResultsRequest[];
   /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */

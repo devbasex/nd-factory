@@ -120,7 +120,7 @@ describe("hook が共有ディレクトリへ写す", () => {
     await hook({ hook_event_name: "SessionEnd" });
     expect(await names()).toEqual(["a", "b", "c"]);
 
-    // 画面から表示を始めた開発コンテナ（配布物の隣に container-id がある）
+    // フロントから表示を始めた開発コンテナ（配布物の隣に container-id がある）
     const base = join(root, "opt-nd-runtime");
     await mkdir(base);
     await writeFile(join(base, "container-id"), "web-dev-1-a1b2c3\n");

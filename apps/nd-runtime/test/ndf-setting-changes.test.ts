@@ -7,7 +7,7 @@ import type { CommandResult } from "../src/command.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "../src/ndf-setting-changes.ts";
 import { type PcSettings, pcSettingsPath } from "../src/ndf-settings.ts";
 
-// 画面で変えた ndf設定を PC のファイルへ書き、コンテナへ渡す（docs/nd-factory/detail/ndf-settings.md）。キーと値は作り物
+// フロントで変えた ndf設定を PC のファイルへ書き、コンテナへ渡す（docs/nd-factory/detail/ndf-settings.md）。キーと値は作り物
 
 const metrics = { format: 1, ndf_version: "12.3.20" };
 const ok = (items: object[] = []): CommandResult => ({ code: 0, stdout: JSON.stringify({ items, metrics }), stderr: "" });
@@ -49,7 +49,7 @@ describe("createNdfSettingsWriter", () => {
     expect(w.results()).toBeNull();
   });
 
-  it("画面で見ていた値から変わっていれば、書かずに今の値を返す。もう望む値なら、済みにする", async () => {
+  it("フロントで見ていた値から変わっていれば、書かずに今の値を返す。もう望む値なら、済みにする", async () => {
     await put("pc", '{"version":1,"sample":{"limit":3}}');
     const w = writer();
     await w.accept({ user: null, changes: [change({ expected: "5" })] });

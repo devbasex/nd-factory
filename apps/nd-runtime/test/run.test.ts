@@ -846,7 +846,7 @@ describe("runCommand: WebSocket と wake", () => {
     expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });
 
-  it("つなぎ直したら、60 秒の間隔を待たずに画面からの入力を読む", async () => {
+  it("つなぎ直したら、60 秒の間隔を待たずにフロントからの入力を読む", async () => {
     ws = await startSocketServer();
     h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
     h.start();
@@ -1133,7 +1133,7 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
   });
 });
 
-describe("runCommand: 画面からの問いへの答え", () => {
+describe("runCommand: フロントからの問いへの答え", () => {
   const QUESTION = `${"0123456789abcdef".repeat(2)}-1`;
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: QUESTION, answers: ["はい"], state: "pending", ...over });
@@ -1248,7 +1248,7 @@ describe("runCommand: 画面からの問いへの答え", () => {
   });
 });
 
-describe("runCommand: 画面から会話へ送る文", () => {
+describe("runCommand: フロントから会話へ送る文", () => {
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: null, answers: ["テストも足して"], state: "pending", ...over });
   const fileOf = (relay: string, kind: string): string => join(relay, "messages", `w-org.${kind}`);
@@ -2335,7 +2335,7 @@ describe("runCommand: 会話の状態", () => {
     expect(states()).toEqual(["claimed", "delivered"]);
   });
 
-  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、画面で見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
+  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、フロントで見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2372,7 +2372,7 @@ describe("runCommand: 会話の状態", () => {
     const sent = h.server.settingReports.length;
     await h.runFor(200_000);
     expect(h.server.settingReports).toHaveLength(sent);
-    // `ndf settings` で変えた値は、画面で見ている間の次の読み直しで届く
+    // `ndf settings` で変えた値は、フロントで見ている間の次の読み直しで届く
     limit = 8;
     h.server.settingsViewed = id;
     await h.runUntil(() => of(id).at(-1)?.reading.values[0]?.value === "8");
@@ -2394,7 +2394,7 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
-  it("ndf設定: 画面で変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
+  it("ndf設定: フロントで変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2702,7 +2702,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
         documents.push({ target, places: JSON.parse(opts?.input ?? "") as unknown });
         return ok("");
       }
-      // 画面で選ばれて置くとき。中には、会話が 1 つある
+      // フロントで選ばれて置くとき。中には、会話が 1 つある
       if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
         dev.containerId = args.at(-3)!;
         await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1), continues: [] });
@@ -2750,7 +2750,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect([muted.lists(), muted.execs]).toEqual([[], []]);
   });
 
-  it("画面で選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
+  it("フロントで選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
     const at = await prepare();
     const want = (show: boolean) => (at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show, requested_at: "2026-12-10T01:00:00.000Z" }]);
     want(true);
