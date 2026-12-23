@@ -124,7 +124,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   await expect(detail(page).locator('[data-part="detail-head"]')).toContainText("請求の API の本番へのマージ");
 });
 
-// 一覧と右のパネルの境目（#985）。#955 の補助パネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える
+// 一覧と右のパネルの境目（#985）。#955 の会話の横のパネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える
 test.describe("一覧と右のパネルの境目", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 

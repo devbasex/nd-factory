@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // 待機モード（#1568。docs/nd-factory/detail/session-restarts.md の「待機モード」の「フロント」）。セッションが待機モードにいる間は、
 // 会話の見出しの下の進捗の帯と、左の一覧の行に出す。押すものは置かず、文を送れば戻ることを添える
@@ -43,12 +44,12 @@ test("待機モードの間は、進捗の帯に入った時刻と、文を送�
   await expect(band(page).locator('[data-group="none"]')).toHaveText("実行はありません");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[data-part="queue-band"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  if (page.viewportSize()!.width >= 1024) await expect(rowState(page)).toHaveText("待機モード", READ);
+  if (paneled(page.viewportSize()!)) await expect(rowState(page)).toHaveText("待機モード", READ);
 
   // 人が文を送って戻ると、API が standby_at を外す
   world.replies["session_containers.list"] = container();
   await expect(standby(page)).toHaveCount(0, READ);
-  if (page.viewportSize()!.width >= 1024) await expect(rowState(page)).toHaveCount(0);
+  if (paneled(page.viewportSize()!)) await expect(rowState(page)).toHaveCount(0);
 });
 
 test("止まったセッションでは、待機モードの印が行に残っていても出さない", async ({ page }) => {

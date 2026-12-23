@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, paneled } from "./support/panel.ts";
 
 // 会話の入力欄のまわりの情報と、本文を読める高さ（#883）。裏で ndf run を 3 件流している会話で測る
 
@@ -319,11 +319,11 @@ test("書きかけの文は、承認待ち・問い合わせへ移って戻っ�
   await field(page).fill("書きかけの文");
   await page.locator('[data-nav="waiting"]').filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/approvals/);
-  // 1024 px 以上では、問い合わせのパネルを会話の横に開くので、会話の入力欄は書きかけのまま見えている。狭い幅では会話を離れる
-  if (page.viewportSize()!.width >= 1024) {
-    await expect(page.locator('[data-panel-host="waiting"]').getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
-    await expect(field(page)).toHaveValue("書きかけの文");
-  } else await expect(field(page)).toHaveCount(0);
+  // パネルの配置では、問い合わせのパネルを開く
+  if (paneled(page.viewportSize()!)) await expect(page.locator('[data-panel-host="waiting"]').getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
+  // 会話の横にパネルが並ぶ幅では、会話の入力欄は書きかけのまま見えている。狭い幅では会話を離れる
+  if (page.viewportSize()!.width >= 1024) await expect(field(page)).toHaveValue("書きかけの文");
+  else await expect(field(page)).toHaveCount(0);
   await page.goBack();
   await expect(field(page)).toHaveValue("書きかけの文");
 });
