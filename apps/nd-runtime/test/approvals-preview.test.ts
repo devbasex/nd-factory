@@ -4,7 +4,7 @@ import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
 import { readSessionApprovals, readSessionApprovalsOr, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
 
-// コンテナの中の `nd-approvals`（#1372）。nd ランタイムが画面へ送る承認の行と同じ件数・中身を、1 行ずつ出す
+// コンテナの中の `nd-approvals`（#1372）。nd ランタイムがフロントへ送る承認の行と同じ件数・中身を、1 行ずつ出す
 
 const CLONE = "/work/web";
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";

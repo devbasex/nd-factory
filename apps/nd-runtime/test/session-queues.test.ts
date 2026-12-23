@@ -215,7 +215,7 @@ describe("readSessionQueue", () => {
     ]);
   });
 
-  it("NDF の質問の文の「版上げ」を、画面の語の「リリース」にそろえる（#1016）", async () => {
+  it("NDF の質問の文の「版上げ」を、フロントの語の「リリース」にそろえる（#1016）", async () => {
     const asking = { kind: "release", name: "minor", repo: "/work/acme-app", result: "asking", reason: "版上げの PR #31 を本番へマージするか" };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [asking] }) : ok(RUNS)));
     const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
