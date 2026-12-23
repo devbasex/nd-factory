@@ -691,7 +691,7 @@ test("見出しの名前を押すとボタンの無い欄になり、Enter・欄
 });
 
 test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う。名前の欄に「自動に戻す」は無く、空では保存できない（#1083・#1328）", async ({ page }) => {
-  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧のページにある
+  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅ではサイドバー、狭い幅では一覧のページにある
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   // 補足の行は、入りきらない分を折り返す。短いセッション ID が付く前も後も 1 行に収まるよう、フォルダーの名前（name）を短くする。
@@ -763,7 +763,7 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     expect(overlaps(boxes.name, boxes.actions)).toBe(false);
     expect(boxes.name.right).toBeLessThanOrEqual(boxes.view);
     expect(boxes.actions.right).toBeLessThanOrEqual(boxes.view);
-    // ボタンは「再開」「⋯」「エディター」・補助パネルの開閉の 4 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出し、
+    // ボタンは「再開」「⋯」「エディター」・会話の横のパネルの開閉の 4 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出し、
     // エディターは開かないのでボタンを出さない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
     expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 4);
     expect(new Set(boxes.buttons.map((b) => Math.round(b.top))).size).toBe(1);
