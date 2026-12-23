@@ -147,6 +147,10 @@ button { font: inherit; color: inherit }
 .inner-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--border) }
 .inner-tabs button { min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
 .inner-tabs button[aria-pressed=true] { border-color: var(--pri); color: var(--pri) }
+.read { max-width: 46rem; margin-inline: auto }
+.pick { display: block; font-size: 12px; color: var(--muted) }
+.pick select { text-overflow: ellipsis }
+.phone .pick select { min-height: 44px }
 .sandbox { margin-top: 8px; padding: 12px; border: 1px dashed var(--muted); border-radius: 8px }
 .note { color: var(--muted); font-size: 12px }
 
@@ -178,7 +182,10 @@ button { font: inherit; color: inherit }
     <option value="notice">通知から詳細を直に開く（#2100）</option>
     <option value="run">進捗から実行の詳細を開く（#2100）</option>
     <option value="settings">会話を見たまま設定を開く</option>
-    <option value="doc">会話の横で共有文書を読む</option>
+    <option value="docs">文書の一覧をサイドバーに出す（#2111）</option>
+    <option value="doc">一覧から文書を開いて読む（#2111）</option>
+    <option value="doclink">会話のリンクから文書を直に開く（#2111）</option>
+    <option value="docsplit">文書を会話と並べる（#2111）</option>
     <option value="terminal">下にターミナル（#1591）</option>
     <option value="workspace">作業場所からファイルを開く（#1679）</option>
     <option value="search">作業場所を検索する（#1679）</option>
@@ -204,10 +211,10 @@ button { font: inherit; color: inherit }
 "use strict";
 // ---- 見本のデータ（作り物の値だけ） ----
 const SESSIONS = [
-  { id: "s1", name: "nd-factory: パネルの設計", get state() { return pendingOf("s1").length ? "need" : "run"; }, get label() { return pendingOf("s1").length ? "要対応" : "実行中"; } },
-  { id: "s2", name: "ai-plugins: リリースの準備", state: "run", label: "実行中" },
-  { id: "s3", name: "carte: 調べもの", state: "idle", label: "指示待ち" },
-  { id: "s4", name: "nd-factory: 進捗の直し", state: "run", label: "実行中" },
+  { id: "s1", proj: "acme", name: "nd-factory: パネルの設計", get state() { return pendingOf("s1").length ? "need" : "run"; }, get label() { return pendingOf("s1").length ? "要対応" : "実行中"; } },
+  { id: "s2", proj: "plugins", name: "ai-plugins: リリースの準備", state: "run", label: "実行中" },
+  { id: "s3", proj: "carte", name: "carte: 調べもの", state: "idle", label: "指示待ち" },
+  { id: "s4", proj: "acme", name: "nd-factory: 進捗の直し", state: "run", label: "実行中" },
 ];
 const INBOX = [
   { id: "a1", sid: "s1", title: "承認: #1589 パネルの配置の設計" },
@@ -224,11 +231,25 @@ const RUNS = [
   { id: "2101", sid: "s2", title: "#2101 リリースの準備", step: "検査", now: true },
 ];
 const runOf = (id) => RUNS.find((x) => x.id === id);
-const DOCS = [
-  { id: "d1", title: "パネルの配置の比較", kind: "共有文書", body: "Dockview・FlexLayout・rc-dock・react-mosaic を比べた表。" },
-  { id: "d2", title: "リリースの手順の案", kind: "共有文書", body: "検証環境で確かめてから main へマージする。" },
-  { id: "r1", title: "docs/nd-factory/design.md", kind: "リポジトリの文書", body: "全体の設計。" },
+// 文書はプロジェクトのもの。repo の無い行が共有文書（#2111）
+const PROJECTS = [
+  { id: "acme", name: "nd-factory", repos: ["acme/app", "acme/infra"] },
+  { id: "plugins", name: "ai-plugins", repos: ["acme/plugins"] },
+  { id: "carte", name: "carte", repos: ["acme/carte"] },
 ];
+const REFS = [["", "main（最新）"], ["pr:1589", "Pull Request #1589"]];
+const DOCS = [
+  { id: "d1", proj: "acme", title: "パネルの配置の比較", body: "Dockview・FlexLayout・rc-dock・react-mosaic を比べた表。" },
+  { id: "d2", proj: "acme", title: "リリースの手順の案", body: "検証環境で確かめてから main へマージする。" },
+  { id: "r1", proj: "acme", repo: "acme/app", path: "docs/design.md", title: "全体の設計", body: "サービスの部品と、部品の間の受け渡し。" },
+  { id: "r2", proj: "acme", repo: "acme/app", path: "docs/requirements.md", title: "要求定義書", body: "だれが、何のために使うか。" },
+  { id: "r3", proj: "acme", repo: "acme/infra", path: "docs/runbook.md", title: "運用の手順", body: "止まったときに見る所。" },
+  { id: "d3", proj: "plugins", title: "Skill の並べ方の案", body: "使う順に並べる。" },
+  { id: "r4", proj: "plugins", repo: "acme/plugins", path: "docs/index.md", title: "プラグインの入口", body: "入れ方と使い方。" },
+  { id: "r5", proj: "carte", repo: "acme/carte", path: "docs/index.md", title: "調べもののまとめ", body: "分かったことと、残りの問い。" },
+];
+const docOf = (id) => DOCS.find((d) => d.id === id);
+const projectOf = (id) => PROJECTS.find((x) => x.id === id);
 const sessionOf = (id) => SESSIONS.find((s) => s.id === id);
 
 const FILES = ["apps/web/src/panels.ts", "apps/web/src/layout.ts", "apps/web/test/panels.test.ts", "README.md"];
@@ -238,9 +259,13 @@ const ICON = {
   waiting: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/>',
   sessions: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   workspace: '<path d="M3 6h7l2 2h9v11H3z"/>',
+  doclist: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
 };
 const followed = () => S.panels[S.lastChat]?.p.sid;
+// 文書の一覧に出すプロジェクト。一覧の上で選んでいなければ、今見ている会話のプロジェクト（#2111）
+const docProject = () => S.docsel.proj ?? sessionOf(followed())?.proj ?? null;
+const docRepo = () => { const repos = projectOf(docProject())?.repos ?? []; return repos.includes(S.docsel.repo) ? S.docsel.repo : repos[0]; };
 const KINDS = {
   sessions: { single: true, side: true, title: () => "セッション" },
   workspace: { single: true, side: true, title: () => (followed() ? `作業場所: ${sessionOf(followed()).name}` : "作業場所") },
@@ -252,7 +277,8 @@ const KINDS = {
   run: { single: false, title: (p) => runOf(p.run).title },
   editor: { single: false, title: (p) => `エディター: ${sessionOf(p.sid).name}` },
   settings: { single: true, title: () => "設定" },
-  docs: { single: false, title: (p) => (p.doc ? DOCS.find((d) => d.id === p.doc).title : "文書") },
+  doclist: { single: true, side: true, title: () => "文書" },
+  docs: { single: false, title: (p) => docOf(p.doc).title },
   terminal: { single: true, title: () => "ターミナル" },
 };
 
@@ -264,12 +290,12 @@ const newId = (p) => `${p}${++seq}`;
 let S; // 状態
 
 function initial() {
-  seq = 6;
-  const panels = { p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} }, p4: { k: "workspace", p: {} }, p5: { k: "search", p: {} }, p6: { k: "waiting", p: {} } };
+  seq = 7;
+  const panels = { p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} }, p4: { k: "workspace", p: {} }, p5: { k: "search", p: {} }, p6: { k: "waiting", p: {} }, p7: { k: "doclist", p: {} } };
   return {
-    v: VERSION, panels, seq: 6,
-    root: { t: "row", s: [22, 50, 28], c: [{ t: "g", id: "gL", side: true, tabs: ["p1", "p6", "p4", "p5"], a: "p1" }, { t: "g", id: "gM", tabs: ["p2"], a: "p2" }, { t: "g", id: "gR", tabs: ["p3"], a: "p3" }] },
-    focus: "gM", max: null, lastChat: "p2", hist: [], phone: "p2", side: { open: true }, answered: {}, cur: {},
+    v: VERSION, panels, seq: 7,
+    root: { t: "row", s: [22, 50, 28], c: [{ t: "g", id: "gL", side: true, tabs: ["p1", "p6", "p4", "p5", "p7"], a: "p1" }, { t: "g", id: "gM", tabs: ["p2"], a: "p2" }, { t: "g", id: "gR", tabs: ["p3"], a: "p3" }] },
+    focus: "gM", max: null, lastChat: "p2", hist: [{ k: "chat", p: { sid: "s1" } }], phone: "p2", side: { open: true }, answered: {}, cur: {}, docsel: {},
   };
 }
 function load() {
@@ -279,11 +305,12 @@ function load() {
   } catch { /* 読めない配置は捨てて初めの配置にする */ }
   return initial();
 }
-// やめた種類（前の問い合わせのパネル）だけを外し、残りの配置をそのまま使う。空いた組は隣が埋める（#2100）
+// やめた種類（前の問い合わせのパネルと、文書のパネルの先頭にあった一覧のタブ）だけを外し、残りの配置をそのまま使う。空いた組は隣が埋める（#2100・#2111）
+const isGone = (x) => !(x.k in KINDS) || (x.k === "docs" && !x.p.doc);
 function dropGone(raw) {
-  S = { answered: {}, cur: {}, ...raw };
-  for (const id of Object.keys(S.panels)) if (!(S.panels[id].k in KINDS)) { detach(id); delete S.panels[id]; }
-  S.hist = S.hist.filter((h) => h.k in KINDS);
+  S = { answered: {}, cur: {}, docsel: {}, ...raw };
+  for (const id of Object.keys(S.panels)) if (isGone(S.panels[id])) { detach(id); delete S.panels[id]; }
+  S.hist = S.hist.filter((h) => !isGone(h));
   if (!groupById(S.focus)) S.focus = (groups().find((g) => !g.side) ?? groups()[0]).id;
   return S;
 }
@@ -360,9 +387,9 @@ function activate(pid) {
   S.phone = pid;
 }
 // 最後に見た詳細を、一覧の行の印に使う（#2100）
-function noteCurrent(pid) { const k = S.panels[pid]?.k; if (k === "request" || k === "run") S.cur[k] = pid; }
+function noteCurrent(pid) { const k = S.panels[pid]?.k; if (k === "request" || k === "run" || k === "docs") S.cur[k] = pid; }
 function markCurrent() {
-  for (const [k, attr, key] of [["request", "item", "item"], ["run", "run", "run"]]) {
+  for (const [k, attr, key] of [["request", "item", "item"], ["run", "run", "run"], ["docs", "doc", "doc"]]) {
     const cur = S.panels[S.cur[k]]?.p[key];
     dock.querySelectorAll(`.row[data-${attr}]`).forEach((el) => { if (el.dataset[attr] === cur) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); });
   }
@@ -373,10 +400,12 @@ function homeGroup(k) {
   // 設定は VS Code の Settings と同じく、会話の組（中央の領域）のタブで開く（#1679）
   if (k === "chat" || k === "settings") return chatG ?? groups().find((g) => !g.side) ?? null;
   if (KINDS[k].side) return sideGroup();
+  // 文書は、最後に見た文書のある組へ。無ければ会話の組（#2111）
+  if (k === "docs") return groupOf(S.cur.docs) ?? groups().find((g) => g.tabs.some((t) => S.panels[t].k === "docs")) ?? homeGroup("chat");
   // 実行の詳細は、進捗の一覧を動かしていても、一覧と同じ組に開く（#2100）
   const list = k === "run" && find("progress") && groupOf(find("progress"));
   if (list) return list;
-  const side = groups().find((g) => !g.side && g.tabs.some((t) => ["progress", "request", "run", "docs", "editor"].includes(S.panels[t].k)));
+  const side = groups().find((g) => !g.side && g.tabs.some((t) => ["progress", "request", "run", "editor"].includes(S.panels[t].k)));
   return side ?? null;
 }
 function open(k, p = {}, { push = true, preview = false } = {}) {
@@ -433,6 +462,7 @@ function abPress(k) {
     if (S.side.open && g.a === pid && mode() !== "phone") S.side.open = false;
     else { g.a = pid; S.side.open = true; S.focus = g.id; S.phone = pid; }
   } else activate(pid);
+  if (mode() === "phone" && k === "doclist") S.hist.push({ k, p: {} }); // スマートフォンでは一覧が 1 つのページ
   render();
 }
 function toSide(pid) { detach(pid); const g = ensureSide(); g.tabs.push(pid); g.a = pid; S.side.open = true; S.focus = g.id; }
@@ -444,6 +474,13 @@ function bellPress() {
   if (mode() === "phone") S.hist.push({ k: "waiting", p: {} });
   render();
 }
+// 文書を開く。一覧の行からは、一覧で選んでいる版で開く。同じ文書の別の版は同じタブに出す（#2111）
+function openDoc(id, ref) {
+  const pid = open("docs", { doc: id }, { preview: true });
+  S.panels[pid].ref = docOf(id).repo ? ref : undefined;
+  render();
+  dock.querySelector("[data-part=docs-title]")?.focus();
+}
 const openDetail = (k, p) => { open(k, p, { preview: true }); dock.querySelector(`[data-part=${k}-title]`)?.focus(); };
 function abarHtml() {
   const g = sideGroup();
@@ -453,7 +490,7 @@ function abarHtml() {
     const on = Boolean(pid && g && S.side.open && g.a === pid);
     return `<button type="button" data-ab="${k}" aria-label="${label}" title="${label}${k === "sessions" ? "（Ctrl B で開閉）" : ""}" aria-pressed="${on}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${k === "sessions" && need ? '<span class="badge" aria-hidden="true"></span>' : ""}${k === "waiting" && pending().length ? `<span class="num" aria-hidden="true">${pending().length}</span>` : ""}</button>`;
   };
-  return `${btn("sessions", "セッション")}${btn("waiting", "承認待ち・問い合わせ")}${btn("workspace", "作業場所")}${btn("search", "検索")}<span class="sep" aria-hidden="true"></span>
+  return `${btn("sessions", "セッション")}${btn("waiting", "承認待ち・問い合わせ")}${btn("workspace", "作業場所")}${btn("search", "検索")}${btn("doclist", "文書")}<span class="sep" aria-hidden="true"></span>
     <button type="button" data-act="new" aria-label="新しいセッション" title="新しいセッション">＋</button><span class="grow"></span>
     <button type="button" data-ab="settings" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>`;
 }
@@ -471,7 +508,8 @@ function urlOf(pid) {
     case "request": return `/approvals?item=approval:${x.p.item}`;
     case "run": return `${chatPath(runOf(x.p.run).sid)}?panel=run&repo=acme/app&issue=${x.p.run}`;
     case "settings": return `/me?item=${x.p.item ?? "account"}`;
-    case "docs": return x.p.doc ? `/p/acme/docs?doc=${x.p.doc}` : "/p/acme/docs";
+    case "doclist": return mode() === "phone" && docProject() ? `/p/${docProject()}/docs` : null; // サイドバーの中身は URL を変えない
+    case "docs": { const d = docOf(x.p.doc); return d.repo ? `/p/${d.proj}/docs?repo=${d.repo}${x.ref ? `&ref=${x.ref}` : ""}&path=${d.path}` : `/p/${d.proj}/docs?doc=${d.id}`; }
     case "terminal": return `${chatPath(followed() ?? "s1")}?panel=terminal`;
     default: return null;
   }
@@ -539,7 +577,7 @@ function content(pid) {
         const depth = f.split("/").length - 1; const isFile = FILES.includes(f);
         return `<button type="button" role="treeitem" ${isFile ? `data-file="${f}"` : 'aria-expanded="true"'} style="padding-left:${8 + depth * 12}px">${isFile ? "" : "▾ "}${esc(f.split("/").pop())}${isFile && f.endsWith("panels.ts") ? '<span class="ai">AI が変更</span>' : ""}</button>`;
       }).join("");
-      return `${mode() === "phone" ? `<div class="pad"><button type="button" class="btn" data-ab="search">検索</button></div>` : ""}<div class="tree" role="tree" aria-label="作業場所のファイル">${rows}</div>`;
+      return `${mode() === "phone" ? `<div class="pad"><button type="button" class="btn" data-ab="search">検索</button> <button type="button" class="btn" data-ab="doclist">文書</button></div>` : ""}<div class="tree" role="tree" aria-label="作業場所のファイル">${rows}</div>`;
     }
     case "search": {
       const sid = followed();
@@ -560,10 +598,21 @@ export const KINDS = ["sessions", "chat", …];` : ""}</pre>`;
         <nav aria-label="設定の分類">${items.map(([id, t]) => `<button type="button" data-setting="${id}" aria-pressed="${cur === id}">${t}</button>`).join("")}</nav>
         <div class="pad" data-part="setting-items"><h3>${items.find((i) => i[0] === cur)[1]}</h3><p>${items.find((i) => i[0] === cur)[1]}の項目。今の設定のページの中身をそのまま出す。</p></div></div>`;
     }
+    case "doclist": {
+      const proj = docProject();
+      const followedName = projectOf(sessionOf(followed())?.proj)?.name;
+      const select = (key, label, options, cur) => `<label class="pick"><span>${label}</span><select class="field" data-docsel="${key}">${options.map(([v, t]) => `<option value="${v}"${v === (cur ?? "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+      const projects = select("proj", "プロジェクト", [["", followedName ? `今見ている会話に合わせる（${followedName}）` : "選ぶ"], ...PROJECTS.map((x) => [x.id, x.name])], S.docsel.proj);
+      if (!proj) return `<div class="pad">${projects}<p class="note">プロジェクトを選ぶと、その文書を出します。会話を開くと、その会話のプロジェクトに合わせます</p></div>`;
+      const rows = (list) => list.map((d) => `<button type="button" class="row" data-doc="${d.id}">${esc(d.title)}</button>`).join("") || '<p class="note">文書はありません</p>';
+      const mine = DOCS.filter((d) => d.proj === proj);
+      return `<div class="pad">${projects}<p class="sec">共有文書</p>${rows(mine.filter((d) => !d.repo))}
+        <p class="sec">リポジトリの文書</p>${projectOf(proj).repos.length > 1 ? select("repo", "リポジトリ", projectOf(proj).repos.map((x) => [x, x]), docRepo()) : ""}${select("ref", "バージョン", REFS, S.docsel.ref)}
+        ${rows(mine.filter((d) => d.repo === docRepo()))}</div>`;
+    }
     case "docs": {
-      if (!p.doc) return `<div class="pad">${["共有文書", "リポジトリの文書"].map((k) => `<p class="sec">${k}</p>${DOCS.filter((d) => d.kind === k).map((d) => `<button type="button" class="row" data-doc="${d.id}">${esc(d.title)}</button>`).join("")}`).join("")}</div>`;
-      const d = DOCS.find((y) => y.id === p.doc);
-      return `<div class="pad"><p class="note">${d.kind}</p><h3>${esc(d.title)}</h3><p>${esc(d.body)}</p>
+      const d = docOf(p.doc);
+      return `<div class="pad read"><p class="note">${esc(projectOf(d.proj).name)}・${d.repo ? `${d.repo} の ${d.path}・<span data-part="doc-ref">${REFS.find(([v]) => v === (x.ref ?? ""))[1]}</span>` : "共有文書・最新の版"}</p><h3 tabindex="-1" data-part="docs-title">${esc(d.title)}</h3><p>${esc(d.body)}</p>
         <div class="sandbox note">HTML の文書は、今と同じく別のオリジンの枠で動かす。見られる人の範囲も今と同じ</div></div>`;
     }
     case "terminal": return `<div class="empty">ターミナルの置き場（#1591 で作る）</div>`;
@@ -624,7 +673,8 @@ function mediumRoot() {
   const sg = sideGroup();
   const rest = groups().filter((g) => !g.side).flatMap((g) => g.tabs);
   const fg = groupById(S.focus);
-  const a = fg && rest.includes(fg.a) ? fg.a : rest.includes(S.lastChat) ? S.lastChat : rest[0] ?? null;
+  const a = fg && rest.includes(fg.a) ? fg.a : rest.includes(S.mid) ? S.mid : rest.includes(S.lastChat) ? S.lastChat : rest[0] ?? null;
+  S.mid = a; // サイドバーを触っても、右の組で見ていたタブを替えない
   const main = { t: "g", id: "gMedium", tabs: rest, a };
   return sg ? { t: "row", s: [32, 68], c: [sg, main] } : main;
 }
@@ -637,9 +687,9 @@ function setFocus(el) {
   S.focus = g.id;
   if (S.panels[g.a]?.k === "chat" && S.lastChat !== g.a) {
     S.lastChat = g.a;
-    // 作業場所と検索も今見ている会話に合わせる
+    // 作業場所・検索・文書の一覧も今見ている会話に合わせる
     const sg = sideGroup();
-    if (sg?.a && ["workspace", "search"].includes(S.panels[sg.a].k)) { const b = dock.querySelector(`[data-body="${sg.id}"]`); if (b) b.innerHTML = content(sg.a); const t = dock.querySelector("[data-part=side-title]"); if (t) t.textContent = KINDS[S.panels[sg.a].k].title({}); }
+    if (sg?.a && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { const b = dock.querySelector(`[data-body="${sg.id}"]`); if (b) b.innerHTML = content(sg.a); const t = dock.querySelector("[data-part=side-title]"); if (t) t.textContent = KINDS[S.panels[sg.a].k].title({}); }
     // 今見ている会話に合わせる進捗だけを描き直す
     const pg = groupOf(find("progress") ?? "");
     const body = pg && pg.a === find("progress") ? dock.querySelector(`[data-body="${pg.id}"]`) : null;
@@ -671,7 +721,7 @@ function renderPhone() {
   if (pid && KINDS[S.panels[pid].k].side) { dock.innerHTML = `<div class="single" data-single="${S.panels[pid].k}"><div class="title"><strong>${esc(KINDS[S.panels[pid].k].title({}))}</strong></div><div class="body">${content(pid)}</div></div>`; return; }
   if (!pid) { dock.innerHTML = `<div class="single" data-single="list"><div class="body">${content(find("sessions") ?? ensureSessions())}</div></div>`; return; }
   const x = S.panels[pid];
-  const [label, text] = { request: ["一覧へ戻る", "← 一覧"], run: ["進捗へ戻る", "← 進捗"] }[x.k] ?? ["戻る", "←"];
+  const [label, text] = { request: ["一覧へ戻る", "← 一覧"], run: ["進捗へ戻る", "← 進捗"], docs: ["一覧へ戻る", "← 一覧"] }[x.k] ?? ["戻る", "←"];
   dock.innerHTML = `<div class="single" data-single="${x.k}"><div class="title"><button type="button" class="btn" data-act="phone-back" aria-label="${label}">${text}</button><strong>${esc(KINDS[x.k].title(x.p))}</strong></div><div class="body">${content(pid)}</div></div>`;
 }
 function ensureSessions() { const id = newId("p"); S.panels[id] = { k: "sessions", p: {} }; return id; }
@@ -686,7 +736,9 @@ function scene(name) {
   if (name === "notice") { S.side.open = false; open("request", { item: "a2" }, { preview: true }); }
   if (name === "run") { open("progress", {}); open("run", { run: "1589" }, { preview: true }); }
   if (name === "settings") open("settings", { item: "account" });
-  if (name === "doc") open("docs", { doc: "d1" });
+  if (name === "docs" || name === "doc") abPress("doclist");
+  if (name === "doc" || name === "doclink") openDoc("d1");
+  if (name === "docsplit") { openDoc("d1"); menuOp("right", find("docs")); }
   if (name === "terminal") openTerminal();
   if (name === "workspace") { abPress("workspace"); openFile("apps/web/src/panels.ts"); }
   if (name === "search") abPress("search");
@@ -726,9 +778,9 @@ dock.addEventListener("click", (e) => {
   if (d.op) { menuOp(d.op, gEl?.querySelector("[role=tab][aria-selected=true]")?.dataset.tab ?? (gid && groupById(gid).a) ?? groupById(S.focus)?.a); return; }
   if (d.ab) { abPress(d.ab); return; }
   if (d.file) { openFile(d.file, d.line); return; }
-  if (e.detail > 1 && (d.session || d.item || d.run)) return; // 2 回目の押しで描き直さない（ダブルクリックを受けるため）
+  if (e.detail > 1 && (d.session || d.item || d.run || d.doc)) return; // 2 回目の押しで描き直さない（ダブルクリックを受けるため）
   if (d.session) { open("chat", { sid: d.session }, { preview: true }); return; }
-  if (d.doc) { open("docs", { doc: d.doc }); return; }
+  if (d.doc) { openDoc(d.doc, t.matches(".row") ? S.docsel.ref : undefined); return; }
   if (d.item) { openDetail("request", { item: d.item }); return; }
   if (d.run) { openDetail("run", { run: d.run }); return; }
   if (d.answer) { S.answered[d.for] = d.answer; render(); dock.querySelector("[data-part=request-title]")?.focus(); return; } // 閉じない・次の行へ替えない
@@ -739,14 +791,30 @@ dock.addEventListener("click", (e) => {
   else if (act === "ask") open("chat", { sid: d.sid }, { preview: true });
   else if (act === "pin") { const pid = find("progress"); const x = S.panels[pid]; x.p.pin = x.p.pin ? undefined : S.panels[S.lastChat]?.p.sid; render(); }
   else if (act === "reset") { S = initial(); render(); }
-  else if (act === "phone-back") { const to = { editor: "workspace", request: "waiting", run: "progress" }[S.panels[S.phone]?.k]; if (to === "waiting") bellPress(); else if (to === "progress") open("progress", {}); else { S.phone = (to && find(to)) ?? null; render(); } } // エディターからは作業場所へ、詳細からは一覧へ戻る
+  else if (act === "phone-back") { const to = { editor: "workspace", request: "waiting", run: "progress", docs: "doclist" }[S.panels[S.phone]?.k]; if (to === "waiting") bellPress(); else if (to === "progress") open("progress", {}); else if (to === "doclist") { const { proj } = docOf(S.panels[S.phone].p.doc); if (proj !== docProject()) S.docsel = { proj }; abPress("doclist"); } else { S.phone = (to && find(to)) ?? null; render(); } } // エディターからは作業場所へ、詳細からは一覧へ戻る
+});
+// 文書の一覧の上で選ぶ。版を替えると、印の付いている文書を同じタブでその版に替える。フォーカスは一覧に残す（#2111）
+dock.addEventListener("change", (e) => {
+  const key = e.target.dataset.docsel; if (!key) return;
+  const value = e.target.value || undefined;
+  const url = document.getElementById("url");
+  if (key === "proj") S.docsel = { proj: value };
+  if (key === "repo") S.docsel = { ...S.docsel, repo: value, ref: undefined };
+  if (key === "ref") {
+    S.docsel.ref = value;
+    const cur = S.panels[S.cur.docs];
+    const d = cur && docOf(cur.p.doc);
+    if (d?.repo && d.repo === docRepo() && d.proj === docProject()) { const shown = url.value === urlOf(S.cur.docs); cur.ref = value; if (shown) url.value = urlOf(S.cur.docs); }
+  }
+  render();
+  dock.querySelector(`[data-docsel=${key}]`)?.focus();
 });
 // プレビューのタブは、ダブルクリック・文字を入れる・送るで固定する
 dock.addEventListener("dblclick", (e) => {
   const tab = e.target.closest("[data-tab]");
   if (tab) { const x = S.panels[tab.dataset.tab]; if (x.preview) { x.preview = false; render(); } else menuOp("max", tab.dataset.tab); return; }
-  const row = e.target.closest("[data-session], [data-item], [data-run]");
-  if (row) { const { session, item, run } = row.dataset; const pid = session ? find("chat", { sid: session }) : item ? find("request", { item }) : find("run", { run }); if (pid) { S.panels[pid].preview = false; render(); } }
+  const row = e.target.closest("[data-session], [data-item], [data-run], .row[data-doc]");
+  if (row) { const { session, item, run, doc } = row.dataset; const pid = session ? find("chat", { sid: session }) : item ? find("request", { item }) : run ? find("run", { run }) : find("docs", { doc }); if (pid) { S.panels[pid].preview = false; render(); } }
 });
 dock.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") { const g = e.target.closest("[data-group]"); const pid = g ? g.querySelector("[role=tab][aria-selected=true]")?.dataset.tab : S.phone; if (pid && S.panels[pid].k === "request") { S.panels[pid].draft = e.target.value; save(); } if (g && pid && S.panels[pid].preview) { S.panels[pid].preview = false; save(); g.querySelector(".tab.preview")?.classList.remove("preview"); } } });
 // 「⋯」の項目。pid はその組で選んでいるパネル

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
 const base = process.argv[2];
-const SCENES = ["initial", "two", "inbox", "request", "answered", "notice", "run", "settings", "doc", "terminal", "workspace", "search", "folded"];
+const SCENES = ["initial", "two", "inbox", "request", "answered", "notice", "run", "settings", "docs", "doc", "doclink", "docsplit", "terminal", "workspace", "search", "folded"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -116,7 +116,7 @@ await groupWith("進捗").locator("[data-menu]").click();
 await page.keyboard.press("Escape");
 check("Escape で「⋯」を閉じ、ボタンへフォーカスを戻す", (await page.locator("[data-part=menu]").count()) === 0 && (await page.evaluate(() => document.activeElement?.dataset.menu ?? "")) !== "");
 
-// 8. 会話を見たまま、設定・共有文書を開く
+// 8. 会話の組のタブで、設定・共有文書を開く
 await open("fresh");
 await page.click(".top [data-act=settings]");
 check("設定は会話の組のタブで開く（#1679）", (await groupWith("設定").locator("[role=tab]", { hasText: "nd-factory: パネルの設計" }).count()) === 1 && (await visible("[data-setting=machines]")));
@@ -125,7 +125,7 @@ await page.click("[data-setting=machines]");
 check("設定の項目は URL に出る", (await url()) === "/me?item=machines", await url());
 await tab("nd-factory: パネルの設計").click();
 await page.click(".msg [data-doc=d1]");
-check("会話の共有文書の URL を押すと、会話の横のパネルで開く", (await tab("パネルの配置の比較").count()) === 1 && (await visible(".composer textarea")));
+check("会話の共有文書の URL を押すと、会話の組のタブで開き、サイドバーは替わらない", (await groupWith("設定").locator("[role=tab][aria-selected=true]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await groups()) === 3 && (await page.locator("[data-part=side-title]").innerText()) === "セッション");
 check("URL は共有文書を指す", (await url()) === "/p/acme/docs?doc=d1", await url());
 await page.click("#back");
 check("「戻る」で前に開いた中身へ戻る", (await url()).startsWith("/m/my-pc/c/devc/sessions/s1"), await url());
@@ -344,6 +344,100 @@ await page.click(".row[data-run='1589']");
 check("390 px で実行の詳細を 1 つで出す", await visible("[data-single=run]"));
 await page.click("[aria-label=進捗へ戻る]");
 check("「進捗へ戻る」で進捗の一覧へ戻る", await visible("[data-single=progress]"));
+
+// 19. 文書の一覧（サイドバー）と文書のタブ（#2111）。PC の幅
+await page.setViewportSize({ width: 1280, height: 800 });
+await open("fresh");
+const docRow = (id) => page.locator(`.row[data-doc=${id}]`);
+const pick = (key) => page.locator(`[data-docsel=${key}]`);
+const CHAT = "nd-factory: パネルの設計";
+const urlOfChat = await url();
+await ab("doclist").click();
+check("アイコンでサイドバーが文書の一覧に替わり、URL は変わらない", (await sideTitle()) === "文書" && (await url()) === urlOfChat && (await visible(".composer textarea")));
+check("一覧は今見ている会話のプロジェクトに合わせる", (await docRow("d1").isVisible()) && (await docRow("d3").count()) === 0);
+await docRow("d1").click();
+check("行を押すと、会話と同じ組のプレビューのタブで開く", (await isPreview("パネルの配置の比較")) && (await groupHas(CHAT).locator("[role=tab]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await groups()) === 3);
+check("開いた行に印が付き、フォーカスが文書の題へ移る", (await docRow("d1").getAttribute("aria-current")) === "true" && (await page.evaluate(() => document.activeElement?.dataset.part)) === "docs-title");
+await docRow("r1").click();
+check("次の文書でプレビューが入れ替わる", (await tab("パネルの配置の比較").count()) === 0 && (await tab("全体の設計").count()) === 1 && (await docRow("d1").getAttribute("aria-current")) === null);
+check("URL はリポジトリの文書を指す", (await url()) === "/p/acme/docs?repo=acme/app&path=docs/design.md", await url());
+await pick("ref").selectOption("pr:1589");
+check("版を替えると同じタブがその版になり、一覧にフォーカスが残る", (await page.locator("[data-part=doc-ref]").innerText()) === "Pull Request #1589" && (await tab("全体の設計").count()) === 1 && (await url()).includes("&ref=pr:1589") && (await page.evaluate(() => document.activeElement?.dataset.docsel)) === "ref", await url());
+await tab(CHAT).click();
+check("会話のタブを 1 回押すと会話へ戻る", (await visible(".composer textarea")) && (await url()) === urlOfChat, await url());
+await page.click("#back");
+check("「戻る」で前の文書へ戻る", await visible("[data-part=docs-title]"));
+await docRow("r1").dblclick();
+await docRow("d2").click();
+check("ダブルクリックで固定した文書は残る", (await tab("全体の設計").count()) === 1 && !(await isPreview("全体の設計")) && (await isPreview("リリースの手順の案")));
+// タブを端へ動かすと会話と並び、次の文書もその組で開く
+const center = bodyOf("リリースの手順の案");
+const centerBox = await center.boundingBox();
+await tab("リリースの手順の案").locator("xpath=..").dragTo(center, { targetPosition: { x: centerBox.width - 10, y: centerBox.height / 2 } });
+await tab(CHAT).click();
+check("文書のタブを右端へ動かすと、会話と並べて読める", (await groups()) === 4 && (await visible(".composer textarea")) && (await visible("[data-part=docs-title]")));
+await docRow("d1").click();
+check("文書を動かした後は、次の文書もその組で開く", (await groupHas("リリースの手順の案").locator("[role=tab]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await visible(".composer textarea")));
+await page.click(".top [data-act=inbox]");
+await row("a1").click();
+check("承認待ちの詳細を開いても、文書は入れ替わらない", (await tab("パネルの配置の比較").count()) === 1 && (await sameGroup("進捗", "承認: #1589")));
+// 一覧のプロジェクト
+await open("fresh");
+await ab("doclist").click();
+await pick("proj").selectOption("plugins");
+check("一覧の上でプロジェクトを替えられる", (await docRow("d3").isVisible()) && (await docRow("d1").count()) === 0);
+await page.click(".msg [data-doc=d1]");
+check("会話のリンクで開いても、一覧のプロジェクトは替わらない", (await visible("[data-part=docs-title]")) && (await docRow("d3").isVisible()));
+await pick("proj").selectOption("");
+check("「今見ている会話に合わせる」で元に戻る", await docRow("d1").isVisible());
+await page.click(`[aria-label="${CHAT} を閉じる"]`);
+check("会話が無いときは、プロジェクトを選ぶ文を出す", await visible("text=プロジェクトを選ぶと、その文書を出します"));
+// 前の配置: 文書のタブは残り、一覧のタブだけが外れる
+await open("fresh&scene=docsplit");
+await page.evaluate(() => {
+  const kept = JSON.parse(localStorage.getItem("nd-mock-panels"));
+  const group = kept.root.c.find((g) => g.tabs.some((t) => kept.panels[t].k === "docs"));
+  kept.panels.oldList = { k: "docs", p: {} };
+  group.tabs.unshift("oldList"); group.a = "oldList";
+  delete kept.panels.p7; delete kept.docsel;
+  kept.root.c[0].tabs = kept.root.c[0].tabs.filter((t) => t !== "p7");
+  localStorage.setItem("nd-mock-panels", JSON.stringify(kept));
+});
+await page.goto(base);
+check("前の配置の文書のタブは残り、一覧のタブだけが外れる", (await groups()) === 4 && (await tab("パネルの配置の比較").count()) === 1 && (await inner("文書").count()) === 0, JSON.stringify(await tabs()));
+
+// 20. 文書: タブレットの幅
+await page.setViewportSize({ width: 800, height: 1000 });
+await open("fresh");
+await ab("doclist").click();
+await docRow("d1").click();
+check("800 px はサイドバーの一覧と、右の組の文書のタブ", (await groups()) === 2 && (await docRow("d1").isVisible()) && (await visible("[data-part=docs-title]")));
+await docRow("d2").click();
+check("800 px でも次の文書でプレビューが入れ替わる", (await tab("パネルの配置の比較").count()) === 0 && (await isPreview("リリースの手順の案")));
+await pick("proj").selectOption("plugins");
+check("800 px で一覧を触っても、読んでいる文書は替わらない", (await visible("[data-part=docs-title]")) && (await docRow("d3").isVisible()));
+await tab(CHAT).click();
+check("800 px でも会話のタブで会話へ戻る", await visible(".composer textarea"));
+
+// 21. 文書: スマートフォンの幅。1 つずつ
+await page.setViewportSize({ width: 390, height: 844 });
+await open("fresh");
+await page.click("[data-act=ws]");
+await page.locator("[data-single=workspace] [data-ab=doclist]").click();
+check("390 px は一覧を 1 つで出し、URL は R22", (await visible("[data-single=doclist]")) && (await url()) === "/p/acme/docs", await url());
+await docRow("d1").click();
+check("390 px で行を押すと文書を 1 つで出す", (await visible("[data-single=docs]")) && !(await visible("[data-single=doclist]")));
+await page.click("[aria-label=一覧へ戻る]");
+check("390 px の「← 一覧」で一覧へ戻り、読んだ行に印がある", (await visible("[data-single=doclist]")) && (await docRow("d1").getAttribute("aria-current")) === "true");
+await docRow("d2").click();
+check("390 px で次の文書へ移れる", (await page.locator("[data-part=docs-title]").innerText()) === "リリースの手順の案");
+await open("fresh");
+await page.click(".msg [data-doc=d1]");
+await page.click("[aria-label=一覧へ戻る]");
+check("390 px で会話のリンクから開いても一覧へ行ける", await visible("[data-single=doclist]"));
+await page.click("#back");
+await page.click("#back");
+check("390 px の「戻る」で会話へ戻る", await visible("[data-single=chat]"), await url());
 
 await browser.close();
 console.log(failed ? "NG" : "OK", failed, "errors", errors);
