@@ -1,7 +1,7 @@
 import type { SettingsBackupHanded, SettingsBackupUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { settingsBackupCodec, settingsBackupKey, type SettingsBackupRow } from "@nd-factory/contracts/rows/local/settings-backups";
-import { putIfAbsent, replaceRead, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { type Id, newBackupServerId } from "@nd-factory/core/ids";
 import { sha256Hex, teamEnabled } from "../machines/rows.ts";
@@ -12,7 +12,7 @@ import { currentRepository } from "../projects/work-repository.ts";
 import { isWorkRepositoryPrivate } from "./consultations.ts";
 
 // 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。
-// 書くのは持ち主の PC の nd ランタイムで、ここは状態の行だけを書く。トグル settings_backup を見るのは呼び手
+// 書くのは持ち主の PC の nd ランタイムで、ここは状態の行だけを書く（止めた控えを本人が選ぶ操作は ../projects/settings-backup-choose.ts）。トグル settings_backup を見るのは呼び手
 
 /** 書いた控えを、今の設定と比べ直す間隔。比べるたびに設定の行をすべて読むので、ハートビートごとには比べない */
 const CHECK_MS = 10 * 60_000;
@@ -27,6 +27,16 @@ const loadState = (db: Db, userId: string): Promise<Loaded<SettingsBackupRow> | 
 async function save(db: Db, read: Loaded<SettingsBackupRow>, patch: Partial<SettingsBackupRow>, nowMs: number): Promise<boolean> {
   const next = { ...read.row, ...patch, updated_at: new Date(nowMs).toISOString() };
   return (await writeAtomically(db, [replaceRead({ table: "local", codec: settingsBackupCodec, read, next, onConflict: "fail" })])).ok;
+}
+
+/**
+ * 止めた控えを、nd ランタイムが書ける状態へ戻す書き込み。止めた控えでなければ null。
+ * commit は本人が見た控えのコミットで、nd ランタイムは、控えがそこから変わっていないときだけ書く
+ */
+export async function rewriteStoppedBackup(db: Db, { userId, projectId, commit }: { readonly userId: Id<"usr">; readonly projectId: string; readonly commit: string }, now: string): Promise<TransactItem | null> {
+  const read = await loadState(db, userId);
+  if (read === null || read.row.project_id !== projectId || read.row.state !== "stopped") return null;
+  return replaceRead({ table: "local", codec: settingsBackupCodec, read, next: { ...read.row, state: "pending", commit, updated_at: now }, onConflict: "state_mismatch" });
 }
 
 // 控えを書く ndf-home のプロジェクト。登録していないか、移す途中か、このマシンで使用しないチームのものなら null

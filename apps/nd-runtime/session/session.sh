@@ -773,7 +773,7 @@ settings-pull-state)
 # ---- 設定の控え（docs/nd-factory/detail/settings-backup.md の「控えの書き出し」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
 
 # 標準入力 {files: [{path, text}]} の控えを、ndf-home のリポジトリ $2 のブランチ $3 へ push し、既定のブランチへの Pull Request を作ってマージする。
-# $4 は、このサーバーが前に控えを書いたコミット（無ければ空）。既定のブランチの控えがそこから変わっていれば（別のサーバーか人が書いた）、
+# $4 は、このサーバーが前に控えを書いたコミットか、止めた控えを書き直すと決めた本人が見たコミット（無ければ空）。既定のブランチの控えがそこから変わっていれば（別のサーバーか人が書いた）、
 # マージせずに Pull Request を開いたままにする。$3 はサーバーごとに決まり、このサーバーだけが進めるので、途中で落ちて打ち直しても Pull Request は増えない。
 # 作業場所へ取り出さずにコミットを作り、リポジトリの中のシンボリックリンクをたどらない。
 # 答えは標準出力の最後の 1 行の JSON で、書いたら {state: "written", commit, pull_number}、止めたら {state: "stopped", pull_number}
@@ -792,7 +792,7 @@ settings-backup)
       | jq -Rse --slurpfile given "$given" '(split("\u001e")[:-1] | map(try (fromjson | .items) catch null)) == [$given[0].files[].text | fromjson | .items]' > /dev/null
   }
   unchanged_since() { git -C "$fresh" cat-file -e "$1^{commit}" 2> /dev/null && git -C "$fresh" diff --quiet "$1" "$2" -- "${paths[@]}"; }
-  # コミット $1 の控えが、このサーバーの書いたままか。1 度も書いていなければ、控えがまだ無いか。
+  # コミット $1 の控えが、このサーバーの書いたままか、本人が見たままか。1 度も書いていなければ、控えがまだ無いか。
   # マージした後に結果を返せなかったときのために、このサーバーのブランチの、マージ済みの先端とも比べる
   is_ours() {
     if [ -n "$wrote" ]; then
@@ -815,7 +815,8 @@ settings-backup)
   if [ -n "$tip" ] && [ "$(git -C "$fresh" log -1 --format=%s "$tip")" = "$title" ]; then own_tip=$tip; fi
   state=stopped
   if is_ours "$head"; then state=written; fi
-  if [ -n "$own_tip" ] && ! is_ancestor "$own_tip" "$head" && same_items "$own_tip"; then
+  # 分かれた後に既定のブランチの控えが変わっていれば、そのままではマージがぶつかるので、今の先頭を親にして作り直す
+  if [ -n "$own_tip" ] && ! is_ancestor "$own_tip" "$head" && same_items "$own_tip" && unchanged_since "$(git -C "$fresh" merge-base "$own_tip" "$head")" "$head"; then
     commit=$own_tip
   else
     # マージしていないブランチの先端も親にして、強制の push をせずに進める
