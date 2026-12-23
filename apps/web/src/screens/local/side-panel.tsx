@@ -178,6 +178,9 @@ function PanelTabs({ id, kind, tabs, onTab }: { id: string; kind: PanelKind; tab
   );
 }
 
+/** 中身の欄を、選んでいるタブと結ぶ属性。タブに無い種類なら結ばない */
+const tabPanelProps = (id: string, kind: PanelKind, tabs: readonly PanelTab[]) => ({ role: "tabpanel", "aria-labelledby": tabs.some((tab) => tab.kind === kind) ? `${id}-tab-${kind}` : undefined });
+
 /** パネルを開いたときのフォーカスの移し先。返す ref をパネルの要素に付ける。stay と tabFocus の意味は SidePanel と同じ */
 function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement | null> {
   const panel = useRef<HTMLElement>(null);
@@ -253,7 +256,7 @@ export function SidePanel({
           {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
           {dock === null ? <Button onClick={onClose}>{t("common.close")}</Button> : null}
         </header>
-        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? { role: "tabpanel", "aria-labelledby": tabs.some((tab) => tab.kind === kind) ? `${id}-tab-${kind}` : undefined } : {})}>
+        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
           {children}
         </div>
       </aside>
