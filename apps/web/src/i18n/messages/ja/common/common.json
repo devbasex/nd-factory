@@ -78,6 +78,10 @@
   "plans": {
     "unlimited": "上限なし"
   },
+  "secretField": {
+    "show": "入力した値を表示",
+    "hide": "入力した値を隠す"
+  },
   "copy": {
     "action": "コピー",
     "done": "コピーしました",

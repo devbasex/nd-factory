@@ -78,6 +78,10 @@
   "plans": {
     "unlimited": "Unlimited"
   },
+  "secretField": {
+    "show": "Show entered value",
+    "hide": "Hide entered value"
+  },
   "copy": {
     "action": "Copy",
     "done": "Copied",
