@@ -44,6 +44,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   free_memory_bytes: null,
   storage_unmeasured: false,
   docker_settings_blocked: false,
+  node_switch_problem: null,
   places: [],
   ...over,
 });
@@ -160,6 +161,8 @@ describe("machineNotices", () => {
     expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
     expect(keys({ docker_settings_blocked: true })).toEqual([["permission", "local.notices.dockerSettingsBlocked", "warn"]]);
     expect(keys({ docker_settings_blocked: undefined as never })).toEqual([]);
+    expect(keys({ node_switch_problem: "rolled_back" })).toEqual([["node", "local.notices.nodeSwitch.rolled_back", "warn"]]);
+    expect(keys({ node_switch_problem: undefined as never })).toEqual([]);
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {

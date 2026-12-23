@@ -11,6 +11,14 @@
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
       "dockerSettingsBlocked": "Click \"Allow\" on {{name}}. The Mac is asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly. If you do not allow it, the default location is measured. If you closed the prompt or clicked \"Don't Allow\", turn on \"node\" in System Settings > Privacy & Security > Full Disk Access on the Mac, then run `launchctl kickstart -k gui/$(id -u)/nd-factory.nd-runtime` in Terminal",
+      "nodeSwitch": {
+        "fetch_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. Node.js could not be downloaded. Check the network of the machine. The switch is retried automatically",
+        "digest_mismatch": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The downloaded Node.js differs from the expected value (SHA-256). Reinstall on the machine with the steps below. If this continues, tell the operator of the service",
+        "start_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The bundled Node.js did not run on this machine. Reinstall on the machine with the steps below",
+        "replace_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The files could not be written. Check the free disk space of the machine. The switch is retried automatically",
+        "service_missing": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The service configuration was not found. Reinstall on the machine with the steps below",
+        "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. Reinstall on the machine with the steps below"
+      },
       "updateSteps": "How to update"
     },
     "runtimeUpdate": {

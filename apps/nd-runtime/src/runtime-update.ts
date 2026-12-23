@@ -4,7 +4,7 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
 import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
-import type { RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
+import type { NodeSwitchProblem, RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { type RuntimeManifest, verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
@@ -14,7 +14,7 @@ import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
 import { openLog } from "./logs.ts";
 import type { RuntimeContainer } from "./runtime-container.ts";
-import { nodeMarker, nodeSwitchDue, type NodeEnv, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
+import { nodeMarker, type NodeEnv, nodeSwitchState, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
 import { isErrno, isProcessAlive, readState, writeFileAtomic } from "./state.ts";
 
@@ -126,6 +126,8 @@ export type RuntimeUpdater = {
   due(): boolean;
   /** 最初の要求の結果を受けた。受け取られていれば、入れ替えの印を消して見張りを終わらせる */
   responded(result: SendResult): Promise<void>;
+  /** 同梱の Node.js へ移れていない理由。移れているか、まだ試していなければ null */
+  nodeSwitchProblem(): NodeSwitchProblem | null;
   /** 入れる版を聞き、今入れるなら入れ替える */
   step(): Promise<UpdateStep>;
   /** 最小の版より古い間、更新だけを待つ。`fallback` は、サーバーが更新を受け渡さないときの終了コード */
@@ -139,6 +141,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   let rolledBack: string | null = null;
   let busySinceMs: number | null = null;
   let askedAtMs = deps.now();
+  let nodeProblem: NodeSwitchProblem | null = null;
   /** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
   const installed = io.scriptPath === join(dir, RUNTIME_FILE);
   const stopped = (): boolean => deps.signal?.aborted === true;
@@ -233,18 +236,26 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     }
   };
 
+  /** 同梱の Node.js へ移る先。移る要が無いか、その版で移れなかったなら null で、理由を覚える */
+  const nodeSwitchTarget = async () => {
+    const { due, problem } = await nodeSwitchState(dir, io, node);
+    if (due === null) nodeProblem = problem;
+    return due;
+  };
+
   /**
    * 同梱の Node.js へ移るか、同梱の版を替える（#1718）。替えたら真で、終了コード 5 で起き直す。
    * 前の入れ替えを確かめ終えるまでは替えない。失敗しても今の形のまま動き続ける
    */
   const moveNode = async (): Promise<boolean> => {
     if (!settled || (await readMarker(dir))?.state === "restarting") return false;
-    const due = await nodeSwitchDue(dir, io, node);
+    const due = await nodeSwitchTarget();
     if (due === null) return false;
     // eslint-disable-next-line no-restricted-globals -- 配布物の取得。上の download と同じ理由
-    const switched = await switchNode(dir, io, due, ctx.fetch ?? fetch, ctx.version).catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error && "code" in error ? String(error.code) : "error" }));
+    const switched = await switchNode(dir, io, due, ctx.fetch ?? fetch, ctx.version).catch((error: unknown) => ({ ok: false as const, reason: "replace_failed" as const, code: error instanceof Error && "code" in error ? String(error.code) : "error" }));
     if (!switched.ok) {
-      deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason });
+      nodeProblem = switched.reason;
+      deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason, ...("code" in switched ? { code: switched.code } : {}) });
       return false;
     }
     await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, pid: process.pid, node: switched.marker });
@@ -278,17 +289,20 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   return {
     begin: async () => {
       const marker = await readMarker(dir);
+      const nodeDue = (await nodeSwitchTarget()) !== null;
       // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
       // コンテナの部分をまだ置いていないときも同じ
-      if (marker === null) return (installed && deps.container?.stale() === true) || (await nodeSwitchDue(dir, io, node)) !== null;
+      if (marker === null) return (installed && deps.container?.stale() === true) || nodeDue;
       if (marker.state === "rolled_back" && marker.from === ctx.version) {
         rolledBack = marker.to;
         return true;
       }
       // 手順で別の版を入れ直した。見張りに戻させない
       if (marker.state === "rolled_back" || marker.to !== ctx.version) await removeMarker(dir);
-      return false;
+      // 更新で起き直した回も急ぐ。間隔（PART_POLL_MS）を待つと、それより短い間隔で更新が続く間、待ち直しになって移れない（#2114）
+      return nodeDue;
     },
+    nodeSwitchProblem: () => nodeProblem,
     due: () => installed && deps.container !== undefined && deps.now() - askedAtMs >= PART_POLL_MS,
     responded,
     step,

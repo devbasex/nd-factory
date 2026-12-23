@@ -204,7 +204,7 @@ function MachineGroup({ group, feed }: { group: MachineSessions; feed: SessionFe
         <MachineDot machine={machine} /> {machine.name} <span className="nd-note nd-steady" data-longest={t("local.list.activeOf", { active: "99", total: "99" })}>{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
       </h2>
       {writer === null ? (
-        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.kind === "outdated" ? steps : null)} />
+        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.steps === true ? steps : null)} />
       ) : (
         <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} band />
       )}

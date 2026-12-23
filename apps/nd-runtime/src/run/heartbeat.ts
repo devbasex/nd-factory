@@ -114,6 +114,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const statuses = quiet ? [] : pendingStatuses().slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = readings.containerScan?.rejected ?? [];
     const waiting = approvals.waiting();
+    const nodeProblem = updater.nodeSwitchProblem();
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
@@ -127,6 +128,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
       rejected_sessions: rejected.filter((item) => item.scope === "session").length,
       key_storage: initial.key_storage,
       ...(unverified ? { reports: ["response_unverified"] } : {}),
+      ...(nodeProblem === null ? {} : { node_switch_problem: nodeProblem }),
       ...storage.report(),
     });
   };

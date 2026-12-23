@@ -65,7 +65,8 @@
             "supported": true,
             "auto": true,
             "state": null
-          }
+          },
+          "node_switch_problem": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -106,7 +107,8 @@
             "supported": true,
             "auto": true,
             "state": null
-          }
+          },
+          "node_switch_problem": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -169,7 +171,8 @@
             "supported": true,
             "auto": true,
             "state": null
-          }
+          },
+          "node_switch_problem": null
         }
       ],
       "next_cursor": null
@@ -223,7 +226,8 @@
             "supported": true,
             "auto": true,
             "state": null
-          }
+          },
+          "node_switch_problem": null
         }
       ],
       "next_cursor": null
@@ -288,7 +292,8 @@
           "supported": true,
           "auto": true,
           "state": null
-        }
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -329,7 +334,8 @@
           "supported": true,
           "auto": true,
           "state": null
-        }
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -370,7 +376,8 @@
           "supported": true,
           "auto": true,
           "state": null
-        }
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -411,7 +418,8 @@
           "supported": true,
           "auto": true,
           "state": null
-        }
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -452,7 +460,8 @@
           "supported": true,
           "auto": true,
           "state": null
-        }
+        },
+        "node_switch_problem": null
       }
     ]
   },

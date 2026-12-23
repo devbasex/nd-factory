@@ -79,6 +79,7 @@ export function machineRow(over: Row = {}): Row {
     free_memory_bytes: null,
     storage_unmeasured: false,
     docker_settings_blocked: false,
+    node_switch_problem: null,
     container_concurrency: null,
     storage: null,
     reserve_missing: false,
