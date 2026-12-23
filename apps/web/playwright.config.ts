@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// 画面の e2e。本番の mode とダミーの mode の 2 組の配信物を vite preview で出し、3 つの幅で打つ。
-// スマートフォンの機種の枠（mobile）は、画面の崩れの検査（MOBILE_SPECS）だけを打つ。スクリーンショットの比べは playwright.screens.config.ts で打つ。
+// フロントの e2e。本番の mode とダミーの mode の 2 組の配信物を vite preview で出し、3 つの幅で打つ。
+// スマートフォンの機種の枠（mobile）は、フロントの崩れの検査（MOBILE_SPECS）だけを打つ。スクリーンショットの比べは playwright.screens.config.ts で打つ。
 // 利用者プールと API は試験の中でネットワークの手前で差し替える
 const PORT = 4173;
 const DUMMY_PORT = 4174;

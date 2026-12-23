@@ -18,7 +18,7 @@ export type LocalWorld = {
   machine: Row;
   // session のほかに local_sessions.list が返す行
   others: Row[];
-  // ほかの操作の名前ごとの結果（R2・R14 の画面が読む分）。関数なら、入力の要素ごとに呼んで結果を作る
+  // ほかの操作の名前ごとの結果（R2・R14 のページが読む分）。関数なら、入力の要素ごとに呼んで結果を作る
   replies: Record<string, unknown>;
   // 呼ばれた操作の記録（名前と入力）
   calls: { name: string; item: Row }[];

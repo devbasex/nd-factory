@@ -28,7 +28,7 @@ type LocalClient = RouteClient<"R17">;
 /** 開いたエディター。ticket は 60 秒で切れ、1 回だけ使える */
 type Opened = { readonly editor_id: string; readonly relay_url: string; readonly ticket: string };
 
-/** 画面のファイルの名前から開く求め。seq は押した回数で、同じファイルを続けて押しても届くようにする */
+/** フロントのファイルの名前から開く求め。seq は押した回数で、同じファイルを続けて押しても届くようにする */
 export type EditorRequest = { readonly target: EditorFileTarget; readonly seq: number };
 
 /** 開いているファイル 1 つ。path は作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から） */

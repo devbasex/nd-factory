@@ -65,7 +65,7 @@ describe("状態ごとに出すもの", () => {
     expect(of({ approvalsWaiting: true, queue: queue([run(1)]) })).toMatchObject({ kind: "background" });
   });
 
-  it("画面から答えられない開発コンテナの会話では、回答を待っていると出さない。裏の作業は出す（#952）", () => {
+  it("フロントから答えられない開発コンテナの会話では、回答を待っていると出さない。裏の作業は出す（#952）", () => {
     const refused = machine({ dev_container_input: false });
     expect(of({ machine: refused, session: session({ kind: "asking" }) })).toBeNull();
     expect(of({ machine: refused, session: session({ terminal_waiting: true, background: { count: 1, since: ago(30) } }) })).toMatchObject({ kind: "background" });
@@ -101,7 +101,7 @@ describe("知らせが途切れたとき", () => {
     expect(of({ session: session({ kind: "working", at: ago(300) }, { last_chunk_at: ago(60) }) })).toMatchObject({ kind: "thinking" });
   });
 
-  it("マシンか画面がつながっていなければ、待たずに切れているとする", () => {
+  it("マシンかフロントがつながっていなければ、待たずに切れているとする", () => {
     expect(of({ machine: machine({ state: "offline" }) })).toEqual({ kind: "disconnected", at: NOW - 10_000 });
     expect(of({ online: false })).toMatchObject({ kind: "disconnected" });
   });

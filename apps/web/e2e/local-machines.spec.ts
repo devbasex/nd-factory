@@ -4,7 +4,7 @@ import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushBytes, pu
 import { snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
-// R17 手元の会話（#399 の受け入れ条件 3・4）。画面を本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
+// R17 手元の会話（#399 の受け入れ条件 3・4）。フロントを本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
 // 開いている間に足したチャンクが再読み込みなしで末尾に出る・50 チャンクを超える分が続けて出る・複数のチャンクに分かれた 1 行が 1 行で出る・
 // 欠落範囲のマーカー・ハートビートが途絶えたマシンの添え書き・登録を解除した後の「見つかりません」
 
@@ -88,7 +88,7 @@ test("どの幅でも横にはみ出さず、押せる要素は下限の大き�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// 枠のセッションの一覧と R19（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者の画面に出す
+// 枠のセッションの一覧と R19（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者のページに出す
 
 const USER = {
   user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -139,7 +139,7 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
   await expect(listed(page, "organizer-4")).toHaveCount(0);
-  // 画面から削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
+  // フロントから削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
   await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);

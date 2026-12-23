@@ -104,7 +104,7 @@ describe("checkFields", () => {
     expect(checkFields("fixture_reviews.answer", { answer: "maybe" }, lookup)).toEqual({ ok: false, errors: { answer: "fields.fixture_reviews_answer.answer.invalid" } });
   });
 
-  it("入力欄に当たらない issue（知らない項目・値がオブジェクトでない）は画面の誤りとして返す", () => {
+  it("入力欄に当たらない issue（知らない項目・値がオブジェクトでない）はフロントの誤りとして返す", () => {
     expect(checkFields("fixture_profiles.update", { ...VALID, extra: "x" }, lookup)).toEqual({ ok: false, screenError: true });
     expect(checkFields("fixture_profiles.update", "text", lookup)).toEqual({ ok: false, screenError: true });
   });
@@ -124,7 +124,7 @@ describe("checkFields", () => {
   });
 });
 
-// 設定の画面が使う取り出し。外れが無ければ null、画面の誤りは空の errors（null にしないので送らない）
+// 設定のページが使う取り出し。外れが無ければ null、フロントの誤りは空の errors（null にしないので送らない）
 describe("errorsOf", () => {
   it("形に合えば errors は null で、空の欄を落とした値を返す", () => {
     expect(errorsOf("teams.update", { name: "acme" })).toEqual({ values: { name: "acme" }, errors: null });

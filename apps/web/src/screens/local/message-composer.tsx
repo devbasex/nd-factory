@@ -70,7 +70,7 @@ export type MessageComposerProps = {
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
   stopped: boolean;
-  // 画面から再開できるセッションか。止まっている間の文は、再開した後に渡る
+  // フロントから再開できるセッションか。止まっている間の文は、再開した後に渡る
   resumable: boolean;
   // 同じセッションで動いている別の会話のパス。この会話は終わっているので、再開でなくそこへ案内する。無ければ null
   runningPath?: string | null;
@@ -82,7 +82,7 @@ export type MessageComposerProps = {
   send(text: string, images: readonly File[], onFailed: () => void): void;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
-  /** 許可か承認を待っている間の、答える画面の行き先。待っていなければ null */
+  /** 許可か承認を待っている間の、答えるページの行き先。待っていなければ null */
   approvalPath: string | null;
   /** 今の応答を止める。止められる応答が無ければ null */
   stop: (() => void) | null;
@@ -267,7 +267,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
   // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
-  // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
+  // window で受けるのは、document とフロントの中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
   // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
   const escStop = online && !busy && !stopping && !voice.recording && (tab?.focused ?? true) ? stop : null;
   useEffect(() => {

@@ -48,13 +48,13 @@
    },
    {
     "kind": "待つ",
-    "label": "確認コードが画面に出るのを待って戻る",
+    "label": "確認コードがフロントに出るのを待って戻る",
     "scrolled": false,
     "outside": false
    },
    {
     "kind": "写す",
-    "label": "画面の確認コードをターミナルへ写す",
+    "label": "フロントの確認コードをターミナルへ写す",
     "scrolled": false,
     "outside": true
    },
@@ -66,7 +66,7 @@
    },
    {
     "kind": "待つ",
-    "label": "インストールが終わるのを待って画面へ戻る",
+    "label": "インストールが終わるのを待ってページへ戻る",
     "scrolled": false,
     "outside": false
    }
@@ -121,13 +121,13 @@
    },
    {
     "kind": "待つ",
-    "label": "確認コードが画面に出るのを待って戻る",
+    "label": "確認コードがフロントに出るのを待って戻る",
     "scrolled": false,
     "outside": false
    },
    {
     "kind": "写す",
-    "label": "画面の確認コードをターミナルへ写す",
+    "label": "フロントの確認コードをターミナルへ写す",
     "scrolled": false,
     "outside": true
    },
@@ -139,7 +139,7 @@
    },
    {
     "kind": "待つ",
-    "label": "インストールが終わるのを待って画面へ戻る",
+    "label": "インストールが終わるのを待ってページへ戻る",
     "scrolled": false,
     "outside": false
    }
@@ -152,7 +152,7 @@
   "steps": [
    {
     "kind": "移る",
-    "label": "登録の画面の「次へ: NDF の認証を設定」を押す",
+    "label": "登録のページの「次へ: NDF の認証を設定」を押す",
     "scrolled": false,
     "outside": false
    },
@@ -255,7 +255,7 @@
   "steps": [
    {
     "kind": "移る",
-    "label": "登録の画面の「次へ: NDF の認証を設定」を押す",
+    "label": "登録のページの「次へ: NDF の認証を設定」を押す",
     "scrolled": false,
     "outside": false
    },
@@ -2172,13 +2172,13 @@
    },
    {
     "kind": "待つ",
-    "label": "確認コードが画面に出るのを待って戻る",
+    "label": "確認コードがフロントに出るのを待って戻る",
     "scrolled": false,
     "outside": false
    },
    {
     "kind": "写す",
-    "label": "画面の確認コードをターミナルへ写す",
+    "label": "フロントの確認コードをターミナルへ写す",
     "scrolled": false,
     "outside": true
    },
@@ -2190,7 +2190,7 @@
    },
    {
     "kind": "待つ",
-    "label": "インストールが終わるのを待って画面へ戻る",
+    "label": "インストールが終わるのを待ってページへ戻る",
     "scrolled": false,
     "outside": false
    },
@@ -2449,13 +2449,13 @@
    },
    {
     "kind": "待つ",
-    "label": "確認コードが画面に出るのを待って戻る",
+    "label": "確認コードがフロントに出るのを待って戻る",
     "scrolled": false,
     "outside": false
    },
    {
     "kind": "写す",
-    "label": "画面の確認コードをターミナルへ写す",
+    "label": "フロントの確認コードをターミナルへ写す",
     "scrolled": false,
     "outside": true
    },
@@ -2467,7 +2467,7 @@
    },
    {
     "kind": "待つ",
-    "label": "インストールが終わるのを待って画面へ戻る",
+    "label": "インストールが終わるのを待ってページへ戻る",
     "scrolled": false,
     "outside": false
    },

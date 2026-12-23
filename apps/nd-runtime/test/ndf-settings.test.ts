@@ -80,7 +80,7 @@ describe("readNdfSettings", () => {
     expect(calls.filter((c) => c.startsWith("without"))).toEqual([]);
   });
 
-  it("画面の 1 つの欄で確かめられる形だけを、値の形として送る。同時実行の上限は、ほかの仕組みが決めると付ける", async () => {
+  it("フロントの 1 つの欄で確かめられる形だけを、値の形として送る。同時実行の上限は、ほかの仕組みが決めると付ける", async () => {
     const items = [define("sample.pick", { type: "string", enum: ["a", "b"] }), define("sample.range", { minimum: 1, maximum: 9 }), define("sample.list", { type: "array" }), define("sample.any", { anyOf: [{ minimum: 1 }] }), define("sample.fixed", { settable: false }), define("queue.concurrency")];
     const read = await readNdfSettings(runner({ list: LIST, schema: ok({ items, metrics }) }).run, null);
     const of = (key: string) => read?.definitions?.items.find((d) => d.key === key);

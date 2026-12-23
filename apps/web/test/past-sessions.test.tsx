@@ -10,7 +10,7 @@ import { SessionNav } from "../src/screens/local/session-nav.tsx";
 import { PastSessionsScreen } from "../src/screens/local/past-sessions.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 左ペインに残す停止中のセッションと、過去のセッション（R25）の画面（#991）
+// 左ペインに残す停止中のセッションと、過去のセッション（R25）のページ（#991）
 
 type SessionRow = ListRow<"local_sessions.list">;
 type ContainerRow = ListRow<"session_containers.list">;

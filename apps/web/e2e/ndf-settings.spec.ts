@@ -5,7 +5,7 @@ import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn } from "./support/network.ts";
 import { CHANGE, change, changesOf, definition, LONG, MACHINE, PROJECT, pull, reading, type Row, SES, serveNdfSettings as serve, TURNS, value } from "./support/ndf-settings-world.ts";
 
-// ndf設定（R23。#752。docs/nd-factory/detail/ndf-settings.md）。本番の配信の画面で、効いている値と決めたスコープ・
+// ndf設定（R23。#752。docs/nd-factory/detail/ndf-settings.md）。本番の配信のフロントで、効いている値と決めたスコープ・
 // PC で変えた値・オフラインの前の値を確かめる
 
 const setting = (page: Page, key: string) => page.locator(`[data-ndf-key="${key}"]`);
@@ -69,7 +69,7 @@ test("スコープを先に選び、ユーザーでは場所を選ばせず、�
   await expect(page.locator("[data-ndf-key]")).toHaveCount(1);
 });
 
-test("画面を使わず PC の ndf settings で変えた値も、画面を開き直さずに出る", async ({ page }) => {
+test("フロントを使わず PC の ndf settings で変えた値も、フロントを開き直さずに出る", async ({ page }) => {
   const old = new Date(Date.now() - 10 * 60_000).toISOString();
   const world = await serve(page, [reading({ read_at: old })]);
   await signIn(page, "/me/ndf-settings?scope=repo");

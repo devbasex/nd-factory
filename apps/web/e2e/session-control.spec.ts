@@ -4,7 +4,7 @@ import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, se
 import { menuShape, oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// セッションの停止・再開・削除（#667）。画面は指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
+// セッションの停止・再開・削除（#667）。フロントは指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -60,7 +60,7 @@ async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () =>
   return world;
 }
 
-test("動いているセッションを確かめずに停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
+test("動いているセッションを確かめずに停止し、停止中の会話から再開すると、準備のページを経て会話へ戻る", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");
   await head.getByRole("button", { name: "操作" }).click();
@@ -122,7 +122,7 @@ test("止めるのに失敗したら「停止中」と出さず、理由の下�
   await expect(problem.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
 });
 
-// 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、画面は指示を 1 回送るだけ
+// 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、フロントは指示を 1 回送るだけ
 test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の進みを出し、再開して動き出すと会話へ戻る。途中は停止と削除で取りやめられる（#1494）", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");
@@ -474,8 +474,8 @@ test("渡せるものが無ければ、そう出して渡す操作を押させ�
   expect(gave(world)).toEqual([]);
 });
 
-// 席の無い人・ほかのチームへ移したプロジェクトは、サービスが無いときと同じ not_found で断る。画面は理由を出す。
-// AI からの操作（委任）は、画面を通らず API で 403 になる（apps/api/test/modules/session-secrets.test.ts）
+// 席の無い人・ほかのチームへ移したプロジェクトは、サービスが無いときと同じ not_found で断る。フロントは理由を出す。
+// AI からの操作（委任）は、フロントを通らず API で 403 になる（apps/api/test/modules/session-secrets.test.ts）
 for (const { why, reply, shown } of [
   { why: "席の無い人・ほかのチームへ移したプロジェクト", reply: { ok: false, status: 404, reason: "not_found" }, shown: "見つからないか、見る権限がありません" },
   { why: "64 件を超える", reply: { ok: false, status: 409, reason: "too_many_secrets" }, shown: "64 件までです" },
@@ -585,7 +585,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
 
 test("一覧の行からも、停止・再開・削除ができる", async ({ page }) => {
   const world = await openTalk(page);
-  // 狭い幅では、一覧は最初の画面にある
+  // 狭い幅では、一覧は最初のページにある
   if ((page.viewportSize()?.width ?? 0) < 768) await page.locator(".nd-to-list").click();
   const row = page.locator(`.nd-sessions [data-local-session="claude-1"]`);
   const actions = row.getByRole("button", { name: "acme-organizer の操作" });
@@ -691,7 +691,7 @@ test("見出しの名前を押すとボタンの無い欄になり、Enter・欄
 });
 
 test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う。名前の欄に「自動に戻す」は無く、空では保存できない（#1083・#1328）", async ({ page }) => {
-  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧の画面にある
+  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧のページにある
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });

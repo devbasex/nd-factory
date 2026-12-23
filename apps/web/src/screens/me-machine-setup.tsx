@@ -21,7 +21,7 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R20 マシンの登録（machines.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
 // マシンが見つかると確認コードを出し、利用者がターミナルで打つ。進みは間隔ごとに読み直し、待っている → 見つかった → 常駐サービス → 動作環境 → 終わり、と自分で進む。
-// URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこの画面の状態だけが持ち、
+// URL に載せるのは登録の ID（?machine=）だけで、読み直すとサーバーが持つ進みから続ける。登録コードと確認コードはこのページの状態だけが持ち、
 // 読み直して消えた確認コードは出し直す
 
 type Registration = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "machine_registrations.get" }>>, { ok: true }>["item"];
@@ -46,7 +46,7 @@ export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: M
   const { t } = useI18n();
   const setup = useContext(SetupContext);
   const [search, setSearch] = useSearchParams();
-  // 前の手順へ移って戻っても、出したコードを失わないよう、この画面で持つ
+  // 前の手順へ移って戻っても、出したコードを失わないよう、このページで持つ
   const [codes, setCodes] = useState<Codes | null>(null);
   const spec = useMemo(
     (): ReadSpec<"R20", Download[]> => ({
@@ -156,7 +156,7 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
   const known = codes !== null && codes.machineId === machineId ? codes : null;
 
   // 登録コードの作成と、確認コードの出し直しの結果。送り直しの成功はコードを null で返すので、消えたときと同じ表示で続ける
-  // 離れた後に届いた結果で URL を書き換えると、開いた先からこの画面へ戻してしまうので使わない
+  // 離れた後に届いた結果で URL を書き換えると、開いた先からこのページへ戻してしまうので使わない
   const leaving = useRef(false);
   useEffect(() => {
     leaving.current = false;
@@ -245,7 +245,7 @@ type ProgressProps = {
   client: RouteClient<"R20">;
   io: ScreenIo;
   machineId: string;
-  // この登録のコード。画面を読み直して消えていれば null
+  // この登録のコード。ページを読み直して消えていれば null
   codes: Codes | null;
   os: Os;
   onOs: (os: Os) => void;

@@ -40,7 +40,7 @@ export type PastSessionsProps = { client: RouteClient<"R25">; io: ScreenIo; team
 export function PastSessionsScreen(props: PastSessionsProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  // 止まった置き場の会話は、この画面を開いている間だけ読む（#1267）
+  // 止まった置き場の会話は、このページを開いている間だけ読む（#1267）
   const { watchPast } = feed;
   useEffect(() => watchPast(), [watchPast]);
   const { rows: sessions, unreachable } = pastListOf(inTeam(sortSessions([...feed.rows, ...feed.withoutSession]), props.teamId));
@@ -178,7 +178,7 @@ function DeleteDialog({ targets, onConfirm, onClose }: { targets: readonly Targe
   );
 }
 
-// 1 件ずつ順に指示を送る。1 件の失敗でほかを止めない。画面を離れたら、残りは送らない
+// 1 件ずつ順に指示を送る。1 件の失敗でほかを止めない。ページを離れたら、残りは送らない
 function useBulkDelete(client: RouteClient<"R25">, io: ScreenIo, reload: () => void) {
   const writer = useWriter(client, io, { returnTo: routePath("R25") });
   const [busy, setBusy] = useState(false);

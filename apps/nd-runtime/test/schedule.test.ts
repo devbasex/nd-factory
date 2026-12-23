@@ -57,7 +57,7 @@ function view(over: Partial<SendView> = {}): SendView {
 }
 
 describe("nextSend", () => {
-  it("画面からの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
+  it("フロントからの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
     const busy = { inputsDue: true, hasPending: true, lastRoundAtMs: T0 - sec(100), chunksBlockedUntilMs: T0 + sec(30) };
     expect(nextSend(view({ ...busy, resultsDue: true }), T0 + sec(2)).kind).toBe("results");
     expect(nextSend(view({ ...busy, inputsDue: false, approvalDue: true }), T0 + sec(2)).kind).toBe("approval");
@@ -73,11 +73,11 @@ describe("nextSend", () => {
     expect(nextSend(view(busy), T0 + sec(70)).kind).toBe("heartbeat");
   });
 
-  it("ndf設定は、会話を送らない間も会話より先に送る。画面が場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
+  it("ndf設定は、会話を送らない間も会話より先に送る。フロントが場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
     for (const over of [{ paused: true }, { hasPending: true, wakePending: true }]) {
       expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(2)).kind).toBe("settings");
       expect(nextSend(view({ ...over, settingsDue: true, settingsAsked: true }), T0 + sec(2)).kind).toBe("heartbeat");
-      // 画面で変えた値は、読み取りより先に、終わった結果から送る
+      // フロントで変えた値は、読み取りより先に、終わった結果から送る
       const changes = { ...over, settingsDue: true, settingsAsked: true, settingChangesDue: true };
       expect(nextSend(view(changes), T0 + sec(2)).kind).toBe("setting_changes");
       expect(nextSend(view({ ...changes, settingResultsDue: true }), T0 + sec(2)).kind).toBe("setting_results");

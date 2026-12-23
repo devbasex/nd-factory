@@ -21,8 +21,8 @@ const FINGERPRINT = "example-fingerprint";
 /** ダミーのセッション。ダミーの送り手の応答と端末のデータの持ち主が同じセッションを指す */
 export const DUMMY_SESSION = { userId: USER, fingerprint: FINGERPRINT } as const;
 
-// connection=pending の確定待ちの 1 件。承認の詳細（R6）の見本の先頭の依頼への「承認する」を、画面と同じ組み立てで組む。
-// 照合の値は、画面が表示する見本の版と資料の要約値
+// connection=pending の確定待ちの 1 件。承認の詳細（R6）の見本の先頭の依頼への「承認する」を、フロントと同じ組み立てで組む。
+// 照合の値は、フロントが表示する見本の版と資料の要約値
 function seedDraft(clock: Clock): Draft {
   const input = { answer: "approved" };
   const check = { version: SEED_SHOWN.version, material_digest: SEED_SHOWN.material_digest };

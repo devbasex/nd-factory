@@ -9,7 +9,7 @@ import { NOW, OPS, sendSetup } from "./send-support.ts";
 import { freshIndexedDb } from "./support.ts";
 import { drafted } from "./drafts.ts";
 
-// 画面と端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、画面が読む形で確かめる
+// フロントと端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、フロントが読む形で確かめる
 
 beforeEach(freshIndexedDb);
 
@@ -84,7 +84,7 @@ const approval: Extract<ScreenRead, { kind: "ok" }> = {
   missing: [],
 };
 
-describe("画面と端末のデータ", () => {
+describe("フロントと端末のデータ", () => {
   it("つながっていないときに押すと確定待ちになり、送らず、確定と出さない。期限は押してから 24 時間", async () => {
     const t = await setup();
     const stop = t.view.start();
@@ -124,7 +124,7 @@ describe("画面と端末のデータ", () => {
     expect(t.view.snapshot().held).toBe(1);
     expect((await t.view.heldStore.list())[0]?.body?.input).toEqual({ text: "q-1" });
     expect(await t.view.readHeld()).toMatchObject([{ content: { input: { text: "q-1" } } }]);
-    // 画面は拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
+    // フロントは拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
     expect(t.view.screen.takeRejection("q-2")).toBeNull();
     expect(t.view.screen.takeRejection("q-1")).toBe("state_mismatch");
     expect(t.view.screen.takeRejection("q-1")).toBeNull();
@@ -146,7 +146,7 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
-  it("画面の口の pending は、確定待ちの件の対象の ID だけを返す", async () => {
+  it("フロントの口の pending は、確定待ちの件の対象の ID だけを返す", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(false);
@@ -157,7 +157,7 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
-  it("画面の口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
+  it("フロントの口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(false);
@@ -270,7 +270,7 @@ describe("画面と端末のデータ", () => {
   });
 });
 
-describe("画面の読み書きの入口", () => {
+describe("フロントの読み書きの入口", () => {
   it("番号を取って読み出しを写しに置き、判定を通った写しを世代と一緒に返す", async () => {
     const t = await setup();
     await t.connect(true);
@@ -315,7 +315,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
+  it("フロントの入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(true);
@@ -344,7 +344,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  // 直に送る書き込みの送信中の記録（画面の書き込みの部品が記録のロックを取ってから置く）
+  // 直に送る書き込みの送信中の記録（フロントの書き込みの部品が記録のロックを取ってから置く）
   const sendingWrite = (userId: string) => ({
     id: "local-1",
     operation: "teams.create",
@@ -376,7 +376,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("送っている途中で画面を閉じて残った記録は、開き直すと保留の件数と一覧に出る", async () => {
+  it("送っている途中でページを閉じて残った記録は、開き直すと保留の件数と一覧に出る", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(true);
@@ -386,7 +386,7 @@ describe("画面の読み書きの入口", () => {
     await t.view.idle();
     expect(t.view.snapshot().held).toBe(0);
     stop();
-    // 画面を閉じるとロックが放される。記録は送信中のまま残る
+    // ページを閉じるとロックが放される。記録は送信中のまま残る
     t.heldLocks.clear();
     const reopened = createDeviceView(t.deps);
     const stopAgain = reopened.start();
@@ -397,7 +397,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の press は送る列へ置き、件の答えの ID を返す", async () => {
+  it("フロントの入口の press は送る列へ置き、件の答えの ID を返す", async () => {
     const t = await setup();
     await t.connect(false);
     const tag = await t.view.screen.press(t.draft("q-1"));
@@ -449,7 +449,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("最後に開いた会話を画面の状態として端末のキャッシュに置き、読み出せる", async () => {
+  it("最後に開いた会話をフロントの状態として端末のキャッシュに置き、読み出せる", async () => {
     const t = await setup();
     await t.connect(true);
     const { screen } = t.view;

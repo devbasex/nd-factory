@@ -5,7 +5,7 @@ import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/loc
 
 // 大きな会話での R17 の表示の時間の上限（#399 の設計書のテスト設計「3・4（大きな会話の表示の時間）」）。
 // 作り物の値で作った 30 MB の会話ログ（見本の行を繰り返して作る。画像の行を 1 割含む）のチャンクを返す作り物のサーバーで、
-// 応答を受けてから最新の単位が出るまでが 2 秒以内、その間の画面の側のロングタスク（CPU を 50 ms 以上使うもの）の合計が、CPU の時間で 500 ms 以下。
+// 応答を受けてから最新の単位が出るまでが 2 秒以内、その間のフロントの側のロングタスク（CPU を 50 ms 以上使うもの）の合計が、CPU の時間で 500 ms 以下。
 // 開いた後に 1 チャンクを足すと 500 ms 以内に末尾に出る。上へ送って古い分を読み足した後、見えていた単位の位置が変わらない
 
 const IMAGE = Buffer.alloc(90 * 1024, 7).toString("base64");
@@ -43,7 +43,7 @@ test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から�
   const started = Date.now();
   await signIn(page, urlOf());
   const flow = page.locator("main .nd-chat-flow").first();
-  // 出た時刻は、画面の中で描画ごとに見て取る。テストの側から見に行くと、見に行く間隔（最大 1 秒）が測った時間に混ざる
+  // 出た時刻は、フロントの中で描画ごとに見て取る。テストの側から見に行くと、見に行く間隔（最大 1 秒）が測った時間に混ざる
   const seen = await page.waitForFunction(
     (text) => (document.querySelector("main .nd-chat-flow")?.textContent?.includes(text) ? Date.now() : null),
     last % 10 === 9 ? `画像の行 ${last}` : `発言 ${last}`,

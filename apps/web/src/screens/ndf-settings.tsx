@@ -28,7 +28,7 @@ import { SettingsFrame } from "./settings/settings-frame.tsx";
 // R23 ndf設定（#752。detail/ndf-settings.md）。スコープを先に選び、そのスコープに要る場所（所有PC・リポジトリ）だけを下で選ぶ（#1571）。
 // 所有PC とリポジトリでは、選んだ場所で NDF の今効いている値と決めたスコープを読み、ユーザーではユーザーの値を読む。
 // 値は、行を開いて変える（ndf-settings-edit.tsx）。検索で 1 件に絞れたら、その行を開く。
-// 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
+// 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前もフロントのコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
 

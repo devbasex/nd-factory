@@ -48,7 +48,7 @@ const INVITATIONS = normalItems(invitationsDoc);
 const PROJECTS = normalItems(projectsDoc);
 const TRANSFERS = normalItems(transfersDoc);
 const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
-// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。画面は、サーバーが返す形のとおりこの失敗を受ける
+// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。フロントは、サーバーが返す形のとおりこの失敗を受ける
 type Failure = { ok: false; status: number; reason: string };
 const failureOf = (doc: unknown, reason: string): Failure => (doc as { failures: Failure[] }).failures.find((f) => f.reason === reason)!;
 const LAST_OWNER_DELETE = failureOf(seatsDeleteDoc, "last_owner");
@@ -130,7 +130,7 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
-  // 同じ画面の項目（GitHub との接続・監査ログ）が読む分
+  // 同じページの項目（GitHub との接続・監査ログ）が読む分
   "github_installations.list": () => list(normalItems(installationsDoc)),
   "audit_records.list": () => list([]),
 };
@@ -597,7 +597,7 @@ describe("チーム（R9）", () => {
 });
 
 // 設定の「チーム」の一番上のチームの切り替えと、ヘッダーで選んだチームとのそろえ方（#684）。
-// ルートの teamId を URL から読み、移った先のチームで画面を作り直す
+// ルートの teamId を URL から読み、移った先のチームでページを作り直す
 describe("チーム（R9）のチームの切り替え", () => {
   const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
   const ONE = [{ team_id: TEAM_ID, name: "acme", my_role: "owner" }];
@@ -772,7 +772,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     return { host, calls };
   }
 
-  // 画面は遅れて読み込むので、描き終わるまで待つ
+  // ページは遅れて読み込むので、描き終わるまで待つ
   const shown = (check: () => void) => vi.waitFor(async () => {
     await act(async () => {});
     check();
@@ -814,7 +814,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     });
     const install = () => host.querySelector('[data-setup-step="github"]')?.querySelector<HTMLButtonElement>("button") ?? undefined;
     await shown(() => expect(install()?.textContent).toBe("GitHub App インストール"));
-    // 同じ画面の「PC を登録」に、通信を監視するツールをオフにする案内も出る
+    // 同じページの「PC を登録」に、通信を監視するツールをオフにする案内も出る
     expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
     click(install()!);
     // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る

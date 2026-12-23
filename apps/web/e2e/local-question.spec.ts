@@ -42,7 +42,7 @@ const askedWith = (input: unknown) => JSON.stringify({
 });
 const asked = askedWith(INPUT);
 
-test("説明と見本と直前の本文のリンクが出て、複数の問いと複数選択に画面から答えられる", async ({ page }) => {
+test("説明と見本と直前の本文のリンクが出て、複数の問いと複数選択にフロントから答えられる", async ({ page }) => {
   const world = newWorld({ session: sessionRow({ open_questions: [QUESTION], status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }) });
   world.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e624" } };
   world.replies["local_inputs.list"] = listOf([]);

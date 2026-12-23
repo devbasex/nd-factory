@@ -186,7 +186,7 @@ test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出�
   }
 });
 
-test("NDF の認証の足りないマシンでは始められず、直す画面へ移れる", async ({ page }) => {
+test("NDF の認証の足りないマシンでは始められず、直すページへ移れる", async ({ page }) => {
   const world = projectWorld();
   world.replies["ndf_auths.get"] = auths("github");
   await serveLocal(page, world);
@@ -236,7 +236,7 @@ const EMPTY = "ses_01935b4e-7c2a-7d10-8f3e-00000000e411";
 const empty = (over: Record<string, unknown> = {}) => container({ session_id: EMPTY, state: "running", step: null, ...over });
 const deleted = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.delete").map((c) => c.item);
 
-test("同じリポジトリの停止中のセッションをダイアログで知らせ、新しく作らずに再開の画面へ移れる", async ({ page }) => {
+test("同じリポジトリの停止中のセッションをダイアログで知らせ、新しく作らずに再開のページへ移れる", async ({ page }) => {
   const world = projectWorld();
   world.replies["session_containers.list"] = listOf([container({ state: "stopped", step: null, name: "とても長い名前のセッション".repeat(4) })]);
   await serveLocal(page, world);
@@ -306,7 +306,7 @@ test("停止中のセッションの再開を選ぶと、動き始めた後に�
   await expect(page.locator('[data-part="session-kept"]')).toHaveCount(0);
 });
 
-test("空のセッションに未保存の変更があれば消えず、残したことを移った先の画面で読める", async ({ page }) => {
+test("空のセッションに未保存の変更があれば消えず、残したことを移った先のページで読める", async ({ page }) => {
   const world = await openEmpty(page);
   const running = container({ state: "running", step: null, name: "元のセッション" });
   world.replies["session_containers.list"] = listOf([running, empty()]);

@@ -146,7 +146,7 @@ describe("nd-doc publish", () => {
     expect(await stored(url)).toBe("2");
   });
 
-  it("置き場が決まっていなければ、何も出さずに止まり、決める画面の URL を返す", async () => {
+  it("置き場が決まっていなければ、何も出さずに止まり、決めるページの URL を返す", async () => {
     await place({ ...PLACE, github_repo: null });
     const result = await ndDoc(["publish", await file("report.html", "1")]);
     expect([result.code, result.out, pushes]).toEqual([1, [], 0]);
@@ -201,7 +201,7 @@ describe("nd-doc publish", () => {
     await published(await file("a.html", "a".repeat(2 * 1024 * 1024)));
   });
 
-  it("画面で動かない外部の読み込みは、止めずに伝える", async () => {
+  it("フロントで動かない外部の読み込みは、止めずに伝える", async () => {
     const result = await ndDoc(["publish", await file("a.html", '<script src="https://cdn.example.com/a.js"></script>')]);
     expect([result.code, result.out.length]).toEqual([0, 1]);
     expect(result.err).toContain("埋め込んで");

@@ -114,7 +114,7 @@ test("キーボードで応答を止めると、止まるまで「止めてい�
   await expect.poll(() => called(world, "local_inputs.create")).toMatchObject([{ answers: ["続けて"] }]);
 });
 
-test("応答がもう終わっていたら、そう出す。画面から始めていない会話には、止めるボタンを出さない", async ({ page }) => {
+test("応答がもう終わっていたら、そう出す。フロントから始めていない会話には、止めるボタンを出さない", async ({ page }) => {
   const world = await openChat(page, "working");
   world.replies["local_inputs.list"] = listOf([stopOf("failed")]);
   await button(page, "応答を止める").click();

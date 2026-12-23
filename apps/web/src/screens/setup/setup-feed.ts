@@ -7,9 +7,9 @@ import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type SetupProgress, setupActive, setupProgress } from "./setup-steps.ts";
 
-// セットアップ（R18）のステップを決める値の読み出し。枠の一覧と同じく、ログインの間に 1 つだけ置き、左の列・最初の画面（R2）・R18 が同じ値を使う。
+// セットアップ（R18）のステップを決める値の読み出し。枠の一覧と同じく、ログインの間に 1 つだけ置き、左の列・最初のページ（R2）・R18 が同じ値を使う。
 // チーム・マシン・セッションは枠が読んだものを使い、GitHub App の導入（持ち主のチームごと）と NDF の認証（自分のマシンごと）だけを R18 の操作で読む。
-// 読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人の画面で、毎回の読み出しを増やさない
+// 読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人のフロントで、毎回の読み出しを増やさない
 
 type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name" | "my_role">;
 type InstallationRow = ListRow<"github_installations.list">;
@@ -19,7 +19,7 @@ export type SetupState = {
   progress: SetupProgress | null;
   // セットアップの途中か（左の列に残りを出し、R2 から R18 へ移す）
   active: boolean;
-  // 設定の画面から戻ったときなどに、導入と認証を読み直す
+  // 設定のページから戻ったときなどに、導入と認証を読み直す
   reload: () => void;
   // 持ち主のチームに結んだ GitHub App の導入と、マシンごとの NDF の認証。最初のセッションのリポジトリと PC を決めるのに使う
   installations: readonly InstallationRow[];
@@ -83,7 +83,7 @@ type SetupReadDeps = {
   online: boolean;
   feed: SessionFeed;
   teams: readonly TeamRow[] | null;
-  // 今のルートを開いているか（R18）と、移るたびに変わる値。移るたびに読み直し、設定の画面で済ませた分を反映する
+  // 今のルートを開いているか（R18）と、移るたびに変わる値。移るたびに読み直し、設定のページで済ませた分を反映する
   onSetup: boolean;
   location: string;
 };

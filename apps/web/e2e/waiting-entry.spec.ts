@@ -12,7 +12,7 @@ import {
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 「承認待ち・問い合わせ」の入口（#994。#631 のベルの一覧をまとめた）。自分の対応を待つもの（承認・質問・再ログイン）の件数を添え、
-// 押すとその画面が開き、済むと件数から消える
+// 押すとそのページが開き、済むと件数から消える
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown =>
@@ -149,7 +149,7 @@ test("入口はどの幅でも 1 か所だけで件数を添え、ベルの一�
   });
 });
 
-test("?open=notices を付けて開くと、「承認待ち・問い合わせ」の画面が開く（#994）", async ({
+test("?open=notices を付けて開くと、「承認待ち・問い合わせ」のページが開く（#994）", async ({
   page,
 }) => {
   const world = worldOf();

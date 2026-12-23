@@ -100,7 +100,7 @@ test.describe("PC の幅", () => {
     await expectSide(page, 1280 - 464);
   });
 
-  test("再読み込みと、別の画面へ移った後も、開閉と幅を保つ", async ({ page }) => {
+  test("再読み込みと、別のページへ移った後も、開閉と幅を保つ", async ({ page }) => {
     await openConversation(page);
     await dragTo(page, 360);
     await page.reload();

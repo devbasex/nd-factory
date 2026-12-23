@@ -12,7 +12,7 @@ import { quarantinePending, restoreQuarantined } from "./quarantine.ts";
 /** refresh token の期限は、サインインした時刻から 30 日 @internal */
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** キャッシュの形の版。版の違う行は、前の版の画面が置いたものとして、復号せずに消す @internal */
+/** キャッシュの形の版。版の違う行は、前の版のフロントが置いたものとして、復号せずに消す @internal */
 export const LOGIN_FORM_VERSION = 2;
 
 type LoginBody = {
@@ -23,7 +23,7 @@ type LoginBody = {
   token_type: string;
   storeKey: string;
   refreshExpiresAt: number;
-  // セッションの指紋。token を取り直せないときの起動が、端末のデータの持ち主として使う。前の版の画面が置いた行は持たない
+  // セッションの指紋。token を取り直せないときの起動が、端末のデータの持ち主として使う。前の版のフロントが置いた行は持たない
   fingerprint?: string;
 };
 

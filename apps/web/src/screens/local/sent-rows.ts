@@ -7,7 +7,7 @@ import { isDelayed } from "./message-delay.ts";
 import { isMessage, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
-// 会話の流れに出す、画面から送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
+// 会話の流れに出す、フロントから送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
 // 押した時点から会話に載った後まで、同じ鍵の 1 行のまま状態だけを移す。欄と時計に触れず、決まりだけを持つ
 
 /** 押してから、送ったことが確定して一覧に出るまでの文。images は添えた画像の枚数、key は押した時点で決める行の鍵、inputId は確定するまで null */
@@ -29,7 +29,7 @@ export type SentPlacement = {
   tail: readonly SentRow[];
 };
 
-/** keys は、この画面で送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
+/** keys は、このページで送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
 export type SentContext = { now: number; working: boolean; stopped: boolean; delayReason: MessageKey; keys: ReadonlyMap<string, string> };
 
 const SENDING: StatusBadgeProps = { tone: "pending", labelKey: "local.message.pending" };

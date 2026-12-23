@@ -136,7 +136,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
     expect(host.querySelector('a[href^="https://example.com"]')).toBeNull();
     const trigger = buttonNamed(host, "外");
     expect(trigger).toBeDefined();
-    // 手元のホストは文字だけ、画面の中は Link
+    // 手元のホストは文字だけ、フロントの中は Link
     expect(buttonNamed(host, "手元")).toBeUndefined();
     expect(host.querySelector('a[href="/approvals"]')).not.toBeNull();
     click(trigger);

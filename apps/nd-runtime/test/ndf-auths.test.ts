@@ -94,7 +94,7 @@ describe("Claude アカウントのログイン", () => {
     expect(JSON.stringify(at.auths.reports())).not.toContain(PLAIN);
   });
 
-  it("登録した後の状態を読んでから成功を知らせる。画面は成功を見ると読み直しを止めるので、逆だと未設定のまま残る", async () => {
+  it("登録した後の状態を読んでから成功を知らせる。フロントは成功を見ると読み直しを止めるので、逆だと未設定のまま残る", async () => {
     let reportsAtStatus: readonly unknown[] = [];
     const at = setup((command) => {
       if (command[0] === "status") reportsAtStatus = at.auths.reports();
@@ -114,7 +114,7 @@ describe("Claude アカウントのログイン", () => {
     ["code_rejected", "rejected"],
     ["code_expired", "expired"],
     ["code_login_ended", "cli_failed"],
-  ] as const)("2 段目が見本 %s で止まったら、%s を知らせる（画面から始め直せる）", async (name, problem) => {
+  ] as const)("2 段目が見本 %s で止まったら、%s を知らせる（フロントから始め直せる）", async (name, problem) => {
     const at = setup(ndfSteps(name));
     at.auths.accept([at.login()]);
     await at.auths.idle();

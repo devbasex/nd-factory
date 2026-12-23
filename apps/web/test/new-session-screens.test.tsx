@@ -149,7 +149,7 @@ describe("新しいセッションのダイアログ", () => {
     expect(whereIn(opened.host)).toBe(`/m/${MACHINE}/c/${TALKING}/sessions/claude-1`);
   });
 
-  it("停止中のセッションだけなら、最後に使ったものを出し、押すと再開できる準備の画面へ移る", async () => {
+  it("停止中のセッションだけなら、最後に使ったものを出し、押すと再開できる準備のページへ移る", async () => {
     const containers = [container(SELF, { state: "stopped", name: "前の作業", updated_at: "2026-01-01T00:00:00.000Z" }), container(TALKING, { state: "stopped", name: "最後の作業" })];
     const { host } = await show(feedOf({ containers: containers as never }));
     expect(existingIn(host)?.textContent).toContain("最後の作業");
@@ -159,9 +159,9 @@ describe("新しいセッションのダイアログ", () => {
 
   it("リポジトリの選択を変えると知らせも変わり、自分のセッションが無いリポジトリでは出さない", async () => {
     const repositories = ["acme/web", "acme/api", "acme/docs"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
-    const containers = [container(SELF, { name: "画面" }), container(TALKING, { name: "サーバー", repository: "acme/api" })];
+    const containers = [container(SELF, { name: "フロント" }), container(TALKING, { name: "サーバー", repository: "acme/api" })];
     const { host, field } = await show(feedOf({ repositories: repositories as never, containers: containers as never }));
-    expect(existingIn(host)?.textContent).toContain("画面");
+    expect(existingIn(host)?.textContent).toContain("フロント");
     await pick(field("リポジトリ"), "acme/api");
     expect(existingIn(host)?.textContent).toContain("サーバー");
     await pick(field("リポジトリ"), "acme/docs");
@@ -200,7 +200,7 @@ describe("新しいセッションのダイアログ", () => {
     expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: オフライン");
   });
 
-  it("必須の認証がそろっていないマシンでは始められず、理由と直す画面へのリンクを出す", async () => {
+  it("必須の認証がそろっていないマシンでは始められず、理由と直すページへのリンクを出す", async () => {
     const { host, start } = await show(feedOf({ machines: [machine("acme-pc")] as never }), () => READY.slice(0, 1));
     const reason = host.querySelector('[data-machine-block="authMissing"]');
     expect(reason?.textContent).toContain("acme-pc: 必須の NDF の認証");
@@ -418,7 +418,7 @@ describe("開始のページ", () => {
     expect(call.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["issue_candidates.list"]);
   });
 
-  it("前のセッションから続けたセッションでは、続きから始める文を勧め、押すと画面で組んだ文を入力欄へ渡すだけで送らない。前のセッションを再開する勧めは出さない（#1162）", async () => {
+  it("前のセッションから続けたセッションでは、続きから始める文を勧め、押すとフロントで組んだ文を入力欄へ渡すだけで送らない。前のセッションを再開する勧めは出さない（#1162）", async () => {
     const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e403";
     const containers = [container(SELF, { continue_from: { session_id: BEFORE, name: "organizer-acme" } }), container(BEFORE, { state: "stopped", short_id: 12 })];
     const { host, onFill } = show(feedOf({ containers: containers as never }), [{}, {}]);

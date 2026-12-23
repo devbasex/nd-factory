@@ -11,7 +11,7 @@ import { closePanel } from "./support/panel.ts";
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
-// 承認が待つのは、画面から始めたセッションのコンテナの中
+// 承認が待つのは、フロントから始めたセッションのコンテナの中
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
 const GETS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));

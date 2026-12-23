@@ -156,7 +156,7 @@ describe("ラベルで表示する（#794）", () => {
     expect([...at.ran(), ...again.ran()].filter(([, kind]) => kind === "install")).toHaveLength(1);
   });
 
-  it("選びの記録を失っていても、画面でやめたコンテナには置かない", async () => {
+  it("選びの記録を失っていても、フロントでやめたコンテナには置かない", async () => {
     const at = setup([LABELED]);
     at.want(WEB.id, false);
     expect(await at.pass()).toMatchObject([{ state: "not_installed" }]);

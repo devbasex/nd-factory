@@ -13,7 +13,7 @@ const PATH = "docs/design.md";
 const MARKDOWN = [
   "# 設計",
   "[見出しへ](#終わりの見出し) と [外](https://example.com/outer)",
-  "```mermaid\nflowchart LR\n  A[画面] --> B[API]\n  B --> C[(保存先)]\n```",
+  "```mermaid\nflowchart LR\n  A[フロント] --> B[API]\n  B --> C[(保存先)]\n```",
   "```mermaid\nflowchart LR\n  A --> --> ((\n```",
   '```mermaid\nsequenceDiagram\n  A->>B: <img src=x onerror="parent.__xss=1">\n```',
   '<script>window.__xss = 2</script>\n\n<img src="x" onerror="window.__xss = 3">\n\n<iframe srcdoc="<script>parent.__xss=4</script>"></iframe>',
@@ -75,11 +75,11 @@ test("図を描き、描けない図は理由とソースを出し、ほかの�
   await page.locator(".nd-docs-body").evaluate((e: HTMLElement) => void (e.style.fontFamily = ""));
   // ソースも読める
   await page.locator('[data-diagram="drawn"] summary').first().click();
-  await expect(page.locator('[data-diagram="drawn"] pre').first()).toContainText("A[画面] --> B[API]");
+  await expect(page.locator('[data-diagram="drawn"] pre').first()).toContainText("A[フロント] --> B[API]");
   expect(await xss(page)).toBeUndefined();
 });
 
-test("図を描く枠は、画面と別の origin で、Cookie・ストレージ・API・画面の DOM に届かない", async ({ page }) => {
+test("図を描く枠は、フロントと別の origin で、Cookie・ストレージ・API・フロントの DOM に届かない", async ({ page }) => {
   await openDocument(page);
   await expect(page.locator('[data-diagram="drawn"]').first()).toBeVisible({ timeout: 30_000 });
   const element = page.locator("iframe.nd-docs-frame");

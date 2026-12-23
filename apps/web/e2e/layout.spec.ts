@@ -11,7 +11,7 @@ for (const [width, narrow] of [
   [640, false],
   [1024, false],
 ] as const) {
-  test(`幅 ${width} px では、${narrow ? "一覧と画面を 1 つずつ出し、帯を出さない" : "左の列と画面を並べ、下端に帯を出す"}`, async ({ page }) => {
+  test(`幅 ${width} px では、${narrow ? "一覧とページを 1 つずつ出し、帯を出さない" : "左の列とページを並べ、下端に帯を出す"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");

@@ -6,8 +6,8 @@ import { announceWritten } from "./stale-reads.ts";
 import type { DirectRecords, WriteOutcome } from "./write.ts";
 import { createUnconfirmedStore, createWriter, type Writer } from "./write.ts";
 
-// 画面の書き込みの口を、画面を開いている間 1 つだけ作る。送信中の記録は、端末のデータを使えれば端末の保留の件の置き場に、
-// 使えなければメモリに持つ。画面を離れたら待ちと送り直しを止め、このタブの記録のロックを放す。
+// フロントの書き込みの口を、フロントを開いている間 1 つだけ作る。送信中の記録は、端末のデータを使えれば端末の保留の件の置き場に、
+// 使えなければメモリに持つ。ページを離れたら待ちと送り直しを止め、このタブの記録のロックを放す。
 // サーバーが答えた（確定・拒否・結果が分からない）書き込みは、書いた後の読み直しの表（stale-reads.ts）に従って開いている読み出しへ知らせる
 
 // サーバーの状態が変わったかもしれない結果

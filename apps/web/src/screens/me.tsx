@@ -37,8 +37,8 @@ import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
-// （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// （users-and-teams.md の「フロントの決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
 
@@ -47,7 +47,7 @@ export type SelfSource = { kind: "boot"; self: SelfResult } | { kind: "read" };
 
 /**
  * 今のセッションのログインを外す入口。外した後のサインアウトの手順まで入口が持つ。
- * kept はサインインのまま止まった（画面は一覧を読み直して messages を出す）
+ * kept はサインインのまま止まった（フロントは一覧を読み直して messages を出す）
  */
 export type UnlinkCurrent = (
   login: Pick<Login, "idp" | "subject" | "bound_auth_time">,
@@ -56,7 +56,7 @@ export type UnlinkCurrent = (
 type Idp = "google" | "github";
 type Locale = "ja" | "en";
 
-/** 保存したアカウントの設定のうち、画面全体の出し方を決める値。conversationLanguage は音声入力の認識の言語に使う */
+/** 保存したアカウントの設定のうち、フロント全体の出し方を決める値。conversationLanguage は音声入力の認識の言語に使う */
 export type DisplaySettings = { locale: Locale; timeZone: string; conversationLanguage?: ConversationLanguage };
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
@@ -82,17 +82,17 @@ export type LinkLogin = {
 
 export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   self: SelfSource;
-  // 画面の設定の値の、サインインに出す IdP の一覧。つなぐ候補はこの中のまだ結んでいない IdP
+  // フロントの設定の値の、サインインに出す IdP の一覧。つなぐ候補はこの中のまだ結んでいない IdP
   idps: readonly Idp[];
   // Web Push の公開鍵。設定していない設置では無く、この端末を通知先に足せない
   webPushPublicKey?: string;
   unlinkCurrent?: UnlinkCurrent;
   linkLogin?: LinkLogin;
-  // 保存した言語と時刻帯を、画面全体へ反映する
+  // 保存した言語と時刻帯を、フロント全体へ反映する
   onSettings?: (settings: DisplaySettings) => void;
   // 2 つの入口が端末の保存先を自分で持つ（本番）。偽なら、端末のデータを使えないときに押せなくする
   ownStorage?: boolean;
-  // 退会が確定した後に呼ぶ。本番はサインアウトの手順を始める（端末のデータを消し、サインインの画面へ移る）
+  // 退会が確定した後に呼ぶ。本番はサインアウトの手順を始める（端末のデータを消し、サインインのページへ移る）
   onDeleted?: () => void;
 };
 
@@ -100,7 +100,7 @@ type SelfRow = {
   user_id: string;
   display_name: string;
   locale: Locale;
-  // 対話の言語（セッションの AI が応答する言語）。選んでいなければ画面の表示の言語が返る
+  // 対話の言語（セッションの AI が応答する言語）。選んでいなければフロントの表示の言語が返る
   conversation_language: ConversationLanguage;
   time_zone: string;
   created_at: string;
@@ -486,7 +486,7 @@ type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPush
 
 // ---- 呼び名・言語・対話の言語・時刻帯 ----
 
-// 対話の言語の表示の名前は、画面の表示の言語で Intl から引く（言語を足すときに翻訳のファイルを書き換えない）
+// 対話の言語の表示の名前は、フロントの表示の言語で Intl から引く（言語を足すときに翻訳のファイルを書き換えない）
 const conversationLanguageLabel = (locale: Locale, language: ConversationLanguage): string => new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(language) ?? language;
 
 // 時刻帯の一覧はブラウザーの IANA の名前。UTC と保存済みの名前は、一覧に無くても選べるようにする
@@ -706,7 +706,7 @@ type ReadyFlow = Extract<LinkFlow, { stage: "confirm_ready" }>;
 
 // つなぐ流れ。新しくつなぐなら、戻ったらそのまま確定し、つないだアカウントの名前と「連携を解除」を結果に出す。
 // 別のユーザーから移すときだけ、移しの元のユーザーが消えて戻せないので、確認のダイアログを出す（fewer-actions.md の「確認の一覧」4）。
-// 戻った後に画面を読み込み直しても、入口が返す段から続ける
+// 戻った後にページを読み込み直しても、入口が返す段から続ける
 function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked, onUnlink }: LinkProps) {
   const { t } = useI18n();
   // 移すかを確かめている流れ

@@ -24,7 +24,7 @@ const LEFTOVER_STATES: readonly ListedSession["state"][] = ["stopped", "startFai
 /** 停止中か失敗で、コンテナが残り、削除の途中でないセッション。同じコンテナの前の会話とコンテナの無い会話の記録は今の会話でないので外れる */
 const isLeftover = ({ state, isCurrent, container }: ListedSession): boolean => LEFTOVER_STATES.includes(state) && isCurrent && container !== null && container.state !== "deleting";
 
-/** 並べる行と、指示の届かない PC ごとの件数に分ける。届くかは、削除のボタンと同じくマシンだけで決める（画面の通信は削除のボタンが見る） */
+/** 並べる行と、指示の届かない PC ごとの件数に分ける。届くかは、削除のボタンと同じくマシンだけで決める（フロントの通信は削除のボタンが見る） */
 export function pastListOf(sessions: readonly ListedSession[]): PastList {
   const leftovers = sessions.filter(isLeftover);
   const reachable = (session: ListedSession) => machineBlock(session.machine, null, "unknown") === null;

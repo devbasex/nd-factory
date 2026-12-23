@@ -30,7 +30,7 @@ const sentOf = (content: string): { text: string; images: number } => {
   return { text: matchKey(text), images: paths.length };
 };
 
-// PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、画面に届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
+// PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、フロントに届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
 const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]);
 
 /**
@@ -39,7 +39,7 @@ const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]
  */
 export const typedTextOf = (unitText: string, input: SentInput): string => textOf(input) + unitText.slice(splitImageLines(unitText).text.length);
 
-/** 画面から送った文か（問いへの答えと、応答の停止を除く） */
+/** フロントから送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
 
 /**

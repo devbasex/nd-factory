@@ -355,12 +355,12 @@ describe("LocalSession", () => {
     expect(buttonNamed(actions, "ターミナルに接続")).toBeDefined();
     // コマンドと説明は、メニューの中に広げない（#1496）
     expect(menu).not.toContain("claude --resume");
-    // 画面から始めていないセッションは名前を変えられないので、見出しの名前は押せる所にならない
+    // フロントから始めていないセッションは名前を変えられないので、見出しの名前は押せる所にならない
     expect(host.querySelector("h1")?.textContent).toBe("acme-organizer");
     expect(host.querySelector("h1 button")).toBeNull();
   });
 
-  it("「⋯」の「ターミナルに接続」は、ダイアログにつなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
+  it("「⋯」の「ターミナルに接続」は、ダイアログにつなぐコマンドを出す。フロントが作ったコンテナでは、中の端末につなぐ", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
     click(buttonNamed(host, "⋯"));
     click(buttonNamed(host, "ターミナルに接続"));
@@ -684,7 +684,7 @@ describe("LocalSession", () => {
     const world = worldOf({ main: chunks([human(1), human(2)], 10) });
     await open(world, true, device);
     await advance(0);
-    // 次に最初の画面（R2）を開いたときに出す会話
+    // 次に最初のページ（R2）を開いたときに出す会話
     expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" }]]);
     unmountAll();
     await advance(0);
@@ -770,11 +770,11 @@ function Harness({ probe, sessionKey, createWorker }: { probe: Probe; sessionKey
 
 const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", generation: 0, startOffset: offset, length: encoder.encode(`${line}\n`).length, body: encoder.encode(`${line}\n`), gapReason: null });
 
-describe("手元の問いに画面から答える（#400）", () => {
+describe("手元の問いにフロントから答える（#400）", () => {
   const INPUT = {
     questions: [
       { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "速い方。#108 を見る" }, { label: "案 B", description: "", preview: "見本の 1 行目" }] },
-      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "画面" }, { label: "文書" }] },
+      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "フロント" }, { label: "文書" }] },
     ],
   };
   const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
@@ -880,10 +880,10 @@ describe("手元の問いに画面から答える（#400）", () => {
     expect((texts(host)[0] as HTMLInputElement).value).toBe("");
     typeInto(texts(host)[0], "別の案");
     click(buttonNamed(host, "次へ"));
-    click(option(host, "画面"));
+    click(option(host, "フロント"));
     typeInto(texts(host)[0], "設定");
     await press(host, "回答を送信");
-    expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "画面, 設定"]]);
+    expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "フロント, 設定"]]);
   });
 
   it("答えていない問いからは次へ進まずに文言を出し、答えると消えて進む", async () => {
@@ -969,7 +969,7 @@ describe("手元の問いに画面から答える（#400）", () => {
   describe("書きかけを残す（#1040）", () => {
     const openAs = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, SESSION.userId);
 
-    it("選びと書いた答えは、画面が外れて戻っても残る", async () => {
+    it("選びと書いた答えは、ページが外れて戻っても残る", async () => {
       const world = asking();
       const first = await openAs(world);
       click(option(first.host, "案 B"));
@@ -1048,7 +1048,7 @@ describe("会話の文", () => {
   // 会話の流れに出た、送った文の行の文と状態
   const rows = (host: HTMLElement) =>
     [...host.querySelectorAll('[data-part="sent-state"]')].map((state) => [state.closest("article")?.querySelector(".nd-unit-body")?.textContent?.replace("フロントから送信したメッセージ", ""), state.querySelector(".nd-badge")?.textContent?.slice(1)]);
-  // 画面から送った文が、会話ログに載った行（待つ hook が渡した形）
+  // フロントから送った文が、会話ログに載った行（待つ hook が渡した形）
   const screenLine = (text: string) => {
     const content = `<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
     return JSON.stringify({ type: "user", uuid: `s-${text}`, timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
@@ -1163,7 +1163,7 @@ describe("会話の文", () => {
     await advance(0);
     await advance(0);
     typeInto(textarea(view.host), "1 台目への書きかけ");
-    // 同じ画面のまま、URL のマシンだけが変わる
+    // 同じページのまま、URL のマシンだけが変わる
     view.rerender(show(other));
     await advance(0);
     await advance(0);
@@ -1190,7 +1190,7 @@ describe("会話の文", () => {
   describe("書きかけを残す（#1040）", () => {
     const openAs = (world: World, self: string | null = SESSION.userId) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, self);
 
-    it("書きかけの文は、会話の画面が外れて戻っても欄に残る", async () => {
+    it("書きかけの文は、会話のページが外れて戻っても欄に残る", async () => {
       const world = worldOf({ main: chunks([human(1)], 1000) });
       const first = await openAs(world);
       typeInto(textarea(first.host), "書きかけの文");
@@ -1228,7 +1228,7 @@ describe("会話の文", () => {
       expect(textarea(view.host)?.value).toBe("2 つ目の会話へ");
     });
 
-    it("送った文は、画面が外れて戻っても欄に残らない", async () => {
+    it("送った文は、ページが外れて戻っても欄に残らない", async () => {
       const world = worldOf({ main: chunks([human(1)], 1000) });
       const first = await openAs(world);
       typeInto(textarea(first.host), "送る文");
@@ -1369,7 +1369,7 @@ describe("会話の文", () => {
     expect(host.textContent).not.toContain("Claude が読みました");
   });
 
-  it("実行を読めない会話でも、質問と承認の件数を上の帯に足して出し、失敗は数えない。画面から返信できない会話には出さない（#951）", async () => {
+  it("実行を読めない会話でも、質問と承認の件数を上の帯に足して出し、失敗は数えない。フロントから返信できない会話には出さない（#951）", async () => {
     const session = sessionRow({ state: { kind: "asking", at: new Date().toISOString() } });
     const { host } = await openWaiting(worldOf({ main: chunks([human(1)], 1), session }), ["question", "browser", "failure"]);
     expect(answerLink(host)?.textContent).toBe("回答待ち 2");
@@ -1484,7 +1484,7 @@ describe("会話の文", () => {
 });
 
 describe("useTranscript", () => {
-  it("Worker が無い環境（jsdom）では画面の側で動き、単位が出る", async () => {
+  it("Worker が無い環境（jsdom）ではフロントの側で動き、単位が出る", async () => {
     const probe: Probe = { current: null };
     const { host } = render(<Harness probe={probe} sessionKey="a" />);
     await act(async () => {
@@ -1503,7 +1503,7 @@ describe("useTranscript", () => {
     expect(view.host.querySelector("p")?.getAttribute("data-units")).toBe("0");
   });
 
-  it("偽の Worker が error を出すと作り直し、2 回目で画面の側へ移る", async () => {
+  it("偽の Worker が error を出すと作り直し、2 回目でフロントの側へ移る", async () => {
     const made: WorkerLike[] = [];
     const createWorker = (): WorkerLike => {
       const worker: WorkerLike = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null, onerror: null };
@@ -1535,7 +1535,7 @@ describe("useTranscript", () => {
       made[1]!.onerror?.(new Event("error"));
       await second;
     });
-    // 2 回目: もう Worker を作らず、画面の側で動かす
+    // 2 回目: もう Worker を作らず、フロントの側で動かす
     expect(made).toHaveLength(2);
     await act(async () => {
       await probe.current!.append([body(human(1), 1)]);
@@ -1590,7 +1590,7 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(attach.querySelector("button")?.getAttribute("aria-label")).toBe("会話に入るコマンドをコピー");
   });
 
-  it("画面から始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {
+  it("フロントから始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {
     const { host } = await openSession([], "/", { container: "running", kind: "waiting" });
     click(host.querySelector('h1 [data-part="head-name"]'));
     expect(host.querySelector<HTMLInputElement>('.nd-local-head h1 input[data-part="rename"]')?.value).toBe("acme-organizer");
@@ -1634,7 +1634,7 @@ describe("R17: セッションのキュー（#625）", () => {
     return { ...view, world, resumed };
   }
 
-  // 停止中の案内の横の「再開」（#1135）。開いた直後に画面へ入ることは e2e（session-control.spec.ts）で確かめる
+  // 停止中の案内の横の「再開」（#1135）。開いた直後にフロントへ入ることは e2e（session-control.spec.ts）で確かめる
   const composerResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-composer [data-part="composer-resume"] [data-control="resume"]');
   const headResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-local-head [data-control="resume"]');
   const blockOf = (scope: Element | null) => scope?.querySelector('[data-part="control-block"]')?.textContent ?? null;
@@ -1764,7 +1764,7 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(await pressToggle(host)).toEqual(["true", "queue"]);
   });
 
-  it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {
+  it("フロントから始めたセッションのコンテナでなければ、キューを読まない", async () => {
     const world = worldOf();
     const { host } = await open(world);
     expect(world.calls.some((c) => c.name === "session_queues.list")).toBe(false);

@@ -68,7 +68,7 @@ function sentEntry({ text, agent }: SentText, base: Base): LineEntry {
   return notice === null ? { ...base, kind: "human", text, agent } : { ...base, kind: "secrets_notice", text, ...notice };
 }
 
-// hook の知らせの行を、画面から送った文だけの行にする。
+// hook の知らせの行を、フロントから送った文だけの行にする。
 // 印の無い知らせは人の発言でないので内部の行。知らせでなければ null
 function hookNotice(content: string, base: Base): LineEntry | null {
   const notice = readHookNotice(content);

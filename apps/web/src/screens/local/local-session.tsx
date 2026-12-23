@@ -80,13 +80,13 @@ import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.tsx")).EditorPanel }));
 
 // R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
-// チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
+// チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、このページは単位を受けて描くだけにする
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
 /** セッションのキューを読む間隔。nd ランタイムは 1 分ごとに読んで送る */
 const QUEUE_POLL_MS = 10_000;
-/** 画面から始めたセッションのコンテナの ID（セッションの ID と同じ）。キューはこのコンテナだけにある */
+/** フロントから始めたセッションのコンテナの ID（セッションの ID と同じ）。キューはこのコンテナだけにある */
 const SESSION_CONTAINER = /^ses_/;
 
 type MachineRow = ListRow<"machines.list">;
@@ -107,7 +107,7 @@ function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>, index = 0): 
 const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length === 0 ? null : Math.max(...rows.map((r) => r.seq)));
 
 /** 送った文の行の送り手。出所のある文は nd-factory の仕組み（エージェント）が組んだ文で、人の印を付けない。押した人の呼び名は会話に載るまで分からない */
-// 送った文の行の並びの異常を出す、画面のログ
+// 送った文の行の並びの異常を出す、フロントのログ
 const sentLog = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
 
 const senderOf = (origin: InputOrigin | undefined): { fromScreen: true } | { agent: AgentSender } => (origin === undefined ? { fromScreen: true } : { agent: { origin, by: null } });
@@ -194,7 +194,7 @@ const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b ||
 
 // 会話の 1 単位の行。届くたびや読み直すたびに一覧を作り直しても、中身の変わらない単位は描き直さない。
 // 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）。
-// 読み上げの名前（日時の書式）もここで作る。画面を描くたびに全部の単位で作ると、読み出しのたびに数百の書式を作り直し、遅い機械でフレームを落とす
+// 読み上げの名前（日時の書式）もここで作る。ページを描くたびに全部の単位で作ると、読み出しのたびに数百の書式を作り直し、遅い機械でフレームを落とす
 const UnitRow = memo(
   function UnitRow({ unit, images, sources, subagents, sent }: UnitRowProps) {
     const { t, locale, timeZone } = useI18n();
@@ -363,7 +363,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     }
   }, [cache, loadLatest, markGone, reader]);
 
-  // 画面から送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
+  // フロントから送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
   const readInputs = useCallback(async () => {
     // 読めなかったら、次の読み直しでもう一度読む
     delivering.current = true;
@@ -424,14 +424,14 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
 
   const polling = useForegroundPolling(read, POLL_MS);
 
-  // 端末のデータは画面より後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
+  // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
     if (io.device === null) return;
     if (exists) void restore().catch(() => {});
     else cache.clear(io.device);
   }, [io.device, restore, exists, cache]);
 
-  // 画面を離れるか隠すときに、まだ書いていない分を書く
+  // ページを離れるか隠すときに、まだ書いていない分を書く
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") cache.flush();
@@ -577,7 +577,7 @@ function openSubagent(
 }
 
 /**
- * セッションのキューを読む。画面から始めたセッションのコンテナでなければ読まず、null のまま。
+ * セッションのキューを読む。フロントから始めたセッションのコンテナでなければ読まず、null のまま。
  * opened は詳細を開いている実行で、読むたびに添え、nd ランタイムにその 1 件の工程ごとの経過を読ませる。開いたらすぐ読み直す（#1371）。
  * shown は、進捗のパネルがこのセッションを出しているか。会話のタブが見えなくても読み続ける
  */
@@ -653,12 +653,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [s.session, rows]);
   const currentId = session?.session_id ?? sessionId;
   const refused = isInputRefused(machine, containerId);
-  // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。画面から答えられない会話では読まない
+  // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。フロントから答えられない会話では読まない
   const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
   const queueRow = useSessionQueue(client, machineId, containerId, progressKind === "run" || progressKind === "talk" ? openedRun(progressSearch) : null, progressPlace !== null);
   const isSession = SESSION_CONTAINER.test(containerId);
 
-  // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「ルートマップ」）
+  // 開けた会話を端末に残し、次に最初のページ（R2）を開いたときにこの会話を出す（web-routes.md の「ルートマップ」）
   const device = io.device;
   const opened = session !== null;
   // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけを残す
@@ -667,7 +667,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void device.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId });
   }, [device, opened, owner, machineId, containerId, sessionId]);
 
-  // サブエージェントの会話の行を引く表と、開く入口。画面の再描画で作り直さない（開いた会話の購読を切らさない）
+  // サブエージェントの会話の行を引く表と、開く入口。フロントの再描画で作り直さない（開いた会話の購読を切らさない）
   const agentsRef = useRef(s.agents);
   agentsRef.current = s.agents;
   const transcriptRef = useRef(transcript);
@@ -684,7 +684,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     };
   }, [client, machineId, containerId]);
 
-  // 問いへの答えと会話の文。どのカードと欄からの操作も、画面に 1 つの書き込みの入口を通す
+  // 問いへの答えと会話の文。どのカードと欄からの操作も、フロントに 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
@@ -801,7 +801,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const narrow = useMedia("(max-width: 1023px)");
-  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナのとき。
+  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
   // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-screens.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
@@ -969,7 +969,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
   const running = isSession && stopped && session.role === "organizer" && current !== null && !isCurrent && !isSessionStopped(machine, current, container) ? current : null;
-  // この会話で人を待っているもの。承認はこの画面が読んだもの、ほかの種類は枠の一覧と同じ値を使う
+  // この会話で人を待っているもの。承認はこのページが読んだもの、ほかの種類は枠の一覧と同じ値を使う
   const waitingItems = (feed.bell ?? []).filter(({ place, about }) => about.type !== "approval" && place !== null && place.machine_id === machineId && place.container_id === containerId && place.session_id === currentId);
   const state = waitingItems.length > 0 ? "attention" : listed;
   const units = transcript.units;
@@ -984,7 +984,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     units: behind ? [] : units,
   };
   const activity = activityOf(activitySource, io.clock.epochMs());
-  // 画面から送信も回答もできない会話では、ここへ進んでも答えられないので出さない
+  // フロントから送信も回答もできない会話では、ここへ進んでも答えられないので出さない
   const listedAnswers = refused ? [] : answerablesOf(approvals.waiting, waitingItems);
   // 枠の一覧をまだ読めていなくても、会話の状態で待っていると分かれば、一覧を開けるようにする
   const answerables = !refused && listedAnswers.length === 0 && activity?.kind === "asking" ? [{ path: waitingPath(), approval: session.state?.terminal_waiting === true }] : listedAnswers;
@@ -999,7 +999,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       action.setNote(null);
     });
   const onOpenQueue = () => rememberClosed(false);
-  // 確定したことは画面の変わりで分かるので、読み上げだけで伝える
+  // 確定したことはフロントの変わりで分かるので、読み上げだけで伝える
   const settled = action.note !== null && SETTLED_NOTES.has(action.note.key);
   const alert =
     action.left === null && (action.note === null || settled) ? null : (
@@ -1307,7 +1307,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   );
 }
 
-/** ルートの値から R17 の画面を組む */
+/** ルートの値から R17 のページを組む */
 export function LocalSessionScreen({ client, io, frame, self, params }: RouteScreenProps<"R17">) {
   const machineId = params["machineId"] ?? "";
   const containerId = params["containerId"] ?? "";

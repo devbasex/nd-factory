@@ -25,12 +25,12 @@ export function comboUrl(route: RouteDef, scenario: Scenario, connection?: Conne
   return `${DUMMY}${concrete(route.path)}?${q.toString()}`;
 }
 
-// 画面の部品を読み込まない同じオリジンのページ。端末のデータベースを開いた接続を持たないので、消すのを待たされない
+// フロントの部品を読み込まない同じオリジンのページ。端末のデータベースを開いた接続を持たないので、消すのを待たされない
 const BLANK = `${DUMMY}/__e2e-reset`;
 
 /**
  * 端末のデータベース・ダミーの書き込みの記録（sessionStorage）・失効の世代（localStorage）を消す。
- * 画面を離れて同じオリジンの空のページへ移ってから消す
+ * ページを離れて同じオリジンの空のページへ移ってから消す
  */
 export async function resetDevice(page: Page): Promise<void> {
   await page.route(BLANK, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>reset</title>" }));
