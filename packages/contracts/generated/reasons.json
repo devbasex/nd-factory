@@ -1795,6 +1795,37 @@
       }
     ],
 
+    "settings_backups.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
+      }
+    ],
+
     "waiting_counts.get": [
       {
         "code": "item_invalid",

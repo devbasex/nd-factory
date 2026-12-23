@@ -32,7 +32,6 @@ covers:
 | --- | --- | --- |
 | 操作 | `packages/contracts/src/operations/themes.ts` | ndf-home の候補（`ndf_homes.list`）・登録（`work_repositories.create`）・別のリポジトリへの変更（`work_repositories.update`）・登録の解除（`work_repositories.delete`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
 | 印と名前 | `packages/contracts/src/ndf-home.ts` | 初めの名前 `ndf-home`・印 `ndf-home.json` の形と形の版の読み分け・空いている名前・GitHub の作成のページの URL・作るかつなぐかの決め（`ndfHomePlan`）。フロントと API が同じものを使う |
-| 設定の控え | `packages/contracts/src/settings-backup.ts`・`apps/api/src/modules/projects/settings-backup.ts`・`modules/local/settings-backups.ts`・`packages/contracts/src/rows/local/settings-backups.ts`・`apps/nd-runtime/src/settings-backups.ts`・`session/session.sh` の `settings-backup` | [ndf-home の控えと引継ぎ](settings-backup.md) のファイルの形と検査、DB の値から控えの中身を組む部品、[控えの状態](settings-backup.md#控えの状態) の行と受け渡し、[控えの書き出し](settings-backup.md#控えの書き出し) |
 | 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
 | 登録・変更・解除 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。[別のリポジトリへの変更](ndf-home-removal.md#別のリポジトリへの変更) と [登録の解除](ndf-home-removal.md#登録の解除)。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
@@ -122,9 +121,9 @@ sequenceDiagram
 | --- | --- | --- |
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、ndf-home のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
-| I38 | 登録と変更のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める。設定の控えは、サーバーが中身を渡さず、コンテナも書く前に聞き直す（[控えの状態](settings-backup.md#控えの状態)） | 同上。相談と push は `consultations.test.ts`、控えは `settings-backups.test.ts` と `settings-backup-git.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
+| I38 | 登録と変更のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める。設定の控えは、サーバーが中身を渡さず、コンテナも書く前に聞き直す。控えも読まない（[控えの状態](settings-backup.md#控えの状態)・[控えとの差分](settings-backup.md#控えとの差分)） | 同上。相談と push は `consultations.test.ts`、控えは `settings-backups.test.ts`・`settings-backup-get.test.ts`・`settings-backup-git.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)）。ミッションのセッションから公開と `internal` のリポジトリへは、本人が読んで確定した文だけを、API が照らしてから nd ランタイムへ 1 回だけ渡す（[GitHub の仲立ち](#github-の仲立ち)） | `handovers.test.ts`・`consultation-issue.test.ts`・`github-requests.test.ts`・`github-gate.test.ts` |
-| I43 | [控えのファイル](settings-backup.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、nd ランタイムも書く前に検査し直す。ログと操作の記録には出さない。取り込みは、まだ無い | `packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts`・`settings-backups-run.test.ts` |
+| I43 | [控えのファイル](settings-backup.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、nd ランタイムも書く前に検査し直す。ログと操作の記録には出さない。[控えとの差分](settings-backup.md#控えとの差分) も、検査を通った項目だけを返す。取り込みの確定は、まだ無い | `settings-backup-get.test.ts`・`packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts`・`settings-backups-run.test.ts` |
 | I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
 | I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
 | I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
@@ -420,4 +419,4 @@ sequenceDiagram
 
 - 相談に使うマシンの「使用するチーム」に、このチームを入れるか聞く手順と、会話を残す期間・学習への利用の設定の案内
 - 最後に開いたテーマを端末に覚え、ミッションのセッションの開始のページの「前回の続き」に出す（今は最後に触った順）
-- [ndf-home の控えと引継ぎ](settings-backup.md) の取り込みとフロント
+- [ndf-home の控えと引継ぎ](settings-backup.md) の取り込みの確定とフロント

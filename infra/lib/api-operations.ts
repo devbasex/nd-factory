@@ -106,6 +106,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "work_repositories.delete",
   "themes.list",
   "themes.get",
+  "settings_backups.get",
 ];
 // 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
 export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];

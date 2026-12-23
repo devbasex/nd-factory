@@ -1,0 +1,261 @@
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { type NdfSettingDefinition, type NdfUserSettingsRow, ndfUserSettingsCodec } from "@nd-factory/contracts/rows/local";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { secretCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
+import { teamCodec } from "@nd-factory/contracts/rows/teams";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import { SETTINGS_BACKUP_PATHS, type SettingsBackupFile } from "@nd-factory/contracts/settings-backup";
+import { SETTINGS_BACKUP_OPERATIONS } from "../../../../packages/contracts/src/operations/settings-backups.ts";
+import { describe, expect, it } from "vitest";
+import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
+import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { delegation, human, id, INC, MCH, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, TEAM, uuid, world } from "./world.ts";
+
+// settings_backups.get。別のサーバーが書いた控えを読み、このサーバーの今の設定との差分を返す
+// （docs/nd-factory/detail/settings-backup.md の「控えとの差分」、I38・I43。#2120）。偽の表と偽の GitHub の上で動かす
+
+const AT = "2026-12-01T00:00:00.000Z";
+const COMMIT = "a".repeat(40);
+const HOME = id("prj", 0x30);
+// 控えを書いた、別のサーバーの ID
+const BY = { server_id: "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b", written_at: "2026-12-23T00:00:00.000Z" };
+const [THERE_TEAM, THERE_PRJ] = [id("team", 0x901), id("prj", 0x901)];
+const TOKEN = `${"ghp_"}${"x".repeat(36)}`;
+const base = { schema_version: 1, version: 1, incarnation: INC } as const;
+
+type Files = Partial<Record<SettingsBackupFile, readonly unknown[] | string>>;
+
+function fakeGithub(files: Files | null, visibility: string, asked: string[]): GithubApp {
+  const text = (given: readonly unknown[] | string) => (typeof given === "string" ? given : JSON.stringify({ ...BY, items: given }));
+  const blob = (file: SettingsBackupFile) => (files?.[file] === undefined ? null : { object: { oid: "b".repeat(40), byteSize: 1, isBinary: false, isTruncated: false, text: text(files[file]) } });
+  return {
+    installation: async () => null,
+    contents: async () => ({
+      query: async (selection: string) => {
+        asked.push(selection);
+        if (selection === "visibility") return { visibility };
+        return { home: files === null ? null : { target: { oid: COMMIT, ...Object.fromEntries((Object.keys(SETTINGS_BACKUP_PATHS) as SettingsBackupFile[]).map((file) => [file, blob(file)])) } } };
+      },
+    }),
+  } as unknown as GithubApp;
+}
+
+const definition = (key: string, scopes: NdfSettingDefinition["scopes"], type: "integer" | "string"): NdfSettingDefinition =>
+  ({ key, description: "", description_en: null, unit: null, class: "normal", scopes, pending: false, settable: true, rule: { type } });
+const DEFINITIONS = [definition("run.repairs", ["user"], "integer"), definition("notify.slack_mention", ["user"], "string"), definition("notify.slack_channel", ["user"], "string"), definition("example.pc_only", ["pc"], "string")];
+
+async function setup(files: Files | null, { visibility = "PRIVATE", isOn = true, isRead = true } = {}) {
+  const asked: string[] = [];
+  const lines: string[] = [];
+  const w = world({ github: fakeGithub(files, visibility, asked), logSink: (line) => lines.push(line) });
+  w.project(HOME, TEAM);
+  w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
+  w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", time_zone: "Asia/Tokyo", created_at: AT, work_project_id: HOME }));
+  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
+  if (isRead) await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
+  const settings = (values: NdfUserSettingsRow["values"]) => w.table.seed("local", writeRow(ndfUserSettingsCodec, { ...base, user_id: OWNER, values, updated_at: AT }));
+  let n = 0x700;
+  const secret = (holder_id: string, name: string, over: Partial<SecretRow> = {}) =>
+    w.table.seed("secrets", writeRow(secretCodec, { ...base, secret_id: `sec_${uuid((n += 1))}`, holder_id, name, kind: "env", delivery: "ask", has_value: true, updated_by: OWNER, updated_at: AT, ...over }));
+  const get = (me = human(OWNER), project_id: string = HOME): Promise<Result> => w.read(me, "settings_backups.get", { project_id });
+  const got = async () => {
+    const result = await get();
+    expect(SETTINGS_BACKUP_OPERATIONS[0].result.safeParse(result).error).toBeUndefined();
+    return result.item as { files: object[]; differences: object[]; secrets: object[]; refused: object[]; commit: string | null };
+  };
+  return { ...w, asked, lines, settings, secret, get, got };
+}
+
+const project = (over: object = {}) => ({ project_id: THERE_PRJ, team_id: THERE_TEAM, name: "acme-web", repositories: [{ github_repo: "acme/web", primary: true }, { github_repo: "acme/api", primary: false }, { github_repo: "acme/docs", primary: false }], ...over });
+
+describe("控えとの差分", () => {
+  it("今と違うユーザーのスコープの ndf設定とアカウントの設定だけを、今の値とともに返す", async () => {
+    const s = await setup({
+      ndf_user: [{ key: "notify.slack_channel", value: '"dev"' }, { key: "run.repairs", value: "4" }],
+      account: [{ key: "language", value: "en" }, { key: "time_zone", value: "Asia/Tokyo" }, { key: "notification", kind: "slack", show_details: true, digest: false, digest_hours: [9] }],
+    });
+    s.settings([{ key: "notify.slack_channel", value: '"dev"' }, { key: "run.repairs", value: "3" }]);
+    const item = await s.got();
+    expect(item.commit).toBe(COMMIT);
+    expect(item.differences).toEqual([
+      { file: "ndf_user", index: 1, key: "run.repairs", current: "3", current_withheld: false, backup: "4" },
+      { file: "account", index: 0, current: [{ key: "language", value: "ja" }], backup: { key: "language", value: "en" } },
+      { file: "account", index: 2, current: [], backup: { key: "notification", kind: "slack", show_details: true, digest: false, digest_hours: [9] } },
+    ]);
+    expect(item.files).toEqual([
+      { file: "ndf_user", state: "read", ...BY },
+      { file: "account", state: "read", ...BY },
+      { file: "teams", state: "missing" },
+      { file: "projects", state: "missing" },
+      { file: "secrets", state: "missing" },
+    ]);
+  });
+
+  it("ID の違うサーバーでも、同じ名前のチームと同じメインのリポジトリのプロジェクトは引き当て、同じなら差分に出さない", async () => {
+    const s = await setup({ teams: [{ team_id: THERE_TEAM, name: "acme" }], projects: [project()] });
+    expect((await s.got()).differences).toEqual([]);
+  });
+
+  it("プロジェクトの違いを返す。当たるチームへ割り当て済みなら、人に確定を求めない", async () => {
+    const s = await setup({ teams: [{ team_id: THERE_TEAM, name: "acme" }], projects: [project({ name: "acme-site", shared_documents: "acme/shared" })] });
+    expect((await s.got()).differences).toMatchObject([{ file: "projects", index: 0, current: { project_id: PRJ, name: "acme-web" }, backup: { name: "acme-site", shared_documents: "acme/shared" }, team_to_confirm: null }]);
+  });
+
+  it("このサーバーに無いプロジェクトのチームへの割り当ては、取り込む中身に入れず、人が確定するものとして返す（P2）", async () => {
+    const other = id("prj", 0x902);
+    const s = await setup({
+      teams: [{ team_id: THERE_TEAM, name: "acme-sales" }, { team_id: id("team", 0x902), name: "acme" }],
+      projects: [project({ repositories: [{ github_repo: "acme/new", primary: true }] }), project({ project_id: other, team_id: id("team", 0x902), repositories: [{ github_repo: "acme/other", primary: true }] })],
+    });
+    const { differences } = await s.got();
+    expect(differences).toEqual([
+      { file: "teams", index: 0, current: null, current_withheld: false, backup: { team_id: THERE_TEAM, name: "acme-sales" } },
+      { file: "projects", index: 0, current: null, current_withheld: false, backup: { name: "acme-web", repositories: [{ github_repo: "acme/new", primary: true }] }, team_to_confirm: { backup_team: "acme-sales", team_id: null } },
+      { file: "projects", index: 1, current: null, current_withheld: false, backup: { name: "acme-web", repositories: [{ github_repo: "acme/other", primary: true }] }, team_to_confirm: { backup_team: "acme", team_id: TEAM } },
+    ]);
+  });
+
+  it("本人が持ち主でないチームのプロジェクトは、同じリポジトリでも引き当てず、あることを示さない", async () => {
+    const s = await setup({ projects: [project({ repositories: [{ github_repo: "acme/hidden", primary: true }] })] });
+    const hidden = id("prj", 0x903);
+    s.project(hidden, OTHER_TEAM);
+    s.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x903), project_id: hidden, github_repo: "acme/hidden", installation_id: 1001, primary: true, added_at: AT }));
+    const item = await s.got();
+    expect(item.differences).toMatchObject([{ file: "projects", current: null, team_to_confirm: { team_id: null } }]);
+    expect(JSON.stringify(item)).not.toContain(hidden);
+  });
+
+  it("シークレットは、値の登録が無いものと渡し方の違うものを、名前・置き場・渡し方だけで返す", async () => {
+    const common = { kind: "env", delivery: "ask" };
+    const s = await setup({
+      teams: [{ team_id: THERE_TEAM, name: "acme" }],
+      projects: [project()],
+      secrets: [
+        { holder: "user", name: "NPM_TOKEN", ...common, project_ids: [THERE_PRJ] },
+        { holder: "user", name: "SAME_KEY", ...common, project_ids: [THERE_PRJ] },
+        { holder: "team", team_id: THERE_TEAM, name: "TEAM_KEY", kind: "env", delivery: "always", project_ids: [] },
+        { holder: "project", project_id: THERE_PRJ, name: "DB_PASSWORD", ...common },
+      ],
+    });
+    s.secret(OWNER, "SAME_KEY", { project_ids: [PRJ] });
+    s.secret(TEAM, "TEAM_KEY", { project_ids: [] });
+    // 名前だけがあり、値がまだ無い
+    s.secret(PRJ, "DB_PASSWORD", { team_id: TEAM, has_value: false });
+    const item = await s.got();
+    expect(item.differences).toEqual([]);
+    expect(item.secrets).toEqual([
+      { index: 0, name: "NPM_TOKEN", ...common, holder: "user", holder_name: null, projects: ["acme-web"], registered: false },
+      { index: 2, name: "TEAM_KEY", kind: "env", delivery: "always", holder: "team", holder_name: "acme", projects: [], registered: true },
+      { index: 3, name: "DB_PASSWORD", ...common, holder: "project", holder_name: "acme-web", projects: [], registered: false },
+    ]);
+  });
+
+  it("コミットの無いリポジトリでは、控えが無いとだけ返す", async () => {
+    const item = await (await setup(null)).got();
+    expect(item).toMatchObject({ commit: null, differences: [], secrets: [], refused: [] });
+    expect(item.files).toHaveLength(5);
+  });
+
+  it("読むだけで、設定の行も控えの状態の行も変えない", async () => {
+    const s = await setup({ ndf_user: [{ key: "run.repairs", value: "4" }] });
+    const tables = ["local", "users", "teams", "projects", "secrets", "notices"] as const;
+    const before = JSON.stringify(tables.map((name) => s.table.rows(name)));
+    await s.got();
+    expect(JSON.stringify(tables.map((name) => s.table.rows(name)))).toBe(before);
+  });
+});
+
+describe("取り込めない項目", () => {
+  it("端末と PC に固有の値は、控えに混ざっていても差分に出ず、理由が返る（I43）", async () => {
+    const s = await setup({
+      ndf_user: [{ key: "notify.slack_channel", value: JSON.stringify(MCH) }, { key: "example.pc_only", value: '"acme-pc"' }, { key: "run.repairs", value: "4" }],
+      account: [{ key: "notification", kind: "web_push", show_details: false, digest: false, digest_hours: [9], destination_id: `dst_${uuid(0x72)}` }],
+      teams: [{ team_id: THERE_TEAM, name: `dst_${uuid(0x73)}` }],
+    });
+    const item = await s.got();
+    expect(item.differences).toMatchObject([{ file: "ndf_user", key: "run.repairs" }]);
+    expect(item.refused).toEqual([
+      { file: "ndf_user", index: 0, reason: "machine_value", key: null },
+      { file: "account", index: 0, reason: "unknown_key", key: null },
+      { file: "teams", index: 0, reason: "machine_value", key: null },
+      { file: "ndf_user", index: 1, reason: "ndf_setting_not_allowed", key: "example.pc_only" },
+    ]);
+    for (const hidden of [MCH, "acme-pc", "dst_"]) expect(JSON.stringify(item)).not.toContain(hidden);
+  });
+
+  it("知らないキー・形の合わない値・秘密の形の文字を含む項目・同じものの 2 つ目は、差分に出ずに理由が返る", async () => {
+    const s = await setup({
+      ndf_user: [
+        { key: "example.unknown", value: "1" },
+        { key: "run.repairs", value: '"many"' },
+        { key: "notify.slack_mention", value: JSON.stringify(TOKEN) },
+        { key: "notify.slack_channel", value: '"dev"', extra: true },
+      ],
+      account: [{ key: "language", value: 1 }, { key: "color_theme", value: "monokai" }, { key: "color_theme", value: "standard" }],
+    });
+    const item = await s.got();
+    expect(item.differences).toMatchObject([{ file: "account", index: 1 }]);
+    expect(item.refused).toEqual([
+      { file: "ndf_user", index: 2, reason: "secret_like", key: null },
+      { file: "ndf_user", index: 3, reason: "unknown_key", key: null },
+      { file: "account", index: 0, reason: "shape_invalid", key: null },
+      { file: "ndf_user", index: 0, reason: "ndf_setting_not_allowed", key: "example.unknown" },
+      { file: "ndf_user", index: 1, reason: "ndf_setting_invalid", key: "run.repairs" },
+      { file: "account", index: 2, reason: "duplicated", key: null },
+    ]);
+  });
+
+  it("定義を届けた PC が無ければ、今と違う ndf設定は確かめられないと返す", async () => {
+    const s = await setup({ ndf_user: [{ key: "run.repairs", value: "4" }] }, { isRead: false });
+    expect(await s.got()).toMatchObject({ differences: [], refused: [{ file: "ndf_user", index: 0, reason: "ndf_setting_not_read", key: "run.repairs" }] });
+  });
+
+  it("外側の形の違うファイルは全体を受けず、ほかのファイルは読む", async () => {
+    const s = await setup({ teams: "{", projects: JSON.stringify({ ...BY, items: [], token: TOKEN }), account: [{ key: "language", value: "en" }] });
+    const item = await s.got();
+    expect(item.files).toContainEqual({ file: "teams", state: "refused", reason: "not_json" });
+    expect(item.files).toContainEqual({ file: "projects", state: "refused", reason: "unknown_key" });
+    expect(item.differences).toHaveLength(1);
+  });
+});
+
+describe("守り", () => {
+  it("秘密の値は、控えにあってもこのサーバーの設定にあっても、応答・ログ・操作の記録に出ない", async () => {
+    const mine = `${"ghp_"}${"y".repeat(36)}`;
+    const s = await setup({
+      ndf_user: [{ key: "notify.slack_mention", value: '"dev"' }, { key: "notify.slack_channel", value: JSON.stringify(TOKEN) }],
+      teams: [{ team_id: TEAM, name: "acme-new" }],
+      secrets: [{ holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "ask", project_ids: [], value: "example-secret-value" }],
+    });
+    s.settings([{ key: "notify.slack_mention", value: JSON.stringify(mine) }]);
+    s.table.seed("teams", writeRow(teamCodec, { ...base, team_id: TEAM, name: `acme ${mine}`, plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
+    const item = await s.got();
+    // 今の値があることだけを示す
+    expect(item.differences).toEqual([
+      { file: "ndf_user", index: 0, key: "notify.slack_mention", current: null, current_withheld: true, backup: '"dev"' },
+      { file: "teams", index: 0, current: null, current_withheld: true, backup: { team_id: TEAM, name: "acme-new" } },
+    ]);
+    const audits = JSON.stringify(s.table.rows("audit"));
+    expect(audits).toContain("settings_backups.get");
+    for (const out of [JSON.stringify(item), s.lines.join("\n"), audits]) for (const hidden of [TOKEN, mine, "example-secret-value"]) expect(out).not.toContain(hidden);
+  });
+
+  it.each(["PUBLIC", "INTERNAL"])("ndf-home が %s なら、控えを読まずに断る（I38）", async (visibility) => {
+    const s = await setup({ account: [{ key: "language", value: "en" }] }, { visibility });
+    expect(await s.get()).toEqual(refusal(409, "repository_not_private"));
+    expect(s.asked).toEqual(["visibility"]);
+  });
+
+  it("トグルが Off なら、GitHub に聞かずに断る", async () => {
+    const s = await setup({}, { isOn: false });
+    expect(await s.get()).toEqual(refusal(404, "feature_disabled"));
+    expect(s.asked).toEqual([]);
+  });
+
+  it("本人の ndf-home でないプロジェクト・ほかの人・委任には、無いときと同じに断る", async () => {
+    const s = await setup({});
+    for (const [me, at] of [[human(OWNER), PRJ], [human(MEMBER), HOME], [human(OUTSIDER), HOME], [delegation(OWNER), HOME]] as const) expect(await s.get(me, at)).toEqual(refusal(404, "not_found"));
+    expect(s.asked).toEqual([]);
+  });
+});

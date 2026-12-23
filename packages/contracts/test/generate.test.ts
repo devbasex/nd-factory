@@ -77,6 +77,7 @@ const GENERATED = [
   `${DUMMY_DIR}/work_repositories.delete.json`,
   `${DUMMY_DIR}/themes.list.json`,
   `${DUMMY_DIR}/themes.get.json`,
+  `${DUMMY_DIR}/settings_backups.get.json`,
   `${DUMMY_DIR}/waiting_counts.get.json`,
   `${DUMMY_DIR}/approvals.list.json`,
   `${DUMMY_DIR}/approvals.get.json`,

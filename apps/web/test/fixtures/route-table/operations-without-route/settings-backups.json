@@ -1,0 +1,4 @@
+{
+  "reason": "設定の控えとの差分は、取り込みのフロントを作るまで（#2140）、どのページからも呼ばない",
+  "operations": ["settings_backups.get"]
+}

@@ -115,7 +115,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const operate = createOperate({ scope, handlers: () => handlers });
   const handlers: DispatchDeps["handlers"] = {
-    ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
+    ...createProjectHandlers({ ...modules, flags, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),

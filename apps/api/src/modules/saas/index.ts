@@ -16,7 +16,7 @@ export { featureFlagsOf, type FeatureFlags } from "./flags.ts";
 export { firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "./owners.ts";
 
 // トグルが Off の機能の操作を、呼んだ人（委任なら委任した人）に効く値で 404 feature_disabled で断る。On ならそのまま handler へ渡す
-export function whenFlagOn(flags: FeatureFlags, name: FeatureFlagName, handler: Handler): Handler {
+export function whenFlagOn(flags: Pick<FeatureFlags, "isOn">, name: FeatureFlagName, handler: Handler): Handler {
   return async (item, ctx) => ((await flags.isOn(name, personOf(ctx))) ? handler(item, ctx) : { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] });
 }
 
