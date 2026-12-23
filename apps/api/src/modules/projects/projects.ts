@@ -2,6 +2,7 @@ import { assignmentCodec, projectCodec, type ProjectRow, repositoryCodec } from 
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
+import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { activeSessions } from "../local/project-sessions.ts";
 import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
@@ -112,7 +113,7 @@ export const projectsCreateHandler =
     }
     const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: item.name, repositories: found });
     if (created === null) return refuse(409, "primary_repository_taken");
-    return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, owned.seatCheck] };
+    return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, ...found.map(({ name }) => prepareToCreate(deps.clock, { userId: owned.person, projectId: created.projectId, repository: name })), owned.seatCheck] };
   };
 
 export const projectsUpdateHandler =

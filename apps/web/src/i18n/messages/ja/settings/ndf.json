@@ -202,7 +202,8 @@
           "pull_request_failed": "GitHub で Pull Request を作成できませんでした。"
         },
         "dockerfile": "{{path}} を変更",
-        "dockerfileRemove": "{{path}} を削除"
+        "dockerfileRemove": "{{path}} を削除",
+        "prepare": "プロジェクトに追加したリポジトリに、NDF の設定（.ndf/）を追加"
       }
     }
   }

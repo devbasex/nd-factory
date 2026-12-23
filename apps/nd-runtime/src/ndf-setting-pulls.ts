@@ -73,7 +73,7 @@ export function createNdfSettingPulls(deps: {
     return (run === null ? null : await readNdfSettings(run, null))?.definitions?.items ?? null;
   };
 
-  const apply = async ({ change_id, team_id, repository, number, changes, dockerfile }: MachineNdfPull): Promise<Judged | null> => {
+  const apply = async ({ change_id, team_id, repository, number, changes, dockerfile, prepare }: MachineNdfPull): Promise<Judged | null> => {
     if (!enabledTeams.includes(team_id)) return number === null ? failed("repo_not_allowed") : null;
     // プロジェクトの Dockerfile は、組み立てる前と同じ守りの検査に通す（session-images.md の「守り」）
     if (number === null && dockerfile?.content != null && sessionDockerfileViolations(dockerfile.content).length > 0) return failed("setting_refused", SESSION_DOCKERFILE_PATH);
@@ -85,7 +85,8 @@ export function createNdfSettingPulls(deps: {
     }
     const argsOf = await deps.argsOf();
     if (argsOf === null) return null;
-    const command = number === null ? ["settings-pull", repository, `nd-factory/ndf-settings-${change_id.slice(-BRANCH_ID_LENGTH)}`] : ["settings-pull-state", repository, String(number)];
+    const [make, branch] = prepare === true ? ["settings-prepare", "nd-factory/ndf-prepare-"] : ["settings-pull", "nd-factory/ndf-settings-"];
+    const command = number === null ? [make, repository, `${branch}${change_id.slice(-BRANCH_ID_LENGTH)}`] : ["settings-pull-state", repository, String(number)];
     const judged = outcomeOf(await deps.docker(argsOf(command), { input: JSON.stringify({ changes, ...(dockerfile === undefined ? {} : { dockerfile }) }), timeoutMs: PULL_TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) }));
     // 状態を読めなかっただけでは、開いている Pull Request を失敗にしない
     return number !== null && judged?.state === "failed" ? null : judged;

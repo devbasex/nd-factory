@@ -1299,7 +1299,7 @@
             "application/json": {
               "schema": {
                 "minItems": 1,
-                "maxItems": 5,
+                "maxItems": 3,
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/projects.create.item"
@@ -1785,7 +1785,7 @@
             "application/json": {
               "schema": {
                 "minItems": 1,
-                "maxItems": 19,
+                "maxItems": 16,
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/repositories.add.item"
@@ -50483,6 +50483,7 @@
                 "type": "boolean",
                 "const": true
               },
+
               "item": {
                 "type": "object",
                 "properties": {
@@ -50720,6 +50721,10 @@
                             "write",
                             "remove"
                           ]
+                        },
+                        "prepare": {
+                          "type": "boolean",
+                          "const": true
                         },
                         "state": {
                           "type": "string",

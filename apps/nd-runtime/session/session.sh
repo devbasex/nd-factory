@@ -495,6 +495,37 @@ ndf_checkout() {
 # `ndf settings list --scope repo` の答えから、宛て先のブランチ（project.branch_strategy の branches.base）を引く。無ければ空
 branch_base_jq='[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty'
 
+# ---- settings-pull と settings-prepare に共通の部品 ----
+
+# 答えの JSON を出して終える。$4 は、宛て先の Dockerfile が見ていた中身と違ったときの {current}
+pull_answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" --argjson dockerfile_conflict "${4:-null}" '$ARGS.named | if .dockerfile_conflict == null then del(.dockerfile_conflict) else . end' && exit 0; }
+# リポジトリ $1 のブランチ $2 の Pull Request を前に打ったときに作り終えていれば、その状態を答えて終える
+answer_made() {
+  local made
+  made=$(gh pr list --repo "$1" --head "$2" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
+  [ -z "$made" ] || pull_answer "${made% *}" "${made#* }"
+}
+# リポジトリ $1 の、名前が $2 で始まるブランチの開いている Pull Request のうち最も新しいもの（番号とブランチ）。フォークのものは除く
+opened_pull() { gh pr list --repo "$1" --state open --limit 1000 --json number,headRefName,isCrossRepository --jq "[.[] | select((.isCrossRepository | not) and (.headRefName | startswith(\"$2\")))] | max_by(.number) // empty | \"\\(.number) \\(.headRefName)\"" 2>&1; }
+# .ndf/ の変更だけをステージする。外のファイルが変わっていれば止める
+stage_ndf() {
+  ! quiet_git -C "$1" status --porcelain --untracked-files=all | cut -c4- | grep -v '^"\{0,1\}\.ndf/' >&2 || fail 21 ".ndf/ の外のファイルが変わりました"
+  if [ -d "$1/.ndf" ]; then quiet_git -C "$1" add -A -- .ndf >&2 || fail 21 ".ndf/ をコミットできません"; fi
+}
+# ステージした変更を、GitHub の利用者の名前でコミットする。$2 は題、$3 は本文
+commit_ndf() {
+  local who
+  who=$(identity) || fail 10 "GitHub の利用者を読めません"
+  quiet_git -C "$1" -c "user.name=${who%%$'\t'*}" -c "user.email=${who#*$'\t'}" commit -q -m "$2" -m "$3" >&2 || fail 1 "git commit が失敗しました"
+}
+# リポジトリ $1 のブランチ $2 から $3 への Pull Request を題 $4・本文 $5 で作り、番号を答えて終える
+create_pull() {
+  local url
+  url=$(gh pr create --repo "$1" --head "$2" --base "$3" --title "$4" --body "$5" 2>&1 | tail -n 1) || fail 22 "$url"
+  [[ "${url##*/}" =~ ^[0-9]+$ ]] || fail 22 "$url"
+  pull_answer open "${url##*/}"
+}
+
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
 init | auth-init)
@@ -612,15 +643,11 @@ settings-pull)
   changes=$(jq -c 'if type == "array" then . else .changes end' <<< "$given")
   dockerfile=$(jq -c 'if type == "array" then null else .dockerfile // null end' <<< "$given")
   dockerfile_path=.ndf/session.Dockerfile
-  # $4 は、宛て先の Dockerfile が見ていた中身と違ったときの {current}
-  answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" --argjson dockerfile_conflict "${4:-null}" '$ARGS.named | if .dockerfile_conflict == null then del(.dockerfile_conflict) else . end' && exit 0; }
   checkout() { ndf_checkout "$repo" "$tree" "$1"; }
   settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
   must_be_writable "$repo"
-  made=$(gh pr list --repo "$repo" --head "$own" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
-  # 前に打ったときに作り終えている
-  [ -z "$made" ] || answer "${made% *}" "${made#* }"
-  opened=$(gh pr list --repo "$repo" --state open --limit 1000 --json number,headRefName,isCrossRepository --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("nd-factory/ndf-settings-")))] | max_by(.number) // empty | "\(.number) \(.headRefName)"' 2>&1) || fail 22 "$opened"
+  answer_made "$repo" "$own"
+  opened=$(opened_pull "$repo" nd-factory/ndf-settings-) || fail 22 "$opened"
   if [ -n "$opened" ]; then
     number=${opened%% *} branch=${opened#* }
     checkout "$branch"
@@ -661,7 +688,7 @@ settings-pull)
       fi
     fi
   fi
-  [ "$(jq '.conflicts | length' <<< "$judged")" = 0 ] && [ "$dockerfile_conflict" = null ] || answer conflict '' "$(jq -c .conflicts <<< "$judged")" "$dockerfile_conflict"
+  [ "$(jq '.conflicts | length' <<< "$judged")" = 0 ] && [ "$dockerfile_conflict" = null ] || pull_answer conflict '' "$(jq -c .conflicts <<< "$judged")" "$dockerfile_conflict"
   while IFS= read -r change; do
     key=$(jq -r .key <<< "$change")
     if [ "$(jq '.value == null' <<< "$change")" = true ]; then
@@ -679,24 +706,49 @@ settings-pull)
       jq -j .content <<< "$dockerfile" > "$tree/$dockerfile_path"
     fi
   fi
-  ! quiet_git -C "$tree" status --porcelain --untracked-files=all | cut -c4- | grep -v '^"\{0,1\}\.ndf/' >&2 || fail 21 ".ndf/ の外のファイルが変わりました"
-  if [ -d "$tree/.ndf" ]; then quiet_git -C "$tree" add -A -- .ndf; fi
+  stage_ndf "$tree"
   if ! quiet_git -C "$tree" diff --cached --quiet; then
-    who=$(identity) || fail 10 "GitHub の利用者を読めません"
-    quiet_git -C "$tree" -c "user.name=${who%%$'\t'*}" -c "user.email=${who#*$'\t'}" commit -q -m "ndf設定を変更する" -m "$(jq -r --argjson file "$write_dockerfile" --arg path "$dockerfile_path" --argjson dockerfile "$dockerfile" '(.write[] | "- " + .key + (if .value == null then "（削除）" else "" end)), (select($file) | "- " + $path + (if $dockerfile.content == null then "（削除）" else "" end))' <<< "$judged")" >&2 || fail 1 "git commit が失敗しました"
+    commit_ndf "$tree" "ndf設定を変更する" "$(jq -r --argjson file "$write_dockerfile" --arg path "$dockerfile_path" --argjson dockerfile "$dockerfile" '(.write[] | "- " + .key + (if .value == null then "（削除）" else "" end)), (select($file) | "- " + $path + (if $dockerfile.content == null then "（削除）" else "" end))' <<< "$judged")"
     push_to "$tree" HEAD "${branch:-$own}" 20
   elif [ -z "$branch" ]; then
-    answer unchanged
+    pull_answer unchanged
   fi
   if [ -n "$number" ]; then
     # 足している間にマージされたか閉じられていたら、次に打ったときに新しく作る
     [ "$(gh pr view "$number" --repo "$repo" --json state --jq .state 2> /dev/null)" = OPEN ] || fail 19 "Pull Request #$number が開いていません"
-    answer open "$number"
+    pull_answer open "$number"
   fi
-  url=$(gh pr create --repo "$repo" --head "$own" --base "$base" --title "ndf設定を変更する" --body "$(jq -r --argjson dockerfile "$dockerfile" --arg path "$dockerfile_path" '"nd-factory のフロントの ndf設定で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキーとファイル:\n\n" + ([(.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)), ($dockerfile | select(. != null) | "- `" + $path + "`" + (if .content == null then "（削除）" else "（プロジェクトのイメージ。新しいセッションと次の再開から効きます）" end))] | join("\n"))' <<< "$changes")" 2>&1 | tail -n 1) || fail 22 "$url"
-  number=${url##*/}
-  [[ "$number" =~ ^[0-9]+$ ]] || fail 22 "$url"
-  answer open "$number"
+  create_pull "$repo" "$own" "$base" "ndf設定を変更する" "$(jq -r --argjson dockerfile "$dockerfile" --arg path "$dockerfile_path" '"nd-factory のフロントの ndf設定で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキーとファイル:\n\n" + ([(.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)), ($dockerfile | select(. != null) | "- `" + $path + "`" + (if .content == null then "（削除）" else "（プロジェクトのイメージ。新しいセッションと次の再開から効きます）" end))] | join("\n"))' <<< "$changes")"
+  ;;
+
+# プロジェクトに足したリポジトリ $2 の既定のブランチに .ndf/ が無ければ、NDF に調べさせて作った設定を足す Pull Request をブランチ $3 で出す
+# （docs/nd-factory/detail/ndf-settings.md の「.ndf/ の用意」）。.ndf/ があれば、古くても触れない。測った値は、Pull Request の文にも出力にも書かない
+settings-prepare)
+  repo=$2 own=$3 temporary=$(mktemp -d)
+  tree=$temporary/repo
+  project() { out=$(cd "$tree" && ndf project "$@" < /dev/null 2> /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
+  must_be_writable "$repo"
+  answer_made "$repo" "$own"
+  opened=$(opened_pull "$repo" nd-factory/ndf-prepare-) || fail 22 "$opened"
+  [ -z "$opened" ] || pull_answer open "${opened%% *}"
+  GIT_LFS_SKIP_SMUDGE=1 quiet_git clone -q --depth 1 --no-tags -c core.symlinks=false -- "https://github.com/$repo.git" "$tree" >&2 || fail 12 "git clone が失敗しました"
+  quiet_git -C "$tree" rev-parse -q --verify HEAD > /dev/null || fail 12 "$repo にコミットがありません"
+  [ -z "$(quiet_git -C "$tree" ls-tree HEAD -- .ndf)" ] || pull_answer unchanged
+  base=$(quiet_git -C "$tree" symbolic-ref --short HEAD)
+  # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
+  if [ -z "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
+    project measure --out "$temporary/measured.json"
+    project write --measure "$temporary/measured.json"
+    stage_ndf "$tree"
+    ! quiet_git -C "$tree" diff --cached --quiet || fail 21 ".ndf/ が .gitignore の対象です"
+    commit_ndf "$tree" "NDF の設定を足す" "nd-factory のプロジェクトに足したリポジトリに .ndf/ が無いため"
+    push_to "$tree" HEAD "$own" 20
+  fi
+  create_pull "$repo" "$own" "$base" "NDF の設定（.ndf/）を足す" "nd-factory のプロジェクトに足したこのリポジトリに \`.ndf/\` が無いので、NDF がリポジトリを調べて作った設定を足します。
+
+- 足すのは \`.ndf/\` の下だけです。マージすると、NDF がこの設定を読みます
+- 調べただけでは決められない項目は \`unknown\` にしてあります。NDF を使い始めると、開発の工程の中で決まります
+- 要らなければ、マージせずに閉じてください。閉じても、nd-factory はこのプロジェクトのために出し直しません"
   ;;
 
 # リポジトリ $2 の Pull Request $3 が、開いているか・マージしたか・閉じたか

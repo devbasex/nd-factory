@@ -342,6 +342,15 @@ test("リポジトリの値の変更と削除をためて、1 つの Pull Reques
   await expect(page.locator('[data-part="ndf-pulls"]')).toContainText(`${TURNS} を削除`);
 });
 
+test("プロジェクトに足したリポジトリの .ndf/ の用意は、最近の変更に Pull Request の番号と出す（#1601）", async ({ page }) => {
+  const world = await serve(page);
+  world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ changes: [], prepare: true })] });
+  await signIn(page, "/me/ndf-settings?scope=repo");
+  const pulls = page.locator('[data-part="ndf-pulls"]');
+  await expect(pulls).toContainText("プロジェクトに追加したリポジトリに、NDF の設定（.ndf/）を追加");
+  await expect(pulls.getByRole("link", { name: "#42" })).toHaveAttribute("href", "https://github.com/acme/web/pull/42");
+});
+
 test("リポジトリの値の行き違いは今の値から選び直せ、作る前の変更は取り下げられる（#752）", async ({ page }) => {
   const world = await serve(page);
   world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ state: "pending", number: null, change_id: CHANGE.replace("f001", "f002"), changes: [{ key: LONG, value: "1" }] }), pull({ state: "conflict", number: null, conflicts: [{ key: TURNS, current: "6" }] })] });
