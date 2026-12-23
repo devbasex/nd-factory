@@ -144,6 +144,8 @@ test.describe("左ペインを横に並べる幅", () => {
     await open(page);
     await icon(page, "セッション").focus();
     await page.keyboard.press("ArrowDown");
+    await expect(icon(page, "承認待ち・問い合わせ")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(icon(page, "作業場所")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
@@ -158,15 +160,16 @@ test.describe("左ペインを横に並べる幅", () => {
   test("アイコンに名前とツールチップがあり、どの中身でも明暗で axe の違反が無い", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
-    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label"), e.getAttribute("title")]));
+    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label") ?? e.querySelector(".nd-waiting-name")?.textContent, e.getAttribute("title")]));
     expect(names).toEqual([
       ["セッション", "セッション（Ctrl B で開閉）"],
+      ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
       ["作業場所", "作業場所"],
       ["検索", "検索"],
       ["新しいセッション", "新しいセッション"],
       ["設定", "設定"],
     ]);
-    for (const name of ["セッション", "作業場所"]) {
+    for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所"]) {
       if (name !== "セッション") await icon(page, name).click();
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -218,7 +221,7 @@ test.describe("左ペインを横に並べる幅", () => {
 test.describe("パネルの配置で描く幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
-  const NAMES = { session: "セッション", workspace: "作業場所", search: "検索" } as const;
+  const NAMES = { session: "セッション", approvals: "承認待ち・問い合わせ", workspace: "作業場所", search: "検索" } as const;
   type Kind = keyof typeof NAMES;
   const KINDS = Object.keys(NAMES) as Kind[];
   // サイドバーの組は、いつも 1 つだけのタブ（data-layout-panel="side"）を持つ
@@ -258,9 +261,9 @@ test.describe("パネルの配置で描く幅", () => {
     // 会話の組の右に分かれ、サイドバーには残りの中身が出る
     await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
     expect((await groupOf(page, "session").boundingBox())!.x).toBeGreaterThan((await groupOf(page, "page").boundingBox())!.x);
-    await expect(tab(page)).toHaveText("作業場所");
-    await expect(side(page).getByText("これから作ります")).toBeVisible();
-    await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
+    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
+    await expect(side(page).locator('[data-section="waiting"]')).toBeVisible();
+    await expect(icon(page, "承認待ち・問い合わせ")).toHaveAttribute("aria-pressed", "true");
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "false");
     // 動かした中身のアイコンは、サイドバーを替えずにそのタブへフォーカスを移す。検索・コマンドでも同じ
     await icon(page, "セッション").click();
@@ -336,10 +339,10 @@ test.describe("パネルの配置で描く幅", () => {
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
-    await expect(tab(page)).toHaveText("作業場所");
+    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
   });
 
-  test("すべて動かすと「中身がありません」を出し、「サイドバーへ戻す」と「初めの配置に戻す」のどちらでも 3 つとも戻る", async ({ page }) => {
+  test("すべて動かすと「中身がありません」を出し、「サイドバーへ戻す」と「初めの配置に戻す」のどちらでもすべて戻る", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
     await detachAll(page);

@@ -18,7 +18,7 @@ type PanelKind = {
   title: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // soon は中身がまだ無い種類で、「これから作ります」を出す
-  draws: "side-pane" | "sessions" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
+  draws: "side-pane" | "sessions" | "approvals" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、サイドバーとその中身は今の分割線の下限、ほかは size.panel-min
@@ -50,6 +50,8 @@ const CHAT_ROOM = 64;
 export const PANEL_KINDS = {
   side: { title: "frame.side.title", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false },
   session: { title: "routes.home.title", draws: "sessions", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は問い合わせのパネル（waiting）に出す
+  approvals: { title: "nav.waitingList", draws: "approvals", widths: ["tablet", "desktop"], minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
   workspace: { title: "frame.panels.workspace", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
   search: { title: "frame.panels.search", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
@@ -131,7 +133,7 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
 type PlacedKindId = "side" | "page" | "progress";
 
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類。会話の横のパネルと設定は、開いたときに後から足す */
-export type HostedKindId = PlacedKindId | DockKind | "session" | "settings";
+export type HostedKindId = PlacedKindId | DockKind | "session" | "approvals" | "settings";
 
 /** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける。チャットのタブと文書のパネルは URL に合わせて後から足すので、初めの配置には置かない */
 // AddPanelOptions は floating と position の組み合わせの union で、Omit を掛けると崩れて addPanel へ渡せなくなる。使う項目だけを Pick で取る

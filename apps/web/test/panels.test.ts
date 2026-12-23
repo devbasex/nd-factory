@@ -85,8 +85,8 @@ describe("初めの配置", () => {
 });
 
 describe("サイドバーの中身", () => {
-  it("セッション・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
-    expect(SIDE_KINDS).toEqual(["session", "workspace", "search"]);
+  it("セッション・承認待ち・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
+    expect(SIDE_KINDS).toEqual(["session", "approvals", "workspace", "search"]);
     expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("side"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false, false]);
   });
 
@@ -98,7 +98,7 @@ describe("サイドバーの中身", () => {
     expect(shownSideKind("search", [])).toBe("search");
     expect(shownSideKind("search", ["session"])).toBe("search");
     expect(shownSideKind("search", ["search"])).toBe("session");
-    expect(shownSideKind("session", ["session", "workspace"])).toBe("search");
+    expect(shownSideKind("session", ["session", "approvals", "workspace"])).toBe("search");
     expect(shownSideKind("session", SIDE_KINDS)).toBeNull();
   });
 });

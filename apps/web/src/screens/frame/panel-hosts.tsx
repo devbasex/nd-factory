@@ -18,7 +18,7 @@ export function usePanelHosts(): PanelHosts {
       host.dataset["panelHost"] = kind;
       return host;
     };
-    return { side: hostOf("side"), session: hostOf("session"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), editor: hostOf("editor"), settings: hostOf("settings") };
+    return { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), editor: hostOf("editor"), settings: hostOf("settings") };
   });
   return hosts;
 }

@@ -260,15 +260,15 @@ test.describe("パネルを動かす", () => {
     await openConversation(page);
     expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat", "session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "session"], ["progress"]]);
     const content = group(page, "chat").locator(".dv-content-container");
     const box = (await content.boundingBox())!;
     await tab(page, "session").dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat"], ["session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["session"], ["progress"]]);
     // 読み直しても、動かした配置のまま開く
     await page.reload();
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat"], ["session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["session"], ["progress"]]);
   });
 
   test("境目をドラッグと矢印キー・Home で動かす", async ({ page }) => {
@@ -313,9 +313,9 @@ test.describe("パネルを動かす", () => {
     await page.locator('[data-activity-item="session"]').click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat", "session"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "session"]]);
     await page.locator('[data-nav="search"]').click();
-    await page.getByRole("combobox").fill("初めの配置");
+    await page.getByRole("dialog").getByRole("combobox").fill("初めの配置");
     await page.keyboard.press("Enter");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
   });
@@ -323,7 +323,7 @@ test.describe("パネルを動かす", () => {
   test("版の違う配置を覚えていたら、読み直すと初めの配置で開く", async ({ page }) => {
     await openConversation(page);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat", "session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "session"], ["progress"]]);
     await page.evaluate(() => {
       const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { version: number };
       localStorage.setItem("nd-panel-layout", JSON.stringify({ ...kept, version: kept.version + 1 }));
@@ -343,18 +343,18 @@ test.describe("パネルを動かす", () => {
     await expect(moveTo).toBeVisible();
     await moveTo.focus();
     await page.keyboard.press("Enter");
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat", "session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "session"], ["progress"]]);
     // 同じ組の「⋯」から、右に分ける
     await menuOf(page, "chat").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowDown");
     await expect(group(page, "chat").locator('[data-control="split-right"]')).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat"], ["session"], ["progress"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["session"], ["progress"]]);
     // タブにフォーカスして Delete で閉じる
     await tab(page, "progress").focus();
     await page.keyboard.press("Delete");
-    await expect.poll(() => groups(page)).toEqual([["workspace"], ["chat"], ["session"]]);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["session"]]);
     const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   });

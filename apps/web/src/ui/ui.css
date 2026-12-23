@@ -1093,9 +1093,10 @@ textarea {
   white-space: nowrap;
 }
 
-/* アクティビティバーと、サイドバーのまだ無い中身と、左右のペインの分割線。スマートフォンでは出さない */
+/* アクティビティバーと、サイドバーのセッションのほかの中身と、左右のペインの分割線。スマートフォンでは出さない */
 .nd-activity-bar,
 .nd-side-soon,
+.nd-side-approvals,
 .nd-side-divider {
   display: none;
 }
@@ -1707,9 +1708,12 @@ a.nd-settings-head {
     /* 列の端で切れないよう、フォーカスの線を内側に描く */
     outline-offset: -2px;
   }
-  /* 要対応のセッションがあることを示す点。絵の右上に重ねる */
-  .nd-activity-bar > [role="toolbar"] > [data-activity-item="session"] {
+  /* 要対応のセッションがあることを示す点と、待つものの件数。絵の右上に重ねる */
+  .nd-activity-bar > [role="toolbar"] > button:has(> :is(.nd-activity-dot, .nd-count)) {
     position: relative;
+  }
+  .nd-activity-bar .nd-count {
+    inset-block-start: var(--space-1);
   }
   .nd-activity-dot {
     position: absolute;
@@ -1762,14 +1766,24 @@ a.nd-settings-head {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] #side,
-  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-divider) {
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-approvals, .nd-side-divider) {
     display: none;
   }
   .nd-side-soon {
     display: block;
     padding: var(--space-2);
   }
-  .nd-side-soon > h2 {
+  /* 承認待ちの一覧。行は、サイドバーの幅で折り返す */
+  .nd-side-approvals {
+    display: block;
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+  :is(.nd-side-soon, .nd-side-approvals) h2 {
     font-size: var(--font-size-body);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
