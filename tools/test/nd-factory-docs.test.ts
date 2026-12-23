@@ -274,8 +274,16 @@ describe("文書の一式 docs/nd-factory/", () => {
       }
       return anchors;
     };
-    /** 断片か用語集のもとのデータから作る文書か。手元に無くても、公開した文書にはある */
-    const built = (path: string): boolean => path === join(DOCS, GLOSSARY) || fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, "")).length > 0;
+    /** 断片か用語集のもとのデータから作る文書か。手元に無くても、公開した文書にはある。断片を読むのは文書ごとに 1 度だけにする */
+    const builtCache = new Map<string, boolean>();
+    const built = (path: string): boolean => {
+      let found = builtCache.get(path);
+      if (found === undefined) {
+        found = path === join(DOCS, GLOSSARY) || fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, "")).length > 0;
+        builtCache.set(path, found);
+      }
+      return found;
+    };
     const broken = docs.flatMap((from) =>
       [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
         if (/^[a-z]+:/i.test(link)) return [];
