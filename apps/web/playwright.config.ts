@@ -75,7 +75,8 @@ export default defineConfig({
   // 手数の目標の待ち時間は、始めに前の記録を消し（timings-setup.ts）、終わりに 1 つにまとめて場面と幅の不足で落とす（merge-timings.ts）。
   // 確かめる範囲は ND_TIMINGS_SCOPE（full が既定。--shard・--project・--grep などで絞るときは partial）で指定する
   // temp-root.ts は、ブラウザーの一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す
-  globalSetup: ["../../tools/test/support/temp-root.ts", "./e2e/support/timings-setup.ts"],
+  // real-home.ts は、本物のホームの nd ランタイムの配布物と設定が e2e の間に変わったら落とす
+  globalSetup: ["../../tools/test/support/real-home.ts", "../../tools/test/support/temp-root.ts", "./e2e/support/timings-setup.ts"],
   globalTeardown: "./e2e/support/merge-timings.ts",
   reporter: [
     ["list"],

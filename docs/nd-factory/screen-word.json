@@ -645,7 +645,7 @@
       ]
     },
     "docs/nd-factory/detail/session-containers.md": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "old_mark",
         "other_product"
@@ -675,8 +675,14 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/detail/web-app-window.md": {
+      "lines": 4,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 7,
+      "lines": 3,
       "reasons": [
         "physical"
       ]

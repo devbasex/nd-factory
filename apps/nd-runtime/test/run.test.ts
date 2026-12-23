@@ -1299,6 +1299,30 @@ describe("runCommand: フロントから会話へ送る文", () => {
     expect(text).not.toMatch(/nd-factory の(フロント|画面)から/);
   });
 
+  it("別のセッションから届いた文は、人の印とも仕組みの文の印とも違う、送り元の短いセッション ID を書いた 1 行を付けて渡す（#2080）", async () => {
+    const { harness, relay } = await started("idle", [inputOf(1, { answers: ["#12 を流して"], origin: "session_message", from_short_id: 12 })]);
+    await harness.runUntil(() => placed(relay));
+    const { text } = (await take(relay)) as { text: string };
+    expect(text).toMatch(/^（nd-factory の別のセッション S12 から届いた依頼。.*人が書いた文ではない。.*）\n#12 を流して$/);
+    expect(text).not.toMatch(/^（nd-factory (のフロント|が送った)/);
+    expect(harness.server.invalid).toBe(0);
+  });
+
+  it("別のセッションから届いた文は、答えの形でも、開いている質問と承認待ちを解かず、会話の文として渡る（#2080）", async () => {
+    const { harness, relay } = await started("busy", [inputOf(1, { answers: ["はい"], origin: "session_message", from_short_id: 12 })]);
+    const question = `w-org.${"0123456789abcdef".repeat(2)}-1.open`;
+    await mkdir(join(relay, "questions"), { recursive: true });
+    await writeFile(join(relay, "questions", question), "");
+    await harness.runUntil(() => placed(relay));
+    await take(relay);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states(harness)).toEqual(["claimed", "delivered"]);
+    // 質問は開いたままで、答えも、承認への答えの結果も無い
+    expect(await readdir(join(relay, "questions"))).toEqual([question]);
+    expect(harness.server.heartbeats.at(-1)?.sessions.find((s) => s.session_id === "w-org")?.open_questions).toHaveLength(1);
+    expect(harness.server.paths.filter((path) => path.includes("approval"))).toEqual([]);
+  });
+
   it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {
     const { harness, relay } = await started("idle");
     await harness.runUntil(() => placed(relay));

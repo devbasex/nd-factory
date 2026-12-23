@@ -24552,6 +24552,24 @@
     "machine_registrations.create.item": {
       "type": "object",
       "properties": {
+        "guide": {
+          "type": "object",
+          "properties": {
+            "machine_id": {
+              "type": "string",
+              "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "session_id": {
+              "type": "string",
+              "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "machine_id",
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
         "idempotency_key": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -26324,6 +26342,7 @@
                       "secrets_given",
                       "secret_transfer_plan",
                       "github_request",
+                      "machine_added",
                       "session_message"
                     ]
                   },
@@ -30597,6 +30616,11 @@
             "name"
           ],
           "additionalProperties": false
+        },
+        "first_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
         },
         "project_id": {
           "type": "string",
@@ -47074,6 +47098,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47098,6 +47123,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47139,6 +47165,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47163,6 +47190,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47217,6 +47245,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47249,6 +47278,7 @@
                               ],
                               "additionalProperties": false
                             },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47286,6 +47316,57 @@
                               ],
                               "additionalProperties": false
                             },
+
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "session_create"
+                                },
+                                "project_id": {
+                                  "type": "string",
+                                  "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                },
+                                "project_change": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9
+                                },
+                                "machine_id": {
+                                  "type": "string",
+                                  "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                },
+                                "repository": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                },
+                                "branch": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "first_message": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "machine_id",
+                                "repository",
+                                "name",
+                                "first_message"
+                              ],
+                              "additionalProperties": false
+                            },
+
                             {
                               "type": "object",
                               "properties": {
@@ -47965,6 +48046,55 @@
               "properties": {
                 "kind": {
                   "type": "string",
+                  "const": "session_create"
+                },
+                "project_id": {
+                  "type": "string",
+                  "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "project_change": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9
+                },
+                "machine_id": {
+                  "type": "string",
+                  "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "repository": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                },
+                "branch": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "first_message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "kind",
+                "machine_id",
+                "repository",
+                "name",
+                "first_message"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
                   "const": "secret_transfer"
                 },
                 "machine_id": {
@@ -48104,6 +48234,10 @@
                   "type": "string",
                   "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 },
+                "session_id": {
+                  "type": "string",
+                  "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
                 "transfer_id": {
                   "type": "string",
                   "pattern": "^stf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -48122,6 +48256,7 @@
           ],
           "additionalProperties": false
         },
+
         {
           "oneOf": [
             {
@@ -48153,6 +48288,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48182,6 +48318,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48211,6 +48348,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48240,6 +48378,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48269,6 +48408,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48298,6 +48438,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48327,6 +48468,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48356,6 +48498,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48385,6 +48528,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48414,6 +48558,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48443,6 +48588,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48472,6 +48618,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48501,6 +48648,7 @@
               ],
               "additionalProperties": false
             },
+
             {
               "type": "object",
               "properties": {
@@ -48530,6 +48678,217 @@
               ],
               "additionalProperties": false
             },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "containers_unavailable"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "machine_stopped"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "repo_not_in_project"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "team_not_enabled"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "project_transfer_in_progress"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "too_many_secrets"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "session_containers_full"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+
             {
               "type": "object",
               "properties": {

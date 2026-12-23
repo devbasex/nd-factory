@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { type ChunkRequest, chunkRequest, type HeartbeatRequest, heartbeatRequest, type SettingPlanOutcome, type SettingPlanRequest, settingPlanRequest, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
+import { type ChunkRequest, chunkRequest, type HeartbeatRequest, heartbeatRequest, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 
 // 本物の nd ランタイムを子プロセスで動かし、偽の開発コンテナの会話を、偽の docker を通して読ませ、偽のエンドポイント machine へ送らせる道具。
 // 本物の docker は打たない（PATH に偽の docker だけを置く）。PC のシェルで始めた会話も置き、送られないことを確かめられるようにする。
@@ -15,22 +15,21 @@ import { type ChunkRequest, chunkRequest, type HeartbeatRequest, heartbeatReques
 const ENTRY = new URL("../../../nd-runtime/src/main.ts", import.meta.url).href;
 // 配布物の入口（nd-runtime の scripts/bundle.ts）と同じ呼び方をする
 const RUNNER = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(process.argv.slice(1), process.env);\n`;
-/**
- * 偽の docker（CommonJS のスクリプト）。収集コンテナの中の `collect` は、`relayRoot` を /nd-relay として本物のコードで動かす。
- * `session` を渡すと、そのセッションのコンテナが 1 つ動いている。中の `sh` は、共有の場所を `relayRoot` に読み替えて本物を動かす
- */
-const fakeDocker = (relayRoot: string, session: string | null): string => {
+/** 偽の docker（CommonJS のスクリプト）。収集コンテナの中の `collect` は、`relayRoot` を /nd-relay として本物のコードで動かす。
+ * 動いているセッションのコンテナ（`sessions`）の中の `sh` も、`relayRoot` を /nd-relay として本物を打つ。
+ * 打つのは /nd-relay/ のパスを渡されたときだけ。配布物の入れ替えなどはホームの絶対パスを渡すので、打つとテストを流した環境の本物が替わる（#2078） */
+const fakeDocker = (relayRoot: string, sessions: readonly string[]): string => {
   const collect = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(["collect"], process.env, { relayRoot: ${JSON.stringify(relayRoot)} });\n`;
   return `#!${process.execPath}
 const [command, flag, ...rest] = process.argv.slice(2);
-const session = ${JSON.stringify(session)};
-if (command === "inspect") console.log("true");
+const sessions = ${JSON.stringify(sessions)};
+if (command === "version" && sessions.length > 0) console.log("29.0.0");
+else if (command === "ps" && rest.some((arg) => arg.endsWith(".role=session")) && !rest.some((arg) => arg.includes("consult"))) for (const id of sessions) console.log(id + " running");
+else if (command === "exec" && rest[0] === "sh" && sessions.length > 0 && !rest.some((arg) => arg.startsWith("/nd-relay/"))) process.exitCode = 1;
+else if (command === "exec" && rest[0] === "sh" && sessions.length > 0) process.exitCode = require("node:child_process").spawnSync("/bin/sh", rest.slice(1).map((arg) => arg.replace(/^\\/nd-relay(?=\\/)/, ${JSON.stringify(relayRoot)})), { stdio: "inherit", env: { PATH: "/usr/bin:/bin" } }).status ?? 1;
+else if (command === "inspect") console.log("true");
 else if (command === "ps" && rest.includes("{{.ID}} {{.State}}")) console.log("d1 running");
 else if (command === "exec" && flag === "-i") process.exitCode = require("node:child_process").spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(collect)}], { stdio: "inherit" }).status ?? 1;
-else if (session !== null && command === "version") console.log("29.0.0");
-else if (session !== null && command === "ps") { if (!rest.some((arg) => arg.includes("consult-branch"))) console.log(session + " running"); }
-else if (session !== null && command === "exec" && rest[0] === "sh" && rest.some((arg) => arg.startsWith("/nd-relay/"))) process.exitCode = require("node:child_process").spawnSync("/bin/sh", rest.slice(1).map((arg) => arg.replace(/^\\/nd-relay(?=\\/)/, ${JSON.stringify(relayRoot)})), { stdio: "inherit", env: { PATH: "/usr/bin:/bin" } }).status ?? 1;
-else if (session !== null) process.exitCode = 1;
 `;
 };
 /** 開発コンテナの中に置く配布物の代わり。`hook-install` が写し、設定の `statusLine` がその写しを呼ぶ */
@@ -52,6 +51,8 @@ export type RuntimeRig = {
   reported: string[];
   /** 開発コンテナの hook が書くセッションファイルと、会話ログを置く */
   addSession(id: string, transcript: string): Promise<void>;
+  /** 動いているセッションのコンテナ（`sessions` の 1 つ）の中に、会話を 1 つ置く */
+  addSessionIn(sessionId: string, id: string): Promise<void>;
   /** statusline が書く形の status のファイルを、上書きで置く */
   writeStatus(id: string, status: unknown): Promise<void>;
   /**
@@ -59,10 +60,10 @@ export type RuntimeRig = {
    * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。NDF のしきい値は、判断開始の値 400k・運用上限 450k を返す。端末に出た文を返す。`env` は、会話の環境変数に足すもの
    */
   runStatusLine(id: string, input: Record<string, unknown>, env?: Record<string, string>): Promise<string>;
-  /** 受けた設定の案（受けた順） */
-  settingPlans: SettingPlanRequest[];
-  /** 動いているセッションのコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身 */
-  runSettings(action: "show" | "plan", plan?: unknown): Promise<{ code: number | null; out: string; err: string }>;
+  /** 始まっているセッションのコンテナの中で、nd ランタイムのコマンドを標準入力に `input` を渡して打つ。`env` は、会話の環境変数に足すもの */
+  runInSession(sessionId: string, args: readonly string[], input: string, env?: Record<string, string>): Promise<{ code: number | null; out: string; err: string }>;
+  /** 同じコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身、`os` は `--os` の値 */
+  runSettings(sessionId: string, action: "show" | "plan" | "add-pc", plan?: unknown, os?: string): Promise<{ code: number | null; out: string; err: string }>;
   /** 端末キーを作り、登録し、常駐を始める */
   start(): Promise<void>;
   close(): Promise<void>;
@@ -73,8 +74,10 @@ async function replaceFile(path: string, content: string): Promise<void> {
   await rename(`${path}.tmp`, path);
 }
 
-/** `session` は、動いているセッションのコンテナの ID と、そこから届いた設定の案への答え */
-export async function createRuntimeRig(session: { readonly id: string; readonly answer: (request: SettingPlanRequest) => SettingPlanOutcome } | null = null): Promise<RuntimeRig> {
+/** `sessions` は動いているセッションのコンテナの ID。`answer` は、エンドポイント machine の要求（`/v1/machine/` の後の経路）への応答の本文を返す。null なら、この道具の決まった応答にする */
+export type RigOptions = { readonly sessions?: readonly string[]; readonly answer?: (route: string, body: unknown) => Promise<object | null> };
+
+export async function createRuntimeRig({ sessions: sessionIds = [], answer = async () => null }: RigOptions = {}): Promise<RuntimeRig> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "nd-web-e2e-")));
   const home = join(root, "home");
   const relayRoot = join(root, "nd-relay");
@@ -87,7 +90,7 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
   const pcProjects = join(home, ".claude", "projects", "-work-app");
   for (const dir of [projects, sessions, join(container, "accounts"), bin, pcProjects, join(state, "relay", "sessions")]) await mkdir(dir, { recursive: true });
   await writeFile(join(container, "container.json"), JSON.stringify({ docker_container_id: "d1", name: CONTAINER_ID }));
-  await writeFile(join(bin, "docker"), fakeDocker(relayRoot, session?.id ?? null), { mode: 0o755 });
+  await writeFile(join(bin, "docker"), fakeDocker(relayRoot, sessionIds), { mode: 0o755 });
   // 収集コンテナへ写す配布物
   await writeFile(join(state, "nd-runtime.mjs"), "export {};\n");
 
@@ -102,19 +105,14 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
   const statuses: StatusItem[] = [];
   const chunks: ChunkRequest["chunks"] = [];
   const reported: string[] = [];
-  const settingPlans: SettingPlanRequest[] = [];
   const log: string[] = [];
   const server = createServer((req, res) => {
     const parts: Buffer[] = [];
     req.on("data", (part: Buffer) => parts.push(part));
-    req.on("end", () => {
+    req.on("end", async () => {
       const json = JSON.parse(Buffer.concat(parts).toString("utf8")) as unknown;
-      if (session !== null && req.url?.endsWith("/setting_plans/create") === true) {
-        const request = settingPlanRequest.parse(json);
-        settingPlans.push(request);
-        res.writeHead(200, { "content-type": "application/json", "DPoP-Nonce": "nonce-e2e" }).end(JSON.stringify({ result: session.answer(request), request_interval_seconds: 2 }));
-        return;
-      }
+      const answered = await answer((req.url ?? "").replace("/v1/machine/", ""), json);
+      if (answered !== null) return void res.writeHead(200, { "content-type": "application/json", "DPoP-Nonce": "nonce-e2e" }).end(JSON.stringify({ request_interval_seconds: 2, ...answered }));
       const heartbeat = req.url?.endsWith("/heartbeats/create") === true;
       const parsed = heartbeat ? heartbeatRequest.safeParse(json) : chunkRequest.safeParse(json);
       if (!parsed.success) {
@@ -171,13 +169,35 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
   };
   let statusLine: Promise<string> | null = null;
 
+  const runInSession: RuntimeRig["runInSession"] = async (sessionId, args, input, more = {}) => {
+    const inner = join(root, "session-homes", sessionId);
+    await mkdir(join(inner, ".config", "nd-relay"), { recursive: true });
+    await writeFile(join(inner, ".config", "nd-relay", "container-id"), sessionId);
+    await mkdir(join(relayRoot, sessionId), { recursive: true });
+    const runtime = join(inner, "nd-runtime.mjs");
+    await writeFile(runtime, containerRuntime(relayRoot));
+    const child = spawn(process.execPath, [runtime, ...args], { env: { HOME: inner, PATH: process.env["PATH"], ...more }, stdio: "pipe" });
+    const text = { out: "", err: "" };
+    child.stdout.on("data", (part: Buffer) => (text.out += part.toString("utf8")));
+    child.stderr.on("data", (part: Buffer) => (text.err += part.toString("utf8")));
+    child.stdin.end(input);
+    const [code] = (await once(child, "close")) as [number | null];
+    return { code, ...text };
+  };
+
   let running: ChildProcess | null = null;
   return {
+    runInSession,
     statuses,
     chunks,
     reported,
-    settingPlans,
     addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
+    addSessionIn: async (sessionId, id) => {
+      const at = join(relayRoot, sessionId);
+      const places = { projects: join(at, "projects", "-work-app"), sessions: join(at, "sessions"), containerId: sessionId };
+      for (const dir of [places.projects, places.sessions, join(at, "accounts")]) await mkdir(dir, { recursive: true });
+      await putSession(id, "", places);
+    },
     writeStatus: (id, status) => replaceFile(join(sessions, `${id}.status.json`), JSON.stringify(status)),
     runStatusLine: async (id, input, more = {}) => {
       const command = await (statusLine ??= installStatusLine());
@@ -189,22 +209,10 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
       await once(child, "close");
       return shown.trim();
     },
-    runSettings: async (action, plan) => {
-      if (session === null) throw new Error("動いているセッションのコンテナが無い");
-      const sessionHome = join(root, "session-home");
-      await mkdir(join(sessionHome, ".config", "nd-relay"), { recursive: true });
-      await writeFile(join(sessionHome, ".config", "nd-relay", "container-id"), `${session.id}\n`);
-      await mkdir(join(relayRoot, session.id), { recursive: true });
-      const runtime = join(sessionHome, "nd-runtime.mjs");
-      await writeFile(runtime, containerRuntime(relayRoot));
-      const file = join(sessionHome, "plan.json");
+    runSettings: async (sessionId, action, plan, os) => {
+      const file = join(root, "plan.json");
       if (plan !== undefined) await writeFile(file, JSON.stringify(plan));
-      const child = spawn(process.execPath, [runtime, "nd-settings", action, ...(plan === undefined ? [] : ["--file", file])], { env: { HOME: sessionHome, PATH: bin }, cwd: root, stdio: "pipe" });
-      let [out, err] = ["", ""];
-      child.stdout.on("data", (text: Buffer) => (out += text.toString("utf8")));
-      child.stderr.on("data", (text: Buffer) => (err += text.toString("utf8")));
-      const [code] = (await once(child, "close")) as [number | null];
-      return { code, out, err };
+      return await runInSession(sessionId, ["nd-settings", action, ...(plan === undefined ? [] : ["--file", file]), ...(os === undefined ? [] : ["--os", os])], "");
     },
     start: async () => {
       await runToEnd(["init"]);

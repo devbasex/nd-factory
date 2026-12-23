@@ -440,8 +440,8 @@ describe("「承認待ち・問い合わせ」の入口の描き方（#994）", 
   const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
   const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとそのページを開く", (place) => {
-    const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
+  it("印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとそのページを開く", () => {
+    const { host } = render(<WaitingLink items={[item(1)]} />);
     expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
     expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(link(host).querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
@@ -449,14 +449,14 @@ describe("「承認待ち・問い合わせ」の入口の描き方（#994）", 
   });
 
   it("件数は 0 のときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
-    const zero = render(<WaitingLink items={[]} place="header" />).host;
+    const zero = render(<WaitingLink items={[]} />).host;
     expect(zero.querySelector("[data-count]")).toBeNull();
-    const unread = render(<WaitingLink items={null} place="header" />).host;
+    const unread = render(<WaitingLink items={null} />).host;
     expect(unread.querySelector("[data-count]")).toBeNull();
     expect(description(unread)).toBe("読み込めていません");
-    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} place="header" />).host;
+    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} />).host;
     expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} place="header" />).host;
+    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} />).host;
     expect(three.querySelector("[data-count]")?.textContent).toBe("3");
     expect(description(three)).toContain("3 件");
   });

@@ -4084,6 +4084,34 @@
         "status": 409
       },
       {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "machine_stopped",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "too_many_secrets",
+        "status": 409
+      },
+      {
+        "code": "session_containers_full",
+        "status": 409
+      },
+      {
         "code": "not_copyable",
         "status": 400
       }
