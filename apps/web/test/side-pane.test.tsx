@@ -21,7 +21,7 @@ function Pane() {
   return (
     <>
       <ActivityBar side={pane} onSettings={() => {}} feed={NO_FEED} teamId={null} owned={[]} />
-      <div className="nd-side">
+      <div className="nd-side" id="side">
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
       <p>{`${pane.open} ${pane.width} ${pane.kind}`}</p>

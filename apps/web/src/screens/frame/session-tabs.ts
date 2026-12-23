@@ -26,9 +26,9 @@ export function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null): Do
   return api.groups.find(holdsTalk) ?? api.getPanel("settings")?.group ?? null;
 }
 
-/** 組の中の位置か、会話の組が無ければセッションの右 */
+/** 組の中の位置か、会話の組が無ければサイドバーの右 */
 const placeIn = (api: DockviewApi, group: DockviewGroupPanel | null, index?: number) =>
-  group !== null ? { referenceGroup: group, ...(index === undefined ? {} : { index }) } : api.getPanel("session") === undefined ? undefined : { referencePanel: "session", direction: "right" as const };
+  group !== null ? { referenceGroup: group, ...(index === undefined ? {} : { index }) } : api.getPanel("side") === undefined ? undefined : { referencePanel: "side", direction: "right" as const };
 
 const sizeOf = (kind: PanelKindId) => ({ minimumWidth: PANEL_KINDS[kind].minWidth });
 

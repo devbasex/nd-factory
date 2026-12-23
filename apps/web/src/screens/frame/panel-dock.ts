@@ -1,6 +1,6 @@
 import { createContext } from "react";
-import type { DockviewApi } from "dockview-react";
-import { chatPanelId, type DockKind, type SessionIds } from "../../ui/panels.ts";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
+import { chatPanelId, type DockKind, type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import { forgetLayout } from "./kept-layout.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠は 1024 px 未満でも作るので、Dockview のコードを読まない（型だけを使う）。
@@ -14,13 +14,23 @@ export type PanelDock = {
   reset: () => void;
   // そのチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
   focusSession: (ids: SessionIds) => boolean;
-  // サイドバーのパネルが、ほかのタブか最大化した組の後ろに隠れていれば、見せて真を返す
+  // サイドバーが最大化した組の後ろに隠れていれば、見せて真を返す
   revealSide: () => boolean;
+  // サイドバーの中身を別の組へ動かしていれば、その組でその中身のタブを選び、フォーカスを移して真を返す
+  focusMoved: (kind: SideKindId) => boolean;
+  // 別の組へ動かした中身のパネルを外す。外した中身は、サイドバーで選べるようになる
+  returnMoved: (kinds: readonly SideKindId[]) => void;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
 
 export type DockState = { api: DockviewApi | null; layout: (api: DockviewApi) => void };
+
+/** パネルを選ぶ。最大化したほかの組の後ろに隠れていれば、最大化をやめる */
+function reveal(api: DockviewApi, panel: IDockviewPanel): void {
+  if (api.hasMaximizedGroup() && !panel.group.api.isMaximized()) api.exitMaximizedGroup();
+  panel.api.setActive();
+}
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
@@ -39,18 +49,35 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       return true;
     },
     revealSide() {
-      const panel = state.api?.getPanel("session");
+      const panel = state.api?.getPanel("side");
       if (panel === undefined || panel.api.isVisible) return false;
-      if (state.api!.hasMaximizedGroup()) state.api!.exitMaximizedGroup();
-      panel.api.setActive();
+      reveal(state.api!, panel);
       return true;
+    },
+    focusMoved(kind) {
+      const panel = state.api?.getPanel(kind);
+      if (panel === undefined) return false;
+      reveal(state.api!, panel);
+      panel.group.element.querySelector<HTMLElement>(`.dv-tab:has([data-layout-panel="${kind}"])`)?.focus();
+      return true;
+    },
+    returnMoved(kinds) {
+      const { api } = state;
+      if (api === null) return;
+      // 先にサイドバーを選ぶ。選んでいるタブを外すと、Dockview がほかのタブを選び、URL がその中身へ移る
+      const side = api.getPanel("side");
+      if (side !== undefined) reveal(api, side);
+      for (const kind of kinds) {
+        const panel = api.getPanel(kind);
+        if (panel !== undefined) api.removePanel(panel);
+      }
     },
     bound: () => state.api !== null,
   };
 }
 
-/** パネルの配置を描いている間の口。検索・コマンドの「初めの配置に戻す」が使う。描いていない幅では null */
-export const PanelDockContext = createContext<PanelDock | null>(null);
+/** パネルの配置を描いている間の口と、別の組へ動かしたサイドバーの中身。描いていない幅では null */
+export const PanelDockContext = createContext<(PanelDock & { moved: readonly SideKindId[] }) | null>(null);
 
 /** 会話の横のパネルを配置から外す。1 つだけの組なら、組を見えなくして場所と大きさを残す */
 export function hidePanel(api: DockviewApi, kind: DockKind): void {

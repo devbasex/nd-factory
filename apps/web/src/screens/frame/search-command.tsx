@@ -27,7 +27,7 @@ export type SearchCommandProps = {
   // そのチームのセッションの一覧にする
   onTeamList: (teamId: string) => void;
   // サイドバーの開閉と中身。横に並べない幅では null
-  side: Pick<SidePane, "open" | "kind" | "toggle" | "select"> | null;
+  side: Pick<SidePane, "open" | "kind" | "toggle" | "show"> | null;
 };
 
 export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchCommandProps) {
@@ -46,9 +46,11 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
       if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-activity-item="${kind}"]`)?.focus();
     });
   const showSide = (kind: SideKindId) => {
-    // ほかのタブの後ろに隠れていれば見せる。もう出している中身は畳まない
+    // 別の組へ動かした中身は、その組のタブへ移る。閉じたダイアログがフォーカスを元の所へ戻した後に移す
+    if (dock?.moved.includes(kind) === true) return void requestAnimationFrame(() => dock.focusMoved(kind));
+    // 最大化した組の後ろに隠れていれば見せる。もう出している中身は畳まない
     dock?.revealSide();
-    if (side !== null && !(side.open && side.kind === kind)) side.select(kind);
+    side?.show(kind);
     keepFocus(kind);
   };
 

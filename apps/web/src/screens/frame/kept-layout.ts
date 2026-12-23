@@ -12,8 +12,8 @@ type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** @internal */
 export const PANEL_LAYOUT_KEY = "nd-panel-layout";
 
-/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする。2 でチャットのタブ（セッションごと）とページを、3 で補助パネルを進捗・問い合わせ・エディターに分けた @internal */
-export const PANEL_LAYOUT_VERSION = 3;
+/** 覚えた値の形の版。形を変えたら上げる。版の違う値は移し替えず、捨てて初めの配置にする。2 でチャットのタブ（セッションごと）とページを、3 で補助パネルを進捗・問い合わせ・エディターに、4 でサイドバーとその中身（動かしたセッションの一覧など）を分けた @internal */
+export const PANEL_LAYOUT_VERSION = 4;
 
 // 幅ごとに分けて覚える（「幅ごとの形」）。640〜1023 px の配置は子の Issue 8 で足す
 type Kept = { version: typeof PANEL_LAYOUT_VERSION; desktop?: SerializedDockview; side?: KeptSide };

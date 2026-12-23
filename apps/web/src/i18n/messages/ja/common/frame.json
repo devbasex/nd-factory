@@ -7,12 +7,15 @@
   },
   "frame": {
     "side": {
+      "title": "サイドバー",
       "close": "サイドバーを畳む",
       "open": "サイドバーを開く",
       "show": "サイドバー: {{name}}",
       "resize": "左ペインの幅",
       "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す",
-      "soon": "これから作ります"
+      "soon": "これから作ります",
+      "empty": "中身がありません",
+      "return": "サイドバーへ戻す"
     },
     "activity": {
       "label": "アクティビティバー",
@@ -21,6 +24,7 @@
     },
     "panels": {
       "menuOf": "{{name}} のパネルの操作",
+      "detach": "独立したパネルにする",
       "splitRight": "右に分ける",
       "splitDown": "下に分ける",
       "moveTo": "{{name}} へ移動",
