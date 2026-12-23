@@ -5,16 +5,16 @@ import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { type BellItem, waitingPath } from "./bell-items.ts";
 
-// 「承認待ち・問い合わせ」を開く、いつも見える入口。待つ件数を添える。横に並べる幅では左ペインの上、スマートフォンではヘッダーに置き、
-// どの幅でも 1 つだけにする。印はベルにし、読み上げの名前は「承認待ち・問い合わせ」のままにする（#994）
-export function WaitingLink({ items, place }: { items: readonly BellItem[] | null; place: "side" | "header" }) {
+// 「承認待ち・問い合わせ」を開く、いつも見える入口。待つ件数を添える。どの幅でもヘッダーの 1 つだけにする。
+// 印はベルにし、読み上げの名前は「承認待ち・問い合わせ」のままにする（#994）
+export function WaitingLink({ items }: { items: readonly BellItem[] | null }) {
   const { t } = useI18n();
   const described = useId();
   const current = useLocation().pathname === routePath("R16");
   const count = items?.length ?? 0;
   return (
     <Link
-      className={place === "header" ? "nd-header-item nd-waiting-link" : "nd-waiting-link"}
+      className="nd-header-item"
       to={waitingPath()}
       title={t("nav.waitingList")}
       aria-describedby={described}

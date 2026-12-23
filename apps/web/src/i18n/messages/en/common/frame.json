@@ -23,6 +23,8 @@
       "reset": "Reset to the initial layout",
       "resize": "Panel border",
       "waiting": "Inquiries",
+      "workspace": "Workspace",
+      "search": "Search",
       "progress": {
         "open": "Open the progress panel",
         "following": "Current conversation: {{name}}",

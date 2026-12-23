@@ -1,10 +1,10 @@
 import type { SerializedDockview } from "dockview-react";
-import { isContentKind, isPanelKind, isPanelOf } from "../../ui/panels.ts";
+import { isContentKind, isPanelKind, isPanelOf, isSideKind, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
-// 左ペインの開閉と幅も同じ値に置く（detail/web-routes.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトと「初めの配置に戻す」でも残し、版が違っても読む。
+// 左ペインの開閉と幅と、選んだ中身も同じ値に置く（detail/web-routes.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトと「初めの配置に戻す」でも残し、版が違っても読む。
 // 覚えるのは組の木・割合・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -18,13 +18,13 @@ export const PANEL_LAYOUT_VERSION = 3;
 // 幅ごとに分けて覚える（「幅ごとの形」）。640〜1023 px の配置は子の Issue 8 で足す
 type Kept = { version: typeof PANEL_LAYOUT_VERSION; desktop?: SerializedDockview; side?: KeptSide };
 
-/** 左ペインの開閉と幅（px） */
-export type KeptSide = { open: boolean; width: number };
+/** 左ペインの開閉・幅（px）・選んだ中身。中身を選ぶ操作はまだ無く、いつもセッションを描く */
+export type KeptSide = { open: boolean; width: number; kind: SideKindId };
 
 /** 左ペインの開閉と幅を前に置いていたキー。新しい所に無い間だけ読み、新しい所に書けたら消す @internal */
 export const OLD_SIDE_KEY = "nd-side-pane";
 
-const SIDE_INITIAL: KeptSide = { open: true, width: SIDE_WIDTH.default };
+const SIDE_INITIAL: KeptSide = { open: true, width: SIDE_WIDTH.default, kind: "session" };
 
 /** 文書のパネルなら、覚えた URL が R22 の URL で、文書のタブではその文書を指すか。ほかの種類では真 */
 function pointsRight(kind: string, id: string, params: { to?: unknown } | undefined): boolean {
@@ -58,13 +58,14 @@ function readObject(storage: () => LayoutStorage, key: string): Record<string, u
 /** 今の版で置いた配置。版が違えば undefined */
 const desktopOf = (kept: Record<string, unknown>): unknown => (kept["version"] === PANEL_LAYOUT_VERSION ? kept["desktop"] : undefined);
 
-/** 左ペインの開閉と幅。新しい所に無ければ前のキーの値を引き継ぐ。壊れた欄は既定にし、どちらにも無ければ undefined */
+/** 左ペインの開閉・幅・選んだ中身。新しい所に無ければ前のキーの値を引き継ぐ。壊れた欄は既定にし、どちらにも無ければ undefined */
 function sideOf(storage: () => LayoutStorage, kept: Record<string, unknown>): KeptSide | undefined {
-  const { open, width } = typeof kept["side"] === "object" && kept["side"] !== null ? (kept["side"] as Partial<KeptSide>) : (readObject(storage, OLD_SIDE_KEY) as Partial<KeptSide>);
-  if (open === undefined && width === undefined) return undefined;
+  const { open, width, kind } = typeof kept["side"] === "object" && kept["side"] !== null ? (kept["side"] as Partial<KeptSide>) : (readObject(storage, OLD_SIDE_KEY) as Partial<KeptSide>);
+  if (open === undefined && width === undefined && kind === undefined) return undefined;
   return {
     open: typeof open === "boolean" ? open : SIDE_INITIAL.open,
     width: typeof width === "number" ? clampWidth(SIDE_WIDTH, width) : SIDE_INITIAL.width,
+    kind: isSideKind(kind) ? kind : SIDE_INITIAL.kind,
   };
 }
 
@@ -92,13 +93,13 @@ export function keepLayout(storage: () => LayoutStorage, layout: SerializedDockv
   write(storage, { desktop: { ...layout, panels } });
 }
 
-/** 覚えた左ペインの開閉と幅。無い・読めない・壊れた値は、開いた既定の幅にする */
+/** 覚えた左ペインの開閉・幅・選んだ中身。無い・読めない・壊れた値は、開いた既定の幅のセッションにする */
 export const keptSide = (storage: () => LayoutStorage): KeptSide => sideOf(storage, readObject(storage, PANEL_LAYOUT_KEY)) ?? SIDE_INITIAL;
 
-/** 左ペインの開閉と幅を覚える */
+/** 左ペインの開閉・幅・選んだ中身を覚える */
 export const keepSide = (storage: () => LayoutStorage, side: KeptSide): void => write(storage, { side });
 
-/** 覚えた配置を消し、左ペインの開閉と幅だけを残す。「初めの配置に戻す」とサインアウトで呼ぶ */
+/** 覚えた配置を消し、左ペインの開閉・幅・選んだ中身だけを残す。「初めの配置に戻す」とサインアウトで呼ぶ */
 export function forgetLayout(storage: LayoutStorage): void {
   const side = sideOf(() => storage, readObject(() => storage, PANEL_LAYOUT_KEY));
   try {

@@ -125,7 +125,7 @@ test.describe("PC の幅", () => {
     await openConversation(page);
     await expectSide(page, CLOSED_WIDTH);
     const kept = () => page.evaluate((key) => [localStorage.getItem(key), (JSON.parse(localStorage.getItem("nd-panel-layout") ?? "{}") as { side?: unknown }).side], KEY);
-    await expect.poll(kept).toEqual([null, { open: false, width: 350 }]);
+    await expect.poll(kept).toEqual([null, { open: false, width: 350, kind: "session" }]);
     await page.reload();
     await expectSide(page, CLOSED_WIDTH);
     await openButton(page).click();
@@ -193,8 +193,8 @@ test("ロゴはヘッダーの先頭にあって開閉で動かず、マウス�
     await expectLogoFirst(page);
     expect(await boxOf(page, ".nd-logo")).toEqual(logo);
     expect(await overlapping(page)).toEqual([]);
-    // 閉じている間も、細い列に「承認待ち・問い合わせ」の入口が残り、対応を待つものの数が見え、読み上げられる（#994）
-    const waiting = page.locator('.nd-side-controls [data-nav="waiting"]');
+    // 閉じている間も、ヘッダーに「承認待ち・問い合わせ」の入口が残り、対応を待つものの数が見え、読み上げられる（#994）
+    const waiting = page.locator('.nd-header [data-nav="waiting"]');
     await expect(waiting).toBeVisible();
     await expect(waiting.locator("[data-count]")).toBeVisible();
     await expect(waiting).toHaveAccessibleDescription(/\d/);

@@ -601,9 +601,9 @@ function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps
 // 左ペインを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
-// 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・左ペインの開閉と幅）
+// 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・左ペインの開閉・幅・選んだ中身）
 type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
-const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, toggle: () => {}, setWidth: () => {} } });
+const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, kind: "session", toggle: () => {}, setWidth: () => {} } });
 
 // 席を失ったチームを選んだままなら「すべてのチーム」にする
 const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => (feed.teams?.some((team) => team.team_id === teamId) === true ? teamId : null);
@@ -718,12 +718,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={(route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
-      sideControls={
-        <>
-          {paned ? <WaitingLink items={feed.bell} place="side" /> : null}
-          <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
-        </>
-      }
+      sideControls={<SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />}
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -742,8 +737,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           side={paned ? choice.side : null}
         />
       }
-      // 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く。並べる幅では左ペインだけに置く
-      waiting={paned ? null : <WaitingLink items={feed.bell} place="header" />}
+      waiting={<WaitingLink items={feed.bell} />}
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={

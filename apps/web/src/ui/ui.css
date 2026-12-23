@@ -1064,34 +1064,14 @@ textarea {
     padding-inline: var(--space-2);
   }
 }
-/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
-.nd-header > .nd-waiting-link > .nd-waiting-name {
+/* 「承認待ち・問い合わせ」の入口。印と件数だけを見せ、名前は読み上げに残す */
+.nd-waiting-name {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.nd-side-controls > .nd-waiting-link {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 1;
-  min-inline-size: 0;
-  min-block-size: var(--size-target-min);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-base);
-  color: inherit;
-  font-weight: 700;
-  text-decoration: none;
-}
-.nd-side-controls > .nd-waiting-link > .nd-count {
-  position: static;
-}
-.nd-side-controls > .nd-waiting-link[aria-current="page"] {
-  background: var(--color-hover);
 }
 
 /* 左ペインの開閉の操作と、左右のペインの分割線。スマートフォンでは出さない */
@@ -1726,23 +1706,6 @@ a.nd-settings-head {
   }
   .nd-frame[data-side="closed"] .nd-side > :not(.nd-side-controls) {
     display: none;
-  }
-  /* 細い列では、印の右上に件数を重ねる */
-  .nd-frame[data-side="closed"] .nd-side-controls > .nd-waiting-link {
-    flex: none;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .nd-frame[data-side="closed"] .nd-waiting-name {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .nd-frame[data-side="closed"] .nd-waiting-link > .nd-count {
-    position: absolute;
   }
   /* 細い列が余白を兼ねるので、本文の側の余白を詰める */
   .nd-frame[data-side="closed"] .nd-body > main {
