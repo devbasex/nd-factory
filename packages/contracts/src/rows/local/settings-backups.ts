@@ -4,7 +4,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { commitSha, utcDateTime } from "../../values.ts";
 import { overwriteRow, type RowKey, sha256Hex, uuid } from "../common.ts";
 
-// 設定の控えの状態の行（docs/nd-factory/detail/work-repository.md の「控えの状態」）。控えの中身は持たない
+// 設定の控えの状態の行（docs/nd-factory/detail/settings-backups.md の「控えの状態」）。控えの中身は持たない
 
 // pending まだ書いていない・written 書いた・stopped ほかで変わっていたので、Pull Request を開いたまま止めた
 export const settingsBackupState = z.enum(["pending", "written", "stopped"]);

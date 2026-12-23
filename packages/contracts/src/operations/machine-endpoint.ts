@@ -1176,7 +1176,7 @@ export const sessionMessageResponse = z.strictObject({
 });
 export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
 
-// ---- 設定の控え（#2119。work-repository.md の「控えの状態」） ----
+// ---- 設定の控え（#2119。settings-backups.md の「控えの状態」） ----
 
 export const settingsBackupGetRequest = z.strictObject({});
 // 書く中身。digest は中身の要約値で、結果に添えて返す。repository は ndf-home の今の名前。commit は、このサーバーが前に控えを書いたコミットで、

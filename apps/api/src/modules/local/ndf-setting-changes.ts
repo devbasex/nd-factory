@@ -20,7 +20,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
-import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { type NdfSettingRefusal, ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -129,7 +129,20 @@ async function changeOnMachine(deps: LocalDeps, given: Given): Promise<HandlerOu
   return done(given, added, replaced, () => wakeMachines(deps, ctx.db, userId, { type: "settings", machineId: machine.machine_id }));
 }
 
-// ユーザーの設定の変更。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC は、値を使わないだけなので妨げない
+type UserValueRefusal = NdfSettingRefusal | "ndf_setting_not_read";
+
+/** ユーザーの設定に、この値を書けない理由（書けるなら null）を答える関数。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC は、値を使わないだけなので妨げない */
+export async function userValueCheck(db: Db, userId: Id<"usr">, nowMs: number): Promise<(key: string, value: string) => UserValueRefusal | null> {
+  const all = await Promise.all((await readOwnerMachines(db, userId)).map((m) => readDefinitions(db, m.machine_id, NDF_PC_PLACE, nowMs)));
+  const read = all.filter((definitions) => definitions !== null);
+  return (key, value) => {
+    if (read.length === 0) return "ndf_setting_not_read";
+    const known = read.flatMap((definitions): NdfSettingDefinition[] => definitions.filter((d) => d.key === key));
+    return known.length === 0 ? "ndf_setting_not_allowed" : (known.map((d) => ndfSettingRefusal(d, "user", value)).find((r) => r !== null) ?? null);
+  };
+}
+
+// ユーザーの設定の変更
 async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutput> {
   const { item, ctx, userId, nowMs } = given;
   const settings = await readUserSettings(ctx.db, userId);
@@ -138,12 +151,8 @@ async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutpu
   if (!sameNdfValue(current, item.expected)) return refuse(409, "ndf_setting_changed");
   // 保存してある値は、どの NDF も知らなくなったキーでも消せる
   if (item.value !== null) {
-    const all = await Promise.all((await readOwnerMachines(ctx.db, userId)).map((m) => readDefinitions(ctx.db, m.machine_id, NDF_PC_PLACE, nowMs)));
-    const read = all.flatMap((definitions) => (definitions === null ? [] : [definitions]));
-    if (read.length === 0) return refuse(409, "ndf_setting_not_read");
-    const known = read.flatMap((definitions): NdfSettingDefinition[] => definitions.filter((d) => d.key === item.key));
-    const refusal = known.length === 0 ? "ndf_setting_not_allowed" : known.map((d) => ndfSettingRefusal(d, "user", item.value)).find((r) => r !== null);
-    if (refusal != null) return refuse(409, refusal);
+    const refusal = (await userValueCheck(ctx.db, userId, nowMs))(item.key, item.value);
+    if (refusal !== null) return refuse(409, refusal);
   }
   const next = [...values.filter((v) => v.key !== item.key), ...(item.value === null ? [] : [{ key: item.key, value: item.value }])].sort((a, b) => (a.key < b.key ? -1 : 1));
   if (Buffer.byteLength(JSON.stringify(next)) > USER_VALUES_MAX_BYTES) return refuse(409, "ndf_setting_invalid");

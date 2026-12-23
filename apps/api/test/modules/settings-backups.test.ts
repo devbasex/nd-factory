@@ -15,7 +15,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { bodyOf, heartbeatBody, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { id, INC, MCH, MCH2, OWNER, TEAM, uuid, world } from "./world.ts";
 
-// 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/work-repository.md の「控えの状態」、I38・I43。#2119）
+// 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/settings-backups.md の「控えの状態」、I38・I43。#2119）
 
 const HOME = id("prj", 0x30);
 const AT = "2026-12-01T00:00:00.000Z";

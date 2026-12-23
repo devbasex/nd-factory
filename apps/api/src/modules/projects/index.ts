@@ -7,6 +7,7 @@ import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { cloudFederationsUpdateHandler } from "./cloud-federation.ts";
 import { createDocumentHandlers } from "./documents.ts";
+import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
@@ -15,6 +16,7 @@ import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler,
 import { repositoriesAddHandler, repositoriesGetHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
 import { withSharedDocuments } from "./shared-documents.ts";
 import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
+import { settingsBackupsGetHandler } from "./settings-backup-get.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { ndfHomesListHandler } from "./ndf-homes.ts";
 import { workRepositoriesCreateHandler } from "./work-repository.ts";
@@ -28,6 +30,7 @@ export type ProjectModuleDeps = {
   // GitHub App を設定していない設置では null
   readonly github: GithubApp | null;
   readonly webOrigin: string;
+  readonly flags: Pick<FeatureFlags, "isOn">;
   // 主体から見えるプロジェクト（認可と同じ読み手で求める）
   readonly visibleProjects: (principal: Principal) => Promise<readonly ProjectId[]>;
   // リポジトリが非公開と確かめられたときだけ真
@@ -68,5 +71,6 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "ndf_homes.list": ndfHomesListHandler(deps),
     "work_repositories.create": workRepositoriesCreateHandler(deps),
     ...createThemeHandlers(deps, cache),
+    "settings_backups.get": whenFlagOn(deps.flags, "settings_backup", settingsBackupsGetHandler(deps)),
   };
 }

@@ -7,7 +7,7 @@ import { valueRefusal } from "./secret-rules.ts";
 import { isSecretKey, secretShapeIn } from "./secret-shapes.ts";
 import { colorTheme, conversationLanguage, githubRepo, languageTag, timeZone, utcDateTime } from "./values.ts";
 
-// ndf-home の settings/ に置く、設定の控えのファイルの形と検査（docs/nd-factory/detail/work-repository.md の「ndf-home の控えと引継ぎ」）。
+// ndf-home の settings/ に置く、設定の控えのファイルの形と検査（docs/nd-factory/detail/settings-backups.md）。
 // 正本はサーバーの DB で、控えは別のサーバーへ引き継ぐための写しである。書くときも読むときも同じ検査を通し、秘密の値・PC に固有の値・
 // メールアドレス・サーバーの URL・AWS の値を含む項目を外す（I43）。外した理由に、値は含めない
 
@@ -37,7 +37,7 @@ const secret = { name: secretName, kind: secretKind, delivery: secretDelivery };
 const secretProjects = { project_ids: z.array(projectId) };
 
 // ファイルごとの項目 1 つの形。どれも知らないキーを受けない。team_id と project_id は、ファイルの間で項目を結ぶ、書いたサーバーの ID
-const ITEMS = {
+export const SETTINGS_BACKUP_ITEMS = {
   // ユーザーのスコープの ndf設定。value は値の JSON の文字列（DB の正本と同じ形）
   ndf_user: ndfWrittenSetting.refine(({ value }) => parseJson(value) !== null, { message: "value が JSON でない" }),
   // 選んでいない設定は、項目を持たない。通知は種類と受け取り方だけで、宛先を持たない
@@ -63,7 +63,7 @@ const ITEMS = {
     z.strictObject({ holder: z.literal("project"), project_id: projectId, ...secret }),
   ]),
 } satisfies Record<SettingsBackupFile, z.ZodType>;
-export type SettingsBackupItem<F extends SettingsBackupFile> = z.infer<(typeof ITEMS)[F]>;
+export type SettingsBackupItem<F extends SettingsBackupFile> = z.infer<(typeof SETTINGS_BACKUP_ITEMS)[F]>;
 
 /** 控えを書いたサーバーのランダムな ID と、書いた時刻 */
 const stamp = { server_id: z.uuid(), written_at: utcDateTime };
@@ -72,7 +72,8 @@ export type SettingsBackupStamp = z.infer<typeof backupStamp>;
 const backupFile = z.strictObject({ ...stamp, items: z.array(z.unknown()) });
 
 /** 項目を外した理由。shape_invalid は形の合わない値、machine_value は PC・セッション・通知先の ID、server_value は URL と AWS の値 */
-export type SettingsBackupRefusal = "unknown_key" | "shape_invalid" | "secret_like" | "machine_value" | "email" | "server_value";
+export const SETTINGS_BACKUP_REFUSALS = ["unknown_key", "shape_invalid", "secret_like", "machine_value", "email", "server_value"] as const;
+export type SettingsBackupRefusal = (typeof SETTINGS_BACKUP_REFUSALS)[number];
 
 const MACHINE_ID = new RegExp(`(?:mch|ses|dst)_${UUID_V7_PATTERN}`, "i");
 const EMAIL = /[^\s@]@[^\s@]+\.[a-z]/i;
@@ -109,7 +110,7 @@ type Checked<F extends SettingsBackupFile> = { readonly ok: true; readonly item:
 const shapeReason = ({ issues }: z.ZodError): "unknown_key" | "shape_invalid" => (issues.some((issue) => issue.code === "unrecognized_keys") ? "unknown_key" : "shape_invalid");
 
 function checkItem<F extends SettingsBackupFile>(file: F, raw: unknown): Checked<F> {
-  const parsed = ITEMS[file].safeParse(raw);
+  const parsed = SETTINGS_BACKUP_ITEMS[file].safeParse(raw);
   if (!parsed.success) return { ok: false, reason: shapeReason(parsed.error) };
   const refusal = valueRefusalIn(parsed.data) ?? (file === "ndf_user" ? ndfRefusal(parsed.data as SettingsBackupItem<"ndf_user">) : null);
   return refusal === null ? { ok: true, item: parsed.data as SettingsBackupItem<F> } : { ok: false, reason: refusal };
@@ -130,13 +131,18 @@ function checkItems<F extends SettingsBackupFile>(file: F, raw: readonly unknown
   return { items, refused };
 }
 
+/** 控えに入れられない項目と理由。このサーバーの今の設定を応答に出す前にも、同じ検査で調べる */
+export const refusedBackupItems = <F extends SettingsBackupFile>(file: F, given: readonly SettingsBackupItem<F>[]): readonly RefusedBackupItem[] => checkItems(file, given).refused;
+
 /** 控えのファイル 1 つの文を作る。検査に通らない項目は書かず、refused に理由を返す */
 export function writeSettingsBackup<F extends SettingsBackupFile>(file: F, by: SettingsBackupStamp, given: readonly SettingsBackupItem<F>[]): { readonly text: string; readonly refused: readonly RefusedBackupItem[] } {
   const { items, refused } = checkItems(file, given);
   return { text: `${JSON.stringify({ ...backupStamp.parse(by), items }, null, 2)}\n`, refused };
 }
 
-export type SettingsBackupRead<F extends SettingsBackupFile> = ({ readonly ok: true } & SettingsBackupStamp & CheckedItems<F>) | { readonly ok: false; readonly reason: "not_json" | "unknown_key" | "shape_invalid" };
+/** ファイルの全体を受けない理由 */
+export const SETTINGS_BACKUP_FILE_REFUSALS = ["not_json", "unknown_key", "shape_invalid"] as const;
+export type SettingsBackupRead<F extends SettingsBackupFile> = ({ readonly ok: true } & SettingsBackupStamp & CheckedItems<F>) | { readonly ok: false; readonly reason: (typeof SETTINGS_BACKUP_FILE_REFUSALS)[number] };
 
 /** 控えのファイル 1 つの文を読む。ファイルの外側の形が違えば全体を受けず、項目は 1 つずつ検査して、取り込めないものだけを理由付きで外す */
 export function readSettingsBackup<F extends SettingsBackupFile>(file: F, text: string): SettingsBackupRead<F> {

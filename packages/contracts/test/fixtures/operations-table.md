@@ -61,6 +61,7 @@
 | `work_repositories.create` | `/v1/work_repositories/create` | F43 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
 | `themes.list` | `/v1/themes/list` | F43 | ツール | — | 読む（read） |
 | `themes.get` | `/v1/themes/get` | F43 | ツール | — | 読む（read） |
+| `settings_backups.get` | `/v1/settings_backups/get` | F43 | ツール | — | 読む（read） |
 | `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
@@ -222,6 +223,7 @@
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
 | F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルート `/v1/machine/session_messages/create` | #1983 |
+| F43 の設定の控えとの差分（`settings_backups.*`） | #2120 |
 | F43 の設定の控えの中身を渡し、書いた結果を受ける 2 つのルート（`/v1/machine/settings_backups/get`・`/v1/machine/settings_backups/update`） | #2119 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |
