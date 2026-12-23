@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import type { CommandRunner } from "../command.ts";
 import { isMachineStopped, type StopMark } from "../pc-stops.ts";
 import type { PowerEvent } from "../power-watch.ts";
+import { containerImage } from "../session-containers.ts";
 import { createStorageCleaner } from "../storage-cleanup.ts";
 import { createJudgeRunner, createStorageActions, createStorageAsks, readStorageAnswers, writeStorageOutcome } from "../storage-asks.ts";
 import { createStorageLogSender } from "../storage-log.ts";
@@ -78,8 +79,8 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       machineId,
       image: async () => {
         for (const { session_id } of (await sessionContainers.state()).sessions ?? []) {
-          const found = await docker(["container", "inspect", "--format", "{{.Image}}", sessions.containerOf(session_id)], { timeoutMs: 30_000 }).catch(() => null);
-          if (found?.code === 0 && found.stdout.trim() !== "") return found.stdout.trim();
+          const image = await containerImage(docker, sessions.containerOf(session_id), 30_000);
+          if (image !== null) return image;
         }
         return null;
       },

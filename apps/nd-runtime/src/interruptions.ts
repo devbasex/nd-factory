@@ -3,7 +3,7 @@ import { BROKEN_REPOSITORIES_MAX, BROKEN_REPOSITORY_NAME_MAX, SESSION_CONTAINERS
 import type { Logger } from "@nd-factory/core/log";
 import type { CommandRunner } from "./command.ts";
 import { forceStopSessions, isMachineStopped, readRunning, readStopMark, type SessionStopDeps, settleStart, type StopMark, writeRunning } from "./pc-stops.ts";
-import { LABEL, sessionNames } from "./session-containers.ts";
+import { containerImage, LABEL, sessionNames } from "./session-containers.ts";
 
 // 操作せずに止まるとき（docs/nd-factory/pc-stop.md の「操作せずに止まるとき」）。OS の終了・Docker の終了・突然の停止のどれも、
 // 「最後に見た、動いていたセッション」（running-sessions.json）と、次に Docker を見られたときに動いているセッションの差で見分ける。
@@ -80,9 +80,8 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
   /** 作業場所を読むだけの、ログインもネットワークも無い一時のコンテナで確かめる。確かめられなければ、記録に残して壊れていないとみなす（再開を止め続けない） */
   const brokenRepositories = async (sessionId: string): Promise<string[]> => {
     const names = sessionNames(sessionId, deps.machineId);
-    const image = await docker(["container", "inspect", "--format", "{{.Image}}", names.container], { timeoutMs: SHORT_MS }).catch(() => null);
-    const tag = image?.code === 0 ? image.stdout.trim() : "";
-    const result = tag === "" ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${deps.machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, tag, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
+    const image = await containerImage(docker, names.container, SHORT_MS);
+    const result = image === null ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${deps.machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, image, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
     const lines = result?.code === 0 ? result.stdout.split("\n") : [];
     const done = lines.find((line) => line.startsWith("checked: "));
     if (done === undefined) {

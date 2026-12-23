@@ -1,6 +1,6 @@
 import type { Logger } from "@nd-factory/core/log";
 import type { CommandResult, CommandRunner } from "./command.ts";
-import { sessionNames } from "./session-containers.ts";
+import { containerImage, sessionNames } from "./session-containers.ts";
 import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
 
@@ -96,8 +96,8 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
   /** Issue が閉じているか。セッションの作業場所を読むだけでマウントし、そのセッションの gh のログインで読む。読めなければ閉じていないとみなす */
   const issueClosed = async (sessionId: string, records: string, issue: string): Promise<boolean> => {
     const names = sessionNames(sessionId, machineId);
-    const image = await run(["container", "inspect", "--format", "{{.Image}}", names.container]);
-    if (image === null || image.code !== 0 || image.stdout.trim() === "") return false;
+    const image = await containerImage(docker, names.container, SHORT_MS);
+    if (image === null) return false;
     const result = await run([
       "run",
       "--rm",
@@ -119,7 +119,7 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       "GH_NO_UPDATE_NOTIFIER=1",
       "--entrypoint",
       "sh",
-      image.stdout.trim(),
+      image,
       "-c",
       ISSUE_STATE,
       "sh",
