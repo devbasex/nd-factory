@@ -40,7 +40,7 @@ describe("インストールできる条件", () => {
     for (const icon of manifest.icons.filter((i) => i.type === "image/png")) expect(pngSize(icon.src)).toBe(icon.sizes);
   });
 
-  it("画面が manifest を読み、iOS のホーム画面のアイコンも PNG を指す", () => {
+  it("フロントが manifest を読み、iOS のホーム画面のアイコンも PNG を指す", () => {
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
     const touch = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
     expect(touch).toBeDefined();

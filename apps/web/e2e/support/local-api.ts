@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { CREATED_AT, USER_ID } from "./network.ts";
 
 // 手元の会話の操作を、本物の API の振り分けとハンドラーで返す道具。表だけを偽の表にする（DynamoDB を呼ばない）。
-// apps/* どうしは import せず、画面は core の残りの部品を import しないので、nd-runtime.ts と同じくファイルをパスで読む
+// apps/* どうしは import せず、フロントは core の残りの部品を import しないので、nd-runtime.ts と同じくファイルをパスで読む
 
 const API = "https://api.example.com";
 const OPERATIONS_SERVED: readonly string[] = ["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create"];

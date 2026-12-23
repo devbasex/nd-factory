@@ -27,7 +27,7 @@ function switchOver(world: LocalWorld, from: string, to: string, hour: number, l
   world.others = [...world.others.map((other) => (other["session_id"] === from ? { ...other, ...ended } : other)), sessionRow({ session_id: to, name: world.session?.["name"], continues: from, started_at: at, last_chunk_at: at })];
 }
 
-/** 画面から始めたセッションのコンテナ */
+/** フロントから始めたセッションのコンテナ */
 const container = (session_id: string, state: "running" | "stopped") => ({
   ...{ machine_id: newWorld().machine["machine_id"], session_id, state, project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000a01", repository: "acme/web", branch: null, name: null },
   ...{ short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, step: null, problem: null, unsaved: null },
@@ -84,7 +84,7 @@ test("開いたまま切り替わると、操作なしで区切りの 1 行と�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include("main .nd-chat-flow").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
-  // 狭い幅では、一覧は別の画面になる
+  // 狭い幅では、一覧は別のページになる
   if (page.viewportSize()!.width < 640) await page.getByRole("link", { name: "セッションの一覧" }).click();
   else await expect(page.locator(".nd-session[aria-current=page]")).toHaveCount(1);
   await expect(row(page)).toHaveCount(1);

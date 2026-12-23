@@ -3,7 +3,7 @@ import { resetDevice } from "./support/combos.ts";
 import { oddChoices, smallTargets } from "./support/measure.ts";
 
 // チェックボックスとラジオボタンの見た目（#928）。印は文字に合わせた大きさにし、押せる範囲だけを下限の大きさに保つ。
-// ほかの画面の分は、その画面の操作を確かめる spec が oddChoices で測る
+// ほかのページの分は、そのページの操作を確かめる spec が oddChoices で測る
 
 const DUMMY = "http://localhost:4174";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";

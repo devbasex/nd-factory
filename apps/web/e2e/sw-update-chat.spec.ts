@@ -65,7 +65,7 @@ async function pass(page: Page, seconds: number): Promise<void> {
   }
 }
 const expectSwitched = async (page: Page) => {
-  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ。設定の値の応答が返らないときは、Service Worker が 5 秒で諦めるまで画面が出ない
+  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ。設定の値の応答が返らないときは、Service Worker が 5 秒で諦めるまでフロントが出ない
   await expect.poll(() => marked(page).catch(() => true), { timeout: 20_000 }).toBe(false);
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible({ timeout: 15_000 });
 };

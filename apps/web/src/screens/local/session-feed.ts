@@ -18,7 +18,7 @@ import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
 
-// 枠のセッションの一覧と下端の帯が使うデータの読み出し。画面を移っても読み直さないよう、ログインの間に 1 つだけ置く
+// 枠のセッションの一覧と下端の帯が使うデータの読み出し。ページを移っても読み直さないよう、ログインの間に 1 つだけ置く
 
 /** 読み出しの間隔。会話（R17）は 2 秒で、一覧は 5 秒以内に変わればよい（local-conversation.md の決定 205）。読み直すのは動いている置き場の会話だけ（#1267） */
 const POLL_MS = 5000;
@@ -69,7 +69,7 @@ export type SessionFeed = {
 
 export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {} };
 
-/** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
+/** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
 
 type LastSeen = { names: ReadonlyMap<string, string>; branches: ReadonlyMap<string, string> };
@@ -179,7 +179,7 @@ const SPEC: ReadSpec<"R2", Parts> = {
 };
 
 // 待っている承認。承認の一覧はプロジェクトごとなので、見えるプロジェクトの分を読む。読めていなければ null。
-// ほかの端末で答えたものも消えるよう、画面が見えている間は読み直す
+// ほかの端末で答えたものも消えるよう、ページが見えている間は読み直す
 function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null): { approvals: readonly ApprovalRow[] | null; reload: () => void } {
   const ids = projects === null ? null : projects.map((p) => p.project_id).sort().join(" ");
   const read = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);

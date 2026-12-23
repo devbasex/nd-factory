@@ -22,7 +22,7 @@ ul { list-style: none }
 :focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
 button, input, select { font: inherit; color: inherit }
 
-/* モックの操作。実際の画面には出さない */
+/* モックの操作。実際のフロントには出さない */
 .tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
 .tools h1 { font-size: 14px }
 .tools label { display: flex; align-items: center; gap: 6px }
@@ -36,7 +36,7 @@ button, input, select { font: inherit; color: inherit }
 .plan > ol .gone { color: var(--danger) }
 .count { font-size: 20px }
 
-/* nd-factory の画面 */
+/* nd-factory のフロント */
 .screen { position: relative; border: 1px solid var(--border); background: var(--ground); min-height: 600px }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; background: #2b2a27; color: #f9fafb }
 .bar b { flex: 1 }
@@ -82,7 +82,7 @@ button, input, select { font: inherit; color: inherit }
 .step.done { color: var(--muted) }
 code { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--side) }
 .screen h3 { font-size: 16px }
-/* 1 手ずつの番号。実際の画面には出さない */
+/* 1 手ずつの番号。実際のフロントには出さない */
 [data-n]::before { content: attr(data-n); display: inline-grid; place-items: center; flex: none; min-width: 20px; height: 20px; margin-right: 6px; padding: 0 4px; border-radius: 10px; background: #1f2a63; color: #fff; font-size: 11px; font-weight: 700 }
 @media (max-width: 639px) {
   #plans { padding: 16px 0 }
@@ -101,7 +101,7 @@ code { padding: 8px; border: 1px solid var(--border); border-radius: 8px; backgr
   <label>幅 <select id="view"><option value="phone">スマートフォン（390 px）</option><option value="pc">PC（1024 px）</option></select></label>
   <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label>
 </div>
-<p id="lead">左が今、右が直した後。青い番号は、その画面で行うアクションの順である。数え方は設計書の「数え方」にある。</p>
+<p id="lead">左が今、右が直した後。青い番号は、そのページで行うアクションの順である。数え方は設計書の「数え方」にある。</p>
 <div id="plans"></div>
 <script>
 // 作業ごとに「今」と「直した後」を並べる。steps は 1 手ずつで、数は steps の長さから出す。gone は直した後に無くなる手
@@ -166,7 +166,7 @@ const TASKS = {
     steps: ["「Google でサインイン」を押す", ["「チームを作成」を押す"], "「作成」を押す", ["「GitHub App 連携を設定する」へ移る"], "「GitHub App インストール」を押す", ["「選んだリポジトリを接続」を押す"], ["「セットアップ」へ戻る"], ["「PC を登録する」へ移る"], "コマンドの「コピー」を押す", "確認コードを待つ", "インストールを待つ", "「次へ: NDF の認証を設定」を押す", ["「2 件を続けて許可」を押す"], "GitHub の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", ["「ログインを始める」を押す"], "Claude の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す", ["「セットアップ」へ戻る"], ["「セッションを開始」を押す"], ["「プロジェクトを作成」へ移る"], ["名前を入れる"], ["メインのリポジトリ（1 つだけ）を選ぶ"], ["「作成」を押す"], ["「セットアップ」へ戻る"], ["もう一度「セッションを開始」を押す"], "「開始」を押す"],
     body: `<h3>セットアップ</h3>${["1 チームを作成", "2 GitHub App 連携", "3 PC を登録", "4 NDF の認証を設定"].map((s) => `<div class="step done"><b>${s}</b><span>設定済み</span></div>`).join("")}<div class="step now"><b>5 最初のセッションを開始</b><div>${n(24, btn("セッションを開始", "pri"))}</div></div>` + dialog("新しいセッション", "このチームにはプロジェクトがありません。リポジトリを選んでプロジェクトを作成してください", `<div>${n(25, btn("プロジェクトを作成"))}</div>`, btn("開始")) }, next: {
     steps: ["「Google でサインイン」を押す", "チームの「作成」を押す", "「GitHub App インストール」を押す", "コマンドの「コピー」を押す", "確認コードを待つ", "インストールを待つ", "「次へ: NDF の認証を設定」を押す", "「コードをコピーして許可の画面を開く」を押す", "許可して戻る（待つ）", "Claude の「許可の画面を開く」を押す", "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す", "「プロジェクトを作成してセッションを開始」を押す"],
-    body: `<h3>セットアップ</h3>${note("済んだステップは畳みます。下は、どのステップで何を押すかが分かるように、すべて開いています")}<div class="step"><b>1 チームを作成</b>${field("チームの名前", "acme")}<div>${n(2, btn("作成", "pri"))}</div></div><div class="step"><b>2 GitHub App 連携</b><div>${n(3, btn("GitHub App インストール", "pri"))}</div>${note("終わると、この画面に戻ります")}</div><div class="step"><b>3 PC を登録</b><p>PC のターミナルで、次のコマンドを打ってください</p><code>nd-runtime setup --code example-registration-code-1</code><div>${n(4, btn("コピー", "pri"))}</div></div><div class="step"><b>4 NDF の認証を設定</b>${note("7〜13。「M2 NDF の認証を許可する」と同じ形")}</div><div class="step now"><b>5 最初のセッションを開始</b><p>プロジェクト「web」（メインは acme/web）を作り、acme-pc で始めます</p><div class="row">${n(14, btn("プロジェクトを作成してセッションを開始", "pri"))}${btn("変える")}</div></div>` } },
+    body: `<h3>セットアップ</h3>${note("済んだステップは畳みます。下は、どのステップで何を押すかが分かるように、すべて開いています")}<div class="step"><b>1 チームを作成</b>${field("チームの名前", "acme")}<div>${n(2, btn("作成", "pri"))}</div></div><div class="step"><b>2 GitHub App 連携</b><div>${n(3, btn("GitHub App インストール", "pri"))}</div>${note("終わると、このページに戻ります")}</div><div class="step"><b>3 PC を登録</b><p>PC のターミナルで、次のコマンドを打ってください</p><code>nd-runtime setup --code example-registration-code-1</code><div>${n(4, btn("コピー", "pri"))}</div></div><div class="step"><b>4 NDF の認証を設定</b>${note("7〜13。「M2 NDF の認証を許可する」と同じ形")}</div><div class="step now"><b>5 最初のセッションを開始</b><p>プロジェクト「web」（メインは acme/web）を作り、acme-pc で始めます</p><div class="row">${n(14, btn("プロジェクトを作成してセッションを開始", "pri"))}${btn("変える")}</div></div>` } },
   stop: { title: "S5・S6 セッションを停止・再開する", now: {
     steps: ["「⋯」を開く", "「停止」を押す", ["確認のダイアログで押す"], "「再開」を押す", ["渡すものを見せるダイアログで「再開」を押す"]],
     body: `<h3>画面の直し</h3><div class="row end">${n(1, btn("⋯"))}</div><div class="menu">${n(2, '<button type="button">停止</button>')}<button type="button">削除</button></div>` + dialog("セッションを停止", "作業の途中でも止まります。あとで再開できます。", "", n(3, btn("停止する", "pri"))) + `<div class="row end">${n(4, btn("再開", "pri"))}</div>` + dialog("再開するセッションに渡すもの", "次のシークレットを渡します。", "<p>ACME_REGISTRY_TOKEN（いつも渡す）</p>", n(5, btn("再開", "pri"))) }, next: {

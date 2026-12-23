@@ -10,7 +10,7 @@ import type { FieldErrors } from "./shared/form.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, errorsOf } from "./shared/settings-parts.tsx";
 
-// チームを作る部品。枠・最初の画面・設定の「アカウント」が使うので、分けて読み込む設定の「チーム」（team.tsx）と別に置く
+// チームを作る部品。枠・最初のページ・設定の「アカウント」が使うので、分けて読み込む設定の「チーム」（team.tsx）と別に置く
 
 const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
 

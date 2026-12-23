@@ -29,7 +29,7 @@ const SNAPSHOT_KINDS = {
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },
-  // ここから下は画面の状態
+  // ここから下はフロントの状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },
   // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ

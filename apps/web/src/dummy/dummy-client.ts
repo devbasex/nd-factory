@@ -632,7 +632,7 @@ export type DummyApp = {
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
   frameSend: ApiSender;
-  // 画面の時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
+  // フロントの時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
   clock: Clock;
   screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
@@ -647,7 +647,7 @@ const LINK_KEY = "nd.dummy.link";
 const LINK_FLOW_ID = "dummy-link-flow";
 
 // R14 のサインインの手段をつなぐ入口のダミー。IdP へ移る代わりに、IdP から戻った状態（照合したアカウントの確認を待つ段）を
-// 作り物の値で sessionStorage に置き、画面を読み込み直す。確定は送らず、結んだ段を返す
+// 作り物の値で sessionStorage に置き、ページを読み込み直す。確定は送らず、結んだ段を返す
 function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): LinkLogin {
   const read = (): LinkFlow | null => {
     const raw = win.sessionStorage.getItem(LINK_KEY);
@@ -681,7 +681,7 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 }
 
 // R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
-// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
+// 片づけてサインインのページへ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
     if (!connectivity.online()) return { kind: "unavailable" };

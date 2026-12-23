@@ -154,7 +154,7 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
-// 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
+// 出所ごとの、見出しに出す操作の名前（フロントのボタンの名前と同じ文言）
 const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin" } as const satisfies Record<InputOrigin, MessageKey>;
 
 /** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
@@ -166,7 +166,7 @@ function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentS
 /** Claude が Read で開いた画像を、パスから引く表。送った文の「画像 1」の印から開く */
 export const ReadImagesContext = createContext<ReadonlyMap<string, ImageRef>>(new Map());
 
-// 人の発言。画面から送った文の後ろのパスの行は「画像 1」の印に替え、Claude が開いた画像があれば、押すと出す
+// 人の発言。フロントから送った文の後ろのパスの行は「画像 1」の印に替え、Claude が開いた画像があれば、押すと出す
 function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "human" }>; images: ImageLoader }) {
   const { t } = useI18n();
   const read = useContext(ReadImagesContext);

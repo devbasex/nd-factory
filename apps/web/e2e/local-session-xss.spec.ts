@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 
-// R17 の画面に XSS の見本（作り物の文）を、人の発言と応答の文として流しても、要素にも属性にもならないこと。
+// R17 のページに XSS の見本（作り物の文）を、人の発言と応答の文として流しても、要素にも属性にもならないこと。
 // 外へのリンクは確認のダイアログを通ってから新しいタブで開くこと（#399 の設計書のテスト設計。単体の描き方は local-render.test.tsx）
 
 const PAYLOADS = [

@@ -5,7 +5,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./sup
 
 // サインイン直後のセットアップ（#630・#1542）。最初の 1 人と招待された人の 2 つの道順を通し、途中で閉じて開き直すと続きから始まる。
 // 各ステップは R18 の中で済ませ、最初のセッションは 1 手で始める。サインインから最初のセッションまでのアクションの数は budget.spec.ts の F1 が数える。
-// 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定の画面で済ませた分を表す
+// 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定のページで済ませた分を表す
 
 const OWNER = { team_id: TEAM, name: "acme", my_role: "owner" };
 const MEMBER = { team_id: TEAM, name: "globex", my_role: "member" };
@@ -53,7 +53,7 @@ test("最初の 1 人は、6 つのステップを R18 の中で進め、終え�
   await serveLocal(page, world);
   await signIn(page, "/");
 
-  // 最初の画面からセットアップへ移る
+  // 最初のページからセットアップへ移る
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "nd-factory へようこそ" })).toBeVisible();
   await expect(page.locator("[data-setup-step]")).toHaveCount(6);
@@ -152,7 +152,7 @@ test("招待された人は、チームの作成と GitHub との接続を出さ
   await expect(page).not.toHaveURL(/\/setup$/);
 });
 
-test("途中で閉じて開き直すと、最初の画面から続きのステップが開く", async ({ page }) => {
+test("途中で閉じて開き直すと、最初のページから続きのステップが開く", async ({ page }) => {
   const world = freshWorld([OWNER]);
   world.replies["machines.list"] = listOf([world.machine]);
   await serveLocal(page, world);

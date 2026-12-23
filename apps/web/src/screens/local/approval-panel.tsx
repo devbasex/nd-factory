@@ -126,7 +126,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   );
 }
 
-/** 進捗のパネル。queue は画面から始めたセッションのキュー（#625）で、承認待ちの行も自分で並べる。ほかの会話では null にし、承認待ちの行だけを出す */
+/** 進捗のパネル。queue はフロントから始めたセッションのキュー（#625）で、承認待ちの行も自分で並べる。ほかの会話では null にし、承認待ちの行だけを出す */
 export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]; queue: ReactNode | null }) {
   const { t } = useI18n();
   if (queue !== null) return queue;
@@ -138,7 +138,7 @@ export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]
   );
 }
 
-/** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
+/** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail はフロントから始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
 export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
   const { t } = useI18n();
   const params = new URLSearchParams(usePlace().search);

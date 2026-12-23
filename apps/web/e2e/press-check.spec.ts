@@ -94,12 +94,12 @@ test("別のタブでサインインし直した後の元のタブでも、確�
   await open(page, world);
   await signedIn(page, "/approvals");
   await createTeam(page, world, "carul-1");
-  // 別のタブで、サインインの画面からもう一度サインインする
+  // 別のタブで、サインインのページからもう一度サインインする
   const other = await context.newPage();
   await open(other, world);
   await signedIn(other, "/signin");
   // 元のタブは、端末のデータベースが閉じられて自分で読み込み直す。ほかのタブのサインインの確定より先に読み込み直すと
-  // サインインの画面に止まることがある（このダイアログとは別の、タブの間のサインインの引き継ぎの競合）。
+  // サインインのページに止まることがある（このダイアログとは別の、タブの間のサインインの引き継ぎの競合）。
   // 確定の後の元のタブを確かめるため、確定を待ってから読み込み直す
   await page.bringToFront();
   await page.reload();

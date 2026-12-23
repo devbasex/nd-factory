@@ -6,7 +6,7 @@ import { createRuntimeRig, PC_SESSION, type RuntimeRig } from "./support/nd-runt
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // セッションの status の見せ方（#399 の受け入れ条件 12・#772）。本物の statusLine のコマンドか、それが書く形のファイルを偽の開発コンテナに置いて、
-// 本物の nd ランタイムが送った値を、サーバーの代わりの作り物が行に写して画面へ返す
+// 本物の nd ランタイムが送った値を、サーバーの代わりの作り物が行に写してフロントへ返す
 
 const SESSION = "organizer-1";
 

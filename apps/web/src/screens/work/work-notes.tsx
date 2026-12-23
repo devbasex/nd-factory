@@ -5,7 +5,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import type { ScreenReadView } from "../shared/read.ts";
 
-// テーマの一覧とテーマの画面が共に出す知らせ
+// テーマの一覧とテーマのページが共に出す知らせ
 
 /** 読めていないときの表示 */
 export function Unread({ read }: { read: ScreenReadView<unknown> }) {

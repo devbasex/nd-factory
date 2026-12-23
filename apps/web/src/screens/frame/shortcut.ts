@@ -6,7 +6,7 @@ const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
 const isShortcut = (event: KeyboardEvent, letter: string, mac: boolean): boolean =>
   event.key.toLowerCase() === letter && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
 
-/** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、画面に出すキーの名前。active が偽の間は取らない */
+/** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、フロントに出すキーの名前。active が偽の間は取らない */
 export function useShortcut(letter: string, onPress: () => void, active = true): string {
   const [mac] = useState(isMac);
   const press = useEffectEvent(onPress);
@@ -15,7 +15,7 @@ export function useShortcut(letter: string, onPress: () => void, active = true):
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isShortcut(event, letter, mac)) return;
       event.preventDefault();
-      // 確認などのダイアログに答えている途中では、後ろの画面を変えず、上に重ねて開かない
+      // 確認などのダイアログに答えている途中では、後ろのページを変えず、上に重ねて開かない
       if (document.querySelector("dialog[open]") === null) press();
     };
     window.addEventListener("keydown", onKeyDown);

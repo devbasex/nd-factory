@@ -129,7 +129,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
 // onSend は会話へすぐ送る（ミッションのセッションのシナリオ）。sending は送っている途中か
 type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; onSend: (text: string) => void; sending: boolean };
 
-/** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
+/** 開始のページ。会話にまだ人の発言が無い、フロントから始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
  * ミッションのセッションには、テーマの続きと新しく考えはじめる所を出す（screens/mission/mission-start.tsx） */
 export function SessionStartPanel({ client, io, machineId, containerId, onFill, onSend, sending }: StartProps) {
   const { t } = useI18n();
@@ -170,7 +170,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill, 
   // 押したときの元のセッション。確かめている間に一覧が変わっても、押したものを再開する
   const resuming = useRef<ContainerRow | null>(null);
   const blockNote = useId();
-  // 再開を受け付けたら、準備の画面へ移る。やめたか断られたときは、今のセッションを使い続けられるよう片付けない
+  // 再開を受け付けたら、準備のページへ移る。やめたか断られたときは、今のセッションを使い続けられるよう片付けない
   const onResumed = () => {
     const target = resuming.current;
     if (self === undefined || target === null) return;
@@ -183,7 +183,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill, 
   });
 
   if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} onSend={onSend} busy={sending} />;
-  // 画面から始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
+  // フロントから始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
   if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
   const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, interrupted: feed.interrupted, ndf: self.repository_facts?.ndf ?? null, openIssues });

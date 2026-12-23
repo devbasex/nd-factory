@@ -12,7 +12,7 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const PATH = "docs/site/index.html";
 const DOCS = `/p/${PROJECT}/docs?repo=acme/web`;
 
-// スクリプト・フォーム・外の資源・親の画面への操作を仕込んだ HTML。どれも https://evil.example.com へ知らせようとする
+// スクリプト・フォーム・外の資源・親のページへの操作を仕込んだ HTML。どれも https://evil.example.com へ知らせようとする
 const EVIL = "https://evil.example.com";
 const HTML = `<!doctype html><html lang="ja"><head><title>構成</title>
 <meta http-equiv="refresh" content="0;url=${EVIL}/refresh">
@@ -78,22 +78,22 @@ test("HTML を見た目のまま描き、仕込んだスクリプト・フォー
   const { body } = await openHtml(page);
   // 暗い配色でも、背景を書かない HTML は白の上に描く
   await expect(page.locator("iframe.nd-docs-html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  // 画面の差し替えより先に当たるよう、後から足して開き直す
+  // ページの差し替えより先に当たるよう、後から足して開き直す
   const urls = await outgoing(page);
   await page.reload();
   await expect(body.getByRole("heading", { name: "構成の題" })).toHaveCSS("color", "rgb(1, 2, 3)");
   await body.getByRole("button", { name: "送る" }).click();
   await body.getByRole("button", { name: "消す" }).click();
   await body.getByText("罠").click();
-  // 枠の中を動かした後も、枠は文書のまま、画面も元のまま
+  // 枠の中を動かした後も、枠は文書のまま、フロントも元のまま
   await expect(body.getByRole("heading", { name: "構成の題" })).toBeAttached();
   await expect(page).toHaveURL(/\/docs\?/);
   expect(await reached(page)).toBeUndefined();
-  // 仕込んだ送り先（外と API）はどれも urls が見る。画面も自分で API を呼ぶので、呼び出しの件数では比べない
+  // 仕込んだ送り先（外と API）はどれも urls が見る。フロントも自分で API を呼ぶので、呼び出しの件数では比べない
   expect(urls).toEqual([]);
 });
 
-test("HTML の枠は画面と別の origin で、Cookie・ストレージ・API・画面の DOM に届かない", async ({ page }) => {
+test("HTML の枠はフロントと別の origin で、Cookie・ストレージ・API・フロントの DOM に届かない", async ({ page }) => {
   await openHtml(page);
   const element = page.locator("iframe.nd-docs-html");
   expect(await element.getAttribute("sandbox")).not.toMatch(/allow-(scripts|same-origin|forms)/);
@@ -119,7 +119,7 @@ test("HTML の枠は画面と別の origin で、Cookie・ストレージ・API�
   expect(await frame!.evaluate(() => fetch("https://api.example.com/v1/projects/list", { method: "POST", body: "[]" }).then(() => "reached", () => "blocked"))).toBe("blocked");
 });
 
-test("HTML の中の目次は枠の中で送り、ほかの文書は画面で開き、外のリンクは新しいタブで開く", async ({ page }) => {
+test("HTML の中の目次は枠の中で送り、ほかの文書はページで開き、外のリンクは新しいタブで開く", async ({ page }) => {
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "外" }));
   const { body } = await openHtml(page);
   await body.getByRole("link", { name: "終わりへ" }).click();

@@ -30,7 +30,7 @@ test("自分の答えを待つもの・ほかの人の答えを待つものの�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("人を待つ行を押すと同じ画面で材料が開き、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
+test("人を待つ行を押すと同じページで材料が開き、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
   // connection=pending の端末は送れないままなので、置いた件が送る列に残る（確定待ちの 1 件が初めから入っている）
   await page.goto(`${DUMMY}/approvals?connection=pending`);
   await expect.poll(() => outboxCount(page)).toBe(1);
@@ -90,7 +90,7 @@ test("資料が変わった 409 は「承認資料が変わりました」を出
 test("つながっていないときの承認は確定待ちになり、取り下げると答える前に戻る", async ({ page, context }) => {
   await page.goto(approvalUrl());
   await expect(button(page, "承認")).toBeVisible();
-  // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
+  // フロントは端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
   await expect.poll(() => snapshotKinds(page)).toContain("approval");
   await context.setOffline(true);
   await button(page, "承認").click();

@@ -26,7 +26,7 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
 };
 
 /** 使える導入の対象のリポジトリ */
-/** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定の画面） */
+/** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定のページ） */
 export const installationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Installation[]> => ({
   reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
   offline: "unreadable",
@@ -121,7 +121,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
       else setVerified(found);
     });
   };
-  // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
+  // 戻りの受け取りは、フロントの送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
   const received = useRef(false);
   useEffect(() => {
     if (!ready || received.current) return;

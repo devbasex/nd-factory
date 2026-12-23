@@ -48,21 +48,21 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   };
 }
 
-describe("機能の画面の表", () => {
-  // 仮の画面（placeholder.tsx）を消し、R1 のほかのルートがすべて機能の画面を持つ（#28 の受け入れ条件 27）
-  it("R1 のほかのルートはすべて、表に機能の画面を持つ", () => {
+describe("機能のページの表", () => {
+  // 仮のページ（placeholder.tsx）を消し、R1 のほかのルートがすべて機能のページを持つ（#28 の受け入れ条件 27）
+  it("R1 のほかのルートはすべて、表に機能のページを持つ", () => {
     const missing = ROUTES.filter((r) => r.id !== "R1" && SCREENS[r.id as Exclude<RouteId, "R1">] === undefined).map((r) => r.id);
     expect(missing).toEqual([]);
     expect(Object.keys(SCREENS).sort()).toEqual(ROUTES.filter((r) => r.id !== "R1").map((r) => r.id).sort());
   });
 
-  it("画面の置き場に仮の画面のモジュールが無い", () => {
+  it("ページの置き場に仮のページのモジュールが無い", () => {
     const modules = Object.keys(import.meta.glob("../src/screens/**/*.tsx"));
     expect(modules.filter((path) => /placeholder/i.test(path))).toEqual([]);
   });
 });
 
-describe("サインインの画面とアカウントの設定", () => {
+describe("サインインのページとアカウントの設定", () => {
   // 選択肢は設定の値の idps だけから出す（#4 の受け入れ条件 2・39）
   it("サインインの選択肢は idps の IdP だけで、押した IdP を渡す", () => {
     const onSignin = vi.fn();
@@ -254,7 +254,7 @@ describe("App", () => {
     failed.done();
   });
 
-  it("ready は枠の中に画面を出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
+  it("ready は枠の中にページを出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
     expect(ready.host.querySelector("main h1")?.textContent).toBe("設定");
@@ -307,7 +307,7 @@ describe("App", () => {
     }
   });
 
-  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」の画面を開く（#994）", async () => {
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」のページを開く（#994）", async () => {
     window.history.replaceState(null, "", "/me?open=notices");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
@@ -318,7 +318,7 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {
+  it("言語を替えると、フロントの文言が翻訳のファイルの文に変わる", async () => {
     const view = await draw({ kind: "login_waiting" }, { i18n: createI18n("en", "UTC", () => 0) });
     expect(view.host.textContent).toContain("Waiting for sign-in");
     expect(document.documentElement.lang).toBe("en");
@@ -431,7 +431,7 @@ describe("useFrameData", () => {
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
-  it("画面を移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
+  it("ページを移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
     window.history.replaceState(null, "", "/");
     let online = true;
     const listeners = new Set<() => void>();
@@ -454,7 +454,7 @@ describe("useFrameData", () => {
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
-    // つながりが切れた後に、アカウント欄から別の画面へ移る
+    // つながりが切れた後に、アカウント欄から別のページへ移る
     await act(async () => {
       online = false;
       for (const l of listeners) l();
@@ -473,7 +473,7 @@ describe("useFrameData", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("サインインの画面では枠の操作を読まない", async () => {
+  it("サインインのページでは枠の操作を読まない", async () => {
     const send = sender();
     probe(send, "R1", {});
     await settle();
@@ -481,7 +481,7 @@ describe("useFrameData", () => {
   });
 });
 
-// ---- 画面のテストの共通の作り物 ----
+// ---- フロントのテストの共通の作り物 ----
 
 const OWNER_SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const replyOf = (results: unknown): ApiReply => ({
@@ -616,7 +616,7 @@ describe("承認待ちの一覧（R16）", () => {
     );
   });
 
-  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザー・止まることを出し、行は同じ画面で材料を開くリンクになる", async () => {
+  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザー・止まることを出し、行は同じページで材料を開くリンクになる", async () => {
     const { host } = approvalsScreen();
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)!;
@@ -631,7 +631,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().querySelector('[data-part="blocks"]')?.textContent).toContain("実装が始まりません");
   });
 
-  it("画面から答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
+  it("フロントから答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
     const machinesWith = (input: boolean) => [...new Set(MINE.map((row) => (row["place"] as { machine_id: string }).machine_id))].map((machine_id) => ({ machine_id, name: "acme-pc", dev_container_input: input }));
     const refused = approvalsScreen({ machines: machinesWith(false) }).host;
     await until(() => expect(rowIdsIn(refused, "others")).toEqual(OTHERS.map(idOfWaiting)));
@@ -640,8 +640,8 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() => expect(rowIdsIn(allowed, "waiting")).toEqual(MINE.map(idOfWaiting)));
   });
 
-  it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
-    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを見本の直後にする
+  it("待ち時間は、フロントの口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
+    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、フロントの口の時計だけを見本の直後にする
     const { host } = approvalsScreen({ now: Date.parse("2026-01-02T03:00:00.000Z") });
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     await until(() => expect(host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)?.textContent).toContain("待機 2 時間"));
@@ -862,7 +862,7 @@ describe("承認待ちの一覧（R16）", () => {
       expect(document.getElementById("waiting-detail")?.getAttribute("data-part")).toBe("detail");
       const after = (target: HTMLElement, key: string) => (press(target, key), widthVar());
       expect([after(first, "ArrowLeft"), after(first, "ArrowLeft"), after(first, "ArrowRight")]).toEqual(["516px", "532px", "516px"]);
-      // 読み込み直しと同じく、画面を作り直しても覚えた幅で開く
+      // 読み込み直しと同じく、ページを作り直しても覚えた幅で開く
       const again = await divider();
       expect(widthVar()).toBe("516px");
       expect([after(again, "Home"), after(again, "End")]).toEqual(["280px", "700px"]);

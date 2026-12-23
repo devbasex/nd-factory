@@ -8,7 +8,7 @@ type Combo = { scenario: Scenario; connection: Connection };
 
 const COMBOS: readonly Combo[] = SCENARIOS.flatMap((scenario) => CONNECTIONS.map((connection) => ({ scenario, connection })));
 
-// 画面に出る主な表示。signin は R1 のサインインの画面
+// フロントに出る主な表示。signin は R1 のサインインのページ
 type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin";
 
 type Expectation = {
@@ -51,7 +51,7 @@ const READ_KIND: Record<RouteId, ReadKind> = {
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };
 
-// 機能の画面の出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
+// 機能のページの出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
 function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
   const kind = READ_KIND[route.id];
   if (kind === "none") return "signin";
@@ -64,7 +64,7 @@ function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
 function expectedFor(route: RouteDef, combo: Combo): Expectation {
   const base = { pending: combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1", offline: combo.connection === "offline" };
   const view = viewFor(route, combo);
-  // 読み出しが無いときは待たない。機能の画面はオフラインでは読み直さない
+  // 読み出しが無いときは待たない。機能のページはオフラインでは読み直さない
   const reads = view !== "signin" && combo.connection !== "offline";
   return { ...base, loadingFirst: combo.scenario === "slow" && reads, view };
 }
@@ -110,7 +110,7 @@ const snapshotKinds = (page: Page) =>
     });
   });
 
-/** 組の始めに端末のデータを消し、「組ごとの準備」の表のとおり写しを作る。確定待ちの 1 件は connection=pending の画面が置く */
+/** 組の始めに端末のデータを消し、「組ごとの準備」の表のとおり写しを作る。確定待ちの 1 件は connection=pending のページが置く */
 async function prepareCombo(page: Page, route: RouteDef, combo: Combo): Promise<void> {
   await resetDevice(page);
   if (combo.connection !== "offline" || !route.offline) return;
@@ -118,7 +118,7 @@ async function prepareCombo(page: Page, route: RouteDef, combo: Combo): Promise<
   await page.goto(source);
   await expect(page.getByRole("heading", { level: 1 }), `写しを作る ${source}`).toBeVisible();
   await settled(page, `写しを作る ${source}`);
-  // 画面は、端末のデータを開く前に読んだ値を先に出し、開いた後に読み直して写しへ置く。
+  // フロントは、端末のデータを開く前に読んだ値を先に出し、開いた後に読み直して写しへ置く。
   // 項目が出ただけでは写しがまだ無いことがあるので、写しが置かれるのを待ってから組の URL を開く
   const kinds = SNAPSHOTS[route.id];
   if (kinds === undefined) throw new Error(`${route.id} の写しの種類を SNAPSHOTS に足す`);
@@ -151,13 +151,13 @@ const outboxCount = (page: Page) =>
 
 function viewLocator(page: Page, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
-  // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。画面の状態は、外側の最初の 1 つで見る
+  // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。フロントの状態は、外側の最初の 1 つで見る
   return page.locator(`main [data-state="${view}"]`).first();
 }
 
 async function expectCombo(page: Page, url: string, expected: Expectation): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 }), url).toBeVisible();
-  // 確定待ちの数を見てから、画面の表示を見る
+  // 確定待ちの数を見てから、フロントの表示を見る
   await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
   // 文書の一覧（R22）は、共有文書とリポジトリの文書の節がそれぞれ読み込み中を出す。最初の 1 つで見る
   if (expected.loadingFirst) await expect(page.locator('main [data-state="loading"]').first(), `読み込み中 ${url}`).toBeVisible();

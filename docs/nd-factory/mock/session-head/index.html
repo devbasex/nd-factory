@@ -20,7 +20,7 @@ body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 sy
 h1, h2, h3, p, ul { margin: 0; padding: 0 }
 :focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
 
-/* モックの操作。実際の画面には出さない */
+/* モックの操作。実際のフロントには出さない */
 .tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
 .tools h1 { font-size: 14px }
 .tools label { display: flex; align-items: center; gap: 6px }
@@ -107,7 +107,7 @@ const nextMenu = (session, remove) => `<div class="menu next">
   ${group("セッション", ...session)}
   ${group(null, remove)}
 </div>`;
-// まだ画面に無い、再起動と強制モード。チェックを入れると、効く 3 つの名前が替わる
+// まだフロントに無い、再起動と強制モード。チェックを入れると、効く 3 つの名前が替わる
 const withForce = (on) => nextMenu(
   [item("restart", on ? "強制的に再起動" : "再起動"), item("stop", on ? "強制的に停止" : "停止"), `<label class="item">${face("force", "強制モード")}<input type="checkbox"${on ? " checked" : ""}></label>`],
   item("trash", on ? "強制的に削除" : "削除", { danger: true }),
@@ -141,13 +141,13 @@ const PLANS = [
   },
   {
     title: "「⋯」の中身: 再起動と強制モードを足した形",
-    note: "「強制モード」はチェックで、押してもメニューを閉じない。まだ画面には無い",
+    note: "「強制モード」はチェックで、押してもメニューを閉じない。まだフロントには無い",
     tall: true,
     html: running(withForce(false)),
   },
   {
     title: "「⋯」の中身: 強制モードを入れたとき",
-    note: "再起動・停止・削除の 3 つの名前が替わり、どれに効くかが分かる。まだ画面には無い",
+    note: "再起動・停止・削除の 3 つの名前が替わり、どれに効くかが分かる。まだフロントには無い",
     tall: true,
     html: running(withForce(true)),
   },

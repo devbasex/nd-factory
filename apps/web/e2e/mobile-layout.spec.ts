@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { layoutFaults, smallTargets } from "./support/measure.ts";
 import { MOBILE_SCREENS, openChat, openNdfAuths } from "./support/mobile-screens.ts";
 
-// スマートフォンの機種の枠（playwright.config.ts の mobile）で、主な画面の崩れを一律に調べる（#1273）。
+// スマートフォンの機種の枠（playwright.config.ts の mobile）で、主なページの崩れを一律に調べる（#1273）。
 // 崩れは、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを見る。
 // スクリーンショットの比べは mobile-screens.spec.ts（playwright.screens.config.ts）にある
 
@@ -35,9 +35,9 @@ for (const screen of MOBILE_SCREENS) {
   }
 }
 
-// #1270: 持ち主がスマートフォン（幅 390 px 前後）で見つけた、会話の画面の見出し・進捗の帯・本文の密度・入力欄と下端の崩れ
+// #1270: 持ち主がスマートフォン（幅 390 px 前後）で見つけた、会話のページの見出し・進捗の帯・本文の密度・入力欄と下端の崩れ
 const SCHEMES = ["light", "dark"] as const;
-const LONG_NAME = "会話の画面の見出しと進捗の帯を直す";
+const LONG_NAME = "会話のページの見出しと進捗の帯を直す";
 
 /** 見出しの名前のうち、省略記号に隠れずに読める先頭の字数 */
 async function readableChars(page: Page): Promise<number> {
@@ -233,7 +233,7 @@ test("崩れの検査は、省略・はみ出し・重なり・透けを見つ�
   expect(faults.some((f) => f.startsWith("透け: HEADER") && f.endsWith("下の本文"))).toBe(true);
 });
 
-test("崩れが無い画面では、崩れの検査は何も返さない", async ({ page }) => {
+test("崩れが無いページでは、崩れの検査は何も返さない", async ({ page }) => {
   await page.setContent(`<meta name="viewport" content="width=device-width">
     <header style="position:fixed;top:0;left:0;width:100%;height:48px;background:#fff"><button style="width:48px;height:48px">a</button></header>
     <main style="padding-top:48px"><h1>nd-factory</h1><p>本文</p><button style="width:48px;height:48px">b</button></main>`);

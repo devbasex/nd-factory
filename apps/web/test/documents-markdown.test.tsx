@@ -91,7 +91,7 @@ describe("文書の Markdown", () => {
       { depth: 2, slug: "例-1", text: "例" },
       { depth: 2, slug: "本文", text: "本文" },
     ]);
-    // 画面の題が h1 なので 1 つ下げる
+    // ページの題が h1 なので 1 つ下げる
     expect([...host.querySelectorAll("h1, h2, h3")].map((h) => `${h.tagName}#${h.id}`)).toEqual([
       "H2#user-content-api-の操作",
       "H3#user-content-例",

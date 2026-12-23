@@ -5,8 +5,8 @@ import { API, AUTH, CREATED_AT, SELF, stubNetwork } from "./support/network.ts";
 import { totp, type VerifyLogin } from "./verify/login.ts";
 import { DEFAULT_DEPS, type SessionDeps, VerifyStop, withVerifySession } from "./verify/session.ts";
 
-// 検証環境の画面を確かめる部品（e2e/verify/）を、偽のサーバーで確かめる（#1003）。
-// 画面は本番の mode の配信物で、利用者プール・API・GitHub のサインインはブラウザーのネットワークの手前で差し替える。
+// 検証環境のフロントを確かめる部品（e2e/verify/）を、偽のサーバーで確かめる（#1003）。
+// フロントは本番の mode の配信物で、利用者プール・API・GitHub のサインインはブラウザーのネットワークの手前で差し替える。
 // 見るのは、つなぐ先の絞り込み・アカウントの照合・失敗したときの後片付け・値を出さないこと。
 // 部品が自らブラウザーを起こすので、幅ごとには打たず、PC の幅の組だけで打つ
 
@@ -115,7 +115,7 @@ test.beforeEach(() => {
   test.skip(test.info().project.name !== "desktop", "部品が自らブラウザーを起こすので、PC の幅の組だけで打つ");
 });
 
-test("渡した画面・利用者プール・API・GitHub のほかへの要求は止めて失敗にし、止めた起点を残す", async () => {
+test("渡したフロント・利用者プール・API・GitHub のほかへの要求は止めて失敗にし、止めた起点を残す", async () => {
   const { deps } = setup();
   const result = await withVerifySession(
     LOGIN,
@@ -187,7 +187,7 @@ test("値を入れる操作が失敗しても、Playwright の文（入れよう
   expect(leaks(`${(error as Error).message}\n${(error as Error).stack}`)).toEqual([]);
 });
 
-test("GitHub が追加の確認を求めたら、回避せずに止め、画面のサインインを始めない", async () => {
+test("GitHub が追加の確認を求めたら、回避せずに止め、フロントのサインインを始めない", async () => {
   const { deps, seen, ops } = setup({ github: { extraCheck: true } });
   const error = await withVerifySession(LOGIN, async () => {}, deps).catch((e: unknown) => e);
   expect(error).toBeInstanceOf(VerifyStop);

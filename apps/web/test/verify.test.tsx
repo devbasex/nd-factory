@@ -117,7 +117,7 @@ describe("検証依頼の材料", () => {
     expect([step(2, "open"), step(2, "do"), step(2, "expect")]).toEqual(["新しいセッション", "1 のシークレットを選んで始める", "会話が始まる"]);
   });
 
-  it("手順に付けた印は、ほかの画面へ移って描き直しても残る", () => {
+  it("手順に付けた印は、ほかのページへ移って描き直しても残る", () => {
     const first = render(<VerifyMaterial approvalId={ID} verify={VERIFY} />);
     click(first.host.querySelector("[data-step='1'] input[type='checkbox']"));
     expect(first.host.querySelector("[data-step='1']")?.getAttribute("data-done")).toBe("true");

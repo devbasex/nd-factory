@@ -62,7 +62,7 @@ const NONE: readonly ApprovalRow[] = [];
 
 /**
  * 行のリポジトリの GitHub の owner/name を引くのに使う、知っているリポジトリ（#1153）。session はセッションのリポジトリ、repositories はプロジェクトに
- * 登録したリポジトリ（サブリポジトリを含む）。会話の画面が渡し、無ければ nd ランタイムが送った値だけで引く
+ * 登録したリポジトリ（サブリポジトリを含む）。会話のページが渡し、無ければ nd ランタイムが送った値だけで引く
  */
 export type KnownRepos = { session: string | null; repositories: readonly string[] };
 export const KnownReposContext = createContext<KnownRepos>({ session: null, repositories: [] });
@@ -107,7 +107,7 @@ type QueueBandProps = {
   queue: SessionQueue | null;
   halted: boolean;
   search: string;
-  // 画面から始めたセッションのコンテナか。ほかの会話は実行を読めない
+  // フロントから始めたセッションのコンテナか。ほかの会話は実行を読めない
   session: boolean;
   onOpen: () => void;
   // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null

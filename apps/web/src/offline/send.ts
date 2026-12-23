@@ -225,7 +225,7 @@ export function createSender(d: SendDeps): QueueSender {
     if (guard === null) return "unconfirmed";
     let { found, unreadable, unchanged } = await d.cache.readGuarded(guard, "organizer-messages", item.targetId);
     if (unreadable) {
-      // 復号できない写しは、設計文書の「暗号化」のとおり写しをすべて消す。画面は写しが無いので読み直す。
+      // 復号できない写しは、設計文書の「暗号化」のとおり写しをすべて消す。フロントは写しが無いので読み直す。
       // 消した後の行（無いこと）か、別のタブが置き換えた行を読み直し、その照合を書き込みに使う。
       // stale（同じセッションで見られる対象の記録が替わったときも含む）なら、写しに触れずに読んだ結果を捨てる
       if ((await d.cache.dropAll(guard, unchanged)) === "stale") return "unconfirmed";

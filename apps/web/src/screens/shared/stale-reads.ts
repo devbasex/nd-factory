@@ -2,9 +2,9 @@ import type { RouteClient } from "../../app/operations.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 
 // 書く操作ごとに、済んだ後に古くなる読み出しを決めた表（書いた後の読み直しの表）と、済んだことを開いている読み出しへ知らせる口（web-data.md の「書いた後の読み直し」）。
-// 画面ごとに読み直す対象を手で渡すと漏れても型検査とテストで見つからないので、読み直す対象はこの表の 1 か所で決める
+// ページごとに読み直す対象を手で渡すと漏れても型検査とテストで見つからないので、読み直す対象はこの表の 1 か所で決める
 
-// 画面と枠のクライアントが呼べる操作の名前
+// フロントと枠のクライアントが呼べる操作の名前
 type CallableName = Parameters<RouteClient<RouteId | "frame">["call"]>[0];
 
 // 読む操作の動詞。操作の表の access が "read" の操作と同じ組であることは、テストが操作の表と照らす
@@ -91,7 +91,7 @@ export const STALE_READS = {
   "session_containers.restart": ["session_containers.list", "local_sessions.list"],
   "session_containers.stop": ["session_containers.list", "local_sessions.list"],
   "session_secrets.give": ["session_containers.list"],
-  // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
+  // セッションのエディターはフロントのどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
   "session_editors.extend": [],
   "session_editors.open": [],
@@ -101,7 +101,7 @@ export const STALE_READS = {
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],
   "session_runs.dismiss": ["session_queues.list", "waiting_counts.get"],
   "sessions.create": ["local_sessions.list", "session_containers.list"],
-  // サインアウト。読み直す画面は残らない
+  // サインアウト。読み直すページは残らない
   "sessions.delete": [],
   "shared_document_places.update": ["projects.get"],
   "spend_caps.update": ["usage.get"],
@@ -109,7 +109,7 @@ export const STALE_READS = {
   "teams.update": ["teams.list", "teams.get"],
   "teams.delete": ["teams.list", "teams.get", "seats.list"],
   "users.update": ["users.get"],
-  // 退会。この後にサインアウトの手順へ移るので、読み直す画面は残らない
+  // 退会。この後にサインアウトの手順へ移るので、読み直すページは残らない
   "users.delete": [],
   "work_repositories.create": ["teams.list", "projects.list"],
 } as const satisfies Record<WriteName, readonly ReadName[]>;

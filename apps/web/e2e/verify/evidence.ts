@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Page, Response } from "@playwright/test";
 
 // 確かめの証拠（verification-browser.md の「証拠の残し方」）。
-// - スクリーンショットは画面の起点の上でだけ撮り、サインインの画面では撮らない
+// - スクリーンショットはフロントの起点の上でだけ撮り、サインインのページでは撮らない
 // - API の応答は、spec が名前を挙げた操作の状態コードと本文だけを残す。要求のヘッダーと本文、利用者プールと GitHub との通信は残さない。
 //   1 回だけ返す秘密を含む操作は、状態コードだけにする
 // - 置き場はリポジトリの外。共有文書へまとめてオーナーに渡すのはオーガナイザーが行う
@@ -69,10 +69,10 @@ export class Evidence {
     });
   }
 
-  /** 画面を撮る。画面の起点の外と、サインインの画面では撮らない */
+  /** ページを撮る。フロントの起点の外と、サインインのページでは撮らない */
   async screenshot(page: Page, label: string): Promise<string> {
-    if (new URL(page.url()).origin !== new URL(this.appUrl).origin) throw new Error("画面の起点の外では撮らない");
-    if ((await page.locator('[data-state="signin"]').count()) > 0) throw new Error("サインインの画面では撮らない");
+    if (new URL(page.url()).origin !== new URL(this.appUrl).origin) throw new Error("フロントの起点の外では撮らない");
+    if ((await page.locator('[data-state="signin"]').count()) > 0) throw new Error("サインインのページでは撮らない");
     this.shots += 1;
     const file = join(this.dir, `${String(this.shots).padStart(2, "0")}-${label.replace(/[^a-z0-9-]/gi, "_")}.png`);
     await page.screenshot({ path: file, fullPage: true });

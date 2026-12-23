@@ -16,7 +16,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 
-// R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
+// R2 最初のページ。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
 // 無ければ次にすることを案内する（web-routes.md の「ルートマップ」）
 
 // チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る

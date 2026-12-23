@@ -465,14 +465,14 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub とルートマップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
   });
 
-  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+  it("フロントと同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
     const markdown = "[別](https://example.com/approvals)";
     expect(body(markdown).querySelector("a")).toBeNull();
     expect(body(markdown).textContent).toContain("別");

@@ -1,6 +1,6 @@
 import type { DisplayUnit } from "./types.ts";
 
-// Worker から届く単位は毎回作り直された値なので、中身が前と同じ単位は前の値を使い、画面が描き直さないようにする（#1144）
+// Worker から届く単位は毎回作り直された値なので、中身が前と同じ単位は前の値を使い、フロントが描き直さないようにする（#1144）
 const printed = new WeakMap<DisplayUnit, string>();
 
 function printOf(unit: DisplayUnit): string {

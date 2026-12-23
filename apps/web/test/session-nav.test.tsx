@@ -106,7 +106,7 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
-// 画面から始めたセッションのコンテナ（F30）
+// フロントから始めたセッションのコンテナ（F30）
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const heldContainer = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, state: "stopped", step: null, problem: null, unsaved: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", ...over });
 

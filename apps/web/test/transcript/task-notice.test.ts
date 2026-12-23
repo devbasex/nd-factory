@@ -77,7 +77,7 @@ describe("裏の作業の行と人の発言の見分け", () => {
     expect(pasted).not.toHaveProperty("fromScreen");
   });
 
-  it("origin が通知の hook の知らせは、今までどおり画面から送った文だけの発言になる", () => {
+  it("origin が通知の hook の知らせは、今までどおりフロントから送った文だけの発言になる", () => {
     const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n見本の文\n</system-reminder>';
     expect(entryOf(hook, "task-notification")).toMatchObject({ kind: "human", text: "見本の文", fromScreen: true });
   });
@@ -89,8 +89,8 @@ describe("裏の作業の行と人の発言の見分け", () => {
   });
 
   it.each([
-    ["文の途中に書いた", "見本: <task-notification> が画面に出ます"],
-    ["頭に書いた", "<task-notification> が画面に出ます"],
+    ["文の途中に書いた", "見本: <task-notification> がフロントに出ます"],
+    ["頭に書いた", "<task-notification> がフロントに出ます"],
     ["貼り付けた後に文を続けた", `${command}\nこれは何ですか`],
     ["文の後に貼り付けた", `これは何ですか\n${command}`],
   ])("origin の無い古い行で、人が%s発言は人の発言のまま", (_, text) => {

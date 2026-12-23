@@ -22,7 +22,7 @@ import {
 import type { RouteId } from "../src/routes/route-table.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 画面の読み出し。写しを先に出し、読み直した結果をそろえ方の判定に通してから出す。失効の後に届いた応答・
+// フロントの読み出し。写しを先に出し、読み直した結果をそろえ方の判定に通してから出す。失効の後に届いた応答・
 // 別のセッションの応答・世代の進んだ値を描かない
 
 afterEach(unmountAll);
@@ -279,7 +279,7 @@ describe("useScreenRead（端末のデータあり）", () => {
     expect(shownOf(host)).toBe("held:");
   });
 
-  it("apply が保留にした画面は、そろえ方の読み直しで保留が解けると読み直して値を出す", async () => {
+  it("apply が保留にしたページは、そろえ方の読み直しで保留が解けると読み直して値を出す", async () => {
     const g = generationOf();
     const d = deviceOf(g.generation);
     const { client, calls } = clientOf<"R17">(() => ok([one({ project_id: "prj_1", name: "まだ見られる資料" })]));
@@ -612,14 +612,14 @@ describe("useScreenRead（端末のデータ無し）", () => {
   });
 
   it.each([
-    ["世代が同じ読み直しでは、読めなかった部分を前の値のまま残す", false, "rows:acme の画面"],
+    ["世代が同じ読み直しでは、読めなかった部分を前の値のまま残す", false, "rows:acme のページ"],
     ["世代が進んだ後の読み直しでは、読めなかった部分に失効の前の値を残さない", true, "rows:"],
   ])("%s", async (_name, revoked, expected) => {
     const g = generationOf();
     let down = false;
     const { client } = clientOf<"R16">((name) => {
       if (name === "notices.list") return ok([list([{ project_id: "prj_1" }])]);
-      return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme の画面" }])]);
+      return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme のページ" }])]);
     });
     const spec: ReadSpec<"R16", string> = {
       reads: [
@@ -642,7 +642,7 @@ describe("useScreenRead（端末のデータ無し）", () => {
     }
     const { host } = render(<Reloadable io={ioOf().io} />);
     await settle();
-    expect(shownOf(host)).toBe("rows:acme の画面");
+    expect(shownOf(host)).toBe("rows:acme のページ");
     down = true;
     if (revoked) {
       // ほかのタブが失効の世代を進めた。世代の変化を受けて読み直す
@@ -955,7 +955,7 @@ describe("toScreenRead", () => {
   };
   const okPart = (value: unknown, complete = true) => ({ kind: "ok" as const, value, complete });
 
-  it("1 つの画面の 3 つの操作が、写しの 1 件にそろう", () => {
+  it("1 つのページの 3 つの操作が、写しの 1 件にそろう", () => {
     const read = toScreenRead(spec, {
       groups: [
         {

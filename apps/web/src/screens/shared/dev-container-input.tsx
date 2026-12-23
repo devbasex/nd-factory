@@ -3,7 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 
-// 開発コンテナの会話への、画面からの送信と回答（#794。dev-containers.md の「開発コンテナの守り」）。PC で許すまでは、欄の代わりに PC で打つコマンドを出す
+// 開発コンテナの会話への、フロントからの送信と回答（#794。dev-containers.md の「開発コンテナの守り」）。PC で許すまでは、欄の代わりに PC で打つコマンドを出す
 
 type MachineRow = ListRow<"machines.list">;
 

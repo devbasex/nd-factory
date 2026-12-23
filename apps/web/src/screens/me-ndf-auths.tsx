@@ -80,7 +80,7 @@ const RELAY_STATE_TONES = { usable: "done", limited: "stopped", unknown: "neutra
 const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };
 
 /**
- * 進めているログインの、画面に出す段階。connecting マシンがまだ受け取っていない・noResponse マシンから 60 秒応答が無い・image 初回の準備・
+ * 進めているログインの、フロントに出す段階。connecting マシンがまだ受け取っていない・noResponse マシンから 60 秒応答が無い・image 初回の準備・
  * starting ログインの CLI を起こしている・code コードか URL が出た・checking 許可の後にマシンが確かめている。テストが段階の決め方を照合する @internal
  */
 export type LoginStage = "connecting" | "noResponse" | "image" | "starting" | "code" | "checking";
@@ -98,7 +98,7 @@ export function loginStage(login: Pick<Login, "state" | "phase" | "created_at" |
 export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId: string | null, pollMs = POLL_MS): { value: NdfAuths | null; reload: () => void } {
   const spec = useMemo(
     (): ReadSpec<"R19", NdfAuths | null> => ({
-      // マシンが無い間は、画面の一覧と同じ読み出しで置き換える（中身は使わない）
+      // マシンが無い間は、フロントの一覧と同じ読み出しで置き換える（中身は使わない）
       reads: machineId === null ? [{ op: "machines.list", item: {}, pages: "all" }] : [{ op: "ndf_auths.get", item: { machine_id: machineId } }],
       offline: "unreadable",
       returnTo: routePath("R19"),

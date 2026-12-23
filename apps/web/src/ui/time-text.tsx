@@ -18,7 +18,7 @@ const REDRAW_MS = 60_000;
 export function TimeText({ iso, mode }: TimeTextProps) {
   const { locale, timeZone, now } = useI18n();
   const [, setTick] = useState(0);
-  // 相対の時刻は、画面が見えている間 1 分ごとに描き直す
+  // 相対の時刻は、ページが見えている間 1 分ごとに描き直す
   useEffect(() => {
     if (mode !== "relative") return;
     const timer = setInterval(() => {

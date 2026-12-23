@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-// 検証依頼の手順に付けた印（docs/nd-factory/detail/decisions.md の「検証依頼」）。ほかの画面へ移って戻っても残るように、
+// 検証依頼の手順に付けた印（docs/nd-factory/detail/decisions.md の「検証依頼」）。ほかのページへ移って戻っても残るように、
 // 端末の localStorage に依頼ごとに置く。印は手順の番号だけで、人が書いた文も秘密も含まないので、平文で置き、サインアウトでも消さない。
 // 保存できない端末では、ページを開いている間だけ保つ
 

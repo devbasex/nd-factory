@@ -55,7 +55,7 @@ describe("buildTokens", () => {
   });
 });
 
-// 文字と背景の対比（WCAG 2.2 の AA）。画面で重ねる組を並べ、明暗の両方の値で測る（#616 の受け入れ条件 4）
+// 文字と背景の対比（WCAG 2.2 の AA）。フロントで重ねる組を並べ、明暗の両方の値で測る（#616 の受け入れ条件 4）
 describe("色の対比", () => {
   const TONES = ["waiting", "running", "done", "stopped", "failed", "neutral", "pending", "approve"];
   // primary.soft は設定の開いた項目の見出しの帯（#709）

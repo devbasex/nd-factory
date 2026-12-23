@@ -2,9 +2,9 @@ import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
 
 // フロントの殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
-// 画面（update.ts）が切り替えを頼んだときだけ、どのタブの受け持ちも一度にこの版へ移す
+// フロント（update.ts）が切り替えを頼んだときだけ、どのタブの受け持ちも一度にこの版へ移す
 
-// 通知（Web Push）も受けて出し、押したら通知の指す画面を開く
+// 通知（Web Push）も受けて出し、押したら通知の指すページを開く
 
 // ビルドが埋め込む、事前に保存する一覧と版
 declare const __PRECACHE__: string[];
@@ -105,7 +105,7 @@ sw.addEventListener("fetch", (event) => {
 });
 
 // 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。題は送る側が決めた依頼の題（「承認: …」）で、前の版の送り手は持たない。
-// tag は依頼の ID で、同じ依頼の送り直しは 1 つにまとまり、答えた画面がこの tag で閉じる。
+// tag は依頼の ID で、同じ依頼の送り直しは 1 つにまとまり、答えたページがこの tag で閉じる。
 // 答えるまで進まない承認の依頼と質問と検証依頼だけは、人が閉じるまで残す（対応しないブラウザーは読み飛ばす）
 sw.addEventListener("push", (event) => {
   const { title, body, url, tag, kind } = (event.data?.json() ?? {}) as { title?: string; body?: string; url?: string; tag?: string; kind?: string };

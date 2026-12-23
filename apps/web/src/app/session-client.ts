@@ -3,12 +3,12 @@ import type { ColorTheme, ConversationLanguage, EnvironmentKind } from "@nd-fact
 import { createLogger } from "@nd-factory/core/log";
 
 // サインインの確定（sessions.create）と、起動が読む自分の利用者（users.get）を送り、成功を受け入れるかを照合する。
-// どちらも起動が持つ token でそのまま 1 回だけ送り、画面の送信の口（401 の共通の扱い）を通さない
+// どちらも起動が持つ token でそのまま 1 回だけ送り、フロントの送信の口（401 の共通の扱い）を通さない
 
 // first_signin は、初めて見るログインで、まだ利用者を作っていない（「新しく始める」を選ぶと startNew で送り直す）
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "first_signin" } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale・time_zone・color_theme は、画面の言語・時刻帯・配色テーマを決めるアカウントの設定。conversation_language は音声入力の認識の言語に使う。saas_admin は SaaS オーナーのときだけあり、設定の「SaaS 管理」を出すかと、そこに出す環境の種類を決める */
+/** 起動が読んだ自分の利用者。display_name は枠のアカウント欄に出す名前、locale・time_zone・color_theme は、フロントの言語・時刻帯・配色テーマを決めるアカウントの設定。conversation_language は音声入力の認識の言語に使う。saas_admin は SaaS オーナーのときだけあり、設定の「SaaS 管理」を出すかと、そこに出す環境の種類を決める */
 export type SelfResult =
   | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string; color_theme?: ColorTheme; conversation_language?: ConversationLanguage; saas_admin?: { environment_kind: EnvironmentKind | null } } }
   | { kind: "unauthorized" }

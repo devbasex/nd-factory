@@ -76,7 +76,7 @@ test("登録の途中で読み直しても、同じ登録の続きから完了�
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 
-  // コマンドを打ちに離れて、戻ったときに読み直された。待つ画面から続き、登録は作り直さない
+  // コマンドを打ちに離れて、戻ったときに読み直された。待つページから続き、登録は作り直さない
   await page.reload();
   await expect(screen(page).locator('[data-step="waiting"]')).toContainText("もう実行したなら、このまま待ってください");
   w.replies["machine_registrations.get"] = registration({ step: "found", name: "acme-linux", os: "linux" });
@@ -421,7 +421,7 @@ test("「このPCでは使わない」は、アカウントと所有PC のどち
   await check("ndf-auths", "machine-choose");
 });
 
-// Claude アカウントをまとめて追加する画面（#927）。どの段でも、ボタンは 1 行で出て、横にはみ出さない
+// Claude アカウントをまとめて追加するページ（#927）。どの段でも、ボタンは 1 行で出て、横にはみ出さない
 for (const locale of ["ja", "en"] as const) {
   test(`アカウントの「NDF の認証」で Claude アカウントを追加する間、ボタンは 1 行で横にはみ出さない（${locale}・#927）`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "幅は試験の中で 1280・360 px に変える");

@@ -14,7 +14,7 @@ import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
-// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
+// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」のページ・その入口の件数・
 // 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
@@ -41,7 +41,7 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 type BellAbout =
   // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
   | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
-  // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
+  // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   | { type: "permission" }
   | { type: "browser"; approval: BrowserApproval }
@@ -67,7 +67,7 @@ export type BellItem = {
   machine: string;
   // いつから待っているか。分からなければ null
   since: string | null;
-  // 選んだときに開く画面（path と後ろの値）
+  // 選んだときに開くページ（path と後ろの値）
   to: string;
   // 結び付いた一覧の行の鍵。一覧の「要対応」に数える行。会話に結び付かなければ null
   sessionKey: string | null;
@@ -117,7 +117,7 @@ type BellContext = {
   readonly machineName: ReadonlyMap<string, string>;
   // 見えるプロジェクトのうち、席のあるチームのものか
   readonly heldProject: (projectId: string) => boolean;
-  // PC で画面からの回答を許していない開発コンテナか
+  // PC でフロントからの回答を許していない開発コンテナか
   readonly isRefused: (machineId: string, containerId: string) => boolean;
   // 答えを渡せる自分のマシンの会話（own のうち、コンテナが動いているもの）
   readonly answerable: readonly ListedSession[];
@@ -152,7 +152,7 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
       session: found?.name ?? null,
       machine: machineName.get(approval.place.machine_id)!,
       since: approval.waiting_since,
-      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけの画面
+      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけのページ
       to:
         found === null
           ? generatePath(routePath("R6"), { projectId: approval.project_id, approvalId: approval.approval_id })
@@ -286,7 +286,7 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
   return containers.flatMap((container): BellItem[] => {
     const machine = machineName.get(container.machine_id);
     if (container.state !== "failed" || container.problem === null || !LOGIN_PROBLEMS.has(container.problem.code) || machine === undefined || !heldProject(container.project_id)) return [];
-    // 準備の画面が、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
+    // 準備のページが、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
     return [
       {
         kind: "login",
@@ -312,7 +312,7 @@ export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">):
 /**
  * 「承認待ち・問い合わせ」に並べるもの。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
- * PC で画面からの回答を許していない開発コンテナのものは出さない
+ * PC でフロントからの回答を許していない開発コンテナのものは出さない
  */
 export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
@@ -321,7 +321,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
   const machineName = new Map(machines.map((machine) => [machine.machine_id, machine.name]));
   // 見えるプロジェクトのうち、席のあるチームのものか。見えないプロジェクト（席を失ったチームのもの）も外す
   const heldProject = (projectId: string): boolean => held.has(projectTeam.get(projectId) ?? "");
-  // 画面から始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
+  // フロントから始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
   const lostContainers = new Set(containers.filter((c) => !heldProject(c.project_id)).map((c) => `${c.machine_id}/${c.session_id}`));
   const machineOf = new Map(machines.map((machine) => [machine.machine_id, machine]));
   const isRefused = (machineId: string, containerId: string): boolean => isInputRefused(machineOf.get(machineId), containerId);

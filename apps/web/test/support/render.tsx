@@ -11,7 +11,7 @@ const roots: { root: Root; host: HTMLElement }[] = [];
 
 export const NOW = Date.parse("2026-01-03T00:00:00.000Z");
 
-// at はルーターの最初の場所（クエリパラメータを読む画面のテストが渡す）
+// at はルーターの最初の場所（クエリパラメータを読むページのテストが渡す）
 export function render(node: ReactNode, i18n: Partial<I18n> = {}, at: InitialEntry = "/") {
   const host = document.createElement("div");
   document.body.append(host);

@@ -39,7 +39,7 @@ export function markdownTree(markdown: string, footnoteLabel: string): MarkdownT
       const slug = slugger.slug(text);
       // 脚注の見出しの id は、脚注の番号の読み上げの名前が指しているので残す
       if (element.properties["id"] !== FOOTNOTE_LABEL) element.properties["id"] = `${ID_PREFIX}${slug}`;
-      // 画面の題が h1 なので 1 つ下げる
+      // ページの題が h1 なので 1 つ下げる
       element.tagName = `h${Math.min(depth + 1, 6)}`;
       return [{ depth, slug: element.properties["id"] === FOOTNOTE_LABEL ? "footnote-label" : slug, text }];
     });

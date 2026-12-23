@@ -8,7 +8,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-// Intl の書式は作るのが重い（1 つで約 0.1〜0.5 ms）。会話の画面は描くたびに数百の単位の時刻を書くので、言語・時刻帯・形ごとに 1 つ作って使い回す（#273）。
+// Intl の書式は作るのが重い（1 つで約 0.1〜0.5 ms）。会話のページは描くたびに数百の単位の時刻を書くので、言語・時刻帯・形ごとに 1 つ作って使い回す（#273）。
 // 時刻帯が正しくなければ、作るときに投げ、作り置かない
 const formatters = new Map<string, Intl.DateTimeFormat | Intl.RelativeTimeFormat | Intl.NumberFormat>();
 
@@ -87,7 +87,7 @@ export function formatDuration(ms: number, o: Pick<FormatOpts, "locale">): strin
   return minutes > 0 ? `${unit(minutes, "minute")} ${unit(seconds % 60, "second")}` : unit(seconds, "second");
 }
 
-/** 数を出す画面は機能の画面（#28）が作る @internal */
+/** 数を出すページは機能のページ（#28）が作る @internal */
 export function formatNumber(n: number, locale: Locale): string {
   return numberFormat(locale, {}).format(n);
 }

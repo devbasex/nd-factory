@@ -86,7 +86,7 @@ const unconfirmedNote = (row: RereadRow): MessageKey =>
         ? "screens.decision.states.inProgress"
         : "screens.decision.states.unconfirmed";
 
-// 確定を押した時点の答えを、画面の項目の名前と値で表したもの
+// 確定を押した時点の答えを、フロントの項目の名前と値で表したもの
 type Sends = DetailListProps["items"];
 
 export type Decision = {
@@ -257,7 +257,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
   );
 }
 
-// プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（この画面の操作の表に projects.list は無い）
+// プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（このページの操作の表に projects.list は無い）
 export const projectNameOf = (frame: FrameState, projectId: string): string => frame.projectNames.get(projectId) ?? projectId;
 
 export function Waiting({ since, now }: { since: string | null; now: number }) {

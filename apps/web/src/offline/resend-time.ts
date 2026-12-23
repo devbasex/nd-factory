@@ -8,7 +8,7 @@ const API_DEADLINE_MS = DEADLINE_MS - 2 * 60 * 1000;
 /** @internal */
 export const KEY_RESEND_MS = 23 * 60 * 60 * 1000;
 
-// 期限の判定に要る件の値。送る列の件（OutboxItem）はこの型を満たす。direct は画面から直に送った件
+// 期限の判定に要る件の値。送る列の件（OutboxItem）はこの型を満たす。direct はフロントから直に送った件
 export type DeadlineInput = {
   kind: "queued" | "confirm" | "direct";
   pressedAt: number;
