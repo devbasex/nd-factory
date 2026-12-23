@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf, UUID_V7_PATTERN } from "./ids.ts";
 import { ndfWrittenSetting } from "./rows/local.ts";
+import type { ImportSettingChange } from "./rows/local/setting-proposals.ts";
 import { destinationKind, digestHours } from "./rows/notices.ts";
 import { secretDelivery, secretKind, secretName } from "./rows/secrets.ts";
 import { valueRefusal } from "./secret-rules.ts";
@@ -103,7 +104,13 @@ function valueRefusalIn(value: unknown): SettingsBackupRefusal | null {
 }
 
 // ndf設定の値は JSON の文字列なので、\u で書いた文字も見つかるよう、読んだ値も調べる
-const ndfRefusal = ({ key, value }: SettingsBackupItem<"ndf_user">): SettingsBackupRefusal | null => valueRefusalIn({ [key]: parseJson(value)?.value });
+const ndfRefusal = ({ key, value }: Pick<SettingsBackupItem<"ndf_user">, "key" | "value">): SettingsBackupRefusal | null => valueRefusalIn({ [key]: parseJson(value)?.value });
+
+/** 取り込みの案の変更に、控えに入れない文字を含む理由。無ければ null。通知先の ID は、控えの値でなくこのサーバーが引き当てたものなので調べない */
+export function importRefusal(change: ImportSettingChange): SettingsBackupRefusal | null {
+  if (change.kind === "ndf_user_setting") return valueRefusalIn(change) ?? ndfRefusal(change);
+  return change.kind === "notification_target" ? null : valueRefusalIn(change);
+}
 
 type Checked<F extends SettingsBackupFile> = { readonly ok: true; readonly item: SettingsBackupItem<F> } | { readonly ok: false; readonly reason: SettingsBackupRefusal };
 

@@ -121,7 +121,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     "users.update": usersUpdateHandler({ log } as never),
     ...createAllowedDomainHandlers(),
     ...createSaasHandlers(flags),
-    ...createLocalHandlers({ operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
+    ...createLocalHandlers({ operate, flags, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   };
