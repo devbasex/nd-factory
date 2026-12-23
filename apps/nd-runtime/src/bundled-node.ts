@@ -52,7 +52,7 @@ async function currentNodeVersion(stateDir: string): Promise<string | null> {
 /** 配布物の中身の出どころ。setup は nd-setup.sh が取って確かめたファイルを、更新は取得の元を使う */
 export type NodeSource = { archive: string } | { fetch: typeof fetch; origin: string };
 
-export type NodeInstallResult = { ok: true } | { ok: false; reason: "unsupported" | "fetch_failed" | "digest_mismatch" | "start_failed" };
+export type NodeInstallResult = { ok: true } | { ok: false; reason: "fetch_failed" | "digest_mismatch" | "start_failed" };
 
 /**
  * `dist` の版を `node/<版>/` に置き、`--version` で動くことを確かめる。`current` はまだ替えない。

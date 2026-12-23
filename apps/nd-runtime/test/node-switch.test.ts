@@ -176,7 +176,42 @@ describe("PC の Node.js で動く常駐が、同梱の Node.js へ移る", () =
     expect(watched).toEqual([]);
     expect(await readFile(unitPath(), "utf8")).toBe(OLD_UNIT);
     expect(await marker()).toBeNull();
-    expect((await readFile(join(h.dir, "node-switch-failed"), "utf8")).trim()).toBe("24.0.0");
+    expect(await readFile(join(h.dir, "node-switch-failed"), "utf8")).toBe("24.0.0\ndigest_mismatch\n");
+
+    // 起き直しても移り直さず、ハートビートが理由を知らせ続ける
+    const before = h.server.heartbeats.length;
+    start({ dist: distOf("24.0.0", "0".repeat(64)), arch: "x64", version: "24.1.0" }, watched);
+    await h.runUntil(() => h.server.heartbeats.length > before);
+    expect(h.server.heartbeats.at(-1)).toMatchObject({ node_switch_problem: "digest_mismatch" });
+    expect(watched).toEqual([]);
+  });
+
+  it("更新で起き直した直後にも、次の更新の確認（1 時間ごと）を待たずに移る（#2114）", async () => {
+    const { sha256 } = await fakeNodeArchive("24.0.0");
+    // 前の版の常駐が、新しい版へ入れ替えて残した印
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.3.0", to: RUNTIME_VERSION, pid: process.pid }));
+    const startedAt = h.clock.now();
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "25.2.1" }, []);
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(h.clock.now() - startedAt).toBeLessThan(5 * 60_000);
+    expect(await readFile(unitPath(), "utf8")).toContain(bundledNodePath(h.dir));
+    expect(await marker()).toMatchObject({ state: "restarting", node: { version: "24.0.0" } });
+  });
+
+  it("理由の無い前の形の失敗の記録が残る PC は、更新の後に 1 回だけやり直す（#2114）", async () => {
+    const { sha256 } = await fakeNodeArchive("24.0.0");
+    await writeFile(join(h.dir, "node-switch-failed"), "24.0.0\n");
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "25.2.1" }, []);
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(await readFile(unitPath(), "utf8")).toContain(bundledNodePath(h.dir));
+  });
+
+  it("Node.js を取得できなければ、移らずに動き続け、ハートビートで理由を知らせる（#2114）", async () => {
+    start({ dist: distOf("24.0.0", "0".repeat(64)), arch: "x64", version: "25.2.1" }, [], {
+      fetch: async (input, init) => (String(input).startsWith(MIRROR) ? new Response(null, { status: 503 }) : await fetch(input, init)),
+    });
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "fetch_failed");
+    expect(await readFile(unitPath(), "utf8")).toBe(OLD_UNIT);
   });
 });
 
@@ -198,6 +233,7 @@ describe("見張りが前の形へ戻す", () => {
     start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "24.1.0" }, watched);
     await h.runUntil(() => h.server.updateReports.length > 0);
     await h.settle();
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "rolled_back");
     expect(h.server.updateReports).toEqual([{ phase: "failed", version: RUNTIME_VERSION, problem: "rolled_back", from: RUNTIME_VERSION }]);
     expect(await h.stop()).toBe(0);
     expect(watched).toEqual([]);

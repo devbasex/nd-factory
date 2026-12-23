@@ -36084,6 +36084,25 @@
                         "state"
                       ],
                       "additionalProperties": false
+                    },
+
+                    "node_switch_problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "fetch_failed",
+                            "digest_mismatch",
+                            "start_failed",
+                            "replace_failed",
+                            "service_missing",
+                            "rolled_back"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -36121,7 +36140,8 @@
                     "dev_container_input",
                     "input_images",
                     "response_unverified_at",
-                    "runtime_update"
+                    "runtime_update",
+                    "node_switch_problem"
                   ],
 
                   "additionalProperties": false
