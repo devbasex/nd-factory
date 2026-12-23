@@ -1,7 +1,7 @@
 import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
@@ -106,5 +106,31 @@ describe("runCommand: 読めない応答と拒まれた要求（現状固定）"
     await sentWhile("approvals/create", "approval", () => undefined, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } });
     const logged = h!.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "approval_rejected");
     expect(logged).toEqual([expect.objectContaining({ step: "approve_merge", status: 400, reason: "invalid" })]);
+  });
+});
+
+describe("runCommand: 応答の返らない送信", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("上限の後に、つながらないときの間隔の延ばし方で送り直す", async () => {
+    // 上限の長さは client.test.ts が確かめる。ここでは待たずに、時間切れにする
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("timeout", "TimeoutError")));
+    h = await createHarness();
+    const { clock, io } = h;
+    const sentAt: number[] = [];
+    const silent: typeof fetch = async (_url, init) => {
+      sentAt.push(clock.now());
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted === true) reject(signal.reason as Error);
+      });
+    };
+    h.start({ fetch: silent });
+    await h.runUntil(() => sentAt.length >= 6);
+    expect(sentAt.slice(1, 6).map((at, i) => at - sentAt[i]!)).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
+    const failures = io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
+    expect(new Set(failures.map((line) => line["reason"]))).toEqual(new Set(["network"]));
   });
 });
