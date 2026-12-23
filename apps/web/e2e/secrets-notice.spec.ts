@@ -57,8 +57,11 @@ test("会話ログに載る前の知らせも 1 行で出し、入力欄の取�
   await expect(notices(page)).toHaveText(/シークレットを受け取りました/);
   await expect(flow(page).locator('[data-part="sent-state"]')).toHaveCount(0);
   await expect(page.locator(".nd-composer").getByRole("button", { name: "取り下げ" })).toHaveCount(0);
-  // AI に渡せなかったことは見える
-  world.replies["local_inputs.list"] = listOf([input(1, FIRST, "failed")]);
-  await expect(flow(page).locator('[data-part="sent-state"]')).toHaveCount(1);
+  // AI に渡せなかった知らせは、人にできることが無いので出さない。入れられなかった CLI は残す（#2043）
+  world.replies["local_inputs.list"] = listOf([input(1, FIRST, "failed"), input(2, NO_CLI, "failed")]);
+  await expect(notices(page)).toContainText("aws をインストールできませんでした");
+  await expect(notices(page)).toHaveCount(1);
+  await expect(notices(page)).not.toContainText("シークレットを受け取りました");
+  await expect(page.locator("main")).not.toContainText("送れませんでした");
   await expect(page.locator(".nd-composer")).not.toContainText("このセッションにシークレットが追加されました");
 });

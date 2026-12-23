@@ -188,5 +188,6 @@
   "machine.setting_plans.create": null,
   "machine.run_talk_messages.create": null,
   "machine.github_requests.update": null,
+  "machine.session_messages.create": null,
   "machine.organizer_wipes.create": null
 }

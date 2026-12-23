@@ -1,4 +1,4 @@
-import { localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, secretScanCodec } from "@nd-factory/contracts/rows/local";
 import { candidateOf } from "@nd-factory/contracts/secret-sources";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import type { Id } from "@nd-factory/core/ids";
@@ -128,14 +128,23 @@ describe("相談しながら送る転送の案", () => {
 
   const planSetup = async (over: { solo?: boolean; materials?: string[]; conversation?: boolean } = {}) => {
     const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: ["secret_transfer"] });
     const team = over.solo === false ? TEAM : ((await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">);
     at.session({ team_id: team, ...(over.materials === undefined ? {} : { consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, materials: over.materials as Id<"prj">[] } }) });
     if (over.conversation !== false) at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
     const plan = (entries: ReturnType<typeof planEntry>[], sessionId: string = SES) =>
-      secretTransferPlansCreate(at.db, { machine_id: MCH }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com" });
+      secretTransferPlansCreate(at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com" });
     const inputs = () => at.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "secret_transfer_plan") as Record<string, unknown>[];
-    return { ...at, plan, inputs };
+    // 案の付いた最新の探した結果と、その案の確定。人が確定した行は理由の文を持たない
+    const latest = async () => (await at.list()).items[0] as { scan_id: string; plan: { plan_id: string | null } | null };
+    const targetOf = ({ note: _, ...target }: ReturnType<typeof planEntry>) => target;
+    const apply = async (entries: ReturnType<typeof planEntry>[], over: { principal?: ReturnType<typeof human>; plan_id?: string; change?: object } = {}) => {
+      const { scan_id, plan: open } = await latest();
+      return at.call(over.principal ?? human(OWNER), "setting_plans.apply", { plan_id: over.plan_id ?? open?.plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id, entries: entries.map(targetOf), ...over.change } });
+    };
+    const transfers = async () => (await at.read(human(OWNER), "secret_transfers.list", { machine_id: MCH })).items;
+    return { ...at, plan, inputs, latest, targetOf, apply, transfers };
   };
 
   it("案を受けると、探した結果に案が付いてフロントに出て、会話へ「フロントで読んで確定する」1 行だけを送る。確定の行は作らない", async () => {
@@ -150,8 +159,55 @@ describe("相談しながら送る転送の案", () => {
     expect(input!["answers"]).toEqual([planNoticeText("https://app.example.com")]);
     expect(String(input!["answers"])).toContain("https://app.example.com/me?item=secrets");
     for (const text of ["ACME_API_TOKEN", "SSH_PRIVATE_KEY_FILE", "~/.zshrc", "id_ed25519"]) expect(String(input!["answers"])).not.toContain(text);
-    // 案は何も送らない。確定はフロントの secret_transfers.create だけ（T2・T3）
+    // 案は設定の案の行に 1 つだけ残り、探した結果の行には書かない
+    const plans = (await at.read(human(OWNER), "setting_plans.list", { machine_id: MCH, session_id: SES })).items;
+    expect(plans).toEqual([expect.objectContaining({ plan_id: (scan!["plan"] as { plan_id: string }).plan_id, direct: false, changes: [expect.objectContaining({ state: "open", change: expect.objectContaining({ kind: "secret_transfer", scan_id: scan!["scan_id"] }) })] })]);
+    expect((at.table.rows("local") as Record<string, unknown>[]).filter((row) => String(row["sk"]).startsWith("SECRET_SCAN#")).map((row) => row["plan"])).toEqual([undefined]);
+    // 案は何も送らない。確定はフロントの本人の操作だけ（T2・T3）
     expect((await at.read(human(OWNER), "secret_transfers.list", { machine_id: MCH })).items).toEqual([]);
+  });
+
+  it("設定の案として確定すると、人が直した行だけの転送の確定ができる。2 回は確定できず、探した結果はその後も読める", async () => {
+    const at = await planSetup();
+    await at.plan([planEntry(0)]);
+    const planId = (await at.latest()).plan!.plan_id!;
+    const edited = [planEntry(0, { name: "ACME_TOKEN", delivery: "always" }), planEntry(1, { name: "SSH_PRIVATE_KEY_FILE" })];
+    const applied = await at.apply(edited);
+    expect(applied).toMatchObject({ ok: true, item: { plan_id: planId, index: 0, transfer_id: expect.stringMatching(/^stf_/) } });
+    expect(await at.transfers()).toEqual([expect.objectContaining({ transfer_id: applied.item["transfer_id"], state: "confirmed", entries: edited.map((entry) => expect.objectContaining({ target: at.targetOf(entry), result: null })) })]);
+
+    expect((await at.latest()).plan).toBeNull();
+    expect(await at.apply(edited, { plan_id: planId })).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.transfers()).toHaveLength(1);
+    // 記録には案と確定の ID が残り、名前と場所と理由の文は、記録にもログにも出ない
+    const audits = at.audits();
+    for (const id of [planId, applied.item["transfer_id"] as string]) expect(audits).toContain(id);
+    for (const text of ["ACME_TOKEN", "ACME_API_TOKEN", "~/.zshrc", "id_ed25519", "acme の API"]) expect(audits + at.logs.join()).not.toContain(text);
+  });
+
+  it("転送の案の確定は、本人のログインだけで、案と同じ探した結果にだけ通り、断る理由は直の確定と同じ", async () => {
+    const at = await planSetup();
+    const entries = [planEntry(0)];
+    await at.plan(entries);
+    expect(await at.apply(entries, { principal: delegation(OWNER) as never })).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.apply(entries, { principal: human(MEMBER) })).toEqual(NOT_FOUND);
+    expect(await at.apply(entries, { change: { scan_id: `scn_${uuid(0x97)}` } })).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.apply([planEntry(3)])).toEqual(refusal(400, "not_copyable"));
+    expect(await at.apply(entries, { change: { value: "example-secret-value" } })).toMatchObject({ ok: false, reason: "item_invalid" });
+    at.machine(MCH, OWNER);
+    expect(await at.apply(entries)).toEqual(refusal(409, "runtime_outdated"));
+    expect(await at.transfers()).toEqual([]);
+    expect((await at.latest()).plan).not.toBeNull();
+  });
+
+  it("前の版が探した結果の行に書いた案は、plan_id の無い案として読め、secret_transfers.create で確定できる", async () => {
+    const at = await planSetup();
+    const now = new Date(T0).toISOString();
+    const scanId = `scn_${uuid(0x96)}` as const;
+    at.table.seed("local", writeRow(secretScanCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, scan_id: scanId, state: "scanned", candidates: PLAN_CANDIDATES, scanned_at: now, plan: { session_id: SES, entries: [planEntry(0)], created_at: now }, created_at: now, updated_at: now, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    expect(await at.latest()).toMatchObject({ scan_id: scanId, plan: { plan_id: null, session_id: SES, entries: [planEntry(0)] } });
+    expect(await at.call(human(OWNER), "secret_transfers.create", { machine_id: MCH, scan_id: scanId, entries: [at.targetOf(planEntry(0))] })).toMatchObject({ ok: true });
+    expect(await at.transfers()).toHaveLength(1);
   });
 
   it("候補だけ（案の行が空）なら、探した結果を残し、会話へは送らない", async () => {

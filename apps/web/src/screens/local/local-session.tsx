@@ -1075,10 +1075,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(typed, unit.kind === "secrets_notice" ? null : (sent?.mark ?? null), true) };
     }
     const { row } = item;
-    // シークレットを渡した知らせは 1 行だけにし、AI に渡せなかったときだけ状態を添える
+    // シークレットを渡した知らせは 1 行だけにし、送った状態を添えない
     if (row.notice !== undefined) {
       const unit: DisplayUnit = { kind: "secrets_notice", key: row.key, at: row.at, text: row.text, ...row.notice, source: { lines: [] } };
-      return { key: row.key, mark: () => row.key, node: rowOf(unit, row.mark.badge.tone === "failed" ? row.mark : null, false) };
+      return { key: row.key, mark: () => row.key, node: rowOf(unit, null, false) };
     }
     return {
       key: row.key,

@@ -51,6 +51,40 @@ describe("placeSent", () => {
     expect(placeSent([unit], [read], false, null, context()).tail).toEqual([]);
   });
 
+  describe("AI に渡せなかったシークレットの知らせ（#2043）", () => {
+    const failed = (n: number, over: { failure?: "not_delivered" | "unconfirmed"; missing?: string[]; origin?: string; text?: string } = {}) =>
+      ({
+        ...input(n, "failed"),
+        origin: over.origin ?? "secrets_given",
+        answers: [over.text ?? secretsNoticeText([{ name: "ACME_TOKEN", kind: "env", again: false }], over.missing ?? [])],
+        ...(over.failure === undefined ? {} : { failure: over.failure }),
+      }) as LocalInput;
+
+    it.each([
+      ["届いていないと確か", { failure: "not_delivered" }],
+      ["届いたか確かめられない", { failure: "unconfirmed" }],
+      ["失敗の種類を持たない前の行", {}],
+      ["読めない形の文", { failure: "not_delivered", text: "見本: 知らない形" }],
+    ] as const)("%s ものは、反映の前から残っていても会話に並べない", (_name, over) => {
+      expect(placeSent([], [failed(1, over)], false, null, context()).tail).toEqual([]);
+    });
+
+    it("入れられなかった CLI は名前だけを残し、後の発言が来たら末尾から外す。照合の外れには数えない", () => {
+      const { tail } = placeSent([], [failed(1, { failure: "not_delivered", missing: ["aws"] })], false, null, context());
+      expect(tail.map((row) => row.notice)).toEqual([{ names: [], missing: ["aws"] }]);
+      const flow = arrangeFlow([screenUnit("後の文")], tail);
+      expect(flow.items.map((item) => ("row" in item ? "notice" : item.unit.kind))).toEqual(["notice", "human"]);
+      expect(flow.misplaced).toEqual([]);
+    });
+
+    it("人の文と、ほかの仕組みの文の失敗は、今までどおり印を付けて末尾に残す", () => {
+      const human = { ...input(1, "failed"), failure: "not_delivered" } as LocalInput;
+      const { tail } = placeSent([], [human, failed(2, { failure: "not_delivered", origin: "ask_conversation" })], false, null, context());
+      expect(tail.map((row) => row.mark.badge.labelKey)).toEqual(["local.message.failedShort", "local.message.failedShort"]);
+      expect(arrangeFlow([screenUnit("後の文")], tail).items.map((item) => "row" in item)).toEqual([false, true, true]);
+    });
+  });
+
   it("会話に載った文は末尾に並べず、載った発言に同じ鍵と読んだ印を添える", () => {
     const keys = new Map([["inp_1", "sent:new-1"]]);
     const placed = placeSent([screenUnit("文 1")], [input(1, "delivered")], false, null, context({ keys }));

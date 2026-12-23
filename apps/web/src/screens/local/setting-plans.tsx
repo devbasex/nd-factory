@@ -1,9 +1,10 @@
 import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import type { Locale } from "../../i18n/locales.ts";
+import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { showTheme } from "../../ui/color-theme.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -16,18 +17,19 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 
 // ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
 // 案を読んだだけでは何も変わらない。確定なしで変えたもの（アカウントの表示の好みだけ）には「元に戻す」を出す。
+// PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
-type Change = PlanChange["change"];
+type Change = Exclude<PlanChange["change"], { kind: "secret_transfer" }>;
 /** 案の変更 1 件と、案の中の番号 */
-type Entry = PlanChange & { readonly index: number };
+type Entry = PlanChange & { readonly index: number; readonly change: Change };
 type Values = PlanChange["before"];
 
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-const entriesOf = (plan: Plan): Entry[] => plan.changes.map((entry, index) => ({ ...entry, index }));
+const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (entry.change.kind === "secret_transfer" ? [] : [{ ...entry, change: entry.change, index }]));
 const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ state }) => state === "open");
 /** 確定なしで変えて、まだ戻していないもの */
 const isRevertible = (plan: Plan): boolean => plan.direct && plan.changes.some(({ state }) => state === "applied");
@@ -144,6 +146,7 @@ function OpenPlan({ plan, online, busy, onConfirm }: OpenPlanProps) {
   const entries = entriesOf(plan);
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
   const [drafts, setDrafts] = useState<ReadonlyMap<number, Change>>(new Map());
+  if (entries.length === 0) return <TransferPlan plan={plan} />;
   const chosen = entries.filter(({ index, state }) => state === "open" && !skipped.has(index)).map(({ index, change }) => ({ index, change: trimmed(drafts.get(index) ?? change) }));
   const toggle = (index: number, on: boolean) => setSkipped((before) => new Set(on ? [...before].filter((other) => other !== index) : [...before, index]));
   return (
@@ -249,5 +252,27 @@ function ChangedValues({ entry }: { entry: Entry }) {
         <li key={line.label}>{i18n.t("local.settingPlans.value", line)}</li>
       ))}
     </ul>
+  );
+}
+
+/** PC から転送の案。登録先の置き場ごとに、読んで確定するページを開く */
+function TransferPlan({ plan }: { plan: Plan }) {
+  const { t } = useI18n();
+  const targets = plan.changes.flatMap(({ change }) => (change.kind === "secret_transfer" ? change.entries : []));
+  const teamIds = [...new Set(targets.flatMap(({ team_id }) => (team_id === null ? [] : [team_id])))];
+  return (
+    <div data-plan="transfer">
+      <p>{t("local.settingPlans.transfer", { count: targets.length })}</p>
+      {targets.some(({ holder }) => holder === "user") ? (
+        <Link className="nd-link-block" to={`${routePath("R14")}?item=secrets`}>
+          {t("local.settingPlans.transferOpen")}
+        </Link>
+      ) : null}
+      {teamIds.map((teamId) => (
+        <Link key={teamId} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId })}?item=secrets`}>
+          {t("local.settingPlans.transferOpenTeam")}
+        </Link>
+      ))}
+    </div>
   );
 }

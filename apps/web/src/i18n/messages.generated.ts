@@ -28,6 +28,7 @@ import enLocalQueue from "./messages/en/local/queue.json";
 import enLocalRender from "./messages/en/local/render.json";
 import enLocalSafety from "./messages/en/local/safety.json";
 import enLocalSessionActions from "./messages/en/local/session-actions.json";
+import enLocalSessionMessages from "./messages/en/local/session-messages.json";
 import enLocalSession from "./messages/en/local/session.json";
 import enLocalSettingPlans from "./messages/en/local/setting-plans.json";
 import enLocalStart from "./messages/en/local/start.json";
@@ -88,6 +89,7 @@ import jaLocalQueue from "./messages/ja/local/queue.json";
 import jaLocalRender from "./messages/ja/local/render.json";
 import jaLocalSafety from "./messages/ja/local/safety.json";
 import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
+import jaLocalSessionMessages from "./messages/ja/local/session-messages.json";
 import jaLocalSession from "./messages/ja/local/session.json";
 import jaLocalSettingPlans from "./messages/ja/local/setting-plans.json";
 import jaLocalStart from "./messages/ja/local/start.json";
@@ -150,6 +152,7 @@ export const en = {
   ...enLocalRender,
   ...enLocalSafety,
   ...enLocalSessionActions,
+  ...enLocalSessionMessages,
   ...enLocalSession,
   ...enLocalSettingPlans,
   ...enLocalStart,
@@ -239,6 +242,7 @@ export const en = {
     ...enLocalRender["local"],
     ...enLocalSafety["local"],
     ...enLocalSessionActions["local"],
+    ...enLocalSessionMessages["local"],
     ...enLocalSession["local"],
     ...enLocalSettingPlans["local"],
     ...enLocalStart["local"],
@@ -307,6 +311,7 @@ export const ja = {
   ...jaLocalRender,
   ...jaLocalSafety,
   ...jaLocalSessionActions,
+  ...jaLocalSessionMessages,
   ...jaLocalSession,
   ...jaLocalSettingPlans,
   ...jaLocalStart,
@@ -396,6 +401,7 @@ export const ja = {
     ...jaLocalRender["local"],
     ...jaLocalSafety["local"],
     ...jaLocalSessionActions["local"],
+    ...jaLocalSessionMessages["local"],
     ...jaLocalSession["local"],
     ...jaLocalSettingPlans["local"],
     ...jaLocalStart["local"],

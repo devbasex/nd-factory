@@ -16,14 +16,15 @@ const MACHINE = `mch_${uuid(0xe701)}`;
 const SCAN = (n: number): string => `scn_${uuid(0xe900 + n)}`;
 
 // 探す依頼 1 回と、マシンが返した候補。マシンが返すまでは candidates が空で scanned_at が null。
-// plan は「ndf-home」のセッションの AI の案で、セッションの中のコマンドで探した結果だけが持つ（無ければ null）。フロントは案を初期値に出し、人が確定する
+// plan は「ndf-home」のセッションの AI の案で、セッションの中のコマンドで探した結果だけが持つ（無ければ null）。フロントは案を初期値に出し、人が確定する。
+// plan_id は setting_plans.apply で確定する設定の案の ID。前の版が探した結果の行に書いた案では null で、secret_transfers.create で確定する。もう確定した設定の案は plan に出さない
 const scan = z.strictObject({
   scan_id: idOf("scn"),
   machine_id: idOf("mch"),
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: at.nullable(),
-  plan: secretTransferPlan.nullable(),
+  plan: secretTransferPlan.extend({ plan_id: idOf("spl").nullable() }).nullable(),
   created_at: at,
   expires_at: at,
 });
@@ -52,7 +53,8 @@ const scanOf = (n: number, over: Partial<Scan>): Scan => ({
 });
 
 // AI の案の見本。「写す」の候補（0 と 1）だけを指す
-const PLAN: SecretTransferPlan = {
+const PLAN: SecretTransferPlan & { plan_id: string } = {
+  plan_id: `spl_${uuid(0xf601)}`,
   session_id: `ses_${uuid(0xe801)}`,
   entries: [
     { candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [PROJECT_A], delivery: "ask", replace: false, note: "acme の API を呼ぶ作業に使う" },

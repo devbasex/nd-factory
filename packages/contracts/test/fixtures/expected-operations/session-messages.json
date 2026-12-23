@@ -1,0 +1,5 @@
+{
+  "operations": {
+    "machine.session_messages.create": { "pending": true }
+  }
+}

@@ -1,4 +1,4 @@
-import { settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { sessionSettingChange, settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec, projectCodec } from "@nd-factory/contracts/rows/projects";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";
@@ -178,7 +178,10 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
       { kind: "secret", name: "ACME_API_TOKEN", value: "example-secret-value" },
     ];
     for (const change of kinds) expect(settingChange.safeParse(change).success, change.kind).toBe(false);
-    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual(["team_create", "team_rename", "project_create", "project_rename", "account", "machine_team", "machine_concurrency"]);
+    const session = ["team_create", "team_rename", "project_create", "project_rename", "account", "machine_team", "machine_concurrency"];
+    expect(sessionSettingChange.options.map((option) => option.shape.kind.value)).toEqual(session);
+    // 行にはこのほかに PC から転送の案があるが、設定の案の経路では受けない
+    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, "secret_transfer"]);
   });
 
   it("プロジェクトのチームへの割り当ては、案の確定でも変わらない（P2）", async () => {

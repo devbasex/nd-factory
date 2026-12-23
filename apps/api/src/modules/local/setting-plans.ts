@@ -20,10 +20,9 @@ import { readTeam } from "../teams/teams.ts";
 import { profileOf } from "../users/profile.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { readInputs } from "./inputs.ts";
+import { ownerMachine, readInputs } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
-import { ownerMachine } from "./secret-scans.ts";
 
 // 設定の案の受け取り・読み出し・確定・元に戻す（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
 // 設定ごとの書き込みは持たず、フロントがふだん呼ぶ操作を本人の権限で呼ぶ（I14・I46）。案を受けるときは、確定なしで変えるもののほかは、その書き込みを捨てて断る理由だけを見る。案の中身（名前など）は、ログにも操作の記録にも出さない
@@ -34,7 +33,7 @@ type ApplyItem = ItemOf<Extract<(typeof OPERATIONS)[number], { name: "setting_pl
 /** 1 つの変更を確定するために呼ぶ操作と、そのときの今の値と、対象の呼び名 */
 type Call = { readonly operation: OperationName; readonly item: Readonly<Record<string, unknown>>; readonly before: Values; readonly names: SettingPlanChange["names"] };
 
-const NO_NAMES: SettingPlanChange["names"] = { team: null, project: null, machine: null };
+export const NO_NAMES: SettingPlanChange["names"] = { team: null, project: null, machine: null };
 
 /** 案を受けて書く操作の記録の行。operation を渡すと、確定なしで変えた操作の名前で残す */
 export type PlanAudit = (more: { readonly itemIndex: number; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation?: OperationName }) => TransactItem;
@@ -46,7 +45,7 @@ const failedWith = (code: Parameters<typeof itemFailureOf>[0]): HandlerOutput =>
 const readPlans = (db: Db, userId: string): Promise<Loaded<SettingPlanRow>[]> => loadAll(db, settingPlanCodec, `USER#${userId}`, "SETTING_PLAN#", "local");
 
 /** 期限の内の案。新しい順 */
-const openPlansOf = async (db: Db, userId: string, nowMs: number): Promise<SettingPlanRow[]> =>
+export const openPlansOf = async (db: Db, userId: string, nowMs: number): Promise<SettingPlanRow[]> =>
   (await readPlans(db, userId))
     .map((read) => read.row)
     .filter((row) => !isExpired(row.expire_at, nowMs))
@@ -60,12 +59,14 @@ const withState = (row: SettingPlanRow, index: number, state: SettingPlanChange[
 const markWrite = (read: Loaded<SettingPlanRow>, next: SettingPlanRow, clock: Clock): TransactItem =>
   replaceRead({ table: "local", codec: settingPlanCodec, read, next: { ...next, updated_at: clock.iso() }, onConflict: "state_mismatch" });
 
-/** 案の行を作る書き込み。確定を待つ案は、同じセッションの、何も確定していない前の案を置き換える */
-async function planWrites(db: Db, clock: Clock, plan: Pick<SettingPlanRow, "user_id" | "machine_id" | "session_id" | "direct" | "changes">): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
+const isTransfer = ({ changes }: Pick<SettingPlanRow, "changes">): boolean => changes.some(({ change }) => change.kind === "secret_transfer");
+
+/** 案の行を作る書き込み。確定を待つ案は、同じセッションの、何も確定していない前の案を置き換える。PC から転送の案とほかの設定の案は、互いに置き換えない */
+export async function planWrites(db: Db, clock: Clock, plan: Pick<SettingPlanRow, "user_id" | "machine_id" | "session_id" | "direct" | "changes">): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
   const planId = newId("spl", clock);
   const now = clock.iso();
   const row = { ...plan, version: 1, plan_id: planId, created_at: now, updated_at: now, expire_at: Math.floor(clock.epochMs() / 1000) + SETTING_PLAN_TTL_SECONDS };
-  const isReplaced = (old: SettingPlanRow): boolean => !plan.direct && !old.direct && old.session_id === plan.session_id && old.changes.every(({ state }) => state === "open");
+  const isReplaced = (old: SettingPlanRow): boolean => !plan.direct && !old.direct && old.session_id === plan.session_id && isTransfer(old) === isTransfer(plan) && old.changes.every(({ state }) => state === "open");
   const replaced = (await readPlans(db, plan.user_id)).filter((read) => isReplaced(read.row));
   return {
     planId,
@@ -132,6 +133,10 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
     case "machine_team":
     case "machine_concurrency":
       return await machineCall(db, userId, change);
+    case "secret_transfer": {
+      const { kind: _, entries, ...target } = change;
+      return { operation: "secret_transfers.create", item: { ...target, entries: entries.map(({ note: _note, ...entry }) => entry), idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
+    }
   }
 }
 
@@ -174,7 +179,7 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id"] as const;
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
@@ -196,7 +201,7 @@ const applyHandler =
     // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
     if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
-    const ids = Object.fromEntries((["team_id", "project_id", "machine_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
+    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "transfer_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, withState(read.row, item.index, "applied", item.change), ctx.clock)] };
   };
 

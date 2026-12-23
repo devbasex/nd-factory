@@ -8,12 +8,13 @@ import { describe, expect, it } from "vitest";
 import { SECRET_INTAKE_GRANTS } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
+import { secretScansUpdate, secretTransferPlansCreate } from "../../src/modules/local/secret-scans.ts";
 import { hasSecretTransfers, secretTransfersDeliver, secretTransfersList } from "../../src/modules/local/secret-transfers.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createTransferRegister } from "../../src/modules/secrets/index.ts";
+import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, newEnv, register as registerMachine, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // PC の認証情報の転送の確定と、確定した値の受け取り（docs/nd-factory/secret-transfer.md の「値の届け方」「守ること」の T1〜T3・T6）。
 // 値と名前は作り物だけを使う
@@ -240,6 +241,23 @@ describe("値を残さない（T1）", () => {
     const logs = JSON.stringify(at.logs);
     for (const value of [VALUE, "sso_start_url"]) expect([audits, local, logs].join()).not.toContain(value);
     for (const text of ["ACME_API_TOKEN", "AWS_CONFIG_FILE", "~/.zshrc", "~/.aws/config"]) expect(audits + logs).not.toContain(text);
+  });
+
+  it("AI の案を設定の案として確定しても同じく登録でき、値は会話への文・案・確定の行・操作の記録・ログに出ない", async () => {
+    const at = setup();
+    const team = (await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
+    at.session({ team_id: team });
+    const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
+    const entry = { ...target(0), team_id: null, project_ids: [PRJ], note: "acme の API を呼ぶ作業に使う" };
+    await secretTransferPlansCreate(at.db, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates: CANDIDATES, entries: [entry] }, at.now.ms, { clock: at.clock, audit, webOrigin: null });
+    // 案だけでは、マシンへ渡す確定ができない
+    expect(await hasSecretTransfers(at.db, MCH, at.now.ms)).toBe(false);
+    const [scan] = (await at.read(human(OWNER), "secret_scans.list", { machine_id: MCH })).items;
+    const { plan_id } = scan!["plan"] as { plan_id: string };
+    const applied = await at.call(human(OWNER), "setting_plans.apply", { plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id: scan!["scan_id"], entries: [target(0)] } });
+    expect(await at.deliver(applied.item["transfer_id"] as string, [{ index: 0, value: VALUE }])).toMatchObject({ result: "recorded", entries: [{ status: "registered" }] });
+    expect((await at.userSecrets()).map((secret) => secret["name"])).toEqual(["ACME_API_TOKEN"]);
+    expect(JSON.stringify([at.table.rows("local"), at.table.rows("audit"), at.logs])).not.toContain(VALUE);
   });
 });
 

@@ -4063,6 +4063,14 @@
       {
         "code": "repository_is_document_place",
         "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "not_copyable",
+        "status": 400
       }
     ],
 
@@ -5291,6 +5299,29 @@
     ],
 
     "machine.github_requests.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_messages.create": [
       {
         "code": "item_invalid",
         "status": 400

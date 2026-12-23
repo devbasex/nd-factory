@@ -43,6 +43,11 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
+// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
+}
+
 // 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）
 export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
   const machine = await ownMachine(ctx, item.machine_id);
@@ -129,7 +134,7 @@ async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSess
 }
 
 // 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）
-async function refusesConsultation(deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession): Promise<boolean> {
+export async function refusesConsultation(deps: LocalDeps, ctx: Pick<HandlerContext, "db">, { machine, session }: { readonly machine: MachineRow; readonly session: Pick<LocalSessionRow, "container_id"> }): Promise<boolean> {
   const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
   return container?.consultation !== undefined && !(await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id));
 }
@@ -267,6 +272,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       if (row.question_id !== null) return true;
       // 出所を読めない前の版は、エージェントの文に人の印を付けてしまうので渡さない（更新するまで渡す前のまま待つ）
       if (row.origin !== undefined && parsed.data.origins !== true) return false;
+      // 別のセッションから届いた文の出所を読めない前の版は、応答の全体を読めなくなるので渡さない。同じ会話の次の文は待たせない
+      if (row.origin === "session_message" && parsed.data.session_messages !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
@@ -278,7 +285,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
   const inputs = await Promise.all(
     rows.map(async (row) => {
-      const { input_id, container_id, session_id, question_id, answers, interrupt, command, origin, state } = row;
+      const { input_id, container_id, session_id, question_id, answers, interrupt, command, origin, from_session, state } = row;
       return {
         input_id,
         container_id,
@@ -289,6 +296,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
         ...(interrupt === undefined ? {} : { interrupt }),
         ...(command === undefined ? {} : { command }),
         ...(origin === undefined ? {} : { origin }),
+        ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }),
         state,
       };
     }),

@@ -1,11 +1,13 @@
 import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { localInputCodec, type LocalInputRow, localSessionCodec, type LocalSessionRow } from "@nd-factory/contracts/rows/local";
-import type { SettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { SessionSettingChange as SettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
+import { candidateOf } from "@nd-factory/contracts/secret-sources";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
+import { secretTransferPlansCreate } from "../../src/modules/local/secret-scans.ts";
 import { settingPlansCreate } from "../../src/modules/local/setting-plans.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createOperate } from "../../src/modules/operate.ts";
@@ -62,7 +64,7 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?
   const user = () => w.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }) as Record<string, unknown>;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as Record<string, unknown>;
   const audits = () => w.table.rows("audit") as Record<string, unknown>[];
-  return { ...w, logs, talk, said, plan, planned, list, apply, revert, user, machineRow, audits };
+  return { ...w, machineDb, audit, logs, talk, said, plan, planned, list, apply, revert, user, machineRow, audits };
 };
 
 // 設定に関わる行の中身。確定するまで変わらないことを見る
@@ -121,6 +123,28 @@ describe("設定の案を書いて確定する", () => {
     w.now.ms += 86_401_000;
     expect((await w.list()).items).toEqual([]);
     expect(await w.apply(second, 0, change)).toEqual(NOT_FOUND);
+  });
+
+  it("PC から転送の案とほかの設定の案は、同じセッションでも互いに置き換えず、同じ種類の前の案だけを置き換える", async () => {
+    const w = setup();
+    const solo = (await w.call(ME, "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as typeof TEAM;
+    w.session({ team_id: solo, consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, mission: true } });
+    const candidates = [candidateOf({ name: "ACME_API_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "secret_suffix" })];
+    const entry = { candidate: 0, holder: "user" as const, team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask" as const, replace: false, note: "作業に使う" };
+    const transfer = () => secretTransferPlansCreate(w.machineDb, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates, entries: [entry] }, w.now.ms, { clock: w.clock, audit: (targetIds) => w.audit({ targetIds }), webOrigin: null });
+    const kinds = async () => (await w.list()).items.map((plan) => [plan["plan_id"], (plan["changes"] as { change: { kind: string } }[])[0]!.change.kind]);
+
+    const settings = await w.planned({ kind: "team_create", name: "acme-sales" });
+    await transfer();
+    const [[first]] = (await kinds()) as [[string]];
+    expect(await kinds()).toEqual([[first, "secret_transfer"], [settings, "team_create"]]);
+    const settingsAgain = await w.planned({ kind: "team_create", name: "acme-lab" });
+    expect(await kinds()).toEqual([[settingsAgain, "team_create"], [first, "secret_transfer"]]);
+    await transfer();
+    const after = await kinds();
+    expect(after.map(([, kind]) => kind)).toEqual(["secret_transfer", "team_create"]);
+    expect(after[0]![0]).not.toBe(first);
+    expect(after[1]![0]).toBe(settingsAgain);
   });
 
   it("変更の無い要求には、本人が見られる今の設定だけを返す", async () => {
@@ -238,7 +262,7 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
       { kind: "team_delete", team_id: TEAM },
       { kind: "machine_delete", machine_id: MCH },
       { kind: "secret", name: "ACME_API_TOKEN", value: "example-secret-value" },
-      { kind: "secret_transfer", machine_id: MCH, scan_id: `scn_${uuid(1)}`, entries: [] },
+      { kind: "secret_transfer", machine_id: MCH, scan_id: `scn_${uuid(1)}`, entries: [{ candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "作業に使う" }] },
     ];
     for (const change of kinds) expect((await post("/v1/machine/setting_plans/create", body(change))).statusCode, change.kind).toBe(400);
   });

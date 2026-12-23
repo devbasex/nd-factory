@@ -29,7 +29,7 @@ import { loadApproval } from "./waiting.ts";
 type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_reason">;
 
 /**
- * 依頼を作るときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
+ * 依頼を作るときと、送り直した前の答えを渡せずに待ちへ戻すときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
  * どちらもいなければ人へ出す（no_organizer）。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
  */
 export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, nowMs: number): Promise<Triage> {

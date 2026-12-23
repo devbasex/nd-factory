@@ -1324,6 +1324,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/session_messages/create",
+    "operation": "machine.session_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/organizer_wipes/create",
     "operation": "machine.organizer_wipes.create",
     "endpoint": "machine"

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { machineProblem, RUNTIME_FEATURES, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { createClock } from "@nd-factory/core/clock";
@@ -31,6 +32,11 @@ const REQUEST_SPACING_MS = 2_000;
 export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
+/**
+ * 1 回の送信の、応答の本文を読み終えるまでの上限（ミリ秒）。1 本ずつ送るので、返らない 1 本を待つ間は全部が止まる。
+ * API の関数の時間の上限に回線の遅さの分を足し、マシンが切れているとみなす 180 秒より十分短くする
+ */
+const EXCHANGE_TIMEOUT_MS = 3 * API_FUNCTION_TIMING.functionTimeoutSeconds * 1000;
 
 export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "approval_triages/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "session_handoffs/create" | "session_handoffs/get" | "consultation_diffs/create" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create" | "secret_scans/list" | "secret_scans/update" | "secret_transfers/list" | "secret_transfers/deliver" | "secret_transfer_plans/create" | "setting_plans/create" | "run_talk_messages/create" | "github_requests/update";
 
@@ -71,16 +77,15 @@ type Received = { readonly url: string; readonly requestNonce: string; readonly 
 /** 送る間の、送り直した回数と、サーバーが最後に渡した nonce */
 type Retries = { nonce: number; proof: number; given: { nonce?: string } };
 
-/** 1 回送り、応答を読み切る。つながらなければ null */
+/** 1 回送り、応答を読み切る。つながらないか、途中で切れるか、時間の上限を過ぎれば null */
 async function exchange(doFetch: typeof fetch, url: string, signed: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>): Promise<Received | null> {
-  let response: Response;
   try {
-    response = await doFetch(url, { method: "POST", redirect: "manual", headers: { ...signed, "content-type": "application/json" }, body });
+    const response = await doFetch(url, { method: "POST", redirect: "manual", headers: { ...signed, "content-type": "application/json" }, body, signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS) });
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status: response.status, bytes, json: parseJson(bytes), headers: response.headers };
   } catch {
     return null;
   }
-  const bytes = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
-  return { url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status: response.status, bytes, json: parseJson(bytes), headers: response.headers };
 }
 
 /** 応答の署名を確かめ、信じる配布キーを進める。受けられなければ、その扱いを返す */

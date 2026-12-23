@@ -158,8 +158,8 @@ const samePublication = (a: GithubPublication | null, b: GithubPublication | nul
 const isAsked = (rows: readonly GithubRequestRow[], ask: GithubAsk): boolean =>
   rows.some((row) => row.session_id === ask.session_id && row.repository_id === ask.repository_id && row.state !== "failed" && samePublication(row.publication, ask.publication));
 
-/** 依頼を受けるセッション。動いているミッションのセッションだけ */
-const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
+/** 依頼と、別のセッションへの文を受けるセッション。動いているミッションのセッションだけ */
+export const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
 
 /** 依頼と、出した結果を行に書き、答えを渡す。grants は今効いている許可の全部、publications は初めて渡す、本人が確定した文 */
 export async function githubRequestsUpdate(db: Db, machine: Pick<MachineRow, "machine_id">, request: GithubRequestsRequest, nowMs: number, notice: GithubNotice): Promise<Omit<GithubRequestsResponse, "request_interval_seconds">> {

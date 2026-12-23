@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { settingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRelayQueue } from "../src/approval-triages.ts";
 import type { Io } from "../src/io.ts";
@@ -99,6 +100,14 @@ describe("コンテナの中の nd-settings", () => {
     for (const body of [{ changes: [{ kind: "project_transfer", project_id: "x", team_id: "y" }] }, { changes: [{ ...CHANGE, value: "x" }] }, { changes: [] }, "{"]) {
       expect((await command(["plan", "--file", await planFile(body)])).code).toBe(2);
     }
+    expect(await readdir(plansDir()).catch(() => [])).toEqual([]);
+  });
+
+  it("PC から転送の案は、案の行としては正しい形でも、依頼を書かずに 2 で断る。書けるのは nd-secret-transfer だけである", async () => {
+    const target = { candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "作業に使う" };
+    const transfer = { kind: "secret_transfer", machine_id: "mch_01890a5d-ac96-774b-bcce-000000000003", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000004", entries: [target] };
+    expect(settingChange.safeParse(transfer).success).toBe(true);
+    expect((await command(["plan", "--file", await planFile({ changes: [transfer] })])).code).toBe(2);
     expect(await readdir(plansDir()).catch(() => [])).toEqual([]);
   });
 });

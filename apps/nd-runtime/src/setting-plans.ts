@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type SettingPlanOutcome, settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
-import { type SettingChange, settingChange, SETTING_PLAN_CHANGES_MAX } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type SessionSettingChange, sessionSettingChange, SETTING_PLAN_CHANGES_MAX } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
@@ -20,7 +20,7 @@ import type { SessionPlace } from "./session-approvals.ts";
 const PLANS_DIR = "setting-plans";
 
 /** 依頼のファイル。changes が空なら、今の設定を読むだけ */
-const requestFile = z.strictObject({ request_id: z.uuid(), changes: z.array(settingChange).max(SETTING_PLAN_CHANGES_MAX) });
+const requestFile = z.strictObject({ request_id: z.uuid(), changes: z.array(sessionSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
 /** そのマシンのコンテナの依頼 1 件 */
 export type PlacedSettingPlan = z.infer<typeof requestFile> & { readonly container_id: string };
 
@@ -50,7 +50,7 @@ const USAGE = `使い方:
 次は案にできません。フロントのその場所を案内してください: 承認への答え・退会・チームの削除・PC の登録と解除・送信の一時停止・サインイン・Personal Access Token の発行・
 プロジェクトのチームへの割り当て・メンバーと招待・シークレットの値`;
 
-const planInput = z.strictObject({ changes: z.array(settingChange).min(1).max(SETTING_PLAN_CHANGES_MAX) });
+const planInput = z.strictObject({ changes: z.array(sessionSettingChange).min(1).max(SETTING_PLAN_CHANGES_MAX) });
 
 /** 断られた理由の文。表に無い理由は、理由のコードをそのまま出す */
 const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
@@ -77,7 +77,7 @@ const stringsIn = (value: unknown): string[] =>
   typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.entries(value).flatMap(([key, inner]) => [key, ...stringsIn(inner)]) : [];
 
 /** 案のファイルを読む。読めないか形が違えば、終了コードと理由の文。秘密の形の文字は、共有の場所へ書く前に断り、値を理由の文に出さない */
-async function readPlanFile(file: string): Promise<{ readonly changes: SettingChange[] } | { readonly code: 1 | 2; readonly lines: readonly string[] }> {
+async function readPlanFile(file: string): Promise<{ readonly changes: SessionSettingChange[] } | { readonly code: 1 | 2; readonly lines: readonly string[] }> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(file, "utf8"));
@@ -114,7 +114,7 @@ export async function ndSettingsCommand(args: readonly string[], io: Io, deps: R
     io.err("nd-settings は、ミッションのセッションのコンテナの中で実行します");
     return 1;
   }
-  let changes: SettingChange[] = [];
+  let changes: SessionSettingChange[] = [];
   if (file !== undefined) {
     const read = await readPlanFile(file);
     if ("code" in read) {

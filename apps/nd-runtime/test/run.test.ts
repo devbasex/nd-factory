@@ -1473,8 +1473,8 @@ describe("runCommand: フロントから会話へ送る文", () => {
 
   describe("中継が会話を切り替えたとき", () => {
     const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
-    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
-      h = await createHarness();
+    const begin = async (server: Parameters<typeof createHarness>[0] = {}): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness(server);
       await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
       await become(h.fake.relay, "idle");
       h.start();
@@ -1486,6 +1486,8 @@ describe("runCommand: フロントから会話へ送る文", () => {
       await rm(join(relay, "sessions", "w-org.json"));
       for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
     };
+    /** 渡せなかった文について残したログ */
+    const undelivered = (harness: Harness) => harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "message_not_delivered");
     const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
       await addSession(harness, id, { content: jsonlLine(2), continues });
       await writeFile(at(harness.fake.relay, id, "busy"), "1");
@@ -1511,6 +1513,36 @@ describe("runCommand: フロントから会話へ送る文", () => {
       expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
       expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
       expect(harness.server.invalid).toBe(0);
+    });
+
+    it("会話の一覧を読んでから文を置くまでに前の会話が終わっても、シークレットの知らせを失敗にせず、続きの会話へ 1 回だけ渡す（#2043）", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given" })];
+      await harness.runUntil(() => harness.server.paths.some((p) => p.endsWith("/local_inputs/list")));
+      await end(relay);
+      await harness.runFor(20_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await land(relay, "w-next");
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(undelivered(harness)).toEqual([]);
+    });
+
+    it("続きの会話が始まらず渡せなかった知らせは、理由と出所を診断のログに残し、文の中身は書かない（#2043）", async () => {
+      const { harness, relay } = await begin({ server: { interval: 60 } });
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given", answers: ["見本の知らせ ACME_TOKEN"] })];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
+      await harness.settle();
+      expect(undelivered(harness)).toMatchObject([{ session_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
+      expect(harness.io.err.join("\n")).not.toContain("ACME_TOKEN");
     });
 
     it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
