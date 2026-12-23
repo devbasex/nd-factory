@@ -799,6 +799,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/github_requests/dismiss",
+    "operation": "github_requests.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_messages/list",
     "operation": "session_messages.list",
     "endpoint": "user"

@@ -113,6 +113,7 @@
   "session_editors.extend": "session_editors.extend.json",
   "github_requests.list": "github_requests.list.json",
   "github_requests.answer": "github_requests.answer.json",
+  "github_requests.dismiss": "github_requests.dismiss.json",
   "session_messages.list": "session_messages.list.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",

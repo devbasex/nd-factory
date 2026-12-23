@@ -46,6 +46,8 @@ export const githubRequestRow = overwriteRow(1, {
   delivered: z.boolean(),
   url: issueUrl.nullable(),
   problem: githubSendProblem.nullable(),
+  // 出せなかった文を、本人が「閉じる」で会話の末尾から外した（#2044）
+  dismissed: z.literal(true).optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,

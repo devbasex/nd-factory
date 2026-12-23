@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { type NavigateFunction, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentUrlOf, urlTextOf } from "../src/screens/documents/document-url.ts";
-import { type DockPanels, isSessionPath, NO_PLACES } from "../src/screens/frame/dock-places.ts";
+import { type DockPanels, type DockPlaces, isSessionPath, NO_PLACES, restored } from "../src/screens/frame/dock-places.ts";
 import { keepLayout, keptLayout } from "../src/screens/frame/kept-layout.ts";
 import { createPanelDock } from "../src/screens/frame/panel-dock.ts";
 import { usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
@@ -11,7 +12,7 @@ import { PanelLayout } from "../src/screens/frame/panel-layout.tsx";
 import type { LayoutForm, SessionIds } from "../src/ui/panels.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップ。自由に分けられる形の動かし方は e2e/panel-layout.spec.ts が見る
+// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。自由に分けられる形の動かし方は e2e/panel-layout.spec.ts が見る
 
 const SESSION = { machine_id: "mch_1", container_id: "dev-0", session_id: "organizer-1" };
 const TALK = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -32,22 +33,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Shown = { waiting?: boolean; settings?: boolean };
+type Shown = { waiting?: boolean; settings?: boolean; progress?: boolean; form?: LayoutForm };
 
-/** 会話を開いた配置を描く。show は、横のパネルと設定を開く。go は、URL を移す */
-function open(form: LayoutForm, start = TALK) {
+/** 会話を開いた配置を描く。show は、横のパネルと設定を開き、形を替える。go は、URL を移す */
+function open(first: LayoutForm, start = TALK) {
   const dock = createPanelDock();
   let go: NavigateFunction = () => {};
-  function Layout({ waiting = false, settings = false }: Shown) {
+  let pinned = false;
+  function Layout({ waiting = false, settings = false, progress = true, form = first }: Shown) {
     const hosts = usePanelHosts();
     const location = useLocation();
     go = useNavigate();
     const documentUrl = documentUrlOf(urlTextOf(location));
     const talk = isSessionPath(location.pathname);
-    const places = { ...NO_PLACES, talk: talk ? TALK : null, progress: talk ? at(TALK) : null, waiting: waiting ? at("/approvals") : null };
-    const panels: DockPanels = { places, offer: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
+    const places: DockPlaces = { ...NO_PLACES, pinned, talk: talk ? location.pathname : null, progress: talk && progress ? at(location.pathname) : null, waiting: waiting ? at("/approvals") : null };
+    const panels: DockPanels = { places, offer: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
     return (
+      <>
       <PanelLayout
+        key={form}
         form={form}
         hosts={hosts}
         dock={dock}
@@ -58,11 +62,11 @@ function open(form: LayoutForm, start = TALK) {
         onReturnSide={() => {}}
         onMovedSide={() => {}}
         panels={panels}
-        session={talk ? SESSION : null}
+        session={talk ? { ...SESSION, session_id: location.pathname.split("/").at(-1)! } : null}
         documentUrl={documentUrl}
         page={!talk && documentUrl === null}
         pageTitle="ホーム"
-        bodies={{ chat: () => null, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null }}
+        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null }}
         onSideWidth={() => {}}
         settingsOpen={settings}
         focus="talk"
@@ -71,16 +75,23 @@ function open(form: LayoutForm, start = TALK) {
         onSettingsShown={() => {}}
         onPlaced={() => {}}
       />
+      {createPortal(<input name="answer" />, hosts.waiting)}
+      </>
     );
   }
   const { host, rerender } = render(<Layout />, {}, start);
-  const api = dock.state.api!;
+  // 形を替えると Dockview を作り直すので、そのたびに読む
+  const now = () => dock.state.api!;
   return {
-    api,
+    get api() {
+      return now();
+    },
+    pin: () => void (pinned = true),
+    isPinned: () => pinned,
     dock,
     host,
     // 左から右への組と、中のタブ。api.groups は作った順なので、組の木から読む
-    groups: () => (api.toJSON().grid.root.data as { data: { views: string[] } }[]).map((node) => node.data.views),
+    groups: () => (now().toJSON().grid.root.data as { data: { views: string[] } }[]).map((node) => node.data.views),
     show: (shown: Shown) => rerender(<Layout {...shown} />),
     go: (to: string) => act(() => void go(to)),
   };
@@ -206,7 +217,7 @@ describe("つながる会話のタブ", () => {
     let go: NavigateFunction = () => {};
     let path = "";
     const drawn = new Map<string, boolean>();
-    function Layout({ chains, known = true }: { chains: readonly (readonly string[])[]; known?: boolean }) {
+    function Layout({ chains, known = true, form = "desktop" }: { chains: readonly (readonly string[])[]; known?: boolean; form?: LayoutForm }) {
       const hosts = usePanelHosts();
       const location = useLocation();
       go = useNavigate();
@@ -215,6 +226,8 @@ describe("つながる会話のタブ", () => {
       const panels: DockPanels = { places: { ...NO_PLACES, talk: path }, offer: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
       return (
         <PanelLayout
+          key={form}
+          form={form}
           hosts={hosts}
           dock={dock}
           sideOpen
@@ -248,17 +261,21 @@ describe("つながる会話のタブ", () => {
       );
     }
     const { host, rerender } = render(<Layout chains={first} known={known} />, {}, pathOf(start));
-    const api = dock.state.api!;
+    // 形を替えると Dockview を作り直すので、そのたびに読む
+    const now = () => dock.state.api!;
     return {
-      api,
+      get api() {
+        return now();
+      },
       dock,
       host,
       drawn,
       path: () => path,
-      tabs: () => api.panels.filter((panel) => panel.api.component === "chat").map((panel) => panel.id),
-      isPinned: (id: string) => api.getPanel(panelOf(id))!.params?.["preview"] === false,
-      pin: (id: string) => act(() => api.getPanel(panelOf(id))!.api.updateParameters({ preview: false })),
+      tabs: () => now().panels.filter((panel) => panel.api.component === "chat").map((panel) => panel.id),
+      isPinned: (id: string) => now().getPanel(panelOf(id))!.params?.["preview"] === false,
+      pin: (id: string) => act(() => now().getPanel(panelOf(id))!.api.updateParameters({ preview: false })),
       link: (chains: readonly (readonly string[])[]) => rerender(<Layout chains={chains} />),
+      reshape: (form: LayoutForm, chains: readonly (readonly string[])[]) => rerender(<Layout chains={chains} form={form} />),
       go: (id: string) => act(() => void go(pathOf(id))),
       field: (id: string) => host.querySelector<HTMLTextAreaElement>(`[data-chat="${id}"]`),
     };
@@ -310,6 +327,26 @@ describe("つながる会話のタブ", () => {
     pin("old");
     go("parallel");
     expect(tabs()).toEqual([panelOf("old"), panelOf("parallel")]);
+  });
+
+  it("形を替えて引き継いだタブが、覚えた配置のタブの続きなら、1 つにまとめる", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const chains = [["old", "new"]];
+    const shown = openChained("old", chains);
+    shown.pin("old");
+    // Dockview は、配置の変化をまとめて後で知らせる
+    await act(async () => {});
+    shown.reshape("tablet", chains);
+    // 2 列の形で前の会話のタブを閉じ、今の会話を開く。1024 px 以上の配置には、前の会話のタブが残っている
+    shown.go("other");
+    act(() => shown.api.removePanel(shown.api.getPanel(panelOf("old"))!));
+    shown.go("new");
+    expect(shown.tabs()).toContain(panelOf("new"));
+    expect(shown.tabs()).not.toContain(panelOf("old"));
+    shown.reshape("desktop", chains);
+    expect(shown.tabs().filter((id) => id !== panelOf("other"))).toEqual([panelOf("old")]);
+    expect(shown.api.activePanel?.id).toBe(panelOf("old"));
   });
 
   it("つながる会話のタブを閉じると、URL が今の会話を指していても、残ったタブへ移る", () => {
@@ -372,5 +409,104 @@ describe("つながる会話のタブ", () => {
 
   it("どちらにも書きかけがあれば、捨てずに両方を残す", () => {
     expect(reopened(["old", "new"], ["old", "new"], ["old", "new"]).tabs()).toEqual([panelOf("old"), panelOf("new")]);
+  });
+});
+
+describe("幅が 1024 px を跨いで形が替わったとき", () => {
+  const OTHER = "/m/mch_1/c/dev-0/sessions/organizer-2";
+  const OTHER_CHAT = "chat:mch_1/dev-0/organizer-2";
+  // 配置は大きさがあるときだけ覚えるので、窓の大きさを持たせる
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+  });
+  /** 覚えた配置の組の木。大きさとタブの順を含む */
+  const tree = () => keptLayout(() => window.localStorage, "desktop")?.grid.root;
+  /** 会話を 2 つの組に並べ、進捗を会話の下に置く。初めの配置とは違う組の木 */
+  async function arranged() {
+    const shown = open("desktop");
+    act(() => shown.api.getPanel(CHAT)!.api.updateParameters({ preview: false }));
+    shown.go(OTHER);
+    act(() => shown.api.getPanel(OTHER_CHAT)!.api.moveTo({ group: shown.api.getPanel(CHAT)!.group, position: "right" }));
+    act(() => shown.api.getPanel("progress")!.api.moveTo({ group: shown.api.getPanel(CHAT)!.group, position: "bottom" }));
+    // Dockview は、配置の変化をまとめて後で知らせる
+    await act(async () => {});
+    return shown;
+  }
+
+  it("2 列の形へ替えると、開いているパネルをすべて右の組のタブにする", async () => {
+    const shown = await arranged();
+    shown.show({ form: "tablet", waiting: true });
+    expect(shown.groups()).toHaveLength(2);
+    expect(shown.groups()[0]).toEqual(["side"]);
+    expect([...shown.groups()[1]!].sort()).toEqual([CHAT, OTHER_CHAT, "progress", "waiting"].sort());
+    expect(shown.api.activePanel?.id).toBe(OTHER_CHAT);
+  });
+
+  it("2 列の形で何も開かずに戻すと、覚えた組の木を変えない", async () => {
+    const shown = await arranged();
+    const before = tree();
+    expect(before).toBeDefined();
+    shown.show({ form: "tablet" });
+    await act(async () => {});
+    expect(tree()).toEqual(before);
+    shown.show({ form: "desktop" });
+    await act(async () => {});
+    expect(tree()).toEqual(before);
+  });
+
+  it("2 列の形で開いたパネルは、戻したときに右の組のタブに足し、組を増やさない", async () => {
+    const shown = open("desktop");
+    await act(async () => {});
+    shown.show({ form: "tablet" });
+    shown.go("/p/prj_1/docs?doc=doc_1");
+    shown.show({ form: "tablet", waiting: true });
+    shown.show({ form: "desktop", waiting: true });
+    expect(shown.groups()).toHaveLength(3);
+    expect(shown.groups().slice(0, 2)).toEqual([["side"], [CHAT]]);
+    expect(shown.groups()[2]).toEqual(expect.arrayContaining(["documents", "document:prj_1?doc=doc_1", "waiting"]));
+  });
+
+  it("1024 px 以上で閉じた会話は、2 列の形に前に覚えた配置があっても開き直さない", async () => {
+    const shown = await arranged();
+    shown.show({ form: "tablet" });
+    await act(async () => {});
+    shown.show({ form: "desktop" });
+    act(() => shown.api.removePanel(shown.api.getPanel(CHAT)!));
+    shown.show({ form: "tablet" });
+    expect(shown.api.getPanel(CHAT)).toBeUndefined();
+    expect(shown.api.getPanel(OTHER_CHAT)).toBeDefined();
+  });
+
+  it("固定した進捗は、形を替えても固定したまま", async () => {
+    const shown = open("desktop");
+    await act(async () => {});
+    shown.pin();
+    shown.show({ form: "tablet" });
+    expect(shown.isPinned()).toBe(true);
+  });
+
+  it("問い合わせの欄にあったフォーカスは、どちらの形でも同じ欄に残す", () => {
+    const shown = open("desktop");
+    shown.show({ waiting: true });
+    act(() => shown.api.getPanel("waiting")!.api.setActive());
+    // 選んでいないタブの中身は文書の外にあるので、選んだ後に探す
+    const field = document.querySelector<HTMLInputElement>('[name="answer"]')!;
+    act(() => field.focus());
+    for (const form of ["tablet", "desktop"] as const) {
+      shown.show({ form, waiting: true });
+      expect(document.activeElement, form).toBe(field);
+      expect(shown.api.activePanel?.id, form).toBe("waiting");
+    }
+  });
+
+  it("会話にあったフォーカスは、作り直した同じ会話の本文へ移す", () => {
+    const shown = open("desktop");
+    const main = () => shown.api.getPanel(CHAT)!.group.element.querySelector("main")!;
+    act(() => main().focus());
+    for (const form of ["tablet", "desktop"] as const) {
+      shown.show({ form });
+      expect(document.activeElement, form).toBe(main());
+    }
   });
 });

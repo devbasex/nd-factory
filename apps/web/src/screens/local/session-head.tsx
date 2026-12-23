@@ -9,6 +9,7 @@ import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
@@ -176,6 +177,9 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   const label = nameLabel(data, i18n);
   const narrow = useMedia(NARROW_MEDIA);
   const [terminal, setTerminal] = useState(false);
+  const [github, setGithub] = useState(false);
+  // GitHub への書き込みの依頼は、ミッションのセッションだけにある
+  const githubProps = container?.consultation?.mission === true ? { client, io, machineId: session.machine_id, sessionId: container.session_id, returnTo: sessionPath(session) } : null;
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
@@ -210,6 +214,15 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
                   >
                     {t("local.session.terminal")}
                   </MenuItem>
+                  {githubProps === null ? null : (
+                    <GithubMenuItem
+                      {...githubProps}
+                      onSelect={() => {
+                        close();
+                        setGithub(true);
+                      }}
+                    />
+                  )}
                 </MenuGroup>
                 {control === null ? null : (
                   <ForceMode control={control}>
@@ -230,6 +243,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
       </div>
       {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
       {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
+      {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>
   );
