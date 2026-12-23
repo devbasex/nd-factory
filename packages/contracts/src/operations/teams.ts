@@ -10,7 +10,7 @@ import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F3: チーム・席・招待（受け持つ子 #4）。
-// 画面 R9 が読み書きする操作の最初の形は #28 が書く
+// R9 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
@@ -22,7 +22,7 @@ const email = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 // 1 人だけのチーム（仕事のリポジトリを登録する、人を招けないチーム）の印。ほかのチームは持たない
 const solo = z.literal(true).optional();
 
-// 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
+// 自分が席を持つチームの一覧。枠の場所の一覧と、フロントへ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
 const teamListRow = z.strictObject({
   team_id: idOf("team"),
@@ -32,7 +32,7 @@ const teamListRow = z.strictObject({
 });
 type TeamListRow = z.infer<typeof teamListRow>;
 
-// チームの 1 件（R9 の名前）。rows/teams.ts のチームの行のうち、画面が読む項目
+// チームの 1 件（R9 の名前）。rows/teams.ts のチームの行のうち、フロントが読む項目
 const teamDetail = z.strictObject({
   team_id: idOf("team"),
   name: teamName,
@@ -47,7 +47,7 @@ type TeamDetail = z.infer<typeof teamDetail>;
 const seatListRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
-  // サインインのアカウントの表示。持ち主が読むときだけ、呼び名の無い席に入る（users-and-teams.md の「画面の決まり」）
+  // サインインのアカウントの表示。持ち主が読むときだけ、呼び名の無い席に入る（users-and-teams.md の「フロントの決まり」）
   account_label: z.string().min(1).max(254).optional(),
   role: seatRole,
   added_at: at,
@@ -234,7 +234,7 @@ export const TEAM_OPERATIONS = [
     reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id, version: 2 })], edge: [] },
   }),
-  // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("seats.delete", ["F3"], "seats.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, SEAT_KEY),
@@ -244,7 +244,7 @@ export const TEAM_OPERATIONS = [
     examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
   }),
   // 自分の席を外す（チームから抜ける）。メンバーも呼べる。最後の持ち主は抜けられない（last_owner）。
-  // 抜けたチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 抜けたチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("seats.leave", ["F3"], "teams.list", {}, {
     item: z.strictObject({ team_id: idOf("team") }),
     sameTarget: ["team_id"],
@@ -253,7 +253,7 @@ export const TEAM_OPERATIONS = [
     examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
   }),
   // チームを消す（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。チームの行と席を消し、残りの行（招待など）は定期ジョブが消す。
-  // 割り当てたプロジェクトが残る間は断る。消したチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 割り当てたプロジェクトが残る間は断る。消したチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("teams.delete", ["F3"], "teams.get", OWNER_ONLY, {
     item: z.strictObject({ team_id: idOf("team"), version }),
     sameTarget: ["team_id"],

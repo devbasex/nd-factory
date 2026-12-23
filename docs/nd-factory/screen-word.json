@@ -2914,61 +2914,49 @@
     "packages/contracts/generated/dummy/approvals.get.json": {
       "lines": 70,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/approvals.list.json": {
       "lines": 4,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/documents.get.json": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/documents.list.json": {
       "lines": 3,
       "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/generated/dummy/documents.search.json": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/issue_candidates.list.json": {
       "lines": 6,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/organizer_messages.list.json": {
       "lines": 4,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/organizers.get.json": {
       "lines": 5,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/generated/dummy/organizers.list.json": {
       "lines": 8,
       "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/scripts/git-version.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/src/allowed-domain.ts": {
@@ -3020,111 +3008,28 @@
       ]
     },
     "packages/contracts/src/operations/decisions.ts": {
-      "lines": 9,
+      "lines": 6,
       "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/delegations.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "packages/contracts/src/operations/documents.ts": {
-      "lines": 5,
+      "lines": 3,
       "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/index.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/local.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/machine-endpoint.ts": {
-      "lines": 17,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/machine-registrations.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/machines.ts": {
-      "lines": 6,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/ndf-auths.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/ndf-settings.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/notices.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/src/operations/organizers.ts": {
-      "lines": 8,
+      "lines": 4,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/src/operations/projects.ts": {
-      "lines": 11,
+      "lines": 2,
       "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/samples.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/session-containers.ts": {
-      "lines": 9,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/teams.ts": {
-      "lines": 7,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/usage.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/operations/users.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/src/queue-failures.ts": {
@@ -3314,24 +3219,6 @@
       ]
     },
     "packages/contracts/src/wording.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/test/allowed-domain.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/test/artifacts.test.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/test/secret-tools.test.ts": {
       "lines": 1,
       "reasons": [
         "pending"

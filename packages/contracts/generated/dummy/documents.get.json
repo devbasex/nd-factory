@@ -9,7 +9,7 @@
         "commit": "0123456789abcdef0123456789abcdef01234567",
         "path": "docs/design.md",
         "format": "markdown",
-        "text": "# acme-web の設計\n\nnd-factory の画面で読む見本の文書である。\n\n## 流れ\n\n```mermaid\nflowchart LR\n  A[要求] --> B[設計] --> C[実装]\n```\n\n## 決めたこと\n\n| 問い | 決めたこと |\n| --- | --- |\n| どこから読むか | リポジトリ[^1] |\n\n詳しくは [API](detail/api.md) にある。\n\n[^1]: 既定のブランチの `docs` から読む。\n"
+        "text": "# acme-web の設計\n\nnd-factory のフロントで読む見本の文書である。\n\n## 流れ\n\n```mermaid\nflowchart LR\n  A[要求] --> B[設計] --> C[実装]\n```\n\n## 決めたこと\n\n| 問い | 決めたこと |\n| --- | --- |\n| どこから読むか | リポジトリ[^1] |\n\n詳しくは [API](detail/api.md) にある。\n\n[^1]: 既定のブランチの `docs` から読む。\n"
       }
     },
     {

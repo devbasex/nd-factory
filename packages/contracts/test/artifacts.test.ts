@@ -793,7 +793,7 @@ function rebasedItem(schemas: ReturnType<typeof buildOperationSchemas>, name: st
 }
 
 describe("checkExamples の役割別・プロジェクト別・書いた後の見本", () => {
-  it("画面のテスト用の操作は問題 0", () => {
+  it("フロントのテスト用の操作は問題 0", () => {
     expect(checkExamples(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });
 
@@ -896,7 +896,7 @@ describe("checkAfter", () => {
   const withAfter = (after: Record<string, unknown>) =>
     defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: after as never } });
 
-  it("画面のテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
+  it("フロントのテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
     expect(answers.length).toBeGreaterThan(1);
     expect(checkAfter(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });

@@ -9,7 +9,7 @@ import { LAST_SAAS_OWNER } from "./saas.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
-// 画面 R14 が読み書きする操作の最初の形は #28 が書く
+// R14 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const idp = z.enum(["google", "github"]);
@@ -23,16 +23,16 @@ const loginRow = z.strictObject({
   // 今のセッションのサインインに使ったログイン。外すのは起動の組み立ての入口（unlinkCurrent）が持つ
   is_current: z.boolean(),
   bound_auth_time: at,
-  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真なら画面は改めて解除する操作へ導く（#106 の決定 3）
+  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真ならフロントは改めて解除する操作へ導く（#106 の決定 3）
   delete_pending: z.boolean(),
 });
 
-// 自分の利用者の行。呼び名は 0〜32 字（画面 R14 の行）で、空は未設定
+// 自分の利用者の行。呼び名は 0〜32 字（R14 のページの行）で、空は未設定
 const selfRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
-  // 対話の言語。選んでいなければ画面の表示の言語（locale）を返す
+  // 対話の言語。選んでいなければフロントの表示の言語（locale）を返す
   conversation_language: conversationLanguage,
   time_zone: z.string().min(1).max(64),
   // フロントの配色テーマ。選んでいなければ standard を返す
@@ -114,7 +114,7 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 
 export const USER_OPERATIONS = [
   // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
-  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、画面が案内を出す（#720）
+  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、フロントが案内を出す（#720）
   human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
     item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",

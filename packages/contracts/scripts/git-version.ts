@@ -44,7 +44,7 @@ export function commitVersions(root: string, paths: readonly string[] = [], ref 
     .reverse();
 }
 
-/** サービス（画面と API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
+/** サービス（フロントと API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
 export function serviceVersion(root: string, ref = "HEAD"): string {
   const [newest] = commitVersions(root, [], ref);
   if (newest === undefined) throw new Error(`コミットが無いので、バージョンを決められない（${ref}）`);

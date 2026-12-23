@@ -8,12 +8,12 @@ import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F16・F20: 委任・操作の記録（受け持つ子 #11）。
-// 画面 R14 が読み書きする操作の最初の形は #28 が書く
+// R14 のページが読み書きする操作の最初の形は #28 が書く
 const { read, human } = ownedBy("#11");
 
 const kind = z.enum(["read", "run", "manage"]);
 
-// 委任の一覧の行（docs/nd-factory/detail/api.md の「委任」と、画面 R14 の委任の一覧の項目）。token は持たない
+// 委任の一覧の行（docs/nd-factory/detail/api.md の「委任」と、R14 のページの委任の一覧の項目）。token は持たない
 const delegationRow = z.strictObject({
   delegation_id: idOf("dlg"),
   client_name: z.string().min(1).max(64),
@@ -27,7 +27,7 @@ const delegationRow = z.strictObject({
 });
 type DelegationRow = z.infer<typeof delegationRow>;
 
-// 発行の入力欄。期限は 1 時間〜30 日の範囲から画面が選ばせる。範囲に「自分の手元のマシン」を選んだ委任（scope_local_machines が true）だけ、
+// 発行の入力欄。期限は 1 時間〜30 日の範囲からフロントが選ばせる。範囲に「自分の手元のマシン」を選んだ委任（scope_local_machines が true）だけ、
 // project_ids を空にできる。refinement は JSON Schema に出ないので、判別つきの union の 2 つの枝で書く
 const CREATE_COMMON = {
   client_name: z.string().min(1).max(64),
@@ -105,10 +105,10 @@ export const DELEGATION_OPERATIONS = [
   }),
 ] as const;
 
-// 操作の記録の入口（画面 R13 の入口の値）。runner は廃した受け口（#1204）で、その前の記録を読むために残す
+// 操作の記録の入口（R13 のページの入口の値）。runner は廃した受け口（#1204）で、その前の記録を読むために残す
 const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
 
-// 操作の記録の 1 行（画面 R13 の項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
+// 操作の記録の 1 行（R13 のページの項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
 // 秘密と個人情報の値は記録に無いので、行の形にも持たない（I9）。対象は操作の対象の ID
 const actor = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: z.string().max(32) }),
