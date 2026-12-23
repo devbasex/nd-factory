@@ -8,16 +8,16 @@ import { NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfSetti
 
 // ndf設定の、変更とリポジトリの変更の行
 
-// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
+// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。フロントから 1 つのキーずつ変える先でもある。
 // コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
 export const ndfPcFileScope = z.enum(["user", "pc"]);
 export type NdfPcFileScope = z.infer<typeof ndfPcFileScope>;
-// 画面から変えられるスコープ。リポジトリの変更は、まとめて Pull Request にする
+// フロントから変えられるスコープ。リポジトリの変更は、まとめて Pull Request にする
 export const ndfWritableScope = z.enum([...ndfPcFileScope.options, "repo"]);
 export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
-// 画面から書く値（値の JSON の文字列）の上限
+// フロントから書く値（値の JSON の文字列）の上限
 export const NDF_WRITTEN_VALUE_MAX = 1_000;
-// 画面に返す変更の数の上限（新しい順）
+// フロントに返す変更の数の上限（新しい順）
 export const NDF_CHANGES_SHOWN_MAX = 100;
 export const ndfWrittenValue = z.string().min(1).max(NDF_WRITTEN_VALUE_MAX);
 export const ndfWrittenSetting = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue });
@@ -36,9 +36,9 @@ export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): R
 
 // 変更 1 つの行。所有PC の変更は MACHINE#<マシン>、ユーザーの変更は USER#<利用者> の下の NDF_CHANGE#<変更の ID>。value が null なら削除。
 // place（見る場所）を持つ行は、廃止したコンテナのスコープの変更で、MACHINE#<マシン> の下の NDF_CHANGE_IN#<変更の ID> にある。新しくは作らず、
-// 残っている行は PC へ渡さずに取り消し、画面にも返さない（#1196）。期限で消えたら place を消す。
+// 残っている行は PC へ渡さずに取り消し、フロントにも返さない（#1196）。期限で消えたら place を消す。
 // pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC かコンテナの値が変わった・
-// failed PC かコンテナの NDF が断った・withdrawn 取り下げたか、後の変更に置き換えたか、コンテナが無くなった。expected は画面で見ていた値、current は断ったときの値。
+// failed PC かコンテナの NDF が断った・withdrawn 取り下げたか、後の変更に置き換えたか、コンテナが無くなった。expected はフロントで見ていた値、current は断ったときの値。
 // settings_version は、ユーザーの変更を保存した版
 export const ndfChangeState = z.enum(["pending", "handed", "applied", "conflict", "failed", "withdrawn"]);
 export type NdfChangeState = z.infer<typeof ndfChangeState>;
@@ -67,7 +67,7 @@ export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "
 
 // リポジトリの変更 1 回分の行（MACHINE#<マシン> / NDF_PULL#<変更の ID>）。まとめて 1 つの Pull Request にする。place は、値を見ていたセッション。
 // pending 渡す前・handed PC に渡した（結果待ち）・open Pull Request が開いている・merged マージした・closed マージせずに閉じた・unchanged 宛て先の値がもう同じ・
-// conflict 宛て先の値が画面で見ていた値と違う（conflicts に今の値）・failed 作れなかった・withdrawn 取り下げた。updated_at は、open の間は最後に GitHub で確かめた時刻
+// conflict 宛て先の値がフロントで見ていた値と違う（conflicts に今の値）・failed 作れなかった・withdrawn 取り下げた。updated_at は、open の間は最後に GitHub で確かめた時刻
 export const NDF_PULL_CHANGES_MAX = 50;
 export const ndfRepositoryChange = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: seenValue });
 export type NdfRepositoryChange = z.infer<typeof ndfRepositoryChange>;

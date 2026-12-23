@@ -55,7 +55,7 @@ export type ConsultationHandover = z.infer<typeof consultationHandover>;
 
 // ---- 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」） ----
 
-// 1 つの差分のファイルの数と、差分の本文の合計（UTF-8 のバイト）の上限。超えたら complete を偽にし、画面から push させない
+// 1 つの差分のファイルの数と、差分の本文の合計（UTF-8 のバイト）の上限。超えたら complete を偽にし、フロントから push させない
 export const CONSULTATION_DIFF_FILES_MAX = 100;
 export const CONSULTATION_DIFF_BYTES_MAX = 192 * 1024;
 /** 差分の本文の合計（UTF-8 のバイト）。nd ランタイムが切るときと、API が受けるときに数える */

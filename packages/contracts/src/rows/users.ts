@@ -21,7 +21,7 @@ export const userRow = overwriteRow(1, {
   login_count: z.int().min(1),
   display_name: z.string().max(32),
   language: languageTag.optional(),
-  // 対話の言語（セッションの AI が応答する言語）。選んでいなければ持たず、画面の表示の言語（language）に従う
+  // 対話の言語（セッションの AI が応答する言語）。選んでいなければ持たず、フロントの表示の言語（language）に従う
   conversation_language: conversationLanguage.optional(),
   time_zone: timeZone.optional(),
   // フロントの配色テーマ。選んでいなければ持たず、標準（standard）として返す
@@ -134,7 +134,7 @@ export const loginLinkState = z.enum(["open", "verified", "used"]);
 // login_links.create が open で無いときだけ書き、logins.create の交換の要素が open を条件に verified へ、確定の要素が結ぶのと同じトランザクションで used へ書き換える。
 // 上書き（決定 2 で version を持つ。状態の遷移の条件はハンドラーが読んだ行で照らし、確定の条件は読んだ version にする）。列の有無の決まり（code_verifier は open の間だけ・candidate_*（candidate_owner_id を含む）は verified の間だけ・
 // exchange_*・account_label は verified と used の間・used_idempotency_key・linked_* は used の間）は書き手（#4）が守る。
-// code_verifier はサーバーだけが持ち、画面へ返さずログに出さない。
+// code_verifier はサーバーだけが持ち、フロントへ返さずログに出さない。
 // expires_at は確定を受け付ける期限（作成から LOGIN_LINK_TTL_MS。書き換えで変えない）、expire_at は TTL（交換と確定がそれぞれ延ばす）
 export const loginLinkRow = overwriteRow(1, {
   link_id: uuid,

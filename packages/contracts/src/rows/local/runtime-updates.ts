@@ -3,7 +3,7 @@ import { utcDateTime } from "../../values.ts";
 
 // nd ランタイムの更新の様子
 
-// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）の段階。requested は持ち主がフロントで求めてまだ PC が始めていない、
 // fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
 export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
 export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;

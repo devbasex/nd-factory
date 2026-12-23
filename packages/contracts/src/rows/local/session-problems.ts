@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // セッションのコンテナの失敗の理由
 
-// 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
+// 失敗の種類。フロントは、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
   "team_not_enabled",
   "docker_unavailable",

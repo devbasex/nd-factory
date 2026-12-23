@@ -16,11 +16,11 @@ import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalate
 // 1 台のマシンに作れるセッションのコンテナの数の上限
 export const SESSION_CONTAINERS_MAX = 64;
 
-// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。画面から始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
+// セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。フロントから始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
 // failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
-// 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
+// 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（session-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
 // sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
@@ -55,7 +55,7 @@ export const stopLeft = z.strictObject({
 });
 export type StopLeft = z.infer<typeof stopLeft>;
 
-// セッションの名前。画面で決め、一覧と会話の見出しに出す
+// セッションの名前。フロントで決め、一覧と会話の見出しに出す
 export const SESSION_NAME_MAX = 64;
 export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 

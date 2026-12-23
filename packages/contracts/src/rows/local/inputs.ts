@@ -8,10 +8,10 @@ import { ownerName, storedContainerId } from "./shared.ts";
 
 // 手元の入力の行
 
-// 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
+// 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。フロントから送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
 // 応答の停止は取り下げられず、pending から delivered（止めた）か failed（もう終わっていた）へ直に移る。
-// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、画面で消すと failed から withdrawn に移る
+// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、フロントで消すと failed から withdrawn に移る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
 // 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
@@ -24,7 +24,7 @@ export const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image
 export const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
 export const INPUT_IMAGES_MAX = 5;
 export const INPUT_IMAGES_BYTES_MAX = 20 * 1024 * 1024;
-// 縦横の上限（px）。画面だけが見る（サーバーは画像を開かない）
+// 縦横の上限（px）。フロントだけが見る（サーバーは画像を開かない）
 export const INPUT_IMAGE_EDGE_MAX = 8_000;
 // 画像 1 枚。ID はサーバーが決め、利用者の付けたファイル名は持たない。sha256 は nd ランタイムが取った画像と照らす
 export const inputImageFacts = { type: z.enum(INPUT_IMAGE_TYPES), bytes: z.int().min(1).max(INPUT_IMAGE_BYTES_MAX), sha256: sha256Hex };

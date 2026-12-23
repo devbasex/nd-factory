@@ -20,7 +20,7 @@ export const ndfSettingKey = z.string().min(1).max(200);
 const ndfSettingWord = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 const ndfSettingPath = z.string().min(1).max(300).nullable();
 
-// 画面から値を入れられるキーの形（NDF の定義の JSON Schema のうち、1 つの欄で表せるもの）。ほかの語を使う定義には付けず、変えられないキーとして扱う
+// フロントから値を入れられるキーの形（NDF の定義の JSON Schema のうち、1 つの欄で表せるもの）。ほかの語を使う定義には付けず、変えられないキーとして扱う
 export const ndfSettingRule = z.strictObject({
   type: z.enum(["string", "integer", "number", "boolean"]),
   enum: z.array(z.union([z.string().max(200), z.number()])).min(1).max(100).optional(),
@@ -34,8 +34,8 @@ export const ndfSettingRule = z.strictObject({
 });
 export type NdfSettingRule = z.infer<typeof ndfSettingRule>;
 
-// キーの定義（`ndf settings schema`）のうち、画面が使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）。
-// settable は NDF がコマンドからの書き込みを受けるか、managed は別の画面で決めるので ndf設定では変えないこと。rule とこの 2 つを付けない前の nd ランタイムのキーは、変えられない
+// キーの定義（`ndf settings schema`）のうち、フロントが使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）。
+// settable は NDF がコマンドからの書き込みを受けるか、managed は別のページで決めるので ndf設定では変えないこと。rule とこの 2 つを付けない前の nd ランタイムのキーは、変えられない
 export const ndfSettingDefinition = z.strictObject({
   key: ndfSettingKey,
   description: z.string().max(NDF_SETTING_TEXT_MAX),
@@ -102,7 +102,7 @@ export const ndfSchemaRow = overwriteRow(1, { machine_id: idOf("mch"), digest: s
 export type NdfSchemaRow = z.infer<typeof ndfSchemaRow>;
 export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_SCHEMA#${row.digest}` });
 
-// 持ち主が ndf設定の画面で見ている場所と、最後に読んだ時刻の行（MACHINE#<マシン> / NDF_VIEW）。見ている間だけ、nd ランタイムに読み直しを頼む
+// 持ち主が ndf設定のページで見ている場所と、最後に読んだ時刻の行（MACHINE#<マシン> / NDF_VIEW）。見ている間だけ、nd ランタイムに読み直しを頼む
 export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
