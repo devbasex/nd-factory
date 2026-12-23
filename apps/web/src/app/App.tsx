@@ -765,7 +765,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           side={paned ? choice.side : null}
         />
       }
-      waiting={<WaitingLink items={feed.bell} />}
+      waiting={<WaitingLink items={feed.bell} side={paned ? choice.side : null} />}
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned ? null : account}
       side={

@@ -531,10 +531,11 @@ test("どのページからも 1 回で一覧を開け、件数が見える", as
     await expect(entry(page), path).toHaveCount(1);
     await expect(entry(page).locator("[data-count]"), path).toHaveText("2");
     await expect(entry(page), path).toBeInViewport();
+    // 640 px 以上ではサイドバーに、640 px 未満では 1 つのページに出す
+    const paned = page.viewportSize()!.width >= 640;
     await entry(page).click();
-    await expect(page, path).toHaveURL("/approvals");
-    await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
-    await expect(rows(page)).toHaveCount(2);
+    if (!paned) await expect(page, path).toHaveURL("/approvals");
+    await expect((paned ? page.locator(".nd-side-approvals") : page.locator("main")).locator('[data-section="waiting"] [data-row]'), path).toHaveCount(2);
   }
 });
 
@@ -604,7 +605,7 @@ test("PC で許していない開発コンテナの質問は、件数にも一�
   await expect(page.locator(".nd-composer")).toHaveCount(0);
   await expect(page.locator(".nd-local-top")).not.toContainText("要対応");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  await entry(page).click();
+  await page.goto("/approvals");
   await expect(page.locator('main [data-state="empty"]')).toBeVisible();
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   world.machine["dev_container_input"] = true;
