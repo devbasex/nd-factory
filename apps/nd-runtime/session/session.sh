@@ -9,6 +9,18 @@ relay=${ND_RELAY:-/nd-relay}
 secrets=${ND_SECRETS:-/run/nd-secrets}
 fail() { echo "$2" >&2; exit "$1"; }
 clone_dir() { echo "$work/${1##*/}"; }
+# コンテナの起動のたびに nd ランタイムが置く、イメージの版の配布物
+image_runtime=${ND_IMAGE_RUNTIME:-/opt/nd-session/nd-runtime.mjs}
+# nd ランタイムの配布物のコマンドを打つ。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。
+# 写しが無いか、壊れていて版を答えなければ、イメージの版を使う。中身の無い写しは何もせずに終了コード 0 で終わるので、終了コードでは見分けない
+# （docs/nd-factory/detail/machine-conversations.md の「壊れた写しからの戻り」）
+run_runtime() {
+  local runtime
+  for runtime in "$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs" "$image_runtime"; do
+    [ -z "$(node "$runtime" --version 2> /dev/null < /dev/null)" ] || exec node "$runtime" "$@"
+  done
+  fail 1 "$1 を実行できません。コンテナの中の nd ランタイムの写しと、イメージの版（$image_runtime）のどちらも動きません。セッションを再起動してください"
+}
 wrapper=session
 # 入っている NDF が受ける `ndf supervisor` の名前。12.4.0 より前の版は queue だけを知り、知らない名前には何もせずに終了コード 2 を返す
 supervisor_name() {
@@ -1084,20 +1096,21 @@ EOF
   ;;
 
 # root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
-# hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しがまだ無ければ、イメージの版を使う
+# 下の runtime の手順から打つ
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
   # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）と `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）も、同じ場所に同じ形で置く
   for name in nd-approvals nd-secret-transfer nd-storage; do
     entry=${approvals%/*}/$name
-    cat > "$entry.new" << EOF
-#!/bin/sh
-runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
-[ -f "\$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
-exec node "\$runtime" $name "\$@"
-EOF
+    printf '#!/bin/sh\nexec bash "%s" runtime %s "$@"\n' "$0" "$name" > "$entry.new"
     chmod 755 "$entry.new" && mv -f "$entry.new" "$entry" || exit 1
   done
+  ;;
+
+# コンテナの中の入口（nd-doc・nd-approvals など）が、nd ランタイムの配布物のコマンド $2 を打つ
+runtime)
+  shift
+  run_runtime "$@"
   ;;
 
 # root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。
@@ -1291,7 +1304,7 @@ start)
   printf '%s\n' "$id" > "$HOME/.config/nd-relay/container-id"
   # アカウントの置き場は同じ PC のセッションで共有するので、アカウントの projects は自分の置き場へのリンクにしない
   ND_RELAY_SHARED_ACCOUNTS=1 sh /opt/nd-session/nd-relay-container-setup.sh > /dev/null
-  node /opt/nd-session/nd-runtime.mjs hook-install > /dev/null
+  node "$image_runtime" hook-install > /dev/null
 
   # 端末の画面。中身（メールアドレスなど）は標準エラーへ出さない。失敗の理由としてサービスへ送られる
   screen() { tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null || true; }
@@ -1516,20 +1529,15 @@ unsaved)
   ;;
 # エディターのファイルの操作（docs/nd-factory/detail/session-editor-files.md）。nd ランタイムがエディターの接続ごとに
 # docker exec -i で 1 本だけ打ち、リポジトリ $2 の作業場所の一覧・読む・書く・検索・変わった知らせを、標準入出力の 1 行 1 つの JSON でやり取りする。
-# hook と同じ写しを先に使い、写しがまだ無ければ、イメージの版を使う
 editor-files)
-  runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
-  [ -f "$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
-  exec node "$runtime" editor-files "$(clone_dir "${2:?}")"
+  run_runtime editor-files "$(clone_dir "${2:?}")"
   ;;
 
 # GitHub の仲立ちの受け口（docs/nd-factory/detail/work-repository.md の「GitHub の仲立ち」）。nd ランタイムがミッションのセッションに docker exec -i で 1 本だけ打つ。
 # 受けた git と gh の要求を標準入出力で nd ランタイムへ渡すだけで、GitHub のログインも規則も持たない
 github-gate)
-  runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
-  [ -f "$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
   mkdir -p "$work/.nd/run"
-  exec node "$runtime" github-gate
+  run_runtime github-gate
   ;;
 
 # 一時のコンテナで、マシンの GitHub のログインを標準出力へ書く。nd ランタイムだけがパイプで受け、セッションのコンテナでは打たない
