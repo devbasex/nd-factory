@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 import { closePanel, panelToggle } from "./support/panel.ts";
 
-// 補助パネルの開閉と幅（docs/nd-factory/detail/web-screens.md の「補助パネル」、#955）
+// 補助パネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
 
 const DUMMY = "http://localhost:4174";
 const divider = (page: Page) => page.getByRole("separator", { name: "補助パネルの幅" });

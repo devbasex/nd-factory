@@ -21,7 +21,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { ResumeWaiting, StoppedWaiting } from "./waiting-run.tsx";
 
-// 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
+// 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
 
 type Client = RouteClient<"R16">;

@@ -23,7 +23,7 @@ export const sessionContainerState = z.enum(["preparing", "running", "stopping",
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
-// 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（session-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
+// 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（project-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
 // sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
 // 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
 export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "sidecar", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
@@ -93,7 +93,7 @@ export const sessionContainerRow = overwriteRow(1, {
   secrets_noticed: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る
   live_secrets: z.literal(true).optional(),
-  // 最後に始めたか再開したときに、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
+  // 最後に始めたか再開したときに、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),

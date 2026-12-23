@@ -26,7 +26,7 @@ import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
-// R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
+// R18 サインイン直後のセットアップ（web-settings.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
 // チームの作成・GitHub App の導入（戻ると R18 へ戻り、接続まで済ませる）・PC の登録・最初のセッションは、R18 の中で済ませる。
 // 部品は設定と同じものを使い、同じ項目を 2 通りに作らない。NDF の認証だけは設定の続けて許可（R14）へ移り、そろうと R18 へ戻る
 

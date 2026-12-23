@@ -20,7 +20,7 @@ import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
 import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
-// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。フロントが登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
+// コマンド 1 つの登録（machine-setup.md の「コマンド 1 つの登録」）。フロントが登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
 // 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
 // 登録コードと確認コードは要約値だけを持ち、ログに出さない
 

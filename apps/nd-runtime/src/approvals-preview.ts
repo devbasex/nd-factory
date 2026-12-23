@@ -11,7 +11,7 @@ import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovalsOr, typ
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
-// セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
+// セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-claude.md の「承認の行を確かめる」）。
 // nd ランタイムがこのコンテナからフロントへ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
 // サーバーの側の重ね合わせとフロントの描き方は、ここでは見えない
 

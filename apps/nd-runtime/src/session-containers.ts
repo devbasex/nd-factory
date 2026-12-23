@@ -92,7 +92,7 @@ const SESSION_USER = "node";
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
 export const REPOSITORY_LABEL = `${LABEL}.repository`;
-/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
+/** プロジェクトのイメージの起動の確かめ（project-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
@@ -296,12 +296,12 @@ export type SessionManager = {
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/session-containers.md の「短いセッション ID」）。
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/session-claude.md の「短いセッション ID」）。
    * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。
+   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
    * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。
    * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
    */
@@ -790,7 +790,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  // ---- プロジェクトのイメージ（session-images.md の「プロジェクトのイメージ」） ----
+  // ---- プロジェクトのイメージ（project-images.md の「プロジェクトのイメージ」） ----
 
   /**
    * 主リポジトリ `repository` の宛て先のブランチの .ndf/session.Dockerfile を、GitHub のログインだけを渡した一時のコンテナで読む。
@@ -1497,7 +1497,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /**
    * 今あるコンテナ。シークレットの置き場か相談のラベルが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
-   * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（session-images.md の「動いているセッション」）
+   * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（project-images.md の「動いているセッション」）
    */
   const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
     const found = await inspectContainer(names.container, i.session_id);

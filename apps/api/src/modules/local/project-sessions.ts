@@ -10,7 +10,7 @@ import { readTeamSeats } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { stopWrites } from "./containers.ts";
 
-// プロジェクトのセッション。割り当てを移す操作と、プロジェクトを永久にアーカイブする操作が使う（docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」）
+// プロジェクトのセッション。割り当てを移す操作と、プロジェクトを永久にアーカイブする操作が使う（docs/nd-factory/detail/projects.md の「割り当てを変える流れ」）
 
 const ACTIVE: ReadonlySet<SessionContainerRow["state"]> = new Set(["preparing", "resuming", "running", "stopping", "deleting"]);
 

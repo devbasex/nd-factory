@@ -3,7 +3,7 @@ import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { hiddenFocus, overflowingLabels } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
+// 枠の動き（docs/nd-factory/detail/web-navigation.md の「ナビゲーション」と web-ui.md の「端末の幅」）。
 // キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
 
 const DUMMY = "http://localhost:4174";

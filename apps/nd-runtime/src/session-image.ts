@@ -101,7 +101,7 @@ export function sessionBuildArgs(context: string, tags: { readonly base: string;
   };
 }
 
-// ---- プロジェクトのイメージ（session-images.md の「プロジェクトのイメージ」） ----
+// ---- プロジェクトのイメージ（project-images.md の「プロジェクトのイメージ」） ----
 
 /** プロジェクトのイメージの名前。nd ランタイムだけが付け、片付けでは、この名前のタグのうち今のものでも使われているものでもないものを消す */
 export const PROJECT_IMAGE_NAME = "nd-project";

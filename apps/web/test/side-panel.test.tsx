@@ -5,7 +5,7 @@ import { PANEL_WIDTH_KEY, usePanelWidth } from "../src/screens/local/panel-width
 import { type PanelKind, panelTabs, SidePanel, withSeenPanel } from "../src/screens/local/side-panel.tsx";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 補助パネルの幅（docs/nd-factory/detail/web-screens.md の「補助パネル」）。並べ方と、会話の欄の下限は e2e/side-panel.spec.ts が見る
+// 補助パネルの幅（docs/nd-factory/detail/web-panels.md の「補助パネル」）。並べ方と、会話の欄の下限は e2e/side-panel.spec.ts が見る
 
 const DEFAULT = 360;
 const widthVar = () => document.documentElement.style.getPropertyValue("--nd-panel-width");

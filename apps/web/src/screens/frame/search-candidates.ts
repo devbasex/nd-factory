@@ -10,7 +10,7 @@ import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
 import { ME_ITEMS, TEAM_ITEMS } from "../settings/settings-index.ts";
 
-// 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
+// 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
 // 枠が読み終えた値か、端末の写しだけから作り、探すたびに API へ送らない
 
 /** 候補の種類。並べる順 */

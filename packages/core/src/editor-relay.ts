@@ -32,7 +32,7 @@ export const RELAY_KINDS = { files: 8 } as const;
 
 /**
  * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
- * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）
+ * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
  */
 export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null };
 /** ファイルを開いた作業場所。worktree は実行の作業場所、main はメインの作業場所 */

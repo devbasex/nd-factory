@@ -10,6 +10,7 @@ import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } fr
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
+import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
@@ -197,7 +198,7 @@ export const TABLES = defineTables([
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
   }),
   table("local", {
-    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・削除待ち・ストレージの見張り）が同居する。
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・設定の控えの状態・削除待ち・ストレージの見張り）が同居する。
     // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER、チームの削除待ちは PURGE_TEAM、ストレージの見張りは STORAGE_WATCH で見分ける）
     ttl: true,
     // local-sessions は手元の会話の行だけが載る索引。起動の時刻は、マシンの区切りでは会話の行だけが持つ（チャンクの行は載らない）
@@ -235,6 +236,7 @@ export const TABLES = defineTables([
       { name: "talk_view", skPattern: /^TALK_VIEW$/, codec: talkViewCodec, writes: "overwrite" },
       { name: "talk_chunk", skPattern: new RegExp(`^TALK#${ID}#${ID}#\\d{16}$`), codec: talkChunkCodec, writes: "append" },
       { name: "ndf_user_settings", skPattern: /^NDF_SETTINGS$/, codec: ndfUserSettingsCodec, writes: "overwrite" },
+      { name: "settings_backup", skPattern: /^SETTINGS_BACKUP$/, codec: settingsBackupCodec, writes: "overwrite" },
       { name: "ndf_user_receipt", skPattern: /^NDF_USER$/, codec: ndfUserReceiptCodec, writes: "overwrite" },
       { name: "ndf_change", skPattern: new RegExp(`^NDF_CHANGE(?:_IN)?#${ID}$`), codec: ndfChangeCodec, writes: "overwrite" },
       { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },

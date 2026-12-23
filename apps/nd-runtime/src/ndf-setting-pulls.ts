@@ -75,7 +75,7 @@ export function createNdfSettingPulls(deps: {
 
   const apply = async ({ change_id, team_id, repository, number, changes, dockerfile, prepare }: MachineNdfPull): Promise<Judged | null> => {
     if (!enabledTeams.includes(team_id)) return number === null ? failed("repo_not_allowed") : null;
-    // プロジェクトの Dockerfile は、組み立てる前と同じ守りの検査に通す（session-images.md の「守り」）
+    // プロジェクトの Dockerfile は、組み立てる前と同じ守りの検査に通す（project-images.md の「守り」）
     if (number === null && dockerfile?.content != null && sessionDockerfileViolations(dockerfile.content).length > 0) return failed("setting_refused", SESSION_DOCKERFILE_PATH);
     if (number === null && changes.length > 0) {
       const known = await definitions();

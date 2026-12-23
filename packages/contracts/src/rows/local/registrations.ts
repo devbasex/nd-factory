@@ -7,7 +7,7 @@ import { ownerName } from "./shared.ts";
 
 // マシンの登録と、止めたキーの行
 
-// コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。フロントが作り、期限の後に TTL で消える（machines.md の「コマンド 1 つの登録」）。
+// コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。フロントが作り、期限の後に TTL で消える（machine-setup.md の「コマンド 1 つの登録」）。
 // マシンの ID は作るときに決め、登録が終わればその ID でマシンの行を作る（更新では今のマシンの ID を existing_machine_id に持つ）。
 // 状態: 待っている waiting → 見つかった found → 登録した confirmed・更新した updated。断った declined・確認コードを 3 回違えた failed で閉じる。
 // 登録コードと確認コードは要約値だけを持つ
