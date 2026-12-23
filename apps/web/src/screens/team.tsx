@@ -41,7 +41,7 @@ import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
 // R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・受け入れ待ちの割り当て）・シークレット・利用量と上限・監査ログを
-// 項目に並べる（users-and-teams.md の「フロントの決まり」、web-screens.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
+// 項目に並べる（users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
 // 押すとヘッダーと同じ切り替えでチームを替え・作れる。選んでいるチームはヘッダーとそろえる。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
 // 表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。メンバーには操作を出さず読むだけ（決定 120）。
@@ -474,7 +474,7 @@ type TeamBodyProps = {
 };
 
 // 一番上の、開いているチームの名前と自分の役割。チームが 1 つでも出す。押すとヘッダーの切り替えと同じ部品で一覧を開き、
-// 末尾に「チームを作る」を置く（web-screens.md の「設定」）。開いているチームが枠の一覧に無ければ出さない
+// 末尾に「チームを作る」を置く（web-settings.md の「設定」）。開いているチームが枠の一覧に無ければ出さない
 function TeamPicker({ client, io, frame, teamId, onSelect }: Pick<TeamBodyProps, "client" | "io" | "frame" | "teamId"> & { onSelect: (teamId: string) => void }) {
   const { t } = useI18n();
   const teams = frame.teams;

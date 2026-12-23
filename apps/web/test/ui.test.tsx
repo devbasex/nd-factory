@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -341,6 +341,53 @@ describe("中身を出す部品", () => {
     expect(host.querySelector("label")?.htmlFor).toBe(input.id);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("処理できませんでした");
+  });
+
+  describe("秘密の値の欄", () => {
+    const eye = (host: HTMLElement) => host.querySelector<HTMLButtonElement>(".nd-field button")!;
+    const secret = (value: string, sending = false) => <TextField label="値" value={value} onChange={() => {}} secret={{ sending }} />;
+
+    it("目のボタンで見せて隠し、どちらの間も、ブラウザーに覚えさせず綴りの検査を切る", () => {
+      const { host } = render(secret("example-value"));
+      const input = host.querySelector("input")!;
+      const state = () => [input.type, eye(host).getAttribute("aria-label"), input.getAttribute("autocomplete"), input.getAttribute("spellcheck"), input.value];
+      const hidden = ["password", "入力した値を表示", "off", "false", "example-value"];
+      expect(state()).toEqual(hidden);
+      click(eye(host));
+      expect(state()).toEqual(["text", "入力した値を隠す", "off", "false", "example-value"]);
+      click(eye(host));
+      expect(state()).toEqual(hidden);
+    });
+
+    it("押してもフォームを送らず、欄のフォーカスとカーソルの位置を保つ", () => {
+      const submit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+      const { host } = render(<form onSubmit={submit}>{secret("example-value")}</form>);
+      const input = host.querySelector("input")!;
+      input.focus();
+      input.setSelectionRange(3, 5);
+      // 押し始めの既定の動き（フォーカスを移す）を止めている
+      expect(eye(host).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
+      click(eye(host));
+      expect(input.type).toBe("text");
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 5]);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("送り始めたら伏せ、送り終えて値が残っても伏せたままにする", () => {
+      const { host, rerender } = render(secret("example-value"));
+      click(eye(host));
+      rerender(secret("example-value", true));
+      expect(host.querySelector("input")!.type).toBe("password");
+      rerender(secret("example-value"));
+      expect(host.querySelector("input")!.type).toBe("password");
+    });
+
+    it("伏せる欄を TextField の外に直に書いていない", () => {
+      const src = join(import.meta.dirname, "../src");
+      const direct = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && /["'`]password["'`]/.test(readFileSync(join(src, file), "utf8")));
+      expect(direct).toEqual([join("ui", "text-field.tsx")]);
+    });
   });
 
   it("選択の欄はラベルと選択肢を持ち、押せなくできる", () => {

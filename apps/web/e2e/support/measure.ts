@@ -126,7 +126,7 @@ export async function recordTiming(
 }
 
 // 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
-// 640 px 以上の端末では 32 px、ほかは 44 px（web-foundation.md の「部品と見た目の決まり」）
+// 640 px 以上の端末では 32 px、ほかは 44 px（web-ui.md の「部品と見た目の決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const min = matchMedia("(min-width: 640px) and (not (any-pointer: coarse))").matches ? 32 : 44;

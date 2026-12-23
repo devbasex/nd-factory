@@ -92,7 +92,7 @@ export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${r
 
 // チームの中で、リポジトリをメイン（主）にしているプロジェクトの控え（TEAM#<チーム> / PRIMARY#<リポジトリ>）。上書き。
 // 並んだ作成と移しの受け入れを同じ行の条件で 1 つずつ通すための行で、主の正本はリポジトリの行。割り当てを外しても消さないので、
-// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/users-and-teams.md の「メインの重なり」）
+// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/projects.md の「メインの重なり」）
 export const primaryRepositoryRow = overwriteRow(1, {
   team_id: idOf("team"),
   github_repo: githubRepo,

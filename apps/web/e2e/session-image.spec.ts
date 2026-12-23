@@ -4,7 +4,7 @@ import { smallTargets } from "./support/measure.ts";
 import { signIn } from "./support/network.ts";
 import { CHANGE, changesOf, MACHINE, PROJECT, pull, SES, serveNdfSettings } from "./support/ndf-settings-world.ts";
 
-// プロジェクトの設定の「セッションのイメージ」（#1576。docs/nd-factory/detail/session-images.md の「編集のしかた」）。主リポジトリの .ndf/session.Dockerfile を、
+// プロジェクトの設定の「セッションのイメージ」（#1576。docs/nd-factory/detail/project-images.md の「編集のしかた」）。主リポジトリの .ndf/session.Dockerfile を、
 // ndf設定のリポジトリの変更と同じ経路で Pull Request にする。作り物の世界は ndf設定の e2e と同じ（PC 1 台・acme/web のセッション 1 つ）
 
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";

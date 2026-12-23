@@ -19,14 +19,14 @@ covers:
 ---
 # 横断の部品（core）
 
-どの機能でも同じように行うことを、業務の処理から切り離して持つ。時計・ID・ログ・条件つきの書き込み・冪等・操作の記録・外への通信・使える量の判定である。要求を受けて認証と認可を通す部分は [API の起点と認可](api.md) に、文書の形式と題の取り出し（`document-title.ts`）は [文書ビューア](documents.md) に、既存のプロジェクトへ渡す前の検査（`handover-check.ts`）は [ndf-home のリポジトリとテーマ](work-repository.md#既存のプロジェクトへ伝える) に、プロジェクトの Dockerfile の守りの検査（`session-dockerfile.ts`）は [セッションのイメージ](session-images.md#守り) にある。
+どの機能でも同じように行うことを、業務の処理から切り離して持つ。時計・ID・ログ・条件つきの書き込み・冪等・操作の記録・外への通信・使える量の判定である。要求を受けて認証と認可を通す部分は [API の起点と認可](api.md) に、文書の形式と題の取り出し（`document-title.ts`）は [文書ビューア](documents.md) に、既存のプロジェクトへ渡す前の検査（`handover-check.ts`）は [ndf-home のリポジトリとテーマ](work-repository.md#既存のプロジェクトへ伝える) に、プロジェクトの Dockerfile の守りの検査（`session-dockerfile.ts`）は [プロジェクトごとのイメージ](project-images.md#守り) にある。
 
 ## モジュールの構成
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。token の秘密の部分と確認コードの乱数もここで作る。[設定の控え](settings-backup.md#控えの状態) に書くサーバーの ID は、リポジトリに残るので、作った時刻の入らない UUIDv4 にする |
-| ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定は、[設定の控え](settings-backup.md#控えのファイル) の検査も使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く。同じ形で文を調べ、当たった形の名前と行だけを返す関数もあり、[`nd-doc`](session-containers.md#共有文書を出す) が公開の前に、[渡す前の検査](work-repository.md#既存のプロジェクトへ伝える) が秘密の形を探すのに使う |
+| ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定は、[設定の控え](settings-backup.md#控えのファイル) の検査も使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く。同じ形で文を調べ、当たった形の名前と行だけを返す関数もあり、[`nd-doc`](session-claude.md#共有文書を出す) が公開の前に、[渡す前の検査](work-repository.md#既存のプロジェクトへ伝える) が秘密の形を探すのに使う |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。例外は 3 つで、[ndf設定の変更](api.md#操作の記録) はスコープとキーを、[SaaS 管理の変更](saas-admin.md#操作の記録) は SaaS オーナーの足し外しとフラグの前と後の値を、[GitHub への書き込み](api.md#操作の記録) は宛先の数の ID・種類・結果を載せる。手元のマシンの主体には、依頼を捌いた会話の役（`conversation_role`。[返した者の見分け](decisions.md#バトラーに替える)）を添えることがある。要求の主体でなくサーバーが自分で決めて行ったこと（[同じ問いへ前の答えを送り直す](decisions.md#同じ問いへ前の答えを送り直す)）は主体 `system` で、運用者が起こす [導入の時の移行](saas-admin.md#導入の時の移行) は主体も入口も `migration` で残す |

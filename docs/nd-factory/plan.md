@@ -110,7 +110,7 @@
 
 ### 共有文書
 
-[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）は、承認が済み、[実装の Issue](shared-documents.md#実装の-issue-の案) を [#860](https://github.com/devbasex/nd-factory/issues/860)・[#861](https://github.com/devbasex/nd-factory/issues/861)・[#862](https://github.com/devbasex/nd-factory/issues/862)・[#863](https://github.com/devbasex/nd-factory/issues/863)・[#864](https://github.com/devbasex/nd-factory/issues/864) に分けた。[置き場を決める所](detail/users-and-teams.md#共有文書の置き場)（#860）と [URL で読む所](detail/documents.md#共有文書)（#861）と [セッションのコンテナから出す所](detail/session-containers.md#共有文書を出す)（#862）と [開発コンテナから出す所](detail/dev-containers.md#開発コンテナから共有文書を出す)（#863）と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす)（#864）ができ、artifact の代わりに使い始められる。チャットモードの不具合の修正を優先し、空いたスロットで流す。
+[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）は、承認が済み、[実装の Issue](shared-documents.md#実装の-issue-の案) を [#860](https://github.com/devbasex/nd-factory/issues/860)・[#861](https://github.com/devbasex/nd-factory/issues/861)・[#862](https://github.com/devbasex/nd-factory/issues/862)・[#863](https://github.com/devbasex/nd-factory/issues/863)・[#864](https://github.com/devbasex/nd-factory/issues/864) に分けた。[置き場を決める所](detail/projects.md#共有文書の置き場)（#860）と [URL で読む所](detail/documents.md#共有文書)（#861）と [セッションのコンテナから出す所](detail/session-claude.md#共有文書を出す)（#862）と [開発コンテナから出す所](detail/dev-containers.md#開発コンテナから共有文書を出す)（#863）と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす)（#864）ができ、artifact の代わりに使い始められる。チャットモードの不具合の修正を優先し、空いたスロットで流す。
 
 ## 波の決まり
 

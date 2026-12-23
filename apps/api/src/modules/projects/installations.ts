@@ -11,7 +11,7 @@ import { type GithubApp, GithubContentsError, type Installation } from "./github
 import type { ProjectModuleDeps } from "./index.ts";
 import { load, loadAll, type Loaded, loadProject, ownedTeam, personOf, repositoriesOf } from "./rows.ts";
 
-// GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+// GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。
 // ログには結果の種類だけを出す（認可コード・token・リポジトリの名前は出さない）
 
 // 取引の期限。GitHub で組織を選んで App を入れる間を含む

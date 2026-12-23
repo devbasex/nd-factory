@@ -89,7 +89,7 @@ describe("Pull Request にする変更", () => {
   });
 });
 
-// プロジェクトの Dockerfile（#1576。detail/session-images.md の「編集のしかた」）。リポジトリの変更と同じ行で PC へ渡す
+// プロジェクトの Dockerfile（#1576。detail/project-images.md の「編集のしかた」）。リポジトリの変更と同じ行で PC へ渡す
 describe("プロジェクトの Dockerfile", () => {
   const TEXT = "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
   const SEEN = "a".repeat(64);

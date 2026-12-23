@@ -454,7 +454,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
           value={entry.value}
           onChange={(value) => change(index, { value })}
           errorKey={errors.get(index)?.["value"]}
-          secret
+          secret={{ sending: busy }}
           multiline={kind === "file"}
         />
         {kind === "file" && entry.value !== "" ? <p className="nd-note">{t("screens.secrets.tools.size", { bytes: formatNumber(bytes, locale), max })}</p> : null}

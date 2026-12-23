@@ -19,7 +19,7 @@ export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
 
-// 会話の文に添える画像（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
+// 会話の文に添える画像（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
 // 種類と 1 枚の上限は Claude の API が受ける範囲に合わせる
 export const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;

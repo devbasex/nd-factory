@@ -621,15 +621,33 @@
       ]
     },
     "docs/nd-factory/detail/machine-inputs.md": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/machines.md": {
-      "lines": 9,
+    "docs/nd-factory/detail/machine-messages.md": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/machine-setup.md": {
+      "lines": 7,
       "reasons": [
         "physical"
+      ]
+    },
+    "docs/nd-factory/detail/machines.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/project-images.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/runner.md": {
@@ -644,7 +662,7 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/session-containers.md": {
+    "docs/nd-factory/detail/session-claude.md": {
       "lines": 2,
       "reasons": [
         "old_mark",
@@ -658,7 +676,7 @@
       ]
     },
     "docs/nd-factory/detail/session-images.md": {
-      "lines": 7,
+      "lines": 4,
       "reasons": [
         "other_product"
       ]
@@ -682,20 +700,39 @@
       ]
     },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
         "physical"
       ]
     },
-    "docs/nd-factory/detail/web-routes.md": {
-      "lines": 6,
+    "docs/nd-factory/detail/web-navigation.md": {
+      "lines": 4,
       "reasons": [
         "physical",
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/web-screens.md": {
-      "lines": 3,
+    "docs/nd-factory/detail/web-panels.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-routes.md": {
+      "lines": 2,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/web-settings.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-ui.md": {
+      "lines": 2,
       "reasons": [
         "physical"
       ]
