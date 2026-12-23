@@ -2,7 +2,7 @@ import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
-import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -1092,31 +1092,39 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       <Button onClick={isOpen ? unwiden : widen}>{t(isOpen ? "local.editor.narrow" : "local.editor.wide")}</Button>
     </span>
   );
-  // 補助パネル 1 つの中身。search は、そのパネルが指す中身の URL の後ろの値
-  const panelBody = (kind: PanelKind, search: string) => (
-    <KnownReposContext value={knownRepos}>
-      {kind === "approval" || kind === "question" || kind === "verification" ? (
-        <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
-      ) : kind === "queue" ? (
-        <QueuePanel
-          waiting={approvals.waiting}
-          queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} /> : null}
-        />
-      ) : kind === "editor" && container !== null ? (
+  const material = () => (
+    <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
+  );
+  // 補助パネルの種類ごとの中身。search は、そのパネルが指す中身の URL の後ろの値
+  const panelBodies: Readonly<Record<PanelKind, (search: string) => ReactNode>> = {
+    approval: material,
+    question: material,
+    verification: material,
+    queue: (search) => (
+      <QueuePanel
+        waiting={approvals.waiting}
+        queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} /> : null}
+      />
+    ),
+    editor: () =>
+      container === null ? null : (
         <Suspense fallback={null}>
           <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
-      ) : kind === "talk" ? (
-        // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
-        isSession ? <RunTalkBody key={new URLSearchParams(search).get("talk") ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={new URLSearchParams(search).get("talk")} search={search} halted={halted || beforeResume} nowMs={now} /> : null
-      ) : kind === "run" ? (
-        <RunPanel
-          waiting={approvals.waiting}
-          detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(search)} search={search} now={now} triage={queueRow ?? {}} /> : null}
-        />
-      ) : null}
-    </KnownReposContext>
-  );
+      ),
+    // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
+    talk: (search) => {
+      const talk = new URLSearchParams(search).get("talk");
+      return isSession ? <RunTalkBody key={talk ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={talk} search={search} halted={halted || beforeResume} nowMs={now} /> : null;
+    },
+    run: (search) => (
+      <RunPanel
+        waiting={approvals.waiting}
+        detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(search)} search={search} now={now} triage={queueRow ?? {}} /> : null}
+      />
+    ),
+  };
+  const panelBody = (kind: PanelKind, search: string) => <KnownReposContext value={knownRepos}>{panelBodies[kind](search)}</KnownReposContext>;
 
   return (
     <EditorOpenerContext value={editorOpener}>
