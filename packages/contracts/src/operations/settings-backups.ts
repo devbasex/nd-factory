@@ -11,10 +11,13 @@ import { one, PROJECT_A, uuid } from "./samples.ts";
 
 // F43: 本人の ndf-home の設定の控えと、このサーバーの今の設定との差分（docs/nd-factory/detail/settings-backup.md の「控えとの差分」）。読むだけで、何も書かない
 const { read } = ownedBy("#2120");
+// 止めた控えを、取り込んだ後に書き直すか、こちらで上書きするかを本人が選ぶ（同じ文書の「止めた控えの選び方」）
+const { human } = ownedBy("#2140");
 
-const file = z.enum(Object.keys(SETTINGS_BACKUP_PATHS) as [SettingsBackupFile, ...SettingsBackupFile[]]);
+export const settingsBackupFile = z.enum(Object.keys(SETTINGS_BACKUP_PATHS) as [SettingsBackupFile, ...SettingsBackupFile[]]);
 // index は、ファイルの items の中の位置（0 から）。応答の commit と合わせて、控えの項目 1 つを指す
-const index = z.int().min(0);
+export const settingsBackupIndex = z.int().min(0);
+const [file, index] = [settingsBackupFile, settingsBackupIndex];
 // このサーバーの今の値に、秘密の形などの控えに入れない文字が含まれるので、値を返さない
 const current_withheld = z.boolean();
 const { account, teams: team, projects, secrets } = SETTINGS_BACKUP_ITEMS;
@@ -39,7 +42,7 @@ const difference = z.discriminatedUnion("file", [
 ]);
 
 // 登録し直すシークレット。値は控えに無い。registered が真なら値は登録済みで、種類か渡し方だけが違う
-const secretToRegister = z.strictObject({
+export const secretToRegister = z.strictObject({
   index,
   ...secret.shape,
   holder: z.enum(["user", "team", "project"]),
@@ -89,18 +92,29 @@ const NORMAL: z.infer<typeof settingsBackup> = {
 // 控えは、委任の範囲の外のチーム・プロジェクト・シークレットの名前も含むので、委任には 403 でなく 404 を返す
 export const SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION = ["settings_backups.get"] as const;
 
+// 控えを読む操作の理由
+const READ_REASONS = [
+  FEATURE_DISABLED,
+  // GitHub で private と確かめられない（I38）
+  { code: "repository_not_private", status: 409, when: "always" },
+  { code: "documents_unreadable", status: 409, when: "always" },
+  { code: "github_rate_limited", status: 503, when: "always" },
+] as const;
+
+// 止めた控えを選ぶ 2 つの操作の形。commit は、本人が見た控えのコミット（settings_backups.get の応答の値）。止めた控えでないか、控えのコミットが違えば state_mismatch
+const CHOICE = {
+  item: z.strictObject({ project_id: idOf("prj"), commit: commitSha }),
+  result: okItem(z.strictObject({ project_id: idOf("prj") })),
+  sameTarget: ["project_id"] as const,
+  examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
+};
+
 export const SETTINGS_BACKUP_OPERATIONS = [
   read("settings_backups.get", ["F43"], {
     item: z.strictObject({ project_id: idOf("prj") }),
     result: okItem(settingsBackup),
     targetId: "project_id",
-    reasons: [
-      FEATURE_DISABLED,
-      // GitHub で private と確かめられない（I38）
-      { code: "repository_not_private", status: 409, when: "always" },
-      { code: "documents_unreadable", status: 409, when: "always" },
-      { code: "github_rate_limited", status: 503, when: "always" },
-    ],
+    reasons: READ_REASONS,
     examples: {
       normal: [one(NORMAL)],
       edge: [
@@ -115,4 +129,8 @@ export const SETTINGS_BACKUP_OPERATIONS = [
       ],
     },
   }),
+  // 取り込むを選び、取り込みの案の確定を終えた。控えに、まだ取り込んでいないものが残っていれば断る
+  human("settings_backups.complete_import", ["F43"], "settings_backups.get", { auditKeys: ["project_id"] }, { ...CHOICE, reasons: [...READ_REASONS, { code: "settings_backup_not_imported", status: 409, when: "always" }] }),
+  // こちらで上書きするを選んだ。控えにだけあるものは消える
+  human("settings_backups.overwrite", ["F43"], "settings_backups.get", { auditKeys: ["project_id"] }, { ...CHOICE, reasons: READ_REASONS }),
 ] as const;

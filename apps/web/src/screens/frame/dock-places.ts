@@ -72,17 +72,28 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   return keepsProgress(places, next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
+/** 承認待ちの一覧の場所。id があれば、その依頼の行を選ぶ */
+const listPlace = (id: string | null): Place => {
+  const [pathname, search] = (id === null ? waitingPath() : waitingPath(approvalKey(id))).split("?");
+  return { pathname: pathname!, search: search === undefined ? "" : `?${search}`, state: { stay: true }, key: "" };
+};
+
+/** サイドバーの承認待ちの一覧が読む場所。at（問い合わせのパネルか URL の場所）が材料を出していれば、その行を選ぶ。どの入口で開いた材料でも同じにする */
+export function sideListPlace(at: Place | null): Place {
+  if (at === null || dockKindOf(at) !== "waiting") return listPlace(null);
+  if (matchPath(routePath("R16"), at.pathname) !== null) return at;
+  return listPlace(matchPath(routePath("R6"), at.pathname)?.params["approvalId"] ?? new URLSearchParams(at.search).get("id"));
+}
+
 /** 会話 pathname を閉じたか見つからない後の場所。その会話の資料は一覧の同じ行に替え、固定は外す。next は、代わりに見る会話 @internal */
 export function withoutSession(places: DockPlaces, pathname: string, next: string | null): DockPlaces {
   const talk = places.talk === pathname ? next : places.talk;
   const { progress, waiting, editor } = places;
-  const id = new URLSearchParams(waiting?.search).get("id");
-  const list = (id === null ? waitingPath() : waitingPath(approvalKey(id))).split("?");
   return {
     ...places,
     talk,
     ...(progress?.pathname === pathname ? { progress: following(talk), pinned: false } : {}),
-    ...(waiting?.pathname === pathname ? { waiting: { pathname: list[0]!, search: list[1] === undefined ? "" : `?${list[1]}`, state: { stay: true }, key: "" } } : {}),
+    ...(waiting?.pathname === pathname ? { waiting: listPlace(new URLSearchParams(waiting.search).get("id")) } : {}),
     ...(editor?.pathname === pathname ? { editor: null } : {}),
   };
 }

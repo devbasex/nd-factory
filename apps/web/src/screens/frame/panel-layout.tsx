@@ -29,7 +29,7 @@ import { matchPath, useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
-import { SideSoon } from "../../ui/frame/frame-side.tsx";
+import { SideApprovals, SideSoon } from "../../ui/frame/frame-side.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
 import { chatPanelId, DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, SIDE_KINDS, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
@@ -75,7 +75,7 @@ function MovedSideSlot({ api }: IDockviewPanelProps) {
   const { hosts } = useContext(HostsContext)!;
   return (
     <div className="nd-side" data-kind={api.id}>
-      {api.id === "session" ? <HostSlot host={hosts.session} /> : <SideSoon />}
+      {api.id === "session" ? <HostSlot host={hosts.session} /> : api.id === "approvals" ? <SideApprovals host={hosts.approvals} /> : <SideSoon />}
     </div>
   );
 }
@@ -224,7 +224,7 @@ function DocumentListSlot({ api, containerApi, params }: IDockviewPanelProps<{ t
   );
 }
 
-const COMPONENTS: Record<PanelKindId, FunctionComponent<IDockviewPanelProps>> = { side: Slot, session: MovedSideSlot, workspace: MovedSideSlot, search: MovedSideSlot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, waiting: Slot, editor: Slot, settings: Slot };
+const COMPONENTS: Record<PanelKindId, FunctionComponent<IDockviewPanelProps>> = { side: Slot, session: MovedSideSlot, approvals: MovedSideSlot, workspace: MovedSideSlot, search: MovedSideSlot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, waiting: Slot, editor: Slot, settings: Slot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（サイドバーを畳む・動かした中身をサイドバーへ戻す・横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});

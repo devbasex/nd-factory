@@ -70,6 +70,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "secret_transfers.create",
   "setting_plans.list",
   "setting_plans.apply",
+  "setting_plans.import",
   "setting_plans.revert",
 ];
 
@@ -107,6 +108,8 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "themes.list",
   "themes.get",
   "settings_backups.get",
+  "settings_backups.complete_import",
+  "settings_backups.overwrite",
 ];
 // 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
 export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];

@@ -17,7 +17,8 @@ export const settingsBackupRow = overwriteRow(1, {
   // 控えのファイルに書く、このサーバーのランダムな ID。利用者ごとに作り、作った後は変えない
   server_id: uuid,
   state: settingsBackupState,
-  // 前に書いた控えの、書いた時刻を除いた中身の要約値とコミット。1 度も書いていなければ null
+  // 前に書いた控えの、書いた時刻を除いた中身の要約値とコミット。1 度も書いていなければ null。
+  // 止めた控えを書き直すと本人が選んだ後の commit は、本人が見た控えのコミット。どちらも、控えがここから変わっていなければ書いてよい
   digest: sha256Hex.nullable(),
   commit: commitSha.nullable(),
   // 最後に書いたか止めた Pull Request の番号。無ければ null

@@ -34,7 +34,9 @@ import documentsHistory from "@nd-factory/contracts/generated/dummy/documents.hi
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
 import themesGet from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import ndfHomesList from "@nd-factory/contracts/generated/dummy/ndf_homes.list.json";
+import settingsBackupsCompleteImport from "@nd-factory/contracts/generated/dummy/settings_backups.complete_import.json";
 import settingsBackupsGet from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
+import settingsBackupsOverwrite from "@nd-factory/contracts/generated/dummy/settings_backups.overwrite.json";
 import themesList from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import workRepositoriesCreate from "@nd-factory/contracts/generated/dummy/work_repositories.create.json";
 import workRepositoriesUpdate from "@nd-factory/contracts/generated/dummy/work_repositories.update.json";
@@ -62,6 +64,7 @@ import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scan
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
+import settingPlansImport from "@nd-factory/contracts/generated/dummy/setting_plans.import.json";
 import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
 import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
 import settingPlansRevert from "@nd-factory/contracts/generated/dummy/setting_plans.revert.json";
@@ -259,6 +262,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
   "settings_backups.get": settingsBackupsGet as DummyDoc,
+  "settings_backups.complete_import": settingsBackupsCompleteImport as DummyDoc,
+  "settings_backups.overwrite": settingsBackupsOverwrite as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "saas_users.get": saasUsersGet as DummyDoc,
   "saas_flags.list": saasFlagsList as DummyDoc,
@@ -331,6 +336,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secret_transfers.list": secretTransfersList as DummyDoc,
   "setting_plans.list": settingPlansList as DummyDoc,
   "setting_plans.apply": settingPlansApply as DummyDoc,
+  "setting_plans.import": settingPlansImport as DummyDoc,
   "setting_plans.revert": settingPlansRevert as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,

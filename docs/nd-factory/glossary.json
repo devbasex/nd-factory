@@ -1956,7 +1956,7 @@
     {
       "term": "シナリオ",
       "context": "project",
-      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ。`packages/contracts/data/scenarios/` に置く（#1691）",
+      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ。`packages/contracts/data/scenarios/` に置く。設定の定型の作業の手順書である「ミッションシナリオ」とは別のもの（#1691）",
       "source": "docs/nd-factory/onboarding.md"
     },
     {

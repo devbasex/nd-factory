@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { openChat } from "./support/mobile-screens.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { paneled } from "./support/panel.ts";
 
@@ -144,6 +145,8 @@ test.describe("左ペインを横に並べる幅", () => {
     await open(page);
     await icon(page, "セッション").focus();
     await page.keyboard.press("ArrowDown");
+    await expect(icon(page, "承認待ち・問い合わせ")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(icon(page, "作業場所")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
@@ -158,15 +161,16 @@ test.describe("左ペインを横に並べる幅", () => {
   test("アイコンに名前とツールチップがあり、どの中身でも明暗で axe の違反が無い", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
-    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label"), e.getAttribute("title")]));
+    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label") ?? e.querySelector(".nd-waiting-name")?.textContent, e.getAttribute("title")]));
     expect(names).toEqual([
       ["セッション", "セッション（Ctrl B で開閉）"],
+      ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
       ["作業場所", "作業場所"],
       ["検索", "検索"],
       ["新しいセッション", "新しいセッション"],
       ["設定", "設定"],
     ]);
-    for (const name of ["セッション", "作業場所"]) {
+    for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所"]) {
       if (name !== "セッション") await icon(page, name).click();
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -218,7 +222,7 @@ test.describe("左ペインを横に並べる幅", () => {
 test.describe("パネルを別の組へ動かせる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
-  const NAMES = { session: "セッション", workspace: "作業場所", search: "検索" } as const;
+  const NAMES = { session: "セッション", approvals: "承認待ち・問い合わせ", workspace: "作業場所", search: "検索" } as const;
   type Kind = keyof typeof NAMES;
   const KINDS = Object.keys(NAMES) as Kind[];
   // サイドバーの組は、いつも 1 つだけのタブ（data-layout-panel="side"）を持つ
@@ -258,9 +262,9 @@ test.describe("パネルを別の組へ動かせる幅", () => {
     // 会話の組の右に分かれ、サイドバーには残りの中身が出る
     await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
     expect((await groupOf(page, "session").boundingBox())!.x).toBeGreaterThan((await groupOf(page, "page").boundingBox())!.x);
-    await expect(tab(page)).toHaveText("作業場所");
-    await expect(side(page).getByText("これから作ります")).toBeVisible();
-    await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
+    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
+    await expect(side(page).locator('[data-section="waiting"]')).toBeVisible();
+    await expect(icon(page, "承認待ち・問い合わせ")).toHaveAttribute("aria-pressed", "true");
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "false");
     // 動かした中身のアイコンは、サイドバーを替えずにそのタブへフォーカスを移す。検索・コマンドでも同じ
     await icon(page, "セッション").click();
@@ -336,10 +340,10 @@ test.describe("パネルを別の組へ動かせる幅", () => {
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
-    await expect(tab(page)).toHaveText("作業場所");
+    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
   });
 
-  test("すべて動かすと「中身がありません」を出し、「サイドバーへ戻す」と「初めの配置に戻す」のどちらでも 3 つとも戻る", async ({ page }) => {
+  test("すべて動かすと「中身がありません」を出し、「サイドバーへ戻す」と「初めの配置に戻す」のどちらでもすべて戻る", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
     await detachAll(page);
@@ -409,16 +413,82 @@ test("スマートフォンの幅では、要対応のセッションがあっ�
   await expect(page.getByRole("option", { name: /サイドバー/ })).toHaveCount(0);
 });
 
-test("390 px ではアイコンの列を出さず、作業場所を選んで畳んだ値を覚えていても一覧と下端の帯を今のまま出す", async ({ page }) => {
-  test.skip(paned(page), "スマートフォンの幅だけで見る");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 3, side: { open: false, width: 300, kind: "workspace" } })));
-  await open(page);
-  await expect(sessions(page)).toBeVisible();
-  await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
-  await expect(soon(page)).toBeHidden();
-  await page.goto(`${DUMMY}/approvals`);
-  await expect(page.locator('[data-nav="list"]')).toBeVisible();
-  await expect(page.locator('[data-nav="new-session"]')).toBeVisible();
-  await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
+test.describe("390 px の下端の帯", () => {
+  test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const band = (page: Page, name: string) => page.locator(".nd-band").getByRole("link", { name, exact: true });
+  const add = (page: Page) => page.locator(".nd-band").getByRole("button", { name: "新しいセッション" });
+  const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+  test("アイコンの列が無く、下端の帯に「セッション」「作業場所」「新しいセッション」がある。作業場所を選んで畳んだ値を覚えていても一覧を出す", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 3, side: { open: false, width: 300, kind: "workspace" } })));
+    await open(page);
+    await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
+    for (const item of [band(page, "セッション"), band(page, "作業場所"), add(page)]) {
+      await expect(item).toBeVisible();
+      const box = (await item.boundingBox())!;
+      expect(box.y + box.height).toBe(844);
+    }
+    await expect(band(page, "セッション")).toHaveAttribute("aria-current", "page");
+    expect(await fits(page)).toBe(true);
+    // 会話などのほかのページでは、どの項目にも印を付けない
+    await page.goto(`${DUMMY}/approvals`);
+    await expect(band(page, "作業場所")).toBeVisible();
+    await expect(page.locator(".nd-band [aria-current]")).toHaveCount(0);
+    await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
+  });
+
+  test("「作業場所」を 1 つで開き、読み直しても残り、「セッション」で一覧へ戻る", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${DUMMY}/approvals`);
+    await band(page, "作業場所").click();
+    const opened = async () => {
+      await expect(page.getByRole("heading", { level: 1, name: "作業場所" })).toBeVisible();
+      await expect(page.locator("main").getByText("これから作ります")).toBeVisible();
+      await expect(sessions(page)).toBeHidden();
+      await expect(page.locator(".nd-band [aria-current]")).toHaveCount(1);
+      await expect(band(page, "作業場所")).toHaveAttribute("aria-current", "page");
+    };
+    await opened();
+    expect(await fits(page)).toBe(true);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await axe(page, colorScheme);
+    }
+    await page.reload();
+    await opened();
+    await band(page, "セッション").click();
+    await expect(sessions(page)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "作業場所" })).toHaveCount(0);
+    await expect(band(page, "セッション")).toHaveAttribute("aria-current", "page");
+    await expect(band(page, "作業場所")).not.toHaveAttribute("aria-current");
+  });
+
+  test("会話では、帯が入力欄に重ならず、横にはみ出さない。補助パネルを開いている間は隠す", async ({ page }) => {
+    await openChat(page);
+    const composer = page.locator(".nd-composer-box");
+    await expect(composer).toBeVisible();
+    const [field, item] = [(await composer.boundingBox())!, (await band(page, "作業場所").boundingBox())!];
+    expect(field.y + field.height).toBeLessThanOrEqual(item.y + 1);
+    expect(await fits(page)).toBe(true);
+    const url = new URL(page.url());
+    url.searchParams.set("panel", "queue");
+    await page.goto(url.href);
+    await expect(page.locator(".nd-panel")).toBeVisible();
+    for (const hidden of [band(page, "セッション"), band(page, "作業場所"), add(page)]) await expect(hidden).toBeHidden();
+  });
+
+  test("高さが低ければ、帯をヘッダーに並べ、横にはみ出さない", async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await open(page);
+    const header = (await page.locator(".nd-header").boundingBox())!;
+    for (const item of [band(page, "セッション"), band(page, "作業場所"), add(page)]) {
+      const box = (await item.boundingBox())!;
+      expect([box.width, box.height].every((size) => size >= 44)).toBe(true);
+      expect(box.y).toBeGreaterThanOrEqual(header.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(header.y + header.height);
+    }
+    expect(await fits(page)).toBe(true);
+  });
 });

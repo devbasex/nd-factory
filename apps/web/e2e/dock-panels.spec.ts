@@ -8,7 +8,7 @@ import { layoutTab, paneled } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、ベルから会話を見たまま開け、進捗がフォーカスした会話に合わせ、固定すると変わらない。
-// 1024 px 未満は、今の 1 つずつの形のまま
+// 1024 px 未満は、今の 1 つずつの形のまま。承認待ちの一覧は、640 px 以上のサイドバーにも出す（#2107）
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -48,6 +48,9 @@ function twoSessions(): LocalWorld {
     "session_queues.list": listOf([{ machine_id: MACHINE, session_id: CONTAINER, queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [], runs: [run] }, received_at: at }]),
     "approvals.list": listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])))),
     "notices.list": listOf([]),
+    // 件数は、チームとセッションのコンテナも読み終えてから決まる
+    "session_containers.list": listOf([]),
+    "teams.list": (sampleOf("teams.list") as { normal: unknown[] }).normal[0],
   };
   Object.defineProperty(world.replies, "approvals.get", {
     enumerable: true,
@@ -69,6 +72,10 @@ const rows = (page: Page) => page.locator('main [data-section="waiting"] [data-r
 const progressOf = (page: Page) => page.locator('[data-part="progress-of"]');
 const pin = (page: Page) => page.locator('[data-part="progress-pin"]');
 const listed = (page: Page, id: Id) => page.locator(`.nd-sessions [data-local-session="${id}"]`).getByRole("link");
+// アクティビティバーのアイコンと、サイドバー（か、動かした先のパネル）の承認待ちの一覧
+const waitingIcon = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true });
+const sideRows = (page: Page) => page.locator('.nd-side-approvals [data-section="waiting"] [data-row]');
+const MERGE_TITLE = "請求の API の本番へのマージ";
 const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-tab="chat"][data-layout-panel$="/${id}"]`);
 
 test.describe("会話の横にパネルが並ぶ幅", () => {
@@ -133,6 +140,22 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL(FIRST);
     await expect(layoutTab(page, "waiting")).toHaveCount(0);
     await expect(flow(page)).toContainText("発言 1");
+  });
+
+  test("一覧を別の組へ動かしても、アイコンでその組へ移り、行を押すと材料を問い合わせのパネルに出す", async ({ page }) => {
+    await open(page, FIRST);
+    await waitingIcon(page).click();
+    await expect(sideRows(page)).toHaveCount(OPEN.length);
+    const groupOf = (kind: string) => page.locator(`.dv-groupview:has([data-layout-panel="${kind}"])`);
+    await groupOf("side").locator(".nd-layout-menu > .nd-menu-button").click();
+    await groupOf("side").locator('[data-control="detach"]').click();
+    await expect(groupOf("approvals").locator(".nd-side-approvals [data-row]")).toHaveCount(OPEN.length);
+    await expect(page.locator("#side .nd-side-approvals")).toHaveCount(0);
+    await waitingIcon(page).click();
+    await expect(page.locator('.dv-tab:has([data-layout-panel="approvals"])')).toBeFocused();
+    await sideRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
+    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
+    await expect(sideRows(page)).toHaveCount(OPEN.length);
   });
 
   test("進捗はフォーカスした会話に合わせ、固定するとほかの会話へ移っても、読み直しても変わらない。固定を外すと今の会話に合わせる", async ({ page }) => {
@@ -219,6 +242,66 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL("/approvals");
     await expect(page.locator('.nd-panels [data-layout-tab="page"], .nd-panels [data-layout-tab="settings"]')).toHaveCount(0);
   });
+});
+
+test("アイコンで会話を見たまま承認待ちの一覧をサイドバーに出し、行を押すと材料を開く。もう一度押すと畳む", async ({ page }, testInfo) => {
+  const width = page.viewportSize()!.width;
+  test.skip(width < 640, "640 px 以上だけで見る");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, FIRST);
+  await expect(flow(page)).toContainText("発言 1");
+  // 件数は、ヘッダーのベルと同じ値
+  const bell = page.locator('.nd-header [data-nav="waiting"]');
+  await expect(bell.locator("[data-count]")).toHaveText(String(OPEN.length));
+  await expect(waitingIcon(page).locator("[data-count]")).toHaveText((await bell.locator("[data-count]").textContent())!);
+  await expect(waitingIcon(page)).toHaveAccessibleDescription(`承認待ち・問い合わせ 回答や対処を待っているもの ${OPEN.length} 件`);
+
+  await waitingIcon(page).click();
+  await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(sideRows(page)).toHaveCount(OPEN.length);
+  await expect(flow(page)).toBeVisible();
+  await expect(page).toHaveURL(FIRST);
+  // 行はサイドバーの幅で折り返し、横へはみ出さない
+  expect(await page.locator(".nd-side-approvals").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+
+  const row = sideRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link");
+  await row.click();
+  await expect(page).toHaveURL(`/approvals?item=approval%3A${IDS.approval}`);
+  await expect(page.locator("main [data-material]")).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(sideRows(page)).toHaveCount(OPEN.length);
+  if (width >= 1024) {
+    const [chat, material] = [(await flow(page).boundingBox())!, (await host(page, "waiting").locator("[data-material]").boundingBox())!];
+    expect(material.x).toBeGreaterThanOrEqual(chat.x + chat.width);
+  }
+  const { violations } = await new AxeBuilder({ page }).include(".nd-frame").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  await testInfo.attach("waiting-side", { body: await page.screenshot(), contentType: "image/png" });
+
+  await waitingIcon(page).click();
+  await expect(sideRows(page)).toHaveCount(0);
+  await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("待つものが無ければ、アイコンにもベルにも件数を出さず、一覧は 0 件と伝える", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  const world = twoSessions();
+  world.replies["approvals.list"] = listOf([]);
+  await open(page, FIRST, world);
+  await waitingIcon(page).click();
+  await expect(page.locator(".nd-side-approvals")).toContainText("回答や対処を待っているものはありません");
+  await expect(page.locator('.nd-header [data-nav="waiting"]')).toHaveAccessibleDescription(/ 0 件/);
+  await expect(page.locator(".nd-header [data-nav=\"waiting\"] [data-count]")).toHaveCount(0);
+  await expect(waitingIcon(page).locator("[data-count]")).toHaveCount(0);
+});
+
+test("スマートフォンの幅では、承認待ちの一覧を選んだ値を覚えていても、セッションの一覧のまま出す", async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
+  await page.addInitScript(() => localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 3, side: { open: true, width: 300, kind: "approvals" } })));
+  await open(page, FIRST);
+  await page.locator('[data-nav="list"]').click();
+  await expect(page.locator(".nd-sessions")).toBeVisible();
+  await expect(page.locator(".nd-side-approvals [data-row]")).toHaveCount(0);
 });
 
 test("1024 px 未満では、進捗も資料も会話の中に 1 つずつ開き、「承認待ち・問い合わせ」はページで開く", async ({ page }) => {

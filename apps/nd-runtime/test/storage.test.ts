@@ -480,7 +480,7 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     expect(calls.some((c) => c.join(" ").includes(`nd-${SES_B}`))).toBe(false);
   });
 
-  it("ハートビートには、段階・空き・見込み・内訳の上位を載せ、まだ測っていなければ載せない", async () => {
+  it("ハートビートには、段階・空き・見込み・内訳の上位と PC の Docker のビルドキャッシュを載せ、まだ測っていなければ載せない", async () => {
     const monitor = monitorOf();
     expect(monitor.report()).toBeNull();
     await monitor.tick();
@@ -496,7 +496,8 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
         { name: "docker:Local Volumes", bytes: 57 * GB },
         { name: "nd:volumes", bytes: 55 * GB },
         { name: `session:${SES_A}:docker`, bytes: 30 * GB },
-        { name: `session:${SES_A}:work`, bytes: 20 * GB },
+        // 大きい順では 5 件に入らなくても、PC の Docker のビルドキャッシュの量はいつも載せる（#2042）
+        { name: "docker:Build Cache", bytes: 2 * GB },
       ],
       measured_at: new Date(T0).toISOString(),
     });

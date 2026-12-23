@@ -17,6 +17,7 @@ import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../ro
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
+import { AnsweredContext, WaitingSide } from "../screens/waiting-list.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
@@ -56,7 +57,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { chatPanelId, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, chatPanelId, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -345,13 +346,18 @@ function routed<R extends RouteId>(id: R, Body: (p: RouteScreenProps<R>) => Reac
   };
 }
 
-// 承認待ちの一覧。プロジェクトごとに読むので、見られるプロジェクトを枠の操作（projects.list）で読む口も渡す
-function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
+// 承認待ちの一覧を読む口。プロジェクトごとに読むので、見られるプロジェクトを枠の操作（projects.list）で読む口も持つ
+function useApprovalsSource({ deps, state }: Pick<ScreenProps, "deps" | "state">) {
   const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
   const [projects] = useState(() => {
     const frameClient = frameClientOf(deps.sender(state.api));
     return () => readAllPages(frameClient, "projects.list");
   });
+  return { client, projects };
+}
+
+function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const { client, projects } = useApprovalsSource({ deps, state });
   const self = selfIdOf(state);
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
@@ -578,6 +584,18 @@ function WaitingPanelScreen({ place, io, ...props }: Pick<ScreenProps, "deps" | 
   );
 }
 
+const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
+
+/** サイドバー（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）に出す承認待ちの一覧 */
+function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "state" | "io">) {
+  const source = useApprovalsSource({ deps, state });
+  return (
+    <GuardedScreen route={APPROVALS_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <WaitingSide {...source} io={used} />}
+    </GuardedScreen>
+  );
+}
+
 // 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
 const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
 
@@ -636,7 +654,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { search } = useLocation();
+  const { search, state: visit } = useLocation();
   const navigate = useNavigate();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
@@ -656,6 +674,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
   const heldPlaces = { projectNames, projectTeams };
+  const answered = useState<ReadonlyMap<string, string>>(new Map());
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   // パネルの配置で描く幅では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
@@ -690,6 +709,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
+  // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
+  const workspace = !paned && route.id === "R2" && bandKindOf(visit) === "workspace";
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -720,9 +741,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   return (
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
+    <AnsweredContext value={answered}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={(route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
+      view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
       activity={paned ? <ActivityBar side={choice.side} onSettings={openSettings} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
@@ -771,6 +793,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           </PanelLocation>
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
+        waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
         pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
       }}
@@ -789,8 +812,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
-      {pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
+      {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
+    </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
   );
@@ -803,6 +827,17 @@ function SettingsOffline() {
     <>
       <TopBar title={t("settings.title")} />
       <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />
+    </>
+  );
+}
+
+// スマートフォンの幅で、下端の帯から 1 つで開く作業場所。中身はまだ無い
+function PhoneWorkspace() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t(PANEL_KINDS.workspace.title)} />
+      <p className="nd-note">{t("frame.side.soon")}</p>
     </>
   );
 }

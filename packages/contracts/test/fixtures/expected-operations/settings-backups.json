@@ -1,6 +1,8 @@
 {
   "operations": {
     "settings_backups.get": {},
+    "settings_backups.complete_import": { "sameTarget": ["project_id"] },
+    "settings_backups.overwrite": { "sameTarget": ["project_id"] },
     "machine.settings_backups.get": { "pending": true },
     "machine.settings_backups.update": { "pending": true }
   }

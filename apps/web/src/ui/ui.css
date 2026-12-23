@@ -877,13 +877,17 @@ textarea {
   color: var(--color-header-muted);
 }
 .nd-logo > span,
-.nd-to-list > span,
-.nd-to-new > span,
+.nd-band > .nd-header-item > span,
 .nd-find > :is(span, kbd) {
   display: none;
 }
-.nd-to-new {
-  display: inline-flex;
+/* スマートフォンの幅の「セッション」「作業場所」「新しいセッション」。高さの低い端末では、印だけをヘッダーの右端に並べる */
+.nd-band {
+  display: flex;
+  flex: none;
+}
+.nd-band > .nd-header-item {
+  display: flex;
   align-items: center;
 }
 .nd-count {
@@ -1093,9 +1097,10 @@ textarea {
   white-space: nowrap;
 }
 
-/* アクティビティバーと、サイドバーのまだ無い中身と、左右のペインの分割線。スマートフォンでは出さない */
+/* アクティビティバーと、サイドバーのセッションのほかの中身と、左右のペインの分割線。スマートフォンでは出さない */
 .nd-activity-bar,
 .nd-side-soon,
+.nd-side-approvals,
 .nd-side-divider {
   display: none;
 }
@@ -1608,42 +1613,53 @@ a.nd-settings-head {
   display: none;
 }
 
-/* スマートフォンで一覧へ戻るボタンは、親指の届く下端に、幅いっぱいの帯として留める。帯の高さは、ほかの下端の帯と送りの余白が避ける。
-   帯は左右の半分ずつに分け、右に「新しいセッション」を並べる。高さは 1 つのときと変えない */
+/* スマートフォンの「セッション」「作業場所」「新しいセッション」は、親指の届く下端に、幅いっぱいの帯として留める。
+   帯の高さは、ほかの下端の帯と送りの余白が避ける。3 つとも読めるよう、印の下に小さい名前を置く */
 @media (max-width: 639px) and (min-height: 500px) {
-  :root:has(.nd-to-list):not(:has(.nd-panel)) {
+  :root:has(.nd-band):not(:has(.nd-panel)) {
     --nd-bar-height: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
   }
-  .nd-frame:has(.nd-to-list) {
+  .nd-frame:has(.nd-band) {
     padding-block-end: var(--nd-bar-height);
   }
-  .nd-to-list,
-  .nd-to-new {
+  .nd-band {
     position: fixed;
     inset-block-end: 0;
-    gap: var(--space-2);
-    block-size: var(--nd-bar-height);
+    inset-inline: 0;
+    block-size: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
     padding-block-end: env(safe-area-inset-bottom, 0px);
-    border-block-start: 1px solid var(--color-border);
-    border-radius: 0;
+    /* 押せる高さを削らないよう、上の線は帯の外に描く */
+    box-shadow: 0 -1px var(--color-border);
     background: var(--color-side);
     color: var(--color-text);
   }
-  .nd-to-list {
-    inset-inline: 0 50%;
+  .nd-band > .nd-header-item {
+    flex: 1 1 0;
+    flex-direction: column;
+    min-inline-size: 0;
+    border-radius: 0;
+    font-size: var(--font-size-note);
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: nowrap;
   }
-  .nd-to-new {
-    inset-inline: 50% 0;
-    justify-content: center;
+  /* 今開いている中身は、上端の色の線で示す */
+  .nd-band > .nd-header-item[aria-current="page"] {
+    box-shadow: inset 0 3px var(--color-focus);
   }
-  .nd-header > :is(.nd-to-list, .nd-to-new):focus-visible {
+  .nd-band > .nd-header-item:focus-visible {
     outline-color: var(--color-focus);
+    outline-offset: -2px;
   }
-  :is(.nd-to-list, .nd-to-new) > span[data-label="long"] {
+  .nd-band > .nd-header-item > span {
     display: inline;
   }
-  /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る */
-  .nd-frame:has(.nd-panel) :is(.nd-to-list, .nd-to-new) {
+  /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る。
+     帯の中の「新しいセッション」のダイアログまで消さないよう、帯は箱だけを外す */
+  .nd-frame:has(.nd-panel) .nd-band {
+    display: contents;
+  }
+  .nd-frame:has(.nd-panel) .nd-band > .nd-header-item {
     display: none;
   }
 }
@@ -1707,9 +1723,12 @@ a.nd-settings-head {
     /* 列の端で切れないよう、フォーカスの線を内側に描く */
     outline-offset: -2px;
   }
-  /* 要対応のセッションがあることを示す点。絵の右上に重ねる */
-  .nd-activity-bar > [role="toolbar"] > [data-activity-item="session"] {
+  /* 要対応のセッションがあることを示す点と、待つものの件数。絵の右上に重ねる */
+  .nd-activity-bar > [role="toolbar"] > button:has(> :is(.nd-activity-dot, .nd-count)) {
     position: relative;
+  }
+  .nd-activity-bar .nd-count {
+    inset-block-start: var(--space-1);
   }
   .nd-activity-dot {
     position: absolute;
@@ -1740,7 +1759,11 @@ a.nd-settings-head {
     gap: var(--space-3);
     padding-inline: var(--space-3);
   }
-  .nd-header > :is(.nd-to-list, .nd-to-new) {
+  /* 箱だけを外し、開いている「新しいセッション」のダイアログは残す */
+  .nd-band {
+    display: contents;
+  }
+  .nd-band > .nd-header-item {
     display: none;
   }
   .nd-logo > span,
@@ -1762,14 +1785,24 @@ a.nd-settings-head {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] #side,
-  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-divider) {
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-approvals, .nd-side-divider) {
     display: none;
   }
   .nd-side-soon {
     display: block;
     padding: var(--space-2);
   }
-  .nd-side-soon > h2 {
+  /* 承認待ちの一覧。行は、サイドバーの幅で折り返す */
+  .nd-side-approvals {
+    display: block;
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+  :is(.nd-side-soon, .nd-side-approvals) h2 {
     font-size: var(--font-size-body);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
@@ -2322,7 +2355,7 @@ a.nd-settings-head {
     flex-direction: column-reverse;
     align-items: stretch;
   }
-  /* 一覧へ戻るボタンと同じ高さの、文の流れの行にする。2 行に折り返しても、開く印は前の文字から離れない（#1270） */
+  /* 左に並ぶ帯と同じ高さの、文の流れの行にする。2 行に折り返しても、開く印は前の文字から離れない（#1270） */
   .nd-status > .nd-status-line {
     display: block;
     align-content: center;
@@ -2357,37 +2390,39 @@ a.nd-settings-head {
   :root:has(.nd-composer textarea:focus) {
     --nd-bar-height: env(safe-area-inset-bottom, 0px);
   }
-  :root:has(.nd-composer textarea:focus) :is(.nd-to-list, .nd-to-new) {
+  :root:has(.nd-composer textarea:focus) .nd-band {
+    display: contents;
+  }
+  :root:has(.nd-composer textarea:focus) .nd-band > .nd-header-item {
     display: none;
   }
-  /* 会話では、一覧へ戻るボタンと「新しいセッション」（印だけ）を、モデルとコンテキストの行の左に並べて 1 行にする */
+  /* 会話では、帯をモデルとコンテキストの行の左に並べて 1 行にする。「新しいセッション」は印だけにする */
   :root:has(.nd-chat-dock):not(:has(.nd-panel)) {
-    --nd-list-width: calc(6rem + var(--size-target-min));
+    /* 「セッション」と「作業場所」が 1 行に入る幅。広げると、360 px で右の状態の行から開く印だけが折り返す */
+    --nd-band-width: calc(7.5rem + var(--size-target-min));
     --nd-bar-height: env(safe-area-inset-bottom, 0px);
   }
-  :root:has(.nd-chat-dock) :is(.nd-to-list, .nd-to-new) {
+  :root:has(.nd-chat-dock) .nd-band {
     inset-inline-end: auto;
-    block-size: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
-    border-block-start: 0;
+    inline-size: var(--nd-band-width);
+    box-shadow: none;
     background: none;
   }
-  :root:has(.nd-chat-dock) .nd-to-list {
-    inline-size: 6rem;
+  /* 余りは、名前の長さに足して分ける。書体で幅が少し変わっても折り返さない */
+  :root:has(.nd-chat-dock) .nd-band > .nd-header-item {
+    flex: 1 1 auto;
   }
-  :root:has(.nd-chat-dock) .nd-to-new {
-    inset-inline-start: 6rem;
+  :root:has(.nd-chat-dock) .nd-band > .nd-to-new {
+    flex: none;
     inline-size: var(--size-target-min);
   }
-  :root:has(.nd-chat-dock) :is(.nd-to-list, .nd-to-new) > span[data-label="long"] {
+  :root:has(.nd-chat-dock) .nd-band > .nd-to-new > span {
     display: none;
   }
-  :root:has(.nd-chat-dock) .nd-to-list > span[data-label="short"] {
-    display: inline;
-  }
   .nd-status > .nd-status-line {
-    margin-inline-start: calc(var(--nd-list-width) - var(--space-4));
+    margin-inline-start: calc(var(--nd-band-width) - var(--space-4));
   }
-  /* 出す値が無くても、一覧へ戻るボタンの場所を空ける */
+  /* 出す値が無くても、帯の場所を空ける */
   :root:not(:has(.nd-composer textarea:focus)) .nd-chat-dock:not(:has(.nd-status)) {
     padding-block-end: var(--size-target-min);
   }

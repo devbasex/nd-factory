@@ -306,7 +306,7 @@ test("終わった会話は左ペインにも過去のセッションにも出�
   await expect(flow(page)).toContainText("発言 1");
 });
 
-test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。「一覧」を押すと一覧へ戻る", async ({ page }) => {
+test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。下端の「セッション」を押すと一覧へ戻る", async ({ page }) => {
   const world = threePlaces();
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);

@@ -1395,6 +1395,13 @@ describe("プロジェクトのイメージ（#1576）", () => {
     expect(imageOf(docker, NAMES2.container)).toBe(imageOf(docker, NAMES.container));
   });
 
+  it("プロジェクトのイメージを組み立てた後も、ビルドキャッシュの片付けまで進む（#2042）", async () => {
+    const docker = fakeDocker();
+    await process(manager(docker, { docker: withDockerfiles(docker, { "acme/web": TOOLS }) }), instruction());
+    const finished = docker.calls.findLastIndex((c) => c[0] === "build");
+    expect(docker.calls.slice(finished).some((c) => c[0] === "buildx" && c[1] === "du")).toBe(true);
+  });
+
   it("組み立てに失敗したら、共通のイメージで始め、出力の末尾を伏せ字に通して理由を返す。30 分は組み立て直さない", async () => {
     const docker = fakeDocker();
     let now = NOW;
@@ -1514,6 +1521,64 @@ describe("ツールとイメージは版を固定せず、最新を使う（#136
     expect(session).toEqual(expect.arrayContaining(["--tag", tags.session, "--no-cache", "--label", "dev.nd-factory.session-image=1"]));
     // 層の FROM は手元の土台なので、置き場へ取りに行かない
     expect(session).not.toContain("--pull");
+  });
+
+  /** 組み立てるたびに、ビルドキャッシュの記録と履歴を 1 つずつ残す Docker。`caches` は残っている記録、`users` は利用者の組み立ての記録 */
+  const withBuildCache = (docker: FakeDocker, fail: (args: readonly string[]) => boolean = () => false) => {
+    const builds = [{ id: "users", own: false }];
+    const caches = new Set(["users"]);
+    const time = (n: number) => `10:${String(n).padStart(2, "0")}`;
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] === "build") {
+        const id = `own${builds.length}`;
+        builds.push({ id, own: args.includes("dev.nd-factory.session-image=1") });
+        caches.add(id);
+        return fail(args) ? bad(1, "failed to solve") : await docker.runner(args, opts);
+      }
+      if (args[0] !== "buildx") return await docker.runner(args, opts);
+      if (args[1] === "du") return ok([...caches].map((id) => `ID: ${id}\nCreated at: 2026-12-19 ${time(builds.findIndex((b) => b.id === id))}:30 +0000 UTC\n`).join("\n"));
+      if (args[2] === "ls") return ok(builds.map((b) => b.id).join("\n"));
+      if (args[2] === "inspect") {
+        const n = builds.findIndex((b) => b.id === args.at(-1));
+        return ok(JSON.stringify({ StartedAt: `2026-12-19T${time(n)}:01Z`, CompletedAt: `2026-12-19T${time(n)}:59Z`, ...(builds[n]?.own === true ? { Labels: [{ Name: "dev.nd-factory.session-image", Value: "1" }] } : {}) }));
+      }
+      const pattern = new RegExp(String(args.at(-1)).replace("id~=", ""));
+      for (const id of [...caches]) if (pattern.test(id)) caches.delete(id);
+      return ok();
+    };
+    return { runner, caches, builds };
+  };
+
+  it("組み立て直しを繰り返しても、組み立てのビルドキャッシュは PC の Docker に残らず、利用者の分は残る（#2042）", async () => {
+    const docker = fakeDocker();
+    const { runner, caches, builds: built } = withBuildCache(docker);
+    let now = NOW;
+    const problems: string[] = [];
+    const m = manager(docker, { docker: runner, now: () => now, onProblem: (reason: string) => problems.push(reason) });
+    for (let day = 0; day < 3; day += 1) {
+      await m.prepareImage();
+      expect([...caches]).toEqual(["users"]);
+      for (const tag of docker.images) docker.created.set(tag, new Date(now).toISOString());
+      now += DAY;
+    }
+    // 初めの組み立てと、2 回の組み立て直し（土台と層）
+    expect(built.filter((b) => b.own)).toHaveLength(6);
+    expect(problems).toEqual([]);
+  });
+
+  it("組み立てに失敗しても、途中までのビルドキャッシュを残さない（#2042）", async () => {
+    const docker = fakeDocker();
+    const { runner, caches } = withBuildCache(docker, (args) => args.some((a) => a.startsWith("nd-session:")));
+    await manager(docker, { docker: runner }).prepareImage();
+    expect([...caches]).toEqual(["users"]);
+  });
+
+  it("ビルドキャッシュを片付けられなくても、組み立てたイメージでセッションを始め、理由を残す（#2042）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args[0] === "buildx" ? bad(1, "unknown command: docker buildx") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["build_cache_not_dropped"]);
   });
 
   it("組み立ててから 1 日に満たなければ組み立て直さず、済んだ後は 1 時間ごとに古さを確かめ直す", async () => {

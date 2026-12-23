@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, shownSideKind, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
+import { badgeCount } from "./bell-items.ts";
 import { PanelDockContext } from "./panel-dock.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -28,9 +29,17 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
   // サイドバーに出している中身。すべて別の組へ動かしていれば null
   const shown = shownSideKind(side.kind, dock?.moved ?? []);
   const bar = useRef<HTMLDivElement>(null);
-  const attentionId = useId();
+  const noteId = useId();
   // 一覧と同じく、選んでいないチームのセッションも知らせる
   const attention = newSession.feed.rows.some((row) => row.state === "attention");
+  // 待つ件数。ヘッダーのベルと同じ値
+  const { bell } = newSession.feed;
+  const count = badgeCount(bell);
+  // アイコンに重ねる印の、読み上げの説明。印を出さなければ null
+  const noteOf = (kind: SideKindId): string | null => {
+    if (kind === "session" && attention) return t("frame.activity.attention");
+    return kind === "approvals" && bell !== null && count !== null ? t("frame.bell.waiting", { count: bell.length }) : null;
+  };
   const [creating, setCreating] = useState(false);
   const [stop, setStop] = useState<Item>(side.kind);
   const shortcut = useShortcut("b", () => {
@@ -61,19 +70,31 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
           const name = t(PANEL_KINDS[kind].title);
           const current = kind === shown;
           const title = current ? t("frame.activity.toggle", { name, key: shortcut }) : name;
-          const dotted = kind === "session" && attention;
+          const note = noteOf(kind);
+          const counted = kind === "approvals" && note !== null;
+          const describedBy = `${noteId}-${kind}`;
           return (
-            <button key={kind} {...itemProps(kind, name)} title={title} aria-describedby={dotted ? attentionId : undefined} aria-pressed={current && side.open} onClick={() => pick(kind)}>
+            <button key={kind} {...itemProps(kind, name)} aria-label={counted ? undefined : name} title={title} aria-describedby={note === null ? undefined : describedBy} aria-pressed={current && side.open} onClick={() => pick(kind)}>
               <Icon>
                 <path d={PANEL_KINDS[kind].sidebar.icon} />
               </Icon>
-              {dotted ? (
+              {note === null ? null : (
                 <>
-                  <span className="nd-activity-dot" aria-hidden="true" />
+                  {counted ? (
+                    <>
+                      {/* 見えている件数は名前に含めず説明で読み上げるので、名前は aria-label でなく、見えない文字で付ける（ベルと同じ。WCAG 2.5.3） */}
+                      <span className="nd-waiting-name">{name}</span>
+                      <span data-count aria-hidden="true" className="nd-count">
+                        {count}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="nd-activity-dot" aria-hidden="true" />
+                  )}
                   {/* 説明を付けるとツールチップが読まれなくなるので、その文も入れる */}
-                  <span id={attentionId} hidden>{`${title} ${t("frame.activity.attention")}`}</span>
+                  <span id={describedBy} hidden>{`${title} ${note}`}</span>
                 </>
-              ) : null}
+              )}
             </button>
           );
         })}

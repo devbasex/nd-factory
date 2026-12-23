@@ -1826,6 +1826,88 @@
       }
     ],
 
+    "settings_backups.complete_import": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
+      },
+      {
+        "code": "settings_backup_not_imported",
+        "status": 409
+      }
+    ],
+
+    "settings_backups.overwrite": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
+      }
+    ],
+
     "waiting_counts.get": [
       {
         "code": "item_invalid",
@@ -4275,6 +4357,53 @@
       {
         "code": "feature_disabled",
         "status": 404
+      }
+    ],
+
+    "setting_plans.import": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "repository_not_private",
+        "status": 409
+      },
+      {
+        "code": "documents_unreadable",
+        "status": 409
+      },
+      {
+        "code": "github_rate_limited",
+        "status": 503
       }
     ],
 

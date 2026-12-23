@@ -1,7 +1,5 @@
 {
   "nav": {
-    "list": "セッションの一覧",
-    "listShort": "一覧",
     "waitingList": "承認待ち・問い合わせ",
     "team": "チーム {{name}} の管理"
   },

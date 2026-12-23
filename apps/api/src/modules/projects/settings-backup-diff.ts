@@ -9,7 +9,7 @@ import { secretPlace, type SettingsItems } from "./settings-backup.ts";
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "settings_backups.get" }>;
 export type SettingsBackupResult = Extract<ResultOf<GetOp>, { ok: true }>["item"];
-type Difference = SettingsBackupResult["differences"][number];
+export type Difference = SettingsBackupResult["differences"][number];
 type Refused = SettingsBackupResult["refused"][number];
 
 /** 検査を通った控えの項目と、ファイルの中の位置 */
@@ -41,8 +41,9 @@ function unique<F extends SettingsBackupFile>(file: F, given: BackupItems[F], re
 }
 
 // GitHub で名前を変えたリポジトリも同じとみなす。数の ID がどちらかに無ければ、名前で比べる
-const sameRepository = (a: Repository, b: Repository): boolean =>
-  a.primary === b.primary && (a.github_id !== undefined && b.github_id !== undefined ? a.github_id === b.github_id : a.github_repo.toLowerCase() === b.github_repo.toLowerCase());
+export const sameGithubRepository = (a: Repository, b: Repository): boolean =>
+  a.github_id !== undefined && b.github_id !== undefined ? a.github_id === b.github_id : a.github_repo.toLowerCase() === b.github_repo.toLowerCase();
+const sameRepository = (a: Repository, b: Repository): boolean => a.primary === b.primary && sameGithubRepository(a, b);
 const sameRepositories = (a: readonly Repository[], b: readonly Repository[]): boolean => a.length === b.length && a.every((one) => b.some((other) => sameRepository(one, other)));
 
 // サーバーが違えば ID も違うので、ID の次に、チームは名前と 1 人だけのチームの印で、プロジェクトはメインのリポジトリで引き当てる
