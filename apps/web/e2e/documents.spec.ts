@@ -3,6 +3,7 @@ import { showDocumentList } from "./support/document-panel.ts";
 import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
+import { paneled } from "./support/panel.ts";
 
 // R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。図の枠・幅・スクリプトの止まりは、本物のブラウザーでだけ確かめられる
 
@@ -141,7 +142,7 @@ test("スマートフォンでは一覧と本文を 1 つずつ出し、タブ�
     await expect(body).toBeVisible();
     await showDocumentList(page);
     await expect(list).toBeVisible();
-    await expect(body).toBeVisible({ visible: info.project.name === "tablet" });
+    await expect(body).toBeVisible({ visible: !paneled(page.viewportSize()!) });
     return;
   }
   await expect(list).toBeHidden();

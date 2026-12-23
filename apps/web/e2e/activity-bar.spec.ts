@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // アクティビティバーとサイドバーの中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」、#2128・#2129・#2088）。
 // 開閉と幅の並べ方は side-pane.spec.ts が見る
@@ -15,7 +16,6 @@ const side = (page: Page) => page.locator("#side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
 const soon = (page: Page) => side(page).getByText("これから作ります");
 const paned = (page: Page) => page.viewportSize()!.width >= 640;
-const paneled = (page: Page) => page.viewportSize()!.width >= 1024;
 const tab = (page: Page) => page.locator('[data-layout-panel="side"]');
 const dot = (page: Page) => page.locator(".nd-activity-dot");
 
@@ -64,7 +64,7 @@ test.describe("左ペインを横に並べる幅", () => {
       await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
       await expect(bar(page).locator('[aria-pressed="true"]')).toHaveCount(1);
       // 題は、パネルの配置ではタブに、ほかの幅ではサイドバーの中に出す
-      await expect(paneled(page) ? tab(page) : side(page).getByRole("heading")).toHaveText(name);
+      await expect(paneled(page.viewportSize()!) ? tab(page) : side(page).getByRole("heading")).toHaveText(name);
       expect((await side(page).boundingBox())!.width).toBe(box.width);
     }
     await icon(page, "検索").click();
@@ -186,7 +186,7 @@ test.describe("左ペインを横に並べる幅", () => {
     const sections = page.locator(".nd-settings-tabs");
     await expect(search).toBeVisible();
     await expect(sections).toBeVisible();
-    if (!paneled(page)) return;
+    if (!paneled(page.viewportSize()!)) return;
     await expect(page.locator('.dv-groupview:has([data-layout-tab="chat"]) [data-layout-tab="settings"]')).toBeVisible();
     const [top, left, rows] = [(await search.boundingBox())!, (await sections.boundingBox())!, (await page.locator('[data-panel-main="settings"] .nd-settings-items').first().boundingBox())!];
     expect(top.y + top.height).toBeLessThanOrEqual(left.y);
@@ -215,7 +215,7 @@ test.describe("左ペインを横に並べる幅", () => {
   });
 });
 
-test.describe("パネルの配置で描く幅", () => {
+test.describe("パネルを別の組へ動かせる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
   const NAMES = { session: "セッション", workspace: "作業場所", search: "検索" } as const;
