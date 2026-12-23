@@ -1,13 +1,14 @@
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { matchPath } from "react-router";
+import { matchPath, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { isSessionPath, useDockPanels } from "../screens/frame/dock-places.ts";
+import { isSessionPath, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
+import { PlaceContext } from "../screens/shared/place.tsx";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
 import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
@@ -16,10 +17,10 @@ import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { PANELS_MEDIA, shownSideKind, SIDE_KINDS, type SideKindId } from "./panels.ts";
+import { PANELS_MEDIA, STACKED_MEDIA, shownSideKind, SIDE_KINDS, type SideKindId } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・左ペイン・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 const NONE_MOVED: readonly SideKindId[] = [];
@@ -37,15 +38,17 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
+// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、広い幅（PANELS_MEDIA）では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
+  const location = useLocation();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
   const paneled = useMedia(PANELS_MEDIA);
+  const form = useMedia(STACKED_MEDIA) ? "tablet" : "desktop";
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
   const tabbed = paneled && sessions !== undefined;
@@ -95,6 +98,9 @@ export function AppFrame(props: AppFrameProps) {
   const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
   // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
   const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
+  // 承認待ちの一覧は、サイドバーか動かした先のパネルに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
+  const listShown = activity !== null && (moved.includes("approvals") || (sidePane.open && sideKind === "approvals"));
+  const listPlace = sideListPlace(tabbed ? panels.places.waiting : location);
   return (
     <PanelDockContext value={dockContext}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -104,10 +110,11 @@ export function AppFrame(props: AppFrameProps) {
       <FrameHeader {...props} />
       {activity}
       {
-        // 左ペインと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
+        // サイドバーと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           <FrameHosts
             paneled={paneled}
+            form={form}
             hosts={hosts}
             dock={dock}
             sidePane={sidePane}
@@ -131,10 +138,18 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} shown={sideKind} sessions={moved.includes("session") ? null : hosts.session} onReturn={() => returnSide(SIDE_KINDS)} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} shown={sideKind} sessions={moved.includes("session") ? null : hosts.session} approvals={hosts.approvals} onReturn={() => returnSide(SIDE_KINDS)} paneled={paneled} width={width} onDrag={setDragging} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}
+              {listShown
+                ? createPortal(
+                    <PlaceContext value={listPlace}>
+                      <PageTitleContext value={false}>{sessions?.waitingList()}</PageTitleContext>
+                    </PlaceContext>,
+                    hosts.approvals,
+                  )
+                : null}
               {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {waitingPlace === null
                 ? null

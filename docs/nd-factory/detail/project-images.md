@@ -43,7 +43,7 @@ sequenceDiagram
 1. **読む**。GitHub のログインだけをマウントした一時のコンテナで、`session.sh` の `project-dockerfile` が `.ndf/` だけを取り出す。宛て先のブランチは [ndf設定のリポジトリの変更](ndf-settings.md#リポジトリの変更) と同じ（`project.branch_strategy` の `branches.base`、無ければ既定のブランチ）。git の種類が普通のファイルでなければ（シンボリックリンクなど）、無いものとする
 2. **検査する**。[守り](#守り) の検査に外れれば組み立てない
 3. **タグを数える**。`nd-project:<要約値>`。要約値は、共通のイメージの ID・プロジェクトの Dockerfile・仕上げの段のファイルから数える。共通のイメージの ID を入れるので、[組み立て直し](session-images.md#古くならないようにする) で同じタグのまま中身が替わっても、プロジェクトのイメージのタグが替わる
-4. **組み立てる**。2 回に分ける。1 回目は、文脈を持たずに Dockerfile を標準入力で渡し、組み立ての引数は `ND_SESSION_IMAGE=<共通のイメージのタグ>` だけにする。2 回目は、1 回目のイメージの上に仕上げの段（`session/project.Dockerfile`）を重ねる。どちらにも nd ランタイムのラベル（`dev.nd-factory.session-image`）を付け、1 回目のタグは終わったら外す
+4. **組み立てる**。2 回に分ける。1 回目は、文脈を持たずに Dockerfile を標準入力で渡し、組み立ての引数は `ND_SESSION_IMAGE=<共通のイメージのタグ>` だけにする。2 回目は、1 回目のイメージの上に仕上げの段（`session/project.Dockerfile`）を重ねる。どちらにも nd ランタイムのラベル（`dev.nd-factory.session-image`）を付け、1 回目のタグは終わったら外す。組み立てのビルドキャッシュは [残さない](session-images.md#組み立てのビルドキャッシュを残さない)
 5. **起動を確かめる**。ネットワークを外し、`--cap-drop ALL`・`no-new-privileges` のコンテナで、利用者が `node` で、`claude`・`ndf`・`tmux` が起動することを見る。外れればイメージを消して失敗にする
 6. **コンテナを作る**。ラベル `dev.nd-factory.project-dockerfile` に使った Dockerfile の要約値（共通のイメージで始めたときは `none`）を、`dev.nd-factory.repository` に主リポジトリを付ける。前者は [動いているセッション](#動いているセッション) の見分けに、後者は裏の見回りで読むプロジェクトを選ぶのに使う
 

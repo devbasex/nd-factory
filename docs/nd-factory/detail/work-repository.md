@@ -126,7 +126,7 @@ sequenceDiagram
 | I43 | [控えのファイル](settings-backup.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、nd ランタイムも書く前に検査し直す。ログと操作の記録には出さない。[控えとの差分](settings-backup.md#控えとの差分) も、検査を通った項目だけを返す。[取り込みの案](settings-backup.md#取り込みの案) は、控えを読み直して検査を通した項目だけから作り、確定でも書く前に同じ値の検査を通す | `settings-backup-get.test.ts`・`settings-backup-choose.test.ts`・`packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts`・`settings-backups-run.test.ts`・`setting-plans-import.test.ts`・`setting-plans-import-create.test.ts` |
 | I44 | コンテナの `git` と `gh` には、値に意味の無い目印（`GH_TOKEN=nd-factory-gate`）だけを渡す。本物のログインは、nd ランタイムのメモリーと GitHub への要求にだけ載せる | `github-gate.integration.test.ts`・`github-gate.test.ts`・`session-containers.test.ts` |
 | I45 | 規則の一覧に載せた要求だけを通し、宛先を GitHub の数の ID で確かめてから、許可の行と照らす。既定のブランチへの push はどこでも、マージは ndf-home の外で拒む | `github-rules.test.ts`・`github-gate.test.ts` |
-| I47 | 答える操作 `github_requests.answer` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
+| I47 | 答える操作 `github_requests.answer` と、出せなかった行を閉じる `github_requests.dismiss` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
 
 ## theme.md
 
@@ -277,7 +277,10 @@ sequenceDiagram
 | 決まり | 作り |
 | --- | --- |
 | 答える | `github_requests.list`（本人）と `github_requests.answer`（本人。人に限る）。委任とほかの人には 404 か空を返す。会話の文・読んだファイル・マシンの経路からは答えられない |
-| 書き込み先の許可 | 「許可する」で効き、後から「取り消す」で外せる。どちらも、nd ランタイムが答えを受け取ったときから効く。nd ランタイムは許可をファイルに残さず、受け取るたびに API の今の許可の全部に置き換える。断ったものも、フロントで許可に替えられる。戻せるので確認のダイアログは出さない |
+| 会話の末尾に出すもの | まだ終わっていない依頼だけを出す。答えを待つもの、送信中の文（確定した後、PC が受け取る前を含む）、出せなかった文、出せたか分からない文である。会話を開いている間に出せた文は、結果とリンクを 1 分だけ見せてから外す。出せなかった文と出せたか分からない文は、見落とさないよう「閉じる」を押すまで残す |
+| 閉じる | `github_requests.dismiss`（本人。[人に限る](api.md#人に限る操作)）が、閉じた印（`dismissed`）を依頼の行に書く。印はサーバーに残るので、閉じた文は、再読み込みしても別の端末でも会話の末尾に出ない。閉じても、期限と最後に変わった時刻（`updated_at`）は変えない。時刻を進めると、そこから 10 分を数え直し、出せたか分からない文が送信中に戻って見えるためである |
+| 見返す | 会話の見出しの「⋯」の「GitHub への書き込み」が開くダイアログに、許可しているリポジトリと、期限の内の済んだもの（出した・断った・閉じた）を並べる。項目の名前に、効いている許可の数を添える。会話の末尾に畳んで並べる形は、増え続けて場所を取るので採らなかった |
+| 書き込み先の許可 | 「許可する」で効き、後から「⋯」のダイアログの「取り消す」で外せる。どちらも、nd ランタイムが答えを受け取ったときから効く。nd ランタイムは許可をファイルに残さず、受け取るたびに API の今の許可の全部に置き換える。断ったものも、フロントで許可に替えられる。戻せるので確認のダイアログは出さない |
 | 公開の文 | カードで題と本文を直せる。「読みました」に印を付けるまで出せず、直すと印が外れる。API は、送られた公開の範囲と宛先が依頼と違えば `read_changed`、ndf-home の名前か URL か秘密の形の文字があれば `publication_blocked` で断る。本人の ndf-home がどれか分からないときも、確かめられないので断る |
 | 1 回だけ出す | API は渡した印を先に書いてから、確定した文を nd ランタイムへ渡す。応答が途中で失われても渡し直さず、10 分たっても結果が無ければ「出せたか分からない」と見せる。二重に出すより、人が GitHub で確かめる方を選んだ |
 | 出す直前 | nd ランタイムが公開の範囲と数の ID を聞き直し、読んだときと違えば出さない（`repository_changed`） |

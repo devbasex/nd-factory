@@ -416,5 +416,6 @@ node "<状態ディレクトリ>/nd-runtime.mjs" start    # 戻す
 | `status` に「署名: 端末キー（secure_enclave）で署名できないので、要求を送れません」と出る。`setup`・`install` が同じ理由で止まる | Secure Enclave の鍵は、その OS ユーザーが画面にログインしていない間は使えない。LaunchDaemon にしたり、SSH だけで使うマシンで常駐させたりしていないか。画面ログインの無い常駐で使うなら、フロントで登録を解除し、`uninstall --purge` を打ってから、フロントのコマンドに `--key-storage file` を付けて登録し直す（端末キーをファイルに置く） |
 | 同じく「端末キー（tpm）で署名できない」と出る | その OS ユーザーが `/dev/tpmrm0` を読み書きできるか（`tss` グループ）と、`openssl list -providers -provider tpm2` が通るか。直せなければ、上と同じく `--key-storage file` で登録し直す |
 | 設定の「所有PC」の「動作環境」に「設定済み」が出ず、「最終受信」が古い | PC から受信が途絶えている。PC で `nd-runtime status` を打ち、常駐が動いているかと、署名の行が出ていないかを見る |
+| 所有PC の動作環境のストレージの内訳で、「Docker のビルドキャッシュ」が大きい | nd ランタイムは、イメージを組み立てるたびに、その組み立ての分を消す。残っているのは、nd-factory の外で組み立てた分か、nd ランタイムの組み立ての分と見分けられなかったもの（前から溜まっていた分など）である。`docker buildx du` で量を確かめ、`docker builder prune -af` で消す。nd-factory の外で組み立てた分も消え、次の組み立てが遅くなる。動いているコンテナとイメージは残る。古い分だけを消すなら `docker builder prune -af --filter until=72h` を打つ |
 
 systemd の linger などの常駐サービスの対処は、「1.4 OS ごとの対処」にある。

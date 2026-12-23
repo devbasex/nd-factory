@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, withoutSession } from "../src/screens/frame/dock-places.ts";
+import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）
 const A = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -104,5 +104,40 @@ describe("覚えた配置を開き直す", () => {
     expect([places.talk, places.pinned, shown(places, "progress"), shown(places, "waiting")]).toEqual([B, true, `${A}?panel=queue`, "/approvals"]);
     const opened = restored(visit(`${B}?panel=queue`), kept);
     expect([opened.pinned, shown(opened, "progress")]).toEqual([false, `${B}?panel=queue`]);
+  });
+
+  it("前の形から引き継いだ進捗は、覚えた配置に依らず、固定しているかを前の形のままにする", () => {
+    const now = visit(`${A}?panel=queue`);
+    const kept = { progress: true, waiting: false, talk: A };
+    expect(restored({ ...now, pinned: true }, { ...kept, pin: null }, { focus: null }).pinned).toBe(true);
+    expect(restored(now, { ...kept, pin: A }, { focus: null }).pinned).toBe(false);
+  });
+
+  it("前の形から引き継いだパネルは、フォーカスのあったものだけがフォーカスを受ける", () => {
+    const now = visit(`${A}?panel=queue`, `${A}?panel=approval&id=acme-app/1`);
+    const kept = { progress: true, pin: null, waiting: true, talk: A };
+    const stays = (focus: "progress" | "waiting" | null) => {
+      const { progress, waiting } = restored(now, kept, { focus });
+      return [progress, waiting].map((place) => (place?.state as { stay?: boolean }).stay);
+    };
+    expect(stays("waiting")).toEqual([true, false]);
+    expect(stays(null)).toEqual([true, true]);
+  });
+});
+
+describe("サイドバーの承認待ちの一覧で選んだ行", () => {
+  it.each([
+    ["/approvals?item=approval%3Aa1&tab=diff", "?item=approval%3Aa1&tab=diff"],
+    ["/p/prj_1/approvals/a1", "?item=approval%3Aa1"],
+    [`${A}?panel=approval&id=a1`, "?item=approval%3Aa1"],
+    [`${A}?panel=queue&id=a1`, ""],
+    [A, ""],
+    ["/me?item=secrets", ""],
+  ] as const)("%s を出している間は「%s」の行を選ぶ", (path, search) => {
+    expect(sideListPlace(at(path))).toMatchObject({ pathname: "/approvals", search });
+  });
+
+  it("材料を出していなければ、どの行も選ばない", () => {
+    expect(sideListPlace(null)).toMatchObject({ pathname: "/approvals", search: "" });
   });
 });

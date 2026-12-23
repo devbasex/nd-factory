@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
-import { NO_FEED } from "../src/screens/local/session-feed.ts";
+import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 import { click, render, unmountAll } from "./support/render.tsx";
@@ -16,11 +16,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Pane() {
+function Pane({ feed = NO_FEED }: { feed?: SessionFeed }) {
   const pane = useSidePane();
   return (
     <>
-      <ActivityBar side={pane} onSettings={() => {}} feed={NO_FEED} teamId={null} owned={[]} />
+      <ActivityBar side={pane} onSettings={() => {}} feed={feed} teamId={null} owned={[]} />
       <div className="nd-side" id="side">
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
@@ -62,9 +62,25 @@ describe("アクティビティバー", () => {
     const key = (name: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
     expect(stops()).toEqual(["session"]);
     act(() => icon(host, "session").focus());
-    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
-    expect(visited).toEqual([["workspace"], ["search"], ["new"], ["settings"], ["session"], ["settings"], ["session"]]);
+    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
+    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["new"], ["settings"], ["session"], ["settings"], ["session"]]);
     expect(document.activeElement).toBe(icon(host, "session"));
+  });
+
+  it("承認待ちのアイコンに待つ件数を出し、読み上げでも伝える。0 件と、読めていない間は出さない", () => {
+    const shownFor = (count: number | null) => {
+      const bell = count === null ? null : (Array.from({ length: count }, () => ({})) as unknown as SessionFeed["bell"]);
+      const { host } = render(<Pane feed={{ ...NO_FEED, bell }} />);
+      const button = icon(host, "approvals");
+      const note = button.getAttribute("aria-describedby");
+      const texts = [button.querySelector("[data-count]")?.textContent ?? null, note === null ? null : document.getElementById(note)!.textContent];
+      unmountAll();
+      return texts;
+    };
+    expect(shownFor(null)).toEqual([null, null]);
+    expect(shownFor(0)).toEqual([null, null]);
+    expect(shownFor(99)).toEqual(["99", "承認待ち・問い合わせ 回答や対処を待っているもの 99 件"]);
+    expect(shownFor(100)[0]).toBe("99+");
   });
 
   it("端末に読み書きできなくても、既定の幅で開き、開いている間は操作が効く", () => {
