@@ -26,6 +26,7 @@
       "work_repository_exists": "ndf-home のリポジトリは既に登録されています。登録できるのは 1 人に 1 つです",
       "work_repository_removed": "この ndf-home は、登録を解除したか別のリポジトリに変更したため、セッションを再開できません。会話は保存の期間が終わるまで読めます",
       "repository_not_private": "GitHub で非公開（private）と確認できないリポジトリは使えません。リポジトリの公開範囲を確認してください",
+      "settings_backup_not_imported": "別のサーバーの控えに、まだ取り込んでいないものがあります。取り込むか、こちらの設定で上書きしてください",
       "repository_in_project": "このリポジトリは、プロジェクトに登録されています。チームの人にも見えるため、ndf-home のリポジトリにも共有文書の置き場にもできません",
       "repository_is_work": "このリポジトリは、あなたの ndf-home のリポジトリです。ほかのプロジェクトに登録すると、チームの人に見えてしまいます"
     }

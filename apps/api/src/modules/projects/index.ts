@@ -16,6 +16,7 @@ import { projectsArchiveHandler, transfersAcceptHandler, transfersCreateHandler,
 import { repositoriesAddHandler, repositoriesGetHandler, repositoriesListHandler, repositoriesRemoveHandler, repositoriesUpdateHandler } from "./repositories.ts";
 import { withSharedDocuments } from "./shared-documents.ts";
 import { sharedDocumentPlacesUpdateHandler } from "./shared-document-place.ts";
+import { settingsBackupsCompleteImportHandler, settingsBackupsOverwriteHandler } from "./settings-backup-choose.ts";
 import { settingsBackupsGetHandler } from "./settings-backup-get.ts";
 import { createThemeHandlers } from "./themes.ts";
 import { ndfHomesListHandler } from "./ndf-homes.ts";
@@ -74,5 +75,7 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "work_repositories.delete": workRepositoriesDeleteHandler(deps),
     ...createThemeHandlers(deps, cache),
     "settings_backups.get": whenFlagOn(deps.flags, "settings_backup", settingsBackupsGetHandler(deps)),
+    "settings_backups.complete_import": whenFlagOn(deps.flags, "settings_backup", settingsBackupsCompleteImportHandler(deps)),
+    "settings_backups.overwrite": whenFlagOn(deps.flags, "settings_backup", settingsBackupsOverwriteHandler(deps)),
   };
 }

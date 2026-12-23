@@ -11,7 +11,7 @@ import { type BackupItems, diffSettings, type Indexed, type SettingsBackupResult
 import { currentRepository } from "./work-repository.ts";
 
 // settings_backups.get。本人の ndf-home の設定の控えを読み、このサーバーの今の設定との差分を返す（docs/nd-factory/detail/settings-backup.md の
-// 「控えとの差分」）。差分から案を作る操作（../local/setting-plans-import.ts）も、同じ読み方を通す。DB には何も書かない。控えの中身と外した項目の値は、ログにも例外の文にも出さない
+// 「控えとの差分」）。差分から案を作る操作（../local/setting-plans-import.ts）と、止めた控えを選ぶ操作（settings-backup-choose.ts）も、同じ読み方を通す。DB には何も書かない。控えの中身と外した項目の値は、ログにも例外の文にも出さない
 
 type FileState = SettingsBackupResult["files"][number];
 type ReadFile<F extends SettingsBackupFile> = { readonly state: FileState; readonly items: readonly Indexed<SettingsBackupItem<F>>[]; readonly refused: SettingsBackupResult["refused"] };

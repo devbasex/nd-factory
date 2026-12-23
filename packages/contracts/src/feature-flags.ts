@@ -37,7 +37,7 @@ export const FEATURE_FLAGS = {
   "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
   // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
   onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
-  // 設定の控え（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。控えを書く指示と、控えの中身の受け渡しと、控えとの差分と、取り込みの案の作成と確定
+  // 設定の控え（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。控えを書く指示と、控えの中身の受け渡しと、控えとの差分と、取り込みの案の作成と確定と、止めた控えの選び方
   settings_backup: { descriptionKey: "feature_flag.settings_backup", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2119" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
