@@ -19,7 +19,8 @@ import { ActionNotes, AskDialog, ReadList } from "../shared/settings-parts.tsx";
 
 type Request = ListRow<"github_requests.list">;
 type Publishing = Request & { publication: GithubPublication };
-type Answer = (request: Request, decision: "allow" | "deny", read: { visibility: Request["visibility"]; publication: GithubPublication } | null) => void;
+type Decision = "allow" | "deny" | "posted" | "not_posted";
+type Answer = (request: Request, decision: Decision, read: { visibility: Request["visibility"]; publication: GithubPublication } | null) => void;
 type Client = RouteClient<"R17">;
 type Target = { machineId: string; sessionId: string; returnTo: string };
 
@@ -38,11 +39,23 @@ const STATES: Record<Request["state"], { tone: Tone; labelKey: MessageKey }> = {
   sent: { tone: "done", labelKey: "local.github.states.sent" },
   failed: { tone: "failed", labelKey: "local.github.states.failed" },
 };
+/** 出せたか分からない文の印。出せなかった文と分ける */
+const UNKNOWN: (typeof STATES)[Request["state"]] = { tone: "waiting", labelKey: "local.github.states.unknown" };
+const DONE_NOTES: Record<Exclude<Decision, "allow">, MessageKey> = { deny: "local.github.deniedNote", posted: "local.github.postedNote", not_posted: "local.github.notPostedNote" };
+/** 題で絞る検索の語の長さ。GitHub の検索の上限（256 文字）に収める */
+const SEARCH_MAX = 200;
 const PROBLEMS: Record<NonNullable<Request["problem"]>, MessageKey> = {
   repository_changed: "local.github.problems.repository_changed",
   failed: "local.github.problems.failed",
   unknown: "local.github.problems.unknown",
 };
+
+/** 出たかを確かめる先。Issue なら題で絞った一覧、コメントなら宛先 */
+function placeOf(repository: string, publication: GithubPublication): string {
+  const issues = `https://github.com/${repository}/issues`;
+  if (publication.action === "comment") return `${issues}/${publication.number}`;
+  return `${issues}?${new URLSearchParams({ q: `is:issue in:title "${publication.title.replaceAll('"', " ").slice(0, SEARCH_MAX)}"` })}`;
+}
 
 const isPublishing = (request: Request): request is Publishing => request.publication !== null;
 
@@ -75,7 +88,7 @@ function useAnswer(client: Client, io: ScreenIo, { machineId, sessionId, returnT
       "github_requests.answer",
       { request_id: request.request_id, decision, read: seen },
       ctx,
-      decision === "deny" ? "local.github.deniedNote" : seen === null ? "local.github.allowedNote" : "local.github.publishNote",
+      decision !== "allow" ? DONE_NOTES[decision] : seen === null ? "local.github.allowedNote" : "local.github.publishNote",
     );
   const dismiss = (request: Request) => action.run("github_requests.dismiss", { request_id: request.request_id }, ctx, "local.github.dismissedNote");
   return { action, answer, dismiss };
@@ -135,7 +148,7 @@ export function GithubRequests({ client, io, ...target }: Props) {
         const name = rowName(t, request);
         return (
           <section key={request.request_id} className="nd-github-request" data-part="github-result" data-state={request.state} aria-label={name}>
-            <RequestFace request={request} />{" "}
+            <RequestFace request={request} {...shared} />{" "}
             {request.state === "failed" ? (
               <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.dismissLabel", { name })} onClick={() => dismiss(request)}>
                 {t("common.close")}
@@ -254,21 +267,40 @@ function PublicationCard({ request, action, online, answer }: CardProps<Publishi
   );
 }
 
-const rowName = (t: ReturnType<typeof useI18n>["t"], request: Request): string => t(isPublishing(request) ? "local.github.publicationRow" : "local.github.grantRow", { repository: request.repository });
+/** 行の名前。同じリポジトリへの文を、Issue の題かコメントの宛先の番号で見分ける */
+function rowName(t: ReturnType<typeof useI18n>["t"], { repository, publication }: Request): string {
+  if (publication === null) return t("local.github.grantRow", { repository });
+  return publication.action === "issue" ? t("local.github.issueRow", { repository, title: publication.title }) : t("local.github.commentRow", { repository, number: publication.number });
+}
 
-// 1 件の状態・宛先・GitHub のリンク・出せなかった理由。許した文は、PC が受け取る前も送信中と見せる
-function RequestFace({ request }: { request: Request }) {
+// 1 件の状態・宛先・GitHub のリンク・出せなかった理由。許した文は、PC が受け取る前も送信中と見せる。
+// 出せたか分からない文には、確かめる先のリンクと、確かめた後の 2 つの操作を付ける。閉じた後も、ダイアログから答えられる
+function RequestFace({ request, action, online, answer }: CardProps<Request>) {
   const { t } = useI18n();
-  const { state, url, problem } = request;
+  const { repository, state, url, problem, publication } = request;
+  const name = rowName(t, request);
   return (
     <>
-      <StatusBadge {...STATES[state === "allowed" && isPublishing(request) ? "sending" : state]} /> <span className="nd-plain">{rowName(t, request)}</span>{" "}
+      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state === "allowed" && isPublishing(request) ? "sending" : state])} /> <span className="nd-plain">{name}</span>{" "}
       {url === null ? null : (
         <a href={url} target="_blank" rel="noopener noreferrer">
           {t("local.github.open")}
         </a>
       )}
       {problem === null ? null : <p className="nd-error">{t(PROBLEMS[problem])}</p>}
+      {problem !== "unknown" || publication === null ? null : (
+        <p>
+          <a href={placeOf(repository, publication)} target="_blank" rel="noopener noreferrer">
+            {t("local.github.check")}
+          </a>{" "}
+          <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.postedLabel", { name })} onClick={() => answer(request, "posted", null)}>
+            {t("local.github.posted")}
+          </Button>{" "}
+          <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.notPostedLabel", { name })} onClick={() => answer(request, "not_posted", null)}>
+            {t("local.github.notPosted")}
+          </Button>
+        </p>
+      )}
     </>
   );
 }
@@ -280,7 +312,7 @@ function Settled({ request, action, online, answer }: CardProps<Request>) {
   const flip = state === "allowed" ? "deny" : "allow";
   return (
     <li data-state={state}>
-      <RequestFace request={request} />
+      <RequestFace request={request} action={action} online={online} answer={answer} />
       {isPublishing(request) ? null : (
         <Button needsConnection={!online} disabled={action.busy} aria-label={t(flip === "deny" ? "local.github.revokeLabel" : "local.github.allowLabel", { repository })} onClick={() => answer(request, flip, null)}>
           {t(flip === "deny" ? "local.github.revoke" : "local.github.allow")}

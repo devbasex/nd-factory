@@ -243,7 +243,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     local.hasNdfSettingChanges(deps.db, row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
-    local.hasGithubRequests(deps.db, auth.machineId, nowMs),
+    local.hasGithubRequests(deps.db, row, nowMs),
   ]);
   return {
     kind: "ok",

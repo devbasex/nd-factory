@@ -68,7 +68,7 @@ describe("sendSigned", () => {
     expect(result.kind).toBe("ok");
     expect(server.requests[0]!.path).toBe("/v1/machine/heartbeats/create");
     expect(server.requests[0]!.headers[RUNTIME_VERSION_HEADER.toLowerCase()]).toBe("0.1.7");
-    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,repository_settings,cloud_tokens,images,handoff,editor,consultation_diff,consultation_materials,handover,secret_transfer,session_dockerfile,mission,machine_stop,runtime_container,repository_prepare,current_settings");
+    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,repository_settings,cloud_tokens,images,handoff,editor,consultation_diff,consultation_materials,handover,secret_transfer,session_dockerfile,mission,machine_stop,runtime_container,repository_prepare,current_settings,github_check");
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
