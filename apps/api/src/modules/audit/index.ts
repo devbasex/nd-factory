@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import type { AuditRow } from "@nd-factory/contracts/rows/audit";
 import { delegationCodec, delegationKey, type DelegationRow } from "@nd-factory/contracts/rows/users";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { AuditChannel } from "@nd-factory/core/audit";
@@ -9,6 +9,7 @@ import { type Id, parseId } from "@nd-factory/core/ids";
 import { createProjectsOfTeams, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { parsed, userOf } from "./rows.ts";
 
 // 操作の記録の読み出し（F20。docs/nd-factory/detail/api.md の「記録の読み出し」）。
 // 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
@@ -40,12 +41,6 @@ function isCursor(value: string): boolean {
   return rest.length === 0 && utcDateTime.safeParse(at).success && parseId("aud", id) !== null;
 }
 
-function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
-  const read = readRow(auditCodec, raw);
-  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
-  return read.row;
-}
-
 // before より古い記録を、新しい順に要求ごとへまとめて返す。どれかの区切りに続きがあれば、すべての区切りを読み終えた所までで止めて more を立てる
 async function readRequests(db: Db, projectIds: readonly string[], low: string, before: string): Promise<{ requests: AuditRow[][]; more: boolean }> {
   if (low > before) return { requests: [], more: false };
@@ -64,11 +59,6 @@ async function readRequests(db: Db, projectIds: readonly string[], low: string, 
   }
   const requests = [...groups].sort(([a], [b]) => (a < b ? 1 : -1)).map(([, rows]) => rows);
   return { requests, more: readTo !== "" };
-}
-
-// 人か、人の委任の記録の、その人
-function userOf({ actor }: AuditRow): Id<"usr"> | null {
-  return actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null;
 }
 
 // 委任の記録の、委任の ID

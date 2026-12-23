@@ -2,7 +2,7 @@ import { imageLineOf } from "@nd-factory/contracts/image-lines";
 import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
-import { commandLineOf, parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
+import { commandLineOf, type ParsedCommand, parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { answerOnce, type CollectorContext, imageOnce, messageOnce } from "../collect.ts";
 import { keyOf } from "../conversations.ts";
 import { createMessageImages } from "../message-images.ts";
@@ -157,16 +157,27 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     if (notice.working === true || notices.waiting("organizer").has(notice.containerId)) return "wait";
     return await commandTerminal(sessionContainers.runnerOf(notice.containerId, "tmux"));
   };
+  const reportCommand = (input_id: string, result: Omit<InputResult, "input_id">): void => void commandReports.set(input_id, { input_id, ...result });
+  /** claimed を記した命令を、もう一度端末を見てから 1 度だけ打つ。打てなければ渡す前に戻す */
+  const typeClaimed = async (input: MachineInput, parsed: ParsedCommand, notice: SessionNotice | undefined): Promise<void> => {
+    claimedCommands.delete(input.input_id);
+    const again = await commandTerminalOf(notice, false);
+    if (notice === undefined || again === "gone" || again === "draft") return reportCommand(input.input_id, { state: "failed", failure: "not_delivered" });
+    const result = again === "ready" ? await typeCommand(sessionContainers.runnerOf(notice.containerId, "sh"), notice, commandLineOf(parsed)) : "busy";
+    if (result === "typed" || result === "half") typedCommands.set(input.input_id, { command: parsed.command, at: now(), sessionId: notice.sessionId });
+    if (result === "typed") return;
+    reportCommand(input.input_id, result === "half" ? { state: "failed", failure: "unconfirmed" } : { state: "pending" });
+    log("command_not_typed", { session_id: input.session_id, reason: result });
+  };
   /** 受け取った許す命令を、端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」）。結果は次に返す */
   const typeCommands = async (): Promise<void> => {
     const view = relayed.view(now());
     // 返していない結果のある入力は、返すまで次へ進めない
     for (const input of inputs.filter((i) => i.command === true && (commandReports.get(i.input_id)?.state ?? i.state) === i.state)) {
-      const report = (result: Omit<InputResult, "input_id">): void => void commandReports.set(input.input_id, { input_id: input.input_id, ...result });
       // 受けた文をそのまま打たず、許す命令の形に読めたものだけを組み直して打つ
       const parsed = input.answers.length === 1 ? parseBuiltinCommand(input.answers[0] ?? "") : null;
       if (parsed === null) {
-        report({ state: "failed", failure: "not_delivered" });
+        reportCommand(input.input_id, { state: "failed", failure: "not_delivered" });
         continue;
       }
       const typed = typedCommands.get(input.input_id);
@@ -181,23 +192,9 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
         now: now(),
       });
       if (step.kind === "report") {
-        report(step.result);
+        reportCommand(input.input_id, step.result);
         if (step.result.state === "claimed") claimedCommands.add(input.input_id);
-        continue;
-      }
-      if (step.kind === "wait") continue;
-      // claimed を記した後に、もう一度端末を見てから 1 度だけ打つ。打てなければ渡す前に戻す
-      claimedCommands.delete(input.input_id);
-      const again = await commandTerminalOf(notice, false);
-      if (notice === undefined || again === "gone" || again === "draft") {
-        report({ state: "failed", failure: "not_delivered" });
-        continue;
-      }
-      const result = again === "ready" ? await typeCommand(sessionContainers.runnerOf(notice.containerId, "sh"), notice, commandLineOf(parsed)) : "busy";
-      if (result === "typed" || result === "half") typedCommands.set(input.input_id, { command: parsed.command, at: now(), sessionId: target.session_id });
-      if (result === "half") report({ state: "failed", failure: "unconfirmed" });
-      else if (result !== "typed") report({ state: "pending" });
-      if (result !== "typed") log("command_not_typed", { session_id: input.session_id, reason: result });
+      } else if (step.kind === "type") await typeClaimed(input, parsed, notice);
     }
   };
 

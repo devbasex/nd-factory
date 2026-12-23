@@ -1,5 +1,6 @@
 import { chunkRequest, chunkResponse, STATUS_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
+import type { z } from "zod";
 import { sendSigned } from "../client.ts";
 import { collectOnce, type CollectorContext, type CollectorUnavailable, type CollectResult, type Cursor, sizeCursor, splitProbes, SWEEP_EVERY_MS, sweepOnce } from "../collect.ts";
 import { applyOutcome, carryOverContainers, type Conv, type PendingItem, readPending, scanContainers, slotOf, toChunkItem } from "../conversations.ts";
@@ -150,6 +151,40 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
     if (removed.length > 0) log("containers_swept", { count: removed.length });
   };
 
+  /** 会話ログごとの、次に送るもの。回の続きでは、この回で送るものが残っている会話ログだけを見る */
+  const pendingItems = (continuing: boolean, at: number): PendingItem[] => {
+    const items: PendingItem[] = [];
+    // pickBatch は手元の会話ごとに最初のチャンクを選ぶので、前の会話ログ（containerDraining）の残りが新しい会話ログより先に送られる
+    for (const conv of allConvs()) {
+      const slot = slotOf(conv);
+      if ((continuing && !roundTargets.has(slot)) || blockedPlace(conv.containerId)) continue;
+      const item = readPending(conv, deferredKeys.has(slot), at, pauses.ranges());
+      if (item === null) {
+        stalledSize.set(slot, conv.size);
+        roundTargets.delete(slot);
+      } else {
+        stalledSize.delete(slot);
+        items.push(item);
+      }
+    }
+    return items;
+  };
+
+  /** 送ったチャンクごとの結果を会話ログの記録に写し、回の頭の大きさまで送り終えた会話ログを、この回から外す */
+  const applyResults = (chunks: readonly PendingItem[], results: z.infer<typeof chunkResponse>["results"]): void => {
+    deferredKeys.clear();
+    for (const [index, item] of chunks.entries()) {
+      const outcome = results[index];
+      if (outcome === undefined) continue;
+      const slot = slotOf(item.conv);
+      if (applyOutcome(item, outcome, now())) deferredKeys.add(slot);
+      else if (outcome.result === "stored" || outcome.result === "duplicate") {
+        const head = roundTargets.get(slot) ?? 0;
+        if (item.kind === "gap" ? item.conv.size === 0 : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
+      }
+    }
+  };
+
   const doChunkStep = async (): Promise<Step> => {
     const continuing = link.lastRequestKind === "chunk" && roundRemaining;
     if (!continuing) {
@@ -162,21 +197,7 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
       roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
     }
     const at = now();
-    const items: PendingItem[] = [];
-    // pickBatch は手元の会話ごとに最初のチャンクを選ぶので、前の会話ログ（containerDraining）の残りが新しい会話ログより先に送られる
-    for (const conv of allConvs()) {
-      const slot = slotOf(conv);
-      if (continuing && !roundTargets.has(slot)) continue;
-      if (blockedPlace(conv.containerId)) continue;
-      const item = readPending(conv, deferredKeys.has(slot), at, pauses.ranges());
-      if (item === null) {
-        stalledSize.set(slot, conv.size);
-        roundTargets.delete(slot);
-      } else {
-        stalledSize.delete(slot);
-        items.push(item);
-      }
-    }
+    const items = pendingItems(continuing, at);
     const openStatuses = pendingStatuses().filter((s) => !blockedPlace(s.containerId));
     const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
     // storage_limit の待ちの間はチャンクを送らない
@@ -210,17 +231,7 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
       log("response_invalid", { reason: "chunk_response" });
       return handleFailure(UNREADABLE);
     }
-    deferredKeys.clear();
-    for (const [index, item] of chunks.entries()) {
-      const outcome = response.data.results[index];
-      if (outcome === undefined) continue;
-      const slot = slotOf(item.conv);
-      if (applyOutcome(item, outcome, now())) deferredKeys.add(slot);
-      else if (outcome.result === "stored" || outcome.result === "duplicate") {
-        const head = roundTargets.get(slot) ?? 0;
-        if (item.kind === "gap" ? item.conv.size === 0 : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
-      }
-    }
+    applyResults(chunks, response.data.results);
     markStatusesSent(statuses);
     await persist();
     await afterOk();

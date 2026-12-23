@@ -72,33 +72,40 @@ function explained(silence: StorageSilence | null, lines: readonly StorageLogLin
   return silence.ended_at !== null && cause === silence.cause ? null : { ...silence, ended_at: endedAt, cause };
 }
 
-/** ハートビート 1 回の、マシンの行に重ねる列と、同じトランザクションに入れる書き込み */
-export function storageHeartbeat(row: MachineRow, request: HeartbeatRequest, nowMs: number): { readonly set: Record<string, unknown>; readonly writes: TransactItem[] } {
+/** マシンの行に重ねる列と、同じトランザクションに入れる書き込み */
+type HeartbeatPart = { readonly set: Record<string, unknown>; readonly writes: TransactItem[] };
+
+/** 届いた推移の記録と、それで直した途絶えの知らせ */
+function silencePart(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
+  const lines = request.storage_log ?? [];
+  const writes = lines.length > 0 ? [recordWrite(row.machine_id, "machine", lines, nowMs)] : [];
+  const silence = explained(row.storage_silence ?? null, lines, nowMs);
+  if (silence === null) return { set: {}, writes };
+  writes.push(recordWrite(row.machine_id, "server", [{ type: "silence_explained", at: new Date(nowMs).toISOString(), since: silence.since, cause: silence.cause }], nowMs));
+  if (silence.cause === "storage" && row.storage_silence?.cause !== "storage") writes.push(noticeWrite(row, "was_full", request.storage ?? row.storage, nowMs));
+  return { set: { storage_silence: silence }, writes };
+}
+
+/** macOS の許可の待ち。待ち始めた 1 回だけ知らせる。載らない回は、まだ分からないので前の値を保つ（#1907） */
+function blockedPart(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
+  const blocked = request.docker_settings_blocked;
+  if (blocked === undefined || blocked === (row.docker_settings_blocked ?? false)) return { set: {}, writes: [] };
+  return { set: { docker_settings_blocked: blocked }, writes: blocked ? [noticeWrite(row, "docker_settings_blocked", request.storage ?? row.storage, nowMs)] : [] };
+}
+
+/** 見張りの行を置くか消す */
+const watchWrite = (row: MachineRow, watched: boolean): TransactItem =>
+  watched
+    ? putIfAbsent({ table: "local", item: rowToCreate(storageWatchCodec, { machine_id: row.machine_id, user_id: row.user_id, purge_pending: PURGE_PENDING }), onConflict: "fail" })
+    : { table: "local", op: "delete", key: storageWatchKey(row), condition: cond.or(cond.exists("pk"), cond.notExists("pk")), onConflict: "fail" };
+
+/** 段階の知らせと見張りの行。ストレージを知らせない回（前の版の nd ランタイムか、測れない回）では、段階が分からないので動かさない */
+function levelPart(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
   const set: Record<string, unknown> = {};
   const writes: TransactItem[] = [];
-  const reason = request.offline_reason ?? null;
-  if (reason !== (row.offline_reason ?? null)) set["offline_reason"] = reason;
-
-  const lines = request.storage_log ?? [];
-  if (lines.length > 0) writes.push(recordWrite(row.machine_id, "machine", lines, nowMs));
-  const silence = explained(row.storage_silence ?? null, lines, nowMs);
-  if (silence !== null) {
-    set["storage_silence"] = silence;
-    writes.push(recordWrite(row.machine_id, "server", [{ type: "silence_explained", at: new Date(nowMs).toISOString(), since: silence.since, cause: silence.cause }], nowMs));
-    if (silence.cause === "storage" && row.storage_silence?.cause !== "storage") writes.push(noticeWrite(row, "was_full", request.storage ?? row.storage, nowMs));
-  }
-
-  // 許可の待ちは、待ち始めた 1 回だけ知らせる。載らない回は、まだ分からないので前の値を保つ（#1907）
-  const blocked = request.docker_settings_blocked;
-  if (blocked !== undefined && blocked !== (row.docker_settings_blocked ?? false)) {
-    set["docker_settings_blocked"] = blocked;
-    if (blocked) writes.push(noticeWrite(row, "docker_settings_blocked", request.storage ?? row.storage, nowMs));
-  }
-
-  // ストレージを知らせない回（前の版の nd ランタイムか、測れない回）では、段階が分からないので知らせを動かさない
-  if (request.storage === undefined && request.reserve_missing !== true) return { set, writes };
-  const storage = request.storage ?? row.storage;
   const missing = request.reserve_missing === true;
+  if (request.storage === undefined && !missing) return { set, writes };
+  const storage = request.storage ?? row.storage;
   if (missing !== (row.reserve_missing ?? false)) set["reserve_missing"] = missing;
   const level = storageAlertLevelOf(storage?.stage ?? null, missing);
   const { alert, notify } = nextStorageAlert(row.storage_alert ?? null, level, nowMs);
@@ -108,13 +115,19 @@ export function storageHeartbeat(row: MachineRow, request: HeartbeatRequest, now
   const watched = level !== null;
   if (watched !== (row.storage_watched ?? false)) {
     set["storage_watched"] = watched;
-    writes.push(
-      watched
-        ? putIfAbsent({ table: "local", item: rowToCreate(storageWatchCodec, { machine_id: row.machine_id, user_id: row.user_id, purge_pending: PURGE_PENDING }), onConflict: "fail" })
-        : { table: "local", op: "delete", key: storageWatchKey(row), condition: cond.or(cond.exists("pk"), cond.notExists("pk")), onConflict: "fail" },
-    );
+    writes.push(watchWrite(row, watched));
   }
   return { set, writes };
+}
+
+/** ハートビート 1 回の、マシンの行に重ねる列と、同じトランザクションに入れる書き込み */
+export function storageHeartbeat(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
+  const reason = request.offline_reason ?? null;
+  const parts = [silencePart(row, request, nowMs), blockedPart(row, request, nowMs), levelPart(row, request, nowMs)];
+  return {
+    set: Object.assign(reason === (row.offline_reason ?? null) ? {} : { offline_reason: reason }, ...parts.map((part) => part.set)) as Record<string, unknown>,
+    writes: parts.flatMap((part) => part.writes),
+  };
 }
 
 /** ハートビートの応答に載せる、確認された段階。確認していなければ null */

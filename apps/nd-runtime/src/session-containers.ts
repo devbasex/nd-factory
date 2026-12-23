@@ -400,6 +400,12 @@ export function sessionNames(sessionId: string, machineId: string) {
   };
 }
 
+/** コンテナのイメージの ID。コンテナが無いか、Docker に聞けなければ null */
+export async function containerImage(docker: CommandRunner, container: string, timeoutMs: number): Promise<string | null> {
+  const found = await docker(["container", "inspect", "--format", "{{.Image}}", container], { timeoutMs }).catch(() => null);
+  return found?.code === 0 ? found.stdout.trim() || null : null;
+}
+
 /** 認証ボリュームの中の置き場と、コンテナの中の場所（machine-auth.md の「認証情報の置き場」） */
 const AUTH_MOUNTS = [
   ["claude-accounts", `${HOME}/.claude/ndf/accounts`],

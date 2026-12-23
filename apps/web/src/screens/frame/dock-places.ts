@@ -47,6 +47,16 @@ const queueAt = (pathname: string): Place => ({ pathname, search: withPanel("", 
 /** 今の会話に合わせた進捗。会話が無ければ閉じる */
 const following = (talk: string | null): Place | null => (talk === null ? null : queueAt(talk));
 
+/** URL が at に移った後の進捗（next）を、そのまま残すか。偽なら今の会話に合わせる */
+function keepsProgress(before: DockPlaces, { url, talk, pinned, progress }: DockPlaces, at: Place, byFocus: boolean): boolean {
+  // 固定を外した後に、前の進捗へのフォーカスの移動が届いたら、今の会話に合わせたままにする
+  if (url === "progress") return !byFocus || pinned || talk === at.pathname;
+  if (pinned || progress === null) return true;
+  // 実行の詳細から「戻る」で会話へ戻ったら、進捗の一覧へ戻す
+  const left = before.url === "progress" && url === null && isSessionPath(at.pathname);
+  return progress.pathname === talk && !left;
+}
+
 /**
  * URL が at に移った後の、それぞれのパネルの場所。URL が指すパネルはその場所に、進捗は固定していなければ最後にフォーカスのあった会話に合わせ、ほかは今のまま残す。
  * 固定と違うセッションの進捗を開いたら、固定を外す。traveled は「戻る」「進む」で移ったかで、フォーカスの移動だった所へ戻るときも会話を開き直す @internal
@@ -59,12 +69,7 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   const keepsTalk = places.talk !== null && (byFocus || (url === "progress" && pinned));
   const talk = isSessionPath(at.pathname) && !keepsTalk ? at.pathname : places.talk;
   const next = { ...places, url, talk, pinned, ...(url === null ? {} : { [url]: at }) };
-  // 固定を外した後に、前の進捗へのフォーカスの移動が届いたら、今の会話に合わせたままにする
-  if (byFocus && url === "progress" && !pinned && talk !== at.pathname) return { ...next, progress: following(talk) };
-  if (url === "progress" || pinned || next.progress === null) return next;
-  // 実行の詳細から「戻る」で会話へ戻ったら、進捗の一覧へ戻す
-  const left = places.url === "progress" && url === null && isSessionPath(at.pathname);
-  return next.progress.pathname === talk && !left ? next : { ...next, progress: following(talk) };
+  return keepsProgress(places, next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
 /** 会話 pathname を閉じたか見つからない後の場所。その会話の資料は一覧の同じ行に替え、固定は外す。next は、代わりに見る会話 @internal */

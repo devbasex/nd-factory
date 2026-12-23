@@ -118,4 +118,28 @@ describe("見出しのタブ（#1149）", () => {
     click(tabs[0]);
     expect(moved).toEqual(["?panel=queue"]);
   });
+
+  it("左右の矢印で隣（端では反対の端）へ、Home・End で端のタブへ移り、選んでいるタブとほかのキーでは移らない", () => {
+    const movesOf = (kind: PanelKind, key: string) => {
+      const moved: string[] = [];
+      const { host } = render(<Panel kind={kind} onTab={(search) => moved.push(search)} />);
+      press(host.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!, key);
+      unmountAll();
+      return moved;
+    };
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End", "Enter"];
+    // 承認資料を開いた形は、進捗と承認資料の 2 つのタブで、承認資料を選んでいる。進捗だけなら移る先が無い
+    expect(keys.map((key) => movesOf("approval", key))).toEqual([["?panel=queue"], ["?panel=queue"], ["?panel=queue"], [], []]);
+    expect(keys.map((key) => movesOf("queue", key))).toEqual([[], [], [], [], []]);
+  });
+
+  it("選んでいるタブだけを Tab キーで選べ、中身の欄と結ぶ", () => {
+    const { host } = render(<Panel kind="approval" />);
+    const names = ["id", "tabindex", "aria-controls", "data-panel-tab"];
+    expect([...host.querySelectorAll('[role="tab"]')].map((tab) => names.map((name) => tab.getAttribute(name)))).toEqual([
+      ["side-panel-tab-queue", "-1", null, "queue"],
+      ["side-panel-tab-approval", "0", "side-panel-body", "approval"],
+    ]);
+    expect(host.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe("side-panel-tab-approval");
+  });
 });

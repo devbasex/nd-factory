@@ -102,6 +102,24 @@ describe("同梱の Node.js を置く", () => {
     }
   });
 
+  it("取得の元が成功と答えないか、配布物が上限の 256 MiB を超えたら fetch_failed。転送（リダイレクト）は追う", async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    const asked: (RequestInit | undefined)[] = [];
+    const installFrom = async (response: () => Response) => {
+      const doFetch: typeof fetch = async (_, init) => {
+        asked.push(init);
+        return response();
+      };
+      return await installBundledNode(join(root, "state"), distWith(VERSION, "0".repeat(64)), "linux-x64", { fetch: doFetch, origin: "https://nodejs.example/dist" }, { exec });
+    };
+    const bodyOf = (chunks: number) => () => new Response(new ReadableStream({ start: (c) => (Array.from({ length: chunks }, () => c.enqueue(chunk)), c.close()) }));
+    expect(await installFrom(() => new Response("無い", { status: 404 }))).toEqual({ ok: false, reason: "fetch_failed" });
+    expect(await installFrom(bodyOf(257))).toEqual({ ok: false, reason: "fetch_failed" });
+    // 上限の内なら読み切って、SHA-256 を照らす
+    expect(await installFrom(bodyOf(1))).toEqual({ ok: false, reason: "digest_mismatch" });
+    expect(asked.map((init) => init?.redirect)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("版を替えると current だけを替え、今の版と 1 つ前の版のほかを消す", async () => {
     const dir = join(root, "state");
     for (const version of ["21.0.0", "22.0.0", "23.0.0"]) await mkdir(join(dir, "node", version, "bin"), { recursive: true });

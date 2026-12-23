@@ -3,7 +3,7 @@ import { BROKEN_REPOSITORIES_MAX, BROKEN_REPOSITORY_NAME_MAX, SESSION_CONTAINERS
 import type { Logger } from "@nd-factory/core/log";
 import type { CommandRunner } from "./command.ts";
 import { forceStopSessions, isMachineStopped, readRunning, readStopMark, type SessionStopDeps, settleStart, type StopMark, writeRunning } from "./pc-stops.ts";
-import { LABEL, sessionNames } from "./session-containers.ts";
+import { containerImage, LABEL, sessionNames } from "./session-containers.ts";
 
 // 操作せずに止まるとき（docs/nd-factory/pc-stop.md の「操作せずに止まるとき」）。OS の終了・Docker の終了・突然の停止のどれも、
 // 「最後に見た、動いていたセッション」（running-sessions.json）と、次に Docker を見られたときに動いているセッションの差で見分ける。
@@ -80,9 +80,8 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
   /** 作業場所を読むだけの、ログインもネットワークも無い一時のコンテナで確かめる。確かめられなければ、記録に残して壊れていないとみなす（再開を止め続けない） */
   const brokenRepositories = async (sessionId: string): Promise<string[]> => {
     const names = sessionNames(sessionId, deps.machineId);
-    const image = await docker(["container", "inspect", "--format", "{{.Image}}", names.container], { timeoutMs: SHORT_MS }).catch(() => null);
-    const tag = image?.code === 0 ? image.stdout.trim() : "";
-    const result = tag === "" ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${deps.machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, tag, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
+    const image = await containerImage(docker, names.container, SHORT_MS);
+    const result = image === null ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${deps.machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, image, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
     const lines = result?.code === 0 ? result.stdout.split("\n") : [];
     const done = lines.find((line) => line.startsWith("checked: "));
     if (done === undefined) {
@@ -107,6 +106,43 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
     lost.delete(sessionId);
     fromFull.delete(sessionId);
     checked.delete(sessionId);
+  };
+
+  /** 見られない間に止まったものを足し、動いているものと消えたものを外して、動いていた記録を書き直す。動いているセッションを返す */
+  const trackSessions = async (sessions: NonNullable<HeartbeatContainers["sessions"]>, mark: StopMark | null): Promise<ReadonlySet<string>> => {
+    if (missed) for (const id of await readRunning(dir)) lost.add(id);
+    missed = false;
+    const running = new Set(sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
+    for (const id of running) forget(id);
+    // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
+    const present = new Set<string>(sessions.map((s) => s.session_id));
+    for (const id of [...fromFull]) {
+      if (!present.has(id)) forget(id);
+      else if (mark?.sessions.some((marked) => marked === id) === true) fromFull.delete(id);
+    }
+    await writeRunning(dir, [...running, ...lost].filter((id) => !stoppedByUser.has(id)));
+    return running;
+  };
+
+  /** 起こすセッションを載せた starting の写し。まだ確かめていないものがあれば、確かめを始めて null。起こすものが無ければ印のまま */
+  const startingCopy = (mark: StopMark | null, running: ReadonlySet<string>): StopMark | null => {
+    const wanted = [...new Set([...(mark?.sessions ?? []), ...lost])].slice(0, SESSION_CONTAINERS_MAX);
+    if (wanted.length === 0) return mark;
+    const unchecked = wanted.filter((id) => !running.has(id) && !checked.has(id));
+    if (unchecked.length > 0) {
+      void check(unchecked);
+      return null;
+    }
+    const broken = wanted.flatMap((session_id) => {
+      const repositories = [...(checked.get(session_id) ?? [])];
+      return repositories.length === 0 ? [] : [{ session_id, repositories }];
+    });
+    const sound = wanted.filter((id) => !fromFull.has(id) && !broken.some((b) => b.session_id === id));
+    // 写しで頼むものが無い（満杯からの復旧の分だけで、壊れていない）
+    if (mark === null && sound.length === 0 && broken.length === 0) return null;
+    const base = mark ?? { kind: "rest", generation: 1, stopped_at: new Date(deps.now()).toISOString(), from: "os", phase: "starting", left: [] };
+    sent = { ...base, sessions: sound, ...(broken.length === 0 ? {} : { broken }) };
+    return sent;
   };
 
   return {
@@ -157,35 +193,7 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       // コンテナを起こせない間（予備タンクを確かめる前）は、サーバーも再開しない
       if (reading.state !== "ready") return mark;
 
-      if (missed) for (const id of await readRunning(dir)) lost.add(id);
-      missed = false;
-      const running = new Set(reading.sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
-      for (const id of running) forget(id);
-      // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
-      const present = new Set<string>(reading.sessions.map((s) => s.session_id));
-      for (const id of [...fromFull]) {
-        if (!present.has(id)) forget(id);
-        else if (mark?.sessions.some((marked) => marked === id) === true) fromFull.delete(id);
-      }
-      await writeRunning(dir, [...running, ...lost].filter((id) => !stoppedByUser.has(id)));
-
-      const wanted = [...new Set([...(mark?.sessions ?? []), ...lost])].slice(0, SESSION_CONTAINERS_MAX);
-      if (wanted.length === 0) return mark;
-      const unchecked = wanted.filter((id) => !running.has(id) && !checked.has(id));
-      if (unchecked.length > 0) {
-        void check(unchecked);
-        return null;
-      }
-      const broken = wanted.flatMap((session_id) => {
-        const repositories = [...(checked.get(session_id) ?? [])];
-        return repositories.length === 0 ? [] : [{ session_id, repositories }];
-      });
-      const sound = wanted.filter((id) => !fromFull.has(id) && !broken.some((b) => b.session_id === id));
-      // 写しで頼むものが無い（満杯からの復旧の分だけで、壊れていない）
-      if (mark === null && sound.length === 0 && broken.length === 0) return null;
-      const base = mark ?? { kind: "rest", generation: 1, stopped_at: new Date(deps.now()).toISOString(), from: "os", phase: "starting", left: [] };
-      sent = { ...base, sessions: sound, ...(broken.length === 0 ? {} : { broken }) };
-      return sent;
+      return startingCopy(mark, await trackSessions(reading.sessions, mark));
     },
     settled: async (seen) => {
       const removed = await settleStart(dir, seen);

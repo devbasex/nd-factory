@@ -15,7 +15,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
-import { sessionNames } from "./session-containers.ts";
+import { containerImage, sessionNames } from "./session-containers.ts";
 import { parseDockerSize } from "./storage.ts";
 
 // 判断の要る片付け（#1764。設計は docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）。
@@ -445,8 +445,8 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
   /** 止まっているセッションの作業場所は、作業場所のボリュームを読むだけでマウントした、ネットワークの無い一時のコンテナで読む。セッションは起こさない */
   const stoppedWorktrees = async (sessionId: string): Promise<string | null> => {
     const names = sessionNames(sessionId, deps.machineId);
-    const image = await run(deps.docker, ["container", "inspect", "--format", "{{.Image}}", names.container]);
-    if (image?.code !== 0 || image.stdout.trim() === "") return null;
+    const image = await containerImage(deps.docker, names.container, SHORT_MS);
+    if (image === null) return null;
     const result = await run(
       deps.docker,
       [
@@ -467,7 +467,7 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
         ...["GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*"].flatMap((env) => ["--env", env]),
         "--entrypoint",
         "sh",
-        image.stdout.trim(),
+        image,
         "-c",
         WORKTREE_SCRIPT,
       ],
