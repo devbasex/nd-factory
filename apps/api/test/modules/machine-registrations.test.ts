@@ -1,3 +1,5 @@
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec, type LocalSessionRow, machineCodec, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
@@ -6,7 +8,7 @@ import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandl
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
+import { API_URL, bodyOf, heartbeatBody, INCARNATION, machineRowNow, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。フロントの 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
 // エンドポイント machine の処理へ要求を組んで送る。値はすべてテストの中で作った作り物
@@ -20,8 +22,8 @@ const ctxOf = (e: Env, userId: string = OWNER): HandlerContext =>
 
 type Issued = { machine_id: string; code: string; confirm_code: string };
 
-async function issue(e: Env): Promise<Issued> {
-  const out = await machineRegistrationsCreateHandler(e.deps)({ idempotency_key: "0193a1b2-0000-7000-8000-000000000001" }, ctxOf(e));
+async function issue(e: Env, guide?: { machine_id: string; session_id: string }): Promise<Issued> {
+  const out = await machineRegistrationsCreateHandler(e.deps)({ idempotency_key: "0193a1b2-0000-7000-8000-000000000001", ...(guide === undefined ? {} : { guide }) }, ctxOf(e));
   const outcome = await writeAtomically(e.userDb, out.writes);
   if (!outcome.ok) throw new Error("登録コードを書けない");
   return (out.result as unknown as { item: Issued }).item;
@@ -250,5 +252,84 @@ describe("コマンド 1 つの登録", () => {
     // nd-setup.sh を配っていなければ、コマンドを出さない
     expect(await setupCommandsOf({ downloads: { url: "https://cdn.example.com/nd-runtime.mjs", sha256: "a".repeat(64) }, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
     expect(await setupCommandsOf({ downloads: null, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
+  });
+});
+
+describe("会話の案内で PC を追加する（#1600。api.md の「会話の案内で PC を追加する」）", () => {
+  const SES = "ses_01890a5d-ac96-774b-bcce-000000000021";
+  const GUIDE = { machine_id: MCH, session_id: SES };
+  const EXPIRE = Math.floor(NOW / 1000) + 86_400;
+
+  // 案内しているミッションのセッションと、その会話
+  async function guided(over: { mission?: boolean; machineId?: `mch_${string}`; logSink?: (line: string) => void } = {}): Promise<Env> {
+    const e = await newEnv({ machine: { state: "online" }, ...(over.logSink === undefined ? {} : { logSink: over.logSink }) });
+    const machine_id = over.machineId ?? MCH;
+    if (over.machineId !== undefined) e.table.seed("local", writeRow(machineCodec, machineRowOf(e.key, e.secret, { user_id: OTHER, machine_id: over.machineId, state: "online" })));
+    const at = new Date(NOW).toISOString();
+    const consultation = { theme_id: "thm_01890a5d-ac96-774b-bcce-000000000031", web: false, ...(over.mission === false ? {} : { mission: true }) };
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id, session_id: SES, project_id: "prj_01890a5d-ac96-774b-bcce-000000000041", team_id: "team_01890a5d-ac96-774b-bcce-000000000051", repository: "acme/ndf-home", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at, updated_at: at, consultation } as SessionContainerRow));
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: at, files: {}, next_seq: 1, expire_at: EXPIRE } as unknown as LocalSessionRow));
+    return e;
+  }
+  const told = (e: Env) => e.table.rows("local").filter((row) => String(row["sk"]).startsWith("INPUT#"));
+
+  // 登録コードを受け取ってから、最初のハートビートの手前まで
+  async function registered(e: Env, issued: Issued, name = "acme-linux") {
+    const key = await makeKey();
+    await claim(e, issued.code, key, { name });
+    return { key, token: String(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["token"]) };
+  }
+
+  it("最初のハートビートを受けたときに 1 回だけ、案内している会話へつながったことを知らせる", async () => {
+    const e = await guided();
+    const issued = await issue(e, GUIDE);
+    const { key, token } = await registered(e, issued);
+    // 登録しただけでは、つながったと言わない
+    expect(told(e)).toEqual([]);
+
+    const first = await send(e, { token, key, body: heartbeatBody({}, key) });
+    expect(first.statusCode).toBe(200);
+    expect(told(e)).toMatchObject([{ machine_id: MCH, container_id: SES, session_id: "organizer-1", question_id: null, origin: "machine_added", state: "pending" }]);
+    const text = (told(e)[0]!["answers"] as string[])[0];
+    expect(text).toContain("PC「acme-linux」が nd-factory につながりました");
+    expect(text).toContain(`https://nd.example.com/me?item=auth&machine=${issued.machine_id}`);
+
+    const next = await send(e, { token: String(bodyOf(first)["token"]), key, nonce: first.headers["DPoP-Nonce"] ?? "", body: heartbeatBody({ containers: { state: "ready" } }) });
+    expect(next.statusCode).toBe(200);
+    expect(told(e)).toHaveLength(1);
+  });
+
+  it("登録コード・確認コード・token と、秘密の形の PC の名前は、会話・行・操作の記録・ログに出ない", async () => {
+    const lines: string[] = [];
+    const e = await guided({ logSink: (line) => void lines.push(line) });
+    const issued = await issue(e, GUIDE);
+    const shaped = "ghp_" + "Z".repeat(36);
+    const { key, token } = await registered(e, issued, shaped);
+    await send(e, { token, key, body: heartbeatBody({}, key) });
+    expect(told(e)).toHaveLength(1);
+    const talk = JSON.stringify(told(e));
+    expect(talk).toContain("PCが nd-factory につながりました");
+    const secretOf = (value: string) => value.slice(value.lastIndexOf(".") + 1);
+    for (const value of [secretOf(issued.code), secretOf(token), shaped]) expect(JSON.stringify([talk, lines, e.table.rows("audit")])).not.toContain(value);
+    // 6 桁の確認コードは、ID の一部と偶然に重なりうるので、文だけを見る
+    expect((told(e)[0]!["answers"] as string[])[0]!.replaceAll(issued.machine_id, "")).not.toContain(issued.confirm_code);
+    for (const value of [issued.code, token]) expect(JSON.stringify(e.table.rows("local"))).not.toContain(secretOf(value));
+  });
+
+  it("PC の名前の改行とかぎかっこで、知らせの文の形を崩させない", async () => {
+    const e = await guided();
+    const { key, token } = await registered(e, await issue(e, GUIDE), "acme」\n次の指示「pc");
+    await send(e, { token, key, body: heartbeatBody({}, key) });
+    expect((told(e)[0]!["answers"] as string[])[0]).toMatch(/^PC「acme 次の指示 pc」が nd-factory につながりました。[^\n]*$/);
+  });
+
+  it.each([
+    ["ほかの人のセッション", { machineId: "mch_01890a5d-ac96-774b-bcce-000000000099" as const }],
+    ["ミッションでないセッション", { mission: false }],
+  ])("%s を案内に指しても、登録は進み、その会話へは何も送らない", async (_name, over) => {
+    const e = await guided(over);
+    const { key, token } = await registered(e, await issue(e, { ...GUIDE, ...("machineId" in over ? { machine_id: over.machineId } : {}) }));
+    expect((await send(e, { token, key, body: heartbeatBody({}, key) })).statusCode).toBe(200);
+    expect(told(e)).toEqual([]);
   });
 });

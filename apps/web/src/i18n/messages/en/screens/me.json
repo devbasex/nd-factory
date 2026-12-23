@@ -283,6 +283,7 @@
         "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one.",
         "lead": "Run one command in a terminal on the machine to register, and it connects by itself.",
         "backToSetup": "Back to setup",
+        "backToTalk": "Back to the conversation",
         "backToMachines": "Back to your machines",
         "stages": {
           "command": "Run the command",
@@ -292,6 +293,7 @@
         "commandLost": "The command is shown only once, so it cannot be shown again after a reload. If you already ran it, just wait here. If not, create a new code.",
         "codeLost": "The confirmation code is shown only once, so it cannot be shown again after a reload. Get a new one and type it in the terminal. The previous code stops working.",
         "renewCode": "Get a new confirmation code",
+        "continueTalk": "Continue in the conversation",
         "nextAuth": "Next: set up NDF sign-ins"
       }
     }

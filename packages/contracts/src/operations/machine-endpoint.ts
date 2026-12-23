@@ -1050,6 +1050,8 @@ export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), chan
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 const currentSettings = z.strictObject({
+  // 読んだセッションが動いているマシンと、人が話す今の会話（まだ届いていなければ null）。会話へ戻るリンクに使う
+  session: z.strictObject({ machine_id: idOf("mch"), conversation_id: wrapperId.nullable() }),
   account: z.strictObject({ display_name: z.string(), locale: z.enum(["ja", "en"]), conversation_language: conversationLanguage, time_zone: timeZone, color_theme: colorTheme }),
   teams: z.array(z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: z.enum(["owner", "member"]) })),
   projects: z.array(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team"), name: z.string() })),
