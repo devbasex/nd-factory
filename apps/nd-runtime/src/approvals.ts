@@ -49,7 +49,7 @@ const review = z.union([
 const recommendSchema = z.looseObject({ choice: z.enum(["approve", "fix"]), reason: text.min(1), fixes: lines.nullish() });
 const RECOMMEND_CHOICES = { approve: "承認してよい", fix: "直してから承認する" } as const;
 
-/** NDF の推奨を、画面の「推奨」に出す 1 つの文にする */
+/** NDF の推奨を、フロントの「推奨」に出す 1 つの文にする */
 function recommendText({ choice, reason, fixes }: z.infer<typeof recommendSchema>): string {
   const detail = fixes == null || fixes.length === 0 ? "" : `（${fixes.join(" / ")}）`;
   return `${RECOMMEND_CHOICES[choice]}。${reason}${detail}`;
@@ -202,7 +202,7 @@ type SupervisorReply = { approved: string; rejected: string };
  */
 export type SupervisorApproval = Approval & { pr: number | null; reply: SupervisorReply; target: number | "release" | null };
 
-/** NDF の文の語を、画面の語にそろえる。NDF の「版上げ」は、画面では「リリース」と呼ぶ */
+/** NDF の文の語を、フロントの語にそろえる。NDF の「版上げ」は、フロントでは「リリース」と呼ぶ */
 export const inScreenWords = (value: string): string => value.replaceAll("版上げ", "リリース");
 
 const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish(), version: z.string().nullish() });

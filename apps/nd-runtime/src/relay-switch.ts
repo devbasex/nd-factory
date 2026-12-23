@@ -3,7 +3,7 @@ import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import type { ConversationView } from "./messages.ts";
 import type { SessionNotice } from "./sessions.ts";
 
-// 中継（ndf relay）が会話を切り替えている間と、セッションが止まっている間と、その後の、画面の文の渡し先を決める部分。
+// 中継（ndf relay）が会話を切り替えている間と、セッションが止まっている間と、その後の、フロントの文の渡し先を決める部分。
 // 前の会話が閉じてから続きの会話が文を受けられるまでには間がある。その間の文を、渡せなかったことにしない
 
 /** 中継の子の会話が文を受けられなくなってから、続きを待つ長さ（ミリ秒）。切り替えの間にプラグインの更新が入ると、数分かかる */

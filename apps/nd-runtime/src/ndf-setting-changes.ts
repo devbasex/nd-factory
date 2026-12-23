@@ -9,7 +9,7 @@ import { redact } from "@nd-factory/core/redact";
 import { type PcSettings, readNdfSettings, type SettingsReceiver, type SettingsRunner, writeOutcomeOf } from "./ndf-settings.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
-// 画面で変えた ndf設定を PC のファイルへ書き、PC の設定をコンテナの NDF へ渡す（docs/nd-factory/detail/ndf-settings.md の「正本と受け渡し」）。
+// フロントで変えた ndf設定を PC のファイルへ書き、PC の設定をコンテナの NDF へ渡す（docs/nd-factory/detail/ndf-settings.md の「正本と受け渡し」）。
 // API が乗っ取られても書ける範囲が広がらないよう、自分で読んだ定義で照らす。PC のファイルは、書く前に、一時のコンテナの NDF に全体を受け取らせて確かめる
 
 /** 値の無い設定のファイル */
@@ -47,7 +47,7 @@ function withValue(data: Data, at: readonly string[], value: unknown): Data {
   return { ...data, [head]: next };
 }
 
-// ---- 画面で変えた値を書く ----
+// ---- フロントで変えた値を書く ----
 
 type Judged = Pick<NdfChangeResult, "state"> & Partial<Pick<NdfChangeResult, "current" | "text">>;
 
@@ -55,7 +55,7 @@ type Judged = Pick<NdfChangeResult, "state"> & Partial<Pick<NdfChangeResult, "cu
 function judge(now: unknown, { value, expected }: Pick<MachineNdfChange, "value" | "expected">): Judged | null {
   // 前に書いた後、結果を送る前に起き直した
   if (sameNdfValue(now === undefined ? null : JSON.stringify(now), value)) return { state: "applied" };
-  // 画面へは伏せた値を送っているので、同じ伏せ方をした値と比べる
+  // フロントへは伏せた値を送っているので、同じ伏せ方をした値と比べる
   const shown = now === undefined ? null : JSON.stringify(redact(now));
   return sameNdfValue(shown, expected) ? null : { state: "conflict", current: shown === null || shown.length > NDF_SETTING_VALUE_MAX ? null : shown };
 }

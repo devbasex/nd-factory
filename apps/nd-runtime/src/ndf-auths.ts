@@ -5,20 +5,20 @@ import type { CommandResult, CommandRunner, StreamRunner } from "./command.ts";
 import { type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
 import { isErrno } from "./state.ts";
 
-// NDF の認証のログインを、画面からの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machine-auth.md の「フロントからの認証」）。
+// NDF の認証のログインを、フロントからの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machine-auth.md の「フロントからの認証」）。
 // Claude アカウントは ndf relay account add の 2 段階。1 段目で認可の URL を出し、このログインだけのキーペアの公開鍵を添えて知らせる。
 // NDF は 1 段目でコードを待つ claude auth login をコンテナの中に残すので、2 段とも、ログインの期限まで残すコンテナへ docker exec で打つ（#705）。
-// 画面が暗号化した認証コードを受け取ったら、すぐに受け取ったと知らせ（サーバーは暗号文を消す）、ここで開いて 2 段目の標準入力へ渡す。
+// フロントが暗号化した認証コードを受け取ったら、すぐに受け取ったと知らせ（サーバーは暗号文を消す）、ここで開いて 2 段目の標準入力へ渡す。
 // 平文は引数・環境変数・ファイル・ログに書かない。秘密鍵はメモリーにだけ持ち、10 分で捨てる。
 // GitHub・Codex・Kiro はデバイスの形で、出力から URL とコードを拾って知らせ、相手の画面での入力を待つ。
-// 画面で取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う。
+// フロントで取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う。
 // URL を出すまでの間は、受け取ったこと・初回の準備（イメージの組み立ての段）・CLI の起動の段階を知らせる（#691）
 
 /** ログインの期限（ミリ秒）。サーバーの行の期限と同じ */
 const LOGIN_MS = AUTH_LOGIN_TTL_SECONDS * 1000;
 /** 1 段目と 2 段目のコマンドを待つ長さ */
 const STEP_MS = 120_000;
-/** 準備の間、同じ段階を送り直す間隔。サーバーは受けるたびにログインの期限を延ばし、画面は届かなくなったら応答が無いと出す */
+/** 準備の間、同じ段階を送り直す間隔。サーバーは受けるたびにログインの期限を延ばし、フロントは届かなくなったら応答が無いと出す */
 const PREPARING_RESEND_MS = 20_000;
 /** 状態を読み直す間隔 */
 const STATUS_INTERVAL_MS = 10 * 60_000;
@@ -41,7 +41,7 @@ export type NdfAuthDeps = {
 };
 
 export type NdfAuthManager = {
-  /** 受け取ったログインと認証を外す指示を裏で進め、画面で取り消したログイン（`cancelled`）を止める。処理中のものは二重に受けない */
+  /** 受け取ったログインと認証を外す指示を裏で進め、フロントで取り消したログイン（`cancelled`）を止める。処理中のものは二重に受けない */
   accept(logins: readonly MachineAuthLogin[], cancelled?: readonly string[]): void;
   /** まだ送っていない知らせ */
   reports(): readonly AuthReport[];
@@ -51,7 +51,7 @@ export type NdfAuthManager = {
   /** 間隔を過ぎていれば、状態を読み直す（イメージがまだ無ければ読まない）。起動の後の初回は、前の nd ランタイムが残したログインの待ちのコンテナを消す */
   refresh(): void;
   idle(): Promise<void>;
-  /** ログインを進めているか、画面の認証コードを待っている（鍵はこのプロセスのメモリだけにある） */
+  /** ログインを進めているか、フロントの認証コードを待っている（鍵はこのプロセスのメモリだけにある） */
   busy(): boolean;
 };
 
@@ -95,7 +95,7 @@ export function ndfResultOf(stdout: string): NdfResult | null {
   return { status, kind, summary, urls };
 }
 
-/** 止まった NDF の結果を、画面へ返す失敗の種類に分ける。種類と summary の文で見分け、当たらなければ cli_failed */
+/** 止まった NDF の結果を、フロントへ返す失敗の種類に分ける。種類と summary の文で見分け、当たらなければ cli_failed */
 const STOPPED_PROBLEMS: readonly { kind: string; summary: RegExp; problem: AuthLoginProblem }[] = [
   { kind: "precondition", summary: /PATH に無い/, problem: "cli_missing" },
   { kind: "precondition", summary: /期限切れ/, problem: "expired" },
@@ -383,7 +383,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     } finally {
       await stopContainer(login.login_id);
     }
-    // デバイスの形と同じく、新しい状態を先に読む。画面は成功を見ると読み直しを止めるので、逆だと「未設定」のまま残る
+    // デバイスの形と同じく、新しい状態を先に読む。フロントは成功を見ると読み直しを止めるので、逆だと「未設定」のまま残る
     await readStatuses(true);
     report({ login_id: login.login_id, kind: "succeeded" });
   };
@@ -430,7 +430,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     if (timedOut) throw new LoginFailure("expired");
     if (code === CLI_MISSING) throw new LoginFailure("cli_missing");
     if (code !== 0 || !waiting) throw new LoginFailure("cli_failed");
-    // 画面は成功を見ると読み直しを止めるので、新しい状態（権限を足した後など）を先に読む
+    // フロントは成功を見ると読み直しを止めるので、新しい状態（権限を足した後など）を先に読む
     await readStatuses(true);
     report({ login_id: login.login_id, kind: "succeeded" });
   };
@@ -439,7 +439,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     try {
       if (login.removal === true) {
         await logout(login.kind, login.name);
-        // 画面が「未設定」にできるよう、新しい状態を成功の知らせと一緒に送る
+        // フロントが「未設定」にできるよう、新しい状態を成功の知らせと一緒に送る
         await readStatuses(true);
         report({ login_id: login.login_id, kind: "succeeded" });
         return;
@@ -461,7 +461,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     }
   };
 
-  // 画面で取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。
+  // フロントで取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。
   // 取り消しが届く前に相手の画面で許可して済んでいたデバイスの形のログインは、ここで外す
   const cancel = async (loginId: string): Promise<void> => {
     keys.delete(loginId);

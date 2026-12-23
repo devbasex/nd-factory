@@ -28,7 +28,7 @@ const answer = z.object({ state: ndfPullState.extract(["open", "merged", "closed
 type Judged = Pick<NdfPullResult, "state"> & Partial<NdfPullResult>;
 const failed = (problem: NdfPullProblem, text = ""): Judged => ({ state: "failed", problem, text });
 
-/** 画面へ送る今の値。伏せた値と比べられるよう、読み取りと同じ伏せ方をする */
+/** フロントへ送る今の値。伏せた値と比べられるよう、読み取りと同じ伏せ方をする */
 function shownValue(value: string | null): string | null {
   const shown = value === null ? null : JSON.stringify(redact(JSON.parse(value)));
   return shown === null || shown.length > NDF_SETTING_VALUE_MAX ? null : shown;

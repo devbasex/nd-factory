@@ -64,7 +64,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
   dev-containers input <on|off>              自分で作成したコンテナの会話への、フロントからの送信と回答を許可する・止める（既定は off）
-  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話をフロントと連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、フロントからの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、フロントへ送るファイルに書く（Claude Code の statusLine が実行する）
@@ -172,7 +172,7 @@ const COMMANDS = new Map<string, Command>([
     "collect",
     async (rest, io, deps) => {
       // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-      // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+      // `--dev` はフロントから表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
       const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
       if (args === null) return EXIT_USAGE;
       const stdout = deps.stdout ?? process.stdout;

@@ -7,20 +7,20 @@ import { questionAnswers } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { writeFileAtomic } from "./state.ts";
 
-// Claude Code の問い（AskUserQuestion）へ、画面の答えを渡す部分。hook と nd ランタイムは、共有ディレクトリの `questions/` のファイルでやり取りする。
+// Claude Code の問い（AskUserQuestion）へ、フロントの答えを渡す部分。hook と nd ランタイムは、共有ディレクトリの `questions/` のファイルでやり取りする。
 // 名前は `<会話の ID>.<問いの ID>.<種類>` で、open は hook が待っている印、answer は渡す答え、result は確定した答えとその答えが通ったか。
 // 開発コンテナの中のファイルは、コンテナの中の人が何でも置けるので、リンクをたどらず、形を確かめてから使う
 
 const QUESTIONS_DIR = "questions";
 const FILE_NAME = /^(.+)\.([0-9a-f]{32}-\d{1,16})\.(open|answer|result)$/;
 const FILE_MAX_BYTES = 262_144;
-/** hook が画面からの答えと文を見に行く間隔（ミリ秒） */
+/** hook がフロントからの答えと文を見に行く間隔（ミリ秒） */
 const POLL_MS = 500;
 
 const answerFile = z.strictObject({ input_id: questionState.shape.answer.unwrap(), answers: questionAnswers });
 const resultFile = questionState.shape.result.unwrap();
 export type QuestionAnswer = z.infer<typeof answerFile>;
-/** 画面からの入力のうち、問いへの答え */
+/** フロントからの入力のうち、問いへの答え */
 export type AnswerInput = MachineInput & { question_id: string };
 type FileKind = "open" | "answer" | "result";
 
@@ -89,7 +89,7 @@ type Place = { readonly container_id: string };
 
 /**
  * 受けた入力のうち問いへの答えと、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。問いを読めた回だけ呼ぶ。
- * 答えを置くのは claimed を記した後だけ（記した後は画面から取り下げられない）で、1 つの問いには 1 つずつ渡す
+ * 答えを置くのは claimed を記した後だけ（記した後はフロントから取り下げられない）で、1 つの問いには 1 つずつ渡す
  */
 export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[]): { results: InputResult[]; place: AnswerInput[] } {
   const results: InputResult[] = [];
@@ -114,7 +114,7 @@ export function planAnswers(inputs: readonly MachineInput[], questions: readonly
 // ---- hook の側 ----
 
 /**
- * 端末に問いが出ている間、画面の答えを待つ。答えが来たら、hook の標準出力に出す文を返す（Claude Code が本人の答えとして受ける）。
+ * 端末に問いが出ている間、フロントの答えを待つ。答えが来たら、hook の標準出力に出す文を返す（Claude Code が本人の答えとして受ける）。
  * 端末で先に答えた（`.open` が消えた）か、止められたときは null
  */
 export async function waitForAnswer(relayDir: string, sessionId: string, toolInput: Record<string, unknown>, nowMs: number, signal?: AbortSignal): Promise<string | null> {
