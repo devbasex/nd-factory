@@ -186,9 +186,14 @@ requeue_waiting() {
   start_recorded "$runs"
   rm -f "$file"
 }
-# このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約（1M のモデルで約 36.7 万）より先に中継が切り替える値にする。
-# NDF は設定 relay.context_limit と比べて小さい方を使う
-context_limit=350000
+# このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約より先に、中継が切り替える値にする。
+# 自動要約の窓に 600,000 を渡す NDF（12.7.0 以降。devbasex/ai-plugins#7023）なら 450,000 にする。前の版と、版を読めないときは、
+# 自動要約が約 36.7 万（1M のモデルの既定）で動くので 350,000 にする。NDF は設定 relay.context_limit と比べて小さい方を使う
+context_limit() {
+  local version
+  version=$(ndf --version 2> /dev/null) || version=
+  if [[ "$version" =~ ^ndf\ [0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s\n' 12.7.0 "${version#ndf }" | sort -C -V; then echo 450000; else echo 350000; fi
+}
 # セッションの Claude への案内。システムプロンプトへ足すので、会話の圧縮や再開の後も残る。
 # 1 行目は、前の版が渡した案内を `claude` の手順が見分ける印なので、変えない（「画面」の語も残す。#1508）
 guide='利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。
@@ -416,7 +421,7 @@ if os.access(loader, os.R_OK):
     env["BASH_ENV"] = loader
 else:
     env.pop("BASH_ENV", None)
-os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$context_limit" "$@"
+os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$(context_limit)" "$@"
 }
 # リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
 fetch_repo() {
