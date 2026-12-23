@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
-// アクティビティバーとサイドバーの中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」、#2128）。
+// アクティビティバーとサイドバーの中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」、#2128・#2129）。
 // 開閉と幅の並べ方は side-pane.spec.ts が見る
 
 const DUMMY = "http://localhost:4174";
@@ -15,6 +17,34 @@ const soon = (page: Page) => side(page).getByText("これから作ります");
 const paned = (page: Page) => page.viewportSize()!.width >= 640;
 const paneled = (page: Page) => page.viewportSize()!.width >= 1024;
 const tab = (page: Page) => page.locator('[data-layout-tab="session"]');
+const dot = (page: Page) => page.locator(".nd-activity-dot");
+
+async function axe(page: Page, at: string): Promise<void> {
+  const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), at).toEqual([]);
+}
+
+// 検索・コマンドを開き、その名前の操作を選ぶ
+async function command(page: Page, name: string): Promise<void> {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill(name);
+  await page.getByRole("option", { name, exact: true }).click();
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+}
+
+// 会話が 1 つだけの一覧で開く。asking なら、その会話が質問への回答を待っている（要対応）
+async function openWith(page: Page, asking: boolean): Promise<void> {
+  const at = new Date().toISOString();
+  const world = newWorld({ session: sessionRow(asking ? { state: { kind: "asking", at }, open_questions: [`${"0".repeat(32)}-1`] } : { state: { kind: "waiting", at } }) });
+  // 要対応は、承認とセッションのコンテナも読み終えてから決まる
+  for (const name of ["approvals.list", "session_containers.list", "session_queues.list", "projects.list", "teams.list"]) world.replies[name] = listOf([]);
+  pushLines(world, [humanLine(1)]);
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, "/approvals");
+  // 件数が決まるまで（読み終わるまで）待つ
+  await expect(page.locator('.nd-header [data-nav="waiting"]')).toHaveAccessibleDescription(asking ? /1 件/ : /0 件/);
+}
 
 async function open(page: Page): Promise<void> {
   await page.goto(`${DUMMY}/`);
@@ -58,6 +88,58 @@ test.describe("左ペインを横に並べる幅", () => {
     await expect(soon(page)).toBeVisible();
   });
 
+  test("検索・コマンドで中身を切り替え、サイドバーを畳んで開く。出している中身を選んでも畳まない", async ({ page }) => {
+    await open(page);
+    for (const name of ["作業場所", "検索"]) {
+      await command(page, `サイドバー: ${name}`);
+      await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
+      await expect(soon(page)).toBeVisible();
+      await expect(sessions(page)).toBeHidden();
+    }
+    await command(page, "サイドバー: 検索");
+    await expect(soon(page)).toBeVisible();
+    await command(page, "サイドバーを畳む");
+    await expect(side(page)).toBeHidden();
+    await command(page, "サイドバーを開く");
+    await expect(soon(page)).toBeVisible();
+    // 畳んでいても、中身を選べばそれを出して開く
+    await command(page, "サイドバーを畳む");
+    await command(page, "サイドバー: セッション");
+    await expect(sessions(page)).toBeVisible();
+    // サイドバーの中から始めて見えなくなったら、フォーカスはアイコンへ移る
+    await sessions(page).getByRole("link").first().focus();
+    await command(page, "サイドバーを畳む");
+    await expect(icon(page, "セッション")).toBeFocused();
+  });
+
+  test("要対応のセッションがある間だけ、セッションのアイコンに点を出す。畳んでも、ほかの中身でも見え、読み上げでも分かる", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openWith(page, true);
+    const shown = async (title: string) => {
+      await expect(icon(page, "セッション").locator(".nd-activity-dot")).toBeVisible();
+      await expect(dot(page)).toHaveCount(1);
+      await expect(icon(page, "セッション")).toHaveAccessibleDescription(`${title} 要対応のセッションがあります`);
+    };
+    await shown("セッション（Ctrl B で開閉）");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await axe(page, colorScheme);
+    }
+    await icon(page, "セッション").click();
+    await expect(side(page)).toBeHidden();
+    await shown("セッション（Ctrl B で開閉）");
+    await icon(page, "作業場所").click();
+    await expect(soon(page)).toBeVisible();
+    await shown("セッション");
+  });
+
+  test("要対応のセッションが無ければ、点を出さない", async ({ page }) => {
+    await openWith(page, false);
+    await expect(icon(page, "セッション")).toBeVisible();
+    await expect(dot(page)).toHaveCount(0);
+    await expect(icon(page, "セッション")).toHaveAccessibleDescription("セッション（Ctrl B で開閉）");
+  });
+
   test("矢印・Home・End でアイコンを移り、Enter と Space で選ぶ", async ({ page }) => {
     await open(page);
     await icon(page, "セッション").focus();
@@ -88,8 +170,7 @@ test.describe("左ペインを横に並べる幅", () => {
       if (name !== "セッション") await icon(page, name).click();
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
-        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), `${name} ${colorScheme}`).toEqual([]);
+        await axe(page, `${name} ${colorScheme}`);
       }
     }
   });
@@ -158,7 +239,7 @@ test.describe("パネルの配置で描く幅", () => {
     await expect(together(page)).toHaveCount(1);
   });
 
-  test("動かしたセッションの一覧がほかのタブの後ろにあれば、アイコンで畳まずに見せる", async ({ page }) => {
+  test("動かしたセッションの一覧がほかのタブの後ろにあれば、アイコンと検索・コマンドで畳まずに見せる", async ({ page }) => {
     await open(page);
     await tab(page).dragTo(pageGroup(page).locator(".dv-void-container"));
     await expect(together(page)).toHaveCount(1);
@@ -166,7 +247,20 @@ test.describe("パネルの配置で描く幅", () => {
     await expect(sessions(page)).toBeHidden();
     await icon(page, "セッション").click();
     await expect(sessions(page)).toBeVisible();
+    await page.locator('[data-layout-tab="page"]').click();
+    await expect(sessions(page)).toBeHidden();
+    await command(page, "サイドバー: セッション");
+    await expect(sessions(page)).toBeVisible();
   });
+});
+
+test("スマートフォンの幅では、要対応のセッションがあっても点を出さず、検索・コマンドにサイドバーの項目を出さない", async ({ page }) => {
+  test.skip(paned(page), "スマートフォンの幅だけで見る");
+  await openWith(page, true);
+  await expect(dot(page)).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("option", { name: "過去のセッション" })).toBeVisible();
+  await expect(page.getByRole("option", { name: /サイドバー/ })).toHaveCount(0);
 });
 
 test("390 px ではアイコンの列を出さず、作業場所を選んで畳んだ値を覚えていても一覧と下端の帯を今のまま出す", async ({ page }) => {
