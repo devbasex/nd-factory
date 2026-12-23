@@ -251,7 +251,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   expect(await folds()).toEqual([true, true, false, true, false, false, true]);
   await expect(card("develop").locator("[data-entry]").first()).toBeHidden();
   await expect(card("done").locator("[data-entry]").first()).toBeVisible();
-  // リリースの行は、何の行か分かる（#992）。状態は人への承認待ちでなく、判断待ちの語だけ（#1432）
+  // リリースの行は、何の行か分かる（#992）。答えられる承認の行が無いので、「回答する」は出さない（#1432・#2095）
   await expect(card("release").locator('[data-entry="acme-app/patch"]')).toContainText("リリース（patch）");
   await expect(card("release").locator('[data-entry="acme-app/patch"] [data-part="answer"]')).toHaveCount(0);
   world.replies["session_queues.list"] = listOf([crowded(23)]);

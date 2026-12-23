@@ -1059,6 +1059,26 @@ describe("ハートビート", () => {
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([{ session_id: own, numbers: { short_id: 1, sessions: [] } }]);
   });
 
+  it("ミッションのセッションには、持ち主の席のあるすべてのチームのセッションを載せ、開発のセッションと、ミッションでない相談の一覧は変えない（#2080）", async () => {
+    const at = setup();
+    const MINE = `ses_${uuid(0x87)}` as Id<"ses">;
+    const CONSULT = `ses_${uuid(0x88)}` as Id<"ses">;
+    const DEV = `ses_${uuid(0x89)}` as Id<"ses">;
+    const consultation = { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false };
+    at.session({ session_id: MINE, consultation: { ...consultation, mission: true } as never, short_id: 1 });
+    at.session({ session_id: CONSULT, consultation: consultation as never, short_id: 2 });
+    at.session({ session_id: DEV, short_id: 3 });
+    at.session({ session_id: `ses_${uuid(0x8a)}` as Id<"ses">, machine_id: MCH2, short_id: 4, state: "stopped" });
+    at.session({ session_id: `ses_${uuid(0x8b)}` as Id<"ses">, machine_id: MEMBER_MCH, short_id: 5 });
+    at.session({ session_id: `ses_${uuid(0x8c)}` as Id<"ses">, state: "deleting", short_id: 6 });
+    // 席の無いチームのものは、止まっていても載せない
+    at.session({ session_id: `ses_${uuid(0x8d)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, state: "stopped", short_id: 7 });
+    const listed = async () => Object.fromEntries((await sessionNumberLists(at.db, OWNED)).map(({ session_id, numbers }) => [session_id, numbers.sessions.map(({ short_id, state }) => [short_id, state])]));
+    expect(await listed()).toEqual({ [MINE]: [[4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"]] });
+    at.seat(OTHER_TEAM, OWNER, "member");
+    expect(await listed()).toEqual({ [MINE]: [[7, "stopped"], [4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"]] });
+  });
+
   it("止まっているセッションと、持ち主の席が無いチームのセッションには、短いセッション ID の一覧を返さない（#989）", async () => {
     const at = setup();
     at.session({ state: "stopped", short_id: 1 });

@@ -40,6 +40,7 @@
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
         "asking": "判断待ち",
+        "continuing": "続き待ち",
         "approval_held": "承認の前（衝突などが直るのを待つ）",
         "human_work": "マージ後の確認待ち",
         "waiting_on": "着手の条件待ち",
@@ -83,6 +84,17 @@
         "unhandledNote": "バトラーとオーガナイザーへ頼みましたが、捌かれませんでした",
         "history": "経過",
         "asked": "{{who}}へ頼んだ"
+      },
+      "ask": {
+        "approval": "承認を待っています",
+        "question": "質問への回答を待っています",
+        "verification": "検証依頼への回答を待っています",
+        "openApproval": "承認待ちの詳細を開く",
+        "openQuestion": "質問を開く",
+        "openVerification": "検証依頼を開く",
+        "triaging": "{{who}}が確認しています",
+        "answered": "回答を受けました。続きを始めるのを待っています",
+        "unknown": "実行の続きが始まるのを待っています"
       },
       "summary": {
         "stoppedAt": "{{step}} で停止",

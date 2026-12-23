@@ -394,16 +394,16 @@ test("捌く会話が無いセッションの失敗は、1 件ずつ並べず、
   await fits(page);
 });
 
-test("計画の asking と ndf run の waiting は、オーガナイザーが人へ出すまでどちらのパネルにも人への承認待ちとして出ず、人へ出した依頼は承認待ち・問い合わせにだけ出て、そこから答えられる（#1432）", async ({ page }) => {
+test("計画の asking と ndf run の waiting は、オーガナイザーが人へ出すまでどちらのパネルにも人への承認待ちとして出ず、人へ出した依頼は承認待ち・問い合わせに出て、進捗の行の「回答する」からも開ける（#1432・#2095）", async ({ page }) => {
   const at = "2026-01-02T05:00:00.000Z";
   // 依頼はオーガナイザーが捌いている間、API が答えられないとする（answerable が偽）。人へ出すと真になる
   let escalated = false;
-  const world = worldOf([MERGE_ID], { second: second({ container_id: STARTED, state: { kind: "waiting", at } }) }, (row) => ({ ...row, answerable: escalated }));
+  const world = worldOf([MERGE_ID], { second: second({ container_id: STARTED, state: { kind: "waiting", at } }) }, (row) => ({ ...row, answerable: escalated, triaged_by: escalated ? null : "organizer", place: { ...(row["place"] as Row), container_id: STARTED } }));
   world.replies["session_containers.list"] = listOf([
     { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
-  const asking: Row = { kind: "issue", repo: "api", name: "#34", result: "asking", reason: "本番へのマージを承認するか", title: "請求の API", position: null, waits: null };
-  const askedRun: Row = { repo: "api", issue: 34, title: "請求の API", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
+  const asking: Row = { kind: "issue", repo: "api", github: "acme/api", name: "#34", result: "asking", reason: "本番へのマージを承認するか", title: "請求の API", position: null, waits: null };
+  const askedRun: Row = { repo: "api", github: "acme/api", issue: 34, title: "請求の API", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
   const waitingRun: Row = { repo: "-", issue: 8, title: "作業 8", result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
   world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [asking], runs: [askedRun, waitingRun] }, received_at: at }]);
   await open(page, world, "/approvals");
@@ -412,18 +412,21 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await expect(rows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 
-  // 進捗のパネルにも、承認待ち・問い合わせの枠と「回答する」を出さず、行の状態だけを出す
+  // 進捗のパネルにも、承認待ち・問い合わせの枠と「回答する」を出さず、だれが捌いているかだけを出す。依頼の無い実行は、続きを待っているとだけ出す
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
   await expect(progress.locator('section[data-card="ci_merge"]')).toHaveCount(1);
   expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["CI・マージ", "開発", "着手前"]);
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
-  for (const key of ["api/#34", "-/#8"]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText("判断待ち");
+  for (const [key, state] of [["api/#34", "オーガナイザーが対応中"], ["-/#8", "続き待ち"]]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText(state!);
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
   await expect(page.locator(".nd-queue-band")).not.toContainText("回答待ち");
 
-  // オーガナイザーが人へ出すと、承認待ち・問い合わせにだけ出て、そこから答えられる
+  // オーガナイザーが人へ出すと、承認待ち・問い合わせに出て、進捗の行からもその行を開いて答えられる
   escalated = true;
+  await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
+  await expect(progress.locator('[data-part="answer"]')).toHaveCount(1);
+  await expect(progress.locator('[data-entry="api/#34"] [data-part="answer"]')).toHaveAttribute("href", `/approvals?item=${encodeURIComponent(`approval:${MERGE_ID}`)}`);
   await page.goto("/approvals");
   await expect(rows(page)).toHaveCount(1);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
@@ -431,7 +434,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await detail(page).getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
-  // 進捗のパネルには、人へ出た後も依頼の行と「回答する」を出さない
+  // 答えた後は、計画と実行の記録が前のままでも「回答する」を出さない。依頼の行は初めから並べない
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   await expect(progress.locator('section[data-card="ci_merge"]')).toHaveCount(1);
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);

@@ -1,7 +1,8 @@
 ---
 covers:
   - "apps/nd-runtime/scripts/session-image.ts"
-  - "apps/nd-runtime/session/**"
+  - "apps/nd-runtime/session/*Dockerfile"
+  - "apps/nd-runtime/session/*.sh"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/docker-config.ts"
   - "apps/nd-runtime/src/session-dockerfile-check.ts"

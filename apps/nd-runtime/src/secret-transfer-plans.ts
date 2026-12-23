@@ -9,7 +9,7 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { createRelayQueue, NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
@@ -216,17 +216,9 @@ export type PlanSend = { readonly session_id: string; readonly candidates: reado
  * 同じ依頼を 2 回送らない
  */
 export function createSecretPlanQueue(scan: () => Promise<SecretCandidate[]>) {
-  let queue: PlacedSecretPlan[] = [];
-  const done = new Set<string>();
   const scanned = new Map<string, SecretCandidate[]>();
   return {
-    /** 読めた依頼を足す。新しく足したものがあれば真 */
-    add(found: readonly PlacedSecretPlan[]): boolean {
-      const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
-      queue = [...queue, ...added];
-      return added.length > 0;
-    },
-    next: (): PlacedSecretPlan | null => queue[0] ?? null,
+    ...createRelayQueue<PlacedSecretPlan>(),
     /**
      * 依頼 1 件の送るもの。探す依頼は、ここで PC の決めた場所を読む。案の依頼で、そのコンテナで探した候補が無ければ、送らずに断る結果
      */
@@ -245,11 +237,6 @@ export function createSecretPlanQueue(scan: () => Promise<SecretCandidate[]>) {
       if (item.action === "plan") return { result: "planned" };
       scanned.set(item.container_id, candidates);
       return { result: "scanned", candidates };
-    },
-    /** 結果を書き終えた依頼を外す */
-    settle(item: PlacedSecretPlan): void {
-      done.add(item.request_id);
-      queue = queue.filter((q) => q.request_id !== item.request_id);
     },
   };
 }
