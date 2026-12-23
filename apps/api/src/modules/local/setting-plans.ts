@@ -6,6 +6,7 @@ import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type ImportSettingChange, importSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
 import { importRefusal } from "@nd-factory/contracts/settings-backup";
 import type { Clock } from "@nd-factory/core/clock";
@@ -17,13 +18,16 @@ import { secretShapeIn } from "@nd-factory/core/redact";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf } from "../operate.ts";
-import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, reservedReasonOf } from "../projects/rows.ts";
+import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
+import { secretRowsOf } from "../secrets/delivery.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import { profileOf } from "../users/profile.ts";
+import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine, readInputs } from "./inputs.ts";
+import { readStates } from "./ndf-auths.ts";
 import { readUserSettings } from "./ndf-setting-changes.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
@@ -331,8 +335,55 @@ export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Ha
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-/** 本人が見られる今の設定と、このセッションの案の状態 */
-async function currentSettingsOf(db: Db, container: SessionContainerRow, userId: Id<"usr">, nowMs: number): Promise<CurrentSettings> {
+type HeldSecret = NonNullable<CurrentSettings["secrets"]>[number];
+
+/** 本人が見られる置き場のシークレットの、名前・種類・渡し方・値の有無。値の行は読まない */
+async function heldSecretsOf(db: Db, userId: Id<"usr">, teamIds: readonly string[], projects: CurrentSettings["projects"]): Promise<HeldSecret[]> {
+  const held = ({ name, kind, delivery, has_value }: SecretRow) => ({ name, kind, delivery, has_value });
+  const groups = await Promise.all([
+    secretRowsOf(db, userId).then((rows) => rows.map((row): HeldSecret => ({ holder: "user", ...held(row) }))),
+    ...teamIds.map(async (team_id) => (await secretRowsOf(db, team_id)).map((row): HeldSecret => ({ holder: "team", team_id, ...held(row) }))),
+    // 前のチームが登録した行は、フロントの一覧（secrets.list）と同じく、無いものとして扱う
+    ...projects.map(async ({ project_id, team_id }) => (await secretRowsOf(db, project_id)).filter((row) => row.team_id === team_id).map((row): HeldSecret => ({ holder: "project", project_id, ...held(row) }))),
+  ]);
+  return groups.flat();
+}
+
+/** 今の設定に、手順書が使う値を足す（docs/nd-factory/mission-scenarios.md の「3 つの手順」）。settings に載った、本人が見られるチーム・プロジェクト・PC の分だけを読む */
+async function withDetails(db: Db, userId: Id<"usr">, workProjectId: string | undefined, settings: CurrentSettings): Promise<CurrentSettings> {
+  const { teams, projects, machines } = settings;
+  const [targets, secrets, containers, details, auths] = await Promise.all([
+    destinationsOf(db, userId),
+    heldSecretsOf(db, userId, teams.map((team) => team.team_id), projects),
+    Promise.all(machines.map((machine) => readContainers(db, machine.machine_id))),
+    Promise.all(projects.map(async (listed) => ({ listed, repositories: await repositoriesOf(db, listed.project_id), project: await loadProject(db, listed.project_id) }))),
+    Promise.all(machines.map((machine) => readStates(db, machine.machine_id))),
+  ]);
+  const running = containers.flat().filter((row) => row.state === "running");
+  return {
+    ...settings,
+    ndf_home: projects.some((project) => project.project_id === workProjectId),
+    has_notification_target: targets.length > 0,
+    projects: details.flatMap(({ listed, project, repositories }) =>
+      // 読む間に別のチームへ移ったプロジェクトは見せない
+      project?.row.current_team_id !== listed.team_id
+        ? []
+        : [
+            {
+              ...listed,
+              repositories: repositories.map(({ row }) => ({ github_repo: row.github_repo, primary: row.primary })),
+              shared_documents: project.row.shared_documents?.github_repo ?? null,
+              sessions: running.filter((row) => row.project_id === listed.project_id).map((row) => ({ session_id: row.session_id, machine_id: row.machine_id, name: row.name ?? null })),
+            },
+          ],
+    ),
+    machines: machines.map((machine, index) => ({ ...machine, ndf_auths: auths[index]?.items.map(({ kind, name, state }) => ({ kind, name, state })) ?? null })),
+    secrets,
+  };
+}
+
+/** 本人が見られる今の設定と、このセッションの案の状態。detailed なら、手順書が使う値を足す */
+async function currentSettingsOf(db: Db, container: SessionContainerRow, userId: Id<"usr">, nowMs: number, detailed: boolean): Promise<CurrentSettings> {
   const profile = await readProfile(db, userId);
   if (profile === null) throw new Error("利用者の行が無い");
   const seats = await createSeatsOf(db)(userId);
@@ -341,7 +392,7 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
   const projects = await Promise.all((await createProjectsOfTeams(db)(teamIds)).map(async ({ projectId, teamId }) => ({ project: await loadProject(db, projectId), projectId, teamId })));
   const plans = (await openPlansOf(db, userId, nowMs)).filter((row) => row.session_id === container.session_id);
   const conversation = conversationOf(container, await readSessions(db, container.machine_id as Id<"mch">), nowMs);
-  return {
+  const settings: CurrentSettings = {
     session: { machine_id: container.machine_id, conversation_id: conversation?.session_id ?? null },
     account: profile.values,
     teams: teams.flatMap(({ team, teamId, role }) => (team === null ? [] : [{ team_id: teamId, name: team.row.name, my_role: role }])),
@@ -349,6 +400,7 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
     machines: (await readOwnerMachines(db, userId)).map((machine) => ({ machine_id: machine.machine_id, name: machine.name, enabled_team_ids: teamIds.filter((id) => teamEnabled(machine, id)), ...concurrencyOf(machine) })),
     plans: plans.map((row) => ({ plan_id: row.plan_id, direct: row.direct, changes: row.changes.map(({ change, state }) => ({ kind: change.kind, state })) })),
   };
+  return detailed ? await withDetails(db, userId, profile.row.work_project_id, settings) : settings;
 }
 
 /** 本人がフロントから送った文への返事の間とみなす長さ。過ぎた文の後の変更は、確定を待つ案にする */
@@ -414,9 +466,10 @@ async function namesOfMade(db: Db, userId: Id<"usr">, change: SettingChange, ear
 
 /**
  * ミッションのセッションが出した設定の案を受ける。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
- * 確定なしで変えてよいものは、本人の文への返事の中でだけその場で変え、ほかは確定を待つ案として残す
+ * 確定なしで変えてよいものは、本人の文への返事の中でだけその場で変え、ほかは確定を待つ案として残す。
+ * detailed は、今の設定に足した値を読める nd ランタイムか（前の版は知らない項目で応答の全体を読めない）
  */
-export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit): Promise<SettingPlanOutcome> {
+export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit, detailed: boolean): Promise<SettingPlanOutcome> {
   const refused = (reason: string, index: number | null = null): SettingPlanOutcome => ({ result: "refused", reason, index });
   const nowMs = clock.epochMs();
   const userId = machine.user_id as Id<"usr">;
@@ -424,7 +477,7 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const container = await readContainer(db, machine.machine_id, session_id);
   if (container === null || container.state !== "running") return refused("not_found");
   if (container.consultation?.mission !== true) return refused("not_mission");
-  if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs) };
+  if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, detailed) };
 
   const ctx = planningContextOf(db, clock, userId);
   const changes: SettingPlanChange[] = [];
