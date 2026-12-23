@@ -10,7 +10,7 @@ type DeviceLogin = {
   /** `/proc/<番号>/comm` の値 */
   program: string;
   args: RegExp;
-  /** 画面に出す名前。引数の値を載せない */
+  /** フロントに出す名前。引数の値を載せない */
   command: (subcommand: string) => string;
   /** 開いてよい URL の頭。ほかの URL は、騙して開かせるものかもしれないので載せない */
   url: string;

@@ -35,7 +35,7 @@ const SWEEP_AFTER_DAYS = 30;
 /** 後片付けの間隔（ミリ秒） */
 export const SWEEP_EVERY_MS = 86_400_000;
 
-// 画面から表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
+// フロントから表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
 /** コンテナの ID のファイル */
 export const DEV_CONTAINER_ID_FILE = "container-id";
 /** 共有ディレクトリの親。`<動かした利用者の番号>/<コンテナの ID>/` を、hook が作る */
@@ -608,7 +608,7 @@ async function readRequest(stdin: Readable): Promise<CollectRequest | null> {
 const writeResponse = (stdout: Writable, response: CollectResponse): Promise<void> =>
   new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
 
-// ---- 画面から表示を始めた開発コンテナの中 ----
+// ---- フロントから表示を始めた開発コンテナの中 ----
 
 /** 利用者 1 人分の `collect --user-root <root>` を、その利用者で動かし、標準出力を返す。失敗は投げる */
 export type RunAsUser = (owner: { uid: number; gid: number }, root: string, input: string) => string;

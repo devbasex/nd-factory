@@ -101,70 +101,22 @@
         "pending"
       ]
     },
-    "apps/nd-runtime/src/approval-answers.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/approvals-preview.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/approvals.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/browser-approval.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/collect.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/concurrency.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/dev-container-relay.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/nd-runtime/src/docker-config.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "apps/nd-runtime/src/hook-settings.ts": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/hook.ts": {
-      "lines": 8,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/install.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "apps/nd-runtime/src/keys.ts": {
@@ -174,75 +126,21 @@
       ]
     },
     "apps/nd-runtime/src/main.ts": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "apps/nd-runtime/src/message-landing.ts": {
       "lines": 1,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/messages.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/ndf-auths.ts": {
-      "lines": 13,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/ndf-setting-changes.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/ndf-setting-pulls.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/ndf-settings.ts": {
-      "lines": 6,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/questions.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/register.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/relay-contents.ts": {
       "lines": 2,
       "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/relay-switch.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/run.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "apps/nd-runtime/src/run/approvals.ts": {

@@ -9,7 +9,7 @@ import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
-// `register`: 画面で発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
+// `register`: フロントで発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
 
 export type RegisterOptions = {
   /** 接続先（API の origin） */

@@ -22,7 +22,7 @@ import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
-// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話に画面の文を渡す部分（裏で待つ `hook wait` と
+// 問いにフロントの答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話にフロントの文を渡す部分（裏で待つ `hook wait` と
 // UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、
 // 引継ぎ文書を共有ディレクトリへ写す部分（session-handoffs.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
@@ -77,8 +77,8 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
- * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
+ * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
 export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string } = {}): Promise<number> {
   try {
@@ -116,7 +116,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
   return 0;
 }
 
-/** 質問のツールの出来事。問いが開いたら画面の答えを待って渡し、答えが通ったら閉じる */
+/** 質問のツールの出来事。問いが開いたらフロントの答えを待って渡し、答えが通ったら閉じる */
 async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: boolean, signal: AbortSignal | undefined): Promise<void> {
   if (input.hook_event_name === "PostToolUse") return await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
   if (noRelay) return;
@@ -124,7 +124,7 @@ async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: 
   if (answered !== null) io.out(answered);
 }
 
-/** ツールの実行の切れ目に、応答の途中に画面から送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
+/** ツールの実行の切れ目に、応答の途中にフロントから送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
 async function passContext(relay: string, input: BatchInput, io: Io, interactive: boolean): Promise<void> {
   const text = interactive && input.agent_id === undefined ? await takeMessage(relay, input.session_id) : null;
   if (text !== null) io.out(contextOutput(input.hook_event_name, text));
@@ -172,7 +172,7 @@ async function endTurn(input: TurnInput, { place, noRelay, interactive, startedM
   if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
 }
 
-/** 画面の文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
+/** フロントの文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
 async function passMessage(input: ConversationInput, { place, io, startedMs }: HookContext, signal: AbortSignal | undefined): Promise<number> {
   const claude = await claudeProcess(io.env);
   // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
@@ -267,7 +267,7 @@ async function speaksToPerson(place: HookPlace, id: string, env: NodeJS.ProcessE
 
 const sessionPath = (relay: string, id: string): string => join(relay, "sessions", `${id}.json`);
 
-type HookPlace = { readonly id: string; readonly dir: string; /** 画面から表示を始めた開発コンテナ */ readonly dev?: true };
+type HookPlace = { readonly id: string; readonly dir: string; /** フロントから表示を始めた開発コンテナ */ readonly dev?: true };
 
 /** 会話のセッションファイルを書く。前の作業の印は消す */
 async function writeSession(container: HookPlace, input: { session_id: string; transcript_path: string; source?: string | undefined; cwd?: string | undefined }, io: Io, { noRelay, interactive }: { noRelay: boolean; interactive: boolean }): Promise<void> {
@@ -368,7 +368,7 @@ async function noteBackground(relay: string, id: string, tasks: readonly unknown
 }
 
 /**
- * 画面から表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
+ * フロントから表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
  * ホームをほかのコンテナと共有していても混ざらないよう、ホームの下は見ない。共有ディレクトリは、動かした利用者ごとに分ける
  */
 async function devContainerPlace(io: Io): Promise<HookPlace | null> {

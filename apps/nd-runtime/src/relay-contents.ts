@@ -61,7 +61,7 @@ const pullAnswer = z.object({
 type Check = z.infer<typeof check>;
 
 type CheckResult = "passed" | "failed" | "running";
-/** チェックの結果の語から、画面に出す 3 つの結果への対応。スキップは GitHub と同じく成功に数え、ここに無い語（待ち・実行中）は実行中とする */
+/** チェックの結果の語から、フロントに出す 3 つの結果への対応。スキップは GitHub と同じく成功に数え、ここに無い語（待ち・実行中）は実行中とする */
 const CHECK_RESULTS: Readonly<Record<string, CheckResult>> = {
   SUCCESS: "passed",
   NEUTRAL: "passed",
@@ -93,7 +93,7 @@ async function readGh<T>(gh: CommandRunner, args: readonly string[], shape: z.Zo
     const result = await gh(args, { timeoutMs: GH_TIMEOUT_MS });
     return result.code === 0 ? (shape.safeParse(JSON.parse(result.stdout)).data ?? null) : null;
   } catch {
-    // gh が無い・時間切れ・JSON でない。どれも「取れなかった」と画面に出す
+    // gh が無い・時間切れ・JSON でない。どれも「取れなかった」とフロントに出す
     return null;
   }
 }

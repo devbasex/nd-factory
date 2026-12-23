@@ -8,7 +8,7 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 const HOOK_TIMEOUT_SECONDS = 10;
 export const QUESTION_TOOL = "AskUserQuestion";
-/** 画面からの答えと文を待つ hook の時間切れ（秒） */
+/** フロントからの答えと文を待つ hook の時間切れ（秒） */
 const WAIT_TIMEOUT_SECONDS = 86_400;
 type HookEntry = { matcher?: string; timeout: number; wait?: true };
 const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
@@ -17,7 +17,7 @@ const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
  * Esc で止めた後の文は、作業の始まり（UserPromptSubmit）から控えている hook が渡す
  */
 const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
-/** 入れる hook。PermissionRequest は、端末に問いを出したまま画面の答えを待つので、長く待てるようにする */
+/** 入れる hook。PermissionRequest は、端末に問いを出したままフロントの答えを待つので、長く待てるようにする */
 const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
   SessionStart: [SHORT, WAIT],
   SessionEnd: [SHORT],
