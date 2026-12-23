@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -36,7 +36,13 @@ const waitingRow = {
   // 「承認待ち・問い合わせ」の一覧・ベル・通知は、真の行だけを出す
   answerable: z.boolean(),
 };
-const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approvalGate, ...waitingRow });
+const approvalListRow = z.strictObject({
+  approval_id: idOf("apr"),
+  gate: approvalGate,
+  ...waitingRow,
+  // 人へ出る前に、先に捌いている者（期限の前だけ）。answerable が偽のわけのうち、これだけを見分ける。人へ出したものと、待っていない依頼は null
+  triaged_by: triageState.exclude(["human"]).nullable(),
+});
 type ApprovalListRow = z.infer<typeof approvalListRow>;
 
 // 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む。
@@ -141,7 +147,7 @@ const PLACE = { machine_id: MACHINE, container_id: "dev-1-a1b2c3", repository: "
 // 開いた直後に末尾へ送られて、会話の上の操作のボタンが上の帯に半分隠れる（アクセシビリティの検査の target-size に当たる）
 const VERIFY_PLACE = { ...PLACE, container_id: "dev-2-d4e5f6" };
 const RELEASE_ID = `apr_${uuid(0xd062)}`;
-const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, ...waiting(over) });
+const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, triaged_by: null, ...waiting(over) });
 
 // 一覧では答えを待つのに、答えを送ると今の状態と食い違う見本の依頼。受付が終わった依頼と、資料が変わった依頼
 // （approvals.answer の拒む見本。確定待ちが、つながった後に今の状態と合うものだけ確定することを確かめる）
@@ -173,7 +179,7 @@ const APPROVALS: ApprovalListRow[] = [
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
   // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、フロントは並べない
-  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false }),
+  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false, triaged_by: "organizer" }),
 ];
 
 const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`) };

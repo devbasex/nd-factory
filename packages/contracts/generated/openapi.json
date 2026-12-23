@@ -27885,6 +27885,20 @@
                     },
                     "answerable": {
                       "type": "boolean"
+                    },
+                    "triaged_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "butler",
+                            "organizer"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -27900,7 +27914,8 @@
                     "waiting_since",
                     "version",
                     "place",
-                    "answerable"
+                    "answerable",
+                    "triaged_by"
                   ],
                   "additionalProperties": false
                 }

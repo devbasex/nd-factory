@@ -65,7 +65,7 @@ import type { DisplaySettings } from "../me.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
-import { hasMoving, isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
+import { hasMoving, isQueueActive, queueCounts, type QueueRow, repositoryOfRun } from "./queue-view.ts";
 import { RunTalkBody } from "./run-talks.tsx";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
@@ -1110,7 +1110,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     queue: (search) => (
       <QueuePanel
         waiting={approvals.waiting}
-        queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} /> : null}
+        queue={isSession ? <QueuePanelBody waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} /> : null}
       />
     ),
     editor: () =>
@@ -1127,7 +1127,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     run: (search) => (
       <RunPanel
         waiting={approvals.waiting}
-        detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(search)} search={search} now={now} triage={queueRow ?? {}} /> : null}
+        repository={repositoryOfRun(isSession ? (queueRow?.queue ?? null) : null, runTarget(search).repo, knownRepos)}
+        detail={isSession ? <RunDetailBody waiting={approvals.asks} queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(search)} search={search} now={now} triage={queueRow ?? {}} /> : null}
       />
     ),
   };
