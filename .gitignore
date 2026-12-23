@@ -22,6 +22,7 @@ docs/nd-factory/mock/editor/shots/
 # （docs/nd-factory/detail/repository.md の「まとめの文書と断片」）
 /docs/nd-factory/README.md
 /docs/nd-factory/design.md
+/docs/nd-factory/disk-space.md
 /docs/nd-factory/requirements.md
 /docs/nd-factory/mock/README.md
 /docs/nd-factory/detail/contracts.md
@@ -30,6 +31,7 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/detail/machine-security.md
 /docs/nd-factory/detail/machines.md
 /docs/nd-factory/detail/secrets.md
+/docs/nd-factory/detail/storage-reserve.md
 /docs/nd-factory/detail/web-data.md
 /docs/nd-factory/detail/web-foundation.md
 /docs/nd-factory/detail/web-routes.md
