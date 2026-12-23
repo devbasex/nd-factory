@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { failureText, issueTitle, notify, scopeLine, type Failure, type GhResult, type GhRun } from "../checks/src/ci-schedule.ts";
 
-// develop の定期の全体の ci の手順の単体テスト（#1824）。偽の gh だけを使い、子プロセスを起こさず GitHub に触れない
+// main の定期の全体の ci の手順の単体テスト（#1824）。偽の gh だけを使い、子プロセスを起こさず GitHub に触れない
 
 const REPO = "acme/nd-factory";
 const SHA = "c".repeat(40);
 const PREVIOUS = "a".repeat(40);
-const FAILURE: Failure = { repo: REPO, runId: "4242", sha: SHA, branch: "develop", server: "https://github.com" };
+const FAILURE: Failure = { repo: REPO, runId: "4242", sha: SHA, branch: "main", server: "https://github.com" };
 
 type Route = { match: (args: readonly string[]) => boolean; answer: GhResult };
 
@@ -30,7 +30,7 @@ const JOBS: Route = {
   answer: ok({ jobs: [{ name: "check", conclusion: "failure" }, { name: "e2e-shard (3)", conclusion: "failure" }, { name: "synth", conclusion: "success" }, { name: "e2e", conclusion: "skipped" }] }),
 };
 const PREVIOUS_RUNS: Route = {
-  match: has("runs?branch=develop&status=success"),
+  match: has("runs?branch=main&status=success"),
   answer: runsOf({ event: "pull_request", head_sha: "f".repeat(40) }, { event: "schedule", head_sha: PREVIOUS }, { event: "workflow_dispatch", head_sha: "b".repeat(40) }),
 };
 
@@ -61,7 +61,7 @@ describe("notify", () => {
     ]);
     expect(notify(gh, FAILURE)).toBe("issue #77");
     const created = calls.find((args) => args.includes(`repos/${REPO}/issues`)) ?? [];
-    expect(created).toContain(`title=${issueTitle("develop")}`);
+    expect(created).toContain(`title=${issueTitle("main")}`);
     const body = created.find((arg) => arg.startsWith("body=")) ?? "";
     expect(body).toContain("- check\n- e2e-shard (3)\n");
     expect(body).not.toContain("- synth");
@@ -73,7 +73,7 @@ describe("notify", () => {
     const { gh, calls } = fakeGh([
       JOBS,
       PREVIOUS_RUNS,
-      { match: has("search/issues"), answer: ok({ items: [{ number: 12, title: issueTitle("develop"), author_association: "OWNER" }] }) },
+      { match: has("search/issues"), answer: ok({ items: [{ number: 12, title: issueTitle("main"), author_association: "OWNER" }] }) },
       { match: has(`repos/${REPO}/issues/12/comments`), answer: ok({ id: 1 }) },
     ]);
     expect(notify(gh, FAILURE)).toBe("comment #12");
@@ -81,7 +81,7 @@ describe("notify", () => {
   });
 
   it("題が部分だけ合う Issue・Pull Request・外の人が作った Issue は使い回さず、Actions が起こした Issue は使い回す", () => {
-    const title = issueTitle("develop");
+    const title = issueTitle("main");
     const { gh } = fakeGh([
       JOBS,
       PREVIOUS_RUNS,
@@ -103,7 +103,7 @@ describe("notify", () => {
 
   it("題は NDF の ndf supervisor が定期実行で落ちたチェックに使う題と同じ（同じ失敗で Issue を 2 件にしない）", () => {
     // 出典: NDF の src/ndf/domains/queue/observe.py の _note_loose の題
-    expect(issueTitle("develop")).toBe("デフォルトブランチ develop の必須でないチェックが落ちている");
+    expect(issueTitle("main")).toBe("デフォルトブランチ main の必須でないチェックが落ちている");
   });
 
   it.each([
@@ -112,7 +112,7 @@ describe("notify", () => {
   ])("前に成功した全体の回が%sなら、範囲にそう書く", (_label, previous, expected) => {
     const { gh, calls } = fakeGh([
       JOBS,
-      { match: has("runs?branch=develop"), answer: previous },
+      { match: has("runs?branch=main"), answer: previous },
       { match: has("search/issues"), answer: ok({ items: [] }) },
       { match: (args) => args.includes(`repos/${REPO}/issues`), answer: ok({ number: 5 }) },
     ]);

@@ -20,7 +20,7 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 判断の基準 | `.ndf/mvv.md`・`.ndf/mvv.json` | 何を大事にするか、人の承認が要る操作は何か |
 | 指針 | `.ndf/policy.md`（プロジェクトの指針） | 繰り返し当たる判断の基準とやってよいこと。NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない |
 | オーガナイザーの Skill | `.claude/skills/nd-factory-dev-guidelines/` | オーガナイザーが使う手順と文書の書き方。判断の基準は置かない |
-| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段・版上げの Pull Request で打つ手順（`.ndf/release.json`）。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
+| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
 | 公開の取り決め | `LICENSE`・`SECURITY.md` | 使ってよい条件と、脆弱性の知らせ方 |
 
 ## どこに何を書くか
@@ -43,9 +43,9 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 ## まとめの文書と断片
 
-どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は版上げの Pull Request だけが組み立てて入れる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `release` にして、NDF のこの形を使う。
+どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は Git に置かず、文書サイトの公開のときに組み立てる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `untracked` にして、NDF のこの形を使う。
 
-| まとめの文書（直に変えない） | 断片（ふだん変える） |
+| まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
 | `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
@@ -55,30 +55,30 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **書き足すときは、既存の断片に行を足さず、前後の順番の間の数で `<順番>-<Issue の番号>.md` を足す**。直す・消すときは、その断片を直す・消す
 - **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
 - 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
-- **設計の Pull Request は、設計書・モック・新しい断片・新しい語のファイルだけを足す**。承認を待つ間に `develop` が進んでも、同じファイルを変えないので、衝突を解かずにマージできる
+- **設計の Pull Request は、設計書・モック・新しい断片・新しい語のファイルだけを足す**。承認を待つ間に `main` が進んでも、同じファイルを変えないので、衝突を解かずにマージできる
 - **断片に分けた文書は、2 週間で 100 回以上変わった文書である**（2026-12-21 に履歴で数えた。`detail/contracts.md` などの次の文書は 90 回に届かない）。ほかの文書も、衝突が多くなったら `ndf records docs split <文書>` で分け、この表に足す
-- まとめの文書は、次の版上げまで断片より古い。検査は断片を読み、古いことでは落とさない。最新の全体は、手元で `ndf records docs build` と `ndf records glossary render` を打って読み、変わったまとめの文書をコミットせずに戻す。GitHub Pages へは、公開の前にその場で組み立てて出す（[文書の公開](ci.md#文書の公開)）
-- **組み立ては、版上げの Pull Request に入る**。`.ndf/release.json` の段階 `prepare` に `ndf records docs build` と `ndf records glossary render` を置き、NDF の `ndf run --release` がバージョンと同じコミットに入れる。手で組み立てる Pull Request は出さない。`main` を `develop` へ戻す Pull Request で、`develop` のまとめの文書も新しくなる
+- **まとめの文書は `.gitignore` に挙げ、GitHub Pages へ公開する前にその場で組み立てる**（[文書の公開](ci.md#文書の公開)）。手元で読むときは `ndf records docs build` と `ndf records glossary render` を打つ。Git が追わないので、戻す手間は無い。まとめの文書へのリンクは、文書サイトと手元では開けるが、GitHub の上では開けない
+- 組み立てた文書を CI がマージの後にコミットする案は採らない。ルールセットを迂回する書き込みの権限が要る
 - 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す
 
-まとめの文書を直に変えた Pull Request と、`glossary.json` へ新しい語を足した Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。今ある語を直す・消すだけなら落とさない。落ちたときに出るものは [CI の異常系](ci.md#異常系) にある。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。版上げ（`release/v…`）と `main` を戻す Pull Request は、ブランチの名前で見分けて除く。
+まとめの文書を Git に足した Pull Request と、`glossary.json` へ新しい語を足した Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。今ある語を直す・消すだけなら落とさない。落ちたときに出るものは [CI の異常系](ci.md#異常系) にある。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。
 
 作り直しだけで解ける生成物の衝突は、[マージで作り直すファイル](#マージで作り直すファイル) のとおり NDF が解く。
 
 ## バージョン
 
-フロントと API・nd ランタイム・`main` へのリリースは、どれもコミットの時刻から決まる日付と時刻のバージョンを持つ。人も Pull Request もバージョンを決めない。
+フロントと API・nd ランタイム・リリースは、どれもコミットの時刻から決まる日付と時刻のバージョンを持つ。人も Pull Request もバージョンを決めない。
 
 | 形 | 例（2027 年 1 月 5 日 9 時 3 分） | 使う所 |
 | --- | --- | --- |
-| 見せる形 | `2027.01.05-0903` | フロント・`nd-runtime status`・API の応答のヘッダ・`main` の Git のタグ・リリースの PR |
+| 見せる形 | `2027.01.05-0903` | フロント・`nd-runtime status`・API の応答のヘッダ・リリースのタグと GitHub Release |
 | 比べる値 | `2027.105.903` | nd ランタイムの中の値（`nd-runtime --version`・要求のヘッダ・配布のマニフェスト） |
 
 - 時刻は日本時間である。夏時間が無いので、時刻の順とバージョンの順がいつも同じになる
 - 比べる値に `01` 月や `0903` のような先頭の 0 を付けない。semver の決まりに反し、今の比べ方で読めなくなる。0.x のすべてより新しい
 - **組み立てた時刻でなく、コミットの時刻から決める**。最初の親だけを辿ったコミットを古い順に見て、前のものと同じ分か時刻が戻っていれば、前の次の分にする。同じコミットからはいつも同じバージョンになり、後のマージは必ず新しくなる
 - **nd ランタイムのバージョンは、束ねた中身が最後に変わったコミットのもの**。候補のコミットの前の木から束ね直し、今の中身と同じなら、さらに前を見る。フロントだけの変更や、nd ランタイムが使わない契約の変更では、PC に更新が出ない。束ね方（`scripts/bundle.ts`）と、束ねる依存のバージョンが変わったときも、中身が変わったとみなす
-- **リリースの PR（NDF の言う版上げの PR）のバージョンも、同じ見せる形にする**。`.ndf/project.json` の `branch_strategy.release.version_form` を `datetime` にし、NDF が元の `develop` の先頭のコミットの時刻（日本時間）から付ける。semver で付けると、フロント・API・`main` のタグと別の数え方のバージョンが PR にだけ出て、どれが同じリリースか分からなくなる。
+- **リリースのタグのバージョンも、同じ見せる形にする**。`.ndf/project.json` の `branch_strategy.release.version_form` を `datetime` にし、NDF が、固定した `main` のコミットの時刻（日本時間）から付ける。semver で付けると、フロント・API と別の数え方のバージョンがタグにだけ出て、どれが同じリリースか分からなくなる。同じ分に 2 本マージされたコミットでは、NDF の付けるバージョンと上の数え方が違うことがあるので、[リリースの前に比べる](../../operations/pipeline-approval.md#リリースの承認と作り方)
 - 計算は `packages/contracts/scripts/git-version.ts`（コミットの時刻）と `apps/nd-runtime/scripts/bundle.ts`（中身の比べ）が行い、形は `packages/contracts/src/version.ts` の 1 か所が持つ
 - 組み立てには Git の履歴の全部が要る。取れなければ、誤ったバージョンを作らずに準備の段が失敗する
 
@@ -115,7 +115,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
 - **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）
 - **手で書いた文を含むファイルは載せない**。`docs/operations/setup.md` のように一部だけを生成するファイルは、作り直しても手で書いた文の衝突が解けない
-- **用語集の文書と、断片から組み立てる文書は載せない**。ふだんの Pull Request は変えず、版上げの Pull Request だけが入れるので、マージで衝突しない（[まとめの文書と断片](#まとめの文書と断片)）
+- **用語集の文書と、断片から組み立てる文書は載せない**。Git に置かないので、マージで衝突しない（[まとめの文書と断片](#まとめの文書と断片)）
 
 ## マージの後に確かめる環境
 
@@ -124,11 +124,11 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 環境 | 何を確かめるか | 届き方 |
 | --- | --- | --- |
 | `staging-screen` | 検証環境のフロント。検証用の利用者でサインインして操作する | Playwright。サインインの値は環境変数が指すファイルにだけ置く。詳しくは [検証環境のフロントの確かめ](verify-browser.md) |
-| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ。マージの後は `develop` の定期か手動の回で確かめる（`develop` と `main` への push では `ci` が動かない。[develop の定期の全体の実行](ci.md#develop-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
-| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`develop` への push で動く `leak-check-push` などのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
+| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ。マージの後は `main` の定期か手動の回で確かめる（`main` への push では `ci` が動かない。[main の定期の全体の実行](ci.md#main-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
+| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`main` への push で動く `leak-check-push` などのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
 | `session-approvals` | nd ランタイムがセッションのコンテナからフロントへ送る承認待ち・問い合わせの行の数と重なりを、フロントの「承認待ち・問い合わせ」と照らす。`nd-approvals answer`・`escalate`・`withdraw` の返しが `docker exec` と共有の場所 `/nd-relay` を通って API に届いたかも確かめる。サーバーの側の重ね合わせとフロントの描き方は見えない | 動いているセッションのコンテナの中で [`nd-approvals`](session-containers.md#承認の行を確かめる) を打って読むだけ。返しが届いたかは、`nd-approvals stats --days 7` の返しの種類ごとの数と、[捌きの控え](decisions.md#バトラーに替える)（`/work/.nd/triage/ledger.jsonl`）の各行の `action` と `at` を読んで確かめる。期間の中に行の無い返しは通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない。コンテナが無い・`nd-approvals` が見つからない（nd ランタイムが古い）・`nd-approvals` が 1 で終わるときは、届く手段が無いとして止める |
 | `session-container` | 検証用の利用者の PC（arm64 と x86_64）で動くセッションのコンテナの中で起きること。[動いているセッションへ後から渡した](secrets.md#動いているセッションへ後から渡す) シークレットと、それで本物の配布元から入る [クラウドの CLI](session-images.md#クラウドの-cli) を確かめる | `staging-screen` と同じログインでフロントからセッション（名前の頭が `ndf-verify-`）を始め、作り物の値のシークレットを「シークレットを渡す」で渡し、会話で Claude にコマンドを打たせて出力を読む。「シェルを開く」のコマンドは、会話の環境変数を引き継がない対話のシェル（`env -i … bash -i`）を作業フォルダーで起こさせて再現する。終わりに始めたセッションと登録したシークレットを消す。PC がつながっていない・2 つのアーキテクチャがそろわない・会話が答えないときは、届く手段が無いとして止める |
-| `github-leak-check` | 非公開の検査の成功のステータスと、それが無ければ `main` へマージできないこと（[main へのマージの条件](leak-check.md#main-へのマージの条件)） | `gh`。非公開リポジトリの名前は環境変数 `VERIFY_LEAK_CHECK_REPO` から受ける。書く操作は起動のワークフローの手での起動だけ |
+| `github-leak-check` | 非公開の検査の成功のステータスと、それが無ければ `main` へマージできないこと。使わなくなった検査で、[消す Pull Request](leak-check.md#使わなくなった非公開の検査) で一緒に外す | `gh`。非公開リポジトリの名前は環境変数 `VERIFY_LEAK_CHECK_REPO` から受ける。書く操作は起動のワークフローの手での起動だけ |
 
 - **届く手段に要る環境変数の名前を `needs_env` に書く**（`staging-screen` と `session-container` は `VERIFY_BROWSER_LOGIN`、`github-leak-check` は `VERIFY_LEAK_CHECK_REPO`）。書くのは名前だけで、値は書かない。その環境変数が渡っていないセッションでは、NDF はその環境の行を AI に渡さず、確かめの Issue も作らずに待たせ、変数が渡った後の確かめで流す。書かないと、AI を動かしたうえで、その環境の行がすべて「確かめられなかった」で終わる。環境変数を使わない環境には書かない
 - **CI を手元とは別の環境として書く**。CI は NDF の作業を動かす機械の外の、使い捨ての実行環境で動く。その機械にしか無いファイル（`/opt/nd-session/project.json` など）を前提にしたテストは、手元で通っても CI で落ちる。手元で `npm run check` を流しても CI で確かめたことにはならないので、確かめる変更を含むコミットか、その後のコミットの実行の結果を読む

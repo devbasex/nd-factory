@@ -28,7 +28,7 @@ flowchart LR
   C -->|先端だけ食い違う| W["並べるだけで通す"]
 ```
 
-比べるのは次の 5 つである。Pull Request・`main` と `develop` への push・毎日の定期に動かす。
+比べるのは次の 5 つである。Pull Request・`main` への push・毎日の定期に動かす。
 
 | # | 照らすこと | 見つかること |
 | --- | --- | --- |

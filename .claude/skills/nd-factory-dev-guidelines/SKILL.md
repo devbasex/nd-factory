@@ -12,8 +12,8 @@ description: nd-factory の開発の指針（オーガナイザーが使う手�
 | 手順 | 中身 |
 | --- | --- |
 | 承認や判断は AskUserQuestion で聞く | 持ち主の承認や判断が要るときは、必ず `AskUserQuestion` で聞く。報告の文の中で聞いて済ませない |
-| リリースの承認は会話で受ける | `main` へのマージの承認は `AskUserQuestion`（リリース承認ゲート）で受け、承認の後に AI がマージする。手順は[反映の手順書の「main へのマージの承認とマージ」](../../../docs/operations/pipeline-approval.md#main-へのマージの承認とマージ) |
-| 設計と Pull Request を作るとき | [反映の手順書の「main へのマージの前の確認」](../../../docs/operations/pipeline-approval.md#main-へのマージの前の確認)を読む |
+| リリースの承認は会話で受ける | GitHub Release とタグを作る承認はリリース承認ゲートで受け、承認の後に AI が `ndf run --release` で作る。`main` へのマージは承認を取らない。手順は[反映の手順書の「リリースの承認と作り方」](../../../docs/operations/pipeline-approval.md#リリースの承認と作り方) |
+| 設計と Pull Request を作るとき | [リリースをまたぐ変更](../../../docs/nd-factory/detail/ci.md#リリースをまたぐ変更)と、[反映の手順書の「リリースの前の確認」](../../../docs/operations/pipeline-approval.md#リリースの前の確認)を読む |
 | ツールとイメージは版を固定しない | NDF と nd-factory が使うツールとイメージは、版を固定せず常に最新を使う。特に AI のエージェントが開発しているツール（Claude Code・Codex・Kiro）を固定しない。版・SHA-256・ダイジェストをコードに書いて固定せず、配布元の署名か要約値で照合して最新を入れる。系列（メジャー版）も既定では指定せず、残すときは理由を設計書に書く（2026-12-19 のオーナーの決定、#1363。セッションのコンテナの形は [セッションのイメージの「版を固定しない」](../../../docs/nd-factory/detail/session-images.md#版を固定しない)）。npm のライブラリ（`package-lock.json`）は対象にしない |
 
 ## 書き方

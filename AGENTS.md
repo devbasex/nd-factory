@@ -13,7 +13,7 @@
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・シークレットを控えから戻す手順 |
-| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json` と、新しい語を 1 語 1 ファイルで足す `glossary/terms/`）を持つ。`README.md`・`design.md`・`mock/README.md` と、よく変わる詳細設計書（`detail/machines.md` など）と用語集の文書（`glossary.md`・`glossary/*.md`）は、版上げの Pull Request だけが組み立てて入れるので直に変えず、`fragments/` の下の断片（用語集はもとのデータ）を直す（[まとめの文書と断片](docs/nd-factory/detail/repository.md#まとめの文書と断片)。CI の `check` が落とす）。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす）。テスト（`test/`・`e2e/` の下と `*.test.ts`）・README・文書は `covers:` に書かない（commit の前の検査が止める） |
+| `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は[文書サイト](https://devbasex.github.io/nd-factory/)で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json` と、新しい語を 1 語 1 ファイルで足す `glossary/terms/`）を持つ。`README.md`・`design.md`・`mock/README.md` と、よく変わる詳細設計書（`detail/machines.md` など）と用語集の文書（`glossary.md`・`glossary/*.md`）は、断片から組み立てるまとめの文書で、Git に置かない。`fragments/` の下の断片（用語集はもとのデータ）を直す（手元で読むときは `ndf records docs build` と `ndf records glossary render` を打つ。[まとめの文書と断片](docs/nd-factory/detail/repository.md#まとめの文書と断片)。まとめの文書を足すと CI の `check` が落とす）。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は設計書の「主題ごとの設計」）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす）。テスト（`test/`・`e2e/` の下と `*.test.ts`）・README・文書は `covers:` に書かない（commit の前の検査が止める） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）と、それを指す配布のタグ（キー `ndf_tag`）。`ndf_ref` のキーはこのファイルの 1 か所だけに置く。Renovate が最新の配布のタグへ上げるので、手で書き換えない |
 
 ## 開発の指針
@@ -31,7 +31,7 @@
 
 | 環境 | 経路 |
 | --- | --- |
-| 運用する環境（検証環境） | アプリのスタックは反映のパイプライン（起点のブランチへの push → 準備 → 反映。人の承認の段は持たない）だけで反映する。起点のブランチは `develop` で、`develop` へのマージはリリースの承認を取らない。本番のリリースに当たる `main` へのマージは NDF の工程のマージで行い、その前にリリース承認ゲートで持ち主の承認を受ける。本番の環境ができるまで、`main` へのマージでは何も反映されない。起点を `develop` へ切り替えるまでは起点は `main` で、反映は止めたままにする。手順は [docs/operations/pipeline-approval.md](docs/operations/pipeline-approval.md#main-へのマージの前の確認) にある。パイプラインのスタック自身は設置のコマンドで反映する（`--stack pipeline`） |
+| 運用する環境（検証環境） | アプリのスタックは反映のパイプライン（`main` への push → 準備 → 反映。人の承認の段は持たない）だけで反映する。`main` へのマージはリリースの承認を取らない。本番のリリースは GitHub Release を作ることで、その前にリリース承認ゲートで持ち主の承認を受け、`ndf run --release` だけで作る。タグを手で作らない。本番の環境ができるまで、Release では何も反映されない。手順は [docs/operations/pipeline-approval.md](docs/operations/pipeline-approval.md#リリースの前の確認) にある。パイプラインのスタック自身は設置のコマンドで反映する（`--stack pipeline`） |
 | 自分で設置する人 | 設置のコマンドで反映する。`npm run nd-setup -- diff` で差分と確認の値を見てから、`npm run nd-setup -- deploy --confirm <確認の値>` を打つ |
 
 `cdk deploy` を設置のコマンドの外で直に打たない。`deploy` は `diff` が保存した合成の結果だけを反映し、確認の値が違えば止まる。
@@ -45,4 +45,4 @@
 - S3 の置き場の名前と端点の例には `acme` を使わず（実在の名前になり得る）、`amzn-s3-demo-bucket` の形か置き換え記号（`<名前>`・`${名前}`）を使う。ARN の例は、資源の欄を置き換え記号にするか、`.gitleaks.toml` の一覧にあるものを使う。理由と許す形は [漏れの検査](docs/nd-factory/detail/leak-check.md) にある
 - CI は AWS の資格情報を持たない。ワークフローに資格情報を足さない（`tools/test/ci-definition.test.ts` が落とす）。例外は、GitHub Pages へ公開するジョブの `id-token: write` だけである
 - 照合の語（参照の検査が探す旧い側の名前）はリポジトリに書かない。CI の秘密 `REF_CHECK_TERMS` から受ける
-- 実際の値（アカウント・profile・環境の名前）を探す正規表現はリポジトリに書かない。秘密 `LEAK_CHECK_PATTERN` から受け、main 向けの Pull Request は検査用の非公開リポジトリが起動して探し、main への push は環境 `leak-scan` を持つ `leak-check-push` で、`.gitleaks.toml` に重ねて探す（[docs/operations/ci-checks.md](docs/operations/ci-checks.md)）。main へのマージは、非公開の検査が成功したときだけ検査用の GitHub App が head に付けるステータス `leak-check-secret` を、main のルールセットが必須にして止める。公開の側に出すのは成功のステータスだけで、当たった値・場所・失敗の理由は出さない。gitleaks の当たりは値の行の `gitleaks:allow` と `.gitleaksignore` では外せない。正当な当たりは当てた規則の `[[rules.allowlists]]`（`.gitleaks.toml` か `tools/checks/gitleaks-default.toml`）に理由を添えて足す。許可は、対象を含む Pull Request より先に、許可の変更だけの Pull Request で main へ入れる（[docs/operations/ci-checks.md](docs/operations/ci-checks.md) の「正当な当たりを規則単位で外す」）
+- 実際の値（アカウント・profile・環境の名前）を探す正規表現はリポジトリに書かない。環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` から受け、main への push ごとに `leak-check-push` が `.gitleaks.toml` に重ねて探す（[docs/operations/ci-checks.md](docs/operations/ci-checks.md)）。公開の記録に出すのは当たりの件数だけで、値と場所は出さない。`leak-check-push` が成功していないコミットはリリースしない。gitleaks の当たりは値の行の `gitleaks:allow` と `.gitleaksignore` では外せない。正当な当たりは当てた規則の `[[rules.allowlists]]`（`.gitleaks.toml` か `tools/checks/gitleaks-default.toml`）に理由を添えて足す。（[docs/operations/ci-checks.md](docs/operations/ci-checks.md) の「正当な当たりを規則単位で外す」）

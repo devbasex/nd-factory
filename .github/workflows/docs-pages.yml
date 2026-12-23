@@ -1,11 +1,11 @@
 name: docs-pages
 
-# 既定のブランチ（develop）へのマージの後に、docs/nd-factory/ の文書を目次と図つきの HTML にして GitHub Pages へ出す（#728）。
+# 既定のブランチ（main）へのマージの後に、docs/nd-factory/ の文書を目次と図つきの HTML にして GitHub Pages へ出す（#728）。
 # HTML は NDF の `ndf records docs html` が作り、mermaid の図は mermaid-cli が SVG に描いてページへ埋め込む。
 # リポジトリの設定の Pages の Source は「GitHub Actions」。公開の権限は、外の道具を動かさない docs-deploy だけが持つ
 on:
   push:
-    branches: [develop]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -43,7 +43,7 @@ jobs:
           # ubuntu のランナーは AppArmor が Chrome のサンドボックスを止めるので、--no-sandbox で起動する
           jq -n --arg chrome "$(command -v google-chrome)" '{executablePath: $chrome, args: ["--no-sandbox"]}' \
             > "$RUNNER_TEMP/puppeteer.json"
-      # まとめの文書（断片から組み立てる文書と用語集の文書）は版上げの PR だけが入れるので、develop では断片より古い（#1838）。
+      # まとめの文書（断片から組み立てる文書と用語集の文書）はGit で追わない（#1914）。
       # 公開する前に、ci.yml の check と同じ固定の点（ndf-pin.json）の NDF で、断片と用語集のもとのデータからその場で組み立てる
       - name: まとめの文書をその場で組み立てる
         run: |

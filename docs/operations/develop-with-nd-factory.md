@@ -24,7 +24,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 ## 始め方
 
 1. この文書・`AGENTS.md`・`.ndf/policy.md`・`nd-factory-dev-guidelines` を読む
-2. `git pull --ff-only` で `develop` を最新にし、根で `npm ci` を打つ
+2. `git pull --ff-only` で `main` を最新にし、根で `npm ci` を打つ
 3. 次のコマンドで流し始める
 
    ```bash
@@ -42,7 +42,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 
 1. [#956](https://github.com/devbasex/nd-factory/issues/956)（表示のみのコンテナを「その他のコンテナ」に出す）。前工程の #952 はマージ済みで、すぐ流せる
 2. 監視役とオーナーが新しく起票したもの。順番は、Skill の「開発の優先順位」で決める
-3. [PR #747](https://github.com/devbasex/nd-factory/pull/747)（core の重複の解消）。`develop` と衝突しているので、上の 2 つが無く、スロットが空いたときに解消する
+3. [PR #747](https://github.com/devbasex/nd-factory/pull/747)（core の重複の解消）。`main` と衝突しているので、上の 2 つが無く、スロットが空いたときに解消する
 4. ミッションモード（[#804](https://github.com/devbasex/nd-factory/issues/804) など）は、まだ流さない。前工程に #597 の印が付いている。チャットモードが一段落したら、監視役が印を外して順番を頼む
 
 次のものは流さない。
@@ -64,7 +64,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 使うコマンドと使う時機は、ここに書かず、セッションの始めに hook が会話へ入れるオーガナイザーの目録に従う。目録は NDF が持ち（devbasex/ai-plugins#6510）、nd-factory のセッションにだけある手段（`nd-approvals`・`nd-doc`・`session.sh update-ndf`）は `.ndf/settings.json` の `organizer.commands` で足す（#1373）。承認ゲート・人の作業（`human:` の行）・NDF の新しいバージョンが出ると、hook がその手段を 1 行で添える。
 
 - 承認と判断は `AskUserQuestion` で聞く。会話の途中の文は、オーナーのフロントに届かないことがある。承認ゲートの外の判断は、推奨の案で決めて報告に書く
-- 承認はリリースの承認（develop から main へ）の 1 回だけにする。develop へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
+- 承認はリリースの承認（GitHub Release とタグを作る前）の 1 回だけにする。`main` へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
 - 報告は日本語で、Issue と Pull Request の番号には題か URL を添える。使った量はトークンで書き、ドルでは書かない
 - 実機の確かめが要る受け入れ条件は、`human:` を先頭に付けて Issue に残す。確かめていないものを済んだと書かない
 - NDF の不具合と足りない機能は、回避して終わらせず、`devbasex/ai-plugins` に起票する
@@ -76,7 +76,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 
 ## マージの後
 
-`develop` へのマージで、検証環境への反映が自動で始まる。オーガナイザーは反映を待たずに次の Issue を流してよいが、マージした Issue の `human:` の確かめは、反映の後にオーガナイザーが戻って受け持つ。反映の確かめ・PC の nd ランタイムの更新の確かめ・`human:` の確かめは、上の「役割」の 3 つの分け方で進める。オーガナイザーに手段が無い操作だけを監視役に頼み、結果を受けてオーガナイザーが Issue を閉じる。
+`main` へのマージで、検証環境への反映が自動で始まる。オーガナイザーは反映を待たずに次の Issue を流してよいが、マージした Issue の `human:` の確かめは、反映の後にオーガナイザーが戻って受け持つ。反映の確かめ・PC の nd ランタイムの更新の確かめ・`human:` の確かめは、上の「役割」の 3 つの分け方で進める。オーガナイザーに手段が無い操作だけを監視役に頼み、結果を受けてオーガナイザーが Issue を閉じる。
 
 反映が失敗したと分かったときは、オーガナイザーが Issue を起票し、最優先で流す。監視役が先に見つけたときは、監視役が起票し、オーガナイザーに最優先で流すように頼む。
 
@@ -89,7 +89,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 [1 時間の証明](../nd-factory/detail/secrets.md#1-時間の証明oidc) の 4 段（[#1020](https://github.com/devbasex/nd-factory/issues/1020) まで）が検証環境と PC に届いてから行う。
 
 1. 設定のファイルに `cloud_federation` が無ければ先に足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でアプリのスタックまで反映する。発行者の URL（API の端点の下の `/oidc/cloud`）に `/.well-known/openid-configuration` を足した所が 200 を返せば、公開されている
-2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
+2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `main` に入った後に行う
 3. フロントのプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
 4. プロジェクトのシークレットに、環境変数 `CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである。`ND_` で始まる名前は[登録できない](../nd-factory/detail/secrets.md#登録する操作)
 

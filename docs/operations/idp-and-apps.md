@@ -199,7 +199,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## リリース用の GitHub App
 
-このリポジトリ（nd-factory）の Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。今の[リリースの手順](pipeline-approval.md#main-へのマージの承認とマージ)は、持ち主が会話で承認するので、この App を使わない。GitHub のレビューで承認する形（`approval.via: review`）へ戻すときは、持ち主が自分の Pull Request を Approve できないので、この App の名義で `main` 宛ての Pull Request を作る。
+このリポジトリ（nd-factory）の Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。今の[リリースの手順](pipeline-approval.md#リリースの承認と作り方)は、GitHub Release を作る前に持ち主が承認するので、この App を使わない。GitHub のレビューで承認する形（`approval.via: review`）へ戻すときは、持ち主が自分の Pull Request を Approve できないので、この App の名義で `main` 宛ての Pull Request を作る。
 
 | 項目 | 値 |
 | --- | --- |
