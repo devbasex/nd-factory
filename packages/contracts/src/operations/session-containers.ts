@@ -275,6 +275,8 @@ const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
 // GitHub で private と確かめられない（I38）。相談のセッションだけ
+// 登録を解除した ndf-home のセッション。会話は残るが、再開できない
+const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "always" } as const;
 const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
@@ -361,7 +363,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(RESUME_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す

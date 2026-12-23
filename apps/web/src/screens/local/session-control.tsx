@@ -82,7 +82,7 @@ function progressOf(container: ContainerRow): MessageKey | undefined {
   return PROGRESS[container.state];
 }
 
-/** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする @internal */
+/** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする */
 export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
   if (!online) return "common.needsConnection";
   // 渡したシークレットは行に残り、PC がつながったときに届くので、PC の状態では止めない

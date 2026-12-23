@@ -24,6 +24,7 @@
       "github_rate_limited": "The GitHub rate limit was reached. Try again later (up to an hour)",
       "sessions_not_stopped": "The project cannot be archived while sessions are running. Stop them first",
       "work_repository_exists": "You have already registered an ndf-home repository. Each person can have one",
+      "work_repository_removed": "This ndf-home was unregistered, so the session cannot be resumed. You can read its conversation until the retention period ends",
       "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
       "repository_in_project": "This repository is registered in a project. Your team can see it, so it cannot be an ndf-home repository or hold shared documents",
       "repository_is_work": "This is your ndf-home repository. Adding it to another project would show it to your team"

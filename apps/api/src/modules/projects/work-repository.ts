@@ -9,9 +9,10 @@ import { isSolo } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { projectToCreate } from "./projects.ts";
-import { isDocumentPlaceIn, isRegisteredIn, load, ownedTeam, workProjectOf } from "./rows.ts";
+import { isDocumentPlaceIn, isRegisteredIn, load, ownedProject, ownedTeam, repositoriesOf, workProjectOf } from "./rows.ts";
+import { archiveBlock, archiveWrites } from "./transfers.ts";
 
-// work_repositories.create。仕事のリポジトリを、1 人だけのチームのプロジェクトとして登録する（docs/nd-factory/detail/work-repository.md）
+// work_repositories.create・work_repositories.delete。仕事のリポジトリを、1 人だけのチームのプロジェクトとして登録する・登録を外す（docs/nd-factory/detail/work-repository.md）
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -42,6 +43,21 @@ export const workRepositoriesCreateHandler =
     // 1 人に 1 つ。並んだ登録は、利用者の行の版で片方ずつ通し、組み直しで断る
     const pointer = replaceRead({ table: "users", codec: userCodec, read: user, next: { ...user.row, work_project_id: created.projectId }, onConflict: "rebuild" });
     return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, pointer, owned.seatCheck] };
+  };
+
+// 登録を外す。プロジェクトを永久にアーカイブすると、利用者の行の指す先は無いものとして読まれ（workProjectOf）、また登録できる
+export const workRepositoriesDeleteHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as { readonly project_id: string; readonly repo_id: string };
+    const owned = await ownedProject(ctx, item.project_id);
+    if (!owned.ok) return owned.refused;
+    const primary = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.primary);
+    if ((await workProjectOf(ctx.db, owned.person))?.row.project_id !== item.project_id || primary?.row.repo_id !== item.repo_id) return refuse(404, "not_found");
+    const blocked = await archiveBlock(ctx.db, owned.project.row);
+    if (blocked !== null) return refuse(409, blocked);
+    // 確かめた後にセッションが始まれば、組み直して断る
+    return { result: { ok: true, item: { project_id: item.project_id } }, writes: archiveWrites(deps.clock, owned, "rebuild") };
   };
 
 /**

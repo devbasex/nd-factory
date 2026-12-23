@@ -86,6 +86,20 @@
         "noMachine": "No PC can run a mission session.",
         "started": "Started preparing the mission session",
         "failed": "Could not start the mission session. Wait a while and try again"
+      },
+      "now": "Current ndf-home",
+      "remove": {
+        "action": "Unregister",
+        "note": "The GitHub repository and its contents do not change. After you unregister it, you can register the same repository or another one",
+        "done": "Unregistered your ndf-home",
+        "title": "Unregister your ndf-home?",
+        "body": "The following cannot be undone, even if you register the same repository again. The GitHub repository and its contents do not change",
+        "sessions": "Stopped sessions can no longer be resumed. You can read their conversations until the retention period ends. If you need changes that are not pushed, resume the session and push them first",
+        "secrets": "Secrets registered for this ndf-home are deleted"
+      },
+      "sessions": {
+        "active": "Some sessions are running, so this cannot continue. Stop the following sessions and try again",
+        "unpushed": "Some sessions have changes that are not pushed. If you need them, resume the session and push them first"
       }
     }
   }

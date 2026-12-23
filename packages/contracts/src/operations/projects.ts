@@ -277,10 +277,12 @@ const INCOMING: IncomingTransferRow = {
 };
 
 // 割り当ての移行の間と、資格情報の差し替えの保留の間は 409（I20）
-const TRANSFER_BLOCKED = [
+export const TRANSFER_BLOCKED = [
   { code: "project_transfer_in_progress", status: 409, when: "always" },
   { code: "credential_rotation_in_progress", status: 409, when: "always" },
 ] as const;
+
+export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always" } as const;
 
 // 移した後と取り下げた後の 1 件。見本のプロジェクトごとに、変えた後の行
 const transferred = (p: ProjectDetail, state: z.infer<typeof transferView>["state"]): ProjectDetail => ({
@@ -623,7 +625,7 @@ export const PROJECT_OPERATIONS = [
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
     // 差し替えの途中・割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
-    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sessions_not_stopped", status: 409, when: "always" }],
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, SESSIONS_NOT_STOPPED],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   // 指せない理由は、プロジェクトに登録していないリポジトリ・GitHub App がそのリポジトリの Issue を読めない（App の権限か導入の範囲）・

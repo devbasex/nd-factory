@@ -1,10 +1,12 @@
+import containersDoc from "@nd-factory/contracts/generated/dummy/session_containers.list.json" with { type: "json" };
+import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json" with { type: "json" };
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
 import { expect, type Page, test } from "@playwright/test";
 import { firstSetupWorld } from "./support/first-setup.ts";
 import { type LocalWorld, listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// ndf-home を作る・つなぐ（#1595。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。セットアップ（R18）と設定の「ndf-home」（R14）の両方から、
+// ndf-home を作る・つなぐ・登録を解除する（#1595・#2126。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。セットアップ（R18）と設定の「ndf-home」（R14）の両方から、
 // GitHub の新しいリポジトリのページを名前・private・本人のアカウントを埋めて開ける。印のある ndf-home は新しく作らずにつなぎ、
 // 印の無い同じ名前のリポジトリにはつながず、空いている名前で作る
 
@@ -128,5 +130,88 @@ test.describe("設定の「ndf-home」", () => {
     await expect(plan(page)).toContainText("example-user/ndf-home は空です");
     await plan(page).getByRole("button", { name: "このまま使う" }).click();
     await expect.poll(() => world.calls.filter((c) => c.name === "work_repositories.create").map((c) => c.item["github_repo"])).toEqual(["example-user/ndf-home"]);
+  });
+});
+
+test.describe("登録の解除", () => {
+  const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+  const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+  const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e421";
+  const container = (state: string) => ({ ...containersDoc.normal[0]!.items[0]!, machine_id: MACHINE, session_id: SESSION, project_id: PROJECT, repository: "acme/notes", name: "採用の見直し", state });
+  const user = (work_project_id?: string) => ({ ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID, ...(work_project_id === undefined ? {} : { work_project_id }) } });
+  const now = (page: Page) => page.locator('[data-section="work-now"]');
+  const remove = (page: Page) => now(page).getByRole("button", { name: "登録を解除" });
+
+  // サーバーの状態を持つ作り物。登録と解除で、users.get の指す先を変える
+  async function openRegistered(page: Page, states: string[]): Promise<LocalWorld> {
+    const world = newWorld({
+      replies: {
+        "users.get": user(PROJECT),
+        "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]),
+        "projects.list": listOf([{ project_id: PROJECT, team_id: SOLO, name: "notes", shared_document_repository: null }]),
+        "repositories.list": listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/old-name", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] }]),
+        "secrets.list": listOf([]),
+        "themes.list": themesListDoc.normal[0],
+        "session_containers.list": listOf(states.map(container)),
+        "github_installations.list": listOf([]),
+        "ndf_homes.list": listOf([
+          { github_repo: "acme/notes", mark: "current", empty: false, private: true },
+        ]),
+      },
+    });
+    world.replies["session_containers.stop"] = () => {
+      world.replies["session_containers.list"] = listOf([container("stopped")]);
+      return { ok: true, item: { session_id: SESSION, state: "stopping" } };
+    };
+    world.replies["work_repositories.delete"] = () => {
+      world.replies["users.get"] = user();
+      return { ok: true, item: { project_id: PROJECT } };
+    };
+    world.replies["work_repositories.create"] = () => {
+      world.replies["users.get"] = user(PROJECT);
+      return { ok: true, item: { project_id: PROJECT, team_id: SOLO } };
+    };
+    await serveLocal(page, world);
+    await signIn(page, "/me?item=work");
+    await expect(now(page)).toBeVisible();
+    return world;
+  }
+  // どの幅でも横にはみ出さない
+  const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
+
+  for (const next of ["acme/notes", "acme/plans"]) {
+    test(`今の名前とリンクを出し、解除すると登録の前の表示に戻り、${next} を登録できる`, async ({ page }) => {
+      const world = await openRegistered(page, []);
+      await expect(now(page).getByRole("link", { name: "acme/notes" })).toHaveAttribute("href", "https://github.com/acme/notes");
+      await noOverflow(page);
+      world.replies["ndf_homes.list"] = listOf([{ github_repo: next, mark: "current", empty: false, private: true }]);
+      await remove(page).click();
+      await expect(page.locator('[data-section="work-register"]')).toBeVisible();
+      await expect(page.locator('[data-part="work-removed"]')).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(sent(world, "work_repositories.delete")).toEqual([{ project_id: PROJECT, repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021" }]);
+      await page.getByRole("button", { name: "接続する" }).click();
+      await expect(now(page)).toBeVisible();
+      expect(sent(world, "work_repositories.create")).toEqual([expect.objectContaining({ github_repo: next })]);
+    });
+  }
+
+  test("動いているセッションがあれば断って止める入口を出し、止めた後は、再開できなくなることを確かめてから解除する", async ({ page }) => {
+    const world = await openRegistered(page, ["running"]);
+    await expect(remove(page)).toBeEnabled();
+    await remove(page).click();
+    const blocking = now(page).locator('[data-part="active-sessions"]');
+    await expect(blocking).toContainText("採用の見直し");
+    await noOverflow(page);
+    expect(sent(world, "work_repositories.delete")).toEqual([]);
+    await blocking.getByRole("button", { name: "停止" }).click();
+    await expect(blocking).toHaveCount(0);
+
+    await remove(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator('[data-part="lost-sessions"]')).toContainText("採用の見直し");
+    await dialog.getByRole("button", { name: "登録を解除" }).click();
+    await expect(page.locator('[data-section="work-register"]')).toBeVisible();
   });
 });

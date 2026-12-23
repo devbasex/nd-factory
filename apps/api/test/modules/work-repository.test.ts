@@ -30,7 +30,7 @@ type Fake = { files: Record<string, string>; visibility: Visibility; dates: Reco
 const theme = (n: number, name: string, over = "") => `---\nid: ${thm(n)}\nstatus: active\n---\n# ${name}\n${over}`;
 
 function fakeGithub(fake: Fake): GithubApp {
-  const repositories = () => ["acme/Notes", "acme/web", "acme/open"].map((name, k) => ({ repository_id: 2001 + k, name, private: (k === 0 ? fake.visibility : k === 1 ? "private" : "public") === "private" }));
+  const repositories = () => ["acme/Notes", "acme/web", "acme/open", "acme/plans"].map((name, k) => ({ repository_id: 2001 + k, name, private: (k === 0 ? fake.visibility : k === 2 ? "public" : "private") === "private" }));
   return {
     installation: async () => {
       if (fake.unreachable === true) throw new Error("GitHub に届かない");
@@ -71,7 +71,7 @@ async function setup(over: Partial<Fake> = {}) {
   const fake: Fake = { files: FILES, visibility: "private", dates: { support: "2026-12-05T00:00:00Z", "support/inner": "2026-12-06T00:00:00Z", copy: "2026-12-04T00:00:00Z" }, ...over };
   const w = world({ github: fakeGithub(fake) });
   const me = human(OWNER);
-  const link = (team_id: string, user_id: string) => w.table.seed("projects", writeRow(githubInstallationCodec, { schema_version: 1, version: 1, incarnation: INC, team_id, user_id, installation_id: 1001, repository_ids: [2001, 2002, 2003], linked_at: AT }));
+  const link = (team_id: string, user_id: string) => w.table.seed("projects", writeRow(githubInstallationCodec, { schema_version: 1, version: 1, incarnation: INC, team_id, user_id, installation_id: 1001, repository_ids: [2001, 2002, 2003, 2004], linked_at: AT }));
   const created = await w.call(me, "teams.create", { name: "ndf-home", solo: true });
   const team = created.item["team_id"] as Id<"team">;
   link(team, OWNER);
@@ -139,9 +139,83 @@ describe("ndf-home のリポジトリの登録", () => {
   it("GitHub で読める人の数を返し、数えられなければ null を返す", async () => {
     const { w, me, team, fake } = await setup({ readers: 3 });
     const list = async () => (await w.read(me, "github_installations.list", { team_id: team, readers_of: NOTES })).items[0];
-    expect(await list()).toMatchObject({ private_repositories: ["acme/Notes", "acme/web"], readers: 3 });
+    expect(await list()).toMatchObject({ private_repositories: ["acme/Notes", "acme/web", "acme/plans"], readers: 3 });
     delete fake.readers;
     expect(await list()).toMatchObject({ readers: null });
+  });
+});
+
+describe("ndf-home の登録の解除", () => {
+  const repoOf = async ({ w, me, project }: Awaited<ReturnType<typeof registered>>) => String((await w.read(me, "repositories.list", { project_id: project })).items[0]!["repo_id"]);
+  const removing = async (over: Partial<Fake> = {}) => {
+    const s = await registered(over);
+    const repo_id = await repoOf(s);
+    return { ...s, repo_id, remove: (who: Parameters<typeof s.w.read>[0] = s.me) => s.w.read(who, "work_repositories.delete", { project_id: s.project, repo_id }) };
+  };
+  const mission = { theme_id: thm(1), web: false, mission: true } as const;
+
+  it.each([["同じ", NOTES], ["別の", "acme/plans"]])("解除すると登録の前に戻り、%sリポジトリを登録できる", async (_which, next) => {
+    const { w, me, project, remove, register } = await removing();
+    expect(await remove()).toEqual({ ok: true, item: { project_id: project } });
+    expect((await w.read(me, "themes.list", { project_id: project })).ok).toBe(false);
+    expect((await w.read(me, "projects.list", {})).items.map((p) => p["project_id"])).toEqual([PRJ]);
+    expect((await register(next)).ok).toBe(true);
+  });
+
+  it("操作の記録に、解除したリポジトリの ID を残す", async () => {
+    const { w, repo_id, project, remove } = await removing();
+    await remove();
+    const audits = w.table.rows("audit").filter((r) => r["operation"] === "work_repositories.delete");
+    expect(audits.some((r) => [project, repo_id].every((id) => (r["target_ids"] as string[]).includes(id)))).toBe(true);
+  });
+
+  it.each([
+    ["running", null, false],
+    ["preparing", "image", false],
+    ["stopping", "stop", false],
+    ["failed", "stop", false],
+    ["failed", "access", true],
+    ["stopped", null, true],
+  ] as const)("セッションが %s（段階 %s）なら、解除できるかは %s", async (state, step, ok) => {
+    const { w, team, project, remove } = await removing();
+    w.session({ project_id: project, team_id: team, repository: "acme/Notes", state, step, consultation: mission });
+    const result = await remove();
+    if (ok) expect(result.ok).toBe(true);
+    else expect(result).toEqual(refusal(409, "sessions_not_stopped"));
+  });
+
+  it("本人のほかには、ndf-home の無いときと同じに答え、解除しない（I36）", async () => {
+    const { w, me, project, remove } = await removing();
+    for (const who of [human(MEMBER), human(OUTSIDER)]) expect(await remove(who)).toEqual(refusal(404, "not_found"));
+    const named = { ...delegation(OWNER), scope: { projectIds: [project], operations: "manage" } } as ReturnType<typeof delegation>;
+    for (const who of [delegation(OWNER), named]) expect((await remove(who)).ok).not.toBe(true);
+    expect((await w.read(me, "themes.list", { project_id: project })).ok).toBe(true);
+  });
+
+  it("ndf-home でないプロジェクトと、今の登録と違うリポジトリの ID は断る", async () => {
+    const { w, me, project, repo_id } = await removing();
+    expect(await w.read(me, "work_repositories.delete", { project_id: PRJ, repo_id })).toEqual(refusal(404, "not_found"));
+    expect(await w.read(me, "work_repositories.delete", { project_id: project, repo_id: `repo_${uuid(0x99)}` })).toEqual(refusal(404, "not_found"));
+  });
+
+  it("解除の後も、本人は前のセッションの会話を読め、再開は理由を返して断る。登録し直しても同じ", async () => {
+    const { w, me, team, project, remove, register } = await removing();
+    const session_id = `ses_${uuid(0x63)}` as const;
+    w.session({ session_id, project_id: project, team_id: team, repository: "acme/Notes", state: "stopped", consultation: mission });
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: "organizer-1", name: "main", role: "organizer", started_at: AT, files: {}, next_seq: 1, expire_at: 2_000_000_000 }));
+    await remove();
+    await register();
+    expect((await w.read(me, "local_messages.list", { machine_id: MCH, container_id: session_id, session_id: "organizer-1" })).ok).toBe(true);
+    expect(await w.read(me, "session_containers.resume", { machine_id: MCH, session_id })).toEqual(refusal(409, "work_repository_removed"));
+  });
+
+  it("解除の後も、ndf-home のセッションを委任に見せない（I36）", async () => {
+    const { w, me, team, project, remove } = await removing();
+    w.session({ session_id: `ses_${uuid(0x64)}`, project_id: project, team_id: team, repository: "acme/Notes", state: "stopped" });
+    await remove();
+    const agent = { ...delegation(OWNER), scope: { projectIds: [PRJ], operations: "read", localMachines: true } } as ReturnType<typeof delegation>;
+    expect((await w.read(agent, "session_containers.list", {})).items).toEqual([]);
+    expect((await w.read(me, "session_containers.list", {})).items).toHaveLength(1);
   });
 });
 

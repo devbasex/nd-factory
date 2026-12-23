@@ -2,9 +2,11 @@ import { sessionContainerCodec, type SessionContainerRow } from "@nd-factory/con
 import { cond, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
 import type { GithubApp } from "../projects/github-app.ts";
 import { loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { currentRepository } from "../projects/work-repository.ts";
+import { isSolo } from "../teams/teams.ts";
 
 // 仕事のリポジトリの相談のセッション（docs/nd-factory/mission-work.md の「相談のコンテナ」）が、ふつうのセッションと違う所。
 // 会話を残す長さ・本人のほかに見せないこと（I36）・GitHub で private と確かめること（I38）
@@ -24,13 +26,17 @@ export async function retentionOf(db: Db, machineId: string): Promise<Retention>
   return (containerId) => (consultations.has(containerId) ? CONSULTATION_RETENTION_SECONDS : RETENTION_SECONDS);
 }
 
+/** 仕事のリポジトリのセッションか。登録を解除した後も同じ答えになるよう、今の登録でなく、始めたときのチーム（1 人だけのチーム）で見分ける */
+export const isWorkSession = async (db: Db, row: Pick<SessionContainerRow, "consultation" | "team_id">): Promise<boolean> => row.consultation !== undefined || (await isSolo(db, row.team_id as Id<"team">));
+
 /** この主体に見せないセッションか。仕事のリポジトリのセッションは、そのプロジェクトを名指しで選んでいない委任には、無いときと同じに扱う（I36） */
 export async function hiddenContainers(ctx: HandlerContext, machineIds: readonly string[]): Promise<ReadonlySet<string>> {
   const { principal } = ctx;
   if (principal.kind !== "delegation") return new Set();
-  const [work, rows] = await Promise.all([workProjectOf(ctx.db, principal.userId), Promise.all(machineIds.map((id) => readContainers(ctx.db, id)))]);
-  const isWork = (row: SessionContainerRow): boolean => row.consultation !== undefined || row.project_id === work?.row.project_id;
-  return new Set(rows.flat().filter((row) => isWork(row) && !principal.scope.projectIds.some((id) => id === row.project_id)).map((row) => row.session_id));
+  const rows = (await Promise.all(machineIds.map((id) => readContainers(ctx.db, id)))).flat();
+  const others = rows.filter((row) => !principal.scope.projectIds.some((id) => id === row.project_id));
+  const work = await Promise.all(others.map((row) => isWorkSession(ctx.db, row)));
+  return new Set(others.filter((_row, k) => work[k]).map((row) => row.session_id));
 }
 
 /** 本人の仕事のリポジトリが、今も GitHub で private か。確かめられなければ偽（I38） */
