@@ -1,13 +1,14 @@
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { matchPath } from "react-router";
+import { matchPath, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { isSessionPath, useDockPanels } from "../screens/frame/dock-places.ts";
+import { isSessionPath, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
+import { PlaceContext } from "../screens/shared/place.tsx";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
 import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
@@ -42,6 +43,7 @@ export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
   const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
+  const location = useLocation();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
@@ -95,6 +97,9 @@ export function AppFrame(props: AppFrameProps) {
   const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
   // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
   const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
+  // 承認待ちの一覧は、サイドバーか動かした先のパネルに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
+  const listShown = activity !== null && (moved.includes("approvals") || (sidePane.open && sideKind === "approvals"));
+  const listPlace = sideListPlace(tabbed ? panels.places.waiting : location);
   return (
     <PanelDockContext value={dockContext}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -131,10 +136,18 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} shown={sideKind} sessions={moved.includes("session") ? null : hosts.session} onReturn={() => returnSide(SIDE_KINDS)} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} shown={sideKind} sessions={moved.includes("session") ? null : hosts.session} approvals={hosts.approvals} onReturn={() => returnSide(SIDE_KINDS)} paneled={paneled} width={width} onDrag={setDragging} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}
+              {listShown
+                ? createPortal(
+                    <PlaceContext value={listPlace}>
+                      <PageTitleContext value={false}>{sessions?.waitingList()}</PageTitleContext>
+                    </PlaceContext>,
+                    hosts.approvals,
+                  )
+                : null}
               {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {waitingPlace === null
                 ? null

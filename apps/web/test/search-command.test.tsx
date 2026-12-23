@@ -244,7 +244,7 @@ describe("開いた面", () => {
   });
   it("サイドバーの中身を選ぶと、その中身を出す。もう出している中身は畳まない。横に並べない幅（null）では出さない", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => "side" in row.go).map((row) => row.label);
-    expect([labels(false), labels(null)]).toEqual([["サイドバー: セッション", "サイドバー: 作業場所", "サイドバー: 検索"], []]);
+    expect([labels(false), labels(null)]).toEqual([["サイドバー: セッション", "サイドバー: 承認待ち・問い合わせ", "サイドバー: 作業場所", "サイドバー: 検索"], []]);
     // 開いているか・選ぶ中身。もう出している中身でも、畳む操作（toggle）は呼ばない
     for (const [open, picked] of [[true, "workspace"], [true, "session"], [false, "session"]] as const) {
       const [toggle, showKind] = [vi.fn(), vi.fn()];

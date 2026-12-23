@@ -17,6 +17,7 @@ import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../ro
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
+import { AnsweredContext, WaitingSide } from "../screens/waiting-list.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
@@ -345,13 +346,18 @@ function routed<R extends RouteId>(id: R, Body: (p: RouteScreenProps<R>) => Reac
   };
 }
 
-// 承認待ちの一覧。プロジェクトごとに読むので、見られるプロジェクトを枠の操作（projects.list）で読む口も渡す
-function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
+// 承認待ちの一覧を読む口。プロジェクトごとに読むので、見られるプロジェクトを枠の操作（projects.list）で読む口も持つ
+function useApprovalsSource({ deps, state }: Pick<ScreenProps, "deps" | "state">) {
   const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
   const [projects] = useState(() => {
     const frameClient = frameClientOf(deps.sender(state.api));
     return () => readAllPages(frameClient, "projects.list");
   });
+  return { client, projects };
+}
+
+function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
+  const { client, projects } = useApprovalsSource({ deps, state });
   const self = selfIdOf(state);
   return <ApprovalsScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} projects={projects} />;
 }
@@ -578,6 +584,18 @@ function WaitingPanelScreen({ place, io, ...props }: Pick<ScreenProps, "deps" | 
   );
 }
 
+const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
+
+/** サイドバー（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）に出す承認待ちの一覧 */
+function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "state" | "io">) {
+  const source = useApprovalsSource({ deps, state });
+  return (
+    <GuardedScreen route={APPROVALS_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <WaitingSide {...source} io={used} />}
+    </GuardedScreen>
+  );
+}
+
 // 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
 const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
 
@@ -656,6 +674,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
   const heldPlaces = { projectNames, projectTeams };
+  const answered = useState<ReadonlyMap<string, string>>(new Map());
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   // 1024 px 以上では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
@@ -722,6 +741,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   return (
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
+    <AnsweredContext value={answered}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
@@ -773,6 +793,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           </PanelLocation>
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
+        waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
         pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
       }}
@@ -793,6 +814,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     >
       {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
+    </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
   );
