@@ -2,5 +2,5 @@
   "term": "承認待ちの一覧",
   "context": "platform",
   "meaning": "「承認待ち・問い合わせ」の行（答えを待つもの）を並べる、サイドバーの中身の 1 つ。行を押すと承認待ちの詳細を開く。フロントに出す題は「承認待ち・問い合わせ」で、アクティビティバーのアイコンとヘッダーのベルから開く（#2100）",
-  "source": "docs/nd-factory/panel-layout.md"
+  "source": "docs/nd-factory/panel-layout-waiting.md"
 }
