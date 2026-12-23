@@ -562,6 +562,16 @@ export function PanelLayout({
     const url = latest.current.documentUrl;
     return latest.current.focus !== "settings" && url !== null && (url.id ?? "documents") === panel.id;
   };
+  const followTalk = (path: string, replace: boolean) => {
+    const { location: now, panels: shown, navigate } = latest.current;
+    if (now.pathname !== path || shown.places.talk !== path) void navigate(path, { replace });
+  };
+  const followDock = (kind: DockKind) => {
+    const { panels: shown, navigate } = latest.current;
+    const place = shown.places[kind];
+    if (place === null || shown.places.url === kind) return;
+    void navigate({ pathname: place.pathname, search: place.search }, { replace: true, state: { ...(place.state as object | null), ...BY_FOCUS } });
+  };
   // フォーカスが移ったら、URL をそのパネルの中身にする。フォーカスの移動は履歴に積まない。ページ（R2 など）から会話か文書へ移るときは積み、
   // ページを開いている間に横のパネルへ移っても、ページを閉じない。設定のパネルとページの間の移動は、そのタブで開いていた URL へ置き換える（screens/frame/panel-routes.ts）。
   // 文書の一覧にフォーカスがある間は、左ペインと同じく前の URL のままにする
@@ -570,7 +580,7 @@ export function PanelLayout({
     const kind = panel.api.component;
     if (kind === "chat" || kind === "page") lastTalk.current = panel.group;
     if (quiet.current) return;
-    const { location: now, page: onPage, panels: shown, focus: target } = latest.current;
+    const { page: onPage, focus: target } = latest.current;
     const inSettings = target === "settings";
     if (kind === "settings" || kind === "page") {
       if (inSettings !== (kind === "settings")) latest.current.onFocus(kind);
@@ -578,18 +588,10 @@ export function PanelLayout({
     }
     const replace = inSettings || !onPage;
     const ids = sessionOfPanel(panel.id);
-    if (ids !== null) {
-      const path = sessionPath(ids);
-      if (now.pathname !== path || shown.places.talk !== path) void latest.current.navigate(path, { replace });
-      return;
-    }
-    if (kind === "document") {
+    if (ids !== null) followTalk(sessionPath(ids), replace);
+    else if (kind === "document") {
       if (!isDocumentOwner(panel)) void latest.current.navigate(documentUrlOfPanel(panel), { replace, state: FOCUS_MOVED });
-      return;
-    }
-    const place = isDockKind(kind) ? shown.places[kind] : null;
-    if (place === null || onPage || shown.places.url === kind) return;
-    void latest.current.navigate({ pathname: place.pathname, search: place.search }, { replace: true, state: { ...(place.state as object | null), ...BY_FOCUS } });
+    } else if (isDockKind(kind) && !onPage) followDock(kind);
   };
   // 開いているチャットのタブのうち、代わりに見る会話のパス
   const nextTalk = (api: DockviewApi): string | null => {
