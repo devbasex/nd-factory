@@ -16,6 +16,7 @@ const DOCS = "docs/nd-factory";
 const DOCUMENTS = [
   "README",
   "design",
+  "disk-space",
   "requirements",
   "mock/README",
   "detail/machines",
@@ -28,6 +29,7 @@ const DOCUMENTS = [
   "detail/web-data",
   "detail/machine-security",
   "detail/secrets",
+  "detail/storage-reserve",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");

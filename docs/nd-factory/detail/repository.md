@@ -47,8 +47,8 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
-| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
+| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
