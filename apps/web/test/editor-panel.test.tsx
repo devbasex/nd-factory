@@ -188,6 +188,18 @@ describe("開けないときの理由と次の操作", () => {
     expect(blockOf(host)).toBeNull();
   });
 
+  it("セッションの一覧を読み直して、同じセッションの行が別のオブジェクトになっても、接続を切らず開き直さない", async () => {
+    const { client, call } = clientWith(opened());
+    const view = show({ client });
+    await flush();
+    await act(async () => lastSocket().link());
+    view.rerender({ container: container({ updated_at: "2026-01-03T00:00:05.000Z" }) });
+    await flush();
+    expect(sockets()).toHaveLength(1);
+    expect(lastSocket().readyState).toBe(FakeSocket.OPEN);
+    expect(call.mock.calls.map(([name]) => name)).toEqual(["session_editors.open"]);
+  });
+
   it("つなぎ直した後に戻れば、理由を出さない", async () => {
     vi.useFakeTimers();
     const { client } = clientWith(opened(1), opened(2));

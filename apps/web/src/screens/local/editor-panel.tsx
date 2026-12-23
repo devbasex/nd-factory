@@ -10,6 +10,7 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { digestOf } from "../shared/digest.ts";
 import { useEvery } from "../shared/poll.ts";
 import { classifyDirect } from "../shared/write.ts";
 import { codeState, goToLine, languageOf, languagePart, mergeSideExtensions, readOnlyOf, readOnlyPart } from "./editor-code.ts";
@@ -38,6 +39,8 @@ type FileTab = {
   /** 読んだか保存したときの中身の SHA-256 と中身。保存していない変更はこれと比べる */
   base: string | null;
   saved: Text;
+  /** 書く要求を送って、書けたと確かめていない中身（要約値から引く）。答えが届かなくても書けていることがあり、AI の変更と見分ける */
+  readonly unconfirmed: Map<string, Text>;
   dirty: boolean;
   /** AI が先に変えた。sha は今の中身の要約値（消えたら null） */
   conflict: { readonly sha: string | null } | null;
@@ -60,8 +63,8 @@ type EditorPanelProps = {
 };
 
 /** 開く操作を呼び、開いたエディターか、断った理由を返す */
-async function openEditor(client: LocalClient, container: ContainerRow): Promise<Opened | EditorBlock> {
-  const reply = await client.call("session_editors.open", [{ machine_id: container.machine_id, session_id: container.session_id }]);
+async function openEditor(client: LocalClient, place: Pick<ContainerRow, "machine_id" | "session_id">): Promise<Opened | EditorBlock> {
+  const reply = await client.call("session_editors.open", [place]);
   if (reply.kind === "aborted") return "failed";
   const verdict = classifyDirect(reply, false);
   // 確定したアイテムの結果は `{ ok, item }` の形
@@ -217,6 +220,18 @@ function EditorStatus({ tab, cursor, working, onSave }: { tab: FileTab; cursor: 
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const readOk = (reply: EditorFileReply): reply is { ok: true; content: string; sha256: string } => reply.ok && "content" in reply;
+
+/** 書けていた自分の中身を、読んだときの中身にする。今の中身がそれでなければ（AI が変えた）何もせず false を返す */
+function adoptOwnWrite(tab: FileTab, sha: string | null): boolean {
+  const own = sha === null ? undefined : tab.unconfirmed.get(sha);
+  if (own === undefined) return false;
+  tab.base = sha;
+  tab.saved = own;
+  tab.dirty = !tab.state.doc.eq(own);
+  tab.conflict = null;
+  return true;
+}
+
 const shaOf = (reply: EditorFileReply): string | null => (reply.ok && "sha256" in reply ? reply.sha256 : null);
 
 /** 開くファイルの候補。実行の Issue があれば、その作業場所を先に探す */
@@ -259,17 +274,19 @@ export function EditorPanel({ client, machine, container, working, request, resu
   const block = before ?? refused;
   const redraw = () => setVersion((n) => n + 1);
 
+  // 一覧を読み直すたびに container は別のオブジェクトになる。接続を切らないよう、開く・閉じる・延ばすは ID の値だけに依存させる
+  const { machine_id, session_id } = container;
   const close = useCallback(() => {
     const id = editorId.current;
     editorId.current = null;
-    if (id !== null) void client.call("session_editors.close", [{ machine_id: container.machine_id, session_id: container.session_id, editor_id: id as never }]).catch(() => undefined);
-  }, [client, container.machine_id, container.session_id]);
+    if (id !== null) void client.call("session_editors.close", [{ machine_id, session_id, editor_id: id as never }]).catch(() => undefined);
+  }, [client, machine_id, session_id]);
 
   const open = useCallback(async () => {
     if (opening.current) return;
     opening.current = true;
     try {
-      const result = await openEditor(client, container);
+      const result = await openEditor(client, { machine_id, session_id });
       if (typeof result === "string") {
         setRefused(result);
         return;
@@ -283,7 +300,7 @@ export function EditorPanel({ client, machine, container, working, request, resu
     } finally {
       opening.current = false;
     }
-  }, [client, container, close]);
+  }, [client, machine_id, session_id, close]);
 
   // 開く前に分かる理由が無ければ開く。再開した後と「それでも開く」の後も、そのまま開く
   const shouldOpen = before === null && refused === null && opened === null;
@@ -302,8 +319,8 @@ export function EditorPanel({ client, machine, container, working, request, resu
   // 開いている間は、10 分ごとに結んだ接続の期限を延ばす（裏のタブでも）。延ばせなかった（もう閉じた）ときは、中継が切った知らせで開き直す
   const extend = useCallback(() => {
     const id = editorId.current;
-    if (id !== null) void client.call("session_editors.extend", [{ machine_id: container.machine_id, session_id: container.session_id, editor_id: id as never }]).catch(() => undefined);
-  }, [client, container.machine_id, container.session_id]);
+    if (id !== null) void client.call("session_editors.extend", [{ machine_id, session_id, editor_id: id as never }]).catch(() => undefined);
+  }, [client, machine_id, session_id]);
   useEvery(extend, opened !== null, EDITOR_EXTEND_INTERVAL_MS);
 
   // 閉じたら、エディターを閉じて中継の両方の接続を切る
@@ -372,6 +389,7 @@ export function EditorPanel({ client, machine, container, working, request, resu
       tab.state = stateOf(tab.path, content);
       tab.base = sha;
       tab.saved = tab.state.doc;
+      tab.unconfirmed.clear();
       tab.dirty = false;
       tab.conflict = null;
       tab.diff = null;
@@ -381,10 +399,16 @@ export function EditorPanel({ client, machine, container, working, request, resu
     [show, stateOf],
   );
 
-  /** 書く。読んだときの要約値が今の中身と合わなければ書かずに、AI が変えたことを出す */
+  /** 書く。読んだときの要約値が今の中身と合わなければ書かずに、AI が変えたことを出す。答えの届かなかった自分の保存だったときは、それに重ねて書き直す */
   const write = useCallback(
     async (tab: FileTab, content: string, base: string | null) => {
-      const reply = await ask({ op: "write", path: tab.path, content, base });
+      const text = Text.of(content.split("\n"));
+      const sha = await digestOf(content);
+      // 送った順に並べる。書けたと分かったら、それより前に送ったものも片付ける（後から送って答えを待つものは残す）
+      tab.unconfirmed.delete(sha);
+      tab.unconfirmed.set(sha, text);
+      let reply = await ask({ op: "write", path: tab.path, content, base });
+      if (!reply.ok && reply.error === "conflict" && adoptOwnWrite(tab, reply.sha256 ?? null)) reply = await ask({ op: "write", path: tab.path, content, base: tab.base });
       if (reply.ok) {
         // 差分から自分の方を保存したときは、保存した中身を本文にする。保存を待つ間に打った文字は、保存していない変更として残す
         if (tab.diff !== null) {
@@ -393,7 +417,11 @@ export function EditorPanel({ client, machine, container, working, request, resu
           if (currentRef.current === tab.path) show(tab.path, null);
         }
         tab.base = shaOf(reply);
-        tab.saved = Text.of(content.split("\n"));
+        tab.saved = text;
+        for (const sent of [...tab.unconfirmed.keys()]) {
+          tab.unconfirmed.delete(sent);
+          if (sent === sha) break;
+        }
         tab.dirty = !tab.state.doc.eq(tab.saved);
         tab.conflict = null;
         setNote(null);
@@ -426,7 +454,7 @@ export function EditorPanel({ client, machine, container, working, request, resu
         const reply = await ask({ op: "read", path });
         if (!readOk(reply)) continue;
         const state = stateOf(path, reply.content);
-        tabs.current.set(path, { path, state, base: reply.sha256, saved: state.doc, dirty: false, conflict: null, diff: null });
+        tabs.current.set(path, { path, state, base: reply.sha256, saved: state.doc, unconfirmed: new Map(), dirty: false, conflict: null, diff: null });
         setOrder((last) => [...last.filter((one) => one !== path), path]);
         show(path, target.line);
         setNote(placeNoteOf(target.issue, place));
@@ -443,6 +471,10 @@ export function EditorPanel({ client, machine, container, working, request, resu
     async (event: EditorFileEvent) => {
       const tab = tabs.current.get(event.path);
       if (tab === undefined || event.sha256 === tab.base) return;
+      if (adoptOwnWrite(tab, event.sha256)) {
+        redraw();
+        return;
+      }
       if (tab.dirty || event.sha256 === null) {
         tab.conflict = { sha: event.sha256 };
         redraw();
