@@ -171,6 +171,18 @@ test("確定なしで変えた表示の言語はその場でフロントに当�
   expect(callsOf(w, "setting_plans.apply")).toEqual([]);
 });
 
+test("PC から転送の案は件数だけを出し、登録先の置き場ごとの「シークレット」のページへ送る。会話からは確定できない", async ({ page }) => {
+  const target = (over: Row): Row => ({ candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "acme-web で使う", ...over });
+  const change = { kind: "secret_transfer", machine_id: MACHINE, scan_id: id("scn", "e901"), entries: [target({}), target({ candidate: 1, holder: "team", team_id: TEAM })] };
+  await open(page, { plans: [planOf(PLAN, [entry(change)])] });
+  await expect(card(page)).toContainText("PC から転送の案が 2 件あります");
+  await expect(card(page)).not.toContainText("ACME_API_TOKEN");
+  await expect(card(page).getByRole("button")).toHaveCount(0);
+  await expect(card(page).getByRole("link", { name: "チームの PC から転送を開く" })).toHaveAttribute("href", `/t/${TEAM}?item=secrets`);
+  await card(page).getByRole("link", { name: "PC から転送を開く", exact: true }).click();
+  await expect(page).toHaveURL(/\/me\?item=secrets$/);
+});
+
 test("ミッションのセッションでなければ、案を読まない", async ({ page }) => {
   const w = await open(page, { plans: [planOf(PLAN, CHANGES())] }, false);
   await expect.poll(() => callsOf(w, "local_messages.list").length).toBeGreaterThan(2);

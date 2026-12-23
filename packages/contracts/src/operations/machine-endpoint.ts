@@ -101,7 +101,7 @@ import {
   machineStopOrder,
   machineStopProgress,
 } from "../rows/local.ts";
-import { SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
+import { SETTING_PLAN_CHANGES_MAX, sessionSettingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
@@ -1043,7 +1043,7 @@ export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 // ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
 
 // ミッションのセッションが出す案。changes が空なら、今の設定を読むだけ
-export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(settingChange).max(SETTING_PLAN_CHANGES_MAX) });
+export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(sessionSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 const currentSettings = z.strictObject({

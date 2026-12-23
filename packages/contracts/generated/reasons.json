@@ -4063,6 +4063,14 @@
       {
         "code": "repository_is_document_place",
         "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "not_copyable",
+        "status": 400
       }
     ],
 

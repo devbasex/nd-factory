@@ -60,13 +60,16 @@ export const SETTING_PLAN_OPERATIONS = [
     examples: { normal: [list([planOf(1, {})])], edge: [list([planOf(2, { direct: true, changes: [DIRECT] })]), list([])] },
   }),
   // 案の変更を 1 件確定する。選んだ変更の数だけ要素を並べる
-  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id"] }, {
+  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "transfer_id"] }, {
     item: applyItem,
     sameTarget: ["plan_id", "index"],
-    // 呼ぶ操作（projects.create）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
-    reasons: (["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+    // 変更の種類ごとに呼ぶ操作（projects.create・secret_transfers.create）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
+    reasons: [
+      ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      { code: "not_copyable", status: 400, when: "always" },
+    ],
     // team_id などは、作ったか変えた対象の ID（無ければ無い）
-    result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional() })),
+    result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), transfer_id: idOf("stf").optional() })),
     examples: { normal: [one({ plan_id: PLAN(1), index: 0, team_id: TEAM })], edge: [] },
   }),
   // 確定なしで変えたものを、変える前の値に戻す。その後に値が変わっていれば state_mismatch

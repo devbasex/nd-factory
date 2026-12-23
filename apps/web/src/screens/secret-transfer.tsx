@@ -125,7 +125,12 @@ function ScanPanel<R extends TransferRoute>({ client, io, frame, holder, returnT
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.secretTransfer.failed", reload: read.reload });
   const online = io.online();
   const scan = () => action.run("secret_scans.create", {}, { ids: { machine_id: machineId } }, "screens.secretTransfer.requested");
-  const confirm = (fields: { scan_id: string; entries: unknown[] }) => action.run("secret_transfers.create", fields, { ids: { machine_id: machineId } }, "screens.secretTransfer.confirmed");
+  // AI の案を初期値にした一覧は、その案の確定として送る。案が無いか、前の版が書いた案（plan_id が null）なら、転送の確定として直に送る
+  const planId = latest === null || planFor(latest, holder).size === 0 ? null : (latest.plan?.plan_id ?? null);
+  const confirm = (fields: { scan_id: string; entries: unknown[] }) =>
+    planId === null
+      ? action.run("secret_transfers.create", fields, { ids: { machine_id: machineId } }, "screens.secretTransfer.confirmed")
+      : action.run("setting_plans.apply", { index: 0, change: { kind: "secret_transfer", machine_id: machineId, ...fields } }, { ids: { plan_id: planId } }, "screens.secretTransfer.confirmed");
   return (
     <div data-part="secret-scan">
       <ActionNotes action={action} online={online} />
