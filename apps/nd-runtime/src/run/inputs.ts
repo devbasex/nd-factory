@@ -128,8 +128,8 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     for (const input of plan.messages) {
       const paths = messageImages.pathsFor(input);
       if (paths === null) continue;
-      // この 1 行の形は、フロントも会話ログから読み分ける。エージェントが組んだ文には人の印を付けない（packages/contracts/src/hook-notice.ts）
-      const from = inputMark(ownerName, input.origin);
+      // この 1 行の形は、フロントも会話ログから読み分ける。エージェントが組んだ文と別のセッションから届いた文には、人の印を付けない（packages/contracts/src/hook-notice.ts）
+      const from = inputMark(ownerName, input.origin, input.from_short_id);
       if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
     for (const input of plan.answers) {
@@ -204,7 +204,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
     inputsDue = false;
-    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true }, inputsResponse);
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true }, inputsResponse);
     if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       inputsDue = failed.kind !== "rejected";

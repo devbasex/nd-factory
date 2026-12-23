@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "session_messages" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -51,6 +51,8 @@ export type SendView = {
   triagesDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-secret-transfer scan|plan` の依頼がある。コンテナの中のコマンドが結果を待っている。一時停止の間は偽にして渡す */
   secretPlansDue?: boolean;
+  /** まだ送っていない、ミッションのセッションの中の `nd-session-message` の依頼がある。コンテナの中のコマンドが結果を待っている。一時停止の間は偽にして渡す */
+  sessionMessagesDue?: boolean;
   /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
   sessionInstructionsDue?: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
@@ -117,6 +119,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // コンテナの中のコマンドが、結果を 60 秒まで待っている
   ["triagesDue", "triages"],
   ["secretPlansDue", "secret_plans"],
+  ["sessionMessagesDue", "session_messages"],
   // フロントの人が許可か公開の文を答えた後と、会話が書き込みを断られた後。どちらも待っている
   ["githubRequestsDue", "github_requests"],
   ["sessionReportsDue", "session_reports"],
