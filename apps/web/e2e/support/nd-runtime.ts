@@ -169,13 +169,25 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
   };
   let statusLine: Promise<string> | null = null;
 
-  const runInSession: RuntimeRig["runInSession"] = async (sessionId, args, input, more = {}) => {
+  // セッションのコンテナのホームは 1 度だけ作る。打つたびに配布物を書き直すと、並べて打った別のコマンドが書きかけの空のファイルを読み、何もせず 0 で終わる
+  const sessionHomes = new Map<string, Promise<string>>();
+  const createSessionHome = async (sessionId: string): Promise<string> => {
     const inner = join(root, "session-homes", sessionId);
     await mkdir(join(inner, ".config", "nd-relay"), { recursive: true });
     await writeFile(join(inner, ".config", "nd-relay", "container-id"), sessionId);
     await mkdir(join(relayRoot, sessionId), { recursive: true });
+    await writeFile(join(inner, "nd-runtime.mjs"), containerRuntime(relayRoot));
+    return inner;
+  };
+  const sessionHomeOf = (sessionId: string): Promise<string> => {
+    const made = sessionHomes.get(sessionId) ?? createSessionHome(sessionId);
+    sessionHomes.set(sessionId, made);
+    return made;
+  };
+
+  const runInSession: RuntimeRig["runInSession"] = async (sessionId, args, input, more = {}) => {
+    const inner = await sessionHomeOf(sessionId);
     const runtime = join(inner, "nd-runtime.mjs");
-    await writeFile(runtime, containerRuntime(relayRoot));
     const child = spawn(process.execPath, [runtime, ...args], { env: { HOME: inner, PATH: process.env["PATH"], ...more }, stdio: "pipe" });
     const text = { out: "", err: "" };
     child.stdout.on("data", (part: Buffer) => (text.out += part.toString("utf8")));
