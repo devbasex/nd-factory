@@ -1176,7 +1176,7 @@ export const sessionMessageResponse = z.strictObject({
 });
 export type SessionMessageResponse = z.infer<typeof sessionMessageResponse>;
 
-// ---- 設定の控え（#2119。work-repository.md の「控えの状態」） ----
+// ---- 設定の控え（#2119。settings-backup.md の「控えの状態」） ----
 
 export const settingsBackupGetRequest = z.strictObject({});
 // 書く中身。digest は中身の要約値で、結果に添えて返す。repository は ndf-home の今の名前。commit は、このサーバーが前に控えを書いたコミットで、
@@ -1193,7 +1193,7 @@ export const settingsBackupGetResponse = z.strictObject({ backup: settingsBackup
 export type SettingsBackupGetResponse = z.infer<typeof settingsBackupGetResponse>;
 
 const pullNumber = z.int().min(1);
-// written は既定のブランチへ入った（commit はそのコミット。リポジトリの控えが既に同じ中身なら、pull_number は null）、stopped はほかで変わっていたので Pull Request を開いたまま止めた。
+// written は既定のブランチへ入った（commit は、控えを書いたコミット。マージのコミットではない。リポジトリの控えが既に同じ中身なら、pull_number は null）、stopped はほかで変わっていたので Pull Request を開いたまま止めた。
 // 書けなかったときは送らない。待つ時間が過ぎると、サーバーがもう一度指示を出す
 export const settingsBackupUpdateRequest = z.strictObject({
   digest: sha256Hex,
