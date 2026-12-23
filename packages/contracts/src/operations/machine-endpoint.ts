@@ -101,6 +101,7 @@ import {
   machineStopOrder,
   machineStopProgress,
 } from "../rows/local.ts";
+import { SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
@@ -110,7 +111,7 @@ import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
-import { commitSha, conversationLanguage, githubRepo, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -131,6 +132,7 @@ const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
+const { self: selfSetting } = ownedBy("#1598");
 const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
 
@@ -172,6 +174,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
   // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
+  // ミッションのセッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
+  selfSetting("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
   // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
   selfTalk("machine", "machine.run_talk_messages.create", "write"),
   // GitHub の仲立ちが、本人への依頼・公開の文の結果・扱った書き込みを送り、許可と出してよい文を受け取る。宛先の名前と文は記録に残さない
@@ -1035,6 +1039,32 @@ export const secretTransferPlanResponse = z.strictObject({
 });
 export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
 export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
+
+// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+
+// ミッションのセッションが出す案。changes が空なら、今の設定を読むだけ
+export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(settingChange).max(SETTING_PLAN_CHANGES_MAX) });
+export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
+// 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
+const currentSettings = z.strictObject({
+  account: z.strictObject({ display_name: z.string(), locale: z.enum(["ja", "en"]), conversation_language: conversationLanguage, time_zone: timeZone, color_theme: colorTheme }),
+  teams: z.array(z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: z.enum(["owner", "member"]) })),
+  projects: z.array(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team"), name: z.string() })),
+  machines: z.array(z.strictObject({ machine_id: idOf("mch"), name: z.string(), enabled_team_ids: z.array(idOf("team")), container: z.int().nullable(), machine: z.int().nullable() })),
+  plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
+});
+export type CurrentSettings = z.infer<typeof currentSettings>;
+// planned は案を残した（フロントでの確定を待つ）、applied は確定なしで変えた。refused の reason は断った理由（not_mission・secret_like と、
+// 変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
+export const settingPlanResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [
+    z.strictObject({ result: z.literal("settings"), settings: currentSettings }),
+    z.strictObject({ result: z.enum(["planned", "applied"]), plan_id: idOf("spl") }),
+    z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).nullable() }),
+  ]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SettingPlanOutcome = z.infer<typeof settingPlanResponse>["result"];
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「フロントからの認証」） ----
 

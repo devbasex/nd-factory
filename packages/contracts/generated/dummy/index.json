@@ -185,6 +185,7 @@
   "machine.secret_transfers.list": null,
   "machine.secret_transfers.deliver": null,
   "machine.secret_transfer_plans.create": null,
+  "machine.setting_plans.create": null,
   "machine.run_talk_messages.create": null,
   "machine.github_requests.update": null,
   "machine.organizer_wipes.create": null
