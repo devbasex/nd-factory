@@ -13,7 +13,7 @@ export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
 // nd ランタイムが作るセッションのコンテナの ID か。ほかの会話のコンテナは、利用者の開発コンテナ
 export const isSessionContainer = (id: string): boolean => idOf("ses").safeParse(id).success;
-// 会話へ、画面から送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（dev-containers.md の「開発コンテナへの送信と回答」）。API の断りと、画面の要対応・件数・答える欄が使う
+// 会話へ、フロントから送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（dev-containers.md の「開発コンテナへの送信と回答」）。API の断りと、フロントの要対応・件数・答える欄が使う
 export const acceptsScreenInput = (machine: { readonly dev_container_input?: boolean | undefined }, containerId: string): boolean => isSessionContainer(containerId) || machine.dev_container_input === true;
 
 // サブエージェントの会話のエージェントの ID（ソートキーの区切りの # と重ならない。Claude Code の今の ID は 17 字の英数字）
@@ -30,8 +30,8 @@ export const QUESTION_ID_PATTERN = /^[0-9a-f]{32}-\d{1,16}$/;
 export const questionId = z.string().regex(QUESTION_ID_PATTERN);
 // 1 つの会話で同時に開いている問いの数の上限
 export const OPEN_QUESTIONS_MAX = 16;
-// 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
-// 答えの文 1 つの長さの上限（字）。画面の文の欄も、この値で切る
+// 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、フロントがコンマでつなぐ
+// 答えの文 1 つの長さの上限（字）。フロントの文の欄も、この値で切る
 export const INPUT_ANSWER_MAX = 4_000;
 export const inputAnswers = z.array(z.string().min(1).max(INPUT_ANSWER_MAX)).max(4);
 export const questionAnswers = inputAnswers.min(1);

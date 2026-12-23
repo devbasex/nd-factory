@@ -14,7 +14,7 @@ export const QUEUE_REASON_MAX = 500;
 export const QUEUE_ITEMS_MAX = 60;
 // キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
 const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
-// セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗の画面が詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
+// セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗のパネルが詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
 export const queueRunTarget = z.strictObject({ repo: queueRepo, issue: z.int().min(1) });
 export type QueueRunTarget = z.infer<typeof queueRunTarget>;
 const queueItemName = z.string().min(1).max(64);
@@ -88,7 +88,7 @@ export const queueItem = z.strictObject({
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
   position: z.int().min(1).nullable(),
   waits: z.array(queueWait).max(8).nullable(),
-  // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（画面は repo から引く）
+  // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（フロントは repo から引く）
   github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
@@ -143,7 +143,7 @@ export const queueRun = z.strictObject({
   // まだ始めていない実行（queued）にだけ付く並び順。前の nd ランタイムは送らない
   position: z.int().min(1).optional(),
   pr: z.int().min(1).nullable(),
-  // API の単価で換算した額の累計。月額固定では払う額と合わないので、画面に出さない
+  // API の単価で換算した額の累計。月額固定では払う額と合わないので、フロントに出さない
   usd: z.number().min(0),
   // トークン量の累計。used は入力・出力・キャッシュの書き込みの和で、cache_read（キャッシュの読み取り）を含まない。
   // 量を返さない前の NDF と、まだ使っていない実行では付けない。前の nd ランタイムは送らない
@@ -154,7 +154,7 @@ export const queueRun = z.strictObject({
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
   // steps が null の理由。not_read は nd ランタイムが読まなかった（周期の読み取りの数の上限か、詳細を開いていない）か読めなかった、
-  // unsupported は `ndf run --status <番号>` が工程ごとの経過を返さなかった。steps が null のときだけ付く。前の nd ランタイムは送らない（画面は not_read とみなす。#1371）
+  // unsupported は `ndf run --status <番号>` が工程ごとの経過を返さなかった。steps が null のときだけ付く。前の nd ランタイムは送らない（フロントは not_read とみなす。#1371）
   steps_missing: z.enum(["not_read", "unsupported"]).optional(),
   // 実行の会話の要約。null は `ndf run --status <番号>` が会話の対応（talks）を返さなかった（NDF 12.4.25 より前）。
   // 詳しく読まなかった実行と、前の nd ランタイムでは付かない（#1458）
@@ -175,7 +175,7 @@ export const queueRun = z.strictObject({
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
-// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、画面の案内に使う。前の nd ランタイムは送らない。
+// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、フロントの案内に使う。前の nd ランタイムは送らない。
 // unread は、キューか実行のどちらかを読めなかったときにだけ付く。読めた分だけを持ち、無いとは言えない。項目を持たない前の NDF と見分ける
 export const sessionQueue = z.strictObject({
   command: z.enum(NDF_SUPERVISOR_NAMES).optional(),
@@ -204,7 +204,7 @@ export const sessionQueueRow = overwriteRow(1, {
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
 
-// 持ち主が進捗の画面で詳細を開いている実行と、最後に読んだ時刻の行（MACHINE#<マシン> / QUEUE_VIEW。#1371）。開いている間だけ、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む。
+// 持ち主が進捗のパネルで詳細を開いている実行と、最後に読んだ時刻の行（MACHINE#<マシン> / QUEUE_VIEW。#1371）。開いている間だけ、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む。
 // repo と issue は、セッションのキューの実行（queueRun）の値
 export const queueViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), ...queueRunTarget.shape, viewed_at: utcDateTime, expire_at: expireAt });
 export type QueueViewRow = z.infer<typeof queueViewRow>;

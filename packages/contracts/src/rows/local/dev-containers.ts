@@ -21,12 +21,12 @@ export const devContainer = z.strictObject({
   // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
   source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
   state: devContainerState,
-  // 中の会話のコンテナの ID。画面から表示を始め、nd ランタイムが設置しているものだけが持つ（前の手順で設置したものには無い）
+  // 中の会話のコンテナの ID。フロントから表示を始め、nd ランタイムが設置しているものだけが持つ（前の手順で設置したものには無い）
   container_id: containerId.optional(),
 });
 export type DevContainer = z.infer<typeof devContainer>;
 
-// 持ち主が画面で選んだ、開発コンテナの会話の表示（#793）。マシンの行に、選んだ順に持つ。作り直した後のコンテナへの引き継ぎは nd ランタイムが行う
+// 持ち主がフロントで選んだ、開発コンテナの会話の表示（#793）。マシンの行に、選んだ順に持つ。作り直した後のコンテナへの引き継ぎは nd ランタイムが行う
 export const devContainerRequest = z.strictObject({ docker_container_id: sha256Hex, show: z.boolean(), requested_at: utcDateTime });
 export type DevContainerRequest = z.infer<typeof devContainerRequest>;
 

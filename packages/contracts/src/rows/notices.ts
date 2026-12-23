@@ -48,7 +48,7 @@ export const storageNoticeFacts = z.object({
 });
 export type StorageNoticeFacts = z.infer<typeof storageNoticeFacts>;
 
-// 知らせ（USER#<利用者> / NOTICE#<時刻>#<ID>）。上書き（既読は画面、送達は送り手が、読んだ行から作った行全体を replaceIfVersion で書く）
+// 知らせ（USER#<利用者> / NOTICE#<時刻>#<ID>）。上書き（既読はフロント、送達は送り手が、読んだ行から作った行全体を replaceIfVersion で書く）
 export const noticeRow = overwriteRow(1, {
   notice_id: idOf("ntc"),
   user_id: idOf("usr"),

@@ -41,7 +41,7 @@ function sessionSort(row: SessionPart): string {
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
-// terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。画面からは答えられない
+// terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。フロントからは答えられない
 // browser_approval は、会話のコマンド（gh auth refresh など）が待っている、ブラウザーでの承認。承認されるか期限が切れると載らなくなる
 export const browserApproval = z.strictObject({
   // 待っているコマンド（引数の値は載せない）
@@ -102,13 +102,13 @@ export const localSessionRow = overwriteRow(1, {
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
 
-/** 今の会話を選ぶのに見る会話の値。画面の一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
+/** 今の会話を選ぶのに見る会話の値。フロントの一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
 type ConversationFacts = { readonly started_at: string; readonly state?: { readonly kind: LocalSessionStateKind } | null | undefined };
 
 /**
  * セッションのコンテナの今の会話（local-conversation.md の「セッションの一覧」）。渡すのは、そのコンテナの人が話す会話（オーガナイザーの本体）だけにする。
  * 終わっていない会話があればその中で最も新しく始まったもの、すべて終わっていれば最も新しく始まったものにする。
- * 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える。画面とサーバーで同じ決め方を使う（#1462）
+ * 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える。フロントとサーバーで同じ決め方を使う（#1462）
  */
 export function currentConversationOf<T extends ConversationFacts>(rows: readonly T[]): T | null {
   const newest = (candidates: readonly T[]): T | null =>

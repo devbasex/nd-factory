@@ -107,7 +107,7 @@ export const machineRow = overwriteRow(1, {
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
   // 持ち主が選んだ、開発コンテナの会話の表示。最後に知らせた一覧に無いコンテナの分は、ハートビートのたびに落とす
   dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
-  // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話への画面からの送信と回答を許しているか（#794）。無ければ許していない
+  // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話へのフロントからの送信と回答を許しているか（#794）。無ければ許していない
   dev_container_input: z.boolean().optional(),
   // 持ち主がこの PC では使わないと決めた認証（#896）。足りない認証に数えない。秘密の値ではない
   unused_auths: z.array(unusedAuth).max(NDF_AUTHS_MAX).optional(),

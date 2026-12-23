@@ -6,7 +6,7 @@ import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 
 // NDF の認証の様子と、フロントからのログインの行
 
-// NDF の認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
+// NDF の認証の種類。github・codex・kiro はデバイスの形で、フロントに URL とコードを出すだけ。claude は、フロントから認証コードの暗号文を戻す
 export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
 export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
 // 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
@@ -25,7 +25,7 @@ export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
 
 // ---- NDF の認証（#626。machine-auth.md の「フロントからの認証」） ----
 
-// 画面から暗号文を戻す種類
+// フロントから暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
 // 状態: 未設定 unset・設定済み ready・再ログインが必要 relogin
 export const ndfAuthState = z.enum(["unset", "ready", "relogin"]);
@@ -83,10 +83,10 @@ const SEALED_SECRETS_DATA_MAX = 3_000_000;
 export const sealedSecrets = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: z.string().min(22).max(SEALED_SECRETS_DATA_MAX).regex(/^[A-Za-z0-9_-]+$/) });
 export type SealedSecrets = z.infer<typeof sealedSecrets>;
 
-// ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
+// ログイン 1 回の進み。requested フロントが始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
 export type AuthLoginState = z.infer<typeof authLoginState>;
-// 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
+// 失敗の種類。expired 10 分を過ぎた・cancelled フロントで取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
 // cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・image_failed 初回の準備（コンテナのイメージの組み立て）に失敗した・
 // ndf_mismatch NDF の結果 JSON の形が nd ランタイムの読む形と違う
 export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "image_failed", "ndf_mismatch"]);
@@ -114,7 +114,7 @@ export const authLoginRow = overwriteRow(1, {
   url: authUrl.nullable(),
   user_code: authUserCode.nullable(),
   public_key: authPublicKey.nullable(),
-  // 画面が置いた暗号文。マシンが受け取るか、閉じたら null にする
+  // フロントが置いた暗号文。マシンが受け取るか、閉じたら null にする
   sealed: sealedCode.nullable(),
   problem: authLoginProblem.nullable(),
   // マシンが知らせた準備の段階と、イメージの組み立ての段（分からなければ null）。最後に知らせた時刻と、初回の準備を始めた時刻（#691）

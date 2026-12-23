@@ -22,7 +22,7 @@ export const SESSION_HANDOFF_BODY_MAX = 64 * 1024;
 export const SESSION_HANDOFF_PURPOSE_MAX = 500;
 // 一覧で返す写しの数
 export const SESSION_HANDOFFS_LIST_MAX = 20;
-// UTF-8 のバイトで数える。画面も読むので node: の組み込みを使わない
+// UTF-8 のバイトで数える。フロントも読むので node: の組み込みを使わない
 export const handoffBody = z.string().refine((s) => new TextEncoder().encode(s).length <= SESSION_HANDOFF_BODY_MAX, { message: `本文は ${SESSION_HANDOFF_BODY_MAX} バイトまで` });
 // 頭書きの purpose と written_at。読めなければ null
 export const handoffFacts = z.strictObject({
