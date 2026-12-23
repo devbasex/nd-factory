@@ -22,6 +22,7 @@ import {
   readCostAllocationTags,
   readGetAzsCount,
   readOrganizationManager,
+  readSaasMigration,
   resolveProfile,
 } from "./aws-reader.ts";
 import { MISSING_CHECKS, type MissingContext, collectMissingSettings, printMissingSettings } from "./missing-settings.ts";
@@ -62,6 +63,7 @@ export type SetupDeps = {
   readCostAllocationTags: MissingContext["readCostAllocationTags"];
   readOrganizationManager: MissingContext["readOrganizationManager"];
   readGetAzsCount: MissingContext["readGetAzsCount"];
+  readSaasMigration: MissingContext["readSaasMigration"];
   files: SetupFiles;
   digest: (dir: string) => Promise<string>;
   stdout: (line: string) => void;
@@ -309,6 +311,7 @@ export async function runDiff(a: DiffArgs, deps: SetupDeps): Promise<number> {
       readCostAllocationTags: deps.readCostAllocationTags,
       readOrganizationManager: deps.readOrganizationManager,
       readGetAzsCount: deps.readGetAzsCount,
+      readSaasMigration: deps.readSaasMigration,
     },
     MISSING_CHECKS,
   );
@@ -428,6 +431,7 @@ export function defaultDeps(): SetupDeps {
     readCostAllocationTags,
     readOrganizationManager,
     readGetAzsCount,
+    readSaasMigration,
     files: defaultFiles,
     digest: assemblyDigest,
     stdout: (line) => process.stdout.write(`${line}\n`),

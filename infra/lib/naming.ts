@@ -105,6 +105,8 @@ export function appResourceNames(s: Naming) {
     localPurgeSchedule: resourceName(s, "local-purge"),
     // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
     migrateFunction: resourceName(s, "row-migrate"),
+    // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）
+    saasMigrateSchedule: resourceName(s, "saas-migrate"),
     censusFunction: resourceName(s, "row-census"),
     vpc: resourceName(s, "vpc"),
     dbSecurityGroup: resourceName(s, "db-sg"),

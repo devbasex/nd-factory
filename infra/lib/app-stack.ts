@@ -47,7 +47,7 @@ import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
-import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
+import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
@@ -115,6 +115,8 @@ const ND_RUNTIME_CONTAINER_VERSION_LINE = /^\/\/ nd-runtime-container (\d+\.\d+\
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 // まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
 const NOTIFY_DIGEST_INTERVAL = Duration.minutes(5);
+// 導入の時の移行を流す間隔。スケジュールができるとすぐ 1 回流れ、失敗しても次の回でやり直す
+const SAAS_MIGRATE_INTERVAL = Duration.hours(1);
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
 const GITHUB_IDP_NAME = IDP_PROVIDER_NAMES.github;
@@ -587,7 +589,8 @@ export class AppStack extends Stack {
   // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）。運用者が表の用途を指して起こす。
   // どちらも時間切れの前に続きの位置を持って自分を起こし直すので、lambda:InvokeFunction は自分の関数の ARN にだけ許す。
   // ARN は名前から組む（関数の ARN の参照をロールの方針に入れると、関数とロールの方針が互いを待って合成が循環する）。
-  // 続きの起動は繰り返さない（同じ位置の起動が 2 つ走らないようにし、落ちたら運用者が新しい ID で起こし直す）
+  // 続きの起動は繰り返さない（同じ位置の起動が 2 つ走らないようにし、落ちたら運用者が新しい ID で起こし直す）。
+  // 導入の時の移行は、移しの関数をスケジュールが起こして流す。反映の経路（パイプラインか設置のコマンド）によらず流れ、流し忘れない
   private addRowVersionFunctions(props: { names: AppResourceNames; settings: Settings; tables: readonly ServiceTable[]; localKey: IKey }): void {
     const { names, tables } = props;
     // 起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）
@@ -609,6 +612,7 @@ export class AppStack extends Stack {
           { actions: ["PutItem"], resources: arnsOf(audit) },
         ],
         keyActions: LOCAL_KEY_ACTIONS,
+        schedule: { id: "SaasMigrateSchedule", name: names.saasMigrateSchedule, interval: SAAS_MIGRATE_INTERVAL, input: { scheduled: "saas" } },
       },
       // 数えは読むだけ
       { id: "CensusFunction", functionName: names.censusFunction, entry: CENSUS_ENTRY, tableGrants: [{ actions: ["Scan"], resources: arnsOf(tables) }], keyActions: ["kms:Decrypt", "kms:DescribeKey"] },
@@ -619,6 +623,12 @@ export class AppStack extends Stack {
       props.localKey.grant(fn, ...f.keyActions);
       const self = this.formatArn({ service: "lambda", resource: "function", resourceName: f.functionName, arnFormat: ArnFormat.COLON_RESOURCE_NAME });
       fn.addToRolePolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [self] }));
+      if (f.schedule === undefined) continue;
+      new Schedule(this, f.schedule.id, {
+        scheduleName: f.schedule.name,
+        schedule: ScheduleExpression.rate(f.schedule.interval),
+        target: new LambdaInvoke(fn, { input: ScheduleTargetInput.fromObject(f.schedule.input) }),
+      });
     }
   }
 

@@ -25,7 +25,7 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。token の秘密の部分と確認コードの乱数もここで作る。[設定の控え](settings-backup.md#控えの状態) に書くサーバーの ID は、リポジトリに残るので、作った時刻の入らない UUIDv4 にする |
+| 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。token の秘密の部分と確認コードの乱数もここで作る。[設定の控え](settings-backup.md#控えの状態) に書くサーバーの ID は、リポジトリに残るので、作った時刻の入らない UUIDv4 にする。[スケジュールが起こす表の移し](database.md#行の版を上げる) の起動の ID も、運用者が渡すものと同じ形を確かめるので UUIDv4 にする |
 | ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定は、[設定の控え](settings-backup.md#控えのファイル) の検査も使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く。同じ形で文を調べ、当たった形の名前と行だけを返す関数もあり、[`nd-doc`](session-claude.md#共有文書を出す) が公開の前に、[渡す前の検査](work-repository.md#既存のプロジェクトへ伝える) が秘密の形を探すのに使う |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |

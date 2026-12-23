@@ -1,9 +1,12 @@
 import { CostExplorerClient, ListCostAllocationTagsCommand } from "@aws-sdk/client-cost-explorer";
 import { DescribeAvailabilityZonesCommand, DescribeSubnetsCommand, EC2Client } from "@aws-sdk/client-ec2";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DescribeOrganizationCommand, OrganizationsClient } from "@aws-sdk/client-organizations";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { fromIni } from "@aws-sdk/credential-providers";
+import { DynamoDBDocumentClient, GetCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { OWNERS_PK, SAAS_OWNER_MARK_SK, noticeFlagMarkKey } from "@nd-factory/contracts/rows/saas";
 import { errorName } from "../lib/error-name.ts";
 
 // 設置のコマンドが AWS から読むものだけを置く。ここから AWS へ書き込まない。
@@ -133,4 +136,35 @@ export async function readGetAzsCount(target: Target): Promise<number> {
     }),
   );
   return (available.AvailabilityZones ?? []).length;
+}
+
+// 導入の時の移行（docs/nd-factory/detail/saas-admin.md）が済んだか。pending は、印の行のどれかが無いまま利用者が居ること。
+// 表がまだ無い（初めての反映の前）か、利用者が居なければ none
+export type SaasMigrationStatus = "done" | "pending" | "none";
+
+export async function readSaasMigration(target: Target, tables: { saas: string; users: string }): Promise<SaasMigrationStatus> {
+  const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region: target.region, credentials: fromIni({ profile: target.profile }) }));
+  const marked = async (key: { pk: string; sk: string | null }) =>
+    (await db.send(new GetCommand({ TableName: tables.saas, Key: key, ConsistentRead: true, ProjectionExpression: "pk" }))).Item !== undefined;
+  try {
+    if ((await marked({ pk: OWNERS_PK, sk: SAAS_OWNER_MARK_SK })) && (await marked(noticeFlagMarkKey()))) return "done";
+    let startKey: Record<string, unknown> | undefined;
+    do {
+      const page = await db.send(
+        new ScanCommand({
+          TableName: tables.users,
+          FilterExpression: "sk = :user",
+          ExpressionAttributeValues: { ":user": "USER" },
+          Select: "COUNT",
+          ExclusiveStartKey: startKey,
+        }),
+      );
+      if ((page.Count ?? 0) > 0) return "pending";
+      startKey = page.LastEvaluatedKey;
+    } while (startKey !== undefined);
+    return "none";
+  } catch (e) {
+    if (errorName(e) === "ResourceNotFoundException") return "none";
+    throw e;
+  }
 }

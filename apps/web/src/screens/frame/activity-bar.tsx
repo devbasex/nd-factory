@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useContext, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
@@ -26,6 +26,9 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
   const { t } = useI18n();
   const dock = useContext(PanelDockContext);
   const bar = useRef<HTMLDivElement>(null);
+  const attentionId = useId();
+  // 一覧と同じく、選んでいないチームのセッションも知らせる
+  const attention = newSession.feed.rows.some((row) => row.state === "attention");
   const [creating, setCreating] = useState(false);
   const [stop, setStop] = useState<Item>(side.kind);
   const shortcut = useShortcut("b", () => {
@@ -53,11 +56,20 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
         {SIDE_KINDS.map((kind) => {
           const name = t(PANEL_KINDS[kind].title);
           const current = kind === side.kind;
+          const title = current ? t("frame.activity.toggle", { name, key: shortcut }) : name;
+          const dotted = kind === "session" && attention;
           return (
-            <button key={kind} {...itemProps(kind, name)} title={current ? t("frame.activity.toggle", { name, key: shortcut }) : name} aria-pressed={current && side.open} onClick={() => pick(kind)}>
+            <button key={kind} {...itemProps(kind, name)} title={title} aria-describedby={dotted ? attentionId : undefined} aria-pressed={current && side.open} onClick={() => pick(kind)}>
               <Icon>
                 <path d={PANEL_KINDS[kind].sidebar.icon} />
               </Icon>
+              {dotted ? (
+                <>
+                  <span className="nd-activity-dot" aria-hidden="true" />
+                  {/* 説明を付けるとツールチップが読まれなくなるので、その文も入れる */}
+                  <span id={attentionId} hidden>{`${title} ${t("frame.activity.attention")}`}</span>
+                </>
+              ) : null}
             </button>
           );
         })}
