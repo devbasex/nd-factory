@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // アプリとして開く（#1323）。Chrome がアドレスバーに「インストール」を出す条件と、リンクをアプリの窓で開く設定を、
-// 配信する manifest とアイコンのファイルで確かめる。条件の出典は docs/nd-factory/detail/web-foundation.md の「アプリとして開く」
+// 配信する manifest とアイコンのファイルで確かめる。条件の出典は docs/nd-factory/detail/web-app-window.md
 
 type Icon = { src: string; sizes: string; type: string; purpose?: string };
 type Manifest = Record<string, unknown> & { icons: Icon[] };

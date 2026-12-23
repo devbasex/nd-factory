@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelOf, PANEL_KINDS, sessionOfPanel } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, PANEL_KINDS, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -64,6 +64,17 @@ describe("初めの配置", () => {
 
   it("置くパネルは、どれもパネルの種類の表にある", () => {
     for (const panel of initialLayout()) expect(PANEL_KINDS).toHaveProperty(panel.component);
+  });
+});
+
+describe("サイドバーの中身", () => {
+  it("セッション・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
+    expect(SIDE_KINDS).toEqual(["session", "workspace", "search"]);
+    expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false]);
+  });
+
+  it("配置に開けるのはセッションだけで、作業場所と検索はまだ開けない", () => {
+    expect(SIDE_KINDS.filter(isPanelKind)).toEqual(["session"]);
   });
 });
 

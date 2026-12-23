@@ -675,8 +675,14 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/detail/web-app-window.md": {
+      "lines": 4,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 7,
+      "lines": 3,
       "reasons": [
         "physical"
       ]
