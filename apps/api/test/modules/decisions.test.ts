@@ -454,6 +454,30 @@ describe("セッションの承認", () => {
     expect(await answerTo(w, id, { answer: "approved", version: back["version"] })).toMatchObject({ ok: true });
   });
 
+  // 人が答え、nd ランタイムが launch_failed を返した依頼
+  async function returned() {
+    const { w, id } = await made();
+    await answerTo(w, id, { answer: "approved" });
+    const [told] = await w.answers();
+    expect(await w.answerFailed({ state: "failed", answer_id: told!.answer_id, container_id: SES, repository: "acme/web", issue: 12, digest: DIGEST, reason: "launch_failed", text: null })).toBe("recorded");
+    return { w, id };
+  }
+
+  it("渡せずに待ちへ戻った依頼は、次のハートビートで 1 回だけ知らせる（#1978）", async () => {
+    const { w, id } = await returned();
+    expect(w.table.rows("notices")).toHaveLength(1);
+    await w.waits([place([DIGEST])]);
+    await w.waits([place([DIGEST])]);
+    expect(w.table.rows("notices").map((row) => row["target_id"])).toEqual([id, id]);
+  });
+
+  it("渡せずに戻った後に待ちが消えた依頼は、取り消して知らせない（#1978）", async () => {
+    const { w, id } = await returned();
+    await w.waits([place([])]);
+    expect(await detail(w, id)).toMatchObject({ state: "canceled" });
+    expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
   it.each([
     ["別の承認に替わった", (w: World) => w.waits([place([CHANGED])])],
     ["コンテナが消えた", (w: World) => w.waits([], [])],
@@ -1207,6 +1231,43 @@ describe("同じ問いへ前の答えを送り直す（#1448）", () => {
     expect(answerOf(w, third["approval_id"])).toBeUndefined();
     await w.waits([place([DIGEST])]);
     expect(await toldButler(w)).toEqual([expect.stringContaining(TRIAGE_REPEATED_NOTE)]);
+  });
+
+  // 送り直した前の答えに、nd ランタイムが launch_failed を返した依頼
+  async function resentReturned(w: World) {
+    const second = await ask(w);
+    const [told] = await w.answers();
+    expect(await w.answerFailed({ state: "failed", answer_id: told!.answer_id, container_id: SES, repository: "acme/web", issue: null, digest: DIGEST, reason: "launch_failed", text: null })).toBe("recorded");
+    return second["approval_id"];
+  }
+
+  it("送り直した答えを渡せずに戻った依頼は、バトラーを待ち、期限を過ぎて人へ出たときに 1 回だけ知らせる（#1978）", async () => {
+    const w = butlerWorld();
+    await ask(w);
+    await butlerAnswers(w);
+    await deliver(w);
+    const id = await resentReturned(w);
+    await w.waits([place([DIGEST])]);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, state: "waiting", answerable: false })]);
+    expect(await toldButler(w)).toHaveLength(1);
+    expect(w.table.rows("notices")).toEqual([]);
+    w.now.ms += 10 * 60_000;
+    await w.waits([place([DIGEST])]);
+    await w.waits([place([DIGEST])]);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
+    expect(w.table.rows("notices").map((row) => row["target_id"])).toEqual([id]);
+  });
+
+  it("送り直した答えを渡せずに戻った依頼は、捌く者がいなければすぐ人へ出て 1 回だけ知らせる（#1978）", async () => {
+    const w = sessionWorld();
+    const first = await ask(w);
+    await answerTo(w, first["approval_id"], { answer: "reply", option: "足す" });
+    await deliver(w);
+    const id = await resentReturned(w);
+    await w.waits([place([DIGEST])]);
+    await w.waits([place([DIGEST])]);
+    expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: true, triage_reason: "no_organizer" });
+    expect(w.table.rows("notices").filter((row) => row["target_id"] === id)).toHaveLength(1);
   });
 
   it("送り直したことは、操作の記録に主体 system・理由 repeated_question でプロジェクトの区切りに残る", async () => {
