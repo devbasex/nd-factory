@@ -41,7 +41,7 @@ for (const route of ROUTES) {
   });
 }
 
-// サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
+// サインインの後に戻す先から R1 を除く（web-routes.md の「ルートマップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
 test("本番の mode でも、サインインを挟んで 15 本の path がそれぞれの画面を出す", async ({ page }) => {
   // 設定の「SaaS 管理」（R26）は SaaS オーナーにだけ出るので、SaaS オーナーとしてサインインする
   const owner = { ...SELF, saas_admin: { environment_kind: "development" } };

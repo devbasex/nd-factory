@@ -1,4 +1,4 @@
-// 画面の文書の「画面一覧」の表から scripts/build-route-operations.ts が作る。手で直さない
+// ルートの文書の「ページ一覧」の表から scripts/build-route-operations.ts が作る。手で直さない
 
 export const ROUTE_OPERATIONS = {
   R1: ["sessions.create"],

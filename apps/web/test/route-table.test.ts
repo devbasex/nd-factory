@@ -40,8 +40,8 @@ describe("matchReturn", () => {
   });
 });
 
-describe("画面マップの表", () => {
-  it("期待するルートのすべてを、画面の文書の path で持つ", async () => {
+describe("ルートマップの表", () => {
+  it("期待するルートのすべてを、ルートの文書の path で持つ", async () => {
     const doc = readScreensDoc();
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
     expect(documented).toEqual(EXPECTED_ROUTES);
@@ -53,25 +53,25 @@ describe("画面マップの表", () => {
     expect(route?.operations).toEqual(R17_OPERATIONS);
     expect(isMapPath("/m/mch_1/c/dev-0/sessions/organizer-1")).toBe(true);
   });
-  it("画面の path だけを画面マップの path と判定する", () => {
+  it("ページの path だけをルートマップの path と判定する", () => {
     expect(isMapPath("/p/prj_1/approvals/apr_1")).toBe(true);
     expect(isMapPath("/approvals")).toBe(true);
     expect(isMapPath("/p/prj_1/docs")).toBe(true);
     expect(isMapPath("/nowhere")).toBe(false);
     expect(isMapPath("/signed-out")).toBe(false);
     expect(isMapPath("/me/machines")).toBe(true);
-    // やめたルートの古い URL も画面の path として受け、移す先へ送る
+    // やめたルートの古い URL もページの path として受け、移す先へ送る
     expect(isMapPath("/t/team_1/usage")).toBe(true);
     expect(isMapPath("/p/prj_1/settings")).toBe(true);
     expect(isMapPath("/p/prj_1/sprints/spr_1")).toBe(true);
   });
-  it("画面の操作は、どれもスキーマの正本の操作の一覧にある", () => {
+  it("ページの操作は、どれもスキーマの正本の操作の一覧にある", () => {
     const known = new Set<string>(OPERATIONS.map((op) => op.name));
     const used = ROUTES.flatMap((r) => r.operations);
     expect(used.length).toBeGreaterThan(0);
     expect(used.filter((name) => !known.has(name))).toEqual([]);
   });
-  it("利用者が呼ぶ操作は、理由を書いて外したもののほかは、どれもどこかの画面にある", () => {
+  it("利用者が呼ぶ操作は、理由を書いて外したもののほかは、どれもどこかのページにある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     expect(missing.toSorted()).toEqual(WITHOUT_ROUTE.toSorted());
@@ -98,7 +98,7 @@ describe("やめたルートの古い URL（#621・#632）", () => {
     }
     expect(movedPath("/p/prj_1", "", null)).toBe("waiting");
     expect(movedPath("/p/prj_9", "", TEAMS)).toEqual({ to: "/" });
-    // 承認の詳細は今の画面なので移さない
+    // 承認の詳細は今のページなので移さない
     expect(movedPath("/p/prj_1/approvals/apr_1", "", TEAMS)).toBeNull();
   });
   it("今の URL と、知らない URL は移さない", () => {
@@ -108,16 +108,16 @@ describe("やめたルートの古い URL（#621・#632）", () => {
   });
 });
 
-const HEAD = "## 画面一覧\n\n| HTTP のルート | 画面 | 読む・書く API の操作 |\n| --- | --- | --- |\n";
+const HEAD = "## ページ一覧\n\n| HTTP のルート | ページ | 読む・書く API の操作 |\n| --- | --- | --- |\n";
 // 今のルートの行。drop の行を抜く
 const IDS = EXPECTED_ROUTES.map(([id]) => id);
 const rows = (drop?: string) =>
   IDS.filter((id) => id !== drop)
-    .map((id) => `| ${id} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
+    .map((id) => `| ${id} \`/x\` | ページ | （IdP へ移る） \`a.get\` と \`/\` |`)
     .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から期待するルートのすべてを読み、コミットした生成物と一致する", async () => {
+  it("実のルートの文書から期待するルートのすべてを読み、コミットした生成物と一致する", async () => {
     const map = parseScreensTable(readScreensDoc());
     expect([...map.keys()]).toEqual(IDS);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);

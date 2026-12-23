@@ -1,0 +1,6 @@
+{
+  "term": "ルートマップ",
+  "context": "platform",
+  "meaning": "フロントのルートの表（`apps/web/src/routes/route-table.ts`）。ルートごとの URL・群・オフラインで読めるか・ページの題を持つ。ルーター・ナビゲーション・e2e がこの表を読み、ほかの所に URL を書かない。ルートごとに呼べる操作の表（ページ一覧）とは別のもの",
+  "source": "docs/nd-factory/detail/web-routes.md"
+}
