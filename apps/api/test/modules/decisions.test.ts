@@ -874,7 +874,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
 
   it("ワーカーの質問は、オーガナイザーが人へ出すまで答えられず、数えず、知らせない。オーガナイザーの会話へ捌くよう 1 回だけ頼む", async () => {
     const { w, id, row, asks, counts } = await held();
-    expect(row).toMatchObject({ gate: "ask", answerable: false });
+    expect(row).toMatchObject({ gate: "ask", answerable: false, triaged_by: "organizer" });
     expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
     expect(await detail(w, id)).toMatchObject({ answerable: false, relay: null, triage_reason: null });
     expect(w.table.rows("notices")).toEqual([]);
@@ -1040,7 +1040,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
     w.now.ms += 1;
     expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
-    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true, triaged_by: null })]);
     expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true, relay: null, triage_reason: "timed_out", material: { ask: ASK } });
     await w.waits([place([DIGEST])]);
     await w.waits([place([DIGEST])]);
@@ -1066,7 +1066,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   it("頼む先は、バトラーがいればバトラー（期限 10 分）、オーガナイザーだけならオーガナイザー（20 分）、どちらもいなければすぐ人へ出す", async () => {
     const both = await held(asking(), { butler: true });
     expect(approvalRow(both.w, both.id)).toMatchObject({ issuer: "worker", triage: "butler", triage_until: new Date(both.w.now.ms + 10 * 60_000).toISOString() });
-    expect(both.row).toMatchObject({ answerable: false });
+    expect(both.row).toMatchObject({ answerable: false, triaged_by: "butler" });
     await both.w.waits([place([DIGEST])]);
     expect(await toldTo(both.w, "butler-1")).toEqual([expect.stringContaining(`nd-approvals answer ${DIGEST}`)]);
     expect((await toldTo(both.w, "butler-1"))[0]).toContain("バトラーの権限で済むものは");

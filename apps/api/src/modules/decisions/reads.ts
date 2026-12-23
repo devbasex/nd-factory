@@ -1,4 +1,4 @@
-import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, isHeld, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
+import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, isHeld, triagedBy, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -49,7 +49,12 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
 
 // 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
 const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
-  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs()))));
+  Promise.all(
+    rows.map(async (row) => {
+      const nowMs = ctx.clock.epochMs();
+      return { ...listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
+    }),
+  );
 
 const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
 

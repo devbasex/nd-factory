@@ -229,7 +229,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       forgetLinkCache(win.sessionStorage);
       forgetGithubFlow(win.sessionStorage);
       forgetKeptDrafts(win.sessionStorage);
-      // 次の人へ前の人のパネルの配置を残さない（panel-layout.md の「配置を覚える所」）
+      // 次の人へ前の人のパネルの配置を残さない。左ペインの開閉と幅は残す（panel-layout.md の「配置を覚える所」）
       forgetLayout(win.localStorage);
     },
     connectivity: d.connectivity,

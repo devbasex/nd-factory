@@ -15,9 +15,9 @@ export function sameRepository(a: string | undefined, b: string | undefined): bo
   return one.includes("/") && other.includes("/") ? one === other : one.split("/").at(-1) === other.split("/").at(-1);
 }
 
-/** その Issue の承認か。repo はキューの実行のリポジトリで、分からなければ（null か `-`）番号だけで決める */
+/** その Issue の承認か。repo はその Issue のリポジトリで、分からなければ（null）結ばない。番号だけで決めると、別のリポジトリの同じ番号に当たる（#2095） */
 export const isAboutIssue = (row: Pick<ListRow<"approvals.list">, "issues">, repo: string | null, issue: number): boolean =>
-  row.issues.some((ref) => ref.endsWith(`#${issue}`) && (repo === null || repo === "-" || sameRepository(ref.split("#")[0], repo)));
+  row.issues.some((ref) => ref.endsWith(`#${issue}`) && repo !== null && sameRepository(ref.split("#")[0], repo));
 
 /** その会話で待っている承認か */
 export const isAtSession = (place: Place | null, session: Session): boolean =>

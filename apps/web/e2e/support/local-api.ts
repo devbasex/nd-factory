@@ -1,7 +1,8 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
-import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
+import type { MachineInput, SessionMessageRequest } from "@nd-factory/contracts/machine-endpoint";
 import { type RowCodec, writeRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, type ChunkRow, localSessionCodec, type LocalSessionRow, machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, type ChunkRow, localSessionCodec, type LocalSessionRow, machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { seatCodec, type SeatRow } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectKey, type CognitoSubjectRow } from "@nd-factory/contracts/rows/users";
 import type { Page } from "@playwright/test";
 import { CREATED_AT, USER_ID } from "./network.ts";
@@ -20,7 +21,9 @@ type Db = { transactWrite(items: Writes): Promise<unknown> };
 type Table = { db: Db; seed(table: string, row: unknown): void };
 type Routes = {
   inputsList(db: Db, machineId: string, body: unknown, nowMs: number, images: boolean): Promise<{ inputs: MachineInput[] } | null>;
-  inputResultsCreate(db: Db, machineId: string, body: unknown, nowMs: number): Promise<{ writes: Writes; ended: readonly unknown[] } | null>;
+  inputResultsCreate(db: Db, machineId: string, body: unknown, nowMs: number): Promise<{ writes: Writes; results: readonly string[]; ended: readonly unknown[] } | null>;
+  hasInputs(db: Db, machineId: string, nowMs: number): Promise<boolean>;
+  sessionMessageCreate(db: Db, machine: { machine_id: string; user_id: string }, request: SessionMessageRequest, clock: unknown): Promise<{ result: object; writes: Writes }>;
   removeInputImages(ended: readonly unknown[]): Promise<void>;
 };
 type Dispatch = (call: unknown, deps: unknown) => Promise<{ kind: string; items?: unknown[] }>;
@@ -32,6 +35,10 @@ export type LocalApi = {
   addMachine(machineId: string, name: string): void;
   /** 保存された会話を 1 つ置く。行の並びは 1 つのチャンクにする */
   addSession(session: Pick<LocalSessionRow, "machine_id" | "container_id" | "session_id" | "name"> & Partial<LocalSessionRow>, lines: readonly string[]): void;
+  /** 持ち主の席のあるチームのセッションのコンテナの行を置く */
+  addContainer(row: Pick<SessionContainerRow, "machine_id" | "session_id" | "short_id" | "name" | "repository" | "state"> & Partial<SessionContainerRow>): void;
+  /** 本物の nd ランタイムからの、入力と別のセッションへの指示の要求に答える。ほかの経路は null */
+  answerMachine(machineId: string, route: string, body: unknown): Promise<object | null>;
   /** 画像の一時置き場にある画像 */
   images: ReadonlyMap<string, StoredImage>;
   /** nd ランタイムの代わりに、渡す入力を受け取り、渡し終えたと返す */
@@ -133,6 +140,34 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
       put<LocalSessionRow>(localSessionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, role: "organizer", started_at: at, files: {}, next_seq: 0, last_chunk_at: at, expire_at: alive(), ...session });
       const { machine_id, container_id, session_id } = session;
       put<ChunkRow>(chunkCodec, { schema_version: 1, incarnation: INCARNATION, machine_id, container_id, session_id, seq: Date.now(), file_id: FILE_ID, offset: 0, length: body.length, sha256: "b".repeat(64), read_at: at, received_at: at, gap: false, body, expire_at: alive() });
+    },
+    addContainer(row) {
+      const at = now();
+      const team_id = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+      table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, team_id, user_id: USER_ID, role: "owner", added_at: at } as SeatRow));
+      put<SessionContainerRow>(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a101", team_id, branch: null, step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at, updated_at: at, ...row });
+    },
+    async answerMachine(machineId, route, body) {
+      const nowMs = Date.now();
+      switch (route) {
+        case "heartbeats/create":
+          return (await routes.hasInputs(table.db, machineId, nowMs)) ? { has_inputs: true } : {};
+        case "local_inputs/list":
+          return await routes.inputsList(table.db, machineId, body, nowMs, false);
+        case "local_input_results/create": {
+          const recorded = await routes.inputResultsCreate(table.db, machineId, body, nowMs);
+          if (recorded === null) return null;
+          if (recorded.writes.length > 0) await table.db.transactWrite(recorded.writes);
+          return { results: recorded.results };
+        }
+        case "session_messages/create": {
+          const { result, writes } = await routes.sessionMessageCreate(table.db, { machine_id: machineId, user_id: USER_ID }, body as SessionMessageRequest, clock);
+          if (writes.length > 0) await table.db.transactWrite(writes);
+          return { result };
+        }
+        default:
+          return null;
+      }
     },
     async deliver(machineId) {
       const inputs = (await routes.inputsList(table.db, machineId, { messages: true }, Date.now(), true))?.inputs ?? [];

@@ -3,8 +3,10 @@ import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { firstMessage } from "./conversation-ids.ts";
 import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
 import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry } from "./secret-transfers.ts";
+import { branchName, sessionName } from "./session-containers.ts";
 
 // 設定の案の行。ファイルの名前に plan を使わない（理由は operations/setting-proposals.ts の先頭と同じ）
 
@@ -44,6 +46,18 @@ const SESSION_SETTING_CHANGES = [
   }),
   z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
   z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
+  // プロジェクトのセッションの開始。プロジェクトは project_create のチームと同じく、今あるもの（project_id）か、同じ案の前の project_create の番号（project_change）のどちらか 1 つで指す。
+  // 人が直せるのは名前と最初の文で、渡すシークレットは選ばない（「いつも渡す」だけが渡る）
+  z.strictObject({
+    kind: z.literal("session_create"),
+    project_id: idOf("prj").optional(),
+    project_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
+    machine_id: idOf("mch"),
+    repository: githubRepo,
+    branch: branchName.optional(),
+    name: sessionName,
+    first_message: firstMessage,
+  }),
 ] as const;
 export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;

@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
+import { type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { createRuntimeRig } from "./support/nd-runtime.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1934。docs/nd-factory/detail/api.md の「設定の案」）。
@@ -35,6 +37,8 @@ const planOf = (plan_id: string, changes: Row[], over: Row = {}): Row => ({
 
 const TEAM_CREATE = { kind: "team_create", name: "acme-lab" };
 const PROJECT_CREATE = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/docs" };
+const MADE_PROJECT = id("prj", "a103");
+const SESSION_CREATE = { kind: "session_create", machine_id: MACHINE, repository: "acme/docs", name: "手引きの最初の版", first_message: "README を読み、手引きの目次を書いてください。\n\n- 章は 3 つまで" };
 const CONCURRENCY = { kind: "machine_concurrency", machine_id: MACHINE, container: 4, machine: null };
 const CHANGES = () => [
   entry(TEAM_CREATE),
@@ -73,15 +77,17 @@ async function open(page: Page, state: State, mission = true): Promise<LocalWorl
   w.replies["setting_plans.list"] = () => listOf(state.plans);
   // チームの導入で許したリポジトリ
   w.replies["github_installations.list"] = () => listOf((state.allowed ?? ["acme/docs"]).length === 0 ? [] : [installation(state.allowed ?? ["acme/docs"])]);
-  // サーバーと同じく、確定した変更の状態を案に残す。チームを作ったら、番号で指していた変更は作ったチームを指す
+  // サーバーと同じく、確定した変更の状態を案に残す。チームかプロジェクトを作ったら、番号で指していた変更は作ったものを指す
   w.replies["setting_plans.apply"] = (item: Row) => {
     const { refuse } = state;
     if (refuse !== undefined && refuse.index === item["index"]) return { ok: false, status: refuse.status, reason: refuse.reason };
     const made = item["change"] as Row;
     const after = (one: Row, i: number): Row => {
       if (i === item["index"]) return { ...one, change: made, state: "applied" };
-      const { team_change, ...change } = one["change"] as Row;
-      return made["kind"] === "team_create" && team_change === item["index"] ? { ...one, change: { ...change, team_id: TEAM }, names: { ...NAMES, team: made["name"] } } : one;
+      const { team_change, project_change, ...change } = one["change"] as Row;
+      const names = one["names"] as Row;
+      if (made["kind"] === "team_create" && team_change === item["index"]) return { ...one, change: { ...change, team_id: TEAM }, names: { ...names, team: made["name"] } };
+      return made["kind"] === "project_create" && project_change === item["index"] ? { ...one, change: { ...change, project_id: MADE_PROJECT }, names: { ...names, project: made["name"] } } : one;
     };
     state.plans = state.plans.map((plan) => (plan["plan_id"] === item["plan_id"] ? { ...plan, changes: (plan["changes"] as Row[]).map(after) } : plan));
     return { ok: true, item: { plan_id: item["plan_id"], index: item["index"] } };
@@ -125,10 +131,53 @@ test("AI が書いた案を読み、名前を直し、選んだ変更だけを�
   await expect(card(page).locator('[data-change="machine_concurrency"]')).toHaveAttribute("data-state", "open");
 });
 
-test("チームの作成・GitHub App の接続・プロジェクトの作成を、会話のカードだけをたどって終えられる。GitHub から戻った後は、済んだ手順をやり直さずに続きから進む", async ({ page }) => {
+test("コンテナの中の nd-settings で出した案が、nd ランタイムを通って会話の末尾のカードに出て、確定できる。権限の無い案は、理由がコマンドに出て、カードは出ない（#2078）", async ({ page }) => {
+  // nd ランタイムの子プロセスを何度も起こすので、既定の 30 秒より長く待つ
+  test.setTimeout(90_000);
+  const state: State = { plans: [] };
+  // サーバーの代わり: チームの名前の変更だけを、持ち主でないとして断る。ほかは案の行に写す
+  const received: SettingPlanRequest[] = [];
+  const rig = await createRuntimeRig({
+    sessions: [SESSION],
+    answer: async (route, body) => {
+      if (route !== "setting_plans/create") return null;
+      const request = settingPlanRequest.parse(body);
+      received.push(request);
+      const { changes } = request;
+      const refused = changes.findIndex((change) => change.kind === "team_rename");
+      if (refused !== -1) return { result: { result: "refused", reason: "role_insufficient", index: refused } };
+      state.plans = [planOf(PLAN, changes.map((change) => entry(change, { before: change.kind === "account" ? { display_name: "acme-dev" } : change.kind === "machine_concurrency" ? { container: 2, machine: null } : {} })))];
+      return { result: { result: "planned", plan_id: PLAN } };
+    },
+  });
+  try {
+    await rig.start();
+    const w = await open(page, state);
+    const refused = await rig.runSettings(SESSION, "plan", { changes: [{ kind: "team_rename", team_id: TEAM, name: "acme-lab" }] });
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("持ち主ではない");
+    await expect(card(page)).toHaveCount(0);
+
+    const changes = [TEAM_CREATE, PROJECT_CREATE, { kind: "account", display_name: "acme-owner" }, CONCURRENCY];
+    const planned = await rig.runSettings(SESSION, "plan", { changes });
+    expect(planned).toMatchObject({ code: 0, err: "" });
+    expect(planned.out).toContain("確定するまで何も変わりません");
+    expect(received.at(-1)).toEqual({ session_id: SESSION, changes });
+    // カードは 5 秒ごとに読み直す
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+    expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+    await card(page).getByRole("button", { name: "確定する（4 件）" }).click();
+    await expect(card(page)).toContainText("設定を変更しました");
+    expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual(changes);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("チームの作成・GitHub App の接続・プロジェクトの作成・セッションの開始を、会話のカードだけをたどって終えられる。GitHub から戻った後は、済んだ手順をやり直さずに続きから進む", async ({ page }) => {
   const project = { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/docs", sub_repositories: ["acme/site"] };
   const state: State = {
-    plans: [planOf(PLAN, [entry(TEAM_CREATE), entry(project, { names: { ...NAMES, team: "acme-lab" } }), entry(CONCURRENCY, { before: { container: 2, machine: null }, names: { ...NAMES, machine: "acme-pc" } })])],
+    plans: [planOf(PLAN, [entry(TEAM_CREATE), entry(project, { names: { ...NAMES, team: "acme-lab" } }), entry(CONCURRENCY, { before: { container: 2, machine: null }, names: { ...NAMES, machine: "acme-pc" } }), entry({ ...SESSION_CREATE, project_change: 1 }, { names: { ...NAMES, project: "acme-docs", machine: "acme-pc" } })])],
     allowed: [],
   };
   const w = await open(page, state);
@@ -148,6 +197,14 @@ test("チームの作成・GitHub App の接続・プロジェクトの作成を
   // チームができるまで、プロジェクトの作成は送らない。直した名前と、外した変更は、GitHub から戻っても残る
   await card(page).getByLabel("チームの名前").fill("acme-research");
   await card(page).getByLabel("プロジェクトの名前").fill("acme-handbook");
+  // 最初の文は全文を読めて、前後の空白と改行も書いたまま残る
+  const message = card(page).getByLabel("最初の文");
+  const edited = "  目次だけを書いてください。\n\n\t- 章は 2 つまで  \n";
+  await expect(message).toHaveValue(SESSION_CREATE.first_message);
+  await message.fill(edited);
+  await card(page).getByLabel("セッションの名前").fill("手引きの目次");
+  await expect(card(page).locator('[data-change="session_create"]')).toContainText("プロジェクトを作成した後に開始します");
+  await expect(card(page).getByRole("checkbox", { name: "プロジェクト「acme-handbook」のセッション「手引きの目次」を PC「acme-pc」で開始（acme/docs）" })).toBeChecked();
   await card(page).getByRole("checkbox", { name: "PC「acme-pc」の同時実行の上限を変更" }).uncheck();
   await expect(card(page).locator('[data-change="project_create"]')).toContainText("チームを作成した後に、GitHub App に接続して作成します");
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
@@ -172,11 +229,36 @@ test("チームの作成・GitHub App の接続・プロジェクトの作成を
   await expect(card(page).getByRole("checkbox", { name: "PC「acme-pc」の同時実行の上限を変更" })).not.toBeChecked();
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
   await expect(card(page).locator('[data-state="applied"]')).toHaveCount(2);
+  // プロジェクトができたら、同じカードでセッションを始める
+  await expect(message).toHaveValue(edited);
+  await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(3);
   const { team_change: _, ...rest } = project;
   expect(callsOf(w, "setting_plans.apply")).toEqual([
     expect.objectContaining({ index: 0, change: { ...TEAM_CREATE, name: "acme-research" } }),
     expect.objectContaining({ index: 1, change: { ...rest, team_id: TEAM, name: "acme-handbook" } }),
+    expect.objectContaining({ index: 3, change: { ...SESSION_CREATE, project_id: MADE_PROJECT, name: "手引きの目次", first_message: edited } }),
   ]);
+});
+
+test("今あるプロジェクトのセッションを始める案は、全文を直して確定できる。最初の文が空なら確定できない。幅が狭くてもはみ出さない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const change = { ...SESSION_CREATE, project_id: WORK, branch: "develop" };
+  const w = await open(page, { plans: [planOf(PLAN, [entry(change, { names: { ...NAMES, project: "acme-web", machine: "acme-pc" } })])] });
+  await expect(card(page).getByRole("checkbox", { name: "プロジェクト「acme-web」のセッション「手引きの最初の版」を PC「acme-pc」で開始（acme/docs、ブランチ develop）" })).toBeChecked();
+  const message = card(page).getByLabel("最初の文");
+  const confirm = card(page).getByRole("button", { name: "確定する（1 件）" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="setting-plans"]').analyze()).violations).toEqual([]);
+  await message.fill(" \n");
+  await expect(confirm).toBeDisabled();
+  await message.fill("目次だけ");
+  expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+  await confirm.click();
+  await expect(card(page)).toContainText("設定を変更しました");
+  expect(callsOf(w, "setting_plans.apply")).toEqual([expect.objectContaining({ index: 0, change: { ...change, first_message: "目次だけ" } })]);
 });
 
 test("要るリポジトリの一部しか許されていなければ、足りないものだけを示し、足りている変更は先に確定できる", async ({ page }) => {

@@ -1,7 +1,8 @@
 ---
 covers:
   - "apps/nd-runtime/scripts/session-image.ts"
-  - "apps/nd-runtime/session/**"
+  - "apps/nd-runtime/session/*Dockerfile"
+  - "apps/nd-runtime/session/*.sh"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/docker-config.ts"
   - "apps/nd-runtime/src/session-dockerfile-check.ts"
@@ -15,7 +16,7 @@ covers:
 
 ## イメージ
 
-土台のイメージに OS・git・gh・tmux・Node.js・uv・`docker` の CLI を入れる。その上に、Claude Code・Codex の CLI と NDF と、Kiro の CLI の入口の層を 1 回だけ重ねる。Kiro の本体は、再配布を許さないので入れず、[初めて使うときに入れる](#kiro-は初めて使うときに入れる)。**NDF と nd-factory が使うツールとイメージは、版を固定せず、常に最新を使う**（[版を固定しない](#版を固定しない)）。層は、反映のパイプラインが前もって組み立てて置き場に置き、PC は [置き場から取る](#置き場から取る)。置き場に無ければ、nd ランタイムがマシンの上で組み立てる。AI の CLI と NDF は、セッションを始めるときと再開するときにも [最新にする](#ai-の-cli-を最新にする)（NDF は [セッションのコンテナ](session-containers.md#自動要約より先に中継を切り替える) が持つ）。イメージの版は、最初のセッションを速く始めるためだけに使う。層はセッションの間で共有する。Dockerfile・`clis.sh`・`kiro.sh`・`tmux.conf` も配布物に入り、中身の要約値をタグにするので、変えると新しいイメージになる。タグは道具の版を含まない。nd ランタイムの配布物は層に入れず、タグの要約値にも含めない。コンテナを起動するたびに、nd ランタイムが今の版を `/opt/nd-session/nd-runtime.mjs` へ置く。中身の替わらない nd ランタイムの更新で、イメージを作り直さないためである。
+土台のイメージに OS・git・gh・tmux・Node.js・uv・`docker` の CLI を入れる。その上に、Claude Code・Codex の CLI と NDF と、Kiro の CLI の入口の層を 1 回だけ重ねる。Kiro の本体は、再配布を許さないので入れず、[初めて使うときに入れる](#kiro-は初めて使うときに入れる)。**NDF と nd-factory が使うツールとイメージは、版を固定せず、常に最新を使う**（[版を固定しない](#版を固定しない)）。層は、反映のパイプラインが前もって組み立てて置き場に置き、PC は [置き場から取る](#置き場から取る)。置き場に無ければ、nd ランタイムがマシンの上で組み立てる。AI の CLI と NDF は、セッションを始めるときと再開するときにも [最新にする](#ai-の-cli-を最新にする)（NDF は [自動要約より先に中継を切り替える](session-handoffs.md#自動要約より先に中継を切り替える) が持つ）。イメージの版は、最初のセッションを速く始めるためだけに使う。層はセッションの間で共有する。Dockerfile・`clis.sh`・`kiro.sh`・`tmux.conf` も配布物に入り、中身の要約値をタグにするので、変えると新しいイメージになる。タグは道具の版を含まない。nd ランタイムの配布物は層に入れず、タグの要約値にも含めない。コンテナを起動するたびに、nd ランタイムが今の版を `/opt/nd-session/nd-runtime.mjs` へ置く。中身の替わらない nd ランタイムの更新で、イメージを作り直さないためである。
 
 **Claude Code は、公式のネイティブの配布物（`downloads.claude.ai`）を入れる**。npm の導入は非推奨の扱いで、ネイティブの配布物は Node の版に依らない。`session/clis.sh` が、配布元の最新の版の本体を照合してから `/usr/local/lib/claude/claude` に置き、`/usr/local/bin/claude` からリンクする（HOME はセッションのボリュームが覆う。`session.sh` の `claude-entry` は、このリンクの先を本物として残し、リンクを入口に置き換える）。自動の更新は `DISABLE_UPDATES=1` で止める。動いている会話の途中では替えず、始めるときと再開するときに nd ランタイムが最新にするためである。
 
@@ -37,7 +38,7 @@ covers:
 | Claude Code | イメージの組み立てと、セッションを始めるとき・再開するとき | 配布元の版の manifest を、配布元の署名（`manifest.json.sig`）で照合する。署名の鍵は配布元（`downloads.claude.ai/keys/claude-code.asc`）から取り、鍵のフィンガープリントが `clis.sh` の `CLAUDE_SIGNER` のときだけ受ける。本体は manifest の SHA-256 と照合する |
 | Codex | 同じ | npm の登録簿の最新を `npm install -g` で入れる。npm が登録簿の要約値（integrity）と照合する |
 | Kiro | 初めて使うときと、使うたび（[Kiro の入口](#kiro-は初めて使うときに入れる) が配布元の最新の版を読む）。イメージの組み立てとセッションの開始・再開では取らない | 配布元の最新の manifest（`prod.download.cli.kiro.dev/stable/latest/manifest.json`）の SHA-256 と照合する。土台の glibc の版によらず動く musl の配布物を入れる |
-| NDF | 同じ（[セッションのコンテナ](session-containers.md#自動要約より先に中継を切り替える)）。イメージには、組み立てた時点の公開のリポジトリの既定のブランチの最新を入れる | GitHub から HTTPS で取る。署名は配布元が出していない |
+| NDF | 同じ（[自動要約より先に中継を切り替える](session-handoffs.md#自動要約より先に中継を切り替える)）。イメージには、組み立てた時点の公開のリポジトリの既定のブランチの最新を入れる | GitHub から HTTPS で取る。署名は配布元が出していない |
 | AWS CLI | [要るセッション](#クラウドの-cli) のコンテナに無いとき（始める・再開する・後から渡す） | 配布元が配布物と並べて出す署名（`.sig`）を、AWS CLI の公開鍵で照合する。鍵は鍵サーバー（`keyserver.ubuntu.com`）からフィンガープリントで取り、署名した鍵のフィンガープリントが `clis.sh` の `AWS_SIGNER` のときだけ受ける |
 | Google Cloud CLI | 同じ | 配布元の最新の版（rapid の版の一覧 `components-2.json`）の配布物を、配布元の置き場（`cloud-sdk-release`）が返す MD5 と照合する |
 | 土台のイメージ（`docker:cli`・`ghcr.io/astral-sh/uv:latest`・`node:bookworm-slim`） | イメージの組み立て（`--pull`） | 置き場（Docker Hub と GHCR）から、Docker がダイジェストで照合して取る |

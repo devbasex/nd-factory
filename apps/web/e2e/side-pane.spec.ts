@@ -5,6 +5,7 @@ import { overflowingLabels, smallTargets } from "./support/measure.ts";
 // 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）
 
 const DUMMY = "http://localhost:4174";
+// 前に開閉と幅を置いていたキー。今は配置と同じ値（nd-panel-layout）に覚え、無ければここから引き継ぐ
 const KEY = "nd-side-pane";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -113,6 +114,24 @@ test.describe("PC の幅", () => {
     await expectSide(page, CLOSED_WIDTH);
     await openButton(page).click();
     await expectSide(page, 360);
+  });
+
+  test("前のキーに覚えた開閉と幅で開き、配置と同じ値へ移して、読み直しても残る", async ({ page }) => {
+    await page.goto(`${DUMMY}/`);
+    await page.evaluate(([key, value]) => {
+      localStorage.clear();
+      localStorage.setItem(key!, value!);
+    }, [KEY, JSON.stringify({ open: false, width: 350 })]);
+    await openConversation(page);
+    await expectSide(page, CLOSED_WIDTH);
+    const kept = () => page.evaluate((key) => [localStorage.getItem(key), (JSON.parse(localStorage.getItem("nd-panel-layout") ?? "{}") as { side?: unknown }).side], KEY);
+    await expect.poll(kept).toEqual([null, { open: false, width: 350 }]);
+    await page.reload();
+    await expectSide(page, CLOSED_WIDTH);
+    await openButton(page).click();
+    await expectSide(page, 350);
+    await page.reload();
+    await expectSide(page, 350);
   });
 
   test("開いた状態と閉じた状態のどちらも、明暗で WCAG 2.2 AA の当たりが無い", async ({ page }) => {

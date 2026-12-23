@@ -8239,6 +8239,20 @@
                     },
                     "answerable": {
                       "type": "boolean"
+                    },
+                    "triaged_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "butler",
+                            "organizer"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -8254,7 +8268,8 @@
                     "waiting_since",
                     "version",
                     "place",
-                    "answerable"
+                    "answerable",
+                    "triaged_by"
                   ],
                   "additionalProperties": false
                 }
@@ -22667,6 +22682,56 @@
                                   "machine_id",
                                   "container",
                                   "machine"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "session_create"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "project_change": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9
+                                  },
+                                  "machine_id": {
+                                    "type": "string",
+                                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "repository": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                  },
+                                  "branch": {
+                                    "type": "string",
+                                    "maxLength": 200,
+                                    "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "first_message": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "machine_id",
+                                  "repository",
+                                  "name",
+                                  "first_message"
                                 ],
                                 "additionalProperties": false
                               },
