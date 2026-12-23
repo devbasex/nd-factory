@@ -1,10 +1,11 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { useContext, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { authSetupPath, routePath } from "../../routes/route-table.ts";
+import { authSetupPath, myWorkPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
@@ -150,6 +151,7 @@ type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; owned: readon
 
 function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }: BodyProps) {
   const { t } = useI18n();
+  const isBackupOn = useContext(FeatureFlagsContext).get("settings_backup") === true;
   const go = (to: string, label: MessageKey) => (
     <p>
       <Link className="nd-button" data-variant="primary" to={to}>
@@ -176,6 +178,12 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
             <Button onClick={setup.passHome}>{t("screens.setup.steps.home.later")}</Button>
           </p>
           <p className="nd-note">{t("screens.setup.steps.home.laterNote")}</p>
+          {isBackupOn ? (
+            // 前のサーバーで使っていた ndf-home は、設定の「ndf-home」でつなぎ、控えから取り込む
+            <Link className="nd-link-block" to={myWorkPath} onClick={setup.passHome}>
+              {t("screens.setup.steps.home.connect")}
+            </Link>
+          ) : null}
         </div>
       );
     case "github": {

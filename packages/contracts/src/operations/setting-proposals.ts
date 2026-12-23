@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { importSettingChange, SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
+import { importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
 import { commitSha } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -58,7 +58,6 @@ const applyItem = z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0).m
 
 // 控えとの差分（settings_backups.get）の項目 1 つを指す値。値そのものは受けない
 const backupRef = z.strictObject({ file: settingsBackupFile, index: settingsBackupIndex });
-const IMPORT_ITEMS_MAX = 100;
 const importKind = z.enum(importSettingChange.options.map((option) => option.shape.kind.value));
 const importResult = z.strictObject({
   // 書いた案。案にできる変更が 1 つも無ければ null で、前の案も置き換えない
@@ -98,7 +97,7 @@ export const SETTING_PLAN_OPERATIONS = [
   // 控えとの差分から選んだ項目を、どのセッションにも結ばない取り込みの案にする（#2165）。案の中身は、サーバーが控えを読み直して作る。
   // 読んだコミットが既定のブランチの先頭でなくなっていれば state_mismatch
   ownedBy("#2165").human("setting_plans.import", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id"] }, {
-    item: z.strictObject({ commit: commitSha, items: z.array(backupRef).min(1).max(IMPORT_ITEMS_MAX), idempotency_key: uuidValue }),
+    item: z.strictObject({ commit: commitSha, items: z.array(backupRef).min(1).max(SETTING_IMPORT_ITEMS_MAX), idempotency_key: uuidValue }),
     // 新しい案は前の案を置き換えるので、1 つの要求では 1 件だけ
     sameTarget: ["commit"],
     reasons: [

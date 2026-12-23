@@ -29,7 +29,8 @@
           "title": "ndf-home を作成",
           "lead": "構想と記録と、設定の控えを置く、あなた専用の非公開（private）のリポジトリです。GitHub の新しいリポジトリのページを、名前を埋めて開きます。作成して戻ると、次の GitHub App のインストールで選べます。",
           "later": "あとで作成",
-          "laterNote": "設定の「アカウント」の「ndf-home」から、いつでも作成できます。"
+          "laterNote": "設定の「アカウント」の「ndf-home」から、いつでも作成できます。",
+          "connect": "別のサーバーで使っていた ndf-home を接続する"
         },
         "github": {
           "title": "GitHub App 連携",

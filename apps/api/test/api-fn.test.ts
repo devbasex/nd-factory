@@ -208,7 +208,7 @@ const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f =
 const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
 // #286 と #606 が処理を持つ 7 の操作（通知と通知先）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// #2120 と #2140 が処理を持つ、設定の控えとの差分の読み出しと、止めた控えの選び方。フロントはまだ呼ばない（#2121）
+// #2120 と #2140 が処理を持つ、設定の控えとの差分の読み出しと、止めた控えの選び方
 const SETTINGS_BACKUP_OPERATIONS = ["settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
 // #770 が処理を持つ 3 の操作（許可されたドメイン）
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
