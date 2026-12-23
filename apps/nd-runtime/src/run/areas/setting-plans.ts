@@ -1,0 +1,31 @@
+import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
+import { createRelayQueue } from "../../approval-triages.ts";
+import { type PlacedSettingPlan, readSettingPlanRequests, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
+import type { RunArea } from "../area.ts";
+import type { RunContext } from "../context.ts";
+import type { Step } from "../link.ts";
+
+/** ミッションのセッションの中の `nd-settings` の依頼（docs/nd-factory/detail/api.md の「設定の案」）。オーガナイザーの返しと同じ間隔で見に行く */
+export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
+  const plans = createRelayQueue<PlacedSettingPlan>();
+
+  /** 依頼を 1 件送り、結果をコンテナへ書き戻す。拒まれた要求は、送れなかったとしてコマンドへ返す。ログには変更の種類と結果だけを残す */
+  const doSettingPlans = async (): Promise<Step> => {
+    const item = plans.next();
+    if (item === null) return {};
+    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes }, settingPlanResponse);
+    const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: `サーバーが受けませんでした（${failed.status}）` } : null;
+    if (result !== null) {
+      const place = (await sessions.places()).find((p) => p.container_id === item.container_id);
+      if (place !== undefined) await writeSettingPlanResult(place, item.request_id, result, signal);
+      plans.settle(item);
+      log("settings_planned", { kinds: item.changes.map((change) => change.kind), result: result.result });
+    }
+    return await finish(failed);
+  };
+  return {
+    steps: { setting_plans: doSettingPlans },
+    due: () => ({ settingPlansDue: plans.next() !== null }),
+    readRequests: async (place) => plans.add(await readSettingPlanRequests(place, signal)),
+  };
+}
