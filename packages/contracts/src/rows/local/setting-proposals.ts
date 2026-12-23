@@ -22,7 +22,16 @@ const settingName = z.string().min(1).max(100);
 export const settingChange = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("team_create"), name: settingName }),
   z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName }),
-  z.strictObject({ kind: z.literal("project_create"), team_id: idOf("team"), name: settingName, primary_repository: githubRepo, sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional() }),
+  // 作るチームは、今あるチーム（team_id）か、同じ案の前の team_create の番号（team_change）のどちらか 1 つで指す（JSON Schema で表せないので、案を受ける側が照らす）。
+  // そのチームを確定すると、サーバーが team_change を、作ったチームの team_id に置き換える
+  z.strictObject({
+    kind: z.literal("project_create"),
+    team_id: idOf("team").optional(),
+    team_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
+    name: settingName,
+    primary_repository: githubRepo,
+    sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional(),
+  }),
   z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName }),
   z.strictObject({
     kind: z.literal("account"),

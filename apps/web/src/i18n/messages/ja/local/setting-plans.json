@@ -20,6 +20,8 @@
       "projectName": "プロジェクトの名前",
       "value": "{{label}}: {{before}} → {{after}}",
       "auto": "自動",
+      "waitsForTeam": "チームを作成した後に、GitHub App に接続して作成します",
+      "needsRepositories": "チーム「{{team}}」にプロジェクトを作成するには、GitHub App に接続し、次のリポジトリを選んでください",
       "assignNote": "プロジェクトのほかのチームへの移管は、設定の「チーム」で行います（AI は行いません）。",
       "confirm": "確定する（{{count}} 件）",
       "confirmed": "設定を変更しました",
