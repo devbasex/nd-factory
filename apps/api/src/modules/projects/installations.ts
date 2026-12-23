@@ -206,9 +206,6 @@ export const installationsListHandler =
 
 export type AllowedRepository = { readonly installationId: number; readonly repositoryId: number; readonly name: string; readonly private: boolean };
 
-/** その人がそのチームへ、リポジトリを 1 つ以上許して結んだ導入があるか。DB だけで見る */
-export const hasLinkedRepositories = async (db: Db, teamId: string, person: string): Promise<boolean> => (await linksOf(db, teamId, person)).some(({ row }) => row.repository_ids.length > 0);
-
 const ALLOWED = Symbol("projects.allowed-repositories");
 
 // その人がそのチームへ登録できるリポジトリ。鍵は小文字の名前（GitHub は名前の大文字小文字を区別しない）。1 つの要求の要素どうしで使い回す

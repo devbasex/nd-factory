@@ -70,6 +70,18 @@ export async function isDocumentPlaceIn(db: Db, projectIds: readonly string[], n
   return projects.some((p) => p?.row.shared_documents !== undefined && names.includes(p.row.shared_documents.github_repo.toLowerCase()));
 }
 
+/** プロジェクトに登録できないリポジトリ（小文字の名前）の理由。本人の ndf-home のリポジトリか、見えるプロジェクトの共有文書の置き場。どちらでもなければ null */
+export async function reservedReasonOf(db: Db, userId: string, visible: () => Promise<readonly string[]>, names: readonly string[]): Promise<"repository_is_work" | "repository_is_document_place" | null> {
+  if (names.includes((await workRepositoryNameOf(db, userId)) ?? "")) return "repository_is_work";
+  return (await isDocumentPlaceIn(db, await visible(), names)) ? "repository_is_document_place" : null;
+}
+
+/** 登録するリポジトリの小文字の名前（先頭がメイン）。重なりがあれば null */
+export function distinctNamesOf(primary: string, subs: readonly string[] = []): string[] | null {
+  const names = [primary, ...subs].map((name) => name.toLowerCase());
+  return new Set(names).size === names.length ? names : null;
+}
+
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
   return async (teamIds) => {

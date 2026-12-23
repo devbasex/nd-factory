@@ -71,7 +71,7 @@ export type GithubConnectProps = {
   returnTo: string;
   ready: boolean;
   onLinked: () => void;
-  // GitHub から戻る先のパス。無ければ設定の「チーム」の GitHub との接続の項目。セットアップ（R18）は自分へ戻す
+  // GitHub から戻る先のパス。無ければ設定の「チーム」の GitHub との接続の項目。セットアップ（R18）と、会話の設定の案のカード（R17）は自分へ戻す
   back?: string;
   // 戻ったときに確かめた導入が 1 つなら、GitHub ですべてを許していても、選ぶ欄を出さずに結ぶ（セットアップ）
   linkSingle?: boolean;

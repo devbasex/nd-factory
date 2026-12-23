@@ -12663,6 +12663,11 @@
                     "type": "string",
                     "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
+                  "team_change": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12683,7 +12688,6 @@
                 },
                 "required": [
                   "kind",
-                  "team_id",
                   "name",
                   "primary_repository"
                 ],
@@ -55802,6 +55806,11 @@
                                     "type": "string",
                                     "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                                   },
+                                  "team_change": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9
+                                  },
                                   "name": {
                                     "type": "string",
                                     "minLength": 1,
@@ -55822,7 +55831,6 @@
                                 },
                                 "required": [
                                   "kind",
-                                  "team_id",
                                   "name",
                                   "primary_repository"
                                 ],

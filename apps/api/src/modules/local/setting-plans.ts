@@ -14,7 +14,7 @@ import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { type Operate, planningContextOf } from "../operate.ts";
-import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded } from "../projects/rows.ts";
+import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, reservedReasonOf } from "../projects/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import { profileOf } from "../users/profile.ts";
@@ -54,6 +54,16 @@ export const openPlansOf = async (db: Db, userId: string, nowMs: number): Promis
 const withState = (row: SettingPlanRow, index: number, state: SettingPlanChange["state"], change?: SettingChange): SettingPlanRow => ({
   ...row,
   changes: row.changes.map((entry, i) => (i === index ? { ...entry, state, change: change ?? entry.change } : entry)),
+});
+
+/** チームを作った後の案。そのチームを番号で指していたプロジェクトの作成は、作ったチームを直に指す */
+const withMadeTeam = (row: SettingPlanRow, index: number, team: { readonly teamId: Id<"team">; readonly name: string }): SettingPlanRow => ({
+  ...row,
+  changes: row.changes.map((entry) => {
+    if (entry.change.kind !== "project_create" || entry.change.team_change !== index) return entry;
+    const { team_change: _, ...change } = entry.change;
+    return { ...entry, change: { ...change, team_id: team.teamId }, names: { ...entry.names, team: team.name } };
+  }),
 });
 
 const markWrite = (read: Loaded<SettingPlanRow>, next: SettingPlanRow, clock: Clock): TransactItem =>
@@ -120,6 +130,8 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
       return team === null ? null : { operation: "teams.update", item: { team_id: change.team_id, name: change.name, version: team.row.version }, before: { name: team.row.name }, names: { ...NO_NAMES, team: team.row.name } };
     }
     case "project_create": {
+      // 番号で指すチームは、まだ無い
+      if (change.team_id === undefined) return null;
       const team = await readTeam(db, change.team_id as Id<"team">);
       const { kind: _, ...fields } = change;
       return team === null ? null : { operation: "projects.create", item: { ...fields, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: { ...NO_NAMES, team: team.row.name } };
@@ -144,7 +156,8 @@ type Prepared = { readonly ok: true; readonly call: Call; readonly output: Handl
 
 /** 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す */
 async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: SettingChange): Promise<Prepared> {
-  if (change.kind === "account" && Object.keys(change).length === 1) return { ok: false, output: failedWith("item_invalid") };
+  const isEmpty = (change.kind === "account" && Object.keys(change).length === 1) || (change.kind === "project_create" && change.team_id === undefined);
+  if (isEmpty) return { ok: false, output: failedWith("item_invalid") };
   const call = await callOf(ctx.db, ctx.clock, userId, change);
   if (call === null) return { ok: false, output: failedWith("not_found") };
   const output = await operate(ctx, call.operation, call.item);
@@ -179,7 +192,7 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "team_change", "project_id", "machine_id", "scan_id"] as const;
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
@@ -195,6 +208,8 @@ const applyHandler =
     const { userId, read } = plan;
     const planned = read.row.changes[item.index];
     if (planned === undefined || planned.state !== "open" || read.row.direct || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
+    // 同じ案で作るチームを、まだ確定していない
+    if (item.change.kind === "project_create" && item.change.team_id === undefined) return failedWith("state_mismatch");
     const prepared = await prepare(operateOf(deps), ctx, userId, item.change);
     if (!prepared.ok) return prepared.output;
     const { call, output } = prepared;
@@ -202,7 +217,9 @@ const applyHandler =
     if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
     const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "transfer_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
-    return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, withState(read.row, item.index, "applied", item.change), ctx.clock)] };
+    const applied = withState(read.row, item.index, "applied", item.change);
+    const next = item.change.kind === "team_create" ? withMadeTeam(applied, item.index, { teamId: made["team_id"] as Id<"team">, name: item.change.name }) : applied;
+    return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };
 
 /** 確定なしで変えたものを、変える前の値に戻す。変えた後にほかで値が変わっていれば戻さない */
@@ -270,6 +287,20 @@ const isLight = (change: SettingChange): boolean => change.kind === "account" &&
 const hasSecretShape = (change: SettingChange): boolean => Object.values(change).flat().some((value) => typeof value === "string" && secretShapeIn(value) !== null);
 
 /**
+ * 同じ案で作るチームに、プロジェクトを作る変更を確かめる。チームがまだ無いので projects.create は呼べず、チームによらない断る理由だけを見る。
+ * 残り（チームの役割・導入・メインの重なり）は、チームを作った後の確定で projects.create が確かめる
+ */
+async function projectOfNewTeam(db: Db, userId: Id<"usr">, change: ChangeOf<"project_create">, earlier: readonly SettingChange[]): Promise<{ readonly team: string } | { readonly reason: string }> {
+  const team = change.team_id === undefined && change.team_change !== undefined ? earlier[change.team_change] : undefined;
+  if (team?.kind !== "team_create") return { reason: "item_invalid" };
+  const names = distinctNamesOf(change.primary_repository, change.sub_repositories);
+  if (names === null) return { reason: "repository_already_added" };
+  const visible = async () => (await createProjectsOfTeams(db)((await createSeatsOf(db)(userId)).map((seat) => seat.teamId))).map(({ projectId }) => projectId);
+  const reserved = await reservedReasonOf(db, userId, visible, names);
+  return reserved === null ? { team: team.name } : { reason: reserved };
+}
+
+/**
  * ミッションのセッションが出した設定の案を受ける。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * 確定なしで変えてよいものは、本人の文への返事の中でだけその場で変え、ほかは確定を待つ案として残す
  */
@@ -288,6 +319,12 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const outputs: HandlerOutput[] = [];
   for (const [index, change] of request.changes.entries()) {
     if (hasSecretShape(change)) return refused("secret_like", index);
+    if (change.kind === "project_create" && change.team_change !== undefined) {
+      const checked = await projectOfNewTeam(db, userId, change, request.changes.slice(0, index));
+      if ("reason" in checked) return refused(checked.reason, index);
+      changes.push({ change, before: {}, names: { ...NO_NAMES, team: checked.team }, state: "open" });
+      continue;
+    }
     const prepared = await prepare(operateOf(deps), ctx, userId, change);
     if (!prepared.ok) return refused(String(prepared.output.result["reason"]), index);
     changes.push({ change, before: prepared.call.before, names: prepared.call.names, state: "open" });
