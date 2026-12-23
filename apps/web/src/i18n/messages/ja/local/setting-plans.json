@@ -1,0 +1,33 @@
+{
+  "local": {
+    "settingPlans": {
+      "title": "設定の案",
+      "lead": "AI が書いた案です。確定するまで何も変わりません。",
+      "changes": {
+        "team_create": "チーム「{{name}}」を作成",
+        "team_rename": "チーム「{{team}}」の名前を「{{name}}」にする",
+        "project_create": "チーム「{{team}}」に、プロジェクト「{{name}}」を作成（メイン {{repository}}）",
+        "project_create_with": "チーム「{{team}}」に、プロジェクト「{{name}}」を作成（メイン {{repository}}・サブ {{others}}）",
+        "project_rename": "プロジェクト「{{project}}」の名前を「{{name}}」にする",
+        "account": "アカウントの設定を変更",
+        "machine_team_on": "PC「{{machine}}」をチーム「{{team}}」で使う",
+        "machine_team_off_keep": "PC「{{machine}}」をチーム「{{team}}」で使わない（動いているセッションは終わるまで続ける）",
+        "machine_team_off_stop": "PC「{{machine}}」をチーム「{{team}}」で使わない（動いているセッションを今すぐ止める）",
+        "machine_concurrency": "PC「{{machine}}」の同時実行の上限を変更"
+      },
+      "unknown": "（名前を読めません）",
+      "teamName": "チームの名前",
+      "projectName": "プロジェクトの名前",
+      "value": "{{label}}: {{before}} → {{after}}",
+      "auto": "自動",
+      "assignNote": "プロジェクトのほかのチームへの移管は、設定の「チーム」で行います（AI は行いません）。",
+      "confirm": "確定する（{{count}} 件）",
+      "confirmed": "設定を変更しました",
+      "failed": "設定を変更できませんでした",
+      "applied": "変更しました",
+      "direct": "AI がアカウントの設定を変更しました",
+      "revert": "元に戻す",
+      "reverted": "元に戻しました"
+    }
+  }
+}
