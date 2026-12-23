@@ -168,7 +168,7 @@ export function stopHolder(facts: StopFacts, nowMs: number): StopHolder | null {
 /** 人へ回した印が、今の失敗のものか。印の後に同じ理由でまた起きた失敗は、新しい失敗として捌き直す */
 export const isEscalated = (since: string | null, escalatedAt: string | null): boolean => escalatedAt !== null && (since === null || escalatedAt >= since);
 
-/** 会話への文と画面の行に出す、何が止まったか。リポジトリが分からなければ名前から */
+/** 会話への文とフロントの行に出す、何が止まったか。リポジトリが分からなければ名前から */
 export const failureTitle = ({ repo, name, title }: Pick<QueueFailureFact, "repo" | "name" | "title">): string => `${repo === "-" ? "" : repo}${name}${title === null ? "" : ` ${title}`}`;
 
 /** 理由が届いていないときに、理由の代わりに書く文 */
@@ -185,7 +185,7 @@ export const failurePlace = ({ repo, github }: Pick<QueueFailureFact, "repo" | "
 const SESSION_REPOSITORY = "このセッションのリポジトリ";
 
 /**
- * 会話へ送る対処の依頼の文。画面の「会話に対処を頼む」が送る日本語の文（apps/web の screens.approvals.detail.askText）と同じにする。
+ * 会話へ送る対処の依頼の文。フロントの「会話に対処を頼む」が送る日本語の文（apps/web の screens.approvals.detail.askText）と同じにする。
  * 同じ失敗（実行と理由の組）に 1 回だけ頼むのを、会話に送った文が同じかで見分ける
  */
 export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "github" | "name" | "title" | "reason">): string =>
@@ -193,10 +193,10 @@ export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "github" | "nam
 
 /**
  * API が自動で頼むときの文。対処の依頼の文の後ろに、人へ回すコマンドと期限を添える。digest は失敗の要約値、triager は頼む先の会話の役。
- * 同じ失敗への頼みかは isAskFixFor で見分ける（画面から送った文も頼みに数える）
+ * 同じ失敗への頼みかは isAskFixFor で見分ける（フロントから送った文も頼みに数える）
  */
 export const autoAskFixText = (fact: Parameters<typeof askFixText>[0], digest: string, triager: Triager): string =>
-  `${askFixText(fact)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。${String(TRIAGE_WINDOW_MS[triager] / 60_000)} 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
+  `${askFixText(fact)}\nフロントにはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。${String(TRIAGE_WINDOW_MS[triager] / 60_000)} 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
 
 /** 頼み直しの文（#1656）。前の頼みからの経過を 1 行目に足し、後ろは初めの自動の頼みの文と同じにする。minutes は前の頼みからの分 */
 export const againAskFixText = (fact: Parameters<typeof askFixText>[0], digest: string, triager: Triager, minutes: number): string =>

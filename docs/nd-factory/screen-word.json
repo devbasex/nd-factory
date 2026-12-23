@@ -65,12 +65,6 @@
         "pending"
       ]
     },
-    "apps/api/test/modules/containers.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/api/test/modules/decisions.test.ts": {
       "lines": 3,
       "reasons": [
@@ -78,9 +72,8 @@
       ]
     },
     "apps/api/test/modules/local.test.ts": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
-        "pending",
         "other_product"
       ]
     },
@@ -2905,12 +2898,6 @@
         "other_product"
       ]
     },
-    "packages/contracts/data/nd-relay-container-setup.sh": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "packages/contracts/generated/dummy/approvals.get.json": {
       "lines": 70,
       "reasons": [
@@ -2959,52 +2946,10 @@
         "other_product"
       ]
     },
-    "packages/contracts/src/allowed-domain.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/api-env.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/client.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "packages/contracts/src/hook-notice.ts": {
       "lines": 2,
       "reasons": [
         "old_mark"
-      ]
-    },
-    "packages/contracts/src/image-lines.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/local-question.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/local-session-status.ts": {
-      "lines": 6,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/ndf-run.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
       ]
     },
     "packages/contracts/src/operations/decisions.ts": {
@@ -3030,24 +2975,6 @@
       "lines": 2,
       "reasons": [
         "other_product"
-      ]
-    },
-    "packages/contracts/src/queue-failures.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/relay-rules.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/request-body.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
       ]
     },
     "packages/contracts/src/rows/decisions.ts": {
@@ -3166,60 +3093,6 @@
     },
     "packages/contracts/src/rows/users.ts": {
       "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/secret-tools.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/settings.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/sha256.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/tokens.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/triage-window.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/triage.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/values.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/web-config.ts": {
-      "lines": 6,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/src/wording.ts": {
-      "lines": 1,
       "reasons": [
         "pending"
       ]

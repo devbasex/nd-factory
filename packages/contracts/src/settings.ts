@@ -116,18 +116,18 @@ const githubApp = z.strictObject({
 });
 
 // 端末への Web Push（docs/operations/settings.md の「Web Push」）。空の {} で秘密鍵の器だけを作り、人が器へ VAPID の秘密鍵を入れた後に
-// 対の公開鍵を書く。公開鍵が無い間は、画面が端末を通知先に足せない。Slack の通知先は設定が要らない
+// 対の公開鍵を書く。公開鍵が無い間は、フロントが端末を通知先に足せない。Slack の通知先は設定が要らない
 const webPush = z.strictObject({
   public_key: vapidPublicKey.optional(),
 });
 
-// 画面の独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
+// フロントの独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
 // ホストゾーンの ID は Route 53 が付ける Z で始まる英大文字と数字
 const DOMAIN_NAME_SHAPE = /^(?=.{1,64}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const HOSTED_ZONE_ID_SHAPE = /^Z[A-Z0-9]{1,31}$/;
 
 const webDomain = z.strictObject({
-  // 画面を開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
+  // フロントを開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
   name: z.string().regex(DOMAIN_NAME_SHAPE, "小文字のドメイン名（例 nd.example.com）で 64 文字までにする"),
   // name の A と AAAA と、証明書の検証のレコードを作るホストゾーン
   hosted_zone_id: z.string().regex(HOSTED_ZONE_ID_SHAPE, "Route 53 のホストゾーンの ID（Z で始まる英大文字と数字）にする"),
@@ -162,7 +162,7 @@ export const settingsSchema = z.strictObject({
   launch_declared: z.boolean("true か false にする").optional(),
   environment_kind: environmentKind.optional(),
   login: z.strictObject({
-    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
+    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間はフロントが設定の待ちを示す
     google: z.strictObject({
       client_id: z.string().min(1, "空にできない").optional(),
     }),
@@ -173,7 +173,7 @@ export const settingsSchema = z.strictObject({
   github_app: githubApp.optional(),
   // 無ければ Web Push を使わない
   web_push: webPush.optional(),
-  // 無ければ画面を CloudFront の既定の名前で配る
+  // 無ければフロントを CloudFront の既定の名前で配る
   domain: webDomain.optional(),
   // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
   cloud_federation: cloudFederation.optional(),
