@@ -3,13 +3,12 @@ import { parseShortSessionId, shortSessionId } from "@nd-factory/contracts/rows/
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
-import { itemServed } from "../settings/served-items.ts";
+import { ME_ITEMS, TEAM_ITEMS } from "../settings/settings-index.ts";
 
 // 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
 // 枠が読み終えた値か、端末の写しだけから作り、探すたびに API へ送らない
@@ -45,30 +44,6 @@ export type CandidateSource = {
   // パネルの配置を描いているか（1024 px 以上）。偽の間は「初めの配置に戻す」を出さない
   layout?: boolean;
 };
-
-const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => items.filter(({ id }) => itemServed(id));
-
-/** 設定の「アカウント」（R14）の項目。id は ?item= の値 */
-const ME_ITEMS = servedOnly([
-  { id: "profile", title: "settings.me.profile" },
-  { id: "logins", title: "settings.me.logins" },
-  { id: "notifications", title: "settings.me.notifications" },
-  { id: "secrets", title: "settings.secrets.title" },
-  { id: "delegations", title: "settings.me.delegations" },
-  { id: "teams", title: "settings.me.teams" },
-  { id: "work", title: "settings.me.work" },
-]);
-
-/** 設定の「チーム」（R9）の項目。メンバーにも見られる項目だけを出すので、どのチームにも出す */
-const TEAM_ITEMS = servedOnly([
-  { id: "name", title: "settings.team.name" },
-  { id: "members", title: "settings.team.members" },
-  { id: "github", title: "settings.team.github" },
-  { id: "projects", title: "settings.team.projects" },
-  { id: "secrets", title: "settings.secrets.title" },
-  { id: "usage", title: "settings.team.usage" },
-  { id: "audit", title: "settings.team.audit" },
-]);
 
 const withQuery = (path: string, query: Readonly<Record<string, string>>): string => `${path}?${new URLSearchParams(query)}`;
 
