@@ -121,7 +121,7 @@ NDF 12.7.0 の `ndf run --release` は、バージョンのファイルを持た
 
 | 対象 | 決まり | 迂回できる主体 |
 | --- | --- | --- |
-| `main` | 今の `main-protection` のまま（PR と必須の CI が必須、作成・削除・強制 push の禁止）、最新の取り込みを必須にする設定（`strict_required_status_checks_policy`）だけを外す | 無し |
+| `main` | 今の `main-protection` のまま（PR と必須の CI が必須、作成・削除・強制 push の禁止）、最新の取り込みを必須にする設定（`strict_required_status_checks_policy`）を外し、必須の検査に抜けていた `e2e-screens` を足す | 無し |
 | `develop` | ブランチを消した後も `develop-protection` を残し、作成の禁止で作り直しを止める | 無し |
 | タグの作成（`release-tag-creation`） | すべてのタグ（`~ALL`）の作成を制限する | リポジトリの管理者のロール |
 | タグの固定（`release-tag-immutable`） | すべてのタグ（`~ALL`）の更新・強制 push・削除を禁じる | 無し |
@@ -245,7 +245,7 @@ git checkout "$(curl -fsSL https://api.github.com/repos/devbasex/nd-factory/rele
 | 3-3 | デフォルトブランチを `main` にする。環境の使えるブランチから `develop` を外す。非公開の検査の起動を止める | この設計 | — |
 | 3-4 | 開いている PR の宛て先を移す（`gh pr edit <番号> --base main`）。PR の無い止めた実行は、記録の宛て先も直す（[NDF に頼むこと](#ndf-に頼むこと)） | — | `develop` 宛ての開いた PR が 0 件 |
 | 3-5 | メインディレクトリを `main` に切り替え、`git remote set-head origin -a` を打つ。流している PC のすべてで行う | — | — |
-| 3-6 | 設定のファイルの `pipeline.branch` を `main` にし、パイプラインのスタックを反映する | 差分と確認の値 | 次の `main` へのマージで検証環境への反映が成功した |
+| 3-6 | 設定のファイルの `pipeline.branch` を `main` にし、パイプラインのスタックを反映する。スタックに埋め込まれた bootstrap の期待値が AWS にあるものと違えば、先に[アプリ専用の bootstrap を更新する](../operations/pipeline-approval.md#bootstrap-を作る版を上げる)。片方だけでは、次の反映が直前の検査で止まる | 差分と確認の値 | 次の `main` へのマージで検証環境への反映が成功した |
 | 4 | `develop-protection` から削除の禁止を一時的に外して `develop` を消し、削除の禁止を戻す | この設計（A6） | `develop` への push が作成の禁止で断られ、`develop` 宛ての PR を作れない |
 | 5 | `ndf supervisor` を再開する | — | 最初の PR が `main` に入った |
 
