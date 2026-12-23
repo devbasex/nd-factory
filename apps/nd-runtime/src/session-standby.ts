@@ -1,7 +1,7 @@
 import type { HeartbeatContainers, HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer, type SessionQueue } from "@nd-factory/contracts/rows/local";
 
-// 待機モード（docs/nd-factory/detail/session-restarts.md の「待機モード」）。進捗のパネルの「進行中」と「順番待ち」がどちらも空で、
+// 待機モード（docs/nd-factory/detail/session-restarts.md の「待機モード」）。キューに、動いているものと順番を待つものがどちらも無く、
 // 入らない条件にも当たらないまま STANDBY_AFTER_MS たったセッションを、待機モードに入れる。空になった時刻はメモリにだけ持ち、
 // nd ランタイムを起動し直したら最初の読み取りから測り直す（休むのが遅れる側にだけ倒れる）
 
@@ -9,15 +9,15 @@ import { isSessionContainer, type SessionQueue } from "@nd-factory/contracts/row
 export const STANDBY_AFTER_MS = 50 * 60_000;
 
 /**
- * キューの項目の結果のうち、進行中（スロットを使う実行と CI・マージ待ち）か順番待ちに数えるもの。進捗のパネルの組（apps/web の queue-view.ts の ITEM_RESULTS）と同じ。
+ * キューの項目の結果のうち、動いているもの（スロットを使う実行と、CI とマージを待つ実行）か順番待ちに数えるもの。進捗のパネルの組（apps/web の queue-view.ts の ITEM_RESULTS）と同じ。
  * 人の確認・着手の条件・前工程・失敗・中断・済んだものは、スロットの空きを待たないので数えない
  */
 const MOVING_ITEMS: ReadonlySet<string> = new Set(["running", "queued", "answered"]);
-/** 実行（`ndf run --status`）の結果のうち、進行中か順番待ちに数えるもの。キューの外の実行もここで数える */
+/** 実行（`ndf run --status`）の結果のうち、動いているものか順番待ちに数えるもの。キューの外の実行もここで数える */
 const MOVING_RUNS: ReadonlySet<string> = new Set(["running", "queued"]);
 
 /**
- * キューに、進行中か順番待ちのものか、動いている計画の AI の会話があるか。読めなかった（unread）キューは、無いとは言えないので空としない。
+ * キューに、動いているものか順番待ちのものか、動いている計画の AI の会話があるか。読めなかった（unread）キューは、無いとは言えないので空としない。
  * 版上げと棚卸しのロック待ち（Issue でない locked）は、パネルが順番待ちに置くので数える
  */
 export function queueQuiet(queue: SessionQueue): boolean {

@@ -188,12 +188,15 @@ test("期待どおりで答えて NDF に届くと、一覧・会話・件数の
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
-test("進捗の確認の Issue の行から、それが確かめる元の Issue の検証依頼を開ける", async ({ page }) => {
+test("進捗の「マージ後の確認」に並ぶ元の Issue の行から、その検証依頼を開ける", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  // 元の Issue（#123）は行に出ず、確認の Issue（#130）が順番待ちのカードに並ぶ（#1659）
-  await expect(progress.locator('[data-entry="api/#123"]')).toHaveCount(0);
-  const row = progress.locator('section[data-card="waiting"] [data-entry="api/#130"]');
+  // 元の Issue（#123）と確認の Issue（#130）が並ぶ（#2035）。依頼は元の Issue の行だけに添える
+  const card = progress.locator('section[data-card="verify"]');
+  await card.locator(":scope > details > summary").click();
+  await expect(card.locator("[data-entry]")).toHaveCount(2);
+  await expect(card.locator('[data-entry="api/#130"] [data-part="answer"]')).toHaveCount(0);
+  const row = card.locator('[data-entry="api/#123"]');
   await row.getByRole("link", { name: /回答する/ }).click();
   await expect(page).toHaveURL(ITEM);
   await expect(detail(page).locator('[data-part="verify-steps"]')).toContainText("設定 → シークレット");

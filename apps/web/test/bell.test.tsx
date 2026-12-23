@@ -586,7 +586,7 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     for (const [result, waits] of [["stopped", added], ["lost", added], ["stopped", held], ["lost", held]] as const) {
       const row = rowOf([], [run({ result, ...waits })], { triager: null });
       expect([result, kinds(row), kinds(row, 24 * 60 * MINUTE), failuresOf(row, false, NOW + 24 * 60 * MINUTE)]).toEqual([result, [], [], []]);
-      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.other.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
+      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.waiting_on.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
     }
     // ほかの理由の止まりは、計画に載るのを待った後、捌く会話が無ければ再開の案内として出る
     expect(kinds(rowOf([], [run({ reason: "検査が落ちた" })], { triager: null }), 3 * MINUTE)).toEqual([["resume", null]]);

@@ -2700,7 +2700,7 @@ summary.nd-run-line::after {
 /*
  * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で順番待ちを分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
  * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
- * どのカードも見出しを押して開閉する。待ち・済みの組は閉じて始まり、見出しを薄い普通の文字にする
+ * どのカードも見出しを押して開閉する。工程のカードを上に、状態のカードを下に置き、状態のカードは閉じて始まり、見出しを薄い普通の文字にする（#2035）
  */
 .nd-queue-card {
   margin-block-start: var(--space-3);
@@ -2745,22 +2745,43 @@ summary.nd-run-line::after {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
-.nd-queue-card[data-card="moving"] .nd-run-line strong,
-.nd-queue-card[data-card="moving"] [data-part="row-ref"] {
+.nd-queue-card[data-card="develop"] .nd-run-line strong,
+.nd-queue-card[data-card="develop"] [data-part="row-ref"] {
   font-weight: 400;
+}
+/* 着手前のカードの、条件か前工程を待つ行。1 行にたたんで始める（#2035） */
+.nd-queue-held {
+  padding-inline: var(--space-1);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-queue-held > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  color: var(--color-muted);
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-held > ul {
+  margin: 0;
+  padding: 0;
 }
 .nd-queue-card > details[open] > summary {
   border-block-end: 1px solid var(--color-border);
 }
-.nd-queue-card > details > summary::-webkit-details-marker {
+.nd-queue-card > details > summary::-webkit-details-marker,
+.nd-queue-held > summary::-webkit-details-marker {
   display: none;
 }
-.nd-queue-card > details > summary::after {
+.nd-queue-card > details > summary::after,
+.nd-queue-held > summary::after {
   margin-inline-start: auto;
   content: "›";
   content: "›" / "";
 }
-.nd-queue-card > details[open] > summary::after {
+.nd-queue-card > details[open] > summary::after,
+.nd-queue-held[open] > summary::after {
   content: "⌄";
   content: "⌄" / "";
 }

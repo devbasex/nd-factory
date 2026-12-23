@@ -15,24 +15,13 @@
         "standby": "Standby (since {{time}})",
         "standbyNote": "Send a message to resume monitoring and the butler"
       },
-      "group": {
-        "failed": "Failed",
-        "running": "Running",
-        "elsewhere": "Running on another machine",
-        "paused": "Paused",
-        "waiting": "Queued",
-        "blocked": "Blocked",
-        "other": "Other states",
-        "done": "Done",
-        "ci_merge": "Waiting for CI and merge"
-      },
       "groupNote": {
-        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting merge approval. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
-      "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Queued",
+      "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Before start",
       "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
@@ -147,13 +136,20 @@
         "skipped": "Skipped"
       },
       "card": {
-        "moving": "In progress",
-        "waiting": "Queued",
-        "ci_merge": "Waiting for CI and merge"
+        "release": "Release",
+        "verify": "Post-merge checks",
+        "ci_merge": "CI and merge",
+        "develop": "Development",
+        "before": "Before start",
+        "failed": "Failed",
+        "elsewhere": "Running on another machine",
+        "paused": "Paused",
+        "other": "Other states",
+        "done": "Done"
       },
       "cardEmpty": {
-        "moving": "Nothing is running",
-        "waiting": "No Issues are waiting their turn"
+        "develop": "Nothing is in development",
+        "before": "No Issues are waiting their turn"
       },
       "order": {
         "handle": "Reorder {{name}}",
@@ -192,7 +188,8 @@
         "notFound": "This conversation is not in the current progress",
         "back": "Back",
         "flow": "Run conversation history"
-      }
+      },
+      "held": "Issues waiting for conditions {{count}}"
     }
   }
 }

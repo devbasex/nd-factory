@@ -19,25 +19,20 @@ export type QueueItem = SessionQueue["items"][number];
 export type QueueRun = SessionQueue["runs"][number];
 
 /**
- * パネルの組。並びはパネルに出す順で、人が動くと変わるものを先にする。承認待ちの組は持たない。計画の asking と実行の waiting は、オーガナイザーが先に捌くもので、
- * 人への承認待ちではないため、そのほかの状態に置く。人へ出した依頼は「承認待ち・問い合わせ」のパネルだけに出す（#1432）。人の確認を待つものの組も持たず、
- * 確認の Issue は順番待ちに、確認だけが残る元の Issue は組の外（QueueView の hidden）に置く（#1659）
+ * 行の状態の組。NDF の状態の語（ITEM_RESULTS・RUN_RESULTS）から決め、件数・行のラベル・印の調子に使う。並びは、カードの中で状態の違う行を並べる順。
+ * どのカード（工程）に置くかは、組と実行の工程から cardOf が決める。asking（判断待ち）は、オーガナイザーが先に捌くもので、人への承認待ちではない。
+ * 人へ出した依頼は「承認待ち・問い合わせ」のパネルだけに出す（#1432）。other は NDF の知らない語だけ
  */
-export const GROUPS = ["failed", "running", "ci_merge", "elsewhere", "paused", "waiting", "blocked", "other", "done"] as const;
+export const GROUPS = ["failed", "running", "ci_merge", "approval_held", "asking", "elsewhere", "paused", "waiting", "answered", "blocked", "waiting_on", "human_work", "verifying", "other", "done"] as const;
 export type QueueGroup = (typeof GROUPS)[number];
 
-/**
- * パネルのカード（#1103・#1432・#1433・#1674）。moving はスロットを使っている実行（進行中）だけで、行の数を「実行中 n / 上限」の n とそろえる。
- * ci_merge はスロットを返して CI とマージを待つ実行と、スロットを使わないリリース（CI・マージ待ち）、waiting は順番を待つもの（順番待ち）。
- * ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。ほかのマシンが流している Issue（elsewhere。#1658）も、このセッションのスロットを使わないので待ち・済みに置く。
- * 前工程待ちは、スロットが空いても始まらないので待ち・済みに置く。
- * 人が答えるものは「承認待ち・問い合わせ」のパネルだけに置き、進捗のパネルに同じ枠を持たない。2 つの表示は読む周期が違い、食い違うため
- */
-export type LaterGroup = Exclude<QueueGroup, "running" | "ci_merge" | "waiting">;
-export type QueueCard = "moving" | "ci_merge" | "waiting" | LaterGroup;
-
-/** 待ち・済みの組。並びは GROUPS のまま */
-export const LATER_GROUPS: readonly LaterGroup[] = GROUPS.filter((group): group is LaterGroup => group !== "running" && group !== "ci_merge" && group !== "waiting");
+/** 工程のカード。並びはパネルに出す順で、リリースに近い工程を上にする（#2035）。見出しは工程の言葉だけにし、状態は行のラベルに出す */
+export const STAGE_CARDS = ["release", "verify", "ci_merge", "develop", "before"] as const;
+type StageCard = (typeof STAGE_CARDS)[number];
+/** 状態のカード。どの工程でも起きる状態なので、工程のカードの下に、組ごとに 1 枚ずつ置く */
+export const STATE_CARDS = ["failed", "elsewhere", "paused", "other", "done"] as const satisfies readonly QueueGroup[];
+type StateCard = (typeof STATE_CARDS)[number];
+export type QueueCard = StageCard | StateCard;
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
@@ -85,14 +80,10 @@ export type QueueEntry = {
   orphan: boolean;
   /** 人がログインし直すまで進まない認証切れか。待たせずに「再ログイン」として出す */
   login: boolean;
-  /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
-  asking: boolean;
   /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（小さい順）。ほかは null（#1580） */
   verifies: readonly number[] | null;
-  /** 人の確認を待つか（NDF の human_work） */
-  human: boolean;
-  /** スロットの空きを待たずに順番待ちへ並べた確認の Issue の、元の組（#1659）。ほかの行は null。件数と、これから動くかは、元の組で決める（queuedOf） */
-  parked: "blocked" | "other" | null;
+  /** 作りが始まった記録があるか（実行があるか、確認の Issue が確かめる元の Issue に挙げている）。人の確認を待つものを、マージ後の確認と着手前に分けるのに使う（#2035） */
+  built: boolean;
   /** 順番待ちの並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
   orderable: boolean;
   /** ほかのマシンが流している Issue の今の工程（NDF の工程の名前）。分からなければ null。ほかの行では使わない（#1658） */
@@ -103,8 +94,6 @@ export type QueueEntry = {
 
 export type QueueView = {
   groups: Record<QueueGroup, QueueEntry[]>;
-  /** 行に出さない、人の確認だけが残る元の Issue（#1659）。確認の Issue の行からたどる。実行の詳細は開ける */
-  hidden: QueueEntry[];
   /** 同時実行の数（スロットを使っている実行の組の行の数）と上限。上限を持たない前の NDF では null */
   slots: { running: number; limit: number | null; over: boolean };
   /** 計画が中断しているか（中断を求めて止まるのを待っている間も含む） */
@@ -118,19 +107,18 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   blocked: { group: "blocked", key: "local.queue.result.blocked" },
   // ほかのマシンが流している Issue（#1658）。版上げと棚卸しのロック待ち（Issue でない項目）は、順番待ちに置く（itemEntry）
   locked: { group: "elsewhere", key: "local.queue.result.locked" },
-  answered: { group: "waiting", key: "local.queue.result.answered" },
+  answered: { group: "answered", key: "local.queue.result.answered" },
   // オーガナイザーが先に捌き、人へ出したものだけが「承認待ち・問い合わせ」のパネルに出る。進捗では状態の語だけにする（#1432）
-  asking: { group: "other", key: "local.queue.result.asking" },
+  asking: { group: "asking", key: "local.queue.result.asking" },
   // 承認をまだ問わない（PR がマージ先と衝突しているなど）。揃えば asking になる（#1182）
-  approval_held: { group: "other", key: "local.queue.result.approval_held" },
-  // 確認の Issue なら順番待ちへ移し、元の Issue なら行に出さない（queueView。#1659）
-  human_work: { group: "other", key: "local.queue.result.human_work" },
+  approval_held: { group: "approval_held", key: "local.queue.result.approval_held" },
+  human_work: { group: "human_work", key: "local.queue.result.human_work" },
   // スロットが空いても始まらず、先に終わるべき Issue を待つのでもないので、順番待ちにも前工程待ちにも入れない
-  waiting_on: { group: "other", key: "local.queue.result.waiting_on" },
+  waiting_on: { group: "waiting_on", key: "local.queue.result.waiting_on" },
   stuck: { group: "failed", key: "local.queue.result.stuck" },
   repeated: { group: "failed", key: "local.queue.result.repeated" },
   auth_stopped: { group: "failed", key: "local.queue.result.auth_stopped" },
-  verifying: { group: "done", key: "local.queue.result.verifying" },
+  verifying: { group: "verifying", key: "local.queue.result.verifying" },
   done: { group: "done", key: "local.queue.result.done" },
 };
 
@@ -144,12 +132,12 @@ const LOCK_WAIT: { group: QueueGroup; key: MessageKey } = { group: "waiting", ke
 const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
   running: { group: "running", key: "local.queue.result.running" },
   queued: { group: "waiting", key: "local.queue.result.queued" },
-  waiting: { group: "other", key: "local.queue.result.asking" },
+  waiting: { group: "asking", key: "local.queue.result.asking" },
   stopped: { group: "failed", key: "local.queue.result.stuck" },
   lost: { group: "paused", key: "local.queue.result.lost" },
   stopped_by_user: { group: "paused", key: "local.queue.result.paused" },
   done: { group: "done", key: "local.queue.result.done" },
-  partial: { group: "done", key: "local.queue.result.verifying" },
+  partial: { group: "verifying", key: "local.queue.result.verifying" },
   skipped_closed: { group: "done", key: "local.queue.result.skipped_closed" },
   closed_after_stop: { group: "done", key: "local.queue.result.closed_after_stop" },
 };
@@ -174,7 +162,7 @@ const issueOf = (name: string): number | null => (/^#\d+$/.test(name) ? Number(n
  */
 export const SLOT_FREEING_STEP = "merge";
 
-/** スロットの状態（NDF の slot。#6766）ごとに、作業しているか（進行中）待っているか（CI・マージ待ち）。no_slot と知らない語は、ここに無い */
+/** スロットの状態（NDF の slot。#6766）ごとに、作業しているか（running）待っているか（ci_merge）。no_slot と知らない語は、ここに無い */
 const SLOT_GROUPS: Readonly<Record<string, "running" | "ci_merge">> = { held: "running", freed: "ci_merge", wanted: "ci_merge" };
 /** マージの工程の中で、AI が作業せずに待っている今（NDF の merge_phase）。resolving_conflict と fixing は作業している */
 const WAITING_PHASES: ReadonlySet<string> = new Set(["waiting_slot", "waiting_others", "waiting_ci"]);
@@ -220,7 +208,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
   const issue = item.kind === "issue" ? issueOf(item.name) : null;
-  // リリースの版上げは NDF のスロットを使わない（devbasex/ai-plugins の slots_used に入らない）ので、CI・マージ待ちと同じく上限の外に置く
+  // リリースの版上げは NDF のスロットを使わない（devbasex/ai-plugins の slots_used に入らない）ので、CI とマージを待つ実行と同じく上限の外に置く
   const facts = slotFactsOf(item, run);
   const moving = running && (item.kind === "release" || slotGroup(facts, run) === "ci_merge") ? "ci_merge" : known?.group;
   return {
@@ -248,10 +236,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     escalated: null,
     orphan: false,
     login: isLoginStop(item),
-    asking: known === ITEM_RESULTS["asking"],
     verifies: item.verifies ?? null,
-    human: item.result === "human_work",
-    parked: null,
+    built: run !== null,
     orderable: !resumed && isOrderable(item),
     elsewhereStep: item.holder?.step ?? null,
     mergePhase: running ? (facts.merge_phase ?? null) : null,
@@ -286,10 +272,8 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     escalated: null,
     orphan: false,
     login: false,
-    asking: run.result === "waiting",
     verifies: null,
-    human: false,
-    parked: null,
+    built: true,
     orderable: false,
     elsewhereStep: null,
     mergePhase: known?.group === "running" ? (run.merge_phase ?? null) : null,
@@ -297,7 +281,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
 }
 
 /** 動いているか、これから動く組。コンテナが止まれば、どれも進まない */
-const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "ci_merge", "elsewhere", "waiting", "blocked"]);
+const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "ci_merge", "elsewhere", "waiting", "answered", "blocked"]);
 
 /**
  * 止まったコンテナの 1 件。止まる間に変わった値は届かないので、最後に動いていたか順番を待っていたと届いたものを、中断にする。順番を待つ理由と並び順は出さない。
@@ -339,7 +323,7 @@ function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Held {
 
 /**
  * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいるか、人へ回した印の無い失敗は、
+ * Issue が閉じたものは完了、ほかは待てば進むので着手の条件待ちと同じ組に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいるか、人へ回した印の無い失敗は、
  * 失敗の組に残したまま、手を打てないものにする（#1656）
  */
 function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: boolean): QueueEntry {
@@ -351,30 +335,81 @@ function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: bool
     return { ...entry, ...held, actionable: entry.owner === null || held.escalated !== null };
   }
   if (entry.group !== "failed") return { ...entry, actionable: false };
-  return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "other" };
+  return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "waiting_on" };
 }
 
+/** スロットの空きを待つ行（回答の送信待ちを含む） */
+export const queuedEntries = ({ waiting, answered }: QueueView["groups"]): QueueEntry[] => [...waiting, ...answered];
+
 /**
- * 確認の Issue を順番待ちに並べる（#1659）。人の確認・着手の条件・先の Issue を待つものも、スロットの空きを待つものと同じカードに置く。
- * 動いているもの・止まったもの・済んだものは、ほかの Issue と同じ組のままにする
+ * `ndf run` の工程の並び。NDF の工程の型（standard・light など）が使う ID を 1 本にまとめたもので、どの型でもこの順に進む。
+ * 工程ごとの経過（steps）は実行の一部にしか届かず、型ごとに数も違うので、実行どうしの進みはこの並びで比べる
  */
-function parkedEntry(entry: QueueEntry): QueueEntry {
-  const { group, verifies } = entry;
-  return verifies !== null && (group === "blocked" || group === "other") ? { ...entry, group: "waiting", parked: group } : entry;
+const STEP_ORDER: readonly string[] = [
+  ...["claim", "split", "prepare", "write_tests", "build", "docs", "switch_build", "write_design", "check", "split_built", "need_review", "review", "switch_deploy"],
+  ...["pr", "push", "verify", "approve_merge", SLOT_FREEING_STEP, "deploy", "close"],
+];
+const MERGE_APPROVAL_AT = STEP_ORDER.indexOf("approve_merge");
+
+/** 今の工程がどこまで進んだか。プロジェクトが足した工程は、その実行の並びで手前にある知っている工程のすぐ後とする。まだ始めていないか、決められなければ -1 */
+function stepRank(run: QueueRun | null): number {
+  if (run === null || run.step === null) return -1;
+  const known = STEP_ORDER.indexOf(run.step);
+  if (known >= 0) return known;
+  const ids = run.steps?.map((step) => step.id) ?? [];
+  const before = ids.slice(0, Math.max(ids.indexOf(run.step), 0)).map((id) => STEP_ORDER.indexOf(id));
+  const last = Math.max(-1, ...before);
+  return last < 0 ? -1 : last + 0.5;
 }
 
-/** スロットの空き（waiting）か、先の Issue（blocked）を待つ行。順番待ちに並べただけの確認の Issue は、元の組で数える（#1659） */
-export const queuedOf = ({ waiting, blocked }: QueueView["groups"], kind: "waiting" | "blocked"): QueueEntry[] =>
-  kind === "waiting" ? waiting.filter((entry) => entry.parked === null) : [...blocked, ...waiting.filter((entry) => entry.parked === "blocked")];
+/** 判断か回答の送信を待つ行のカード。待っている工程で決める。マージの承認から後は CI・マージ、作りの途中は開発、まだ始めていないものは着手前 */
+function askedCard(run: QueueRun | null): StageCard {
+  if (run === null || run.step === null) return "before";
+  return stepRank(run) >= MERGE_APPROVAL_AT ? "ci_merge" : "develop";
+}
 
-/** 行のカード。スロットを使っている実行は moving、ほかは組の名前のカード */
-export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
-  const { group } = entry;
-  return group === "running" ? "moving" : group;
+const isStateCard = (group: QueueGroup): group is StateCard => (STATE_CARDS as readonly QueueGroup[]).includes(group);
+
+/** 行のカード（#2035）。どの工程でも起きる状態は状態のカードに、ほかは今いる工程のカードに置く */
+function cardOf({ group, release, verifies, built, run }: Pick<QueueEntry, "group" | "release" | "verifies" | "built" | "run">): QueueCard {
+  if (isStateCard(group)) return group;
+  if (release) return "release";
+  if (verifies !== null) return "verify";
+  switch (group) {
+    case "running":
+      return "develop";
+    case "ci_merge":
+    case "approval_held":
+      return "ci_merge";
+    case "verifying":
+      return "verify";
+    case "human_work":
+      // 作りの記録が無ければ、作るかを人が選ぶものなど、まだ始めていないもの
+      return built ? "verify" : "before";
+    case "asking":
+    case "answered":
+      return askedCard(run);
+    case "waiting":
+    case "blocked":
+    case "waiting_on":
+      return "before";
+  }
+}
+
+/** 工程が先に進んだものを上に、同じ工程なら先に始めたものを上にする */
+function byProgress(a: QueueEntry, b: QueueEntry): number {
+  const started = ({ run }: QueueEntry): number => (run?.started_at == null ? Number.MAX_SAFE_INTEGER : Date.parse(run.started_at));
+  return stepRank(b.run) - stepRank(a.run) || started(a) - started(b);
+}
+
+/** カードの行を、出す順に。CI・マージと開発は工程が進んだ順、ほかは組の並び（GROUPS）の順 */
+export function entriesIn(groups: QueueView["groups"], card: QueueCard): QueueEntry[] {
+  const entries = GROUPS.flatMap((group) => groups[group]).filter((entry) => cardOf(entry) === card);
+  return card === "ci_merge" || card === "develop" ? entries.sort(byProgress) : entries;
 }
 
 /**
- * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、順番待ちと前工程待ちは並び順に並べる。スロットの空きを待たない確認の Issue は、順番待ちの後ろに置く。halted は、セッションのコンテナが
+ * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、順番待ちと前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の失敗と中断の一覧は、どれもここで決めた組と状態を使う。
  * triage は失敗の捌きの今の様子で、渡すと、受け持つ者がいる失敗を人が手を打てるものにしない（コンテナが動いている間だけ）。件数と組だけを使う所は渡さない
  */
@@ -387,20 +422,24 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
   // ほかのマシンが流している Issue は、NDF が locked の項目と、待つ理由が other_machine の queued の項目の 2 つで返す。工程を持つ locked の 1 行にまとめる（#1658）
   const locked = new Set(queue.items.filter((item) => item.kind === "issue" && item.result === "locked").map((item) => `${item.repo}/${item.name}`));
   const isLockedTwin = (item: QueueItem): boolean => item.result !== "locked" && locked.has(`${item.repo}/${item.name}`) && (item.waits ?? []).some((wait) => wait.kind === "other_machine");
-  const fromItems = queue.items.filter((item) => !isLockedTwin(item)).map((item) => itemEntry(item, runOf(item), paused));
+  // 実行は新しい 30 件しか届かないので、古い元の Issue は、確認の Issue が挙げていることで作りが済んだと分かる
+  const checked = new Set(queue.items.flatMap((item) => (item.verifies ?? []).map((n) => `${item.repo}/#${n}`)));
+  const fromItems = queue.items
+    .filter((item) => !isLockedTwin(item))
+    .map((item) => itemEntry(item, runOf(item), paused))
+    .map((entry) => ({ ...entry, built: entry.built || checked.has(entry.key) }));
   const listed = new Set(fromItems.map((e) => e.key));
   const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map((run) => runEntry(run, queue, triage?.nowMs ?? 0));
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
-  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => parkedEntry(judgedEntry(entry, triage, !halted)));
-  const isHidden = (entry: QueueEntry): boolean => entry.human && entry.verifies === null;
-  for (const entry of entries) if (!isHidden(entry)) groups[entry.group].push(entry);
-  for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => Number(a.parked !== null) - Number(b.parked !== null) || (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
-  // 同時実行に数えるのは、スロットを使っている実行の組（進行中）の行だけ。CI とマージを待つ実行とリリース（ci_merge）と、ほかのマシンが流している Issue（elsewhere）は、
+  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, triage, !halted));
+  for (const entry of entries) groups[entry.group].push(entry);
+  for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
+  // 同時実行に数えるのは、スロットを使っている実行の組（running）の行だけ。動いている確認の Issue も含む。CI とマージを待つ実行とリリース（ci_merge）と、ほかのマシンが流している Issue（elsewhere）は、
   // このセッションのスロットを使わないので数えない（NDF の metrics.running と同じ数え方。#1674）。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。
   // 計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
   const running = groups.running.length;
   const limit = queue.concurrency;
-  return { groups, hidden: entries.filter(isHidden), slots: { running, limit, over: limit !== null && running > limit }, paused };
+  return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }
 
 /**
@@ -411,9 +450,9 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
 export function queueCounts(queue: SessionQueue | null, halted = false): { failed: number; running: number; ciMerge: number; paused: number; blocked: number; waiting: number | null } | null {
   if (!hasQueue(queue)) return null;
   const { groups } = queueView(queue, halted);
-  const waiting = queuedOf(groups, "waiting").length;
+  const waiting = queuedEntries(groups).length;
   const unknown = !halted && waiting === 0 && (queue.unread === true || !ndfListsQueuedRuns(queue.command));
-  return { failed: groups.failed.length, running: groups.running.length, ciMerge: groups.ci_merge.length, paused: groups.paused.length, blocked: queuedOf(groups, "blocked").length, waiting: unknown ? null : waiting };
+  return { failed: groups.failed.length, running: groups.running.length, ciMerge: groups.ci_merge.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : waiting };
 }
 
 /** 動いている実行（スロットを使っている実行と、CI とマージを待つ実行）。上限に数えるかによらず、裏で進んでいるかを見る所が使う */
@@ -488,7 +527,7 @@ export function failuresOf({ machine_id, session_id, queue, ...triage }: QueueRo
  */
 export function isInterrupted(queue: SessionQueue): boolean {
   const { groups, paused } = queueView(queue);
-  const left = [...groups.running, ...groups.ci_merge, ...queuedOf(groups, "waiting"), ...queuedOf(groups, "blocked"), ...groups.paused.filter((entry) => paused || entry.interrupted !== null)];
+  const left = [...groups.running, ...groups.ci_merge, ...queuedEntries(groups), ...groups.blocked, ...groups.paused.filter((entry) => paused || entry.interrupted !== null)];
   return left.some((entry) => entry.run?.settled !== true);
 }
 
@@ -498,13 +537,12 @@ export function hasQueue(queue: SessionQueue | null): queue is SessionQueue {
 }
 
 /**
- * 進みが見えるよう、パネルを初めから開いておくか。動いている実行か、承認か回答を待つ計画の行か実行（asking。組には頼らない）か、動いているキューの待ちがあるとき
+ * 進みが見えるよう、パネルを初めから開いておくか。動いている実行か、承認か回答を待つ計画の行か実行（asking）か、動いているキューの待ちがあるとき
  */
 export function isQueueActive(queue: SessionQueue | null, halted = false): boolean {
   if (queue === null) return false;
   const { groups, paused } = queueView(queue, halted);
-  const asking = GROUPS.some((group) => groups[group].some((entry) => entry.asking));
-  return movingEntries(groups).length > 0 || asking || (queue.state !== null && !paused && queuedOf(groups, "waiting").length + queuedOf(groups, "blocked").length > 0);
+  return movingEntries(groups).length > 0 || groups.asking.length > 0 || (queue.state !== null && !paused && queuedEntries(groups).length + groups.blocked.length > 0);
 }
 
 /** 今の工程と、工程の並びの中の位置。工程ごとの経過を返さない前の NDF では、工程の名前だけ（place は null） */
@@ -535,8 +573,8 @@ export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known:
 /** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
 export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false, triage: FailureTriage | null = null): QueueEntry | null {
   if (queue === null || name === null) return null;
-  const { groups, hidden } = queueView(queue, halted, triage);
-  return [...GROUPS.flatMap((g) => groups[g]), ...hidden].find((e) => e.name === name && (repo === null || e.repo === repo)) ?? null;
+  const { groups } = queueView(queue, halted, triage);
+  return GROUPS.flatMap((g) => groups[g]).find((e) => e.name === name && (repo === null || e.repo === repo)) ?? null;
 }
 
 /** 工程の状態（`step_progress[].state`）の文言。知らない語は NDF の語をそのまま */
@@ -559,7 +597,8 @@ const NOISE = /\{\{[^{}]*\}\}|[^。\n]*行の先頭を[^。\n]*。?/g;
 const HUMAN_HEAD = /(?:\s+\/\s+|\s*[-*]\s+(?:\[[ xX]\]\s+)?)?\bhuman:/;
 
 /** 実行の詳細に出す理由。NDF の文から、人がすること（conditions）を 1 件ずつに分け、残りを text にする */
-export function reasonOf({ human, reason }: Pick<QueueEntry, "human" | "reason">): { text: string | null; conditions: string[] } {
+export function reasonOf({ group, reason }: Pick<QueueEntry, "group" | "reason">): { text: string | null; conditions: string[] } {
+  const human = group === "human_work";
   const [lead = "", ...rest] = (reason ?? "").replace(NOISE, "").split(HUMAN_HEAD);
   // 人の確認を待つ理由は、条件を ` / ` でつないだ文。`human:` の無い条件は、その区切りだけで分ける
   const split = human ? [...lead.split(" / "), ...rest] : rest;
@@ -600,4 +639,14 @@ export function withOrders(entries: readonly QueueEntry[], orders: ReadonlyMap<s
     placed.set(repo, [...rows].sort((a, b) => rank(a) - rank(b)));
   }
   return entries.map((entry) => (entry.orderable && placed.has(entry.repo) ? placed.get(entry.repo)!.shift()! : entry));
+}
+
+/**
+ * そのリポジトリの並べ替えられる行の全部の名前（all）へ、着手前のカードで動かした並び（moved）を当てる。NDF は全部の名前をそろえて受けるので、
+ * ほかのカードに出している行（順番を待つ確認の Issue）は、今の場所に残して一緒に渡す
+ */
+export function placedNames(all: readonly string[], moved: readonly string[]): string[] {
+  const next = moved.filter((name) => all.includes(name));
+  const slots = new Set(next);
+  return all.map((name) => (slots.has(name) ? next.shift()! : name));
 }
