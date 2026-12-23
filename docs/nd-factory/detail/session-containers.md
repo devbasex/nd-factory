@@ -163,7 +163,7 @@ sequenceDiagram
 | `repository` | clone する | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `sidecar` | `docker` を使うリポジトリだけ、[作業場所の権限](session-images.md#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed` |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
-| `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
+| `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-conversations.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
 
 相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
@@ -255,7 +255,7 @@ sequenceDiagram
 
 ## 共有文書を出す
 
-セッションのコンテナには、[共有文書](../shared-documents.md#出す直す) を出す・直す `nd-doc` を置く。中身は nd ランタイムの `nd-doc` コマンドで、hook と同じ写しを使う。nd ランタイムを更新すると、動いているコンテナでも新しい版になる。
+セッションのコンテナには、[共有文書](../shared-documents.md#出す直す) を出す・直す `nd-doc` を置く。中身は nd ランタイムの `nd-doc` コマンドで、hook と同じ写しを先に使う。nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、[イメージの版へ切り替える](machine-conversations.md#壊れた写しからの戻り)。
 
 | 段 | すること |
 | --- | --- |
@@ -277,20 +277,7 @@ sequenceDiagram
 | --- | --- | --- |
 | I40 | push の前に毎回、GitHub へ公開の範囲を聞く。`private` のほかと、聞けなかったときは、出す・直す・消すのどれも push しない | `apps/nd-runtime/test/shared-documents.test.ts`。GitHub の応答を `public`・`internal`・失敗に替え、出し直す間に変わる場合も試す |
 
-### 開発コンテナから出す
-
-[フロントに表示している開発コンテナ](dev-containers.md#開発コンテナを作り直さずに表示する) にも、作り直さずに同じ `nd-doc` を置く。違うのは次の点である。
-
-| 決まり | 中身と理由 |
-| --- | --- |
-| 渡すもの | 持ち主が席を持ち、そのマシンで使用するチームのプロジェクトごとの、置き場と登録したリポジトリの一覧。開発コンテナは、どのプロジェクトのものかが決まっていないためである。ハートビートの応答の `dev_container_document_places` に載せ、表示している開発コンテナが無ければ載せない |
-| 置く場所 | `/opt/nd-runtime/nd-doc.json` と `/usr/local/bin/nd-doc`。置く前に、今も自分のものかを確かめ直す。置けなければ、記録の `dev_container_problem` に `documents_not_placed` を残し、次のハートビートで試し直す。「表示を終了する」を押すと消す |
-| プロジェクトの選び方 | 今いるリポジトリの `origin` と、登録したリポジトリの名前を比べる。当たるプロジェクトが 1 つでなければ、使えるものが 1 つだけのときも `project_undetermined` で止め、候補の ID とリポジトリを出して `--project <プロジェクトの ID>` を求める。別のチームへ黙って出さないためである |
-| ログイン | そのコンテナの `gh` のログインを使う。利用者の git の設定に無くても使えるよう、`nd-doc` が打つ git にだけ `gh auth git-credential` を足す。コミットの作者は、利用者の git の設定の `user.name` と `user.email` である |
-| Node.js が見つからないとき | 1 で終わる。同じ起動のスクリプトを使う hook は、会話を止めないよう何もせずに 0 で終わるが、`nd-doc` まで 0 にすると、AI が公開できたと取り違える |
-| 持った版 | 利用者のホームに残す。ホームを共有するコンテナの間では、持った版も共有する |
-
-[前の手順で設置した開発コンテナ](dev-containers.md#前の手順で設置した開発コンテナ) には置かない。開発コンテナの会話には [案内](#セッションの-claude-への案内) が届かないので、`nd-doc` で出すよう会話で頼む。
+開発コンテナに置く `nd-doc` の違いは、[開発コンテナから共有文書を出す](dev-containers.md#開発コンテナから共有文書を出す) にある。
 
 ## 承認の行を確かめる
 
@@ -303,7 +290,7 @@ sequenceDiagram
 | 重なりの印 | 同じリポジトリの同じ Issue か、同じ digest が 2 行以上あれば、どの行の頭にも `[重なり]` を付ける |
 | 出さないもの | 承認の資料は出さない。内容は伏せ字（`redact`）を通し、秘密の形に当たる値を出さない |
 | 読めないとき | クローンか `ndf` か、[`ndf supervisor --status` の形の版](runner.md#結果の訳し方) を読めなければ、0 行と取り違えないよう、標準エラーに理由（版なら NDF か nd ランタイムの更新が要ること）を出して 1 で終わる |
-| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
+| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しが動かなければ [イメージの版へ切り替える](machine-conversations.md#壊れた写しからの戻り) |
 
 - サーバーの重ね合わせ（同じ digest をまとめるなど）とフロントの描き方は、このコマンドでは見えない。それは e2e で確かめる
 - `nd-approvals answer`・`escalate`・`escalate-failure`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) が依頼と失敗を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
