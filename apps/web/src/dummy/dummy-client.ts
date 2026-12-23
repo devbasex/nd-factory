@@ -34,7 +34,9 @@ import documentsHistory from "@nd-factory/contracts/generated/dummy/documents.hi
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
 import themesGet from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import ndfHomesList from "@nd-factory/contracts/generated/dummy/ndf_homes.list.json";
+import settingsBackupsCompleteImport from "@nd-factory/contracts/generated/dummy/settings_backups.complete_import.json";
 import settingsBackupsGet from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
+import settingsBackupsOverwrite from "@nd-factory/contracts/generated/dummy/settings_backups.overwrite.json";
 import themesList from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import workRepositoriesCreate from "@nd-factory/contracts/generated/dummy/work_repositories.create.json";
 import workRepositoriesUpdate from "@nd-factory/contracts/generated/dummy/work_repositories.update.json";
@@ -260,6 +262,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
   "settings_backups.get": settingsBackupsGet as DummyDoc,
+  "settings_backups.complete_import": settingsBackupsCompleteImport as DummyDoc,
+  "settings_backups.overwrite": settingsBackupsOverwrite as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "saas_users.get": saasUsersGet as DummyDoc,
   "saas_flags.list": saasFlagsList as DummyDoc,

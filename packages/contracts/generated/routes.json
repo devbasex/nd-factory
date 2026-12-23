@@ -393,6 +393,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/settings_backups/complete_import",
+    "operation": "settings_backups.complete_import",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/settings_backups/overwrite",
+    "operation": "settings_backups.overwrite",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/waiting_counts/get",
     "operation": "waiting_counts.get",
     "endpoint": "user"

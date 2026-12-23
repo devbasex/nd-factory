@@ -145,6 +145,27 @@ describe("settings-backup", { timeout: 30_000 }, () => {
     expect(await itemsOn("main", "account")).toEqual(THEME("monokai"));
   });
 
+  it("止めた後に、本人が見た控えのコミットを渡されれば、間に相手がまた書いていても、同じ Pull Request で上書きする", async () => {
+    const first = await backup(A, undefined);
+    await backup(B, undefined, { theme: "monokai" });
+    await backup(A, first.answer!.commit, { repairs: "4", at: "2026-12-02T00:00:00.000Z" });
+    const seen = await git("rev-parse main");
+    // 控えのほかのファイルが後から変わっても、止めない
+    await upstream("echo more >> memo.md");
+    expect((await backup(B, seen, { theme: "monokai" })).answer).toMatchObject({ state: "written", pull_number: 42 });
+    expect([await itemsOn("main", "ndf_user"), await itemsOn("main", "account")]).toEqual([REPAIRS("3"), THEME("monokai")]);
+    expect(await git("show main:memo.md")).toBe("memo\nmore");
+  });
+
+  it("本人が見た後に控えがまた変わっていれば、上書きせずに止めたままにする", async () => {
+    const first = await backup(A, undefined);
+    await backup(B, undefined, { theme: "monokai" });
+    const seen = await git("rev-parse main");
+    await backup(A, first.answer!.commit, { repairs: "4", at: "2026-12-02T00:00:00.000Z" });
+    expect((await backup(B, seen, { theme: "monokai" })).answer).toEqual({ state: "stopped", pull_number: 42 });
+    expect([await itemsOn("main", "ndf_user"), await itemsOn("main", "account")]).toEqual([REPAIRS("4"), THEME("quiet-light")]);
+  });
+
   it("前に書いた控えを人が直すか消していても、マージせずに止める", async () => {
     const { commit } = (await backup(A, undefined)).answer!;
     await upstream(`git rm -q ${SETTINGS_BACKUP_PATHS.account}`);
