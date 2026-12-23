@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { buildSettingsBackup } from "../../src/modules/projects/settings-backup.ts";
 import { id, INC, MCH, MEMBER, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, TEAM, uuid, world } from "./world.ts";
 
-// 設定の控えの中身を DB から組む（docs/nd-factory/detail/work-repository.md の「ndf-home の控えと引継ぎ」、I43。#1599）
+// 設定の控えの中身を DB から組む（docs/nd-factory/detail/settings-backup.md の「ndf-home の控えと引継ぎ」、I43。#1599）
 
 const AT = "2026-12-20T00:00:00.000Z";
 const BY = { server_id: "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b", written_at: "2026-12-23T00:00:00.000Z" };

@@ -247,7 +247,7 @@ export type SessionManager = {
    */
   settingsArgs(): Promise<((command: SettingsCommand) => string[]) | null>;
   /**
-   * ndf設定のリポジトリの変更を Pull Request にする `docker` の引数を作る関数（session.sh の `settings-pull` と `settings-pull-state`）。
+   * ndf設定のリポジトリの変更と、設定の控えを Pull Request にする `docker` の引数を作る関数（session.sh の `settings-pull`・`settings-pull-state`・`settings-backup`）。
    * 渡す認証情報は GitHub のログインだけで、セッションの作業場所はマウントしない。イメージがまだ無ければ null（組み立てない）
    */
   settingsPullArgs(): Promise<((command: readonly string[]) => string[]) | null>;

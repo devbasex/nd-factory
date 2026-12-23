@@ -477,7 +477,7 @@ async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
   });
 }
 
-// 設定の控えの中身の受け渡し（detail/work-repository.md の「控えの状態」）。トグルが Off なら、中身を組まずに null を返す。中身は、ログにも操作の記録にも出さない
+// 設定の控えの中身の受け渡し（detail/settings-backup.md の「控えの状態」）。トグルが Off なら、中身を組まずに null を返す。中身は、ログにも操作の記録にも出さない
 async function settingsBackupsGet(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   if (!settingsBackupGetRequest.safeParse(json).success) return problem(400, "body_invalid");

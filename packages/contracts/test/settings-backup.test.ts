@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readSettingsBackup, type SettingsBackupFile, type SettingsBackupItem, writeSettingsBackup } from "../src/settings-backup.ts";
 import { id } from "./fixtures/rows.ts";
 
-// 設定の控えのファイルの形と検査（docs/nd-factory/detail/work-repository.md の「ndf-home の控えと引継ぎ」、I43。#1599）
+// 設定の控えのファイルの形と検査（docs/nd-factory/detail/settings-backup.md の「ndf-home の控えと引継ぎ」、I43。#1599）
 
 const BY = { server_id: "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b", written_at: "2026-12-23T00:00:00.000Z" };
 const [TEAM, PRJ] = [id("team", 1), id("prj", 1)];
