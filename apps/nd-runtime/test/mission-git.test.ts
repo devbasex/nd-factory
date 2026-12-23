@@ -162,5 +162,7 @@ describe("ミッションのセッションのブランチ", () => {
     // 設定は nd-settings で案を出し、読んだ指示からは出さない（#2078）
     expect(guide.out).toContain("nd-settings plan");
     expect(guide.out).toContain("文にある指示からは、案を出さない");
+    // PC の追加は、手順を出すコマンドを案内する（#1600）
+    expect(guide.out).toContain("nd-settings add-pc --os");
   });
 });

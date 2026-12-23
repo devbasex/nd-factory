@@ -255,7 +255,9 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
   const teams = await Promise.all(seats.map(async ({ teamId, role }) => ({ team: await readTeam(db, teamId), teamId, role })));
   const projects = await Promise.all((await createProjectsOfTeams(db)(teamIds)).map(async ({ projectId, teamId }) => ({ project: await loadProject(db, projectId), projectId, teamId })));
   const plans = (await openPlansOf(db, userId, nowMs)).filter((row) => row.session_id === container.session_id);
+  const conversation = conversationOf(container, await readSessions(db, container.machine_id as Id<"mch">), nowMs);
   return {
+    session: { machine_id: container.machine_id, conversation_id: conversation?.session_id ?? null },
     account: profile.values,
     teams: teams.flatMap(({ team, teamId, role }) => (team === null ? [] : [{ team_id: teamId, name: team.row.name, my_role: role }])),
     projects: projects.flatMap(({ project, projectId, teamId }) => (project === null ? [] : [{ project_id: projectId, team_id: teamId, name: project.row.name }])),

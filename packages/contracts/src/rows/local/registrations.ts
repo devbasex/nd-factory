@@ -18,6 +18,8 @@ export const machineOs = z.enum(["macos", "linux", "wsl"]);
 export type MachineOs = z.infer<typeof machineOs>;
 // 確認コードを違えてよい回数
 export const CONFIRM_ATTEMPTS_MAX = 3;
+// 登録を案内しているセッション。machine_id は、そのセッションが動いているマシン
+export const registrationGuide = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses") });
 export const registrationRow = overwriteRow(1, {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
@@ -32,6 +34,8 @@ export const registrationRow = overwriteRow(1, {
   os: machineOs.optional(),
   // 登録済みのマシンで打ったときの、そのマシンの ID
   existing_machine_id: idOf("mch").optional(),
+  // ミッションのセッションの会話の案内から始めた登録の、そのセッション。最初につながったとき、その会話へ知らせる（api.md の「会話の案内で PC を追加する」）
+  guide: registrationGuide.optional(),
   failed_attempts: z.int().min(0).max(CONFIRM_ATTEMPTS_MAX),
   expires_at: utcDateTime,
   created_at: utcDateTime,

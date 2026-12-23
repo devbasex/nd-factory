@@ -61,8 +61,8 @@ export type RuntimeRig = {
   runStatusLine(id: string, input: Record<string, unknown>, env?: Record<string, string>): Promise<string>;
   /** 受けた設定の案（受けた順） */
   settingPlans: SettingPlanRequest[];
-  /** 動いているセッションのコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身 */
-  runSettings(action: "show" | "plan", plan?: unknown): Promise<{ code: number | null; out: string; err: string }>;
+  /** 動いているセッションのコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身、`os` は `--os` の値 */
+  runSettings(action: "show" | "plan" | "add-pc", plan?: unknown, os?: string): Promise<{ code: number | null; out: string; err: string }>;
   /** 端末キーを作り、登録し、常駐を始める */
   start(): Promise<void>;
   close(): Promise<void>;
@@ -189,7 +189,7 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
       await once(child, "close");
       return shown.trim();
     },
-    runSettings: async (action, plan) => {
+    runSettings: async (action, plan, os) => {
       if (session === null) throw new Error("動いているセッションのコンテナが無い");
       const sessionHome = join(root, "session-home");
       await mkdir(join(sessionHome, ".config", "nd-relay"), { recursive: true });
@@ -199,7 +199,7 @@ export async function createRuntimeRig(session: { readonly id: string; readonly 
       await writeFile(runtime, containerRuntime(relayRoot));
       const file = join(sessionHome, "plan.json");
       if (plan !== undefined) await writeFile(file, JSON.stringify(plan));
-      const child = spawn(process.execPath, [runtime, "nd-settings", action, ...(plan === undefined ? [] : ["--file", file])], { env: { HOME: sessionHome, PATH: bin }, cwd: root, stdio: "pipe" });
+      const child = spawn(process.execPath, [runtime, "nd-settings", action, ...(plan === undefined ? [] : ["--file", file]), ...(os === undefined ? [] : ["--os", os])], { env: { HOME: sessionHome, PATH: bin }, cwd: root, stdio: "pipe" });
       let [out, err] = ["", ""];
       child.stdout.on("data", (text: Buffer) => (out += text.toString("utf8")));
       child.stderr.on("data", (text: Buffer) => (err += text.toString("utf8")));
