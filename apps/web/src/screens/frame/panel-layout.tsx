@@ -29,6 +29,7 @@ import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
 import { chatPanelId, DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
+import { clampWidth, PANEL_WIDTH, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, type DocumentUrl, documentUrlOf, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { isWide } from "../local/side-panel.tsx";
@@ -682,7 +683,7 @@ export function PanelLayout({
     const left = session !== undefined && session.api.isVisible ? session.width : 0;
     const documents = api.getPanel("documents")?.group ?? documentTabs(api)[0]?.group;
     const right = documents !== undefined && documents.api.isVisible ? documents.minimumWidth : 0;
-    return Math.max(PANEL_KINDS.progress.minWidth, Math.min(wanted, Math.floor(api.width - left - right - PANEL_KINDS.chat.minWidth)));
+    return clampWidth({ min: PANEL_WIDTH.min, max: Math.floor(api.width - left - right - PANEL_KINDS.chat.minWidth) }, wanted);
   };
   // 横のパネルを足す。横のパネルの組があればそのタブに、無ければ会話の右に、会話も無ければ会話の場所に足す。
   // 会話と文書を並べていて横のパネルの場所が無ければ、文書のある組のタブにする
@@ -805,10 +806,11 @@ export function PanelLayout({
       reportShown(api);
       // 大きさを測る前（幅 0）の値は覚えない
       if (api.width > 0) keepLayout(storage, api.toJSON());
-      // 人が境目で変えた左ペインだけの組の幅は、今の左ペインの幅（nd-side-pane）にも覚える。窓の大きさで縮んだ幅は覚えない
+      // 人が境目で変えた左ペインだけの組の幅は、左ペインの幅（side-pane.ts）にも覚える。窓の大きさで縮んだ幅は覚えない。上限は置かない
       const session = api.getPanel("session")?.group;
-      if (sashMoved.current && session !== undefined && session.panels.length === 1 && session.api.isVisible && session.width > 0 && Math.round(session.width) !== latest.current.widths.session) {
-        latest.current.onSessionWidth(Math.round(session.width));
+      if (sashMoved.current && session !== undefined && session.panels.length === 1 && session.api.isVisible && session.width > 0) {
+        const width = clampWidth({ min: SIDE_WIDTH.min, max: Number.POSITIVE_INFINITY }, session.width);
+        if (width !== latest.current.widths.session) latest.current.onSessionWidth(width);
       }
       if (root.current !== null) decorateSashes(root.current, latest.current.t("frame.panels.resize"));
     });
