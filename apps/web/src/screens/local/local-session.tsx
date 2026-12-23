@@ -657,7 +657,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const queueRow = useSessionQueue(client, machineId, containerId, progressKind === "run" || progressKind === "talk" ? openedRun(progressSearch) : null, progressPlace !== null);
   const isSession = SESSION_CONTAINER.test(containerId);
 
-  // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）
+  // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「ルートマップ」）
   const device = io.device;
   const opened = session !== null;
   // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけを残す

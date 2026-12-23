@@ -10,10 +10,10 @@ import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { onStaleReads } from "./stale-reads.ts";
 
-// 画面の読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
+// ページの読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
 // そろえ方の判定（apply）を通ったものだけを表示に反映する。写しの書き換えはそろえ方に任せ、ここでは書かない
 
-// 画面が見えている間に失効の世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ
+// ページが見えている間に失効の世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ
 const AUTHZ_POLL_MS = 1_000;
 // 認証の取り直しの後に、同じ読み出しを送り直す回数
 const AUTH_RETRY = 1;
@@ -99,7 +99,7 @@ export function createAuthzGeneration(d: AuthzGenerationDeps): AuthzGeneration {
 
 let windowGeneration: AuthzGeneration | null = null;
 
-// 画面の localStorage の世代。タブに 1 つ
+// フロントの localStorage の世代。タブに 1 つ
 function defaultGeneration(): AuthzGeneration {
   windowGeneration ??= createAuthzGeneration({
     store: localGeneration(),
@@ -341,7 +341,7 @@ export type ReadSpec<R extends RouteId, T> = {
   perProject?: { projects: () => Promise<ProjectsCheck> };
   // 対象が属するプロジェクト。404 を受けたときに保留へ渡す。無ければ前の値から集める
   projectId?: string;
-  // 画面一覧の「オフライン」の列
+  // ページ一覧の「オフライン」の列
   offline?: "readable" | "unreadable";
   // 読み直しを写しへ置いた後、送る列の件を重ねた写しの値を出す（会話への投稿の先映し。#28 の Task 12）
   overlaid?: true;
@@ -375,7 +375,7 @@ function snapshotValueOf(ops: readonly string[], parts: Record<string, unknown>)
   return ops.length === 1 ? parts[ops[0]!] : parts;
 }
 
-// 写しの値が、今の読み出しの置く形か。前の版の画面は、同じ対象に別の操作の組で置いていることがある（#584）。
+// 写しの値が、今の読み出しの置く形か。前の版のフロントは、同じ対象に別の操作の組で置いていることがある（#584）。
 // 読めなかった操作は組に無いことがあるので、足りない操作は許し、余る操作は形の違いとする
 function fitsReads(ops: readonly string[], value: unknown): boolean {
   const isRecord = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -386,7 +386,7 @@ function fitsReads(ops: readonly string[], value: unknown): boolean {
 
 type Device = NonNullable<ScreenIo["device"]>;
 
-// 画面の読み出しの写しを読む。今の読み出しと形の違う写しは使わず、mismatch にする
+// ページの読み出しの写しを読む。今の読み出しと形の違う写しは使わず、mismatch にする
 async function readStored(
   device: Device,
   snapshot: { kind: SnapshotKind; targetId: string },
@@ -396,7 +396,7 @@ async function readStored(
   return found.kind === "value" && !fitsReads(ops, found.value) ? { kind: "mismatch" } : found;
 }
 
-// 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
+// 1 つのページの読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
 /** @internal */
 export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
   const out: OkRead = { kind: "ok", snapshots: [], missing: [] };
@@ -493,7 +493,7 @@ function callShared<R extends RouteId>(client: RouteClient<R>, owner: SessionOwn
   return call;
 }
 
-// 画面は送る口の値を import しない（screens-use-route-client-only）ので、セッションの照合をここに持つ
+// ページは送る口の値を import しない（screens-use-route-client-only）ので、セッションの照合をここに持つ
 const sameSession = (a: SessionOwner, b: SessionOwner): boolean => a.userId === b.userId && a.fingerprint === b.fingerprint;
 
 const verbOf = (op: string): "get" | "list" => (op.endsWith(".list") ? "list" : "get");
@@ -589,7 +589,7 @@ export function useScreenRead<R extends RouteId, T>(
   useEffect(() => {
     if (outdated) reload();
   }, [outdated, current, reload]);
-  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）でこの画面の読み出しが当たったら読み直す
+  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）でこのページの読み出しが当たったら読み直す
   const readOps = spec.reads.map((r) => r.op).join(",");
   useEffect(() => onStaleReads(readOps.split(","), reload), [readOps, reload]);
   const view = describe(inner, current, hold, spec.select);
@@ -743,7 +743,7 @@ async function run<R extends RouteId, T>(
   });
 
   const result = await present(io, ticket, read, projects, generation, hold, sent, order, next, set, alive, again);
-  // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
+  // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねるページは、重ねた写しの値を出す
   if (result === "dropped") await showStored(spec, io, ops, set, again);
   else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
 }
