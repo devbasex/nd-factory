@@ -1,14 +1,16 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveConfig } from "../../src/sw/cache-rules.ts";
 import { CONFIG, fakeCaches } from "./fake-caches.ts";
 
 type Handler = (event: unknown) => void;
+// 開いているページ。reply は、一覧の読み直しの頼みへの返事。無ければ、前の版のページのように返事をしない
+type Page = { id: string; visible?: boolean; nested?: boolean; gone?: boolean; reply?: Promise<"listed" | "closed"> };
 const ORIGIN = "https://app.example.invalid";
 
-async function load(network: (path: string, signal?: AbortSignal | null) => Response | Error | Promise<Response>) {
+async function load(network: (path: string, signal?: AbortSignal | null) => Response | Error | Promise<Response>, pages: readonly Page[] = []) {
   vi.resetModules();
   globalThis.indexedDB = new IDBFactory();
   const fake = fakeCaches();
@@ -28,10 +30,31 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
   const fetched: string[] = [];
   const calls: string[] = [];
   const shown: object[] = [];
+  // 端末に並んでいる通知。同じ tag は 1 つに置き換わる
+  const tray = new Map<string, object>();
+  const windows = pages.map(({ id, visible = false, nested = false, gone = false, reply }) => ({
+    id,
+    frameType: nested ? "nested" : "top-level",
+    visibilityState: visible ? "visible" : "hidden",
+    focus: async () => {
+      if (gone) throw new TypeError("gone");
+      calls.push(`focus ${id}`);
+    },
+    postMessage: (message: { type: string; tag?: string; url?: string }, [port]: MessagePort[] = []) => {
+      calls.push(`${message.type} ${id} ${message.tag ?? message.url}`);
+      void reply?.then((answer) => port?.postMessage(answer));
+    },
+  }));
   vi.stubGlobal("self", {
     skipWaiting: async () => void calls.push("skipWaiting"),
-    clients: { claim: async () => void calls.push("claim"), openWindow: async (url: string) => void calls.push(`open ${url}`) },
-    registration: { showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, ...options }) },
+    clients: { claim: async () => void calls.push("claim"), openWindow: async (url: string) => void calls.push(`open ${url}`), matchAll: async () => windows },
+    registration: {
+      showNotification: async (title: string, options: NotificationOptions) => {
+        shown.push({ title, ...options });
+        tray.set(options.tag ?? "", options);
+      },
+      getNotifications: async ({ tag }: { tag: string }) => (tray.has(tag) ? [{ close: () => tray.delete(tag) }] : []),
+    },
     location: new URL(ORIGIN),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
     fetch: async (input: string | Request, init?: RequestInit) => {
@@ -59,7 +82,7 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
   };
   const config = async (name: string) =>
     ((await fake.stores.get(name)?.get("/config.json")?.clone().json()) as { client_id: string } | undefined)?.client_id;
-  return { ...fake, handlers, fetched, calls, shown, lifecycle, request, config };
+  return { ...fake, handlers, fetched, calls, shown, tray, lifecycle, request, config };
 }
 
 const offline = () => new TypeError("offline");
@@ -170,7 +193,7 @@ describe("Service Worker", () => {
     const sw = await load(online("first"));
     const url = `${ORIGIN}/approvals?item=approval%3Aapr_y&notice=ntc_z`;
     await sw.lifecycle("push", { data: { json: () => ({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: "apr_y" }) } });
-    expect(sw.shown).toEqual([{ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", tag: "apr_y", data: url, icon: "/icon.svg" }]);
+    expect(sw.shown).toEqual([{ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", tag: "apr_y", data: { url, client: undefined }, icon: "/icon.svg" }]);
     const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
     await press(url);
     expect(sw.calls).toEqual(["close", `open ${url}`]);
@@ -192,5 +215,106 @@ describe("Service Worker", () => {
     }
     expect(sw.shown.filter((n) => "requireInteraction" in n)).toEqual([expect.objectContaining({ tag: "approval", requireInteraction: true })]);
     expect(sw.shown).toHaveLength(5);
+  });
+});
+
+describe("通知と、開いているページの一覧（#2290）", () => {
+  const URL_Y = `${ORIGIN}/approvals?item=approval%3Aapr_y&notice=ntc_z`;
+  const pushOf = (over: object = {}) => ({ data: { json: () => ({ title: "承認: 設計の承認", body: "b", url: URL_Y, tag: "apr_y", kind: "approval", ...over }) } });
+  const press = (sw: Awaited<ReturnType<typeof load>>, data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
+  const later = () => {
+    let answer: (reply: "listed" | "closed") => void = () => {};
+    const reply = new Promise<"listed" | "closed">((resolve) => (answer = resolve));
+    return { reply, answer };
+  };
+  const pass = () => new Promise((resolve) => setImmediate(resolve));
+
+  afterEach(() => void vi.useRealTimers());
+
+  it("開いているページの一覧に行が出るまで通知を出さず、出た返事を受けてから出す", async () => {
+    const page = later();
+    const sw = await load(online("first"), [{ id: "a", visible: true, reply: page.reply }]);
+    const done = sw.lifecycle("push", pushOf());
+    await pass();
+    expect(sw.calls).toEqual(["notice-listed a apr_y"]);
+    expect(sw.shown).toEqual([]);
+    page.answer("listed");
+    await done;
+    expect(sw.shown).toEqual([expect.objectContaining({ title: "承認: 設計の承認", tag: "apr_y", data: { url: URL_Y, client: "a" }, requireInteraction: true })]);
+  });
+
+  it("見えていないタブにも頼み、見えているページがあれば、その一覧に行が出るまで待つ", async () => {
+    const page = later();
+    const sw = await load(online("first"), [{ id: "hidden", reply: Promise.resolve("listed") }, { id: "seen", visible: true, reply: page.reply }]);
+    const done = sw.lifecycle("push", pushOf());
+    await pass();
+    expect(sw.calls).toEqual(["notice-listed hidden apr_y", "notice-listed seen apr_y"]);
+    expect(sw.shown).toEqual([]);
+    page.answer("listed");
+    await done;
+    expect(sw.shown).toEqual([expect.objectContaining({ data: { url: URL_Y, client: "seen" } })]);
+
+    const background = await load(online("first"), [{ id: "hidden", reply: Promise.resolve("listed") }]);
+    await background.lifecycle("push", pushOf());
+    expect(background.shown).toEqual([expect.objectContaining({ data: { url: URL_Y, client: "hidden" } })]);
+  });
+
+  it("返事をしない前の版のページが開いていても、5 秒の上限で必ず出す", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const sw = await load(online("first"), [{ id: "old", visible: true }]);
+    const done = sw.lifecycle("push", pushOf());
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(sw.shown).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(sw.shown).toHaveLength(1);
+    expect(sw.tray.size).toBe(1);
+  });
+
+  it("開いているページが無ければ、待たずに出す。依頼でない通知は、開いているページがあっても待たない", async () => {
+    const closed = await load(online("first"));
+    await closed.lifecycle("push", pushOf());
+    expect(closed.shown).toHaveLength(1);
+
+    const storage = await load(online("first"), [{ id: "a", visible: true }]);
+    await storage.lifecycle("push", pushOf({ kind: "storage", tag: "mch_x" }));
+    expect(storage.shown).toHaveLength(1);
+    expect(storage.calls).toEqual([]);
+  });
+
+  it("送った後に答えられた依頼の通知は、出してすぐ閉じる", async () => {
+    const sw = await load(online("first"), [{ id: "a", visible: true, reply: Promise.resolve("closed") }]);
+    await sw.lifecycle("push", pushOf());
+    expect(sw.shown).toHaveLength(1);
+    expect(sw.tray.size).toBe(0);
+  });
+
+  it("同じ依頼の通知が 2 回届いても、端末には 1 つだけ並ぶ", async () => {
+    const sw = await load(online("first"), [{ id: "a", visible: true, reply: Promise.resolve("listed") }]);
+    await Promise.all([sw.lifecycle("push", pushOf()), sw.lifecycle("push", pushOf())]);
+    await sw.lifecycle("push", pushOf({ tag: "apr_other" }));
+    expect(sw.shown).toHaveLength(3);
+    expect([...sw.tray.keys()].sort()).toEqual(["apr_other", "apr_y"]);
+  });
+
+  it("押すと、通知を出したページを前に出して依頼を開かせ、新しく開かない", async () => {
+    const sw = await load(online("first"), [{ id: "seen", visible: true }, { id: "from" }]);
+    await press(sw, { url: URL_Y, client: "from" });
+    expect(sw.calls).toEqual(["close", "focus from", `notice-open from ${URL_Y}`]);
+  });
+
+  it("出したページが閉じていれば、見えているページ、無ければ最近前に出したページを使う。前の版が出した通知も同じ", async () => {
+    const seen = await load(online("first"), [{ id: "recent" }, { id: "seen", visible: true }]);
+    await press(seen, { url: URL_Y, client: "from" });
+    expect(seen.calls).toEqual(["close", "focus seen", `notice-open seen ${URL_Y}`]);
+    const hidden = await load(online("first"), [{ id: "frame", nested: true }, { id: "recent" }, { id: "older" }]);
+    await press(hidden, URL_Y);
+    expect(hidden.calls).toEqual(["close", "focus recent", `notice-open recent ${URL_Y}`]);
+  });
+
+  it("前に出す間に閉じられたページしか無ければ、新しく開く", async () => {
+    const sw = await load(online("first"), [{ id: "from", gone: true }]);
+    await press(sw, { url: URL_Y, client: "from" });
+    expect(sw.calls).toEqual(["close", `open ${URL_Y}`]);
   });
 });

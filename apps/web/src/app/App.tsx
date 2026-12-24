@@ -51,6 +51,7 @@ import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { type Place, usePlace } from "../screens/shared/place.tsx";
+import { classifyRead } from "../screens/shared/read.ts";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
 import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
 import { recheckHeld } from "../screens/shared/held-recheck.ts";
@@ -62,14 +63,15 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { writingHere } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
-import { createSystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
+import { createSystemMessages, type SystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
 import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -78,6 +80,7 @@ import { StorageBanner } from "../screens/local/storage-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
+import { useNoticeRequests } from "../sw/notice-requests.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
 import { FeatureFlagsContext, useFeatureFlags } from "./feature-flags.ts";
@@ -104,6 +107,10 @@ import {
 // 設定の「チーム」（R9）は、オフラインで読めず開く回数も少ないので、分けて読み込む。中の項目のページもさらに分ける。
 // 分けたチャンクも Service Worker が事前に保存する
 const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.tsx")).TeamScreen }));
+
+// 設定の「プロジェクト」（R27・R28）も同じ
+const ProjectsScreen = lazy(async () => ({ default: (await import("../screens/projects.tsx")).ProjectsScreen }));
+const ProjectScreen = lazy(async () => ({ default: (await import("../screens/projects.tsx")).ProjectScreen }));
 
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
@@ -259,38 +266,43 @@ type ProjectRows = ListRow<"projects.list">[];
 // 場所の一覧の元になる teams.list と projects.list の全ページ。読み終わるまでと読めないときは null。
 // 読む契機は枠の件数と同じ（サインインのページの外を初めて表示したときと、つながりが戻ったとき）と、フロントが読み直しを求めたとき（reload）。
 // 読み直しに失敗したら前に読めた行を残す
-function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): { teams: TeamRows | null; projects: ProjectRows | null } {
+function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): Required<FrameSource> {
   const [teams, setTeams] = useState<TeamRows | null>(null);
   const [projects, setProjects] = useState<ProjectRows | null>(null);
+  const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(0);
-  const reload = useCallback(() => setAsked((n) => n + 1), []);
+  const reload = useCallback(() => {
+    setFailed(false);
+    setAsked((n) => n + 1);
+  }, []);
   // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）で枠の一覧が当たったら読み直す
   useEffect(() => onStaleReads(FRAME_READS, reload), [reload]);
   useEffect(() => {
     if (skip || !online) return;
     let live = true;
+    const unread = () => {
+      if (live) setFailed(true);
+    };
     // 読めなければ場所の一覧と役割を出さない
-    void readAllPages(client, "teams.list").then(
-      (read) => {
-        if (live && read.kind === "ok") setTeams(read.items);
-      },
-      () => {},
-    );
-    void readAllPages(client, "projects.list").then(
-      (read) => {
-        if (live && read.kind === "ok") setProjects(read.items);
-      },
-      () => {},
-    );
+    void readAllPages(client, "teams.list").then((read) => {
+      if (!live) return;
+      if (read.kind === "ok") setTeams(read.items);
+      else setFailed(true);
+    }, unread);
+    void readAllPages(client, "projects.list").then((read) => {
+      if (!live) return;
+      if (read.kind === "ok") setProjects(read.items);
+      else setFailed(true);
+    }, unread);
     return () => {
       live = false;
     };
   }, [client, skip, online, asked]);
-  return { teams, projects };
+  return { teams, projects, failed, reload };
 }
 
 /** @internal */
-export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null };
+export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null; failed?: boolean; reload?: () => void };
 
 const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 
@@ -298,15 +310,17 @@ const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 // skip はサインインのページを開いているあいだ真にする
 /** @internal */
 export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
-  const { teams, projects } = useFrameLists(client, skip, online);
-  return useMemo(() => ({ teams, projects }), [teams, projects]);
+  const { teams, projects, failed, reload } = useFrameLists(client, skip, online);
+  return useMemo(() => ({ teams, projects, failed, reload }), [teams, projects, failed, reload]);
 }
 
 // 枠の操作の読み出しと今のルートから、プロジェクトとチームの対応と、対象のチームの役割を作る
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { teams, projects } = source;
+  const { teams, projects, failed = false, reload = () => {} } = source;
   return {
+    failed,
+    reload,
     projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
@@ -454,6 +468,8 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R24: routed("R24", ThemeScreen),
   R25: (p) => <PastSessionsRoute {...p} />,
   R26: (p) => <AdminRoute {...p} />,
+  R27: routed("R27", ProjectsScreen),
+  R28: routed("R28", ProjectScreen),
 };
 
 // 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す
@@ -864,6 +880,42 @@ function NoConversation() {
   );
 }
 
+// 今のページの書きかけの入力が、ほかのページへ移ると消えるか。会話と答えの欄の書きかけはタブに残り、
+// パネルの配置では設定と文書のパネルも描き続けるので、消えない
+const KEPT_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R6", "R16", "R17"]);
+const losesDraft = (route: RouteId): boolean => writingHere() && !KEPT_ROUTES.has(route) && !(window.matchMedia(PANELS_MEDIA).matches && (SETTINGS_ROUTES.has(route) || TAB_ROUTES.has(route)));
+
+const NOTICE_SCOPE = "notice-open";
+
+type NoticePageInput = { deps: AppDeps; state: ReadyState; feed: SessionFeed; route: RouteId | undefined; go: (to: string) => void; messages: SystemMessages };
+
+// 届いた通知の依頼を一覧に出し、押した通知の依頼を開く（web-data.md の「通知と一覧」）
+function useNoticePage({ deps, state, feed, route, go, messages }: NoticePageInput): void {
+  const { t } = useI18n();
+  const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
+  const { bell } = feed;
+  const listed = useMemo(() => new Set((bell ?? []).flatMap(({ about }) => (about.type === "approval" ? [about.approvalId] : []))), [bell]);
+  useNoticeRequests({
+    listed,
+    reload: feed.reloadApprovals,
+    async isClosed(approvalId) {
+      const read = classifyRead(await client.call("approvals.get", [{ approval_id: approvalId as never }]), "get");
+      const [first] = read.kind === "rows" ? (read.results as readonly { item?: { state?: string } }[]) : [];
+      return first?.item?.state === "answered" || first?.item?.state === "canceled";
+    },
+    open(to) {
+      if (route === undefined || !losesDraft(route)) return go(to);
+      const leave = () => {
+        messages.sync([NOTICE_SCOPE], []);
+        go(to);
+      };
+      // 印を毎回変え、閉じた後に同じ通知を押しても、また出す
+      const mark = `${to} ${(deps.clock ?? createClock()).epochMs()}`;
+      messages.sync([NOTICE_SCOPE], [{ scope: NOTICE_SCOPE, kind: "kept", mark, style: "action", title: t("systemMessages.noticeKept.title"), text: t("systemMessages.noticeKept.text"), detail: <Button onClick={leave}>{t("systemMessages.noticeKept.go")}</Button> }]);
+    },
+  });
+}
+
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() =>
     createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />, undefined, <MovedRoute />),
@@ -895,6 +947,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [systemMessages] = useState(() => createSystemMessages());
   const [watched, setWatched] = useState<WatchedMachines>(new Map());
   const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
+  useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));

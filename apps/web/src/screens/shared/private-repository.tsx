@@ -8,7 +8,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./read.ts";
 
-// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。ndf-home のリポジトリ（R14）と共有文書の置き場（R9）が使う。
+// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。ndf-home のリポジトリ（R14）と共有文書の置き場（R28）が使う。
 // private でないものは理由を添えて選べなくし、選んだら、決める前に GitHub で読める人の数を出す
 
 type Installation = ListRow<"github_installations.list">;
@@ -21,7 +21,7 @@ const External = ({ href, children }: { href: string; children: ReactNode }) => 
   </a>
 );
 
-type Reading = { client: RouteClient<"R9"> | RouteClient<"R14">; io: ScreenIo; teamId: string; returnTo: string };
+type Reading = { client: RouteClient<"R28"> | RouteClient<"R14">; io: ScreenIo; teamId: string; returnTo: string };
 // 用途ごとの文言の組
 type Words = { words: "screens.work" | "screens.sharedDocuments" };
 

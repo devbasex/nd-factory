@@ -13,12 +13,11 @@ export function useFromList(): boolean {
   return (useLocation().state as { fromList?: unknown } | null)?.fromList === true;
 }
 
-/** 欄を閉じて項目 item の一覧へ戻る。URL から直に開いた欄には戻る先の履歴が無いので、一覧に置き換える */
-export function useBackToList(item: string): { to: string; back: () => void } {
-  const { pathname, key } = useLocation();
+/** 欄を閉じて一覧（to）へ戻る。URL から直に開いた欄には戻る先の履歴が無いので、一覧に置き換える */
+export function useBackToList(to: string): { back: () => void } {
+  const { key } = useLocation();
   const fromList = useFromList();
   const navigate = useNavigate();
-  const to = `${pathname}?${new URLSearchParams({ item })}`;
   // 履歴を戻すのは押した後に効く。続けて押しても 2 つ戻さない
   const left = useRef<string | null>(null);
   const back = () => {
@@ -27,12 +26,12 @@ export function useBackToList(item: string): { to: string; back: () => void } {
     if (fromList) void navigate(-1);
     else void navigate(to, { replace: true });
   };
-  return { to, back };
+  return { back };
 }
 
-/** その場で保存する欄の見出し。「‹ 一覧の名前 / いま開いているもの」の形にする */
-export function PaneHeading({ item, list, children }: { item: string; list: string; children: ReactNode }) {
-  const { to, back } = useBackToList(item);
+/** その場で保存する欄の見出し。「‹ 一覧の名前 / いま開いているもの」の形にする。to は一覧の path */
+export function PaneHeading({ to, list, children }: { to: string; list: string; children: ReactNode }) {
+  const { back } = useBackToList(to);
   const onClick = (event: MouseEvent) => {
     // 新しいタブで開くなどは、ブラウザーに任せる
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -55,11 +54,12 @@ export function PaneHeading({ item, list, children }: { item: string; list: stri
 
 /**
  * 欄を開いたら見出しへ、一覧へ戻ったら開く前に押したリンク（data-opens が欄の名前と同じもの）へ、フォーカスを移す。
- * pane は開いている欄の名前で、一覧を出していれば null。返す ref を、一覧と欄を包む要素に付ける
+ * pane は開いている欄の名前で、一覧を出していれば null。返す ref を、一覧と欄を包む要素に付ける。
+ * 一覧と欄が別のルートなら、部品を作り直すので、移る前に開いていたもの（一覧なら null）を was に渡す
  */
-export function usePaneFocus(pane: string | null) {
+export function usePaneFocus(pane: string | null, was: string | null = pane) {
   const box = useRef<HTMLDivElement>(null);
-  const before = useRef(pane);
+  const before = useRef(was);
   useEffect(() => {
     const was = before.current;
     before.current = pane;

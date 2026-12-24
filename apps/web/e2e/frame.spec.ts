@@ -118,7 +118,6 @@ test("やめた設定の URL は、設定の「チーム」の項目へ移して
   for (const [old, item] of [
     [`/t/${TEAM_A}/audit`, "audit"],
     [`/t/${TEAM_A}/projects/new`, "projects"],
-    [`/p/${PROJECT_A}/settings`, "projects"],
   ] as const) {
     await page.goto(`${DUMMY}${old}`);
     await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?.*item=${item}`));

@@ -4,7 +4,7 @@ import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
-// ルートマップの 15 本のルートと戻り先
+// ルートマップの 17 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -27,6 +27,8 @@ const TITLES: Record<string, string> = {
   R24: "テーマ",
   R25: "過去のセッション",
   R26: "設定",
+  R27: "設定",
+  R28: "設定",
 };
 const SAMPLE_TITLES: Record<string, string> = { ...TITLES, R24: themesGetDoc.normal[0]!.item.name };
 
@@ -42,7 +44,7 @@ for (const route of ROUTES) {
 }
 
 // サインインの後に戻す先から R1 を除く（web-routes.md の「ルートマップ」のサインインの戻り）。R1 から入ると最初のページ（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 15 本の path がそれぞれのページを出す", async ({ page }) => {
+test("本番の mode でも、サインインを挟んで 17 本の path がそれぞれのページを出す", async ({ page }) => {
   // 設定の「SaaS 管理」（R26）は SaaS オーナーにだけ出るので、SaaS オーナーとしてサインインする
   const owner = { ...SELF, saas_admin: { environment_kind: "development" } };
   await stubNetwork(page, { loginReady: true, finishLogin: true, answer: (op) => (op === "users.get" ? { status: 200, json: [{ ok: true, item: owner }] } : undefined) });

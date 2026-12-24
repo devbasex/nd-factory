@@ -12,6 +12,7 @@ import { autoLinked, GithubConnect } from "../src/screens/project-new-github.tsx
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { BLIND_KEY } from "../src/screens/shared/write.ts";
 import { nameOfRepository, type ProjectDraft, ProjectNewScreen } from "../src/screens/project-new.tsx";
+import { teamProjectPaths } from "../src/routes/route-table.ts";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
@@ -139,6 +140,7 @@ function settingsScreen(handler: Handler, options: { role?: Role; device?: Scree
         frame={frameOf(options.role ?? "owner")}
         self={null}
         params={{ projectId: PROJECT_ID }}
+        paths={teamProjectPaths(TEAM_A)}
       />
       <Where />
     </>,
@@ -152,7 +154,7 @@ function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameS
   // 端末のデータを使える口。送信中の記録を置けるので、照合できない間の印のダイアログを通さずに作れる
   const view = render(
     <SessionFeedContext value={feed}>
-      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} {...keep} />
+      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} paths={teamProjectPaths(TEAM_A)} {...keep} />
       <Where />
     </SessionFeedContext>,
   );
@@ -649,7 +651,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     act(() => void field.dispatchEvent(taken));
     expect(path()).toBe(start);
     act(() => void field.dispatchEvent(escape()));
-    expect(path()).toBe("/?item=projects");
+    expect(path()).toBe(`/t/${TEAM_A}?item=projects`);
   });
 
   it("リポジトリを選んだだけでも、キャンセルで確かめずに一覧へ戻り、書きかけを渡す。渡した書きかけで開き直せる（#1545）", async () => {
@@ -659,7 +661,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "キャンセル"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects`);
     expect(onKeep).toHaveBeenCalledWith({ name: null, primary: "", subs: ["acme/ui"] });
     unmountAll();
     const again = newScreen(handlerOf(), "owner", {}, NO_FEED, { initial: { name: "acme-kept", primary: "acme/docs", subs: ["acme/ui"] } });
@@ -747,7 +749,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     // 取り消すものが無いので「閉じる」だけを出し、一覧へ戻る（#776）
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects`);
   });
 
   describe("共有文書の置き場にしているリポジトリ（#1064）", () => {

@@ -39,6 +39,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import type { Logger } from "@nd-factory/core/log";
 import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
+import { approvalMarksOf } from "../decisions/waiting.ts";
 import { stateOf } from "../machines/limits.ts";
 import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
@@ -156,6 +157,21 @@ async function startable(ctx: CheckContext, machine: MachineRow, projectId: stri
 // 連携の「いつも渡す」を、このリポジトリで渡してよいか。分からなければ公開とみなす
 const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => async (): Promise<boolean> => (await deps.isPrivateRepository?.(repository)) === true;
 
+// マシンごとの、承認待ちが変わったと分かる値を引く関数。読めなかったマシンは入れない（フロントは 30 秒ごとの読み直しで続け、一覧は止めない）
+async function readApprovalMarks(deps: LocalDeps, ctx: HandlerContext, machines: readonly MachineRow[]): Promise<ReadonlyMap<string, (containerId: string) => string>> {
+  const read = await Promise.all(
+    machines.map(async ({ machine_id }) => {
+      try {
+        return [[machine_id, await approvalMarksOf(ctx.db, machine_id, ctx.clock.epochMs())] as const];
+      } catch (error) {
+        deps.log?.warn("承認待ちが変わったと分かる値を作れない", { machine_id, error: error instanceof Error ? error.name : "unknown" });
+        return [];
+      }
+    }),
+  );
+  return new Map(read.flat());
+}
+
 // 自分のマシンのコンテナを返す。本人が読み、残したばかりの指示があれば、そのマシンを起こす。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす
 function listHandler(deps: LocalDeps): Handler {
@@ -164,7 +180,11 @@ function listHandler(deps: LocalDeps): Handler {
     const wanted = (raw as { readonly machine_id?: string }).machine_id;
     if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
-    const [read, hidden] = await Promise.all([Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))), hiddenContainers(ctx, machines.map((m) => m.machine_id))]);
+    const [read, hidden, marks] = await Promise.all([
+      Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))),
+      hiddenContainers(ctx, machines.map((m) => m.machine_id)),
+      principal.kind === "human" ? readApprovalMarks(deps, ctx, machines) : new Map<string, never>(),
+    ]);
     const rows = read.map((of) => of.filter((row) => !hidden.has(row.session_id)));
     for (const [index, machine] of machines.entries()) {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
@@ -200,6 +220,7 @@ function listHandler(deps: LocalDeps): Handler {
       problem,
       unsaved,
       ...(stop_left === undefined ? {} : { stop_left }),
+      ...(marks.has(machine_id) ? { approvals_mark: marks.get(machine_id)?.(session_id) } : {}),
       ...(moving_to === undefined ? {} : { moving_to }),
       ...(moved_to === undefined ? {} : { moved_to }),
       ...(moved_from === undefined ? {} : { moved_from }),
