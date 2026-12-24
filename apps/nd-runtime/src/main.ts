@@ -19,6 +19,7 @@ import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-st
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { browserPortCommand } from "./browser-port.ts";
 import { sessionCarryCommand } from "./session-carry.ts";
+import { sessionCarryRestoreCommand } from "./session-carry-restore.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
@@ -90,6 +91,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   browser-port <接続の ID>                    コンテナの中で、PC の Chrome と接続する CDP の口を開く（nd ランタイムが docker exec で実行する）
   github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   session-carry <コピーの事実>                一時のコンテナの中で、再開用のコピーの中身をまとめる（nd ランタイムが docker exec で実行する）
+  session-carry-restore <受け取る分>          コンテナの中で、標準入力で受けた再開用のコピーを作業場所へ戻す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -378,6 +380,17 @@ const COMMANDS = new Map<string, Command>([
         return EXIT_USAGE;
       }
       return await sessionCarryCommand(facts, { work: "/work", relayRoot: deps.relayRoot ?? RELAY_ROOT }, io.out);
+    },
+  ],
+  [
+    "session-carry-restore",
+    async (rest, io, deps) => {
+      const [request] = rest;
+      if (request === undefined || rest.length !== 1) {
+        io.err("session-carry-restore <受け取る分の JSON> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await sessionCarryRestoreCommand(request, { work: "/work", relayRoot: deps.relayRoot ?? RELAY_ROOT }, io.stdin, io.out);
     },
   ],
   ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],
