@@ -3,7 +3,7 @@ import { IDEMPOTENCY_TTL_SECONDS, type OperationDef, withoutOnceOnly } from "@nd
 import { readRow, rowReplaceOf, writeRow } from "@nd-factory/contracts/row-codec";
 import { idempotencyCodec, idempotencyKey, type IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import type { Clock } from "./clock.ts";
-import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "./conditional-write.ts";
+import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceIfVersion, replaceRead, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row, RowKey, StoredRow } from "./db.ts";
 import type { Logger } from "./log.ts";
 
@@ -126,14 +126,7 @@ export async function claimIdempotency(db: Db, claim: IdempotencyClaimInput, clo
   // 新しい借りの行全体を、読んだ行に保存してあった version と incarnation を条件に置き換える。同時に取り直す 2 つのうち 1 つだけが勝つ
   const takeOver = async (): Promise<IdempotencyClaim> => {
     const next: IdempotencyRow = { ...leasedColumns(claim, clock), schema_version: row.schema_version, version: row.version, incarnation: row.incarnation };
-    const item = replaceIfVersion({
-      table: "idempotency",
-      item: rowReplaceOf(idempotencyCodec, raw, next) as Row,
-      version: row.version,
-      incarnation: row.incarnation,
-      expect: { version: read.stored.version, incarnation: read.stored.incarnation },
-      onConflict: "fail",
-    });
+    const item = replaceRead({ table: "idempotency", codec: idempotencyCodec, read: { row, raw, stored: read.stored }, next, onConflict: "fail" });
     const taken = await writeAtomically(db, [item], log);
     return taken.ok ? { kind: "fresh", leased: rowOf(item.item) } : { kind: "in_progress" };
   };

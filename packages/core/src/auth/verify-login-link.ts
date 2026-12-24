@@ -1,4 +1,5 @@
 import type { Id } from "../ids.ts";
+import { errorNameOf } from "../log.ts";
 import { loginOf, type AuthDeps, type CognitoLogin } from "./authenticate.ts";
 
 // つなぐログインの access token の照合（docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
@@ -46,7 +47,7 @@ export async function verifyLoginToLink(loginToken: string, expected: LinkExpect
     result = await verify(loginToken, expected, deps);
   } catch (error) {
     // 表か利用者プールの読みの失敗
-    result = { verdict: reject("unavailable"), fault: error instanceof Error ? error.name : "unknown" };
+    result = { verdict: reject("unavailable"), fault: errorNameOf(error) };
   }
   const { verdict, fault } = result;
   if (verdict.ok) {

@@ -4,7 +4,7 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import ky, { type AfterResponseHook, HTTPError, isForceRetryError, isHTTPError, isNetworkError, isTimeoutError, NetworkError, type Options, TimeoutError } from "ky";
 import type { Clock } from "./clock.ts";
 import type { Logger } from "./log.ts";
-import { classifyFailure, type FailureClass } from "./retry.ts";
+import { classifyFailure, RETRYABLE_STATUS_CODES, type FailureClass } from "./retry.ts";
 
 // 外への呼び出し。HTTP は ky、AWS は SDK の組み込みの再試行に、方針のデータの値を設定として渡すだけにし、待ちの計算を自前で持たない（決定 13・17）
 
@@ -51,7 +51,7 @@ export class InsecureUrlError extends Error {
   override name = "InsecureUrlError";
 }
 
-const RETRY_STATUS_CODES = [408, 429, 500, 502, 503, 504];
+const RETRY_STATUS_CODES = [...RETRYABLE_STATUS_CODES];
 const RETRY_AFTER_STATUS_CODES = [429, 503];
 
 // 結果へ写す応答の頭書き。ほか（set-cookie など）は運ばない
