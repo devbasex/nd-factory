@@ -27,11 +27,12 @@ function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null
     </>
   );
 }
-function ResumeProbe({ client, send, consultation }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null }) {
+type Given = Pick<Parameters<ReturnType<typeof useResume>["press"]>[0], "secret_ids" | "clouds">;
+function ResumeProbe({ client, send, consultation, given = {} }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null; given?: Given }) {
   const resume = useResume(client, send);
   return (
     <>
-      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation })} />
+      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation, ...given })} />
       {resume.dialog}
     </>
   );
@@ -133,6 +134,27 @@ describe("停止・再開・削除のボタン", () => {
     const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
     await act(async () => click(host.querySelector("button")));
     expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
+  });
+
+  // 前に渡したもの（行の secret_ids と clouds）だけを選んでおき、一覧に無いか値の無いものは送らない（#2229）
+  const ask = (secret_id: string, name: string, has_value = true) => ({ secret_id, holder: "team", name, kind: "env", delivery: "ask", has_value });
+  it.each<[string, Given, string[], object]>([
+    ["前に渡したシークレット", { secret_ids: ["sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["前に渡したクラウドの証明", { clouds: ["gcp"] }, ["Google Cloud"], { secret_ids: [], clouds: ["gcp"] }],
+    ["消えたか、ほかの置き場が優先するようになったシークレット", { secret_ids: ["sec_gone", "sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["値が無くなったシークレット", { secret_ids: ["sec_3"] }, [], { secret_ids: [], clouds: [] }],
+    ["何も渡していない", {}, [], { secret_ids: [], clouds: [] }],
+  ])("再開: 前に渡したものだけを選んでおく（%s）", async (_name, given, checked, expected) => {
+    const secrets = [ask("sec_1", "ACME_API_KEY"), ask("sec_2", "ACME_OTHER"), ask("sec_3", "ACME_EMPTY", false)];
+    const clouds = [{ cloud: "aws", delivery: "ask" }, { cloud: "gcp", delivery: "ask" }];
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} given={given} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([...document.querySelectorAll<HTMLInputElement>("dialog input:checked")].map((input) => input.closest("label")!.textContent)).toEqual(checked);
+    expect(send).not.toHaveBeenCalled();
+    click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開"));
+    expect(send.mock.calls).toEqual([[expected]]);
   });
 
   // 現状固定: 渡るものを読んでいる間に部品を外したら、読み終えても送らない（#1503 のリファクタリングの前に置く）

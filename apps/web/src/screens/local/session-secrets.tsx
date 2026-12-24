@@ -211,28 +211,31 @@ function useAlive(): { readonly current: boolean } {
   return alive;
 }
 
+/** 再開するセッション。secret_ids と clouds は、前に渡したもの */
+type ResumePlace = Place & { readonly consultation: object | null; readonly secret_ids?: readonly string[] | undefined; readonly clouds?: readonly CloudName[] | undefined };
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
-  readonly press: (container: Place & { readonly consultation: object | null }) => void;
+  readonly press: (container: ResumePlace) => void;
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出して選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
+/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出し、前に渡したものを選んだ状態で選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState<Offer | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useAlive();
-  const press = ({ consultation, ...place }: Place & { readonly consultation: object | null }) => {
+  const press = ({ consultation, secret_ids = [], clouds = [], ...place }: ResumePlace) => {
     if (consultation !== null) return send({});
     setReading(true);
     void readOffer(client, place).then((offer) => {
       if (!alive.current) return;
       setReading(false);
       if (!hasChoices(offer)) return send(offerValues(offer, new Set()));
-      setAsked(new Set());
+      // 一覧に無いか値の無いものは、残っていても offerValues が送らない
+      setAsked(new Set([...secret_ids, ...clouds]));
       setAsking(offer);
     });
   };
