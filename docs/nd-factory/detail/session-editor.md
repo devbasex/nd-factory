@@ -68,6 +68,7 @@ A を推す理由は 3 つある。使わない月の費用が 0 で、今の起
 | 1 つの包みは、開いた後で 64 MB までにする | 縮めた小さな通で、受け手に大きなメモリを取らせない |
 | 運び方の決まりに合わない通（API Gateway の誤りの知らせなど）と、知らない種類の項目は捨てる。鍵の食い違いと改ざんは、接続の誤りにする | 中継が混ぜる通や前の版の相手で止まらず、すり替えには気づく |
 | 項目の種類の番号は、エディターでは `files`（8）だけを使い、1〜7 は使い回さない。`browser`（10）は [手元の Chrome](../local-browser.md#中継に載せる形) が、`carry`（11）は [別の PC で再開したときに引き継がなかったものの一覧](../session-move.md#引き継がなかったものの知らせ) が使う | 1〜7 は code-server の通信に使っていた。前の版の相手が、別の種類と取り違えない |
+| nd ランタイムは、`carry` の要求に、接続を開いたセッションの一覧だけを同じ番号で返す。要求にはセッションを書かせず、余分な項目のある要求は `failed` で断る。答えは [PC に置いた一覧](machines.md#モジュールの構成) から作り、`docker exec` を打たない | ほかのセッションの一覧を求める手段を作らない。一覧はコンテナの外にあるので、コンテナの中のプログラムは要らない |
 | 中継の Lambda は、通の中身を開かずに相手の接続へ渡す。バイナリーのフレームは運ばない | 中身を読まないので、ログに出しようがない。両端は base64 の文字だけを送る |
 | 相手がまだつないでいない間の通は捨てる。両端は、相手の最初の通（公開鍵）を受けてから送る。相手の公開鍵の通より先に届いた中身の通は、捨てずに鍵を交わすまで待たせる | 中継に通を溜める場所を持たない。公開鍵の返しと続く中身の通も、届く順が入れ替わる |
 | 片方の接続が切れたら、中継がもう片方も切る | 片側だけ残った接続で、相手のいない通を受けない |
@@ -258,5 +259,5 @@ sequenceDiagram
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎ。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
+| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)） |
