@@ -269,11 +269,11 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
   );
 }
 
-/** 関連する資料。5 つの並びの読む資料に無い、含む Pull Request だけを出す（リリースの PR の承認は別の見出しに出す） */
+/** 関連する資料。5 つの並びの読む資料に無い、含む Pull Request だけを出す（リリースの承認は「含まれる Pull Request」のタブに出す） */
 function Related({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const pulls = approval.material?.merge?.pulls ?? [];
-  if (pulls.length === 0 || approval.gate === "release_pull") return null;
+  if (pulls.length === 0 || isRelease(approval.gate)) return null;
   return (
     <section>
       <h3>{t("screens.approvalDetail.items.pulls")}</h3>
@@ -288,13 +288,13 @@ export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approv
   return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}`, ...(path === undefined ? {} : { path }) });
 }
 
-// マージ先の文（NDF の文）から、ブランチの名前だけを取る。取れなければ文のまま出す
-const branchOf = (into: string): string => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? into;
+// マージ先の文（NDF の文）から、ブランチの名前だけを取る。マージしない承認（PR を作らないリリース）の文からは取れず、null
+const branchOf = (into: string): string | null => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? null;
 
-// 先頭のコミットを置くリポジトリ（owner/name）。Pull Request の URL か、最初の課題から取る
-export function repositoryOf({ pull_request: pr, issues }: Approval): string | null {
+// 承認のリポジトリ（owner/name）。Pull Request の URL、最初の課題、承認の置き場の順に取る
+export function repositoryOf({ pull_request: pr, issues, place }: Approval): string | null {
   const [, repo] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(pr?.url ?? "") ?? [];
-  return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null);
+  return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null) ?? place?.repository ?? null;
 }
 
 // マージ先と先頭のコミットを 1 行に出す。SHA は 7 字に縮め、全体は title で読める
@@ -303,6 +303,7 @@ function MergeLine({ approval }: { approval: Approval }) {
   const merge = approval.material?.merge ?? null;
   if (merge === null || (merge.into === null && merge.head === null)) return null;
   const repository = repositoryOf(approval);
+  const branch = merge.into === null ? null : branchOf(merge.into);
   const head =
     merge.head === null ? null : repository === null ? (
       <code title={merge.head}>{merge.head.slice(0, 7)}</code>
@@ -313,7 +314,7 @@ function MergeLine({ approval }: { approval: Approval }) {
     );
   return (
     <p data-part="merge-line">
-      {merge.into === null ? null : t("screens.approvalDetail.items.intoBranch", { branch: branchOf(merge.into) })}
+      {branch === null ? merge.into : t("screens.approvalDetail.items.intoBranch", { branch })}
       {merge.into === null || head === null ? null : " · "}
       {head}
     </p>
@@ -327,6 +328,7 @@ function Overview({ approval }: { approval: Approval }) {
   // 中身を持つ項目だけを出す。無ければ出さない
   const target = [
     ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
+    ...(material?.unreleased === undefined ? [] : [{ name: t("screens.approvalDetail.items.unreleased"), value: <RefText text={material.unreleased} /> }]),
     ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <RefText text={merge.reask} /> }]),
     ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: <RefText text={material.on_github} /> }]),
   ];
@@ -354,7 +356,7 @@ function Overview({ approval }: { approval: Approval }) {
       )}
       {isRelease(gate) ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
       <Unverified material={material} />
-      {gate === "release_pull" ? <DeploysChecked material={material} /> : null}
+      {isRelease(gate) ? <DeploysChecked material={material} /> : null}
       <section>
         <h3>{t("screens.approvalDetail.items.rollback")}</h3>
         <ToldItem name="rollback" told={material?.rollback}>
@@ -611,8 +613,8 @@ export function Material({ approval }: { approval: Approval }) {
   const relayed = approval.relay !== null;
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
-      {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリ */}
-      <GithubRepoContext value={repositoryOf(approval) ?? approval.place?.repository ?? null}>
+      {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリになる */}
+      <GithubRepoContext value={repositoryOf(approval)}>
       {approval.material?.verify !== undefined ? (
         <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
       ) : approval.material?.ask !== undefined ? (

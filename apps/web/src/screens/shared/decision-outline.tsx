@@ -342,7 +342,7 @@ export function outlineOf(
   t: Translator,
   titled = false,
 ): Outline {
-  const repo = repositoryOf(approval) ?? approval.place?.repository ?? null;
+  const repo = repositoryOf(approval);
   const { relay } = approval;
   const body: Omit<Outline, "heading"> =
     relay === null
@@ -438,7 +438,7 @@ export function DecisionOutline({
   const ask = relay === null ? (approval.material?.ask ?? null) : null;
   return (
     <GithubRepoContext
-      value={repositoryOf(approval) ?? approval.place?.repository ?? null}
+      value={repositoryOf(approval)}
     >
       <section
         data-part="outline"

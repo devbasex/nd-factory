@@ -298,6 +298,51 @@ test("リリースの PR の承認は、推奨と読む資料（PR のタイト�
   expect(await overflowingLabels(page)).toEqual([]);
 });
 
+test("PR を作らないリリースの承認は、バージョン・コミット・まだ出さない変更・推奨を先に出し、多くの含む PR はタブに分け、同じ文のリスクを 1 行にまとめる（#2306）", async ({ page }) => {
+  const base = RELEASE_PULL["material"] as { merge: { head: string } };
+  const { head } = base.merge;
+  const numbers = Array.from({ length: 98 }, (_, index) => 101 + index);
+  const unreleased = "main の先頭 fedcba987654 は選んだコミットより進んでいて、まだ出さない変更は PR 2 件（コミット 3 件）";
+  const title = `バージョン 2026.12.24-1225（コミット ${head.slice(0, 7)}）を本番へ出すか`;
+  const release: Row = {
+    ...RELEASE_PULL,
+    gate: "release",
+    title,
+    pull_request: null,
+    pull_titles: numbers.map((number) => ({ number, title: `作り物の変更 ${number}` })),
+    material: {
+      ...base,
+      version: "2026.12.24-1225",
+      unreleased,
+      merge: {
+        ...base.merge,
+        pulls: numbers.map((number) => `https://github.com/acme/api/pull/${number}`),
+        into: `承認すると ${head.slice(0, 12)} に sample--v2026.12.24-1225 のタグと GitHub Release を作り、本番へ反映され得る`,
+        risks: numbers.map((number) => `#${number}: 検証環境のデプロイの記録が無い`),
+      },
+    },
+  };
+  await open(page, worldOf(release), `${SESSION}?panel=approval&id=${String(release["approval_id"])}`);
+  const material = panel(page).locator("[data-material]");
+  await expect(panel(page)).toContainText(title);
+  await expect(panel(page).locator('[data-outline="recommendation"]')).toContainText("承認してよい");
+  const line = material.locator('[data-part="merge-line"]');
+  await expect(line).toHaveText(`承認すると ${head.slice(0, 12)} に sample--v2026.12.24-1225 のタグと GitHub Release を作り、本番へ反映され得る · ${head.slice(0, 7)}`);
+  await expect(line.getByRole("link")).toHaveAttribute("href", `https://github.com/acme/api/commit/${head}`);
+  await expect(material.locator(".nd-decide")).toContainText("2026.12.24-1225");
+  await expect(material.locator(".nd-decide")).toContainText(`まだ出さない変更${unreleased}`);
+  // 概要には 98 件の PR も、同じ文のリスクの行も並べない
+  await expect(material.locator('a[href*="/pull/"]')).toHaveCount(0);
+  await expect(material.locator('[data-risk-count="98"] summary')).toHaveText("検証環境のデプロイの記録が無い（98 件）");
+  await expect(material.locator('[data-risk-count="98"] details li').first()).toBeHidden();
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await button(page, "含まれる Pull Request 98").click();
+  await expect(material.locator('[data-tab="pulls"] li')).toHaveCount(98);
+  await expect(material.locator('[data-tab="pulls"] a').first()).toHaveText("#101 作り物の変更 101");
+  await expect(button(page, "承認")).toBeInViewport();
+});
+
 // 承認の区分は設計の承認とリリースの承認の 2 つで、区分に当たらない質問は承認と呼ばず区分を出さない（#1252）
 const ASK = GETS.find((row) => row["gate"] === "ask")!;
 const CATEGORY_CASES: { detail: Row; badge: string; category: string | null }[] = [

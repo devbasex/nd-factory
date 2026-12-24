@@ -32940,6 +32940,11 @@
                             "maxLength": 2000
                           },
 
+                          "unreleased": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+
                           "behavior_change": {
                             "oneOf": [
                               {
