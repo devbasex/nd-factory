@@ -25587,6 +25587,10 @@
                     "type": "boolean"
                   },
 
+                  "session_move": {
+                    "type": "boolean"
+                  },
+
                   "quota_state": {
                     "type": "string",
                     "enum": [
@@ -26138,6 +26142,7 @@
                   "min_runtime_version",
                   "cloud_tokens",
                   "handoff",
+                  "session_move",
                   "quota_state",
                   "stored_bytes_30d",
                   "max_stored_bytes",
@@ -32549,6 +32554,52 @@
                     "required": [
                       "unpushed",
                       "runs"
+                    ],
+                    "additionalProperties": false
+                  },
+
+                  "moving_to": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+
+                  "moved_to": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+
+                  "moved_from": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+
+                  "carry": {
+                    "type": "object",
+                    "properties": {
+                      "expires_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "recipients": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        }
+                      },
+                      "omitted": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "expires_at",
+                      "recipients",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   },

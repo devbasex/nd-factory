@@ -11,6 +11,9 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
+import type { SessionFeed } from "./session-feed.ts";
+import { MOVE_BLOCK_KEYS } from "./session-move.ts";
+import { MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
 import { useGive, useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
@@ -121,6 +124,12 @@ export type SessionControl = {
   forceNow: () => void;
   // 止める支度を取りやめ、動かし続ける（止める途中だけ）
   cancel: () => void;
+  // 別の PC で再開する操作（session-move-view.tsx）。選ばせない口と、フィーチャートグル session_move が Off の間は null
+  move: SessionMove | null;
+  // PC を指して再開する。null は元の PC
+  resumeOn: (machineId: string | null) => void;
+  // 移すのを取りやめる
+  cancelMove: () => void;
   confirm: () => void;
   close: () => void;
 };
@@ -134,16 +143,19 @@ type ControlSource<R extends "R2" | "R17"> = {
   teamId: string | null;
   returnTo: string;
   reload: () => void;
+  // 渡すと、再開する PC を選ばせる（会話のページだけ）
+  feed?: SessionFeed;
 };
 
 /** 停止・再開・削除の口。フロントから始めたセッションでなければ null */
-export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload }: ControlSource<R>): SessionControl | null {
+export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload, feed }: ControlSource<R>): SessionControl | null {
   const navigate = useNavigate();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
   const [asking, setAsking] = useState<SessionControl["asking"]>(null);
   const online = io.online();
   // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
   const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
+  const move = useSessionMove(feed ?? null, container, teamId, online);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
   // 準備の段階と失敗の直し方は準備のページが出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
@@ -162,10 +174,18 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   );
   if (container === null) return null;
   const restarting = isRestarting(container);
+  const resumeOn = (machineId: string | null) => {
+    if (machineId === null) return resume.press(container);
+    // 渡すシークレットとクラウドは、省いて今の組を写させる。会話のページに残り、段階を出す
+    setSent({ at: container.updated_at, kind: "resume" });
+    action.run("session_containers.resume", { to_machine_id: machineId }, { ids }, "local.move.sent");
+  };
+  const target = move?.chosen?.isSource === false ? move.chosen : null;
 
   return {
     container,
-    kinds: kindsOfContainer(container),
+    // 移している間は、取りやめるまでほかの操作を受けない
+    kinds: move?.phase?.kind === "moving" ? [] : kindsOfContainer(container),
     action,
     moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,
@@ -173,9 +193,18 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     resumeDialog: resume.dialog,
     giving: give.reading,
     giveDialog: give.dialog,
-    block: (kind) => controlBlock(kind, { online, machine, teamId }),
+    block: (kind) => {
+      if (kind !== "resume" || target === null || !online) return controlBlock(kind, { online, machine, teamId });
+      return target.block === null ? null : MOVE_BLOCK_KEYS[target.block];
+    },
+    move,
+    resumeOn,
+    cancelMove: () => {
+      setSent({ at: container.updated_at, kind: "stop" });
+      action.run("session_containers.stop", {}, { ids }, "local.move.cancelled");
+    },
     press: (kind, force = false) => {
-      if (kind === "resume") resume.press(container);
+      if (kind === "resume") resumeOn(target?.machine.machine_id ?? null);
       else if (kind === "give") give.press(container);
       else if (kind === "delete") setAsking({ kind, unsaved: container.unsaved, force });
       else send(kind, force);
@@ -301,6 +330,7 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           {t(LABELS[kind])}
         </Button>
       ))}
+      {kinds.includes("resume") && control.move !== null ? <MovePicker move={control.move} disabled={isBusy(control)} /> : null}
       {reasons.length === 0 ? null : (
         <span className="nd-note" id={note} data-part="control-block">
           {reasons.map((reason) => t(reason)).join(" ・ ")}
@@ -411,16 +441,18 @@ function PrepNotes({ control }: { control: SessionControl }) {
   );
 }
 
-/** 再起動の途中か、再起動を取りやめた後か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
-export const isRestartNoticed = ({ container }: SessionControl): boolean => isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
+/** 再起動の途中か、再起動を取りやめた後か、別の PC で再開する途中・失敗・移した後か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
+export const isProgressDocked = ({ container, move }: SessionControl): boolean => (move !== null && move.phase !== null) || isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
 
 /** 途中であること・待っている理由・支度の操作・失敗の直し方 */
 export function ProgressNotices({ control }: { control: SessionControl }) {
   const { t } = useI18n();
   const { container } = control;
   const progress = progressOf(container);
+  const { move } = control;
   return (
     <>
+      {move === null ? null : <MoveNotice move={move} disabled={isBusy(control) || !control.online} onCancel={control.cancelMove} onResume={control.resumeOn} sourceBlocked={move.choices.some((c) => c.isSource && c.block !== null)} />}
       {progress === undefined ? null : (
         <div data-part="control-progress">
           <WorkingNote label={t(progress)} />
@@ -433,7 +465,8 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
       ) : null}
       {control.prep === null ? null : <PrepNotes control={control} />}
       {/* 再起動を取りやめたときと、再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
-      {PROBLEM_STATES.includes(container.state) && container.problem !== null ? (
+      {/* 別の PC での再開に失敗した理由は、MoveNotice が次の操作と一緒に出す */}
+      {PROBLEM_STATES.includes(container.state) && container.problem !== null && move?.phase?.kind !== "failed" ? (
         <div role="alert" data-part="control-problem" data-code={container.problem.code}>
           <p>{t(reasonKey(container.problem.code))}</p>
           {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}

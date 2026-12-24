@@ -15,7 +15,7 @@ const carriedColumns = ({ session_id, project_id, repository, branch, name, shor
 type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds">;
 
 /**
- * 移す準備を始める書き込み。元の行に印を付け、移す先に始める指示を持つ行を作る。before は移す先に残る移動済みの行（前に移してきたことがある）で、置き換える。
+ * 移す準備を始める書き込み。元の行に印を付けて前の失敗の理由を消し、移す先に始める指示を持つ行を作る。before は移す先に残る移動済みの行（前に移してきたことがある）で、置き換える。
  * 世代は、移す先の PC が前に受けた指示より必ず新しくする
  */
 export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow, "machine_id">, before: SessionContainerRow | undefined, given: Given, now: string): { readonly row: Pick<SessionContainerRow, "session_id" | "state">; readonly writes: readonly TransactItem[] } {
@@ -37,7 +37,7 @@ export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow,
     updated_at: now,
   };
   const put = putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "state_mismatch" });
-  return { row, writes: [patched(source, { moving_to: target.machine_id }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version) }] };
+  return { row, writes: [patched(source, { moving_to: target.machine_id, problem: null }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version) }] };
 }
 
 /** この行へ移す準備の途中なら、元の行。移していないか、もう動かしてよい行に替わったか、取りやめていれば null */

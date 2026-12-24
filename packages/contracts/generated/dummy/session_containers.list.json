@@ -171,6 +171,81 @@
         }
       ],
       "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e406",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "branch": null,
+          "name": null,
+          "short_id": 22,
+          "repository_facts": null,
+          "consultation": null,
+          "continued_run": null,
+          "dismissed_runs": [],
+          "dismissed_items": [],
+          "state": "stopped",
+          "step": null,
+          "problem": null,
+          "unsaved": null,
+          "created_at": "2026-01-02T23:00:00.000Z",
+          "updated_at": "2026-01-02T23:59:00.000Z",
+          "carry": {
+            "expires_at": "2026-01-05T23:59:00.000Z",
+            "recipients": [
+              "mch_01935b4e-7c2a-7d10-8f3e-00000000e202"
+            ],
+            "omitted": 3
+          }
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e407",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "branch": null,
+          "name": null,
+          "short_id": 23,
+          "repository_facts": null,
+          "consultation": null,
+          "continued_run": null,
+          "dismissed_runs": [],
+          "dismissed_items": [],
+          "state": "moved",
+          "step": null,
+          "problem": null,
+          "unsaved": null,
+          "created_at": "2026-01-02T23:00:00.000Z",
+          "updated_at": "2026-01-02T23:59:00.000Z",
+          "moved_to": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202"
+        },
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e407",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "repository": "acme/web",
+          "branch": null,
+          "name": null,
+          "short_id": 23,
+          "repository_facts": null,
+          "consultation": null,
+          "continued_run": null,
+          "dismissed_runs": [],
+          "dismissed_items": [],
+          "state": "running",
+          "step": null,
+          "problem": null,
+          "unsaved": null,
+          "created_at": "2026-01-02T23:00:00.000Z",
+          "updated_at": "2026-01-02T23:59:00.000Z",
+          "moved_from": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201"
+        }
+      ],
+      "next_cursor": null
     }
   ],
   "failures": [
