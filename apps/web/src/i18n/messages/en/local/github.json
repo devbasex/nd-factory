@@ -33,6 +33,7 @@
       "issueRow": "Issue for {{repository}}: {{title}}",
       "commentRow": "Comment on {{repository}} #{{number}}",
       "check": "Check on GitHub",
+      "unsentBody": "Body that was to be posted",
       "posted": "It was posted",
       "postedLabel": "It was posted: {{name}}",
       "notPosted": "It was not posted",
@@ -54,9 +55,9 @@
         "unknown": "Not sure if posted"
       },
       "problems": {
-        "repository_changed": "Not posted, because the repository or its visibility changed after you read it. Ask the AI again",
-        "failed": "GitHub did not accept it. Check the permissions of the GitHub account on the PC, then ask the AI again",
-        "unknown": "Could not confirm whether it was posted. Open the link below and choose whether it is on GitHub. It is not posted again until you choose"
+        "repository_changed": "Not posted, because the repository or its visibility changed after you read it. Check the destination, then ask the AI again",
+        "failed": "GitHub did not accept it. Check the destination and the permissions of the GitHub account on the PC, then ask the AI again",
+        "unknown": "Could not confirm whether it was posted. Look on GitHub and choose whether it was posted. It is not posted again until you choose"
       }
     }
   }

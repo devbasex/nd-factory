@@ -203,6 +203,10 @@ textarea {
   border-radius: var(--radius-base);
   padding: var(--space-2) var(--space-3);
 }
+/* 文の中のリンクは、リンクの色だと暗いテーマで地の色と見分けにくいので、文の色と下線で出す */
+.nd-error > .nd-inline {
+  color: inherit;
+}
 .nd-banner {
   display: flex;
   flex-wrap: wrap;
