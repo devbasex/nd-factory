@@ -81,6 +81,16 @@
       "ok": false,
       "status": 409,
       "reason": "runtime_outdated"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "session_containers_full"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
     }
   ],
   "byRole": null,

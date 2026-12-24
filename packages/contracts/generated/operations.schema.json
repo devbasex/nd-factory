@@ -35042,6 +35042,10 @@
             ]
           }
         },
+        "to_machine_id": {
+          "type": "string",
+          "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
         "machine_id": {
           "type": "string",
           "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -35494,6 +35498,64 @@
                 "reason": {
                   "type": "string",
                   "const": "runtime_outdated"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "session_containers_full"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "feature_disabled"
                 },
                 "fields": {
                   "type": "array",
@@ -60010,6 +60072,14 @@
     },
 
     "machine.session_handoffs.get.result": {
+      "not": {}
+    },
+
+    "machine.session_carries.claim.item": {
+      "not": {}
+    },
+
+    "machine.session_carries.claim.result": {
       "not": {}
     },
 

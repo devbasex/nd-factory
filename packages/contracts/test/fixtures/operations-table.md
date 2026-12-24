@@ -205,6 +205,7 @@
 | `/v1/machine/cloud_tokens/list` |
 | `/v1/machine/session_handoffs/create` |
 | `/v1/machine/session_handoffs/get` |
+| `/v1/machine/session_carries/claim` |
 | `/v1/machine/consultation_diffs/create` |
 | `/v1/machine/secret_scans/list` |
 | `/v1/machine/secret_scans/update` |
@@ -264,6 +265,7 @@
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
+| F30 の別の PC で再開するときに、起こしてよいかを確かめるルート `/v1/machine/session_carries/claim` | #2256 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

@@ -141,6 +141,7 @@ const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
 const { self: selfMessage } = ownedBy("#1983");
 const { self: selfBackup } = ownedBy("#2119");
+const { self: selfCarry } = ownedBy("#2256");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -169,6 +170,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
+  // 起こす直前に、このマシンで動かしてよいかを確かめる。別の PC から移す準備の途中なら、同じトランザクションで元の PC の行を移動済みにする
+  selfCarry("machine", "machine.session_carries.claim", "write", { auditKeys: ["machine_id", "session_id"] }),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
@@ -633,6 +636,11 @@ export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
 // closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
 export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// Claude Code を起こす直前の確かめ（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。closed は、今の世代の始める指示でないか、移すのを取りやめたもの。
+// closed か、答えが届かなければ起こさない。このマシンに無いセッションは 404 not_found
+export const sessionCarryClaimRequest = z.strictObject(containerIdent);
+export const sessionCarryClaimResponse = z.strictObject({ result: z.enum(["granted", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 // 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
 export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });
