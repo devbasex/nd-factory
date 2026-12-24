@@ -88,7 +88,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 
 ### チケットの管理先
 
-リポジトリのチケットは、GitHub の Issue か Redmine にある（NDF の `.ndf/project.json` の `issues.primary`）。Redmine の番号を GitHub の Issue の番号として扱うと、同じ番号の無関係な題とリンクが出る。そのため、題と状態の読み先と、フロントのリンクの行き先を、リポジトリごとの管理先で決める。主リポジトリとサブリポジトリで管理先が違ってもよい。
+リポジトリのチケットは、GitHub の Issue か Redmine にある（NDF の `.ndf/project.json` の `issues.primary`）。Redmine の番号を GitHub の Issue の番号として扱うと、同じ番号の無関係な題とリンクが出る。そのため、題と状態の読み先と、フロントのリンクの行き先を、リポジトリごとの管理先で決める。主リポジトリとサブリポジトリで管理先が違ってもよい。取り次ぎの資料での扱いは [取り次ぎの資料の並び](decisions.md#取り次ぎの資料の並び) にある。
 
 - **nd ランタイムが、読み取りのたびに clone の `.ndf/project.json` をコンテナの中で読む**。`issues.primary` が `redmine` なら管理先を Redmine とし、`issues.redmine.url` を添えて送る。設定が無い・読めない・ほかの値なら、NDF と同じく GitHub とみなして項目を付けない。NDF 12.10.0 の `ndf supervisor --status` と `ndf run --status` は管理先を返さないので、設定から読む。コンテナの中でコマンドを打てなければ、GitHub と取り違えないよう、その回のキューを送らず、`tracker:<理由>` をログに残す
 - **URL は `https:` か `http:` で、資格情報・`?`・`#` を持たないものだけを送る**。無いか形が外れていれば null にし、フロントは番号をリンクにしない。URL はリポジトリに置かれ、公開してよいときだけ書く値なので、伏せない

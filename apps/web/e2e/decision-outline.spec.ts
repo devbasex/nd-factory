@@ -180,11 +180,12 @@ test("Pull Request とコミットの資料は、題・変わるファイルと�
   await readable(page, detail, item, String((item["relay"] as Row)["decide"]));
 });
 
-test("長い抜粋は初めの数行だけを出して続きを折り畳み、中身を取れなかった資料は、そのこととリンクを出す（#1506）", async ({ page }) => {
+test("長い抜粋は初めの数行だけを出して続きを折り畳み、中身を取れなかった資料は、そのこととリンクを出す（#1506）。リンクの無いもの（Redmine のチケット）は、GitHub へリンクしない（#2358）", async ({ page }) => {
   const lines = Array.from({ length: 24 }, (_, i) => `条件 ${String(i + 1)} 行目`);
   const item = withEvidence([
     evidenceOf("Issue #40", "issues/40", { kind: "issue", title: "環境を足す" }, { excerpt: lines.join("\n"), clipped: true }),
     evidenceOf("Issue #41", "issues/41", { kind: "unavailable" }),
+    evidenceOf("チケット #42", "issues/42", { kind: "unavailable" }, { ref: "acme/api#42", url: null }),
   ]);
   const detail = await open(page, item);
   const documents = detail.locator('[data-outline="documents"] > ol > li');
@@ -196,6 +197,8 @@ test("長い抜粋は初めの数行だけを出して続きを折り畳み、�
   await expect(documents.nth(1).locator('[data-content="unavailable"]')).toContainText("中身を取得できませんでした");
   await expect(documents.nth(1).locator("a")).toHaveAttribute("href", "https://github.com/acme/api/issues/41");
   await expect(documents.nth(1).locator(".nd-excerpt")).toHaveCount(0);
+  await expect(documents.nth(2).locator('[data-content="unavailable"]')).toHaveText("中身を取得できませんでした");
+  await expect(documents.nth(2).locator("a")).toHaveCount(0);
   await readable(page, detail, item, String((item["relay"] as Row)["decide"]));
 });
 
