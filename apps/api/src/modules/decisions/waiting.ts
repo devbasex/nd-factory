@@ -41,7 +41,7 @@ export async function openApprovals(db: Db, machineId: string): Promise<Open[]> 
 
 /**
  * マシンのコンテナごとの、待っている依頼が変わると変わる値を引く関数。フロントが 5 秒ごとに読む一覧に添えるので、GitHub を読まない。
- * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、答えられるようになって知らせた）ときと、捌く期限を過ぎて人へ出たときに変わる
+ * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、通知の行を作った）ときと、捌く期限を過ぎて人へ出たときに変わる
  */
 export async function approvalMarksOf(db: Db, machineId: string, nowMs: number): Promise<(containerId: string) => string> {
   const waiting = (await openApprovals(db, machineId)).flatMap(({ open, approval }) => (approval !== null && stateOf(approval.row) === "waiting" ? [{ containerId: open.row.container_id, facts: [approval.row.approval_id, approval.row.version, isHeld(approval.row, nowMs)] }] : []));

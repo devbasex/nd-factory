@@ -24,7 +24,7 @@ describe("URL が指すパネル", () => {
     [`${A}?panel=verification&id=v1`, "waiting"],
     ["/approvals", null],
     ["/approvals?item=approval%3Aa1", "waiting"],
-    [`${A}?panel=editor&path=README.md`, "editor:mch_1/dev-0"],
+    [`${A}?panel=editor&path=README.md`, "editor:dev-0"],
     [A, null],
     ["/settings", null],
   ] as const)("%s は %s", (path, kind) => {
@@ -111,16 +111,22 @@ describe("エディターの場所", () => {
 
   it("セッションのコンテナごとに 1 つ開き、別のセッションの会話かエディターを開いても、前のエディターは開いた会話のまま残る", () => {
     const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor&wide=1`);
-    expect(places.url).toBe("editor:mch_1/dev-1");
+    expect(places.url).toBe("editor:dev-1");
     expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([
-      ["editor:mch_1/dev-0", `${A}?panel=editor`],
-      ["editor:mch_1/dev-1", `${C}?panel=editor&wide=1`],
+      ["editor:dev-0", `${A}?panel=editor`],
+      ["editor:dev-1", `${C}?panel=editor&wide=1`],
     ]);
+  });
+
+  it("別の PC へ移したセッションのエディターは、元の PC の会話から開いたものと入れ替わり、2 つにならない", () => {
+    const moved = `${A.replace("mch_1", "mch_2")}?panel=editor`;
+    const places = visit(`${A}?panel=editor`, moved);
+    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([["editor:dev-0", moved]]);
   });
 
   it("会話を閉じると、その会話のエディターだけを閉じる", () => {
     const places = withoutSession(visit(`${A}?panel=editor`, `${C}?panel=editor`), A, C);
-    expect(openDocks(places).map(({ id }) => id)).toEqual(["editor:mch_1/dev-1"]);
+    expect(openDocks(places).map(({ id }) => id)).toEqual(["editor:dev-1"]);
   });
 });
 

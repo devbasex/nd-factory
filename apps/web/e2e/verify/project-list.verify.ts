@@ -1,5 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { z } from "zod";
+import { openProjectList, projectsPane } from "../support/projects-page.ts";
 import { assertVerifyName, Evidence, verifyName } from "./evidence.ts";
 import { LOGIN_ENV, readVerifyLogin } from "./login.ts";
 import { withVerifySession } from "./session.ts";
@@ -10,8 +11,6 @@ import { withVerifySession } from "./session.ts";
 // 証拠（スクリーンショットと API の応答）は VERIFY_EVIDENCE_DIR（無ければ一時の場所）に置き、場所を出す
 
 const teamsSchema = z.tuple([z.object({ ok: z.literal(true), items: z.array(z.object({ team_id: z.string(), my_role: z.string() })) })]);
-
-const pane = (page: Page) => page.locator('main [data-item="projects"] .nd-settings-body');
 
 test("#970 プロジェクトを作ると、再読み込みせずに一覧へ出る", async () => {
   const login = await readVerifyLogin(process.env);
@@ -31,29 +30,29 @@ test("#970 プロジェクトを作ると、再読み込みせずに一覧へ出
     expect(items[0]!.my_role).toBe("owner");
     const teamId = items[0]!.team_id;
 
-    await page.goto(`${login.url}/t/${teamId}?item=projects`);
-    await expect(pane(page).locator('[data-opens="new"]')).toBeVisible();
+    const pane = projectsPane(page);
+    const list = await openProjectList(page, teamId, login.url);
     // 再読み込みをすると消える印
     await page.evaluate(() => void Object.assign(window, { ndVerifyNoReload: true }));
     await evidence.screenshot(page, "before-list");
 
     const name = verifyName("970", Date.now());
-    await pane(page).locator('[data-opens="new"]').click();
-    await pane(page).locator('[data-state="rows"] input:not([type])').fill(name);
-    await pane(page).locator('[data-candidate] input[type="radio"]').first().check();
-    await pane(page).getByRole("button", { name: "作成", exact: true }).click();
-    await expect(page).toHaveURL((url) => url.searchParams.has("project"));
-    const projectId = new URL(page.url()).searchParams.get("project")!;
+    await list.locator(`[data-opens="new-${teamId}"]`).click();
+    await pane.getByLabel("名前", { exact: true }).fill(name);
+    await pane.locator('[data-candidate] input[type="radio"]:enabled').first().check();
+    await pane.getByRole("button", { name: "作成", exact: true }).click();
+    await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
+    const projectId = new URL(page.url()).pathname.split("/")[2]!;
 
-    await pane(page).locator('[data-part="back-to-list"]').click();
-    await expect(pane(page).locator(`[data-project="${projectId}"]`)).toContainText(name);
+    await pane.locator('[data-part="back-to-list"]').click();
+    await expect(list.locator(`[data-project="${projectId}"]`)).toContainText(name);
     expect(await page.evaluate(() => (window as { ndVerifyNoReload?: boolean }).ndVerifyNoReload), "再読み込みをしていない").toBe(true);
     await evidence.screenshot(page, "after-list");
 
     // 後片付け。接頭辞の付いた、この確かめで作ったものだけをアーカイブする
     assertVerifyName(name);
-    await pane(page).locator(`[data-opens="${projectId}"]`).click();
-    await page.locator('main [data-section="danger"]').getByRole("button", { name: "永久にアーカイブ", exact: true }).click();
+    await pane.locator(`[data-opens="${projectId}"]`).click();
+    await pane.locator('[data-section="danger"]').getByRole("button", { name: "永久にアーカイブ", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel(/確認のため/).fill(name);
     await dialog.getByRole("button", { name: "永久にアーカイブ", exact: true }).click();

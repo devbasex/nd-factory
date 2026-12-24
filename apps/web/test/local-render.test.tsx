@@ -632,7 +632,7 @@ describe("画像", () => {
 });
 
 describe("サブエージェントのカード", () => {
-  const row: LocalSessionRow = { container_id: "c", session_id: "s", agent_id: "a1", parent_file_id: null, tool_use_id: "toolu_1" };
+  const row: LocalSessionRow = { machine_id: "m", container_id: "c", session_id: "s", agent_id: "a1", parent_file_id: null, tool_use_id: "toolu_1" };
   const inner: DisplayUnit[] = [
     human("サブの依頼"),
     assistant({ type: "text", text: "調べた" }, toolUse("Bash", { command: "ls" })),

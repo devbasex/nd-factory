@@ -132,9 +132,9 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
 }
 
 /** その種類の、そのセッションを指すタブ。エディターの id はコンテナ、会話の id はその会話まで持つ */
-const tabOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"][data-layout-panel*="/${container}"])`);
+const tabOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
 /** そのタブのあるペイン */
-const paneOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"][data-layout-panel*="/${container}"])`);
+const paneOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
 
 /** セッションの一覧から、もう 1 つのセッションの会話を開く */
 async function openOther(page: Page): Promise<void> {

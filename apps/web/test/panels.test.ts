@@ -65,9 +65,9 @@ describe("チャットのタブの id", () => {
     expect(isPanelOf("document", "document:prj_1?doc=doc_1")).toBe(true);
     expect(isPanelOf("document", "document")).toBe(false);
     expect(isPanelOf("progress", "chat:mch_1/dev-0/organizer-1")).toBe(false);
-    expect(isPanelOf("editor", editorPanelId({ machine_id: "mch_1", container_id: "dev-0" }))).toBe(true);
+    expect(isPanelOf("editor", editorPanelId({ container_id: "dev-0" }))).toBe(true);
     // フロント全体で 1 つだったときに覚えた配置も捨てない
     expect(isPanelOf("editor", "editor")).toBe(true);
-    expect(isPanelOf("editor", "editor:mch_1")).toBe(false);
+    expect(isPanelOf("editor", "editor:mch_1/dev-0")).toBe(false);
   });
 });

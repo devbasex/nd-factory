@@ -23,6 +23,8 @@ export type SystemMessage = {
   detail?: ReactNode;
   /** ほかの所が同じことを言っている間は真。出さないが、直ったとはみなさない */
   quiet?: boolean;
+  /** ほかの出どころの同じ出来事とまとめて出すメッセージの ID。まとめを出し終えたら、これも単独では出さない */
+  group?: string;
 };
 
 export const messageId = ({ scope, kind }: Pick<SystemMessage, "scope" | "kind">): string => `${scope}/${kind}`;
@@ -82,7 +84,8 @@ export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "s
       const settled = Object.keys(marks).filter((id) => scopes.some((scope) => id.startsWith(`${scope}/`)) && !ids.has(id));
       if (settled.length > 0) save(Object.fromEntries(Object.entries(marks).filter(([id]) => !settled.includes(id))));
       const wasShown = (message: SystemMessage) => current.some((one) => messageId(one) === messageId(message) && one.mark === message.mark);
-      const fresh = messages.filter((message) => message.quiet !== true && (wasShown(message) || marks[messageId(message)] !== message.mark));
+      const groupDone = ({ group }: SystemMessage) => group !== undefined && marks[group] !== undefined;
+      const fresh = messages.filter((message) => message.quiet !== true && !groupDone(message) && (wasShown(message) || marks[messageId(message)] !== message.mark));
       // 出ているものの順を変えず、新しいものを後ろに足す
       const kept = current.flatMap((one) => (scopes.includes(one.scope) ? fresh.filter((message) => messageId(message) === messageId(one)) : [one]));
       show([...kept, ...fresh.filter((message) => !kept.includes(message))]);

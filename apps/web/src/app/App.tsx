@@ -26,13 +26,13 @@ import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { isWaitingList } from "../screens/frame/dock-places.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
-import { currentPlaceOf } from "../screens/local/session-chain.ts";
+import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
 import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { isSameTalk } from "../screens/frame/session-tabs.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf, sessionPath } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -650,10 +650,10 @@ const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: 
 const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => (feed.teams?.some((team) => team.team_id === teamId) === true ? teamId : null);
 
 // 枠の一覧と帯の読み出し。サインインのページを開いている間は置かず、読まない
-function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
+function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; followsMoves: boolean; onFeed: (feed: SessionFeed) => void }) {
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const io = useScreenIo(deps, state);
-  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects });
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, followsMoves });
   useEffect(() => onFeed(feed), [feed, onFeed]);
   return null;
 }
@@ -726,7 +726,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   };
   // 会話のペインで見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
-  const currentOf = (ids: SessionIds) => currentPlaceOf(feed.rows, ids);
+  const currentOf = (ids: SessionIds) => currentPlaceIn(feed, ids);
+  // 元の PC の会話の URL は、別の PC で再開した先の会話へ移す
+  const given = openConversationOf(route.id, params);
+  const current = given === null ? null : currentOf(given);
   // 会話のペインで見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
   // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない。
@@ -814,7 +817,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
-        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
         linksKnown: feed.kind !== "loading",
         hasDraft: (ids) => hasKeptDraft(window.sessionStorage, selfIdOf(state), conversationKey(ids)),
@@ -839,6 +842,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     </AppFrame>
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
     <ToastStack />
+    {current === null || current.machine_id === given?.machine_id ? null : <Navigate to={`${sessionPath(current)}${search}`} replace state={visit} />}
     </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
@@ -994,7 +998,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         <DeviceProblemContext value={deviceProblem}>
         <FrameSourceContext value={frameSource}>
           <LinkContext value={linkLogin}>
-            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
+            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>

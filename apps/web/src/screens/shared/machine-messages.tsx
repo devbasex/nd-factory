@@ -4,9 +4,9 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
-import { type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
+import { messageId, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
-import { updateMessage } from "./runtime-update.tsx";
+import { UPDATE_GROUP_SCOPE, updateGroups, updateMessage } from "./runtime-update.tsx";
 
 // 会話を開いた PC の知らせを、システムメッセージとして出す（docs/nd-factory/detail/local-conversation.md の「読むページの決まり」）。
 // 会話のページは、どの PC を見ているかだけを伝え、値は枠の一覧（machines.list）から読む。ページを移っても、出したままにするためである
@@ -61,7 +61,8 @@ export function MachineMessages({ machines, current, watched, client, io, reload
   const store = useContext(SystemMessagesContext);
   const messages = useMemo(() => {
     const { t, locale, timeZone } = i18n;
-    return machines.flatMap((machine): SystemMessage[] => {
+    const groups = updateGroups(machines, (id) => watched.has(id), i18n);
+    const own = machines.flatMap((machine): SystemMessage[] => {
       const saysOffline = watched.get(machine.machine_id);
       if (saysOffline === undefined) return [];
       const base = { scope: machine.machine_id, title: machine.name };
@@ -86,11 +87,15 @@ export function MachineMessages({ machines, current, watched, client, io, reload
           },
         ];
       });
-      return update === null ? others : [{ ...base, ...update }, ...others];
+      if (update === null) return others;
+      // まとめに並ぶ間は quiet にし、PC ごとに見せ終えたことを忘れない
+      const group = groups.find(({ machineIds }) => machineIds.has(machine.machine_id))?.message;
+      return [{ ...base, ...update, ...(group === undefined ? {} : { group: messageId(group), quiet: group.quiet !== true }) }, ...others];
     });
+    return [...groups.map(({ message }) => message), ...own];
   }, [machines, watched, client, io, reload, i18n]);
   useEffect(() => {
-    if (current) store.sync([...watched.keys()], messages);
+    if (current) store.sync([...watched.keys(), UPDATE_GROUP_SCOPE], messages);
   }, [current, store, watched, messages]);
   return null;
 }

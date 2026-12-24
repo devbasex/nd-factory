@@ -28,12 +28,13 @@ import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { WatchMachine } from "../shared/machine-messages.tsx";
 import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
-import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
+import { conversationWith, createChainReader, type MessagePage, type Place as TalkPlace, withEarlier } from "./session-chain.ts";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { currentPlaceIn } from "./session-move-chain.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
@@ -185,11 +186,14 @@ const SETTLED_NOTES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "result.confirmed",
 ]);
 
+/** 会話 1 つを指す要求の値 */
+const requestOf = ({ machine_id, container_id, session_id }: TalkPlace) => ({ machine_id: machine_id as never, container_id, session_id });
+
 /** 1 つ以上と分かっている要求の並び */
 const itemsOf = <T,>(items: readonly T[]): readonly [T, ...T[]] => items as readonly [T, ...T[]];
 
 const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly SessionRow[]> =>
-  new Map(agents.map(({ session_id }) => [session_id, agents.filter((row) => row.session_id === session_id)]));
+  new Map(agents.map((agent) => [conversationKey(agent), agents.filter((row) => conversationKey(row) === conversationKey(agent))]));
 
 type ReadStatus = "loading" | "ready" | "notFound";
 
@@ -249,13 +253,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   device.current = io.device;
 
   // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // tip は、読んだ分の最後の会話の ID。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
+  // tip は、読んだ分の最後の会話の鍵。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
   const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tip: string; gone: boolean; linked: boolean }>({
     epoch: -1,
     loaded: false,
     restorable: true,
     newest: null,
-    tip: sessionId,
+    tip: conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId }),
     gone: !exists,
     linked: false,
   });
@@ -271,11 +275,11 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const reader = useMemo(
     () =>
       createChainReader(
-        async (id, item) =>
+        async (place, item) =>
           pageOf<MessageRow>(
-            await client.call("local_messages.list", [{ machine_id: machineId as never, container_id: containerId, session_id: id, ...item, ...(item.direction === "older" ? { limit: OLDER_PAGE_CHUNKS } : {}) }]),
+            await client.call("local_messages.list", [{ ...requestOf(place), ...item, ...(item.direction === "older" ? { limit: OLDER_PAGE_CHUNKS } : {}) }]),
           ),
-        sessionId,
+        { machine_id: machineId, container_id: containerId, session_id: sessionId },
       ),
     [client, machineId, containerId, sessionId],
   );
@@ -307,7 +311,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
           setCacheChecked(true);
           if (found === null) return;
           setCachedAt(found.receivedAt);
-          pos.tip = found.rows.session.session_id;
+          pos.tip = conversationKey(found.rows.session);
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
@@ -374,15 +378,15 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
   const readInputs = useCallback(async () => {
     // 読めなかったら、次の読み直しでもう一度読む
     delivering.current = true;
-    const ids = reader.recentIds(INPUT_CONVERSATIONS);
-    const reply = await client.call("local_inputs.list", itemsOf(ids.map((id) => ({ machine_id: machineId as never, container_id: containerId, session_id: id }))));
-    const pages = ids.map((_, i) => pageOf<LocalInput>(reply, i));
+    const recent = reader.recentPlaces(INPUT_CONVERSATIONS);
+    const reply = await client.call("local_inputs.list", itemsOf(recent.map(requestOf)));
+    const pages = recent.map((_, i) => pageOf<LocalInput>(reply, i));
     // 前の会話の行は、保存の期限を過ぎて無いことがある
     if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
     const items = pages.flatMap((page) => (page.kind === "ok" ? page.items : []));
     delivering.current = items.some((input) => input.state === "pending" || input.state === "claimed");
     setInputs(items);
-  }, [client, machineId, containerId, reader]);
+  }, [client, reader]);
 
   // 最後に読めたときの、端末のキャッシュ。まだ読めていなければ undefined
   const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
@@ -398,13 +402,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     if (known !== null && known.length > 0) {
       const moved = reader.update(known);
       // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
-      if (moved || (!pos.linked && pos.tip !== reader.currentId())) pos.loaded = false;
+      if (moved || (!pos.linked && pos.tip !== conversationKey(reader.current()))) pos.loaded = false;
       pos.linked = true;
     }
-    const [current, ...others] = reader.readIds();
-    const ids = [current!, ...others.filter((id) => !knownAgents.current.has(id))].slice(0, MAX_ITEMS);
-    const reply = await client.call("local_sessions.list", itemsOf(ids.map((id) => ({ machine_id: machineId as never, container_id: containerId, session_id: id }))));
-    const pages = ids.map((_, i) => pageOf<SessionRow>(reply, i));
+    const [current, ...others] = reader.readPlaces();
+    const places = [current!, ...others.filter((place) => !knownAgents.current.has(conversationKey(place)))].slice(0, MAX_ITEMS);
+    const reply = await client.call("local_sessions.list", itemsOf(places.map(requestOf)));
+    const pages = places.map((_, i) => pageOf<SessionRow>(reply, i));
     if (pages.some((page) => page.kind === "error")) throw new Error("read");
     const itemsAt = (i: number): readonly SessionRow[] => (pages[i]?.kind === "ok" ? pages[i].items : []);
     const body = itemsAt(0).find((row) => row.agent_id === null);
@@ -420,7 +424,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
     const found = machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null;
     setMachine(found);
-    addAgents(new Map(ids.map((id, i) => [id, itemsAt(i).filter((row) => row.agent_id !== null)])));
+    addAgents(new Map(places.map((place, i) => [conversationKey(place), itemsAt(i).filter((row) => row.agent_id !== null)])));
     await serial(async () => {
       syncEpoch();
       if (!pos.loaded) await loadLatest();
@@ -431,7 +435,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
     setReadFor(kept);
-  }, [addAgents, cache, client, machineId, containerId, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
+  }, [addAgents, cache, client, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
   const polling = useForegroundPolling(read, POLL_MS, editing || (docked && readFor !== io.device));
 
@@ -522,8 +526,7 @@ function createOpenThreads(): OpenThreads {
 // 開いたサブエージェントの会話。本体と同じく末尾の 1 ページから読み、開いている間は 2 秒ごとに新しい方へ読む
 function openSubagent(
   client: LocalClient,
-  scope: { machineId: string; containerId: string },
-  row: { agent_id: string | null; session_id: string },
+  row: TalkPlace & { agent_id: string | null },
   transcript: () => { epoch: number; openStream(agentId: string): TranscriptStream },
   opened: OpenThreads,
 ): ReturnType<SubagentSource["open"]> {
@@ -538,7 +541,7 @@ function openSubagent(
       let closed = false;
       const call = async (item: { direction: "older" | "newer"; cursor?: string }) =>
         pageOf<MessageRow>(
-          await client.call("local_messages.list", [{ machine_id: scope.machineId as never, container_id: scope.containerId, session_id: row.session_id, agent_id: agentId, ...item }]),
+          await client.call("local_messages.list", [{ ...requestOf(row), agent_id: agentId, ...item }]),
         );
       const read = async () => {
         // Worker を作り直していたら、この流れの行も消えているので、末尾のページから読み直す
@@ -642,7 +645,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const dock = useContext(DockPanelsContext);
   const feed = useContext(SessionFeedContext);
   // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
-  const linked = useMemo(() => conversationWith(feed.rows, { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, machineId, containerId, sessionId]);
+  const linked = useMemo(() => conversationWith([...feed.rows, ...feed.movedAway], { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, feed.movedAway, machineId, containerId, sessionId]);
   const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
   // 横のパネルは、切り替わる前の会話の URL で開いたままのことがあるので、つながるどの会話を指していても、この会話のものとして描く
   const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
@@ -657,13 +660,17 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
-  useEffect(() => (unlisted ? watchPast() : undefined), [unlisted, watchPast]);
+  // 別の PC から移ってきた会話も、元の PC の会話（止まった置き場にある）とつながるまで読む
+  const movedFrom = feed.followsMoves ? feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId)?.moved_from : undefined;
+  const unjoined = movedFrom !== undefined && linked !== undefined && !rows.some((row) => row.machine_id === movedFrom);
+  const needsPast = unlisted || unjoined;
+  useEffect(() => (needsPast ? watchPast() : undefined), [needsPast, watchPast]);
   const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0, ownEditor !== undefined);
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
   const session = useMemo(() => {
     if (s.session === null) return null;
-    const at = rows.findIndex((row) => row.session_id === s.session?.session_id);
+    const at = rows.findIndex((row) => s.session !== null && conversationKey(row) === conversationKey(s.session));
     return withEarlier(s.session, rows.slice(0, Math.max(at, 0)));
   }, [s.session, rows]);
   const currentId = session?.session_id ?? sessionId;
@@ -694,10 +701,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         const sessionIds = [...new Set(agentsRef.current.map((row) => row.session_id))];
         return sessionIds.map((id) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId: id }, agentsRef.current)).find((row) => row !== null) ?? null;
       },
-      open: (row) => openSubagent(client, { machineId, containerId }, row, () => transcriptRef.current, opened),
+      open: (row) => openSubagent(client, row, () => transcriptRef.current, opened),
       images: (row) => transcriptRef.current.imagesOf(row.agent_id ?? ""),
     };
-  }, [client, machineId, containerId]);
+  }, [client, containerId]);
 
   // 問いへの答えと会話の文。どのカードと欄からの操作も、フロントに 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
@@ -747,6 +754,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
   const [planKey, setPlanKey] = useState("");
   const hasOlder = transcript.hasOlder || s.olderMore;
+  // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
+  const loadsOlder = movedFrom === undefined ? hasOlder : s.olderMore || transcript.trimmedBefore !== null;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
   const [sending, setSending] = useState<Sending | null>(null);
@@ -1214,11 +1223,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 olderLabel={t("local.session.older")}
                 dataState="messages"
                 followKey={tailKeys === "" && planKey === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys} ${planKey}`}
-                onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
+                onLoadOlder={loadsOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
                 layoutKey={dock === null ? panel : openDocks(dock.places).map(({ id }) => id).join(" ")}
-                items={!hasOlder && linked?.expired === true && units.length > 0 ? [expiredNote, ...items] : items}
+                items={!hasOlder && linked?.expired === true && !(unjoined && feed.past !== "ready") && units.length > 0 ? [expiredNote, ...items] : items}
                 dock={
                   <>
                     <p className="nd-visually-hidden" role="status">
@@ -1327,9 +1336,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
 /** ルートの値から R17 のページを組む */
 export function LocalSessionScreen({ client, io, frame, self, params, onSettings }: RouteScreenProps<"R17"> & Pick<LocalSessionProps, "onSettings">) {
-  const machineId = params["machineId"] ?? "";
-  const containerId = params["containerId"] ?? "";
-  const sessionId = params["sessionId"] ?? "";
+  const opened = { machine_id: params["machineId"] ?? "", container_id: params["containerId"] ?? "", session_id: params["sessionId"] ?? "" };
+  const current = currentPlaceIn(useContext(SessionFeedContext), opened);
+  // 別の PC へ移したセッションは、元の PC の URL でも移した先の会話を描く（URL は App.tsx が移す）。中継が切り替えた会話は、開いた URL のまま描く
+  const { machine_id: machineId, container_id: containerId, session_id: sessionId } = current.machine_id === opened.machine_id ? opened : current;
   // 始めたばかりで会話がまだ無いセッションは、置き場と会話の両方がセッションのコンテナの ID になる
   if (containerId === sessionId && containerId.startsWith("ses_")) {
     return (

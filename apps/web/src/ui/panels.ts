@@ -121,14 +121,14 @@ export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unkn
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
-/** エディターのパネルの id。セッションのコンテナごとに 1 つ */
-export type EditorPanelId = `editor:${string}/${string}`;
+/** エディターのパネルの id。セッションのコンテナごとに 1 つ。別の PC へ移したセッションでも 1 つのままにするので、PC は含めない（コンテナの ID は移しても変わらない） */
+export type EditorPanelId = `editor:${string}`;
 /** 会話とは別の場所を覚えて開くパネルの id。進捗と問い合わせは 1 つだけで、種類の id と同じ */
 export type DockPanelId = Exclude<DockKind, "editor"> | EditorPanelId;
 
-export const editorPanelId = ({ machine_id, container_id }: Pick<SessionIds, "machine_id" | "container_id">): EditorPanelId => `editor:${machine_id}/${container_id}`;
+export const editorPanelId = ({ container_id }: Pick<SessionIds, "container_id">): EditorPanelId => `editor:${container_id}`;
 
-const isEditorPanelId = (id: string): id is EditorPanelId => /^editor:[^/]+\/[^/]+$/.test(id);
+const isEditorPanelId = (id: string): id is EditorPanelId => /^editor:[^/]+$/.test(id);
 
 export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || id === "waiting" || isEditorPanelId(id);
 
