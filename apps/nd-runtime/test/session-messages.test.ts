@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCommandRunner, type CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { createSessionMessageQueue, ndSessionMessageCommand, readSessionMessages, type SessionMessageOutcome } from "../src/session-messages.ts";
+import { createWithdrawableQueue, ndSessionMessageCommand, readSessionMessages, type SessionMessageOutcome } from "../src/session-messages.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。コンテナの中の `nd-session-message` が共有の場所へ依頼を書き、
@@ -113,7 +113,7 @@ describe("nd ランタイムが依頼を読む", () => {
   });
 
   it("コマンドが待つのをやめて消した依頼は、後から送らない。結果を書いた依頼も、もう一度送らない", () => {
-    const queue = createSessionMessageQueue();
+    const queue = createWithdrawableQueue<SessionMessageRequest>();
     const other = item(3, "ses_01890a5d-ac96-774b-bcce-000000000002");
     queue.replace(other.session_id, [other]);
     expect(queue.replace(SESSION, [item(1)])).toBe(true);

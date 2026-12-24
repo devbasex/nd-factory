@@ -117,30 +117,30 @@ const toast = (text, action) => `<div class="toast" role="status"><span>${text}<
 const settings = (tab, open, inner, rows = ["一般", "サインイン方法", "通知", "シークレット"], no) => `<h3>設定 — ${tab}</h3><div>${rows.map((r) => (r === open ? `<p class="item open"${no ? ` data-n="${no}"` : ""}><b>${r}</b></p><div class="card">${inner}</div>` : `<p class="item"><span>${r}</span>›</p>`)).join("")}</div>`;
 const menu = (next, marks = {}) => {
   const line = (text, cls = "") => `<button type="button" class="${cls}"${marks[text] ? ` data-n="${marks[text]}"` : ""}>${text}</button>`;
-  return `<div class="menu" role="group" aria-label="アカウント欄のメニュー">${next ? line("対応する: acme-pc の更新", "first") : ""}${line("設定")}${next ? line("シークレット", "sub") + line("通知", "sub") : ""}${line("所有PC")}${line("ndf設定")}${line("チーム")}</div>`;
+  return `<div class="menu" role="group" aria-label="アカウントのメニュー">${next ? line("対応する: acme-pc の更新", "first") : ""}${line("設定")}${next ? line("シークレット", "sub") + line("通知", "sub") : ""}${line("所有PC")}${line("ndf設定")}${line("チーム")}</div>`;
 };
-const account = (next, marks) => `<div class="grid">${n(1, btn("アカウント欄（acme）", "full"))}${menu(next, marks)}</div>`;
+const account = (next, marks) => `<div class="grid">${n(1, btn("人のマーク（アカウントと設定）", "full"))}${menu(next, marks)}</div>`;
 
 const TASKS = {
-  entry: { title: "設定の入口（アカウント欄）", now: {
-    steps: ["アカウント欄を開く", "「設定」へ移る", ["項目「シークレット」を開く"]],
+  entry: { title: "設定の入口（アカウントのメニュー）", now: {
+    steps: ["アカウントのメニューを開く", "「設定」へ移る", ["項目「シークレット」を開く"]],
     body: account(false, { 設定: 2 }) + settings("アカウント", "シークレット", note("登録済み 2 件"), undefined, 3) }, next: {
-    steps: ["アカウント欄を開く", "「シークレット」へ移る"],
+    steps: ["アカウントのメニューを開く", "「シークレット」へ移る"],
     body: account(true, { シークレット: 2 }) + settings("アカウント", "シークレット", note("登録済み 2 件。開いた形で出る")) } },
   secret: { title: "A1 シークレットを 1 件登録する", now: {
-    steps: ["アカウント欄を開く", ["「設定」へ移る"], "項目「シークレット」を開く", "「シークレットを登録」を押す", ["ツールから「その他」を選ぶ"], "名前を入れる", "値を入れる", ["渡すプロジェクト（1 つだけ）を選ぶ"], "「登録」を押す"],
+    steps: ["アカウントのメニューを開く", ["「設定」へ移る"], "項目「シークレット」を開く", "「シークレットを登録」を押す", ["ツールから「その他」を選ぶ"], "名前を入れる", "値を入れる", ["渡すプロジェクト（1 つだけ）を選ぶ"], "「登録」を押す"],
     body: settings("アカウント", "シークレット", n(4, btn("シークレットを登録")) + `<p>ツールを選んでください</p><div class="row">${["Claude", "GitHub", "AWS", "Google Cloud", "Slack"].map((t) => btn(t)).join("")}${n(5, btn("その他"))}</div>` + numbered(6, field("名前", "ACME_API_KEY")) + pick("渡し方", "環境変数") + numbered(7, field("値", "example-value", "password")) + pick("渡すとき", "いつも渡す") + `<p>渡すプロジェクト</p>${check("acme-web", false, 8)}` + `<div class="row">${n(9, btn("登録", "pri"))}${btn("キャンセル")}</div>`, undefined, 3) }, next: {
-    steps: ["アカウント欄を開く", "「シークレット」へ移る", "「シークレットを登録」を押す", "名前を入れる", "値を入れる", "「登録」を押す"],
+    steps: ["アカウントのメニューを開く", "「シークレット」へ移る", "「シークレットを登録」を押す", "名前を入れる", "値を入れる", "「登録」を押す"],
     body: settings("アカウント", "シークレット", n(3, btn("シークレットを登録")) + numbered(4, field("名前", "ACME_API_KEY")) + numbered(5, field("値", "example-value", "password")) + `<div class="row">${n(6, btn("登録", "pri"))}${btn("キャンセル")}</div>` + note("環境変数として、acme-web のセッションにいつも渡します") + `<details><summary>渡し方・渡すとき・プロジェクト・ツールを変える</summary><div class="grid two">${pick("渡し方", "環境変数")}${pick("渡すとき", "いつも渡す")}${check("acme-web（候補が 1 つなので選んであります）", true)}${pick("ツール（任意）", "選ばない")}</div></details>`) } },
   notify: { title: "A5 通知に詳しい内容を出す", now: {
-    steps: ["アカウント欄を開く", ["「設定」へ移る"], "項目「通知」を開く", "「詳しい内容を表示する」を押す", ["確認のダイアログで押す"]],
+    steps: ["アカウントのメニューを開く", ["「設定」へ移る"], "項目「通知」を開く", "「詳しい内容を表示する」を押す", ["確認のダイアログで押す"]],
     body: settings("アカウント", "通知", `<p>この端末</p>${n(4, btn("詳しい内容を表示する"))}`, undefined, 3) + dialog("詳しい内容を表示しますか", "通知に、プロジェクトの名前と題を出します。ロック画面を見た人にも読まれます。", "", n(5, btn("詳しい内容を表示する", "pri"))) }, next: {
-    steps: ["アカウント欄を開く", "「通知」へ移る", "「詳しい内容を出す」をオンにする"],
+    steps: ["アカウントのメニューを開く", "「通知」へ移る", "「詳しい内容を出す」をオンにする"],
     body: settings("アカウント", "通知", `<p>この端末</p>${check("詳しい内容を出す", true, 3)}${note("ロック画面や Slack を見た人に、名前と題が読まれます。オフに戻しても、届いた分は消えません")}`) + toast("詳しい内容を出すようにしました", "元に戻す") } },
   team: { title: "M3 使用するチームをオフにする", now: {
-    steps: ["アカウント欄を開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す", ["動いているセッションの扱いを選ぶ"], ["確認のダイアログで押す"]],
+    steps: ["アカウントのメニューを開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す", ["動いているセッションの扱いを選ぶ"], ["確認のダイアログで押す"]],
     body: settings("所有PC", "使用するチーム", check("acme", true) + check("acme-lab", false, 4), ["動作環境", "NDF の認証", "使用するチーム"], 3) + dialog("このチームをオフにしますか", "acme-pc で、acme-lab のプロジェクトのセッションを新しく始めることも、再開することもできなくします", numbered(5, pick("動いているセッション", "選んでください")), n(6, btn("オフにする", "pri"))) }, next: {
-    steps: ["アカウント欄を開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す"],
+    steps: ["アカウントのメニューを開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す"],
     body: settings("所有PC", "使用するチーム", check("acme", true) + check("acme-lab", false, 4) + note("オフにすると、新しく始めることも再開することもできません。動いているセッションは終わるまで続きます"), ["動作環境", "NDF の認証", "使用するチーム"], 3) + toast("acme-lab をオフにしました。セッションが 1 件動いています", "今すぐ停止") } },
   auth: { title: "M2 NDF の認証を許可する", now: {
     steps: ["「次へ: NDF の認証を設定」を押す", ["「2 件を続けて許可」を押す"], "「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", ["「ログインを始める」を押す"], "「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す"],
@@ -148,9 +148,9 @@ const TASKS = {
     steps: ["「次へ: NDF の認証を設定」を押す", "「コードをコピーして許可の画面を開く」を押す", "許可して戻る（待つ）", "「許可の画面を開く」を押す", "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す"],
     body: `<h3>NDF の認証 — acme-pc</h3>${note("1 件ずつ続けて許可します")}<div class="step now"><b>GitHub</b><code>ABCD-1234</code><div>${n(2, btn("コードをコピーして許可の画面を開く", "pri"))}</div>${note("github.com を新しいタブで開きます")}</div><div class="step now"><b>Claude アカウント main</b><div>${n(4, btn("許可の画面を開く", "pri"))}</div>${note("claude.com を新しいタブで開きます")}${numbered(6, field("認証コード", "example-code", "password"))}<div class="row">${n(7, btn("登録", "pri"))}${btn("名前を変える")}</div></div>` } },
   invite: { title: "T1 チームに人を招待する", now: {
-    steps: ["アカウント欄を開く", "「acme」へ移る", "項目「メンバーと招待」を開く", ["「メンバーを招待」を押す"], "メールアドレスを入れる", "「招待する」を押す", ["招待の行の「リンクをコピー」を押す"]],
+    steps: ["アカウントのメニューを開く", "「acme」へ移る", "項目「メンバーと招待」を開く", ["「メンバーを招待」を押す"], "メールアドレスを入れる", "「招待する」を押す", ["招待の行の「リンクをコピー」を押す"]],
     body: settings("チーム", "メンバーと招待", n(4, btn("メンバーを招待")) + `<p>招待中</p><div class="row"><span>member@example.com</span>${n(7, btn("リンクをコピー"))}</div>`, ["名前", "メンバーと招待", "GitHub App 連携"], 3) + dialog("メンバーを招待", "招待のリンクを作ります。", numbered(5, field("メールアドレス", "member@example.com")), n(6, btn("招待する", "pri"))) }, next: {
-    steps: ["アカウント欄を開く", "「acme」へ移る", "項目「メンバーと招待」を開く", "メールアドレスを入れる", "「招待してリンクをコピー」を押す"],
+    steps: ["アカウントのメニューを開く", "「acme」へ移る", "項目「メンバーと招待」を開く", "メールアドレスを入れる", "「招待してリンクをコピー」を押す"],
     body: settings("チーム", "メンバーと招待", numbered(4, field("招待する人のメールアドレス", "member@example.com")) + `<div>${n(5, btn("招待してリンクをコピー", "pri"))}</div><p>招待中</p><div class="row"><span>member@example.com</span>${btn("リンクをコピー")}${btn("取り下げる")}</div>`, ["名前", "メンバーと招待", "GitHub App 連携"], 3) + toast("招待しました。リンクをコピーしたので、相手に送ってください", "取り下げる") } },
   project: { title: "T3 プロジェクトを作成する", now: {
     steps: ["チームの切り替えを開く", "「acme にプロジェクトを作成」へ移る", ["名前を入れる"], "メインのリポジトリを選ぶ", "「作成」を押す"],
@@ -158,9 +158,9 @@ const TASKS = {
     steps: ["チームの切り替えを開く", "「acme にプロジェクトを作成」へ移る", "メインのリポジトリを選ぶ", "「作成」を押す"],
     body: `<h3>プロジェクトの作成</h3><div class="card"><p>メインのリポジトリ</p>${check("acme/docs", true, 3)}${check("acme/tools", false)}${field("名前", "docs")}${note("リポジトリの名前を入れてあります。変えられます")}<div class="row">${n(4, btn("作成", "pri"))}${btn("キャンセル")}</div></div>` } },
   ndf: { title: "N2 ndf 設定をリポジトリで変える", now: {
-    steps: ["アカウント欄を開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", ["行を開く"], "値を入れる", ["「変更に加える」を押す"], "「Pull Request を作成」を押す"],
+    steps: ["アカウントのメニューを開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", ["行を開く"], "値を入れる", ["「変更に加える」を押す"], "「Pull Request を作成」を押す"],
     body: `<h3>設定 — ndf設定</h3>${numbered(3, pick("スコープ", "リポジトリ"))}${numbered(4, field("検索", "max_turns"))}<p class="item open" data-n="5"><b>fix.max_turns</b></p><div class="card">${numbered(6, field("値（回）", "8"))}<div class="row">${n(7, btn("変更に加える"))}${btn("値を削除")}</div></div><p>最近 30 日の変更</p><div class="card"><p>リポジトリの変更 1 件</p><div>${n(8, btn("Pull Request を作成", "pri"))}</div></div>` }, next: {
-    steps: ["アカウント欄を開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", "値を入れる", "「Pull Request を作成」を押す"],
+    steps: ["アカウントのメニューを開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", "値を入れる", "「Pull Request を作成」を押す"],
     body: `<h3>設定 — ndf設定</h3>${numbered(3, pick("スコープ", "リポジトリ"))}${numbered(4, field("検索", "max_turns"))}${note("1 件に絞れたので開きました")}<p class="item open"><b>fix.max_turns</b></p><div class="card">${numbered(5, field("値（回）", "8"))}<div class="row">${n(6, btn("Pull Request を作成", "pri"))}${btn("変更に加える")}${btn("値を削除")}</div>${note("削除すると、ユーザーの 3 回が効きます")}</div>` } },
   setup: { title: "F1 サインインから最初のセッションまで", now: {
     steps: ["「Google でサインイン」を押す", ["「チームを作成」を押す"], "「作成」を押す", ["「GitHub App 連携を設定する」へ移る"], "「GitHub App インストール」を押す", ["「選んだリポジトリを接続」を押す"], ["「セットアップ」へ戻る"], ["「PC を登録する」へ移る"], "コマンドの「コピー」を押す", "確認コードを待つ", "インストールを待つ", "「次へ: NDF の認証を設定」を押す", ["「2 件を続けて許可」を押す"], "GitHub の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", ["「ログインを始める」を押す"], "Claude の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す", ["「セットアップ」へ戻る"], ["「セッションを開始」を押す"], ["「プロジェクトを作成」へ移る"], ["名前を入れる"], ["メインのリポジトリ（1 つだけ）を選ぶ"], ["「作成」を押す"], ["「セットアップ」へ戻る"], ["もう一度「セッションを開始」を押す"], "「開始」を押す"],
@@ -190,7 +190,7 @@ $("color").value = ["light", "dark"].includes(query.get("color")) ? query.get("c
 function plan(name, { steps, body, foot }) {
   const list = steps.map((s) => (Array.isArray(s) ? `<li class="gone">${s[0]}（無くなる）</li>` : `<li>${s}</li>`)).join("");
   return `<section class="plan" data-plan="${name}"><h2>${name} <span class="count">${steps.length}</span> アクション</h2><ol>${list}</ol>
-    <div class="screen"><div class="bar"><b>nd-factory</b><span>検索</span></div><div class="frame"><div class="side"><div class="grid">${btn("新しいセッション", "pri full")}<p class="note">セッションの一覧</p></div>${btn("acme", "full")}</div><div class="main">${body}</div></div>
+    <div class="screen"><div class="bar"><b>nd-factory</b><span>検索</span></div><div class="frame"><div class="side"><div class="grid">${btn("新しいセッション", "pri full")}<p class="note">セッションの一覧</p></div></div><div class="main">${body}</div></div>
     <div class="foot">${foot ?? '<button type="button">☰ セッションの一覧</button>'}</div></div></section>`;
 }
 function draw() {

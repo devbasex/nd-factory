@@ -13,6 +13,11 @@ const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" });
 const icon = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
+const mark = (page: Page) => bar(page).getByRole("button", { name: /^アカウントと設定/ });
+async function openSettings(page: Page): Promise<void> {
+  await mark(page).click();
+  await bar(page).getByRole("link", { name: /^設定/ }).click();
+}
 const side = (page: Page) => page.locator("#side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
 const soon = (page: Page) => side(page).getByText("これから作ります");
@@ -153,7 +158,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
     await expect(soon(page)).toBeVisible();
     await page.keyboard.press("End");
-    await expect(icon(page, "設定")).toBeFocused();
+    await expect(mark(page)).toBeFocused();
     await page.keyboard.press("Home");
     await page.keyboard.press("Space");
     await expect(sessions(page)).toBeVisible();
@@ -162,14 +167,15 @@ test.describe("サイドバーを横に並べる幅", () => {
   test("アイコンに名前とツールチップがあり、どの中身でも明暗で axe の違反が無い", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page);
-    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label") ?? e.querySelector(".nd-waiting-name")?.textContent, e.getAttribute("title")]));
+    const names = await bar(page).getByRole("button").evaluateAll((all) => all.map((e) => [e.getAttribute("aria-label") ?? e.querySelector(".nd-waiting-name, .nd-visually-hidden")?.textContent, e.getAttribute("title")]));
     expect(names).toEqual([
       ["セッション", "セッション（Ctrl B で開閉）"],
       ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
       ["作業場所", "作業場所"],
       ["検索", "検索"],
       ["新しいセッション", "新しいセッション"],
-      ["設定", "設定"],
+      // 見本のデータには要対応が 1 件ある
+      ["アカウントと設定 要対応 1 件", "アカウントと設定 要対応 1 件"],
     ]);
     for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所"]) {
       if (name !== "セッション") await icon(page, name).click();
@@ -180,12 +186,12 @@ test.describe("サイドバーを横に並べる幅", () => {
     }
   });
 
-  test("歯車で設定を開く。会話の組のタブに、上の探す欄と、広ければ左に、狭ければ上に分類を出す", async ({ page }) => {
+  test("人のマークのメニューから設定を開く。会話の組のタブに、上の探す欄と、広ければ左に、狭ければ上に分類を出す", async ({ page }) => {
     await open(page);
     const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
     await page.goto(`${DUMMY}${href}`);
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await icon(page, "設定").click();
+    await openSettings(page);
     await expect(page).toHaveURL(/\/me$/);
     const search = page.getByRole("searchbox", { name: "設定を探す" });
     const sections = page.locator(".nd-settings-tabs");
@@ -202,7 +208,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(page).toHaveURL(/\/me\/machines/);
     await page.locator('[data-layout-tab="chat"]').click();
     await expect(page).toHaveURL(new RegExp(`${href}$`));
-    await icon(page, "設定").click();
+    await openSettings(page);
     await expect(page).toHaveURL(/\/me\/machines/);
   });
 
@@ -289,7 +295,7 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
 
   test("ほかの種類は、サイドバーへ落とせず、落とす所の枠も行き先の項目も出さない", async ({ page }) => {
     await openTalk(page);
-    await icon(page, "設定").click();
+    await openSettings(page);
     await expect(settingsTab(page)).toBeVisible();
     const before = await shape(page);
     for (const other of [chatTab(page), settingsTab(page)]) {

@@ -323,7 +323,8 @@ test("書きかけの文は、承認待ち・問い合わせへ移って戻っ�
     await expect(page.locator('.nd-side-approvals [data-section="waiting"]')).toBeVisible();
     await expect(field(page)).toHaveValue("書きかけの文");
     // 一覧の行と同じくページを移る操作で会話を離れても、戻ると残る
-    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "設定", exact: true }).click();
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
     await expect(page).toHaveURL("/me");
   } else {
     await expect(page).toHaveURL(/\/approvals/);

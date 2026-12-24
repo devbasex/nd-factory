@@ -42,7 +42,7 @@ async function openFromAccount(page: Page, row: string): Promise<void> {
   await account.locator(row).click();
 }
 
-test("アカウント欄の「設定」「シークレット」「通知」で、会話のタブを残したまま設定のパネルのその項目が開く", async ({ page }) => {
+test("アカウントのメニューの「設定」「シークレット」「通知」で、会話のタブを残したまま設定のパネルのその項目が開く", async ({ page }) => {
   const chatPath = await openConversation(page);
   expect(await groups(page)).toEqual([["session"], ["chat"]]);
 
@@ -99,7 +99,7 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
   }
 });
 
-test("アカウント欄から開いた設定のパネルは、上に探す欄、左に区分、右に項目を並べ、探すとほかの区分の項目も出して、選ぶとその項目を開く", async ({ page }) => {
+test("アカウントのメニューから開いた設定のパネルは、上に探す欄、左に区分、右に項目を並べ、探すとほかの区分の項目も出して、選ぶとその項目を開く", async ({ page }) => {
   await openConversation(page);
   await openFromAccount(page, 'a[href="/me"]');
   const find = settings(page).getByRole("searchbox", { name: "設定を探す" });

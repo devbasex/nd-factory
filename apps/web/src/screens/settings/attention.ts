@@ -3,7 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineNotices } from "../local/machine-notices.ts";
 
-// 設定の「要対応」。区分のタブ・アカウント欄・上に出す次の対応が、同じ値から数える（web-settings.md の「設定」）。
+// 設定の「要対応」。区分のタブ・アカウントのメニュー・上に出す次の対応が、同じ値から数える（web-settings.md の「設定」）。
 // 数えるのは、枠が読んだチームとマシンから分かるものだけにする。区分の中でだけ読む値で数えると、開いた区分で件数が変わる。
 // 無くても動く項目（通知・上限額など）は「未設定」にして数えない
 

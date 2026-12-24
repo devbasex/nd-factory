@@ -32,6 +32,8 @@ export const CDP_COMMANDS = [
   "Page.setFontFamilies",
   "Page.setLifecycleEventsEnabled",
   "Runtime.callFunctionOn",
+  // 口が、CDP のクライアントが替わるときに送る。切ってから有効にし直さないと、次のクライアントに実行の場所の知らせが来ない
+  "Runtime.disable",
   "Runtime.enable",
   "Runtime.evaluate",
   "Runtime.releaseObject",

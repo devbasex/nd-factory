@@ -195,3 +195,18 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
 
   return rec;
 }
+
+/** サインアウトの終わり（refresh token の取り消しと、黙ったサインインが「サインインしていない」と答えること）を、利用者プールの偽物に足す */
+export async function fakeSignout(page: Page): Promise<void> {
+  await page.route(`${AUTH}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/oauth2/revoke") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": route.request().headers()["origin"] ?? "*" } });
+    if (url.pathname === "/oauth2/authorize" && url.searchParams.get("prompt") === "none") {
+      const back = new URL(url.searchParams.get("redirect_uri") ?? "/");
+      back.searchParams.set("error", "login_required");
+      back.searchParams.set("state", url.searchParams.get("state") ?? "");
+      return route.fulfill({ status: 302, headers: { location: back.toString() } });
+    }
+    return route.fallback();
+  });
+}

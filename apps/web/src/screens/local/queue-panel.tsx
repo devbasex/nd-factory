@@ -210,6 +210,12 @@ function useEntryName(): (entry: QueueEntry) => string {
   return ({ release, name }) => (release ? t("local.queue.releaseName", { name }) : name);
 }
 
+/** 行の題。Issue の題が届いていなければ、番号だけの行にせず、読めなかったことを出す（#2277）。Issue でない行は題を持たないことがある */
+function useEntryTitle(): (entry: QueueEntry) => string | null {
+  const { t } = useI18n();
+  return ({ issue, title }) => title ?? (issue === null ? null : t("local.queue.titleUnread"));
+}
+
 /** 行の今の状態。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す */
 function useStatus(): (entry: QueueEntry) => string {
   const { t } = useI18n();
@@ -513,12 +519,14 @@ function EntryRow({
   const { t } = useI18n();
   const labelOf = useRowLabel();
   const nameOf = useEntryName();
+  const titleOf = useEntryTitle();
   const githubOf = useGithubOf();
   const { group, issue } = entry;
   const github = githubOf(entry);
   // Issue は番号を id に、題を名前にする。Issue でない行（リリース・課題発見など）は id を持たず、何の行かを名前にする
   const idText = issue === null ? null : entry.name;
-  const name = issue === null ? [nameOf(entry), entry.title].filter((part) => part !== null).join(" ") : (entry.title ?? "");
+  const title = titleOf(entry);
+  const name = issue === null ? [nameOf(entry), title].filter((part) => part !== null).join(" ") : (title ?? "");
   const head = [idText, name].filter((part) => part !== null && part !== "").join(" ");
   const textOf = useAskText();
   const label = labelOf(entry, ask === null ? null : textOf(ask));
@@ -622,7 +630,8 @@ function SortableEntry({ entry, index, names, ordering, render }: { entry: Queue
 function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry; names: readonly string[]; ordering: QueueOrdering; handleRef: (element: Element | null) => void }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
-  const head = [nameOf(entry), entry.title].filter((part) => part !== null).join(" ");
+  const titleOf = useEntryTitle();
+  const head = [nameOf(entry), titleOf(entry)].filter((part) => part !== null).join(" ");
   const at = names.indexOf(entry.name);
   const go = (move: OrderMove, close: () => void) => {
     close();
@@ -920,6 +929,7 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
 export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, triage = {} }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
+  const titleOf = useEntryTitle();
   const githubOf = useGithubOf();
   const known = useContext(KnownReposContext);
   const found = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
@@ -946,7 +956,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
     <div data-part="run-detail">
       {back}
       <h3>
-        {entry.issue === null ? nameOf(entry) : <GithubRef repo={github} number={entry.issue}>{nameOf(entry)}</GithubRef>} {entry.title ?? ""}
+        {entry.issue === null ? nameOf(entry) : <GithubRef repo={github} number={entry.issue}>{nameOf(entry)}</GithubRef>} {titleOf(entry) ?? ""}
       </h3>
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
