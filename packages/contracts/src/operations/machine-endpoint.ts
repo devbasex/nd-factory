@@ -99,6 +99,7 @@ import {
   githubRequestRow,
   githubSendProblem,
   SESSION_CARRY_RECIPIENTS_MAX,
+  signedReceivingKey,
   secretTransferResult,
   machineStopMark,
   machineStopOrder,
@@ -145,6 +146,7 @@ const { self: selfMessage } = ownedBy("#1983");
 const { self: selfBackup } = ownedBy("#2119");
 const { self: selfCarry } = ownedBy("#2256");
 const { self: selfCopy } = ownedBy("#2257");
+const { self: selfReceiving } = ownedBy("#2248");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -180,6 +182,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfCopy("machine", "machine.session_carries.complete", "write", { auditKeys: ["machine_id", "session_id"] }),
   selfCopy("machine", "machine.session_carries.get", "write", { auditKeys: ["machine_id", "session_id"] }),
   selfCopy("machine", "machine.session_carries.settle", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // 受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む
+  selfReceiving("machine", "machine.receiving_keys.create", "write"),
+  selfReceiving("machine", "machine.receiving_keys.list", "write"),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
@@ -691,6 +696,19 @@ export const sessionCarryGetResponse = z.discriminatedUnion("result", [
 // 移す先の PC が、後の分まで受け取り終えた。サーバーはコピーの行と置き場の中身を消す。closed は、移す先でないか、後の分がまだ届いていない
 export const sessionCarrySettleRequest = z.strictObject(containerIdent);
 export const sessionCarrySettleResponse = z.strictObject({ result: z.enum(["settled", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
+// ---- 受け取りキー（#2248。docs/nd-factory/detail/machine-security.md の「受け取りキー」） ----
+
+// 端末キーで署名した公開鍵。署名が合わなければ 400 body_invalid。どちらの経路も、フィーチャートグル session_move が Off の間は 404 feature_disabled
+export const receivingKeysCreateRequest = z.strictObject({ signed_key: signedReceivingKey });
+export const receivingKeysCreateResponse = z.strictObject({ result: z.literal("recorded"), request_interval_seconds: requestIntervalSeconds });
+export const receivingKeysListRequest = z.strictObject({});
+// 同じ持ち主のほかの所有PC の分だけ。fingerprint は登録した端末キーのもので、nd ランタイムは signed_key の署名をこれと照らしてから使う
+export const receivingKeysListResponse = z.strictObject({
+  keys: z.array(z.strictObject({ machine_id: idOf("mch"), fingerprint: z.string().min(1).max(128), signed_key: signedReceivingKey })).max(SESSION_CARRY_RECIPIENTS_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type ReceivingKeysListResponse = z.infer<typeof receivingKeysListResponse>;
 
 // 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
 export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });
