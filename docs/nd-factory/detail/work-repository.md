@@ -230,6 +230,7 @@ flowchart LR
 | 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
+| ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)） |
 | 版 | [使える機能](runtime-update.md#使える機能の知らせ) に `mission` の無い nd ランタイムのマシンでは始めない（409 `runtime_outdated`）。前の版は、セッションのブランチを起こさず、`mission` の印も読めない |
 
 ### GitHub の仲立ち
