@@ -12,10 +12,12 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import type { ThemeSet } from "../work/theme-list.tsx";
 import { Unread } from "../work/work-notes.tsx";
 import { MaterialLine } from "./material-line.tsx";
+import { MissionScenarioSection } from "./mission-scenarios.tsx";
 
 // ミッションのセッションの開始のページ（docs/nd-factory/mission-work.md の「今のページの扱い」）。会話にまだ人の発言が無い間、入力欄の上に出す。
 // 前回の続き・ほかのテーマ・考える材料・新しく考えはじめるを並べる。押すと頼む文を入力欄に入れるだけで、送らない。
-// トグル onboarding が On なら、新しく考えはじめる所を「新しく作る」に広げてシナリオを並べ、押すとすぐ会話へ送る（docs/nd-factory/onboarding.md の「入口」）
+// トグル onboarding が On なら、新しく考えはじめる所を「新しく作る」に広げてシナリオを並べ、押すとすぐ会話へ送る（docs/nd-factory/onboarding.md の「入口」）。
+// トグル mission_scenarios が On なら、その下に「設定を進める」を並べる
 
 /** 前回の続きの下に並べるテーマの数 */
 const OTHER_THEMES = 5;
@@ -31,7 +33,8 @@ type StartProps = { client: RouteClient<"R17">; io: ScreenIo; projectId: string;
 export function MissionStartPanel({ client, io, projectId, onFill, onSend, busy }: StartProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  const making = useContext(FeatureFlagsContext).get("onboarding") === true;
+  const flags = useContext(FeatureFlagsContext);
+  const making = flags.get("onboarding") === true;
   const spec = useMemo(
     (): ReadSpec<"R17", ThemeSet | null> => ({
       reads: [{ op: "themes.list", item: { project_id: projectId } }],
@@ -94,6 +97,7 @@ export function MissionStartPanel({ client, io, projectId, onFill, onSend, busy 
           <Button onClick={() => onFill(t("screens.mission.newPrompt"))}>{t("screens.mission.newAction")}</Button>
         </section>
       )}
+      {flags.get("mission_scenarios") === true ? <MissionScenarioSection online={io.online()} busy={busy} onSend={onSend} /> : null}
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json" with { type: "json" };
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json" with { type: "json" };
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
@@ -166,6 +166,87 @@ test("トグル onboarding が Off なら、「新しく作る」を出さず、
   await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
   await expect(page.locator('[data-part="new-thinking"]')).toBeVisible();
   await expect(page.locator('[data-part="new-making"]')).toHaveCount(0);
+});
+
+// 「設定を進める」（#2200。docs/nd-factory/mission-scenarios.md）。トグル mission_scenarios が On のときだけ、開始のページと「⋯」に同じ一覧を出す
+const scenariosOn = (w: LocalWorld) => {
+  onboardingOn(w);
+  w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "onboarding", on: true }, { name: "mission_scenarios", on: true }] } };
+};
+const SETUP_SENT = [expect.objectContaining({ machine_id: MACHINE, container_id: SESSION, question_id: null, answers: ["/nd-factory:setup"] })];
+// 設定と登録を変える操作。一覧を出しても選んでも、フロントからは呼ばない
+const settingWrites = (w: LocalWorld) => w.calls.filter((c) => /^(setting_plans\.(apply|revert)|secrets\.(create|update)|users\.update|projects\.(create|update)|teams\.(create|update))$/.test(c.name));
+const openMenuItem = async (page: Page) => {
+  await page.locator(".nd-head-menu .nd-menu-button").click();
+  await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
+  return page.getByRole("dialog", { name: "設定を進める" });
+};
+
+test("開始のページの「設定を進める」は「新しく作成」と並び、選ぶとすぐ会話へ送る。選ぶまでは何も送らない", async ({ page }) => {
+  const w = world();
+  opened(w);
+  scenariosOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const start = page.locator('[data-part="mission-start"]');
+  const list = start.getByRole("region", { name: "設定を進める" });
+  await expect(start.getByRole("region", { name: "新しく作成" })).toBeVisible();
+  await expect(list).toContainText("残っている設定を 1 つずつ案内します");
+  expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(sentTexts(w)).toEqual([]);
+  await list.getByRole("button", { name: "初期設定" }).click();
+  await expect.poll(() => sentTexts(w)).toEqual(SETUP_SENT);
+  await expect(page.locator(".nd-composer textarea")).toHaveValue("");
+  expect(settingWrites(w)).toEqual([]);
+});
+
+test("「⋯」の「設定を進める」は同じ一覧を開き、選ぶとすぐ会話へ送る。書きかけの文は残る", async ({ page }) => {
+  const w = world();
+  opened(w);
+  scenariosOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const field = page.locator(".nd-composer textarea");
+  await field.fill("書きかけの文");
+  const dialog = await openMenuItem(page);
+  await expect(dialog).toContainText("残っている設定を 1 つずつ案内します");
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(sentTexts(w)).toEqual([]);
+  await dialog.getByRole("button", { name: "初期設定" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => sentTexts(w)).toEqual(SETUP_SENT);
+  await expect(field).toHaveValue("書きかけの文");
+  expect(settingWrites(w)).toEqual([]);
+});
+
+test("「⋯」から選んだ文を送れなくても、書きかけの文を消さない", async ({ page }) => {
+  const w = world();
+  opened(w);
+  scenariosOn(w);
+  w.replies["local_inputs.create"] = { ok: false, status: 409, reason: "question_closed" };
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const field = page.locator(".nd-composer textarea");
+  await field.fill("書きかけの文");
+  await (await openMenuItem(page)).getByRole("button", { name: "初期設定" }).click();
+  await expect(page.locator('[data-part="note"][role="alert"]')).toBeVisible();
+  await expect(field).toHaveValue("書きかけの文");
+});
+
+test("トグル mission_scenarios が Off なら、開始のページにも「⋯」にも「設定を進める」を出さない", async ({ page }) => {
+  const w = world();
+  opened(w);
+  onboardingOn(w);
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+  // もう 1 つのトグルの一覧が出ていれば、トグルは読み終えている
+  await expect(page.locator('[data-part="new-making"]')).toBeVisible();
+  await page.locator(".nd-head-menu .nd-menu-button").click();
+  await expect(page.getByRole("button", { name: "ターミナルに接続" })).toBeVisible();
+  await expect(page.getByText("設定を進める", { exact: true })).toHaveCount(0);
 });
 
 test("テーマのページは文書を読む所だけで、「このテーマで続ける」でミッションのセッションを始め、続きを頼む文が会話の入力欄に入る", async ({ page }) => {
