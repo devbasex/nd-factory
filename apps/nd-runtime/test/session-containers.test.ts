@@ -4110,6 +4110,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // ミッションのセッションから別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
     expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
+    // PC の Chrome へつなぐ nd-browser も、同じ場所に置く（#2263）
+    expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
   });
 
   describe("入口のコマンドの切り替え（#2104）", () => {

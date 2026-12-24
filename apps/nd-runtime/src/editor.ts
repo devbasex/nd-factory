@@ -2,8 +2,8 @@ import { createInterface } from "node:readline";
 import type { Duplex } from "node:stream";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest } from "@nd-factory/core/editor-files";
-import { createRelayEndpoint, EDITOR_TICKET_HEADER, RELAY_KINDS, RelayProtocolError, type RelayEndpoint, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
-import WebSocket from "ws";
+import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
+import { openRelayLink, type RelayLinkDeps } from "./relay-link.ts";
 import { SCRIPT } from "./session-containers.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md）の、nd ランタイムの側。docker の引数を組むことと、中継へのつなぎを持つ。
@@ -18,23 +18,16 @@ export function editorFilesArgs(container: string, repository: string): string[]
 }
 
 // ---- 中継へのつなぎ（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」「中継の運び方」） ----
-// 指示で受けたエディターごとに、起こす合図の WebSocket とは別に中継へ 1 本つなぐ（登録の token を使わないので、要求を 1 本ずつ送る列に入れない）。
-// ファイルの操作は、エディターの接続ごとに docker exec -i を 1 本だけ打って運ぶ。
-// 中身は運び方（packages/core の editor-relay）が暗号化するので、中継には暗号文しか見えない。
-// チケット・通の中身・接続の ID はログに出さない。ログは出来事と理由のコードだけにする
+// 指示で受けたエディターごとに中継へ 1 本つなぎ（relay-link.ts）、ファイルの操作は、エディターの接続ごとに docker exec -i を 1 本だけ打って運ぶ
 
 /** エディターの接続 1 本（docker exec -i）。stream は、コンテナの中の editor-files の標準入出力 */
 export type EditorExec = { readonly stream: Duplex; kill(): void };
 
-export type EditorLinkDeps = {
-  /** 中継へつなぐ。既定は ws で、チケットはヘッダーに載せ、Origin を送らない */
-  readonly connect?: (url: string, ticket: string) => WebSocket;
+export type EditorLinkDeps = RelayLinkDeps & {
   /** docker exec -i を打つ。args は editorFilesArgs の値。打てなければ投げる */
   readonly exec: (args: readonly string[]) => Promise<EditorExec>;
   /** セッションのコンテナの名前 */
   readonly container: (sessionId: string) => string;
-  readonly log: (kind: string, fields?: Record<string, unknown>) => void;
-  readonly relayOptions?: RelayEndpointOptions;
 };
 
 export type EditorLinks = {
@@ -49,24 +42,20 @@ export type EditorLinks = {
 /** 1 つのエディターで同時に答えを待つファイルの操作の上限。超えた分は busy で断る */
 const WAITING_MAX = 64;
 
-const defaultConnect = (url: string, ticket: string): WebSocket => new WebSocket(url, { headers: { [EDITOR_TICKET_HEADER]: ticket }, perMessageDeflate: false });
-
 const utf8 = (data: Uint8Array): string => new TextDecoder().decode(data);
 
 export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
-  const connect = deps.connect ?? defaultConnect;
   const links = new Map<string, { close(): void }>();
   const starting = new Set<string>();
 
   const start = async (editor: SessionEditorInstruction): Promise<void> => {
-    let socket: WebSocket | null = null;
     let closed = false;
 
     // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（最初の要求のときに打つ）、要求の番号（channel）で答えを返す。
     // 中身は運び方が暗号化して送り、ログには理由のコードだけを書く
     let files: { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } | null = null;
     const fileReply = (id: number, reply: EditorFileReply | Record<string, unknown>): void => {
-      if (!closed) endpoint.send({ channel: id, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
+      relay.send({ channel: id, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
     };
     const filesLink = (): { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } => {
       if (files !== null) return files;
@@ -128,42 +117,20 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       for (const item of items) if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
     };
 
-    const endpoint: RelayEndpoint = await createRelayEndpoint("runtime", { send: (text) => (socket?.readyState === WebSocket.OPEN ? socket.send(text) : undefined) }, onItems, deps.relayOptions);
-    const close = (): void => {
-      if (closed) return;
-      closed = true;
-      files?.exec.then(
-        (exec) => exec.kill(),
-        () => undefined,
-      );
-      files = null;
-      endpoint.close();
-      socket?.terminate();
-      links.delete(editor.editor_id);
-    };
-    links.set(editor.editor_id, { close });
-    socket = connect(editor.relay_url, editor.ticket);
-    socket.on("open", () => {
-      deps.log("editor_linked");
-      endpoint.start();
+    const relay = await openRelayLink(editor, deps, {
+      name: "editor",
+      onItems,
+      onClosed: () => {
+        closed = true;
+        files?.exec.then(
+          (exec) => exec.kill(),
+          () => undefined,
+        );
+        files = null;
+        links.delete(editor.editor_id);
+      },
     });
-    socket.on("message", (data: Buffer) => {
-      endpoint.receive(data.toString("utf8")).catch((error: unknown) => {
-        // 鍵の食い違いと改ざんは、接続の誤り。中身は書かない
-        deps.log("editor_relay_error", { reason: error instanceof RelayProtocolError ? "protocol" : "error" });
-        close();
-      });
-    });
-    socket.on("unexpected-response", (_req, res) => {
-      deps.log("editor_refused", { status: res.statusCode });
-      close();
-    });
-    socket.on("error", () => undefined);
-    // 自分の接続が切れたら（中継が相手の切断・期限・閉じる操作で切った）、そのエディターの docker exec を止める
-    socket.on("close", () => {
-      deps.log("editor_unlinked");
-      close();
-    });
+    links.set(editor.editor_id, relay);
   };
 
   return {

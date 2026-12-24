@@ -1,27 +1,30 @@
 import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createIsolatedDockerExec } from "../../docker-config.ts";
-import { createEditorLinks } from "../../editor.ts";
+import { createBrowserLinks } from "../../browser-links.ts";
+import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
-/** セッションのコンテナの指示と知らせ、セッションのエディター */
-export function createArea({ base: { deps, dir, io, log }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions } }: RunContext): RunArea {
+/** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
+export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions } }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
-  /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
-  const editorLinks = createEditorLinks({
+  /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
+  const linkDeps: EditorLinkDeps = {
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
     container: (sessionId) => sessions.containerOf(sessionId),
     log,
-  });
+  };
+  const editorLinks = createEditorLinks(linkDeps);
+  const browserLinks = createBrowserLinks(linkDeps);
 
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, browsers: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -29,6 +32,8 @@ export function createArea({ base: { deps, dir, io, log }, link: { exchange, fin
     interruptions.instructed(data.instructions);
     sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
     editorLinks.accept(data.editors ?? []);
+    browserLinks.accept(data.browsers ?? []);
+    if (sessions.generations.note(data.instructions)) await persist();
     for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) queues.restarted(session_id);
     return await finish(null);
   };
@@ -49,6 +54,9 @@ export function createArea({ base: { deps, dir, io, log }, link: { exchange, fin
     woken: (type) => {
       if (type === "session") sessionInstructionsDue = true;
     },
-    close: () => editorLinks.closeAll(),
+    close: () => {
+      editorLinks.closeAll();
+      browserLinks.closeAll();
+    },
   };
 }

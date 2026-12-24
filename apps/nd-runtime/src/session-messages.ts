@@ -105,19 +105,19 @@ export async function writeSessionMessageOutcome(place: SessionPlace, requestId:
 /** API の結果を、コンテナへ書く結果にする。入力の ID は渡さない */
 export const outcomeOf = (result: SessionMessageResponse["result"]): SessionMessageOutcome => (result.result === "accepted" ? { result: "accepted" } : result);
 
-/** 送る依頼の並び（メモリ）。結果を書き終えた依頼は、もう一度送らない */
-export function createSessionMessageQueue() {
-  let queue: SessionMessageRequest[] = [];
+/** 待つのをやめたコマンドの依頼を後から送らない、送る依頼の並び（メモリ）。結果を書き終えた依頼は、もう一度送らない */
+export function createWithdrawableQueue<T extends { readonly request_id: string; readonly session_id: string }>() {
+  let queue: T[] = [];
   const done = new Set<string>();
   return {
     /** コンテナ 1 つの依頼を、今読めたもので置き換える。待つのをやめたコマンドは依頼を消すので、後から送らない。送るものがあれば真 */
-    replace(sessionId: string, found: readonly SessionMessageRequest[]): boolean {
+    replace(sessionId: string, found: readonly T[]): boolean {
       const waiting = found.filter((item) => !done.has(item.request_id));
       queue = [...queue.filter((item) => item.session_id !== sessionId), ...waiting];
       return waiting.length > 0;
     },
-    next: (): SessionMessageRequest | null => queue[0] ?? null,
-    settle(item: SessionMessageRequest): void {
+    next: (): T | null => queue[0] ?? null,
+    settle(item: T): void {
       done.add(item.request_id);
       queue = queue.filter((q) => q.request_id !== item.request_id);
     },
