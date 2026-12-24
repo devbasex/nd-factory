@@ -9,7 +9,7 @@ import { personOf, workProjectOf } from "../projects/rows.ts";
 import { type Difference, sameGithubRepository, type SettingsBackupResult } from "../projects/settings-backup-diff.ts";
 import { readingBackup } from "../projects/settings-backup-get.ts";
 import type { LocalDeps } from "./index.ts";
-import { backupDisabled, failedWith, newProjectRefusal, NO_NAMES, operateOf, planWrites, prepare } from "./setting-plans.ts";
+import { failedWith, newProjectRefusal, NO_NAMES, operateOf, planWrites, prepare } from "./setting-plans.ts";
 
 // setting_plans.import。控えとの差分から本人が選んだ項目を、どのセッションにも結ばない取り込みの案にする（docs/nd-factory/detail/settings-backup.md の
 // 「差分から案を作る」）。受けるのは項目を指す値だけで、案の中身は控えを読み直して検査したものから作る。確定は setting_plans.apply が持つ。
@@ -156,8 +156,6 @@ export const settingPlanImportHandler =
   async (raw, ctx) => {
     const { commit, items } = raw as Asked;
     const userId = personOf(ctx);
-    const disabled = await backupDisabled(deps, userId);
-    if (disabled !== null) return disabled;
     const home = await workProjectOf(ctx.db, userId);
     if (home === null) return failedWith("not_found");
     return readingBackup(deps, ctx, { userId, projectId: home.row.project_id }, async (backup) => {

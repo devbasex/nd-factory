@@ -7,7 +7,6 @@ import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { cloudFederationsUpdateHandler } from "./cloud-federation.ts";
 import { createDocumentHandlers } from "./documents.ts";
-import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
@@ -31,7 +30,6 @@ export type ProjectModuleDeps = {
   // GitHub App を設定していない設置では null
   readonly github: GithubApp | null;
   readonly webOrigin: string;
-  readonly flags: Pick<FeatureFlags, "isOn">;
   // 主体から見えるプロジェクト（認可と同じ読み手で求める）
   readonly visibleProjects: (principal: Principal) => Promise<readonly ProjectId[]>;
   // リポジトリが非公開と確かめられたときだけ真
@@ -74,8 +72,8 @@ export function createProjectHandlers(deps: ProjectModuleDeps): Readonly<Record<
     "work_repositories.update": workRepositoriesUpdateHandler(deps),
     "work_repositories.delete": workRepositoriesDeleteHandler(deps),
     ...createThemeHandlers(deps, cache),
-    "settings_backups.get": whenFlagOn(deps.flags, "settings_backup", settingsBackupsGetHandler(deps)),
-    "settings_backups.complete_import": whenFlagOn(deps.flags, "settings_backup", settingsBackupsCompleteImportHandler(deps)),
-    "settings_backups.overwrite": whenFlagOn(deps.flags, "settings_backup", settingsBackupsOverwriteHandler(deps)),
+    "settings_backups.get": settingsBackupsGetHandler(deps),
+    "settings_backups.complete_import": settingsBackupsCompleteImportHandler(deps),
+    "settings_backups.overwrite": settingsBackupsOverwriteHandler(deps),
   };
 }

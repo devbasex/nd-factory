@@ -104,7 +104,6 @@
   "feature_flag": {
     "notice_web_push": "Web Push の通知を送る",
     "notice_slack": "Slack の通知を送る",
-    "settings_backup": "設定の控えを ndf-home に書く",
     "local_browser": "PC の Chrome を AI から操作する"
   }
 }

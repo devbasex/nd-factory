@@ -31434,35 +31434,6 @@
                   },
                   "status": {
                     "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "feature_disabled"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
                     "const": 409
                   },
                   "reason": {
@@ -31707,35 +31678,6 @@
                   "reason": {
                     "type": "string",
                     "const": "state_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "feature_disabled"
                   },
                   "fields": {
                     "type": "array",
@@ -32033,35 +31975,6 @@
                   "reason": {
                     "type": "string",
                     "const": "state_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "feature_disabled"
                   },
                   "fields": {
                     "type": "array",
@@ -62493,36 +62406,6 @@
                   "reason"
                 ],
                 "additionalProperties": false
-              },
-
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "feature_disabled"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
               }
             ]
           }
@@ -62881,35 +62764,6 @@
                   "reason": {
                     "type": "string",
                     "const": "in_progress"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "feature_disabled"
                   },
                   "fields": {
                     "type": "array",

@@ -1,7 +1,6 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
@@ -82,11 +81,10 @@ type Left = NdfHomeLeft & { projectId: string };
 // 登録した後の表示。リポジトリの今の名前は、テーマの一覧と一緒に GitHub から読む
 function Registered({ client, io, frame, projectId, onSettings, onLeft }: Omit<MyWorkProps, "projectId" | "reload"> & { projectId: string; onLeft: (left: Left) => void }) {
   const [currentName, setCurrentName] = useState<string | null>(null);
-  const isBackupOn = useContext(FeatureFlagsContext).get("settings_backup") === true;
   return (
     <>
       <NdfHomeNow {...{ client, io, projectId, currentName }} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
-      {isBackupOn ? <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} /> : null}
+      <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} />
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>
   );

@@ -1,7 +1,6 @@
 import type { NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import { settingsBackupCodec, settingsBackupKey, type SettingsBackupRow } from "@nd-factory/contracts/rows/local/settings-backups";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { SETTINGS_BACKUP_PATHS, type SettingsBackupFile } from "@nd-factory/contracts/settings-backup";
@@ -29,7 +28,7 @@ const REPAIRS: NdfSettingDefinition = { key: "run.repairs", description: "", des
 type Choice = "complete_import" | "overwrite";
 type Files = Partial<Record<SettingsBackupFile, readonly unknown[] | string>>;
 
-async function setup(files: Files = { ndf_user: [{ key: "run.repairs", value: "4" }] }, { isOn = true, state = "stopped" as SettingsBackupRow["state"], visibility = "PRIVATE" } = {}) {
+async function setup(files: Files = { ndf_user: [{ key: "run.repairs", value: "4" }] }, { state = "stopped" as SettingsBackupRow["state"], visibility = "PRIVATE" } = {}) {
   const home = { commit: SEEN, files, visibility };
   const blob = (given: Files[SettingsBackupFile]) => (given === undefined ? null : { object: { oid: "d".repeat(40), byteSize: 1, isBinary: false, isTruncated: false, text: typeof given === "string" ? given : JSON.stringify({ ...BY, items: given }) } });
   const github = {
@@ -44,7 +43,6 @@ async function setup(files: Files = { ndf_user: [{ key: "run.repairs", value: "4
   w.project(HOME, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", created_at: AT, work_project_id: HOME }));
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
   await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: [REPAIRS] }, w.now.ms);
   w.table.seed("local", writeRow(settingsBackupCodec, { ...base, user_id: OWNER, project_id: HOME, server_id: uuid(0x55), state, digest: "e".repeat(64), commit: WROTE, pull_number: 8, checked_at: AT, handed: null, updated_at: AT }));
   const row = () => w.table.row("local", settingsBackupKey({ user_id: OWNER })) as unknown as SettingsBackupRow;
@@ -120,12 +118,6 @@ describe("断る条件", () => {
 
   it.each(CHOICES)("%s は、止めた控えでなければ断る", async (choice) => {
     for (const state of ["pending", "written"] as const) expect(await (await setup({}, { state })).choose(choice)).toEqual(MISMATCH);
-  });
-
-  it.each(CHOICES)("%s は、トグルが Off の間は断る", async (choice) => {
-    const s = await setup({}, { isOn: false });
-    expect(await s.choose(choice)).toEqual(refusal(404, "feature_disabled"));
-    expect(s.row().state).toBe("stopped");
   });
 
   it.each(CHOICES)("%s は、private と確かめられなければ断る（I38）", async (choice) => {

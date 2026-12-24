@@ -116,14 +116,14 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const operate = createOperate({ scope, handlers: () => handlers });
   const handlers: DispatchDeps["handlers"] = {
-    ...createProjectHandlers({ ...modules, flags, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
+    ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags),
     ...createSaasHandlers(flags),
-    ...createLocalHandlers({ operate, flags, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
+    ...createLocalHandlers({ operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   };
