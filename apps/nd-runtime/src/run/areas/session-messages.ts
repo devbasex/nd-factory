@@ -1,12 +1,12 @@
-import { sessionMessageResponse } from "@nd-factory/contracts/machine-endpoint";
-import { createSessionMessageQueue, outcomeOf, readSessionMessages, type SessionMessageOutcome, writeSessionMessageOutcome } from "../../session-messages.ts";
+import { type SessionMessageRequest, sessionMessageResponse } from "@nd-factory/contracts/machine-endpoint";
+import { createWithdrawableQueue, outcomeOf, readSessionMessages, type SessionMessageOutcome, writeSessionMessageOutcome } from "../../session-messages.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
 
 /** ミッションのセッションの中の `nd-session-message` の依頼（session-messages.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
 export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
-  const messages = createSessionMessageQueue();
+  const messages = createWithdrawableQueue<SessionMessageRequest>();
 
   const doSessionMessages = async (): Promise<Step> => {
     const item = messages.next();

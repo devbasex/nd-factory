@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
-import { BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
+import { type BuildEnvironmentVariable, BuildEnvironmentVariableType, BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
 import {
   Artifact,
   ExecutionMode,
@@ -87,13 +87,26 @@ type ImageArch = keyof typeof IMAGE_ENVIRONMENTS;
 const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
 const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
 
+// Docker Hub へのログイン。printf はシェルの組み込みなので、token はどのコマンドの引数にも入らない
+const DOCKERHUB_LOGIN = 'printf %s "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin';
+
+// Docker Hub の認証情報を受ける環境変数。値は CodeBuild が実行のときに秘密から読み、記録では伏せる。
+// その秘密 1 つを読む権限は、これを渡したプロジェクトのロールに CDK が足す。設定に秘密の名前が無ければ空で、認証なしで読む
+function dockerHubVariables(s: Settings): Record<string, BuildEnvironmentVariable> {
+  const secret = s.pipeline?.dockerhub_secret;
+  if (secret === undefined) return {};
+  const variable = (key: string) => ({ type: BuildEnvironmentVariableType.SECRETS_MANAGER, value: `${secret}:${key}` });
+  return { DOCKERHUB_USERNAME: variable("username"), DOCKERHUB_TOKEN: variable("token") };
+}
+
 // ECR Public の置き場の名前（public.ecr.aws/<登録の別名>/ の後）。IAM の資源の ARN に使う
 function ecrPublicRepositoryName(repository: string): string {
   return repository.split("/").slice(2).join("/");
 }
 
-// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出す（publish）
-function sessionImageBuildSpec(step: ImageArch | "publish"): BuildSpec {
+// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出す（publish）。
+// dockerHub が真なら、土台のイメージを取る前に Docker Hub へログインする
+function sessionImageBuildSpec(step: ImageArch | "publish", dockerHub: boolean): BuildSpec {
   const command =
     step === "publish"
       ? `SESSION_IMAGE="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`
@@ -110,6 +123,7 @@ function sessionImageBuildSpec(step: ImageArch | "publish"): BuildSpec {
       build: {
         commands: [
           `aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`,
+          ...(dockerHub ? [DOCKERHUB_LOGIN] : []),
           command,
           ...(step === "publish" ? ['echo "セッションのイメージ $SESSION_IMAGE"'] : []),
         ],
@@ -299,6 +313,10 @@ export class PipelineStack extends Stack {
         `GitHub との接続の名前 ${names.connection} が ${MAX_CONNECTION_NAME} 文字を超える（${names.connection.length} 文字）。prefix か environment を短くする`,
       );
     }
+    // この設置の秘密の頭の下は、反映の段が引き受ける実行のロールが読める（app-bootstrap-template.ts）
+    if (p.dockerhub_secret?.startsWith(`${installationPrefixes(s).secret}/`)) {
+      throw new Error("pipeline.dockerhub_secret は <prefix>/<environment>/ の外の名前にする（反映の段から読めるため）");
+    }
     const [owner, repo] = p.repository.split("/") as [string, string];
 
     // 作った直後は PENDING。組織の持ち主がコンソールで有効にする
@@ -418,11 +436,13 @@ export class PipelineStack extends Stack {
     const names = pipelineResourceNames(s);
     const repositoryArn = `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
     const project = (step: ImageArch | "publish", id: string): PipelineProject => {
+      // まとめ（publish）は Docker Hub を読まないので、認証情報を渡さない
+      const dockerHub = step === "publish" ? {} : dockerHubVariables(s);
       const made = new PipelineProject(this, id, {
         projectName: names.imageProjects[step],
-        buildSpec: sessionImageBuildSpec(step),
+        buildSpec: sessionImageBuildSpec(step, Object.keys(dockerHub).length > 0),
         environment: step === "publish" ? { ...BUILD_ENVIRONMENT, privileged: true } : IMAGE_ENVIRONMENTS[step],
-        environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository } },
+        environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository }, ...dockerHub },
         timeout: Duration.minutes(60),
       });
       made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken"], resources: ["*"] }));
@@ -467,6 +487,7 @@ export class PipelineStack extends Stack {
       projectName: pipelineResourceNames(s).prepareProject,
       buildSpec: prepareBuildSpec(s, appStack),
       environment: BUILD_ENVIRONMENT,
+      environmentVariables: dockerHubVariables(s),
       timeout: Duration.minutes(30),
     });
     // 読むだけ: 設定のパラメーターと、差分のための lookup の役割

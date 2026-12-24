@@ -3,8 +3,10 @@ covers:
   - "apps/nd-runtime/src/session-containers.ts"
   - "apps/nd-runtime/src/session-secrets.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
+  - "apps/nd-runtime/src/session-generations.ts"
   - "apps/api/src/modules/local/containers.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
+  - "apps/api/src/modules/local/session-carries.ts"
   - "apps/api/src/modules/local/session-moves.ts"
   - "apps/api/src/modules/local/session-names.ts"
   - "apps/api/src/modules/local/session-secrets.ts"
@@ -46,6 +48,7 @@ flowchart LR
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 別の PC で再開するときの行 | `modules/local/session-moves.ts`・`modules/local/containers.ts` | 移す準備・取りやめ・失敗・起こしてよいかの確かめで、元の PC と移す先の行をそろえて書き換える（[2 台で動かさない守り](../session-move.md#2-台で動かさない守り)） |
+| 再開用のコピー | `modules/local/session-carries.ts`・`modules/local/containers.ts` | コピーの [受け渡し](../session-move.md#コピーの受け渡し) と、[消す時](../session-move.md#置き場と消える時)。定期ジョブの仕事もここに持つ |
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 
@@ -72,7 +75,7 @@ sequenceDiagram
 | 操作・経路 | 決まり |
 | --- | --- |
 | `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。[登録を解除したか別のリポジトリに変えた ndf-home](ndf-home-removal.md#登録の解除) のセッションの再開は 409 `work_repository_removed` で断る。再開を受けた時刻を `resumed_at` に残して list で返し、フロントはこれより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレット（`secret_ids`）と [クラウドの 1 時間の証明](secrets.md#渡し方) のクラウド（`clouds`）を選び、行に残す（[始めるとき](secrets.md#始めるとき)）。`create` は、始めた会話へ送る [最初の文](api.md#最初の文) も受ける。`secret_ids` は、[後から渡した](secrets.md#動いているセッションへ後から渡す)分も含めて、`clouds` とともに list で返す。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
-| `session_containers.resume` の `to_machine_id` | 停止中で、終わっていない指示の無いセッションを、自分の別の PC で [再開する](../session-move.md)。移す先の PC で再開と同じ照らしを通し、始める指示を出す。元の行は停止中のまま `moving_to` を持つ。ほかの人の PC は 404、停止中でなければ 409 `state_mismatch`、使える機能 `session_move` を知らせない PC は 409 `runtime_outdated`、64 個に達した PC は 409 `session_containers_full`。フィーチャートグル `session_move` が Off の間は 404 `feature_disabled`。今の nd ランタイムは `session_move` を知らせないので、まだどの PC も選べない |
+| `session_containers.resume` の `to_machine_id` | 停止中で、終わっていない指示の無いセッションを、自分の別の PC で [再開する](../session-move.md)。移す先の PC で再開と同じ照らしを通し、始める指示を出す。元の行は停止中のまま `moving_to` を持つ。ほかの人の PC は 404、停止中でなければ 409 `state_mismatch`、使える機能 `session_move` を知らせない PC は 409 `runtime_outdated`、64 個に達した PC は 409 `session_containers_full`、[再開用のコピー](../session-move.md#コピーの受け渡し) が無いか期限の過ぎたセッションは 409 `carry_missing`、コピーの宛先でない PC は 409 `carry_not_for_machine`。フィーチャートグル `session_move` が Off の間は 404 `feature_disabled`。今の nd ランタイムは `session_move` を知らせないので、まだどの PC も選べない |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない。支度の途中の `force` と `resume` は [支度の進みと切り替え](session-restarts.md#支度の進みと切り替え)。別の PC へ移す準備の途中では、停止は取りやめになり、削除は 409 `state_mismatch` で断る |
 | `session_containers.rename` | 名前を変える。名前は外せず、`null` と空の名前は形の誤りで断る（[名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)）。指示を残さず世代も進めないので、止めたセッションとマシンとつながっていないセッションも受ける。削除の途中は 409 `state_mismatch`。同じ名前の 2 回目は何も書かない |
 | `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。フロントが見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。[この機能](runtime-update.md#使える機能の知らせ)を知らせない nd ランタイムには 409 `runtime_outdated`。相談のセッションでは 404。結果は `session_containers.list` の `continued_run` で返す。`continued_run` には、指示したときに止まっていた工程と理由（`run_step`・`run_reason`）も残し、フロントは続きがまた止まったときに同じ所で止まったかを見分ける。始める途中で停止か削除を指示すると、続きは失敗として残る |
@@ -85,6 +88,7 @@ sequenceDiagram
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
 | `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。今の nd ランタイムはまだ呼ばない |
+| `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。今の nd ランタイムはまだ呼ばない |
 
 - 始める・停止・再開・[再起動](session-restarts.md#再起動)・削除と、止まった実行の続き・一覧から外すことは、持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
 - 同じ指示をもう一度受けても、行を書かずに今の状態を返す。途中で別の指示が来たら、nd ランタイムは今の段階の終わりで前の指示をやめる
@@ -93,6 +97,8 @@ sequenceDiagram
 - 持ち主が席を失ったチームの、動いているか準備しているセッションには、ハートビートを受けたときに停止の指示を出す（[席を外したとき](secrets.md#消す移す外れる)）
 - 一時停止の間は、nd ランタイムが指示を受け取らず、知らせも送らない。API も始める・再開を断る。[PC を休ませている](../pc-stop.md#作った所) 間も `machine_stopped` で断る。Docker を使えるかは、ハートビートの値で見る
 - 1 台のマシンに作れるのは 64 個まで
+
+世代は指示にだけ載って届く。nd ランタイムは、最後に受けた指示の世代を状態ディレクトリ（`session_generations`）に残し、指示の無い間に API へ送る [手元の Chrome への接続の頼み](../local-browser.md#nd-ランタイムとの間の形) に添える。
 
 始める・再開するときは、次の段階を順に進む。どの段階も、済んでいれば飛ばす。
 

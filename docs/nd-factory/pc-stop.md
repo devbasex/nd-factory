@@ -280,7 +280,7 @@ flowchart LR
 
 まだ作っていないのは、次のとおりである。
 
-- 2 の残り: `machine_stops.create`・`machine_starts.create` と `machines.list` の `stop`、フロントの状態の行・ボタン・知らせと e2e。フロントの PC の行の「Docker が止まっています」は、今は会話の知らせの文で出す
+- 2 の残り: `machine_stops.create`・`machine_starts.create` と `machines.list` の `stop`、フロントの状態の行・ボタン・知らせと e2e。「Docker が止まっています」は、今は PC の行でなく、会話を開いた PC の [トースト](detail/web-ui.md#システムメッセージとトースト) と PC 別の一覧に出す
 - 5（切り離す）・6（利用者向けの手順）
 
 ## NDF に求めること

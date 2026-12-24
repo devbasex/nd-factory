@@ -344,6 +344,90 @@ textarea {
   z-index: 1;
   align-items: center;
 }
+/* システムメッセージのトースト（web-ui.md の「システムメッセージとトースト」）。本文の外に固定し、出ても消えても本文を動かさない。
+   640 px 以上は右下で下端の帯のすぐ上、640 px 未満はヘッダーのすぐ下。入力欄とフォーカスした要素からは、toast-place.ts が測った幅だけ離す */
+.nd-toasts {
+  position: fixed;
+  z-index: 4;
+  inset-inline-end: var(--space-3);
+  inset-block-end: calc(var(--nd-bar-height) + var(--space-3) + var(--nd-toast-shift, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  inline-size: min(24rem, 100vw - 2 * var(--space-3));
+  max-block-size: calc(100dvh - var(--nd-column-top) - var(--nd-bar-height) - var(--nd-toast-shift, 0px) - 2 * var(--space-3));
+  overflow-y: auto;
+}
+.nd-toasts > ul {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-toasts > .nd-button-box .nd-button {
+  background: var(--color-surface);
+}
+.nd-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-start: var(--space-1) solid var(--color-tone-neutral-text);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.nd-toast[data-style="action"] {
+  border-inline-start-color: var(--color-tone-failed-text);
+}
+.nd-toast[data-style="progress"] {
+  border-inline-start-color: var(--color-tone-running-text);
+}
+.nd-toast-body {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-toast-body p {
+  margin: 0;
+  white-space: pre-line;
+}
+.nd-toast-body > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-toast [data-part="toast-close"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nd-toast {
+    animation: nd-toast-in 0.2s ease-out;
+  }
+}
+@keyframes nd-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+@media (max-width: 639px) {
+  .nd-toasts {
+    inset-block: calc(var(--nd-column-top) + var(--space-2) + var(--nd-toast-shift, 0px)) auto;
+    /* キーボードが出ていても、入力欄まで届かない高さ */
+    max-block-size: calc(var(--nd-visible-height) * 0.4);
+  }
+}
 .nd-spinner {
   display: inline-block;
   inline-size: var(--space-6);

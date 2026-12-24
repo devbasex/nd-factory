@@ -1,6 +1,6 @@
-# 手元の Chrome（拡張機能を入れて登録する所と、つなぐための形までを作った）
+# 手元の Chrome（拡張機能を入れて登録する所と、コンテナの中の口までを作った）
 
-会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れれば、次からは 1 回押すだけでつながる。作る前の承認は受けた。できているのは、[登録の API](#登録の-api) と、オリジンを足し、そのページにだけ公開鍵を渡す [拡張機能の骨組み](#拡張機能の骨組み) と、設定での [一覧と登録](#設定の一覧と登録) である。つなぐための [形](#つなぐための形) と [命令の一覧](#命令の一覧) も決めたが、どこからも使っていないので、つなぐことはまだできない。見え方は [モック](mock/local-browser/README.md) で試せる。
+会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れれば、次からは 1 回押すだけでつながる。作る前の承認は受けた。できているのは、[登録の API](#登録の-api) と、オリジンを足し、そのページにだけ公開鍵を渡す [拡張機能の骨組み](#拡張機能の骨組み) と、設定での [一覧と登録](#設定の一覧と登録) である。つなぐ側では、[形](#つなぐための形) と [命令の一覧](#命令の一覧) を決め、セッションのコンテナの中の [`nd-browser`](detail/nd-browser.md#nd-browser) と [CDP の口](detail/nd-browser.md#コンテナの中の口) を作った。API・拡張機能・フロントのつなぐ所がまだ無いので、つなぐことはできない。見え方は [モック](mock/local-browser/README.md) で試せる。
 
 nd-factory が回す開発（B）のための機能で、[開発者モード](#開発者モード) だけが nd-factory 自体の開発（A）のためのものである。Issue は [#2125](https://github.com/devbasex/nd-factory/issues/2125)。運ぶ道は [セッションのエディター](detail/session-editor.md) の中継の上に作る。
 
@@ -104,7 +104,7 @@ sequenceDiagram
     participant S as フロント
     participant E as 拡張機能
     participant N as nd ランタイム
-    C->>N: nd-browser connect --origin https://staging.example.com
+    C->>N: nd-browser connect --origin https://staging.example.com --purpose <目的>
     N->>A: machine.browser_connections.create（目的とオリジンだけ）
     A-->>S: 会話にカードを出す
     Note over S: 本人が「つなぐ」を押す
@@ -119,9 +119,7 @@ sequenceDiagram
     C->>E: CDP の命令（中継を通る）
 ```
 
-- `nd-browser` は、`connect`・`status`・`close` だけを持つ。`connect` は、つながると接続先の URL を返す。AI は、今の Skill と同じく Playwright の `connectOverCDP` で使う
-- 口は、コンテナの中の `127.0.0.1` の空いたポートだけで待ち、ホストには公開しない。[Docker のサイドカー](detail/session-containers.md#コンテナの中の-docker) が同じネットワークを使うので、URL に 32 バイトの合言葉を入れ、合わなければ 404 を返す。合言葉は接続ごとに替える
-- 口は、ブラウザー全体への命令（`Browser.getVersion`・`Target.createTarget` など）に自分で答える。タブとセッションの番号の付け替えだけなので小さい。Playwright の同じ役の部品 `cdpRelay`（Apache-2.0）を手本にする
+- コンテナの中の側（[`nd-browser`](detail/nd-browser.md#nd-browser)・[口](detail/nd-browser.md#コンテナの中の口)・nd ランタイムのつなぎ）は作った。図のほかの所はまだ無い
 - AI が頼んだだけでは何も起きない。`browser_connections.open` は [人に限る操作](detail/api.md#人に限る操作) に足し、マシンの持ち主本人のログインだけを通す
 
 ## 拡張機能とフロントの通り道
@@ -173,7 +171,7 @@ sequenceDiagram
 
 ## つなぐための形
 
-拡張機能・フロント・API・nd ランタイムが同じ形で話すための正本である。形だけを作り、どこからも使っていない。
+拡張機能・フロント・API・nd ランタイムが同じ形で話すための正本である。使っているのは nd ランタイムだけで、ほかはまだ使っていない。
 
 ### つなぐときのやり取り
 
@@ -211,7 +209,7 @@ sequenceDiagram
 
 ### nd ランタイムとの間の形
 
-形は `packages/contracts/src/operations/machine-endpoint.ts` にある。操作の登録と処理は、API を作るときに足す。
+形は `packages/contracts/src/operations/machine-endpoint.ts` にある。nd ランタイムの側は作った。操作の登録と処理は、API を作るときに足す。
 
 | 形 | 中身 |
 | --- | --- |
@@ -220,6 +218,8 @@ sequenceDiagram
 | 接続の指示 | セッションの ID・接続の ID・中継の URL・接続チケット。セッションの指示の応答の `browsers` に載せ、要求に `browsers` を付けた nd ランタイムにだけ渡す |
 
 つないだ後にオリジンを足すときも、`machine.browser_connections.create` で足す分だけを頼む。頼んだだけではつながらず、範囲も広がらない。
+
+世代は、nd ランタイムが最後に受けた [セッションの指示](detail/session-containers.md) から引く。世代を残さない前の版で始め、その後に指示を受けていないセッションでは分からないので、頼みを送らずに、セッションの再起動を求める。
 
 接続の指示を別の操作にしないのは、エディターの指示と同じ応答に載せれば、起こす合図と読みに行く間隔をそのまま使えるためである。
 
@@ -238,7 +238,7 @@ sequenceDiagram
 
 ### 命令の一覧
 
-一覧は `packages/contracts/src/cdp-commands.ts` にある。Playwright 1.65 の `connectOverCDP` で、開く・クリック・入力・構造を読む・スクリーンショットを流し、送られた命令を記録して決めた。記録に出なかったものでは、ダイアログに答える・埋め込みの場所を調べる・ドラッグする命令を足した。[中継に載せる形](#中継に載せる形) は、一覧に無い命令を形の違うものとして断る。
+一覧は `packages/contracts/src/cdp-commands.ts` にある。Playwright 1.65 の `connectOverCDP` で、開く・クリック・入力・構造を読む・スクリーンショットを流し、送られた命令を記録して決めた。記録に出なかったものでは、ダイアログに答える・埋め込みの場所を調べる・ドラッグする命令と、[口](detail/nd-browser.md#コンテナの中の口) がクライアントの替わり目に送る `Runtime.disable` を足した。[中継に載せる形](#中継に載せる形) は、一覧に無い命令を形の違うものとして断る。
 
 | 載せない命令 | 理由 |
 | --- | --- |
@@ -315,6 +315,7 @@ sequenceDiagram
 | 同じファイル: つないだ後に、SaaS オーナーを外す・開発者モードを切る | 中継の接続が残る |
 | `apps/api/test/saas-developer-modes.test.ts`: SaaS オーナーでない人・委任・つないだタブの印のある要求・設定の案から入れる | 値が変わる |
 | `packages/contracts/test/cdp-commands.test.ts`（作った）: 命令の一覧に、載せない命令を足す | 載せない命令を、一覧か中継の頼みの形が受ける |
+| `apps/nd-runtime/test/nd-browser.test.ts`（作った）: 偽の中継と偽の相手で、Playwright の `connectOverCDP` から開く・クリック・スクリーンショットを通す。違う合言葉・ほかの宛先でつなぎ、ログと中継の通を読み、API に 404 を返させる | 命令が往復しない。合言葉が違ってもつながるか、`127.0.0.1` の外で待つ。ログにチケット・命令・URL・ページの中身が出る。使えないときに `connect` が終わらない |
 | `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・一覧に無い命令を読ませる | 受ける |
 | `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`（作った）: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
 
@@ -453,7 +454,7 @@ sequenceDiagram
 
 ## 脅威と守り
 
-[手元のマシンの守り](detail/machine-security.md#何から守るか) の T12 の中身である。動いているのは、[登録の API](#登録の-api) の守りと、T12-6 の「足したオリジンにだけスクリプトを差し込み、公開鍵を渡す」「自分の窓から届いた公開鍵だけを使う」だけである。命令の一覧（T12-2）と nd-factory の印（T12-3）は作ったが、使って止める拡張機能の側がまだ無い。ほかの守りもまだ動いていない。
+[手元のマシンの守り](detail/machine-security.md#何から守るか) の T12 の中身である。動いているのは、[登録の API](#登録の-api) の守りと、T12-6 の「足したオリジンにだけスクリプトを差し込み、公開鍵を渡す」「自分の窓から届いた公開鍵だけを使う」と、コンテナの中の口の T12-10 と、nd ランタイムの側の T12-8 だけである。命令の一覧（T12-2）と nd-factory の印（T12-3）は作ったが、使って止める拡張機能の側がまだ無い。ほかの守りもまだ動いていない。
 
 | # | 脅威 | 主な守り | 残るもの |
 | --- | --- | --- | --- |
@@ -503,7 +504,7 @@ sequenceDiagram
 | 6 | ストアでの配布・入れる案内・Edge の確かめ | ストアから入れた拡張機能でつながる | 2 と、[人の作業](#配り方) |
 | 7 | devbasex/ai-plugins の Skill `chrome-cdp` に、`nd-browser` を先に試す経路と、[AI が自分の判断で押さないもの](#記録の残り方) を足す | nd-factory のセッションで、Skill がこの経路を選ぶ | 2 |
 
-2 のうち、[つなぐための形](#つなぐための形)・[命令の一覧](#命令の一覧)・[nd-factory の印](#nd-factory-のページを守る) は作った。残りは API・拡張機能・nd ランタイムに分けて作り、つなぐ入口になるフロントのカードを最後にする。守りの無いまま、つなぐ所だけが出ることを避けるためである。[ミッションシナリオ](mission-scenarios.md)（#2116）への接続の案内は、6 の後に求められたら足す。
+2 のうち、[つなぐための形](#つなぐための形)・[命令の一覧](#命令の一覧)・[nd-factory の印](#nd-factory-のページを守る)・nd ランタイムの側（[`nd-browser`](detail/nd-browser.md#nd-browser) と [口](detail/nd-browser.md#コンテナの中の口)）は作った。残りは API・拡張機能に分けて作り、つなぐ入口になるフロントのカードを最後にする。守りの無いまま、つなぐ所だけが出ることを避けるためである。[ミッションシナリオ](mission-scenarios.md)（#2116）への接続の案内は、6 の後に求められたら足す。
 
 ## MVV と指針に沿うか
 

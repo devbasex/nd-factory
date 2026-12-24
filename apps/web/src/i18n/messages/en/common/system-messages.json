@@ -1,0 +1,9 @@
+{
+  "systemMessages": {
+    "label": "System messages",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "fold": "Show fewer",
+    "openEnvironment": "Open the PC's environment"
+  }
+}

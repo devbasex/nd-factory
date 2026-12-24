@@ -1352,6 +1352,34 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/session_carries/create",
+    "operation": "machine.session_carries.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_carries/complete",
+    "operation": "machine.session_carries.complete",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_carries/get",
+    "operation": "machine.session_carries.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_carries/settle",
+    "operation": "machine.session_carries.settle",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/consultation_diffs/create",
     "operation": "machine.consultation_diffs.create",
     "endpoint": "machine"

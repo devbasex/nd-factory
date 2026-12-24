@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { approvalCodec, openApprovalCodec } from "@nd-factory/contracts/rows/decisions";
 import { destinationCodec, noticeCodec } from "@nd-factory/contracts/rows/notices";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
@@ -10,12 +11,12 @@ import type { Id } from "@nd-factory/core/ids";
 import { handoverDigest } from "@nd-factory/core/handover-check";
 import { describe, expect, it } from "vitest";
 import { deliverNotice } from "../../src/modules/notices/deliver.ts";
-import { messageText, type Message } from "../../src/modules/notices/text.ts";
+import { messageText, type Message, pushTitle } from "../../src/modules/notices/text.ts";
 import { type GithubApp, GithubContentsError } from "../../src/modules/projects/github-app.ts";
 import { usersGetHandler } from "../../src/modules/users/profile.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
 import { settingsBackupGet, settingsBackupUpdate, settingsBackupWanted } from "../../src/modules/local/settings-backups.ts";
-import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // ndf-home のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
 
@@ -489,16 +490,22 @@ describe("本人のほかに見せない（I36）", () => {
     expect(await self(delegation(OWNER))).not.toHaveProperty("item.work_project_id");
   });
 
-  it("詳しい内容を出す通知先でも、名前と題と Issue の番号を載せない", async () => {
+  it.each([true, false])("詳しい内容を出すかが %s の通知先でも、依頼の題と名前と Issue の題を載せない", async (show_details) => {
     const { w, project } = await registered();
     const notice = writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(1)}`, user_id: OWNER, project_id: project, kind: "approval", target_id: `apr_${uuid(1)}`, occurred_at: w.clock.iso(), issue_numbers: [12], issue_title: "秘密の題", deliveries: {}, expire_at: 2_000_000_000 } as never);
     w.table.seed("notices", notice);
-    w.table.seed("notices", writeRow(destinationCodec, { schema_version: 1, version: 1, incarnation: INC, destination_id: `dst_${uuid(1)}`, user_id: OWNER, kind: "slack", secret_name: "acme/notify/1", fingerprint: "f".repeat(64), last4: "abcd", state: "active", show_details: true, created_at: AT } as never));
+    w.table.seed("notices", writeRow(destinationCodec, { schema_version: 1, version: 1, incarnation: INC, destination_id: `dst_${uuid(1)}`, user_id: OWNER, kind: "slack", secret_name: "acme/notify/1", fingerprint: "f".repeat(64), last4: "abcd", state: "active", show_details, created_at: AT } as never));
+    // 今も待っている依頼（PR の無い質問）
+    const origin = { owner_id: OWNER, machine_id: MCH, container_id: SES, repository: NOTES };
+    w.table.seed("decisions", writeRow(approvalCodec, { schema_version: 1, version: 1, incarnation: INC, approval_id: `apr_${uuid(1)}`, project_id: project, gate: "design", title: "秘密の依頼の題", material_digest: "a".repeat(64), state: "waiting", waiting_since: w.clock.iso(), origin } as never));
+    w.table.seed("decisions", writeRow(openApprovalCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, digest: "a".repeat(64), approval_id: `apr_${uuid(1)}`, project_id: project } as never));
     const sent: string[] = [];
-    const send = async (to: { show_details?: boolean }, message: Message) => (sent.push(messageText(message, "ja", to as never, (text) => text)), "sent" as const);
-    await deliverNotice({ db: w.db, clock: w.clock, log: w.log, send: send as never, flags: { isOn: async () => true }, webOrigin: "https://app.example.com" }, { pk: String(notice["pk"]), sk: String(notice["sk"]) });
+    const send = async (to: { show_details?: boolean }, message: Message) => (sent.push(`${pushTitle(message, "ja")}\n${messageText(message, "ja", to as never, (text) => text)}`), "sent" as const);
+    await deliverNotice({ db: w.db, github: null, clock: w.clock, log: w.log, send: send as never, flags: { isOn: async () => true }, webOrigin: "https://app.example.com" }, { pk: String(notice["pk"]), sk: String(notice["sk"]) });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).not.toMatch(/Notes|秘密の題|12/);
+    expect(sent[0]).not.toMatch(/Notes|秘密の/);
+    // 詳しい内容を出す通知先があれば、番号も除く
+    expect(sent[0]?.includes("#12")).toBe(!show_details);
   });
 });
 

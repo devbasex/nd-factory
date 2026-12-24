@@ -240,8 +240,8 @@ export class AppStack extends Stack {
     if (s.environment_kind !== undefined) fn.addEnvironment(API_ENV_NAMES.environmentKind, s.environment_kind);
     // フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
     grantTables(fn, [saas]);
-    this.addGithubApp(names, s.github_app, fn);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
+    this.addGithubApp(names, s.github_app, fn, senders);
     // 受け取る人に通知のトグルが On かを読む（#1753）
     for (const sender of senders) {
       sender.addEnvironment(saas.envName, saas.table.tableName);
@@ -379,8 +379,9 @@ export class AppStack extends Stack {
   }
 
   // リポジトリの GitHub App の秘密の器を 2 つ作る。app（App の ID など）は、人が器へ本物の値を入れた後に書く。
-  // 書いた設置でだけ、api-fn に App の値と器の名前を渡し、2 つの器の読み取りを許す
-  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction): void {
+  // 書いた設置でだけ、api-fn と通知を送る関数に App の値と器の名前を渡し、api-fn に 2 つの器の読み取りを許す。
+  // 通知を送る関数は、送る直前に依頼の PR の今の先頭と CI を読むだけなので、秘密鍵の器だけを読める
+  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction, senders: readonly NodejsFunction[]): void {
     if (!settings) return;
     const secret = (id: string, name: string, description: string) =>
       new Secret(this, id, { secretName: name, description, generateSecretString: { passwordLength: 32, excludePunctuation: true } });
@@ -395,11 +396,12 @@ export class AppStack extends Stack {
       [API_ENV_NAMES.githubAppClientSecretId]: clientSecret.secretArn,
       [API_ENV_NAMES.githubAppPrivateKeyId]: privateKey.secretArn,
     };
-    for (const [name, value] of Object.entries(environment)) fn.addEnvironment(name, value);
+    for (const target of [fn, ...senders]) for (const [name, value] of Object.entries(environment)) target.addEnvironment(name, value);
     grantSecrets(fn, [clientSecret, privateKey]);
+    for (const sender of senders) grantSecrets(sender, [privateKey]);
   }
 
-  // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者・承認の依頼の表と、急ぎかを決めるセッションのキュー（表 local。addLocalMachines が許す）だけ。
+  // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者・承認の依頼の表と、送る直前の判定に要る GitHub App（addGithubApp が許す）と、急ぎかを決めるセッションのキュー（表 local。addLocalMachines が許す）だけ。
   // まとめて受け取る通知先へ待たせた通知を送る関数も同じ表を読み、スケジュールが呼ぶ。返すのは [ストリームの関数, スケジュールの関数]
   private addNotifyFunction(props: { names: AppResourceNames; webOrigin: string; tables: Readonly<Record<"notices" | "projects" | "teams" | "users" | "decisions", ServiceTable>> }): NodejsFunction[] {
     const { names, tables } = props;
@@ -424,6 +426,8 @@ export class AppStack extends Stack {
     for (const sender of [fn, digest]) {
       sender.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
       sender.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.projects, tables.teams, tables.users, tables.decisions].map((t) => t.table.tableArn) }));
+      // 送る直前に一覧と同じ判定をする: 同じプロジェクトの待っている依頼（索引 waiting）・承認資料・登録したリポジトリを読む
+      sender.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [tables.decisions.table.tableArn, `${tables.decisions.table.tableArn}/index/waiting`, tables.projects.table.tableArn] }));
     }
     // 待たせた通知を索引 digest-pending で引く
     digest.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${tables.notices.table.tableArn}/index/digest-pending`] }));
@@ -560,7 +564,7 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     // 再開用のコピーの置き場: マシンの API の関数は送り先の署名（PutObject）・受け取り先の署名（GetObject）・受け取り終えたか置き直したときに消す（DeleteObject）。
-    // api-fn（元の PC での再開・セッションの削除・PC の登録の解除）と定期ジョブ（72 時間の後）は消すだけ。どれもバケットの一覧は読めない。まだどの処理も使わない（#2255）
+    // api-fn（元の PC での再開・セッションの削除）と定期ジョブ（PC の登録の解除・72 時間の後）は消すだけ。どれもバケットの一覧は読めない
     for (const fn of [apiFunction, userFunction, purgeFunction]) {
       fn.addEnvironment(API_ENV_NAMES.sessionCarriesBucket, sessionCarries.bucketName);
       const actions = fn === apiFunction ? ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"] : ["s3:DeleteObject"];

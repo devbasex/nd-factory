@@ -6,7 +6,7 @@ import { smallTargets } from "./support/measure.ts";
 
 // R17 手元の会話（#399 の受け入れ条件 3・4）。フロントを本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
 // 開いている間に足したチャンクが再読み込みなしで末尾に出る・50 チャンクを超える分が続けて出る・複数のチャンクに分かれた 1 行が 1 行で出る・
-// 欠落範囲のマーカー・ハートビートが途絶えたマシンの添え書き・登録を解除した後の「見つかりません」
+// 欠落範囲のマーカー・PC がオフラインのことの出し分け・登録を解除した後の「見つかりません」
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -62,13 +62,21 @@ test("欠落範囲のマーカーが、理由ごとの文で出る", async ({ pa
   await expect(flow(page)).toContainText("この間は送るのを止めていました");
 });
 
-test("ハートビートが途絶えたマシンで、「つながっていません」の添え書きが出る", async ({ page }) => {
-  const world = newWorld({ machine: machineRow({ state: "offline", last_heartbeat_at: "2026-01-01T12:00:00.000Z" }) });
+test("PC がオフラインのことは、入力欄の上の 1 行が言えばトーストにせず、言わない会話ではトーストで出す（#2224）", async ({ page }) => {
+  const world = newWorld({ machine: machineRow({ state: "offline", last_heartbeat_at: "2026-01-01T12:00:00.000Z", collector_state: "docker_unavailable" }) });
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(page.getByText("PC に接続できません")).toBeVisible();
-  await expect(page.getByText("止まったとは限りません")).toBeVisible();
+  const toasts = page.getByRole("region", { name: "システムメッセージ" });
+  await expect(toasts).toContainText("Docker が止まっています");
+  await expect(page.getByText("接続が切れています。最後に届いたのは")).toBeVisible();
+  await expect(toasts).not.toContainText("PC に接続できません");
+  await expect(toasts.getByRole("button", { name: "ほか" })).toHaveCount(0);
+  // 状態を送らない版の会話には、上の 1 行が出ない
+  world.machine["collector_state"] = "not_used";
+  world.session = sessionRow({ state: null });
+  await expect(toasts).toContainText("PC に接続できません", { timeout: 15_000 });
+  await expect(toasts).toContainText("止まったとは限りません");
   await expect(flow(page)).toContainText("発言 1");
 });
 

@@ -48,6 +48,7 @@ import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
+import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { type Place, usePlace } from "../screens/shared/place.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
@@ -68,6 +69,8 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
+import { createSystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
+import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
@@ -462,6 +465,9 @@ function AdminRoute(p: ScreenProps) {
 }
 const AdminRouted = routed("R26", AdminScreen);
 
+// 会話を開いた PC。ページを移っても、その PC のシステムメッセージを出したままにする
+const WatchedContext = createContext<WatchedMachines>(new Map());
+
 // SaaS オーナーから自分を外したか。外した直後の移り先を決める
 const SaasLeftContext = createContext<{ left: boolean }>({ left: false });
 
@@ -662,6 +668,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const paned = useMedia(PANED_MEDIA);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
+  const watched = useContext(WatchedContext);
   const deviceOpening = useContext(DeviceOpeningContext);
   const io = useScreenIo(deps, state);
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
@@ -669,7 +676,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
   const [bannerSend] = useState(() => deps.sender(state.api));
-  // ストレージの通知の帯は、所有PC と同じ確認の操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
+  // ストレージの通知の帯と PC のシステムメッセージは、所有PC と同じ操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
   const [storageClient] = useState(() => routeClientOf("R19", deps.sender(state.api)));
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
@@ -814,6 +821,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     >
       {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
+    <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
+    <ToastStack />
     </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
@@ -883,6 +892,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
   const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
   const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
+  const [systemMessages] = useState(() => createSystemMessages());
+  const [watched, setWatched] = useState<WatchedMachines>(new Map());
+  const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
@@ -941,7 +953,13 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                             <FeatureFlagsContext value={flags}>
                               <SaasAdminContext value={saasAdmin}>
                                 <SaasLeftContext value={saasLeft}>
-                                  <RouterProvider router={router} />
+                                  <SystemMessagesContext value={systemMessages}>
+                                    <WatchMachineContext value={watch}>
+                                      <WatchedContext value={watched}>
+                                        <RouterProvider router={router} />
+                                      </WatchedContext>
+                                    </WatchMachineContext>
+                                  </SystemMessagesContext>
                                 </SaasLeftContext>
                               </SaasAdminContext>
                             </FeatureFlagsContext>
