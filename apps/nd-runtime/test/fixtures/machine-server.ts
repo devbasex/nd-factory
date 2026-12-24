@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { receivingKeysCreateRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
@@ -95,6 +95,8 @@ export type MachineServer = {
   /** 書かせる設定の控え（結果を受けるまで指示と中身を返す）と、受けた結果 */
   settingsBackup: SettingsBackupHanded | null;
   settingsBackupResults: SettingsBackupUpdateRequest[];
+  /** 受けた、署名した受け取りキーの公開鍵 */
+  receivingKeys: string[];
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -152,6 +154,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     settingPlanResult: () => ({ result: "refused", reason: "not_mission", index: null }),
     settingsBackup: null,
     settingsBackupResults: [],
+    receivingKeys: [],
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
@@ -217,6 +220,10 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     if (req.path.endsWith("/settings_backups/update")) {
       server.settingsBackupResults.push(settingsBackupUpdateRequest.parse(json));
       server.settingsBackup = null;
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/receiving_keys/create")) {
+      server.receivingKeys.push(receivingKeysCreateRequest.parse(json).signed_key);
       return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_transfers/list")) return reply(res, 200, { transfers: server.secretTransfers, request_interval_seconds: opts.interval ?? 2 });

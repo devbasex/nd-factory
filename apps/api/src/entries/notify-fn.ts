@@ -10,7 +10,7 @@ import type { DynamoDBStreamEvent } from "aws-lambda";
 import { type DeliverDeps, deliverNotice } from "../modules/notices/deliver.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
 import { featureFlagsOf } from "../modules/saas/flags.ts";
-import { secretReader } from "../modules/projects/github-app.ts";
+import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { type ApiClients, tableNamesOf } from "./api-fn.ts";
 
 // 通知を送る Lambda の起点。通知の表のストリームが、行ができるたびに呼ぶ。中身は modules/notices/deliver.ts にある
@@ -25,7 +25,9 @@ export function defaultDeliverDeps(env: Readonly<Record<string, string | undefin
   const secret = secretReader(clients.secrets ?? awsClient(SecretsManagerClient, "aws-control"), clock);
   const outbound = { log, clock, ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }) };
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
-  return { db, clock, log, webOrigin, flags: featureFlagsOf(db, clock, log), send: createSender({ secret, vapid: vapidOf(env), webOrigin, outbound }) };
+  const githubConfig = githubAppConfigOf(env);
+  const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  return { db, github, clock, log, webOrigin, flags: featureFlagsOf(db, clock, log), send: createSender({ secret, vapid: vapidOf(env), webOrigin, outbound }) };
 }
 
 // 行を読み書きできなければ投げ、Lambda が同じまとまりを送り直す。送り終えた通知は行の送達の状態で見分け、2 度送らない

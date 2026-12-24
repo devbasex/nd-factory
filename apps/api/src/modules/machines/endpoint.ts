@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -15,6 +15,7 @@ import { authenticateMachine, machineAuditItem, type MachineAuthOk, type Machine
 import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
@@ -50,6 +51,8 @@ const SESSION_CARRY_CREATE_OPERATION = "machine.session_carries.create";
 const SESSION_CARRY_COMPLETE_OPERATION = "machine.session_carries.complete";
 const SESSION_CARRY_GET_OPERATION = "machine.session_carries.get";
 const SESSION_CARRY_SETTLE_OPERATION = "machine.session_carries.settle";
+const RECEIVING_KEYS_CREATE_OPERATION = "machine.receiving_keys.create";
+const RECEIVING_KEYS_LIST_OPERATION = "machine.receiving_keys.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
@@ -445,6 +448,26 @@ const sessionCarryExchange =
     });
   };
 
+// 受け取りキーの公開鍵の登録と読み出し（machine-security.md の「受け取りキー」）
+const movesSessions = async ({ auth, deps }: Exchange): Promise<boolean> => (await deps.featureFlags?.isOn("session_move", auth.userId)) === true;
+
+async function receivingKeysCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf, nowMs } = exchange;
+  const request = receivingKeysCreateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  const write = await receivingKeyWrite(deps.db, auth.row, request.data.signed_key, new Date(nowMs).toISOString());
+  if (write === null) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [write, auditOf()], async () => ({ result: "recorded" }));
+}
+
+async function receivingKeysList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf } = exchange;
+  if (!receivingKeysListRequest.safeParse(json).success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  return commitAndReply(exchange, [auditOf()], async () => ({ keys: await otherReceivingKeys(deps.db, auth.row) }));
+}
+
 // NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
 // 応答の暗号文はマシンだけが開ける。本文はログに出さない
 async function authLoginsList(exchange: Exchange): Promise<HttpResponse> {
@@ -667,6 +690,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_CARRY_COMPLETE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.completeCarry(deps.db, auth.row, request, nowMs))],
   [SESSION_CARRY_GET_OPERATION, sessionCarryExchange(sessionCarryGetRequest, ({ local, deps, auth, nowMs }, request) => local.getCarry(deps.db, auth.row, request, nowMs))],
   [SESSION_CARRY_SETTLE_OPERATION, sessionCarryExchange(sessionCarrySettleRequest, ({ local, deps, auth }, request) => local.settleCarry(deps.db, auth.row, request))],
+  [RECEIVING_KEYS_CREATE_OPERATION, receivingKeysCreate],
+  [RECEIVING_KEYS_LIST_OPERATION, receivingKeysList],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, authReportsCreate],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],

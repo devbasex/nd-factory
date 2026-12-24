@@ -10,6 +10,7 @@ import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } fr
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
+import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
 import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
 import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
@@ -233,6 +234,7 @@ export const TABLES = defineTables([
       { name: "browser_connection", skPattern: new RegExp(`^BROWSER#${ID}$`), codec: browserConnectionCodec, writes: "overwrite" },
       { name: "session_handoff", skPattern: new RegExp(`^HANDOFF#${ID}#${ID}$`), codec: sessionHandoffCodec, writes: "overwrite" },
       { name: "session_carry", skPattern: new RegExp(`^CARRY#${ID}$`), codec: sessionCarryCodec, writes: "overwrite" },
+      { name: "receiving_key", skPattern: /^RECEIVING_KEY$/, codec: receivingKeyCodec, writes: "overwrite" },
       { name: "consultation_diff", skPattern: new RegExp(`^DIFF#${ID}$`), codec: consultationDiffCodec, writes: "overwrite" },
       { name: "ndf_values", skPattern: new RegExp(`^NDF_VALUES#${ID}$`), codec: ndfValuesCodec, writes: "overwrite" },
       { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },

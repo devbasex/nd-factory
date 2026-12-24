@@ -61464,6 +61464,22 @@
       "not": {}
     },
 
+    "machine.receiving_keys.create.item": {
+      "not": {}
+    },
+
+    "machine.receiving_keys.create.result": {
+      "not": {}
+    },
+
+    "machine.receiving_keys.list.item": {
+      "not": {}
+    },
+
+    "machine.receiving_keys.list.result": {
+      "not": {}
+    },
+
     "machine.consultation_diffs.create.item": {
       "not": {}
     },

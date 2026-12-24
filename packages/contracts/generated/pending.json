@@ -112,6 +112,14 @@
     "owner": "#2257"
   },
   {
+    "operation": "machine.receiving_keys.create",
+    "owner": "#2248"
+  },
+  {
+    "operation": "machine.receiving_keys.list",
+    "owner": "#2248"
+  },
+  {
     "operation": "machine.consultation_diffs.create",
     "owner": "#819"
   },

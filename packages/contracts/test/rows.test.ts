@@ -45,7 +45,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "browser_connection", "session_handoff", "session_carry", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "browser_connection", "session_handoff", "session_carry", "receiving_key", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行

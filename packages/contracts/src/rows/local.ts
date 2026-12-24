@@ -21,6 +21,7 @@ export * from "./local/registrations.ts";
 export * from "./local/run-talks.ts";
 export * from "./local/runtime-updates.ts";
 export * from "./local/secret-transfers.ts";
+export * from "./local/receiving-keys.ts";
 export * from "./local/session-carries.ts";
 export * from "./local/session-containers.ts";
 export * from "./local/session-editors.ts";

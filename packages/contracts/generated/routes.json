@@ -1408,6 +1408,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/receiving_keys/create",
+    "operation": "machine.receiving_keys.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/receiving_keys/list",
+    "operation": "machine.receiving_keys.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/consultation_diffs/create",
     "operation": "machine.consultation_diffs.create",
     "endpoint": "machine"

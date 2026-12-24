@@ -93,7 +93,7 @@ Google の OAuth クライアントも GitHub の OAuth App も、secret を 2 �
 
 ## GitHub App の client secret と秘密鍵
 
-API の関数が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
+API の関数（秘密鍵は通知を送る関数も）が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
 
 | 順 | すること | 古い値 |
 | --- | --- | --- |

@@ -17,6 +17,7 @@ import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { deliverDigests, digestDue } from "../../src/modules/notices/digest.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
+import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { migrateSaas } from "../../src/entries/migrate.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { type Message, messageText, pushTitle, slackPlain } from "../../src/modules/notices/text.ts";
@@ -77,8 +78,9 @@ function setup() {
   });
   // Issue 12 の PR 80 の今の先頭と CI。既定は資料と同じ先頭で CI が通ったもの（人が今答えられる）
   const pull: { head_sha: string; ci: "success" | "failure" | "pending" | "none" } = { head_sha: HEAD, ci: "success" };
+  const github = { pullRequest: async () => ({ ...pull, changed_files: 1, changed_lines: 1 }) } as unknown as GithubApp;
   const w = world({
-    pullRequest: async () => ({ ...pull, changed_files: 1, changed_lines: 1 }),
+    github,
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
   });
   const flags = featureFlagsOf(w.db, w.clock, log);
@@ -87,19 +89,19 @@ function setup() {
   const slack = (who = OWNER) => add({ kind: "slack", webhook_url: SLACK_URL }, who);
   // 表のストリームが行ごとに 1 回起こす
   const deliver = () =>
-    createNotifyHandler(() => ({ db: w.db, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN }))({
+    createNotifyHandler(() => ({ db: w.db, github, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN }))({
       Records: w.table.rows("notices").map((r) => ({ eventName: "INSERT", dynamodb: { Keys: { pk: { S: r["pk"] }, sk: { S: r["sk"] } } } })),
     } as DynamoDBStreamEvent);
   // Issue 12 が設計の承認で止まり、マシンが承認の依頼を作る
-  const requestApproval = async (machineId = MCH, owner = OWNER, more: { step?: string; pr?: number | null; material?: object } = {}) => {
+  const requestApproval = async (machineId = MCH, owner = OWNER, more: { step?: string; pr?: number | null; material?: object; digest?: string } = {}) => {
     w.session({ machine_id: machineId });
     const material = { ...more.material, summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
-    const request = { container_id: SES, repository: "acme/web", issue: 12, pr: more.pr === undefined ? 80 : more.pr, step: more.step ?? "approve_design", what: ISSUE_TITLE, digest: "a".repeat(64), material };
+    const request = { container_id: SES, repository: "acme/web", issue: 12, pr: more.pr === undefined ? 80 : more.pr, step: more.step ?? "approve_design", what: ISSUE_TITLE, digest: more.digest ?? "a".repeat(64), material };
     const recorded = await w.requestApproval(request, machineId, owner);
     return { recorded, again: () => w.requestApproval(request, machineId, owner) };
   };
   // 定期の関数の 1 回（まとめて受け取る通知先へ、待たせた通知を送る）
-  const digest = () => deliverDigests({ db: w.db, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN });
+  const digest = () => deliverDigests({ db: w.db, github, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN });
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   return { w, pull, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
 }
@@ -143,8 +145,8 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const push = s.sent.find((r) => r.url === phone.item.endpoint);
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
-    // 題は「承認: 何を承認するか」。依頼の題は詳しい内容を出さない通知先には載せない。tag は依頼の ID（答えたフロントがこれで閉じる）
-    expect(phone.open(push?.body as Buffer)).toEqual({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
+    // 題は「承認: 依頼の題」。詳しい内容を出さない通知先にも載せる（#2288）。tag は依頼の ID（答えたフロントがこれで閉じる）
+    expect(phone.open(push?.body as Buffer)).toEqual({ title: `承認: ${ISSUE_TITLE}`, body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
     // 設定が切なら、本文は何を承認するか・課題の番号・CI の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
     expect(JSON.parse(slack)).toEqual({ text: `設計の承認（#12）。CI は通過し、今承認できます\n${url}` });
@@ -255,6 +257,150 @@ describe("人が今答えられる承認だけを知らせる（#1107）", () =>
   });
 });
 
+describe("一覧に行が出る依頼だけを送る（#2288）", () => {
+  const listed = async (s: ReturnType<typeof setup>) =>
+    (await s.w.read(human(OWNER), "approvals.list", { state: "waiting" })).items.filter((row) => row["answerable"] === true).map((row) => row["approval_id"]);
+  // 依頼の行を書き換える
+  const change = (s: ReturnType<typeof setup>, approvalId: unknown, over: object) => {
+    const row = s.w.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${String(approvalId)}`);
+    const { waiting_since: _waiting, ...rest } = row as Record<string, unknown>;
+    s.w.table.seed("decisions", { ...((over as { state?: string }).state === undefined ? row : rest), ...over } as never);
+  };
+  const states = (s: ReturnType<typeof setup>) => s.rows().map((r) => Object.values(r["deliveries"] as Record<string, { state: string }>).map((d) => d.state));
+
+  it("ハートビートの判定も一覧と同じ依頼の一覧を見て、同じ承認を後から出し直された前の依頼を知らせない", async () => {
+    const s = setup();
+    s.pull.ci = "pending";
+    await s.requestApproval();
+    const [first] = s.w.table.rows("decisions").filter((r) => r["notice_pending"] === true);
+    await s.requestApproval(MCH, OWNER, { digest: "b".repeat(64) });
+    // 前の依頼の取り消しがまだ済んでいない
+    s.w.table.seed("decisions", first as never);
+    s.pull.ci = "success";
+    await s.w.waits([{ container_id: SES, repository: "acme/web", digests: ["a".repeat(64), "b".repeat(64)] }]);
+    const answerable = await listed(s);
+    expect(answerable).toHaveLength(1);
+    expect(answerable).not.toContain(first?.["approval_id"]);
+    expect(s.rows().map((r) => r["target_id"])).toEqual(answerable);
+  });
+
+  it.each([
+    ["答え済み", { state: "answered" }],
+    ["取り下げ済み", { state: "canceled" }],
+  ])("%sの依頼は、行ができていても送らず、後の回にも送らない", async (_name, over) => {
+    const s = setup();
+    await s.slack();
+    await s.requestApproval();
+    change(s, s.rows()[0]?.["target_id"], over);
+    await s.deliver();
+    await s.digest();
+    expect(s.sent).toEqual([]);
+    expect(states(s)).toEqual([["skipped"]]);
+  });
+
+  it("送る前に同じ承認を出し直されたら、一覧に出る後の依頼だけを送る", async () => {
+    const s = setup();
+    await s.slack();
+    await s.requestApproval();
+    const [first] = s.w.table.rows("decisions").filter((r) => r["state"] === "waiting");
+    await s.requestApproval(MCH, OWNER, { digest: "b".repeat(64) });
+    // 取り消しが済んでいなくても、出し直されたことで見分ける
+    s.w.table.seed("decisions", first as never);
+    await s.deliver();
+    expect(s.sent).toHaveLength(1);
+    const [answerable] = await listed(s);
+    expect(String(s.sent[0]?.body)).toContain(String(answerable));
+    expect(answerable).not.toBe(first?.["approval_id"]);
+    expect(states(s).flat().sort()).toEqual(["sent", "skipped"]);
+  });
+
+  it("捌いている途中の依頼は送らず、人へ出て一覧に出たら、題と文のある 1 件の通知で 1 回だけ送る", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    await s.requestApproval();
+    change(s, s.rows()[0]?.["target_id"], { issuer: "worker", triage: "organizer", triage_until: new Date(s.w.now.ms + 20 * 60_000).toISOString() });
+    await s.deliver();
+    await s.digest();
+    expect(await listed(s)).toEqual([]);
+    expect(s.sent).toEqual([]);
+    expect(states(s)).toEqual([["pending"]]);
+
+    s.w.now.ms += 20 * 60_000;
+    expect(await listed(s)).toHaveLength(1);
+    await s.digest();
+    await s.digest();
+    expect(s.sent).toHaveLength(1);
+    expect(phone.open(s.sent[0]?.body as Buffer)).toMatchObject({ title: `承認: ${ISSUE_TITLE}`, tag: s.rows()[0]?.["target_id"] });
+    expect(states(s)).toEqual([["sent"]]);
+  });
+
+  it("送る直前に CI が落ちていたら送らず、通ってから送る。待つ間に取り下げたら送らない", async () => {
+    const s = setup();
+    await s.slack();
+    await s.requestApproval();
+    s.pull.ci = "failure";
+    await s.deliver();
+    await s.digest();
+    expect(s.sent).toEqual([]);
+    s.pull.ci = "success";
+    await s.digest();
+    expect(s.sent).toHaveLength(1);
+
+    const t = setup();
+    await t.slack();
+    await t.requestApproval();
+    t.pull.ci = "failure";
+    await t.deliver();
+    change(t, t.rows()[0]?.["target_id"], { state: "canceled" });
+    t.pull.ci = "success";
+    await t.digest();
+    expect(t.sent).toEqual([]);
+    expect(states(t)).toEqual([["skipped"]]);
+  });
+
+  it("まとめて送る 1 通も、送る直前に一覧に出ない依頼を数えない", async () => {
+    const s = setup();
+    const { item } = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: item["destination_id"], digest: true }, false);
+    await s.requestApproval();
+    await s.requestApproval(MCH, OWNER, { pr: null, digest: "b".repeat(64) });
+    await s.deliver();
+    expect(states(s)).toEqual([["pending"], ["pending"]]);
+    s.pull.ci = "failure";
+    s.w.now.ms = Date.parse("2026-12-10T09:00:00.000Z");
+    expect(await listed(s)).toHaveLength(1);
+    await s.digest();
+    expect(s.sent.map((r) => (JSON.parse(r.body.toString()) as { text: string }).text)).toEqual([`まとめて答えればよいものが 1 件あります\n${ORIGIN}/approvals`]);
+    expect(states(s).flat().sort()).toEqual(["pending", "sent"]);
+  });
+
+  it("作った直後の判定に失敗しても依頼は作れ、次のハートビートが 1 回だけ知らせる", async () => {
+    const s = setup();
+    // 知らせる判定だけを失敗させる: 作った後の、待っている依頼の索引の読み
+    const spy = vi.spyOn(s.w.db, "queryIndex").mockRejectedValue(new Error("throttled"));
+    expect((await s.requestApproval()).recorded).toBe("recorded");
+    spy.mockRestore();
+    expect(s.rows()).toEqual([]);
+    const beat = () => s.w.waits([{ container_id: SES, repository: "acme/web", digests: ["a".repeat(64)] }]);
+    await beat();
+    await beat();
+    expect(s.rows()).toHaveLength(1);
+  });
+
+  it.each([
+    ["ask", "質問"],
+    ["ask_verification", "検証依頼"],
+  ])("詳しい内容を出さない通知先でも、%s の通知の題に依頼の題を載せる", async (step, head) => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    await s.requestApproval(MCH, OWNER, { step, pr: null });
+    await s.deliver();
+    expect(phone.open(s.sent[0]?.body as Buffer)).toMatchObject({ title: `${head}: ${ISSUE_TITLE}` });
+  });
+});
+
 describe("承認の通知に、何を承認するかと CI を載せる（#1106）", () => {
   it("リリースの確認は版と CI の状態を 1 行目に、変わる動作の 1 文を詳しい内容を出す通知先の 2 行目に載せる", async () => {
     const s = setup();
@@ -350,7 +496,7 @@ describe("通知の文（#606）", () => {
     expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("本番へのマージの承認（#1）。CI は通過し、今承認できます\nacme-web");
   });
 
-  // 通知の題（#1329）。文言は docs/nd-factory/detail/decisions.md の「通知」の表が出典
+  // 通知の題（#1329・#2288）。文言は docs/nd-factory/detail/decisions.md の「通知」の表が出典
   it.each([
     ["ja", "approval", MERGE, "承認: 依頼の題", "承認: 本番へのマージの承認"],
     ["ja", "approval", { gate: "other", ci: "passed" }, "質問: 依頼の題", "質問: その他の質問"],
@@ -358,14 +504,14 @@ describe("通知の文（#606）", () => {
     ["ja", "verification", undefined, "検証依頼: 依頼の題", "検証依頼: nd-factory"],
     ["en", "approval", MERGE, "Approval: 依頼の題", "Approval: Approval to merge to production"],
     ["en", "question", undefined, "Question: 依頼の題", "Question: nd-factory"],
-  ] as const)("%s の %s の通知の題は、詳しい内容を出す通知先では依頼の題、ほかでは何を決めるかにする", (language, kind, approval, detailed, plain) => {
-    const m: Message = { ...message(kind, [7], ISSUE_TITLE, approval), details: { project: "acme-web", title: ISSUE_TITLE, subject: "依頼の題" } };
-    expect(pushTitle(m, language, { show_details: true })).toBe(detailed);
-    expect(pushTitle(m, language, {})).toBe(plain);
+  ] as const)("%s の %s の通知の題は依頼の題にし、依頼の題を持たない（仕事のリポジトリの依頼）なら何を決めるかにする", (language, kind, approval, titled, plain) => {
+    const m = message(kind, [7], ISSUE_TITLE, approval);
+    expect(pushTitle({ ...m, details: { project: undefined, title: undefined, subject: "依頼の題" } }, language)).toBe(titled);
+    expect(pushTitle(m, language)).toBe(plain);
   });
 
   it.each(["test", "digest", "sprint_finished", "sprint_stopped", "cap_reached"] as const)("依頼でない %s の通知の題はサービスの名前にする", (kind) => {
-    expect(pushTitle({ ...message(kind, [7]), details: { project: "p", title: "t", subject: "依頼の題" } }, "ja", { show_details: true })).toBe("nd-factory");
+    expect(pushTitle({ ...message(kind, [7]), details: { project: "p", title: "t", subject: "依頼の題" } }, "ja")).toBe("nd-factory");
   });
 
   it("題の改行と見えない文字は空白にし、Slack では書式・メンション・リンクとして読まれる文字を残さない", () => {
@@ -679,7 +825,7 @@ describe("まとめて受け取る通知先（#814）", () => {
     expect(s.sent).toHaveLength(2);
   });
 
-  it("まとめて受け取るのをやめると、待たせた通知は次の回に送る", async () => {
+  it("まとめて受け取るのをやめると、待たせた通知は次の回に 1 件ずつ送る", async () => {
     const s = setup();
     await batched(s);
     queue(s, [[12, "asking"], [14, "running"]]);
@@ -688,7 +834,8 @@ describe("まとめて受け取る通知先（#814）", () => {
     const [slack] = ((await s.w.read(human(OWNER), "notification_targets.list", {})) as unknown as { items: { destination_id: string; kind: string }[] }).items.filter((t) => t.kind === "slack");
     await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack?.destination_id, digest: false }, false);
     await s.digest();
-    expect(slackTexts(s)).toEqual([`まとめて答えればよいものが 1 件あります\n${ORIGIN}/approvals`]);
+    expect(slackTexts(s)).toEqual([expect.stringMatching(/^設計の承認（#12）。/)]);
+    expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
   });
 
   it("送る時刻は 0〜23 時を 1 つ以上受け、早い順にそろえて重なりを除く", async () => {

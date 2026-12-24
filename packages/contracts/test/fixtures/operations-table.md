@@ -214,6 +214,8 @@
 | `/v1/machine/session_carries/complete` |
 | `/v1/machine/session_carries/get` |
 | `/v1/machine/session_carries/settle` |
+| `/v1/machine/receiving_keys/create` |
+| `/v1/machine/receiving_keys/list` |
 | `/v1/machine/consultation_diffs/create` |
 | `/v1/machine/secret_scans/list` |
 | `/v1/machine/secret_scans/update` |
@@ -277,6 +279,7 @@
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F30 の別の PC で再開するときに、起こしてよいかを確かめるルート `/v1/machine/session_carries/claim` | #2256 |
 | F30 の再開用のコピーを受け渡す 4 つのルート（`/v1/machine/session_carries/create`・`/v1/machine/session_carries/complete`・`/v1/machine/session_carries/get`・`/v1/machine/session_carries/settle`） | #2257 |
+| F30 の受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む 2 つのルート（`/v1/machine/receiving_keys/create`・`/v1/machine/receiving_keys/list`） | #2248 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

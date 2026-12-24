@@ -1,0 +1,6 @@
+{
+  "term": "トースト",
+  "context": "platform",
+  "meaning": "システムメッセージを出す小さな枠。どのページでも同じ場所（640 px 以上は右下、640 px 未満はヘッダーのすぐ下）に出し、本文とフォーカスを動かさない。PC の OS が出す通知は「OS の通知」と書く",
+  "source": "docs/nd-factory/detail/web-ui.md"
+}

@@ -1106,6 +1106,8 @@ describe("R14 の通知先（F15）", () => {
     const toggle = buttonNamed(targets(host), "詳しい内容を表示する")!;
     const note = document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent;
     expect(note).toContain("Slack のプレビューを見た人");
+    // 切でも、端末の通知の題には依頼の題が入る（#2288）
+    expect(note).toContain("端末の通知のタイトルには、どちらでも依頼のタイトルが入ります");
     expect(note).toContain("表示している間に届いた通知は、表示しないに戻しても取り消せません");
     click(toggle);
     expect(dialog()).toBeNull();
