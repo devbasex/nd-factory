@@ -30,6 +30,8 @@ const secretRow = (over: Row = {}): Row => ({
   description: null,
   project_ids: [PROJECT_A],
   has_value: true,
+  tool: null,
+  value_updated_at: null,
   updated_by: "usr_01935b4e-7c2a-7d10-8f3e-000000000001",
   updated_at: "2026-01-01T00:00:00.000Z",
   version: 3,
