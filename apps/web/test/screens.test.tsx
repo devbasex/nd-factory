@@ -458,10 +458,10 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    // アカウントのメニューは所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    // アカウントのメニューは所属チームを一覧にせず、読んだチームから「チーム」の 1 行の行き先を決める（#1558）
     const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`));
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
@@ -474,7 +474,7 @@ describe("useFrameData", () => {
     await settle();
     expect(window.location.pathname).toBe(`/t/${TEAM_A}`);
     open("nd-account");
-    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`);
+    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`);
     open("nd-teams");
     expect([...host.querySelectorAll(".nd-teams li button")].map((e) => e.textContent)).toEqual(["すべてのチーム", "acme", "acme-lab"]);
     expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);
@@ -892,7 +892,7 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
   });
 
-  it("承認が答えられたら、一覧から外して次の行を開き、枠の一覧も読み直す。（#763）", async () => {
+  it("640 px 未満では、承認が答えられたら、一覧から外して次の行を開き、枠の一覧も読み直す。（#763）", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const first = MINE[0]!;
     let state = "waiting";
@@ -915,7 +915,7 @@ describe("承認待ちの一覧（R16）", () => {
   });
 
   // 答えた後は一覧と依頼を同時に読み直すので、どちらが先に届くかは決まらない（#1901）
-  it("答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
+  it("640 px 未満では、答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const [, answered, next] = MINE.map(idOfWaiting);
     const settled = new Set<string>();
@@ -935,5 +935,48 @@ describe("承認待ちの一覧（R16）", () => {
     act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
     expect(host.querySelector('[data-row]:has(a[aria-current="true"])')?.getAttribute("data-row")).toBe(next);
+  });
+
+  describe("640 px 以上", () => {
+    beforeEach(() => {
+      // jsdom は matchMedia を持たないので、サイドバーを並べる幅に当たるものを置く
+      const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+      Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    });
+    afterEach(() => void Reflect.deleteProperty(window, "matchMedia"));
+
+    const answerFirst = async (before: () => void) => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const first = MINE[0]!;
+      let state = "waiting";
+      const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+      const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+      const { host, feed } = approvalsScreen({
+        at: `/approvals?item=${encodeURIComponent(`approval:${idOfWaiting(first)}`)}`,
+        answers: { "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, ...(state === "waiting" ? {} : { state, answer }) } }) },
+      });
+      await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+      const title = host.querySelector('[data-part="detail-head"]')!.textContent;
+      before();
+      state = "answered";
+      act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+      await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
+      expect(host.querySelector('[data-part="detail-head"]')?.textContent).toBe(title);
+      expect(host.querySelector('[data-part="detail"] [data-answered]')?.textContent).toContain("acme");
+      expect(feed.reload).toHaveBeenCalled();
+      return host;
+    };
+
+    it("承認が答えられても、次の行に替えず、答えた行の結果を出したまま、フォーカスを詳細に留める（#2329）", async () => {
+      const host = await answerFirst(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(document.activeElement).toBe(host.querySelector('[data-part="detail"]'));
+    });
+
+    it("ほかの所を使っている間に答えが確定しても、フォーカスを奪わない（#2329）", async () => {
+      const other = document.body.appendChild(document.createElement("input"));
+      await answerFirst(() => other.focus());
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    });
   });
 });

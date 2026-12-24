@@ -83,3 +83,10 @@ export const repoDirectory = z.string().regex(new RegExp(String.raw`^(?:\.|${REP
 export function itemsArray<T extends z.ZodType>(item: T, max: number = MAX_ITEMS): z.ZodArray<T> {
   return z.array(item).min(1).max(max);
 }
+
+// GitHub のアカウントの名前。会社が管理するアカウントの名前は _ を含む
+export const githubLogin = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
+/** Issue を担当者で絞るとき、担当者のいないものを指す語。GitHub の名前には使えない文字を含む */
+export const NO_ASSIGNEE = "(none)";
+/** Issue を担当者で絞る値。GitHub のアカウントの名前か、NO_ASSIGNEE */
+export const issueAssignee = z.string().regex(/^(?:[A-Za-z0-9_-]{1,100}|\(none\))$/);

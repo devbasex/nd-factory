@@ -44,6 +44,13 @@ async function open(page: Page, world: World, path: string) {
           .filter((r) => r.to === item["team_id"])
           .map(({ transfer_id, project, from, to }) => ({ transfer_id, project_id: project.project_id, project_name: project.name, from_team_id: OTHER, from_team_name: from, to_team_id: to, state: "waiting", version: 2, created_at: "2026-01-02T00:00:00.000Z" })),
       ),
+    "teams.get": (item) => {
+      const found = world.teams.find((team) => team.team_id === item["team_id"]);
+      return found === undefined ? gone : { ok: true, item: { team_id: found.team_id, name: found.name, version: 1, created_at: "2026-01-01T00:00:00.000Z", ...(found.solo === true ? { solo: true } : {}) } };
+    },
+    "seats.list": () => listOf([]),
+    "invitations.list": () => listOf([]),
+    "github_installations.list": () => listOf([]),
     "project_transfers.accept": (item) => {
       const accepted = world.transfers.find((r) => r.transfer_id === item["transfer_id"])!;
       world.transfers = world.transfers.filter((r) => r !== accepted);
@@ -63,7 +70,7 @@ async function open(page: Page, world: World, path: string) {
     },
   });
   await signIn(page, path);
-  await expect(page.locator('main [data-settings="projects"]')).toBeVisible();
+  await expect(page.locator("main [data-settings]")).toBeVisible();
   return { transfersReadFor: () => rec.api.filter((r) => r.url().endsWith("/project_transfers/list")).flatMap((r) => (r.postDataJSON() as { team_id: string }[]).map((item) => item.team_id)) };
 }
 
@@ -231,4 +238,92 @@ test("一覧から作成すると、作ったプロジェクトの設定を URL 
   await page.goBack();
   await expect(groups(page).first()).toBeVisible();
   expect(pathOf(page)).toBe("/projects");
+});
+
+const projectsTab = (page: Page) => page.locator('main .nd-settings-tabs [data-tab="projects"]');
+const incomingTo = (to: string): Transfer => ({ transfer_id: idOf("trf", 1), project: projectOf(9, OTHER), from: "acme-partner", to });
+
+test("区分「プロジェクト」とアカウントのメニューの「プロジェクト」は、1 件だけなら（ndf-home がほかにあっても）一覧を飛ばしてその設定を開く（#2323）", async ({ page }) => {
+  const only = projectOf(1, ACME);
+  await open(page, { teams: [acme, home], projects: [only, projectOf(2, HOME, ["acme/ndf-home"])], transfers: [] }, "/me");
+  const to = `/p/${only.project_id}/settings`;
+  await expect(projectsTab(page)).toHaveAttribute("href", to);
+  // 区分は「チーム」のすぐ前に並ぶ
+  expect(await page.locator("main .nd-settings-tabs [data-tab]").evaluateAll((all) => all.map((a) => a.getAttribute("data-tab")))).toEqual(["me", "machines", "projects", "team", "ndf"]);
+  await fits(page);
+  await projectsTab(page).click();
+  await expect(settings(page).getByRole("heading", { name: "project-1", exact: true })).toBeVisible();
+  expect(pathOf(page)).toBe(to);
+  await expect(projectsTab(page)).toHaveAttribute("aria-current", "page");
+  // 設定からは一覧へ戻れる
+  await settings(page).locator('[data-part="back-to-list"]').click();
+  await expect(rows(page)).toHaveCount(2);
+
+  await page.goto("/me");
+  const account = page.locator(".nd-account:visible");
+  await account.locator(":scope > .nd-menu-button").click();
+  const link = account.locator('[data-account="projects"]');
+  await expect(link).toHaveText("プロジェクト");
+  await expect(link).toHaveAttribute("href", to);
+  expect(await account.locator("li > a[data-account]").evaluateAll((all) => all.map((a) => a.getAttribute("data-account")).slice(-2))).toEqual(["projects", "team"]);
+  await link.click();
+  await expect(settings(page).getByRole("heading", { name: "project-1", exact: true })).toBeVisible();
+  expect(pathOf(page)).toBe(to);
+});
+
+test("移管の受け入れ待ちがあれば、1 件でも一覧を開く（#2323）", async ({ page }) => {
+  const world: World = { teams: [acme], projects: [projectOf(1, ACME)], transfers: [incomingTo(ACME)] };
+  const { transfersReadFor } = await open(page, world, "/me");
+  await expect.poll(transfersReadFor).toEqual([ACME]);
+  await expect(projectsTab(page)).toHaveAttribute("href", "/projects");
+  await projectsTab(page).click();
+  await expect(settings(page).locator("[data-transfer]")).toHaveCount(1);
+  expect(pathOf(page)).toBe("/projects");
+});
+
+test("席の無いチームのプロジェクトは件数に入らず、「チーム」にも行き先にも出ない（Value 9。#2323）", async ({ page }) => {
+  const [mine, hidden] = [projectOf(1, ACME), { ...projectOf(2, LAB), name: "secret-project" }];
+  const world: World = { teams: [acme, lab], projects: [mine, hidden], transfers: [] };
+  const count = page.locator('main [data-item="projects"] .nd-settings-name small');
+  await open(page, world, `/t/${ACME}`);
+  await expect(count).toHaveText("1 件");
+  await expect(projectsTab(page)).toHaveAttribute("href", "/projects");
+  world.teams = [acme];
+  await page.reload();
+  await expect(count).toHaveText("1 件");
+  // 見えるプロジェクトが 1 件になったので、一覧を飛ばす
+  await expect(projectsTab(page)).toHaveAttribute("href", `/p/${mine.project_id}/settings`);
+  await expect(page.locator("body")).not.toContainText("secret-");
+});
+
+test("「チーム」のプロジェクトには、件数・受け入れ待ちの数・一覧へのリンクだけが残り、チームの削除を止めている名前は出る（#2323）", async ({ page }) => {
+  await open(page, { teams: [acme, lab], projects: [projectOf(1, ACME), projectOf(2, ACME), projectOf(3, LAB)], transfers: [incomingTo(ACME)] }, `/t/${ACME}?item=delete`);
+  const row = page.locator('main [data-item="projects"]');
+  await expect(row.locator(".nd-settings-name small")).toHaveText("2 件 ・ 受け入れ待ち 1 件");
+  await expect(row).toHaveText(/プロジェクト2 件 ・ 受け入れ待ち 1 件プロジェクトの一覧を開く$/);
+  await expect(row.locator("button, [data-project], [data-transfer], .nd-settings-body")).toHaveCount(0);
+  await expect(page.locator('main [data-part="delete-blocked"]')).toContainText("project-1 ・ project-2 を");
+  await fits(page);
+  await row.getByRole("link", { name: "プロジェクトの一覧を開く", exact: true }).click();
+  await expect(groups(page).first()).toHaveAttribute("data-team", ACME);
+  expect(pathOf(page)).toBe(`/projects?team=${ACME}`);
+});
+
+test("「チーム」の中にあったプロジェクトの前の URL は、履歴を置き換えて移り、?notice= を残し、プロジェクトの一覧を待たない（#2323）", async ({ page }) => {
+  const project = projectOf(1, ACME);
+  await open(page, { teams: [acme], projects: [project], transfers: [] }, "/me");
+  // 枠の一覧が返らなくても移る
+  await page.route("**/projects/list", () => {});
+  for (const [old, to] of [
+    [`/t/${ACME}?item=projects`, `/projects?team=${ACME}`],
+    [`/t/${ACME}?item=projects&project=${project.project_id}`, `/p/${project.project_id}/settings`],
+    [`/t/${ACME}?item=projects&new=1`, `/projects?team=${ACME}&new=1`],
+    [`/t/${ACME}/projects/new`, `/projects?team=${ACME}&new=1`],
+    [`/t/${ACME}?item=projects&project=${project.project_id}&notice=ntc_1`, `/p/${project.project_id}/settings?notice=ntc_1`],
+  ] as const) {
+    await page.goto(old);
+    await expect.poll(() => pathOf(page), old).toBe(to);
+    await page.goBack();
+    await expect.poll(() => pathOf(page), old).toBe("/me");
+  }
 });

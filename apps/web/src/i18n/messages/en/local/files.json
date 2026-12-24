@@ -1,0 +1,24 @@
+{
+  "local": {
+    "files": {
+      "none": "Open a conversation to show its session's workspace",
+      "noneSearch": "Open a conversation to search its session's workspace",
+      "choose": "Choose a session",
+      "tree": "Workspace files",
+      "changed": "Changed by AI",
+      "outside": "(points outside the workspace, so it can't be opened)",
+      "listFailed": "Couldn't load the folder",
+      "empty": "No files",
+      "name": "File name",
+      "content": "Contents",
+      "only": "Searches only the workspace of {{name}}",
+      "resultsOf": "Results for {{field}}",
+      "searching": "Searching",
+      "searchFailed": "Couldn't search. Check your connection and try again",
+      "noMatch": "No matches",
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "foundMax": "First {{count}} results. Type more to narrow them down"
+    }
+  }
+}

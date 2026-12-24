@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
+import type { DockPanelId } from "../src/ui/panels.ts";
+import { BY_FOCUS, dockPlace, type DockPlaces, NO_PLACES, openDocks, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）
 const A = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -9,7 +10,10 @@ const at = (path: string, state: unknown = null) => {
   return { pathname, search: search === undefined ? "" : `?${search}`, state, key: path };
 };
 const visit = (...paths: string[]): DockPlaces => paths.reduce((places, path) => placeAt(places, at(path)), NO_PLACES);
-const shown = (places: DockPlaces, kind: "progress" | "waiting" | "editor") => (places[kind] === null ? null : `${places[kind].pathname}${places[kind].search}`);
+const shown = (places: DockPlaces, id: DockPanelId) => {
+  const place = dockPlace(places, id);
+  return place === null ? null : `${place.pathname}${place.search}`;
+};
 
 describe("URL が指すパネル", () => {
   it.each([
@@ -20,13 +24,14 @@ describe("URL が指すパネル", () => {
     [`${A}?panel=verification&id=v1`, "waiting"],
     ["/approvals", null],
     ["/approvals?item=approval%3Aa1", "waiting"],
-    [`${A}?panel=editor&path=README.md`, "editor"],
+    [`${A}?panel=editor&path=README.md`, "editor:dev-0"],
     [A, null],
     ["/settings", null],
   ] as const)("%s は %s", (path, kind) => {
     const places = visit(path);
     expect(places.url).toBe(kind);
-    if (kind !== null) expect(shown(places, kind)).toBe(path);
+    // 会話の資料は、承認待ちの詳細の場所にそろう
+    if (kind !== null) expect(shown(places, kind)).toBe(kind === "waiting" && path.startsWith(A) ? `/approvals?${new URLSearchParams({ item: `approval:${new URLSearchParams(path.split("?")[1]).get("id")}` })}` : path);
   });
 
   it("問い合わせを開いても、見ている会話と進捗は残る", () => {
@@ -102,16 +107,41 @@ describe("承認待ちの一覧の URL", () => {
   });
 });
 
+describe("エディターの場所", () => {
+  const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
+
+  it("セッションのコンテナごとに 1 つ開き、別のセッションの会話かエディターを開いても、前のエディターは開いた会話のまま残る", () => {
+    const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor&wide=1`);
+    expect(places.url).toBe("editor:dev-1");
+    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([
+      ["editor:dev-0", `${A}?panel=editor`],
+      ["editor:dev-1", `${C}?panel=editor&wide=1`],
+    ]);
+  });
+
+  it("別の PC へ移したセッションのエディターは、元の PC の会話から開いたものと入れ替わり、2 つにならない", () => {
+    const moved = `${A.replace("mch_1", "mch_2")}?panel=editor`;
+    const places = visit(`${A}?panel=editor`, moved);
+    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([["editor:dev-0", moved]]);
+  });
+
+  it("会話を閉じると、その会話のエディターだけを閉じる", () => {
+    const places = withoutSession(visit(`${A}?panel=editor`, `${C}?panel=editor`), A, C);
+    expect(openDocks(places).map(({ id }) => id)).toEqual(["editor:dev-1"]);
+  });
+});
+
 describe("会話を閉じた後の場所", () => {
   it("閉じた会話に固定した進捗は、固定を外して残った会話に合わせる", () => {
     const places = withoutSession({ ...visit(`${A}?panel=queue`), pinned: true }, A, B);
     expect([places.talk, places.pinned, shown(places, "progress")]).toEqual([B, false, `${B}?panel=queue`]);
   });
 
-  it("閉じた会話の承認資料は、一覧の同じ行に替える", () => {
-    const places = withoutSession(visit(`${A}?panel=approval&id=acme-app%2F1`), A, null);
-    expect(places.waiting?.pathname).toBe("/approvals");
-    expect(new URLSearchParams(places.waiting?.search).get("item")).toBe("approval:acme-app/1");
+  it("会話の資料の URL で開いた詳細は、その会話を閉じても、資料のタブと根拠と通知のまま残る", () => {
+    const opened = visit(`${A}?panel=question&id=acme-app%2F1&tab=evidence&ev=0&notice=ntc_1`);
+    expect(shown(opened, "waiting")).toBe("/approvals?item=approval%3Aacme-app%2F1&tab=evidence&ev=0&notice=ntc_1");
+    const left = withoutSession(opened, A, null);
+    expect([left.talk, shown(left, "waiting")]).toEqual([null, shown(opened, "waiting")]);
   });
 });
 
@@ -147,7 +177,6 @@ describe("サイドバーの承認待ちの一覧で選んだ行", () => {
   it.each([
     ["/approvals?item=approval%3Aa1&tab=diff", "?item=approval%3Aa1&tab=diff"],
     ["/p/prj_1/approvals/a1", "?item=approval%3Aa1"],
-    [`${A}?panel=approval&id=a1`, "?item=approval%3Aa1"],
     [`${A}?panel=queue&id=a1`, ""],
     [A, ""],
     ["/me?item=secrets", ""],

@@ -1,0 +1,24 @@
+{
+  "local": {
+    "files": {
+      "none": "会話を開くと、そのセッションの作業場所を出します",
+      "noneSearch": "会話を開くと、そのセッションの作業場所を探します",
+      "choose": "セッションを選ぶ",
+      "tree": "作業場所のファイル",
+      "changed": "AI が変更",
+      "outside": "（作業場所の外を指すので開けません）",
+      "listFailed": "フォルダーの一覧を読み込めませんでした",
+      "empty": "ファイルがありません",
+      "name": "ファイルの名前",
+      "content": "中身",
+      "only": "{{name}} の作業場所の中だけを探します",
+      "resultsOf": "{{field}}の検索の結果",
+      "searching": "探しています",
+      "searchFailed": "探せませんでした。接続を確認して、もう一度入力してください",
+      "noMatch": "見つかりません",
+      "found_one": "{{count}} 件",
+      "found_other": "{{count}} 件",
+      "foundMax": "初めの {{count}} 件。文字を追加すると絞り込めます"
+    }
+  }
+}

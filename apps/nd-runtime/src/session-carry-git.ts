@@ -7,12 +7,13 @@ import { GITHUB_REMOTE } from "./statusline.ts";
 // 再開用のコピーに入れる Git の変更の束（docs/nd-factory/session-move.md の「Git の変更の運び方」）。
 // 元のリポジトリは読むだけにする。コピーのための object・インデックス・ref は、元の object を参照する一時のリポジトリにだけ書く
 
-type CarryRepository = Extract<CarryManifest, { part: "first" }>["repositories"][number];
-type CarryWorktree = CarryRepository["worktrees"][number];
+export type CarryRepository = Extract<CarryManifest, { part: "first" }>["repositories"][number];
+export type CarryWorktree = CarryRepository["worktrees"][number];
 
-/** コピーを作れない理由。文にファイルの名前とコマンドの出力を入れない（ログに仕事の中身を残さない） */
+export const CARRY_REFUSALS = ["git", "records", "too_large", "invalid", "failed"] as const;
+/** コピーを作れないか戻せない理由。invalid は、受け取ったコピーが壊れているか、決まりに合わない。文にファイルの名前とコマンドの出力を入れない（ログに仕事の中身を残さない） */
 export class CarryRefused extends Error {
-  readonly code: "git" | "records" | "too_large" | "failed";
+  readonly code: (typeof CARRY_REFUSALS)[number];
   constructor(code: CarryRefused["code"], message: string) {
     super(message);
     this.code = code;
@@ -33,14 +34,14 @@ export function carryGitEnv(config: readonly (readonly [string, string])[] = [])
   };
 }
 
-type Git = {
+export type Git = {
   /** 打って標準出力を返す。失敗は CarryRefused */
   (args: readonly string[], input?: string): Promise<string>;
   /** 失敗しうる問い合わせ。失敗したら null */
   ask(args: readonly string[]): Promise<string | null>;
 };
 
-function gitAt(cwd: string, env: NodeJS.ProcessEnv): Git {
+export function gitAt(cwd: string, env: NodeJS.ProcessEnv): Git {
   const run = createCommandRunner("git", env);
   const call = async (args: readonly string[], input?: string): Promise<string> => {
     const result = await run(args, { cwd, ...(input === undefined ? {} : { input }) });
@@ -57,7 +58,7 @@ function gitAt(cwd: string, env: NodeJS.ProcessEnv): Git {
 const zeroSplit = (text: string): string[] => text.split("\0").filter((one) => one !== "");
 
 /** `path` が `folder` そのものか、その中にあるか */
-const isWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(folder + sep);
+export const isWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(folder + sep);
 
 /** `/work` の下で見つけた、運べるリポジトリ */
 export type RepositoryPlace = {
@@ -70,7 +71,7 @@ export type RepositoryPlace = {
 };
 
 /** `git worktree list --porcelain -z` を読む */
-function worktreesOf(text: string): { path: string; branch: string | null; head: string }[] {
+export function worktreesOf(text: string): { path: string; branch: string | null; head: string }[] {
   return text.split("\0\0").flatMap((block) => {
     const value = (name: string): string | undefined => block.split("\0").find((line) => line.startsWith(`${name} `))?.slice(name.length + 1);
     const [path, head] = [value("worktree"), value("HEAD")];

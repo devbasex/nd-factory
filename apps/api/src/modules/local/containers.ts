@@ -56,7 +56,8 @@ import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
-import { chooseSecrets, clisFor, secretsGivenText, wantsSecrets } from "./session-secrets.ts";
+import { stillSeated } from "./session-givable.ts";
+import { chooseSecrets, clisFor, secretsAfterChange, secretsGivenText, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
@@ -86,7 +87,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -510,6 +511,9 @@ const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => 
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 };
 
+// 渡す組を ids にして版を上げる。次のハートビートで、今の組のすべてを届け直す
+const revisedSecrets = (row: SessionContainerRow, ids: readonly string[], now: string): TransactItem => patched(row, { secret_ids: [...ids], secrets_revision: (row.secrets_revision ?? 0) + 1, secrets_revised_at: now }, now);
+
 // 動いているセッションへシークレットを後から足す（docs/nd-factory/detail/secrets.md の「渡す操作」）。判定は始めるときの chooseSecrets をそのまま通す。
 // 始めた後にほかのチームへ移したプロジェクトは、あることを見せないよう、無いときと同じに断る。もう渡している ID だけなら何も書かない
 const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
@@ -524,7 +528,7 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (!chosen.ok) return refuse(409, chosen.reason);
   const ids = [...given, ...chosen.ids];
   if (ids.length > SESSION_SECRETS_MAX) return refuse(409, "too_many_secrets");
-  return accepted(row, [patched(row, { secret_ids: ids, secrets_revision: (row.secrets_revision ?? 0) + 1 }, ctx.clock.iso())]);
+  return accepted(row, [revisedSecrets(row, ids, ctx.clock.iso())]);
 };
 
 type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
@@ -922,12 +926,21 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
   );
 }
 
-// 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。持ち主の席が無いチームのセッションは返さない（受け取りの要求も断る）
-export async function sessionSecretsWanted(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<{ session_id: string; generation: number; revision: number }[]> {
-  const rows = (await readContainers(db, machineId)).filter(wantsSecrets);
-  if (rows.length === 0) return [];
-  const seatless = await seatlessSessions(db, userId, rows);
-  return rows.flatMap((row) => (seatless.has(row.session_id) ? [] : [{ session_id: row.session_id, generation: row.generation, revision: row.secrets_revision ?? 0 }]));
+// 今の組をまだ置いていない動いているセッション（secrets.md の「届ける道」）。渡した値が変わったか消えていれば、先に消えたものを組から外して版を上げる（「値の変更と削除」）。
+// 席か割り当ての変わったセッションは返さず、版も上げない（受け取りの要求も断る）。並んだ書き込みに外れたら、次のハートビートで見直す
+export async function sessionSecretsWanted(db: Db, { row: machine }: { readonly row: MachineRow }, nowMs: number): Promise<{ session_id: string; generation: number; revision: number }[]> {
+  const now = new Date(nowMs).toISOString();
+  const rows = (await readContainers(db, machine.machine_id as Id<"mch">)).filter((row) => takesLiveSecrets(row) && (wantsSecrets(row) || (row.secret_ids?.length ?? 0) > 0));
+  const wanted = await Promise.all(
+    rows.map(async (row) => {
+      if (!(await stillSeated(db, machine, row)).ok) return [];
+      const left = await secretsAfterChange(db, machine.user_id, row);
+      if (left !== null && !(await writeAtomically(db, [revisedSecrets(row, left, now)])).ok) return [];
+      if (left === null && !wantsSecrets(row)) return [];
+      return [{ session_id: row.session_id, generation: row.generation, revision: (row.secrets_revision ?? 0) + (left === null ? 0 : 1) }];
+    }),
+  );
+  return wanted.flat();
 }
 
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
@@ -976,15 +989,19 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
   return { ...queue, items, runs };
 }
 
-/** 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277） */
+/**
+ * 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277）。
+ * 管理先の種類が違う値の題は、番号が同じでも別の Issue のものなので引き継がない（#2357）
+ */
 function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQueue {
   if (before === null) return queue;
-  const known = new Map([...before.runs.map((run) => [`${run.repo}/#${run.issue}`, run.title ?? null] as const), ...before.items.map((item) => [`${item.repo}/${item.name}`, item.title] as const)].filter(([, title]) => title !== null));
+  const keyOf = ({ repo, tracker }: Pick<SessionQueue["items"][number], "repo" | "tracker">, name: string): string => `${tracker?.kind ?? "github"}:${repo}/${name}`;
+  const known = new Map([...before.runs.map((run) => [keyOf(run, `#${run.issue}`), run.title ?? null] as const), ...before.items.map((item) => [keyOf(item, item.name), item.title] as const)].filter(([, title]) => title !== null));
   const runs = queue.runs.map((run) => {
-    const title = run.title ?? known.get(`${run.repo}/#${run.issue}`);
+    const title = run.title ?? known.get(keyOf(run, `#${run.issue}`));
     return title == null ? run : { ...run, title };
   });
-  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(`${item.repo}/${item.name}`) ?? null })), runs };
+  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(keyOf(item, item.name)) ?? null })), runs };
 }
 
 /**

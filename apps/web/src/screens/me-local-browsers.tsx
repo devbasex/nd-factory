@@ -1,12 +1,13 @@
 import { LOCAL_BROWSER_NAME_MAX } from "@nd-factory/contracts/rows/users";
 import { useEffect, useMemo, useState } from "react";
-import { askPublicKey, useExtensionReady } from "../app/browser-extension.ts";
+import { askPublicKey, thisOs, useExtensionReady } from "../app/browser-extension.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { FormDialog } from "../ui/form-dialog.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { BrowserInstallGuide } from "./shared/browser-install-guide.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
@@ -15,11 +16,6 @@ import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 // セッションの AI が操作できる Chrome の一覧・登録・名前の変更・削除。フィーチャートグル local_browser が Off の間は、設定の枠が項目ごと出さない
 
 type Browser = ListRow<"local_browsers.list">;
-
-const INSTALL_GUIDE = "https://github.com/devbasex/nd-factory/blob/main/docs/operations/browser-extension.md";
-
-const OS_NAMES: Record<Browser["os"], string> = { macos: "macOS", windows: "Windows", linux: "Linux" };
-const osOf = (userAgent: string): Browser["os"] => (/Windows/.test(userAgent) ? "windows" : /Mac/.test(userAgent) ? "macos" : "linux");
 
 // onCount は、読めた数を設定の項目の行へ返す。読めていなければ null
 type Props = { client: RouteClient<"R14">; io: ScreenIo; onCount: (count: number | null) => void };
@@ -64,8 +60,8 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
     setAsking(false);
     if (key === null) return action.setNote({ key: "screens.me.browsers.noAnswer", alert: true });
     setOwnKey(key);
-    const os = osOf(navigator.userAgent);
-    action.run("local_browsers.create", { name: t("screens.me.browsers.defaultName", { os: OS_NAMES[os] }), os, public_key: key }, { ids: {} }, "screens.me.browsers.registered");
+    const { os, name } = thisOs();
+    action.run("local_browsers.create", { name: t("screens.me.browsers.defaultName", { os: name }), os, public_key: key }, { ids: {} }, "screens.me.browsers.registered");
   };
   const remove = ({ local_browser_id }: Browser) => action.run("local_browsers.delete", undefined, { ids: { local_browser_id } }, "screens.me.browsers.removed");
 
@@ -102,7 +98,7 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
         )}
       </ReadList>
       {!ready ? (
-        <InstallGuide />
+        <BrowserInstallGuide titleKey="screens.me.browsers.guide.title" lastKey="screens.me.browsers.guide.register" />
       ) : browsers === null || browsers.some(({ public_key }) => public_key === ownKey) ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy || asking} onClick={() => void register()}>
@@ -113,26 +109,6 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
       {renaming === null ? null : <RenameDialog browser={renaming} action={action} online={online} onClose={() => setRenaming(null)} />}
       <AskDialog action={action} />
     </section>
-  );
-}
-
-// 拡張機能が無いか、この nd-factory をまだ足していないときの案内。ページからはどちらかを見分けられないので、続けて書く
-function InstallGuide() {
-  const { t } = useI18n();
-  return (
-    <div data-part="install-guide">
-      <p>{t("screens.me.browsers.guide.title")}</p>
-      <ol>
-        <li>
-          {t("screens.me.browsers.guide.install")}{" "}
-          <a className="nd-inline" href={INSTALL_GUIDE} target="_blank" rel="noopener noreferrer">
-            {t("screens.me.browsers.guide.open")}
-          </a>
-        </li>
-        <li>{t("screens.me.browsers.guide.use")}</li>
-        <li>{t("screens.me.browsers.guide.register")}</li>
-      </ol>
-    </div>
   );
 }
 

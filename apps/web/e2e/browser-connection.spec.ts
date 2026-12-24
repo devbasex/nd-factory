@@ -1,0 +1,243 @@
+import AxeBuilder from "@axe-core/playwright";
+import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
+import { type Browser, type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from "./support/browser-relay.ts";
+import { openExtensionChrome, pressScope } from "./support/chrome-extension.ts";
+import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { smallTargets } from "./support/measure.ts";
+import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
+
+// 会話のカードと帯から手元の Chrome へつなぎ、コンテナの中から操作して切るまで（#2265。docs/nd-factory/local-browser.md の「どのテストで確かめるか」）。
+// フロント・Worker・拡張機能・nd ランタイムのつなぎ・CDP の口は本物で、API と中継だけが偽物である
+
+type Row = Record<string, unknown>;
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e265";
+const CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01";
+const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
+const PURPOSE = "注文の一覧の表示を確認する";
+
+// 枠のチームで絞っても残るよう、枠が読むプロジェクトの見本にあるものにする
+const PROJECTS = (JSON.parse(readFileSync(new URL("../../../packages/contracts/generated/dummy/projects.list.json", import.meta.url), "utf8")) as { normal: { items: Row[] }[] }).normal[0]!;
+const container = { machine_id: MACHINE, session_id: SES, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: CREATED_AT, updated_at: CREATED_AT };
+
+async function isSigned(publicKey: string, text: string, signature: string): Promise<boolean> {
+  const key = await crypto.subtle.importKey("raw", Buffer.from(publicKey, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(signature, "base64url"), new TextEncoder().encode(text));
+}
+
+type Api = { world: LocalWorld; connection: Row; container: ContainerSide | null };
+
+/** 頼みを 1 つ持つ作り物の API。`on` はフィーチャートグル local_browser、`origins` は AI が頼んだサイト */
+function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOrigin: string): Api {
+  const browsers: Row[] = [];
+  let used = 0;
+  const challengeOf = (n: number) => String(n).padStart(43, "c");
+  const connection: Row = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, purpose: PURPOSE, origins, state: "requested", challenge: challengeOf(0), end_reason: null, created_at: CREATED_AT, updated_at: new Date().toISOString(), local_browser_id: null, opened_at: null };
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1" }) });
+  const api: Api = { world, connection, container: null };
+  world.replies = {
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "local_browser", on }] } },
+    "projects.list": PROJECTS,
+    "session_containers.list": listOf([container]),
+    "local_browsers.list": () => listOf(browsers),
+    "local_browsers.create": ({ idempotency_key: _key, ...item }: Row) => {
+      const row = { ...item, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801", origins: [], created_at: CREATED_AT, last_used_at: null, version: 1 };
+      browsers.push(row);
+      return { ok: true, item: row };
+    },
+    "browser_connections.list": () => listOf([{ ...connection }]),
+    "browser_connections.open": ({ challenge, signature, local_browser_id }: Row) => {
+      if (challenge !== connection["challenge"]) return { ok: false, status: 409, reason: "browser_challenge_used" };
+      signatures.push(isSigned(String(browsers[0]!["public_key"]), connectionSignatureText(webOrigin, CONNECTION, String(challenge)), String(signature)));
+      used += 1;
+      Object.assign(connection, { state: "open", challenge: challengeOf(used), end_reason: null, local_browser_id, opened_at: CREATED_AT });
+      api.container = relay!.instruct(SES, CONNECTION);
+      const soon = new Date(Date.now() + 60_000).toISOString();
+      return { ok: true, item: { connection_id: CONNECTION, session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon } };
+    },
+    "browser_connections.extend": { ok: true, item: { connection_id: CONNECTION, link_expires_at: CREATED_AT } },
+    "browser_connections.close": ({ reason }: Row) => {
+      Object.assign(connection, { state: "closed", end_reason: reason, updated_at: new Date().toISOString() });
+      relay?.cut();
+      return { ok: true, item: { connection_id: CONNECTION } };
+    },
+  };
+  return api;
+}
+/** 届いた署名が、登録した公開鍵とこのフロントのオリジンに合ったか */
+let signatures: Promise<boolean>[] = [];
+
+async function openSession(page: Page, { world }: Api): Promise<void> {
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
+  await serveLocal(page, world);
+  await signIn(page, SESSION);
+  // 拡張機能を束ねるテストが並ぶと、初めの読み込みに 5 秒より長く掛かることがある
+  await expect(page.locator(".nd-composer")).toBeVisible({ timeout: 15_000 });
+}
+
+const card = (page: Page) => page.locator('[data-part="browser-card"]');
+const bar = (page: Page) => page.locator('[data-part="browser-bar"]');
+const sent = ({ world }: Api, name: string) => world.calls.filter((call) => call.name === name).map(({ item }) => item);
+
+async function sound(page: Page, part: string): Promise<void> {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include(`[data-part="${part}"]`).analyze()).violations).toEqual([]);
+}
+
+/** 操作されるサイト。届いた要求のパスを数える */
+async function serveSite(host: string): Promise<{ origin: string; hits: string[]; server: Server }> {
+  const hits: string[] = [];
+  const server = createServer((request, response) => {
+    if (request.url !== "/favicon.ico") hits.push(request.url!);
+    response.setHeader("content-type", "text/html").end(`<!doctype html><title>${host}</title><button onclick="this.textContent = 'clicked'">press</button>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { origin: `http://${host}:${(server.address() as AddressInfo).port}`, hits, server };
+}
+
+test.describe("拡張機能を入れた Chromium", () => {
+  let context: BrowserContext;
+  let relay: BrowserRelay;
+  let sites: Awaited<ReturnType<typeof serveSite>>[];
+  let inContainer: Browser | null = null;
+
+  test.beforeEach(async ({ baseURL, viewport, locale }) => {
+    signatures = [];
+    sites = await Promise.all([serveSite("staging.localhost"), serveSite("other.localhost")]);
+    relay = await serveBrowserRelay();
+    context = await openExtensionChrome({ baseURL, viewport, locale, args: ["--ignore-certificate-errors"] });
+  });
+  test.afterEach(async () => {
+    await inContainer?.close();
+    inContainer = null;
+    await context.close();
+    relay.close();
+    for (const { server } of sites) server.close().closeAllConnections();
+  });
+
+  /** カードから初めてつなぎ、拡張機能の窓で許す */
+  async function connect(page: Page): Promise<void> {
+    const opened = context.waitForEvent("page");
+    await card(page).getByRole("button", { name: "接続", exact: true }).click();
+    await pressScope(await opened, "allow");
+    await expect(bar(page)).toBeVisible();
+  }
+
+  test("カードからつなぎ、コンテナから開く・クリック・スクリーンショットを通し、帯の「切断」の 1 回で切り、「再接続」の 1 回で戻る", async ({ baseURL }) => {
+    const [staging, other] = sites as [(typeof sites)[0], (typeof sites)[0]];
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [staging.origin], relay, baseURL!);
+    await openSession(page, api);
+    await expect(card(page)).toContainText(PURPOSE);
+    await expect(card(page)).toContainText(staging.origin);
+    await sound(page, "browser-card");
+
+    const opened = context.waitForEvent("page");
+    await card(page).getByRole("button", { name: "接続", exact: true }).click();
+    const scopeWindow = await opened;
+    await expect(card(page)).toContainText("拡張機能のウィンドウ");
+    await expect.poll(() => relay.frames.length).toBeGreaterThan(2);
+    // 本人が窓で許すまで、コンテナの側はつながったことにならず、帯も出ない
+    expect(api.container!.hasUrl()).toBe(false);
+    await expect(bar(page)).toHaveCount(0);
+    await pressScope(scopeWindow, "allow");
+    await expect(bar(page)).toContainText(staging.origin);
+    await expect(card(page)).toHaveCount(0);
+    expect(await Promise.all(signatures)).toEqual([true]);
+    expect(relay.tickets).toEqual([TICKET]);
+    expect(page.url()).not.toContain(TICKET);
+
+    inContainer = await chromium.connectOverCDP(await api.container!.url);
+    const tab = await inContainer.contexts()[0]!.newPage();
+    await tab.goto(staging.origin);
+    await tab.getByRole("button").click();
+    await expect(tab.getByRole("button")).toHaveText("clicked");
+    expect((await tab.screenshot({ type: "jpeg" })).subarray(0, 2).toString("hex")).toBe("ffd8");
+    await expect(bar(page)).toContainText("タブ 1");
+    await sound(page, "browser-bar");
+
+    // 許していないサイトと、フロント自身は開けない
+    for (const url of [other.origin, baseURL!]) await expect(tab.goto(url)).rejects.toThrow();
+    expect(other.hits).toEqual([]);
+    // 中継には、開いた URL も中身も読める形で通らない
+    expect(relay.frames.filter((frame) => frame.includes("staging") || frame.includes("clicked"))).toEqual([]);
+
+    await bar(page).getByRole("button", { name: "切断" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await api.container!.ended;
+    expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "page" }]);
+
+    // 前に許した範囲なので、窓は出ない
+    await card(page).getByRole("button", { name: "再接続" }).click();
+    await expect(bar(page)).toBeVisible();
+    expect(await Promise.all(signatures)).toEqual([true, true]);
+    expect(sent(api, "local_browsers.create")).toHaveLength(1);
+    expect(context.pages().filter((one) => one.url().endsWith("/scope.html"))).toEqual([]);
+  });
+
+  test("ほかの会話へ移っても続き、読み直すと切れて「再接続」を出す", async ({ baseURL }) => {
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    await openSession(page, api);
+    await connect(page);
+    await api.container!.url;
+    await page.evaluate(() => {
+      history.pushState(null, "", "/approvals");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(page).toHaveURL(/\/approvals/);
+    await page.goBack();
+    await expect(bar(page)).toBeVisible();
+
+    await page.reload();
+    await api.container!.ended;
+    await expect(card(page).getByRole("button", { name: "再接続" })).toBeVisible();
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("拡張機能の窓で断ると、つながらず、断ったことを API へ伝える", async ({ baseURL }) => {
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    await openSession(page, api);
+    const opened = context.waitForEvent("page");
+    await card(page).getByRole("button", { name: "接続", exact: true }).click();
+    const scopeWindow = await opened;
+    // コンテナの側が中継につながってから断る
+    await expect.poll(() => relay.frames.length).toBeGreaterThan(2);
+    await pressScope(scopeWindow, "refuse");
+    await expect(card(page)).toContainText("接続しませんでした");
+    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "refused" })]);
+    await api.container!.ended;
+    expect(api.container!.hasUrl()).toBe(false);
+  });
+});
+
+test("フィーチャートグル local_browser が Off なら、頼みがあっても、カードも帯も出さず、操作も呼ばない", async ({ page, baseURL }) => {
+  const api = apiOf(false, ["https://staging.example.com"], null, baseURL!);
+  await openSession(page, api);
+  await expect.poll(() => sent(api, "feature_flags.get").length).toBeGreaterThan(0);
+  await expect.poll(() => sent(api, "local_messages.list").length).toBeGreaterThan(1);
+  await expect(card(page)).toHaveCount(0);
+  await expect(bar(page)).toHaveCount(0);
+  expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`拡張機能が無ければ、「接続」の代わりにインストールの案内を出し、崩れない（${colorScheme}）`, async ({ page, baseURL }) => {
+    await page.emulateMedia({ colorScheme });
+    const api = apiOf(true, ["https://staging.example.com", "https://a-very-long-host-name.for-the-narrow-screen.staging.example.com"], null, baseURL!);
+    await openSession(page, api);
+    await expect(card(page).locator('[data-part="install-guide"]')).toContainText("拡張機能「nd-factory Chrome 接続」をインストールします");
+    await expect(card(page).getByRole("button", { name: "接続", exact: true })).toHaveCount(0);
+    await sound(page, "browser-card");
+    await card(page).getByRole("button", { name: "接続しない" }).click();
+    await expect(card(page)).toContainText("Chrome に接続しませんでした");
+    expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "refused" }]);
+  });
+}

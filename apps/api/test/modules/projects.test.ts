@@ -532,6 +532,14 @@ describe("課題の読み取り（GraphQL）", () => {
     expect(a.gh.requests.filter((r) => r.endsWith("/access_tokens"))).toHaveLength(1);
   });
 
+  it("担当者で絞るときだけ、GitHub へ絞りを渡す。null は担当者のいない課題（#2235）", async () => {
+    const a = app(() => Response.json({ data: { repository: { issues: { nodes: [], pageInfo: {} } } } }));
+    await a.github.openIssues(1001, "acme/Web", null, "acme-dev");
+    await a.github.openIssues(1001, "acme/Web", null, null);
+    await a.github.openIssues(1001, "acme/Web", null);
+    expect(a.asked.map((one) => one["filter"])).toEqual([{ assignee: "acme-dev" }, { assignee: null }, undefined]);
+  });
+
   it("Pull Request の変更の量と、先頭のコミットの検査の結果を返す", async () => {
     const head = "0123456789abcdef0123456789abcdef01234567";
     const answer = (state: string | null) => () =>

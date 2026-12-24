@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { waitingRows } from "./support/panel.ts";
+import { materialPanel, waitingRows } from "./support/panel.ts";
 
 // 検証依頼（#1007。docs/nd-factory/detail/decisions.md の「検証依頼」）。自分にしかできない確認が、承認・質問と同じ一覧に手順つきで出て、
 // 手順に印を付けながら進め、期待どおり・期待と違う・できない・後でで答えられる
@@ -133,7 +133,7 @@ test("手順に印を付けながら進め、ほかのページへ移って戻�
   await expect(detail(page).getByRole("checkbox", { name: "手順 2 を済みにする" })).not.toBeChecked();
   // 会話の横の手順でも、同じ印が見える
   await page.goto(`${SESSION}?panel=verification&id=${VERIFY_ID}`);
-  await expect(page.getByRole("complementary", { name: "検証依頼" }).getByRole("checkbox", { name: "手順 1 を済みにする" })).toBeChecked();
+  await expect(materialPanel(page, "検証依頼").getByRole("checkbox", { name: "手順 1 を済みにする" })).toBeChecked();
 });
 
 test("期待と違うは違った手順と起きたこと、できない・後では理由が無いと送れない。文の欄には秘密の値を書かないよう案内を出す", async ({ page }) => {
@@ -204,7 +204,7 @@ test("進捗の「マージ後の確認」に並ぶ元の Issue の行から、�
 
 test("会話の横に手順を開いたまま会話を見返せ、はみ出さない", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=verification&id=${VERIFY_ID}`);
-  const panel = page.getByRole("complementary", { name: "検証依頼" });
+  const panel = materialPanel(page, "検証依頼");
   await expect(panel.locator('[data-step="1"] [data-line="expect"]')).toContainText("一覧に 1 行増える");
   expect(await fits(page)).toBe(true);
   expect(await overflowingLabels(page)).toEqual([]);

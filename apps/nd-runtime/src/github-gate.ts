@@ -1,6 +1,6 @@
 import { GITHUB_ASK_BATCH_MAX, GITHUB_WRITE_BATCH_MAX, type GithubAsk, type GithubCheck, type GithubRequestsRequest, type GithubRequestsResponse, type GithubSend, type GithubSendResult, githubWrite, type GithubWrite } from "@nd-factory/contracts/machine-endpoint";
 import { githubVisibility, issueUrl } from "@nd-factory/contracts/rows/local";
-import { githubRepo } from "@nd-factory/contracts/values";
+import { githubLogin, githubRepo } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -70,6 +70,7 @@ const answerOf = (git: boolean, status: number, text: string): GateAnswer => ({ 
 const repositoryShape = z.object({ id: z.int().min(1), full_name: githubRepo, private: z.boolean(), visibility: githubVisibility.optional(), default_branch: z.string().min(1) });
 const nodeShape = z.object({ data: z.object({ node: z.object({ number: z.int().min(1).optional(), nameWithOwner: z.string().optional(), repository: z.object({ nameWithOwner: z.string() }).optional(), issue: z.object({ number: z.int().min(1) }).optional() }).nullable() }) });
 const NODE_QUERY = "query($id:ID!){node(id:$id){... on Repository{nameWithOwner} ... on Issue{number repository{nameWithOwner}} ... on PullRequest{number repository{nameWithOwner}} ... on IssueComment{repository{nameWithOwner}}}}";
+const viewerShape = z.object({ login: githubLogin });
 const createdShape = z.object({ html_url: issueUrl });
 /** 出ているかを探すときに、GitHub の一覧から 1 回に読む件数 */
 const POSTED_PAGE = 100;
@@ -217,13 +218,19 @@ export async function createGithubGate(deps: GithubGateDeps): Promise<GithubGate
     deps.onDue();
   };
 
+  /** 作る Issue の担当者にする本人（#2235）。計画の対象は本人が担当者の Issue である。読めなければ、付けずに作る */
+  const assignMe = async (): Promise<{ assignees?: string[] }> => {
+    const viewer = viewerShape.safeParse(await readJson(get("/user")).catch(() => null));
+    return viewer.success ? { assignees: [viewer.data.login] } : {};
+  };
+
   /** 本人が確定した文を出す。出す直前に、宛先と公開の範囲が読んだときのままかを確かめる。送ったか分からなければ結果を送らず、送り直さない（API が check に回す） */
   const publish = async (one: GithubSend): Promise<void> => {
     const { session_id, repository, repository_id, visibility, publication } = one;
     const now = await repositoryAt(`/repositories/${repository_id}`).catch(() => null);
     if (now === null) return await finish(one, "failed", { url: null, problem: "failed" });
     if (now.id !== repository_id || now.visibility !== visibility || now.name.toLowerCase() !== repository.toLowerCase()) return await finish(one, "refused", { url: null, problem: "repository_changed" });
-    const { path, body } = publication.action === "issue" ? { path: "issues", body: { title: publication.title, body: publication.body } } : { path: `issues/${publication.number}/comments`, body: { body: publication.body } };
+    const { path, body } = publication.action === "issue" ? { path: "issues", body: { title: publication.title, body: publication.body, ...(await assignMe()) } } : { path: `issues/${publication.number}/comments`, body: { body: publication.body } };
     const forward: Forward = { service: "api", method: "POST", path: (name) => `/repos/${name}/${path}`, body: Buffer.from(JSON.stringify(body)) };
     const response = await send(forward, now.name, { accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "nd-runtime" }, REPOSITORY_TIMEOUT_MS, "manual").catch(() => undefined);
     // 送った後に答えが無いか、GitHub の側の失敗なら、出ているかもしれない

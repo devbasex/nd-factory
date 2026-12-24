@@ -15,6 +15,14 @@ export type Git = (dir: string, args: readonly string[]) => Promise<string | nul
 /** 読む資料の中身の欄 */
 export type Content = Required<Pick<RelayEvidence, "content" | "excerpt" | "clipped" | "redacted">>;
 type Found = Content | { readonly problem: string };
+type ReaderDeps = {
+  readonly git: Git;
+  readonly gh: CommandRunner;
+  readonly clock: Clock;
+  readonly cloneOf: (repo: string) => string;
+  /** チケットの管理先が Redmine のリポジトリか */
+  readonly isRedmine: (repo: string) => Promise<boolean>;
+};
 
 const GH_TIMEOUT_MS = 20_000;
 /** 無い見出しを断るときに、使える見出しを並べる数 */
@@ -25,7 +33,8 @@ const contentOf = (content: RelayContent, text = ""): Content => {
   const hidden = redact(text) as string;
   return { content: redact(content) as RelayContent, ...clipRelayExcerpt(hidden), redacted: hidden !== text };
 };
-const UNAVAILABLE = contentOf({ kind: "unavailable" });
+/** 中身を取れなかった資料 */
+export const UNAVAILABLE = contentOf({ kind: "unavailable" });
 
 /** 前後の空の行を除く。行の頭の字下げは残す */
 const trimLines = (text: string): string => text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
@@ -98,10 +107,12 @@ async function readGh<T>(gh: CommandRunner, args: readonly string[], shape: z.Zo
   }
 }
 
-async function issueContent(gh: CommandRunner, clock: Clock, repo: string, { number, section }: Extract<DocumentTarget, { kind: "issue" }>): Promise<Found> {
+/** Issue か PR の中身。チケットの管理先が Redmine のリポジトリ（isRedmine）では PR だけを読み、PR と確かめられない番号は、GitHub の同じ番号の Issue と取り違えないよう null にする（#2358） */
+async function issueContent({ gh, clock, isRedmine }: Pick<ReaderDeps, "gh" | "clock" | "isRedmine">, repo: string, { number, section }: Extract<DocumentTarget, { kind: "issue" }>): Promise<Found | null> {
   const issue = await readGh(gh, ["api", `repos/${repo}/issues/${String(number)}`], issueAnswer);
+  const isPull = issue?.pull_request != null;
+  if (!isPull && (await isRedmine(repo))) return null;
   if (issue === null) return UNAVAILABLE;
-  const isPull = issue.pull_request != null;
   const body = (issue.body ?? "").replace(/\r\n/g, "\n");
   let text = isPull ? "" : body;
   if (section !== null) {
@@ -156,11 +167,11 @@ async function commitContent(git: Git, dir: string, sha: string): Promise<Conten
   return contentOf({ kind: "commit", title: cut(title, PULL_TITLE_MAX), changes: { files: filesOf(files), total: files.length, additions: sum("additions"), deletions: sum("deletions") } });
 }
 
-/** 読む資料の指す先の中身を取るもの。sha は実在を確かめたコミット（Issue と PR は null） */
+/** 読む資料の指す先の中身を取るもの。sha は実在を確かめたコミット（Issue と PR は null）。GitHub のものと確かめられない番号は null */
 export const contentReader =
-  ({ git, gh, clock, cloneOf }: { git: Git; gh: CommandRunner; clock: Clock; cloneOf: (repo: string) => string }) =>
-  async (repo: string, target: DocumentTarget, sha: string | null): Promise<Found> => {
-    if (target.kind === "issue") return await issueContent(gh, clock, repo, target);
+  ({ git, cloneOf, ...deps }: ReaderDeps) =>
+  async (repo: string, target: DocumentTarget, sha: string | null): Promise<Found | null> => {
+    if (target.kind === "issue") return await issueContent(deps, repo, target);
     if (sha === null) return UNAVAILABLE;
     return target.kind === "file" ? await fileContent(git, cloneOf(repo), sha, target) : await commitContent(git, cloneOf(repo), sha);
   };

@@ -1,6 +1,5 @@
 import installationsDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
-import projectGetDoc from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
@@ -47,7 +46,6 @@ const seatWithRole = (role: string): Row => SEATS.find((s) => s["role"] === role
 const INVITATIONS = normalItems(invitationsDoc);
 const PROJECTS = normalItems(projectsDoc);
 const TRANSFERS = normalItems(transfersDoc);
-const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
 // ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。フロントは、サーバーが返す形のとおりこの失敗を受ける
 type Failure = { ok: false; status: number; reason: string };
 const failureOf = (doc: unknown, reason: string): Failure => (doc as { failures: Failure[] }).failures.find((f) => f.reason === reason)!;
@@ -322,15 +320,26 @@ describe("チーム（R9）の招待のリンク", () => {
 });
 
 describe("チーム（R9）", () => {
-  it("名前・席・招待・プロジェクト・受け入れ待ちを出す。プロジェクトはこのチームの行だけ", async () => {
+  it.each([
+    ["owner", " ・ 受け入れ待ち 2 件"],
+    ["member", ""],
+  ] as const)("プロジェクトは、このチームの件数と、持ち主には受け入れ待ちの数と、一覧へのリンクだけを出し、開かない（%s。#2323）", async (role, waiting) => {
+    const { host } = screen(handlerOf(), { role });
+    await rowsReady(host);
+    const row = host.querySelector<HTMLElement>('[data-item="projects"]')!;
+    const own = PROJECTS.filter((p) => p["team_id"] === TEAM_ID);
+    expect(own.length).toBeLessThan(PROJECTS.length);
+    await until(() => expect(row.querySelector(".nd-settings-name small")?.textContent).toBe(`${own.length} 件${waiting}`));
+    expect([...row.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["プロジェクトの一覧を開く", `/projects?team=${TEAM_ID}`]]);
+    expect(row.querySelectorAll("button, [data-section], .nd-settings-body")).toHaveLength(0);
+  });
+
+  it("名前・席・招待を出す", async () => {
     const { host } = screen(handlerOf());
     await rowsReady(host);
     expect(section(host, "name").querySelector("input")?.value).toBe(TEAM["name"]);
     expect(section(host, "seats").querySelectorAll("[data-seat]")).toHaveLength(SEATS.length);
     expect(section(host, "invitations").querySelectorAll("[data-invitation]")).toHaveLength(INVITATIONS.length);
-    const own = PROJECTS.filter((p) => p["team_id"] === TEAM_ID);
-    expect(section(host, "projects").querySelectorAll("[data-project]")).toHaveLength(own.length);
-    expect(section(host, "transfers").querySelectorAll("[data-transfer]")).toHaveLength(TRANSFERS.length);
   });
 
   it("持ち主が見ると、呼び名の無い席と、席を外す確認の文にアカウントの表示を出す", async () => {
@@ -550,39 +559,6 @@ describe("チーム（R9）", () => {
       expect(rows.filter((r) => r.querySelector('[data-part="invitation-link"]') !== null).map((r) => r.dataset["invitation"])).toEqual(linked);
       expect(rows.filter((r) => buttonNamed(r, "リンクをコピー") !== undefined).map((r) => r.dataset["invitation"])).toEqual(linked);
     });
-  });
-
-
-  it("受け入れ待ちの割り当ては、止め終えたものだけ受け入れられ、確認の後に移行・受け入れ先・版を送る", async () => {
-    const { host, named } = screen(handlerOf());
-    await rowsReady(host);
-    const rows = [...section(host, "transfers").querySelectorAll<HTMLElement>("[data-transfer]")];
-    expect(rows.filter((r) => buttonNamed(r, "受け入れる") !== undefined)).toHaveLength(1);
-    click(buttonNamed(rows.find((r) => r.dataset["transfer"] === WAITING["transfer_id"])!, "受け入れる"));
-    expect(dialog(host)?.textContent).toContain(WAITING["project_name"] as string);
-    click(dialogButton(host, "受け入れる"));
-    await until(() => expect(named("project_transfers.accept")).toHaveLength(1));
-    expect(named("project_transfers.accept")[0]!.item).toEqual({ transfer_id: WAITING["transfer_id"], team_id: TEAM_ID, version: WAITING["version"] });
-  });
-
-  it("表示したまま接続が切れたら、受け入れるを確定待ちに置き、送らずにバッジを出す", async () => {
-    const { device, press } = deviceOf();
-    const { host, named } = screen(handlerOf(), { device });
-    await rowsReady(host);
-    net.online = false;
-    const row = section(host, "transfers").querySelector<HTMLElement>(`[data-transfer="${String(WAITING["transfer_id"])}"]`)!;
-    click(buttonNamed(row, "受け入れる"));
-    click(dialogButton(host, "受け入れる"));
-    await until(() => expect(row.textContent).toContain("オンラインになってから確定"));
-    expect(press).toHaveBeenCalledWith(
-      expect.objectContaining({
-        operation: "project_transfers.accept",
-        targetId: WAITING["transfer_id"],
-        check: { version: WAITING["version"] },
-        transfer: { teamId: TEAM_ID, transferId: WAITING["transfer_id"] },
-      }),
-    );
-    expect(named("project_transfers.accept")).toHaveLength(0);
   });
 
   it("つながっていない間は、確定待ちにできない操作を押しても送らない", async () => {
@@ -876,161 +852,6 @@ describe("アプリに組み込んだチーム（R9）", () => {
 
     await go("/signin");
     await shown(() => expect(buttonNamed(host, en("signin.idps.google"))).toBeDefined());
-  });
-});
-
-// 埋め込んだプロジェクトの作成・設定で書いた後、再読み込みをせずに一覧と枠の一覧が今の状態になる（#970）
-describe("チーム（R9）のプロジェクトの一覧の読み直し", () => {
-  const PROJECT_GET = normalItem(projectGetDoc);
-  const NEW_PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
-  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
-  const EMPTY_TEXT = "このチームのプロジェクトはありません";
-
-  // 書き込みを受けて projects.list の行を変える、サーバーの代わり
-  function server(rows: Row[]) {
-    const find = (id: unknown) => rows.find((r) => r["project_id"] === id)!;
-    return handlerOf({
-      "projects.list": () => list(rows.map((r) => ({ ...r }))),
-      "projects.get": (item) => ({ ok: true, item: { ...PROJECT_GET, ...find(item["project_id"]) } }),
-      "repositories.list": () => list([]),
-      "projects.create": (item) => {
-        rows.push({ project_id: NEW_PROJECT, team_id: item["team_id"], name: item["name"] });
-        return { ok: true, item: { project_id: NEW_PROJECT, team_id: item["team_id"] } };
-      },
-      "projects.update": (item) => {
-        find(item["project_id"])["name"] = item["name"];
-        return { ok: true, item: { project_id: item["project_id"], version: 2 } };
-      },
-      "projects.archive": (item) => {
-        rows.splice(rows.indexOf(find(item["project_id"])), 1);
-        return { ok: true, item: { project_id: item["project_id"] } };
-      },
-      // 受け入れると、移してきたプロジェクトがこのチームの行になる
-      "project_transfers.accept": () => {
-        rows.push({ project_id: WAITING["project_id"], team_id: TEAM_ID, name: WAITING["project_name"] });
-        return { ok: true, item: { transfer_id: WAITING["transfer_id"] } };
-      },
-    });
-  }
-
-  const pane = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="projects"] .nd-settings-body')!;
-  const heading = (host: HTMLElement) => host.querySelector('[data-item="projects"] .nd-settings-name small')?.textContent;
-  const listed = (host: HTMLElement) => [...pane(host).querySelectorAll<HTMLElement>("[data-project]")].map((r) => r.textContent);
-  // リンクは取り消せる押下で押し、ルーターに移らせる（jsdom の文書の移動を起こさない）
-  const follow = (link: HTMLElement | null) => {
-    if (link === null) throw new Error("リンクが無い");
-    act(() => link.click());
-  };
-  const backToList = (host: HTMLElement) => follow(pane(host).querySelector('[data-part="back-to-list"]'));
-  const openSettings = async (host: HTMLElement, projectId: unknown) => {
-    follow(pane(host).querySelector(`[data-opens="${String(projectId)}"]`));
-    await until(() => expect(section(pane(host), "name")).not.toBeNull());
-  };
-  const listShown = (host: HTMLElement) =>
-    until(() => {
-      expect(section(pane(host), "projects")).not.toBeNull();
-      expect(pane(host).querySelector('[data-state="loading"]')).toBeNull();
-    });
-
-  it("作った後に一覧へ戻ると、再読み込みをせずに作ったプロジェクトが出て、見出しの値も名前になる。枠の一覧も読み直す", async () => {
-    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
-    await rowsReady(host);
-    expect(heading(host)).toBe(EMPTY_TEXT);
-    follow(pane(host).querySelector('[data-opens="new"]'));
-    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
-    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
-    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
-    click(buttonNamed(pane(host), "作成"));
-    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
-    expect(reloadPlaces).toHaveBeenCalled();
-    backToList(host);
-    await listShown(host);
-    expect(listed(host)).toEqual([expect.stringContaining("acme-new")]);
-    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
-    expect(heading(host)).toBe("acme-new");
-  });
-
-  it("名前を変えて一覧へ戻ると、一覧と見出しの値が新しい名前になる", async () => {
-    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-old" }];
-    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
-    await rowsReady(host);
-    await openSettings(host, NEW_PROJECT);
-    type(section(pane(host), "name").querySelector("input"), "acme-renamed");
-    click(buttonNamed(section(pane(host), "name"), "名前を変更"));
-    await until(() => expect(heading(host)).toBe("acme-renamed"));
-    expect(reloadPlaces).toHaveBeenCalled();
-    backToList(host);
-    await listShown(host);
-    expect(listed(host)).toEqual([expect.stringContaining("acme-renamed")]);
-  });
-
-  it("アーカイブすると、一覧から消え、見出しの値が「ありません」に戻り、枠の一覧も読み直す", async () => {
-    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-gone" }];
-    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
-    await rowsReady(host);
-    await openSettings(host, NEW_PROJECT);
-    click(buttonNamed(section(pane(host), "danger"), "永久にアーカイブ"));
-    type(dialog(host)?.querySelector("input"), "acme-gone");
-    click(dialogButton(host, "永久にアーカイブ"));
-    await until(() => expect(heading(host)).toBe(EMPTY_TEXT));
-    expect(reloadPlaces).toHaveBeenCalled();
-  });
-
-  it("移管を頼むと、一覧と枠の一覧を読み直す", async () => {
-    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-moving" }];
-    const teams = [
-      { team_id: TEAM_ID, name: "acme", my_role: "owner" as const },
-      { team_id: TEAM_B, name: "acme-lab", my_role: "owner" as const },
-    ];
-    const { host, named, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects`, teams });
-    await rowsReady(host);
-    await openSettings(host, NEW_PROJECT);
-    const read = named("projects.list").length;
-    choose(section(pane(host), "assignment").querySelector("select"), TEAM_B);
-    click(buttonNamed(section(pane(host), "assignment"), "移管"));
-    click(dialogButton(host, "移管"));
-    await until(() => expect(named("project_transfers.create")).toHaveLength(1));
-    await until(() => expect(named("projects.list").length).toBeGreaterThan(read));
-    expect(reloadPlaces).toHaveBeenCalled();
-  });
-
-  it("移ってきた割り当てを受け入れると、一覧にそのプロジェクトが出て、枠の一覧も読み直す", async () => {
-    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
-    await rowsReady(host);
-    const row = section(pane(host), "transfers").querySelector<HTMLElement>(`[data-transfer="${String(WAITING["transfer_id"])}"]`)!;
-    click(buttonNamed(row, "受け入れる"));
-    click(dialogButton(host, "受け入れる"));
-    await until(() => expect(listed(host)).toEqual([expect.stringContaining(WAITING["project_name"] as string)]));
-    expect(heading(host)).toBe(WAITING["project_name"]);
-    expect(reloadPlaces).toHaveBeenCalled();
-  });
-
-  it("読み直している間は「ありません」を出さず、読み込み中を出す", async () => {
-    const rows: Row[] = [];
-    let release: () => void = () => {};
-    let held = false;
-    const base = server(rows);
-    const handler: Handler = (name, item) => {
-      if (name !== "projects.list" || !held) return base(name, item);
-      // 作った後の読み直しを、release を呼ぶまで返さない
-      return new Promise((resolve) => (release = () => resolve(base(name, item))));
-    };
-    const { host } = screen(handler, { at: `/t/${TEAM_ID}?item=projects` });
-    await rowsReady(host);
-    follow(pane(host).querySelector('[data-opens="new"]'));
-    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
-    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
-    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
-    held = true;
-    click(buttonNamed(pane(host), "作成"));
-    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
-    backToList(host);
-    await until(() => expect(section(pane(host), "projects")?.querySelector('[data-state="loading"]')).not.toBeNull());
-    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
-    expect(heading(host)).toBe("読み込んでいます");
-    await act(async () => release());
-    await listShown(host);
-    expect(heading(host)).toBe("acme-new");
   });
 });
 

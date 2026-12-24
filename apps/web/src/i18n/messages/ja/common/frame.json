@@ -10,8 +10,7 @@
       "open": "サイドバーを開く",
       "show": "サイドバー: {{name}}",
       "resize": "左ペインの幅",
-      "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す",
-      "soon": "これから作ります"
+      "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す"
     },
     "activity": {
       "label": "アクティビティバー",
@@ -36,7 +35,9 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "問い合わせ",
+      "editorOf": "エディター: {{name}}",
       "workspace": "作業場所",
+      "workspaceOf": "作業場所: {{name}}",
       "search": "検索",
       "progress": {
         "open": "進捗のパネルを開く",
@@ -80,6 +81,7 @@
       "notifications": "通知",
       "machines": "所有PC",
       "ndf": "ndf設定",
+      "projects": "プロジェクト",
       "team": "チーム",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"
@@ -108,7 +110,8 @@
       "none": "見つかりません",
       "truncated": "種類ごとに {{count}} 件まで表示しています。文字を追加すると絞り込めます",
       "documents": "{{project}} の文書",
-      "sharedDocuments": "{{project}} の共有文書"
+      "sharedDocuments": "{{project}} の共有文書",
+      "openFile": "ファイルの名前で開く"
     }
   },
   "routes": {

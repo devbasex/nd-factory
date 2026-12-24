@@ -22,7 +22,7 @@ export type BrowserLinks = {
   closeAll(): void;
 };
 
-export function createBrowserLinks(deps: EditorLinkDeps): BrowserLinks {
+export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted">): BrowserLinks {
   /** セッションごとに 1 つ */
   const links = new Map<string, { close(): void }>();
 

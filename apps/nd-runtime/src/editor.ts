@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import type { Duplex } from "node:stream";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest } from "@nd-factory/core/editor-files";
 import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
 import { openRelayLink, type RelayLinkDeps } from "./relay-link.ts";
@@ -28,6 +29,8 @@ export type EditorLinkDeps = RelayLinkDeps & {
   readonly exec: (args: readonly string[]) => Promise<EditorExec>;
   /** セッションのコンテナの名前 */
   readonly container: (sessionId: string) => string;
+  /** セッションの、引き継がなかったものの一覧。投げない */
+  readonly omitted: (sessionId: string) => Promise<CarryListReply>;
 };
 
 export type EditorLinks = {
@@ -42,7 +45,14 @@ export type EditorLinks = {
 /** 1 つのエディターで同時に答えを待つファイルの操作の上限。超えた分は busy で断る */
 const WAITING_MAX = 64;
 
-const utf8 = (data: Uint8Array): string => new TextDecoder().decode(data);
+/** 項目の中身の JSON を読む。JSON でなければ null */
+function parseJson(data: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(data));
+  } catch {
+    return null;
+  }
+}
 
 export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
   const links = new Map<string, { close(): void }>();
@@ -95,12 +105,7 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       return link;
     };
     const fileOp = (id: number, data: Uint8Array): void => {
-      let request: ReturnType<typeof editorFileRequest>;
-      try {
-        request = editorFileRequest(JSON.parse(utf8(data)));
-      } catch {
-        request = null;
-      }
+      const request = editorFileRequest(parseJson(data));
       if (request === null || id === EDITOR_FILE_EVENT_CHANNEL) return fileReply(id, { ok: false, error: "invalid" });
       const link = filesLink();
       if (link.waiting.has(id) || link.waiting.size >= WAITING_MAX) return fileReply(id, { ok: false, error: "busy" });
@@ -112,9 +117,18 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       );
     };
 
+    // 引き継がなかったものの一覧。要求にセッションを書かせず、この接続を開いたセッションの一覧だけを答える
+    const carryOp = async (channel: number, data: Uint8Array): Promise<void> => {
+      const reply: CarryListReply = carryListRequest.safeParse(parseJson(data)).success ? await deps.omitted(editor.session_id) : { ok: false, error: "failed" };
+      relay.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(reply)) });
+    };
+
     // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）は捨てる
     const onItems = (items: RelayItem[]): void => {
-      for (const item of items) if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
+      for (const item of items) {
+        if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
+        else if (item.kind === RELAY_KINDS.carry) void carryOp(item.channel, item.data);
+      }
     };
 
     const relay = await openRelayLink(editor, deps, {

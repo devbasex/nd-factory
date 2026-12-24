@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { type FrameState, roleFor, type RouteClient, type RouteScreenProps, type ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { projectPaths, projectSettingsPath, projectsPath, routePath } from "../routes/route-table.ts";
+import { projectSettingsPath, projectsPath, routePath } from "../routes/route-table.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -117,7 +117,7 @@ type ListProps = Omit<RouteScreenProps<"R27">, "role" | "params"> & { teams: rea
 function ProjectList({ client, io, frame, self, teams, projectTeams }: ListProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { key } = useLocation();
+  const { key, state: visit } = useLocation();
   const [search] = useSearchParams();
   const { repositories } = useContext(SessionFeedContext);
   const header = useContext(SettingsPlaceContext).teamId;
@@ -137,7 +137,7 @@ function ProjectList({ client, io, frame, self, teams, projectTeams }: ListProps
   const empty = projectTeams.size === 0;
   const creating = search.get("new") === "1";
   const createIn = (creating ? (asked ?? owned[0]?.team_id) : empty && !closed ? owned[0]?.team_id : undefined) ?? null;
-  const box = usePaneFocus(creating && createIn !== null ? `new-${createIn}` : null, lastOpened?.key === key ? lastOpened.projectId : undefined);
+  const box = usePaneFocus(creating && createIn !== null ? `new-${createIn}` : null, lastOpened?.key === key ? lastOpened.projectId : (visit as { opened?: string } | null)?.opened);
   useEffect(() => {
     if (!creating) setRestoring(null);
   }, [creating]);
@@ -175,7 +175,7 @@ function ProjectList({ client, io, frame, self, teams, projectTeams }: ListProps
           {...{ client, io, frame, self }}
           role={roleFor("R9", { teamId: createIn }, teams, null)}
           params={{ teamId: createIn }}
-          paths={projectPaths(asked ?? undefined)}
+          list={projectsPath(asked ?? undefined)}
           initial={restoring?.teamId === createIn ? restoring.draft : undefined}
           onKeep={(draft) => setKept({ teamId: createIn, draft })}
           onCancel={() => setClosed(true)}
@@ -237,7 +237,7 @@ export function ProjectScreen(props: RouteScreenProps<"R28">) {
   return (
     <SettingsFrame tab="projects" items={[]} {...(teamId === undefined ? {} : { teamId })}>
       <div ref={box}>
-        <ProjectSettingsScreen key={projectId} {...props} paths={projectPaths(teamId)} />
+        <ProjectSettingsScreen key={projectId} {...props} list={projectsPath(teamId)} />
       </div>
     </SettingsFrame>
   );

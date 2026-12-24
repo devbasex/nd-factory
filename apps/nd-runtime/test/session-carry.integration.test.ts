@@ -1,19 +1,27 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { Decrypter, generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { build } from "esbuild";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { createCommandRunner } from "../src/command.ts";
+import type { EditorExec } from "../src/editor.ts";
+import { openCarry } from "../src/session-carry-open.ts";
+import { sealCarry } from "../src/session-carry-seal.ts";
 
-// 再開用のコピーの中身をまとめる処理が、本物の一時のコンテナ（作業場所を読むだけでマウント・外とつながらない・--cap-drop ALL）の中で動くこと
-// （docs/nd-factory/session-move.md の「コピーを作る時」）。イメージは ND_SESSION_IMAGE（無ければ git・tar・node の入った node:bookworm）。打つには Docker が要る
+// 再開用のコピーを、本物の一時のコンテナ（作業場所を読むだけでマウント・外とつながらない・--cap-drop ALL）の中でまとめ、流しながら暗号化できること
+// と、別の PC に見立てた別のボリュームのコンテナで、それを開いて作業場所へ戻せること（docs/nd-factory/session-move.md の「コピーを作る時」「移した先での戻し方」）。イメージは ND_SESSION_IMAGE（無ければ git・tar・node の入った node:bookworm）。打つには Docker が要る
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 const IMAGE = process.env["ND_SESSION_IMAGE"] ?? "public.ecr.aws/docker/library/node:bookworm";
 const NAME = `nd-session-carry-it-${randomBytes(4).toString("hex")}`;
 const WORK_VOLUME = `${NAME}-work`;
+const OTHER = `${NAME}-other`;
+const FACTS = { session_id: "ses_01935b4e-7c2a-7d10-8f3e-000000000001", machine_id: "mch_01935b4e-7c2a-7d10-8f3e-000000000009", generation: 1, created_at: "2026-12-24T00:00:00.000Z" } as const;
 
 function docker(args: readonly string[]): string {
   const result = spawnSync("docker", [...args], { encoding: "utf8", timeout: 120_000 });
@@ -27,46 +35,100 @@ git init -q -b main /work/web; cd /work/web
 echo one > a.txt; git add .; git commit -qm seed
 git remote add origin https://github.com/acme/web.git
 git update-ref refs/remotes/origin/main HEAD; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-echo staged > a.txt; git add a.txt; echo working > a.txt; echo new > new.txt
+echo staged > a.txt; git add a.txt; echo working > a.txt; head -c 3000000 /dev/urandom > new.bin
 chown -R node /work`;
 
-let out: string;
+let root: string;
+let bundlePath: string;
 beforeAll(async () => {
-  out = await mkdtemp(join(tmpdir(), "nd-session-carry-it-"));
+  root = await mkdtemp(join(tmpdir(), "nd-session-carry-it-"));
+  bundlePath = join(root, "nd-runtime.mjs");
   await build({
-    stdin: {
-      contents: `import { packSessionCarry } from "./src/session-carry.ts";
-import { mkdir } from "node:fs/promises";
-await mkdir("/tmp/out");
-const facts = { session_id: "ses_01935b4e-7c2a-7d10-8f3e-000000000001", machine_id: "mch_01935b4e-7c2a-7d10-8f3e-000000000009", generation: 1, created_at: "2026-12-24T00:00:00.000Z" };
-console.log(JSON.stringify(await packSessionCarry({ facts, work: "/work", relay: "/nd-relay/none", out: "/tmp/out" })));`,
-      resolveDir: PACKAGE,
-      loader: "ts",
-    },
+    stdin: { contents: 'import { main } from "./src/main.ts";\nprocess.exitCode = await main(process.argv.slice(2), process.env);\n', resolveDir: PACKAGE, sourcefile: "entry.ts", loader: "ts" },
     absWorkingDir: PACKAGE,
     bundle: true,
     platform: "node",
     format: "esm",
     target: "node24",
-    outfile: join(out, "carry.mjs"),
+    outfile: bundlePath,
+    // 配布物の束ね（scripts/bundle.ts）が入れる値。まとめる処理は使わないので、作り物の値を入れる
+    define: { __ND_RUNTIME_VERSION__: '"0.0.0-test"', __ND_SE_HELPER_SOURCE__: '""', __ND_SESSION_FILES__: "{}", __ND_SESSION_IMAGE__: '""' },
+    banner: { js: 'import { createRequire as __ndCreateRequire } from "node:module"; const require = __ndCreateRequire(import.meta.url);' },
     logLevel: "silent",
   });
   docker(["volume", "create", WORK_VOLUME]);
   docker(["run", "--rm", "--network", "none", "--mount", `type=volume,src=${WORK_VOLUME},dst=/work`, "--entrypoint", "bash", IMAGE, "-c", PREPARE]);
 }, 300_000);
 afterAll(async () => {
-  spawnSync("docker", ["rm", "--force", NAME]);
-  spawnSync("docker", ["volume", "rm", WORK_VOLUME]);
-  await rm(out, { recursive: true, force: true });
+  spawnSync("docker", ["rm", "--force", "--volumes", NAME, OTHER]);
+  spawnSync("docker", ["volume", "rm", WORK_VOLUME, OTHER]);
+  await rm(root, { recursive: true, force: true });
 });
 
-it("読むだけでマウントした作業場所を、外とつながらないコンテナの中でまとめる", () => {
-  const mount = `type=volume,src=${WORK_VOLUME},dst=/work,readonly`;
-  docker(["create", "--name", NAME, "--user", "node", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", mount, "--entrypoint", "node", IMAGE, "/opt/carry.mjs"]);
-  docker(["cp", join(out, "carry.mjs"), `${NAME}:/opt/carry.mjs`]);
-  const packed = JSON.parse(docker(["start", "--attach", NAME])) as Record<"first" | "rest", { file: string; bytes: number }>;
-  docker(["cp", `${NAME}:${packed.first.file}`, join(out, "first.tar.zst")]);
-  const names = spawnSync("bash", ["-c", 'node -e "process.stdout.write(require(\'node:zlib\').zstdDecompressSync(require(\'node:fs\').readFileSync(process.argv[1])))" "$1" | tar -tf -', "bash", join(out, "first.tar.zst")], { encoding: "utf8" }).stdout;
-  expect(names.trim().split("\n")).toEqual(["manifest.json", "files/0"]);
-  expect(packed.rest.bytes).toBeGreaterThan(0);
-});
+const exec = async (args: readonly string[]): Promise<EditorExec> => {
+  const child = spawn("docker", [...args], { stdio: ["pipe", "pipe", "ignore"] });
+  return { stream: Duplex.from({ readable: child.stdout, writable: child.stdin }), kill: () => void child.kill("SIGKILL") };
+};
+
+const seal = async (recipients: readonly string[], out: string) =>
+  await sealCarry(
+    {
+      docker: createCommandRunner("docker", process.env),
+      exec,
+      // 引数そのものは session-containers.test.ts が確かめる（session.sh の hold は sleep）
+      containerArgs: async (_sessionId, seconds) => ["run", "--rm", "--init", "--detach", "--name", NAME, "--user", "node", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=${WORK_VOLUME},dst=/work,readonly`, "--entrypoint", "sleep", IMAGE, String(seconds)],
+      containerName: () => NAME,
+      bundlePath,
+    },
+    { facts: FACTS, recipients, out, signal: AbortSignal.timeout(240_000) },
+  );
+
+it("読むだけでマウントした作業場所をまとめ、宛先のどちらの鍵でも開けて、ほかの鍵では開けない暗号文だけを残す。コンテナは消える", async () => {
+  const [mine, other, stranger] = [await generateHybridIdentity(), await generateHybridIdentity(), await generateHybridIdentity()];
+  const out = join(root, "sealed");
+  await mkdir(out);
+  const sealed = await seal([await identityToRecipient(mine), await identityToRecipient(other)], out);
+
+  expect((await readdir(out)).sort()).toEqual(["first.age", "rest.age"]);
+  const { mode, size } = await stat(sealed.first.file);
+  expect([mode & 0o777, size]).toEqual([0o600, sealed.first.bytes]);
+  const body = new Uint8Array(await readFile(sealed.first.file));
+  const open = async (identity: string): Promise<Uint8Array> => {
+    const opening = new Decrypter();
+    opening.addIdentity(identity);
+    return await opening.decrypt(body);
+  };
+  await expect(open(stranger)).rejects.toThrow();
+  const plain = await open(mine);
+  expect(Buffer.from(await open(other)).equals(plain)).toBe(true);
+  await writeFile(join(root, "first.tar.zst"), plain);
+  const names = spawnSync("bash", ["-c", 'node -e "process.stdout.write(require(\'node:zlib\').zstdDecompressSync(require(\'node:fs\').readFileSync(process.argv[1])))" "$1" | tar -tf -', "bash", join(root, "first.tar.zst")], { encoding: "utf8" }).stdout;
+  expect(names.trim().split("\n").slice(0, 2)).toEqual(["manifest.json", "files/0"]);
+  expect(spawnSync("docker", ["container", "inspect", NAME]).status).not.toBe(0);
+}, 300_000);
+
+it("別の PC に見立てたボリュームのコンテナで開くと、ステージした中身・作業中の中身・追跡していないファイルが戻る", async () => {
+  const mine = await generateHybridIdentity();
+  const out = join(root, "moving");
+  await mkdir(out);
+  const sealed = await seal([await identityToRecipient(mine)], out);
+  // GitHub からの clone は、始める手順がコンテナで済ませている。ここでは、元の場所の push 済みのコミットから作る
+  const clone = `set -e
+git config --global --add safe.directory '*'
+git clone -q /from/web /work/web; git -C /work/web remote set-url origin https://github.com/acme/web.git
+chown -R node /work /nd-relay; exec sleep 600`;
+  docker(["volume", "create", OTHER]);
+  docker(["run", "--detach", "--init", "--name", OTHER, "--network", "none", "--mount", `type=volume,src=${WORK_VOLUME},dst=/from,readonly`, "--mount", `type=volume,src=${OTHER},dst=/work`, "--mount", "type=volume,dst=/nd-relay", "--entrypoint", "bash", IMAGE, "-c", clone]);
+  const inside = (script: string): string => docker(["exec", "--user", "node", OTHER, "bash", "-c", script]);
+  await vi.waitFor(() => expect(inside("stat -c %U /nd-relay")).toBe("node\n"), { timeout: 60_000, interval: 500 });
+  docker(["cp", bundlePath, `${OTHER}:/tmp/nd-runtime.mjs`]);
+  docker(["exec", OTHER, "chmod", "644", "/tmp/nd-runtime.mjs"]);
+
+  const deps = { exec: async (args: readonly string[]) => await exec([args[0]!, "--user", "node", ...args.slice(1)]), container: OTHER, runtime: "/tmp/nd-runtime.mjs" };
+  const signal = AbortSignal.timeout(120_000);
+  expect(await openCarry(deps, { part: "first", file: sealed.first.file, identity: mine, facts: FACTS, signal })).toEqual({ runs: "none", interrupted: [], kept: 0 });
+  expect(await openCarry(deps, { part: "rest", file: sealed.rest.file, identity: mine, facts: FACTS, signal })).toMatchObject({ kept: 0 });
+  expect(inside("cd /work/web && git status --porcelain && git show :a.txt && cat a.txt && sha256sum < new.bin")).toBe(
+    `MM a.txt\n?? new.bin\nstaged\nworking\n${docker(["run", "--rm", "--network", "none", "--mount", `type=volume,src=${WORK_VOLUME},dst=/work,readonly`, "--entrypoint", "sha256sum", IMAGE, "/work/web/new.bin"]).split(" ")[0]}  -\n`,
+  );
+}, 300_000);

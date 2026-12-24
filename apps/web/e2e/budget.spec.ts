@@ -34,7 +34,7 @@ const QUEUE_SNAPSHOTS = ["places", "approvals-list", "notices"];
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 const queueRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`).getByRole("link");
-// 一覧で答えると、次の行へ進んで回答済みの知らせが出る。承認の詳細（R6）では、その場に答えが出る
+// 一覧で答えると、回答済みの知らせが出る（640 px 以上では答えた行に留まり、640 px 未満では次の行へ進む）。承認の詳細（R6）では、その場に答えが出る
 const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
 
 type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
@@ -276,6 +276,8 @@ const SECRET_VALUE = "example-secret-value";
 
 async function openWithSecrets(page: Page, registered = false): Promise<LocalWorld> {
   const world = secretsWorld();
+  // 移管の受け入れ待ちが無いので、アカウントのメニューの「プロジェクト」は 1 件だけのプロジェクトの設定を開く
+  world.replies["project_transfers.list"] = listOf([]);
   if (registered) world.calls.push({ name: "secrets.create", item: { holder: "user", name: SECRET_NAME, kind: "env", delivery: "always", value: SECRET_VALUE, project_ids: [SECRETS_PROJECT] } });
   // チームとプロジェクトの設定が読むもの（teams.get・projects.get など）は、同じ ID の見本で答える
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
@@ -578,18 +580,19 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await openDummy(page);
     await user.press(page.locator("header").getByRole("button", { name: /すべてのチーム|全チーム/ }).first());
     await user.press(page.locator('a[href*="new=1"]:visible').first());
-    const item = settingsItem(page, "projects");
+    const item = main(page).locator('[data-settings="projects"]');
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
     await expect(item.getByLabel("名前", { exact: true })).toHaveValue("docs");
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
   },
-  // チームのプロジェクトが 1 つなので、アカウントのメニューの「チーム」がそのプロジェクトの設定まで開く。登録の欄は A1 と同じ
+  // プロジェクトが 1 つなので、アカウントのメニューの「プロジェクト」がその設定を開く。登録の欄は A1 と同じ
   "T5 プロジェクトのシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
     const account = page.locator(".nd-account:visible");
     await user.press(account.getByRole("button").first());
-    await user.press(account.locator('[data-account="team"]'));
+    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
+    await user.press(account.locator('[data-account="projects"]'));
     const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
     await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
     await user.fill(secrets.getByLabel("名前", { exact: true }), SECRET_NAME);
@@ -598,13 +601,14 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
   },
-  // チームのプロジェクトが 1 つなので、アカウントのメニューの「チーム」がそのプロジェクトの設定まで開く。選んだら足し、「追加」は押さない
+  // プロジェクトが 1 つなので、アカウントのメニューの「プロジェクト」がその設定を開く。選んだら足し、「追加」は押さない
   "T4 プロジェクトにリポジトリを追加する": async (page, user) => {
     const world = await openWithSecrets(page);
     world.replies["repositories.add"] = { ok: true, item: { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a110", project_id: SECRETS_PROJECT } };
     const account = page.locator(".nd-account:visible");
     await user.press(account.getByRole("button").first());
-    await user.press(account.locator('[data-account="team"]'));
+    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
+    await user.press(account.locator('[data-account="projects"]'));
     const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
     await user.select(add.getByLabel("追加するリポジトリ"), "acme/docs");
     await expect(main(page).locator('[data-part="note"]:visible')).toHaveText("リポジトリを追加しました");
@@ -616,7 +620,8 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     world.replies["cloud_federations.update"] = { ok: true, item: { project_id: SECRETS_PROJECT, version: 2 } };
     const account = page.locator(".nd-account:visible");
     await user.press(account.getByRole("button").first());
-    await user.press(account.locator('[data-account="team"]'));
+    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
+    await user.press(account.locator('[data-account="projects"]'));
     const aws = main(page).locator('[data-section="cloud-federation"] [data-cloud="aws"]');
     await expect(aws.locator('[data-part="cloud-guide"]')).toBeVisible();
     await user.fill(aws.getByLabel("ロールの ARN"), "arn:aws:iam::123456789012:role/acme-deploy");

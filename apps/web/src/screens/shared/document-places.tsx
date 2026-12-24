@@ -1,9 +1,9 @@
 import { useEffect, useMemo } from "react";
-import { generatePath, Link } from "react-router";
+import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { reasonKey } from "../../i18n/translate.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { projectSettingsPath } from "../../routes/route-table.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./read.ts";
 import type { SettingsAction } from "./settings-action.ts";
 
@@ -57,7 +57,7 @@ function PlaceLinks({ repositories, places }: PlacesOf) {
   const { t } = useI18n();
   const projects = new Map(repositories.flatMap(places.projectsOf).map((p) => [p.project_id, p]));
   return [...projects.values()].map((p) => (
-    <Link key={p.project_id} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: p.team_id })}?${new URLSearchParams({ item: "projects", project: p.project_id })}`}>
+    <Link key={p.project_id} className="nd-link-block" to={projectSettingsPath(p.project_id)}>
       {t("screens.documentPlaces.open", { project: p.name })}
     </Link>
   ));

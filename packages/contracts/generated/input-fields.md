@@ -132,6 +132,7 @@
 | — | `repository` | 文字列（形の決まり） | 任意 | — |
 | — | `milestone` | 文字列 | 任意 | 1〜300 字 |
 | — | `issue` | 文字列（形の決まり） | 任意 | — |
+| — | `assignee` | 文字列（形の決まり） | 任意 | — |
 
 ## `approvals.answer`
 

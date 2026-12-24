@@ -1,0 +1,340 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { type FakeWorkspace, serveEditorRelay } from "./support/editor-relay.ts";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// サイドバーの作業場所のツリーと検索（#1742。docs/nd-factory/panel-layout.md の「作業場所と検索」）。
+// 今見ている会話のセッションに合わせること・ファイルを押すとエディターのパネルのプレビューのタブで開くこと・検索の結果の行を開くこと・
+// Ctrl P・開けない理由・スマートフォンの幅の 1 つずつの形・1 本の接続を分け合うことを、偽の中継（support/editor-relay.ts）で見る
+
+type Row = Record<string, unknown>;
+const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
+const EDITOR_ID = "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82";
+const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+// 作業場所を開けるセッション 2 つと、開けないセッション 3 つ（停止中・自分の PC のコンテナに無い・nd-factory の外で始めた）
+const ALPHA = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e741", session_id: "claude-1", name: "alpha" };
+const BETA = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e742", session_id: "claude-2", name: "beta" };
+const STOPPED = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e743", session_id: "claude-3", name: "gamma" };
+const OTHERS = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e744", session_id: "claude-4", name: "delta" };
+const OUTSIDE = { container_id: "dev-9", session_id: "claude-5", name: "epsilon" };
+type Talk = typeof ALPHA;
+const pathOf = (talk: Talk) => `/m/${MACHINE}/c/${talk.container_id}/sessions/${talk.session_id}`;
+const relayOf = (id: unknown) => `wss://relay.example.com/${id === BETA.container_id ? "beta" : "alpha"}`;
+
+const PROJECTS = (sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!;
+const containerOf = (session_id: string, state: string) => ({
+  machine_id: MACHINE, session_id, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state, step: null, problem: null,
+  unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
+});
+const rowOf = ({ container_id, session_id, name }: Talk) => sessionRow({ container_id, session_id, name, place: { name: "web" }, state: { kind: "waiting", at: ago(0) } });
+
+const lines = (word: string, count: number) => Array.from({ length: count }, (_, i) => `// ${word} ${i + 1}`).join("\n");
+const ALPHA_FILES = { "README.md": "# alpha", "src/invoice/list.ts": lines("list", 60), "src/env.ts": lines("env", 20), "docs/design.md": "# 設計" };
+const BETA_FILES = { "beta-only.txt": "beta", "src/other.ts": lines("other", 5) };
+
+type Opened = { world: LocalWorld; alpha: FakeWorkspace; beta: FakeWorkspace };
+
+async function open(page: Page, path: string): Promise<Opened> {
+  const world = newWorld({
+    session: rowOf(ALPHA),
+    others: [BETA, STOPPED, OTHERS, OUTSIDE].map(rowOf),
+    machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
+    replies: {
+      "session_containers.list": listOf([containerOf(ALPHA.container_id, "running"), containerOf(BETA.container_id, "running"), containerOf(STOPPED.container_id, "stopped")]),
+      "session_containers.resume": { ok: true, item: containerOf(STOPPED.container_id, "resuming") },
+      "projects.list": PROJECTS,
+      "approvals.list": listOf([]),
+      "local_inputs.list": listOf([]),
+      "session_queues.list": listOf([]),
+      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: relayOf(item["session_id"]), ticket: TICKET, ticket_expires_at: ago(-60) } }),
+      "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
+      "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },
+    },
+  });
+  pushLines(world, [humanLine(1)]);
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
+  await serveLocal(page, world);
+  const alpha = await serveEditorRelay(page, relayOf(ALPHA.container_id), ALPHA_FILES);
+  const beta = await serveEditorRelay(page, relayOf(BETA.container_id), BETA_FILES);
+  await signIn(page, path);
+  return { world, alpha, beta };
+}
+
+const icon = (page: Page, name: string) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name, exact: true });
+const side = (page: Page) => page.locator("#side");
+const sideTitle = (page: Page) => page.locator('[data-layout-panel="side"]');
+const tree = (page: Page) => page.getByRole("tree", { name: "作業場所のファイル" });
+const node = (page: Page, path: string) => tree(page).locator(`[data-file="${path}"]`);
+const names = (page: Page) => tree(page).getByRole("treeitem").evaluateAll((items) => items.map((item) => item.getAttribute("data-file")));
+const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
+const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
+const fileTabs = (page: Page) => panel(page).locator(".nd-editor-tab");
+/** エディターのファイルのタブの、名前とプレビューか */
+const tabs = (page: Page) => fileTabs(page).evaluateAll((all) => all.map((one) => [one.textContent, getComputedStyle(one).fontStyle === "italic"]));
+const field = (page: Page, name: string) => page.getByRole("searchbox", { name, exact: true });
+const pane = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
+const opsOf = (files: FakeWorkspace, op: string) => files.requests.filter((request) => request.op === op);
+const callsOf = (world: LocalWorld, name: string, talk: Talk) => world.calls.filter((call) => call.name === name && call.item["session_id"] === talk.container_id).length;
+
+/** 会話を開いた後、サイドバーを作業場所に替える */
+async function openWorkspace(page: Page): Promise<Opened> {
+  const opened = await open(page, pathOf(ALPHA));
+  await icon(page, "作業場所").click();
+  await expect(tree(page)).toBeVisible();
+  return opened;
+}
+
+/** セッションの一覧から会話を開き、サイドバーを作業場所へ戻す */
+async function see(page: Page, talk: Talk): Promise<void> {
+  await icon(page, "セッション").click();
+  await page.locator(`.nd-sessions [data-local-session="${talk.session_id}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`${pathOf(talk)}$`));
+  await icon(page, "作業場所").click();
+}
+
+async function expectClean(page: Page, at: string): Promise<void> {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), `${at} ${colorScheme}`).toEqual([]);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+}
+
+test.describe("サイドバーを横に並べる幅", () => {
+  test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
+
+  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、題にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
+    const { world, alpha, beta } = await openWorkspace(page);
+    await expect(sideTitle(page)).toHaveText("作業場所: alpha");
+    // フォルダーを先に、名前の順に並べ、開いたフォルダーの中だけを読む
+    await expect.poll(() => names(page)).toEqual(["docs", "src", "README.md"]);
+    await node(page, "src").click();
+    await expect.poll(() => names(page)).toEqual(["docs", "src", "src/invoice", "src/env.ts", "README.md"]);
+    expect(opsOf(alpha, "list")).toEqual([{ op: "list", path: "" }, { op: "list", path: "src" }]);
+    await expectClean(page, "作業場所");
+
+    await see(page, BETA);
+    await expect(sideTitle(page)).toHaveText("作業場所: beta");
+    await expect.poll(() => names(page)).toEqual(["src", "beta-only.txt"]);
+    expect(callsOf(world, "session_editors.close", ALPHA)).toBe(callsOf(world, "session_editors.open", ALPHA));
+
+    // 戻ると、開いていたフォルダーを開いたまま、見えている所だけを読み直す
+    const before = opsOf(alpha, "list").length;
+    await see(page, ALPHA);
+    await expect.poll(() => names(page)).toEqual(["docs", "src", "src/invoice", "src/env.ts", "README.md"]);
+    expect(opsOf(alpha, "list").slice(before).map((request) => ("path" in request ? request.path : null)).sort()).toEqual(["", "src"]);
+    expect(opsOf(beta, "list")).toEqual([{ op: "list", path: "" }]);
+  });
+
+  test("会話を開いていなければ、作業場所にも検索にも選ぶ文を出し、「セッションを選ぶ」で一覧に替える", async ({ page }) => {
+    await open(page, "/me");
+    await icon(page, "作業場所").click();
+    await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を出します");
+    await expect(sideTitle(page)).toHaveText("作業場所");
+    await icon(page, "検索").click();
+    await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を探します");
+    await side(page).getByRole("button", { name: "セッションを選ぶ" }).click();
+    await expect(page.locator(".nd-sessions")).toBeVisible();
+    await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("エディターの Ctrl P で、サイドバーが検索に替わり、名前の欄にフォーカスが移る。エディターのパネルにツリーも検索の欄も無い", async ({ page }) => {
+    await openWorkspace(page);
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    await expect(panel(page).getByRole("tree")).toHaveCount(0);
+    await expect(panel(page).getByRole("searchbox")).toHaveCount(0);
+    await code(page).click();
+    await page.keyboard.press("Control+p");
+    await expect(field(page, "ファイルの名前")).toBeFocused();
+    await expect(icon(page, "検索")).toHaveAttribute("aria-pressed", "true");
+    // 検索を出したままでも、もう一度移れる
+    await code(page).click();
+    await expect(field(page, "ファイルの名前")).not.toBeFocused();
+    await page.keyboard.press("Control+p");
+    await expect(field(page, "ファイルの名前")).toBeFocused();
+  });
+
+  test("検索・コマンドの「ファイルの名前で開く」で、畳んだサイドバーを開いて、検索の名前の欄にフォーカスを移す", async ({ page }) => {
+    await open(page, pathOf(ALPHA));
+    await icon(page, "セッション").click();
+    await expect(side(page)).toBeHidden();
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox").fill("ファイルの名前");
+    await page.getByRole("option", { name: "ファイルの名前で開く" }).click();
+    await expect(field(page, "ファイルの名前")).toBeFocused();
+  });
+
+  for (const [talk, reason, text] of [[STOPPED, "stopped", "停止中"], [OTHERS, "others", "自分の PC のセッションではない"], [OUTSIDE, "outside", "nd-factory の外で始めたセッション"]] as const) {
+    test(`開けないセッション（${reason}）では、作業場所にも検索にも理由を出す。停止中なら「再開」を添える`, async ({ page }) => {
+      const { world } = await open(page, pathOf(talk));
+      const block = side(page).locator("[data-editor-block]");
+      for (const name of ["作業場所", "検索"]) {
+        await icon(page, name).click();
+        await expect(block).toHaveAttribute("data-editor-block", reason);
+        await expect(block).toContainText(text);
+        await expect(tree(page)).toHaveCount(0);
+        await expect(field(page, "ファイルの名前")).toHaveCount(0);
+      }
+      expect(callsOf(world, "session_editors.open", talk)).toBe(0);
+      const resume = block.getByRole("button", { name: "再開" });
+      await expect(resume).toHaveCount(reason === "stopped" ? 1 : 0);
+      if (reason !== "stopped") return;
+      await resume.click();
+      await expect.poll(() => callsOf(world, "session_containers.resume", talk)).toBe(1);
+    });
+  }
+
+  test("外を指すリンクは出すが、押しても開かない", async ({ page }) => {
+    const { alpha } = await open(page, pathOf(ALPHA));
+    alpha.outside.add("linked");
+    await icon(page, "作業場所").click();
+    await expect(node(page, "linked")).toHaveAttribute("aria-disabled", "true");
+    await node(page, "linked").click({ force: true });
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    expect(opsOf(alpha, "read")).toEqual([{ op: "read", path: "README.md" }]);
+  });
+
+  test("矢印でツリーを移り、右でフォルダーを開き、Enter でファイルを開く", async ({ page }) => {
+    await openWorkspace(page);
+    await node(page, "docs").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(node(page, "docs/design.md")).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(node(page, "docs/design.md")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(code(page)).toContainText("# 設計");
+  });
+});
+
+test.describe("4 つのペインを並べる幅", () => {
+  test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
+
+  test("ファイルを押すと、エディターがメインペインにプレビューのタブで開き、次のファイルで入れ替わる。ダブルクリックか編集で残る。サブペインへ動かした後はサブペインに開く", async ({ page }) => {
+    const { world, alpha } = await openWorkspace(page);
+    await node(page, "src").click();
+    await node(page, "src/env.ts").click();
+    await expect(code(page)).toContainText("// env 1");
+    await expect(pane(page, "editor").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    expect(await tabs(page)).toEqual([["env.ts", true]]);
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    expect(await tabs(page)).toEqual([["README.md", true]]);
+
+    // ダブルクリックで残し、次のプレビューは別のタブになる。編集しても残る
+    await node(page, "README.md").dblclick();
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false]]);
+    await node(page, "src/env.ts").click();
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts", true]]);
+    await expect(code(page)).toContainText("// env 1");
+    await code(page).click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("// 追記");
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts ●", false]]);
+
+    // ツリーとエディターは 1 本の接続を分け合い、サイドバーを替えても切らない
+    await icon(page, "セッション").click();
+    await icon(page, "作業場所").click();
+    await expect(tree(page)).toBeVisible();
+    expect([callsOf(world, "session_editors.open", ALPHA), callsOf(world, "session_editors.close", ALPHA), alpha.connections()]).toEqual([1, 0, 1]);
+
+    // サブペインへ動かして閉じると、次はサブペインに開く
+    await page.keyboard.press("Control+s");
+    await pane(page, "editor").locator(".nd-layout-menu > .nd-menu-button").click();
+    await pane(page, "editor").locator('[data-control="move-to-sub"]').click();
+    await expect(pane(page, "editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    const sub = (await pane(page, "editor").boundingBox())!;
+    await pane(page, "editor").locator('.dv-tab:has([data-layout-tab="editor"]) .dv-default-tab-action').click();
+    await expect(pane(page, "editor")).toHaveCount(0);
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    await expect(pane(page, "editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    expect(Math.round((await pane(page, "editor").boundingBox())!.x)).toBe(Math.round(sub.x));
+    // 開くファイルの名前を URL に入れない
+    expect(page.url()).not.toContain("README");
+  });
+
+  test("検索の結果をファイルごとにまとめ、行を押すと、エディターのその行を開く", async ({ page }) => {
+    await open(page, pathOf(ALPHA));
+    await icon(page, "検索").click();
+    await expect(side(page)).toContainText("alpha の作業場所の中だけを探します");
+    await field(page, "中身").fill("list 4");
+    const results = page.locator('[data-results="grep"]');
+    // 4 行目と 40〜49 行目
+    await expect(results.getByRole("status")).toHaveText("中身: 11 件");
+    await expect(results.locator("li[data-file]")).toHaveCount(1);
+    await results.getByRole("button", { name: "42: // list 42" }).click();
+    await expect(panel(page).locator(".cm-activeLine")).toHaveText("// list 42");
+    expect(await tabs(page)).toEqual([["list.ts", true]]);
+    await field(page, "ファイルの名前").fill("design");
+    await page.locator('[data-results="find"]').getByRole("button", { name: "docs/design.md" }).click();
+    await expect(code(page)).toContainText("# 設計");
+    // 前のファイルの行を、下の帯に残さない
+    await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("1:1");
+    expect(await tabs(page)).toEqual([["design.md", true]]);
+    await expectClean(page, "検索");
+    await field(page, "ファイルの名前").fill("無い名前");
+    await expect(page.locator('[data-results="find"]').getByRole("status")).toHaveText("ファイルの名前: 見つかりません");
+  });
+
+  test("開いているファイルを AI が変えると、ツリーに「AI が変更」の印が付き、そのファイルを押すと外れる", async ({ page }) => {
+    const { alpha } = await openWorkspace(page);
+    await node(page, "README.md").dblclick();
+    await expect(code(page)).toContainText("# alpha");
+    await expect.poll(() => opsOf(alpha, "watch").length).toBeGreaterThan(0);
+    await alpha.change("README.md", "# AI の版");
+    await expect(node(page, "README.md")).toContainText("AI が変更");
+    await expect(code(page)).toContainText("# AI の版");
+    await expectClean(page, "AI が変更");
+    await node(page, "README.md").click();
+    await expect(node(page, "README.md")).not.toContainText("AI が変更");
+  });
+});
+
+test.describe("390 px", () => {
+  test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
+  test.use({ viewport: { width: 390, height: 844 } });
+  const workspace = (page: Page) => page.locator(".nd-band").getByRole("link", { name: "作業場所", exact: true });
+
+  test("下端の「作業場所」で、最後に開いた会話のツリーを 1 つで開き、ファイルを押すとエディターだけが出て、「戻る」で作業場所へ戻る。検索は作業場所の上から開く", async ({ page }) => {
+    await open(page, pathOf(ALPHA));
+    await expect(page.locator(".nd-chat-flow > li").first()).toBeVisible();
+    await workspace(page).click();
+    await expect(page.getByRole("heading", { level: 1, name: "作業場所: alpha" })).toBeVisible();
+    await expect(page.locator(".nd-sessions")).toBeHidden();
+    await node(page, "src").click();
+    await expectClean(page, "作業場所");
+    await node(page, "src/env.ts").click();
+    await expect(code(page)).toContainText("// env 1");
+    await expect(tree(page)).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "戻る" }).click();
+    // 開いていたフォルダーは、開いたまま残る
+    await expect(node(page, "src/env.ts")).toBeVisible();
+
+    await page.locator("main").getByRole("link", { name: "検索" }).click();
+    await field(page, "中身").fill("list 42");
+    await page.getByRole("button", { name: "42: // list 42" }).click();
+    await expect(panel(page).locator(".cm-activeLine")).toHaveText("// list 42");
+    await panel(page).getByRole("button", { name: "戻る" }).click();
+    await expect(field(page, "中身")).toHaveValue("list 42");
+    await expectClean(page, "検索");
+    await page.goBack();
+    await expect(tree(page)).toBeVisible();
+  });
+
+  test("会話を開いたことが無ければ、選ぶ文を出し、「セッションを選ぶ」で一覧へ移る", async ({ page }) => {
+    await open(page, "/approvals");
+    await workspace(page).click();
+    await expect(page.locator("main")).toContainText("会話を開くと、そのセッションの作業場所を出します");
+    await page.locator("main").getByRole("button", { name: "セッションを選ぶ" }).click();
+    await expect(page.locator(".nd-sessions")).toBeVisible();
+  });
+});

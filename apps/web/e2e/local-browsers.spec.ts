@@ -1,9 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, chromium, expect, type Page, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { openExtensionChrome } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
@@ -11,7 +8,6 @@ import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 // 設定の「PC の Chrome」（#2215。docs/nd-factory/local-browser.md の「設定の一覧と登録」）。拡張機能を入れた本物の Chromium で、登録から削除までを通す
 
 const SETTINGS = "/me?item=browsers";
-const EXTENSION = join(import.meta.dirname, "../../browser-extension");
 
 type Row = Record<string, unknown>;
 
@@ -66,27 +62,7 @@ test.describe("拡張機能を入れた Chromium", () => {
   let context: BrowserContext;
 
   test.beforeEach(async ({ baseURL, viewport, locale }) => {
-    // ほかのテストと並んで束ねても混ざらないよう、出力をテストごとに分ける
-    const extension = mkdtempSync(join(tmpdir(), "nd-extension-"));
-    execFileSync("npx", ["vite", "build", "--logLevel", "error", "--outDir", extension, "--emptyOutDir"], { cwd: EXTENSION });
-    // アイコンの窓でこのオリジンを足した後と同じにする。窓から足す所は apps/browser-extension/e2e/origin.spec.ts が見る
-    const manifest = join(extension, "manifest.json");
-    writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), host_permissions: [`${baseURL!}/*`] }));
-    context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "nd-profile-")), {
-      // 拡張機能は、headless 専用の Chromium（既定）では動かない
-      channel: "chromium",
-      baseURL: baseURL!,
-      viewport,
-      locale: locale!,
-      serviceWorkers: "block",
-      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-    });
-    // 差し込みの登録が済むまで、開き直して待つ
-    const page = context.pages()[0]!;
-    await expect(async () => {
-      await page.goto("/");
-      await expect(page.locator("html[data-nd-browser-extension]")).toHaveCount(1, { timeout: 500 });
-    }).toPass();
+    context = await openExtensionChrome({ baseURL, viewport, locale });
   });
   test.afterEach(() => context.close());
 

@@ -77,6 +77,12 @@ export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.str
 // マージの工程の中で何をしているか（merge_phase。resolving_conflict・fixing・waiting_slot・waiting_others・waiting_ci）。NDF の語を訳さずに通す。
 // 流していない項目と、返さない前の NDF（devbasex/ai-plugins#6766 より前）・前の nd ランタイムでは無い（#1734）
 const queueSlotShape = { slot: queueWord.optional(), merge_phase: queueWord.optional() };
+// Redmine の URL。後ろに `/issues/<番号>` を足してリンクにするので、資格情報・問い合わせ・断片を持つものは受けない
+export const redmineUrl = z.url({ protocol: /^https?$/ }).max(256).regex(/^[^\s?#@\\]+$/);
+// リポジトリのチケットの管理先。GitHub でないときだけ付き、無ければ GitHub とみなす（前の nd ランタイムも送らない）。url は設定に無いか形が外れていれば null で、
+// フロントは番号をリンクにしない（#2357）
+export const issueTracker = z.strictObject({ kind: z.literal("redmine"), url: redmineUrl.nullable() });
+export type IssueTracker = z.infer<typeof issueTracker>;
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
 export const queueItem = z.strictObject({
   kind: queueWord,
@@ -90,6 +96,7 @@ export const queueItem = z.strictObject({
   waits: z.array(queueWait).max(8).nullable(),
   // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（フロントは repo から引く）
   github: githubRepo.optional(),
+  tracker: issueTracker.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
   // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（同じリポジトリ。重ねず小さい順）。1 つの確かめが環境ごとに
@@ -130,11 +137,12 @@ export const queueTalk = z.strictObject({
 });
 export type QueueTalk = z.infer<typeof queueTalk>;
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
-// title は、nd ランタイムが計画にあった間に覚えたか、GitHub から読んだ題で、読めなければ null。前の nd ランタイムは送らない。API は、題の無い値を受けたら前に届いた題を引き継ぐ
+// title は、nd ランタイムが計画にあった間に覚えたか、管理先（GitHub か Redmine）から読んだ題で、読めなければ null。前の nd ランタイムは送らない。API は、題の無い値を受けたら前に届いた題を引き継ぐ
 export const queueRun = z.strictObject({
   repo: queueRepo,
   // リポジトリの GitHub の owner/name（queueItem の github と同じ）
   github: githubRepo.optional(),
+  tracker: issueTracker.optional(),
   issue: z.int().min(1),
   title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
   result: queueWord,
@@ -163,11 +171,11 @@ export const queueRun = z.strictObject({
   interrupted: z.literal(true).optional(),
   // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
   continue_problem: z.string().max(QUEUE_REASON_MAX).optional(),
-  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
+  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが管理先と GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue を計画が待たせているか（NDF が付ける条件待ちのラベル `ndf: waiting` か、切り出した Issue のラベル
-  // `ndf: watch` がある）。settled と同じ読み方で読めて、ラベルがあるときだけ付く。前の nd ランタイムは送らない（#1864）
+  // `ndf: watch` がある。Redmine ではチケットの NDF のマーカー）。settled と同じ読み方で読めて、ラベルがあるときだけ付く。前の nd ランタイムは送らない（#1864）
   held: z.literal(true).optional(),
   // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
   since: utcDateTime.optional(),
@@ -190,6 +198,9 @@ export const sessionQueue = z.strictObject({
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).optional(),
   // コンテナの NDF が順番待ちの並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
   order: z.literal(true).optional(),
+  // 担当者のために計画から外れた開いている Issue の数（計画のリポジトリの合計。#2235）。none は担当者がいない、others はほかの人が担当している。
+  // どちらも 0 のときと、理由を分けて返さない前の NDF・前の nd ランタイムでは無い
+  outside_assignee: z.strictObject({ none: z.int().min(0), others: z.int().min(0) }).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 

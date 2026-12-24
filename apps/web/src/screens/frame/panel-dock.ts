@@ -1,6 +1,6 @@
 import { createContext } from "react";
-import type { DockviewApi } from "dockview-react";
-import { type DockKind, type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
+import { type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import { type CurrentOf, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -53,6 +53,11 @@ export function createPanelDock(): PanelDock & { state: DockState } {
 /** パネルの配置を描いている間の口。描いていない幅では null */
 export const PanelDockContext = createContext<PanelDock | null>(null);
 
+/** サイドバーの検索の名前の欄を開く口。take は、開いた後にその欄がフォーカスを受けてよいかを 1 度だけ返す */
+export type FileSearchEntry = { open: () => void; take: () => boolean };
+/** エディターの Ctrl P と検索・コマンドが使う。サイドバーを出さない幅では null */
+export const FileSearchContext = createContext<FileSearchEntry | null>(null);
+
 /** サイドバーの中身を出す。最大化したペインの後ろに隠れていれば見せる。もう出していても畳まない */
 export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: Pick<SidePane, "show">, kind: SideKindId): void {
   dock?.revealSide();
@@ -60,9 +65,7 @@ export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: P
 }
 
 /** 会話の横のパネルを配置から外す。最後のパネルなら、ペインごと消える */
-export function hidePanel(api: DockviewApi, kind: DockKind): void {
-  const panel = api.getPanel(kind);
-  if (panel === undefined) return;
+export function hidePanel(api: DockviewApi, panel: IDockviewPanel): void {
   if (panel.group.api.isMaximized()) panel.group.api.exitMaximized();
   api.removePanel(panel);
 }

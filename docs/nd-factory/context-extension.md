@@ -102,7 +102,7 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 
 - 送信の一時停止の間は、`context_extensions` と `context_extension_answers` を載せない。`context_extension_results` は載せる。止める前に渡した答えの結果を捨てないためである
 - `session_id` はセッションの ID（`ses_…`）、`wait_id` は 64 桁の 16 進数、`answer_id` は API が作る UUID、`until` は UTC の日時である
-- [使える機能の知らせ](detail/runtime-update.md#使える機能の知らせ) に `context_extension` を足す。API は、これを知らせた nd ランタイムにだけ、始める・再開する指示に `context_extension: true` を付ける。`session.sh` は、付いているときだけ名乗る
+- API は、[使える機能](detail/runtime-update.md#使える機能の知らせ) の `context_extension` を知らせた nd ランタイムにだけ、始める・再開する指示に `context_extension: true` を付ける。`session.sh` は、付いているときだけ名乗る
 
 ### API とフロント
 
@@ -149,11 +149,12 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 | --- | --- |
 | バトラー・ワーカー・レフェリーの会話 | `NDF_RELAY_EXTENSION` を渡さない。渡っても NDF が役で外す。nd ランタイムは `session` の中継の状態だけを読む |
 | 開発コンテナの会話・中継の外の会話 | セッションの中継が無いので、読まない |
-| 前の版の NDF・前の版の nd ランタイム | 待ちができないか、届かない |
+| 前の版の NDF | 待ちができない |
+| 前の版の nd ランタイム | 名乗りの印を渡さないので、待ちができない。API は、使える機能 `context_extension` を知らせない版からの待ちと結果を受けず、答えも渡さない |
 | 延長した後の 2 回目の上限 | NDF が聞かずに切り替える |
 | 延ばすと自動要約の動く量を超える設定 | NDF が待ちを作らない（`withheld`） |
 
-フィーチャートグル `context_extension`（リリース、既定はオフ）の下に置く。オフの間は、始める指示に名乗りを付けず、待ちを送らず、答えも受けない。**名乗りもトグルで止めるのは、名乗ったまま答える口が無いと、だれも答えられない 3 分を待つことになるためである**。名乗りは中継を起こす時に決まるので、トグルを変えても、動いているセッションには停止して再開するまで効かない。オンの時に起こしたセッションでオフにした間は、3 分待ってから切り替わる。
+フィーチャートグル `context_extension`（リリース、既定はオフ）の下に置く。オフの間、API は始める指示に名乗りの印を付けず、マシンからの待ちと結果を受けず、一覧に待ちを出さず、答えを断る。**名乗りもトグルで止めるのは、名乗ったまま答える口が無いと、だれも答えられない 3 分を待つことになるためである**。名乗りは中継を起こす時に決まるので、トグルを変えても、動いているセッションには停止して再開するまで効かない。オンの時に起こしたセッションでオフにした間は、3 分待ってから切り替わる。
 
 ## 採らなかった案
 
@@ -174,6 +175,6 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 
 ## 作る順
 
-1. [#2333](https://github.com/devbasex/nd-factory/issues/2333)（作った）: 契約と API。トグル・ハートビートの 3 つの項目・行の `context_extension`・`session_context_extensions.answer`
+1. [#2333](https://github.com/devbasex/nd-factory/issues/2333): 契約と API。トグル・ハートビートの 3 つの項目・行の `context_extension`・`session_context_extensions.answer`
 2. [#2334](https://github.com/devbasex/nd-factory/issues/2334): nd ランタイム。名乗り・待ちを見ること・答えを渡すこと。延長の口の入った NDF が配布されてから始める
 3. [#2335](https://github.com/devbasex/nd-factory/issues/2335): フロント。2 と並べて作れる

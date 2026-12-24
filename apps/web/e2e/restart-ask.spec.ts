@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { materialPanel } from "./support/panel.ts";
 
 // 会話から頼まれた再起動（#1494。session-restarts.md の「会話から頼む」）。会話は再起動の区分の `ndf ask` で頼むだけで、
 // 持ち主が「再起動」を押すまで止まらない。押すと、持ち主のログインで再起動を送ってから、質問に回答する
@@ -56,7 +57,7 @@ async function open(page: Page, world: LocalWorld): Promise<void> {
   await signIn(page, `${SESSION}?panel=question&id=${ID}`);
 }
 
-const panel = (page: Page) => page.getByRole("complementary", { name: "判断資料" });
+const panel = (page: Page) => materialPanel(page, "判断資料");
 const callsOf = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item);
 
 test("会話で再起動を頼むと、持ち主に確かめが出て、押すまで止まらない。「再起動」を押すと、確認を出さずに再起動を送ってから回答する", async ({ page }) => {

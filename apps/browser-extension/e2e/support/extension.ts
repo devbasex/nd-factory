@@ -8,13 +8,13 @@ const DIST = join(import.meta.dirname, "..", "..", "dist");
 type Preferences = { extensions?: { settings?: Record<string, { runtime_granted_permissions?: unknown }> } };
 
 /** 拡張機能を入れた Chromium を開き、拡張機能の ID と一緒に返す */
-async function launch(profile: string): Promise<{ context: BrowserContext; id: string }> {
+async function launch(profile: string, args: string[]): Promise<{ context: BrowserContext; id: string }> {
   const context = await chromium.launchPersistentContext(profile, {
     // 拡張機能は、headless 専用の Chromium（既定）では動かない
     channel: "chromium",
     // 拡張機能の文言の言語は、OS の環境変数で決まる
     env: { ...process.env, LANGUAGE: "ja" },
-    args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, "--enable-unsafe-extension-debugging"],
+    args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, "--enable-unsafe-extension-debugging", ...args],
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   return { context, id: new URL(worker.url()).host };
@@ -24,9 +24,9 @@ async function launch(profile: string): Promise<{ context: BrowserContext; id: s
  * 拡張機能を入れた Chromium を開く。Chrome の許可の窓はテストから押せないので、`allowed` の pattern を「前に許可の窓で許した」と
  * プロファイルに書いておく。Chrome は、前に許して今は外れているオリジンを、窓を出さずに足す。ほかのオリジンでは本物の窓が出る
  */
-export async function openChrome(allowed: string[]): Promise<{ context: BrowserContext; id: string }> {
+export async function openChrome(allowed: string[], args: string[] = []): Promise<{ context: BrowserContext; id: string }> {
   const profile = mkdtempSync(join(tmpdir(), "nd-extension-"));
-  const first = await launch(profile);
+  const first = await launch(profile, args);
   await first.context.close();
   // 拡張機能の設定を置くファイルは、OS で違う
   const written = ["Preferences", "Secure Preferences"].filter((name) => {
@@ -40,7 +40,7 @@ export async function openChrome(allowed: string[]): Promise<{ context: BrowserC
     return true;
   });
   expect(written, "拡張機能の設定がプロファイルにある").toHaveLength(1);
-  return launch(profile);
+  return launch(profile, args);
 }
 
 /** 本物のアイコンの窓。`run` は窓の中で式を評価し、`closed` は窓が閉じると解ける */
@@ -74,4 +74,14 @@ export async function pressIcon(context: BrowserContext, id: string, page: Page)
       cdp.send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify(request) }).catch(reject);
     });
   return { run, closed };
+}
+
+/** `page` のオリジンを、アイコンの窓から足す */
+export async function addOrigin(context: BrowserContext, id: string, page: Page): Promise<void> {
+  // アイコンの窓は、前に出ているタブのオリジンを足す
+  await page.bringToFront();
+  const popup = await pressIcon(context, id, page);
+  await expect.poll(() => popup.run(`document.querySelector("#use").disabled`)).toBe(false);
+  await popup.run(`document.querySelector("#use").click()`);
+  await expect(page.locator("html[data-nd-browser-extension]")).toHaveCount(1);
 }

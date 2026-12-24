@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { queueFailures } from "@nd-factory/contracts/queue-failures";
-import { githubOfOrigin, newIssueFacts, readSessionQueue, savedTitlesFile, talkPathOf, titlesToSave } from "../src/session-queues.ts";
+import { githubOfOrigin, newIssueFacts, readSessionQueue, savedTitlesFile, talkPathOf, titlesToSave, trackerOfProject } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
 // セッションのコンテナの中のキューと実行の読み方（session-queues.md の「セッションのキュー」）
@@ -204,6 +207,18 @@ describe("readSessionQueue", () => {
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items, metrics }) : ok(RUNS)));
     const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
     expect(queue).toMatchObject(expected);
+  });
+
+  it.each([
+    ["リポジトリの分を足す", [{ repo: "/work/a", outside_why: { no_assignee: [1, 2], other_assignee: [3], scope: [4] } }, { repo: "/work/b", outside_why: { no_assignee: [5] } }], { none: 3, others: 1 }],
+    ["担当者のために外れたものが無い", [{ repo: "/work/a", outside_why: { scope: [4] } }], undefined],
+    ["理由を分けて返さない前の NDF", [{ repo: "/work/a", priority: 1, outside: 3 }], undefined],
+    ["作業場所を文字列で返す前の NDF", ["/work/a"], undefined],
+  ])("担当者のために計画から外れた Issue の数: %s（#2235）", async (_name, repos, expected) => {
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, metrics: { status_version: 1, state: "running", repos } }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.state).toBe("running");
+    expect(queue?.outside_assignee).toEqual(expected);
   });
 
   // 現状固定（#1384 のリファクタリングの前に、項目・実行・工程の数の境目を readSessionQueue の入口から固定する）
@@ -857,6 +872,134 @@ describe("readSessionQueue", () => {
       const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
       expect(calls.some((c) => placeOf(c.slice(2)) !== null)).toBe(false);
       expect(new Set(queue?.runs.map((r) => r.repo))).toEqual(new Set(["acme-app"]));
+    });
+  });
+
+  describe("チケットの管理先が Redmine のリポジトリ（#2357）", () => {
+    const URL_OF = "https://redmine.example.com/r";
+    const project = (issues: object): string => JSON.stringify({ version: 1, issues });
+    const REDMINE = project({ primary: "redmine", redmine: { url: `${URL_OF}/`, project: "acme" } });
+    const runAt = (issue: number, result: string, pr: number | null = null) => ({ kind: "issue", name: `#${issue}`, result, step: "build", reason: null, pr, usd: 0, updated_at: "2026-12-14T09:30:00+00:00" });
+    const ticket = (subject: string, over: object = {}): CommandResult => ok({ tool: "tickets", status: "ok", items: [], metrics: { number: 1, subject, is_closed: false, sections: "", ...over } });
+    const stop = (error: string): CommandResult => ({ ...ok({ tool: "tickets", status: "stopped", cause: { kind: "invalid" }, metrics: { error, errors: [] } }), code: 2 });
+    /** `ndf tickets show` が指した番号。ほかのコマンドなら null */
+    const shownIn = (command: readonly string[]): number | null => (command.includes("tickets") ? Number(command.at(-1)) : null);
+    const shownBy = (calls: Calls): number[] => calls.flatMap((call) => shownIn(call) ?? []);
+    const placeOf = (command: readonly string[]): string => (command[2]?.startsWith('cd "$1"') === true ? (command[4] ?? ".") : ".");
+    type World = { runs: object[]; queue?: object; projects?: Readonly<Record<string, string>>; show?: (issue: number, place: string) => CommandResult; github?: Github };
+    /** 管理先の設定（作業場所ごと。省けば主リポジトリが Redmine）と、チケットの答えを持つコンテナ */
+    const world = ({ runs, queue = { ...OLD_QUEUE, items: [] }, projects = { ".": REDMINE }, show = (n) => ticket(`チケット ${n}`), github = { issue: (n) => ({ title: `無関係な GitHub の題 ${n}` }) } }: World) =>
+      fakeDocker((_c, command) => {
+        if (command.some((part) => part.includes("project.json"))) return { code: 0, stdout: command.slice(4).map((path) => `${projects[path] ?? ""}\n`).join(""), stderr: "" };
+        if (isQueue(command)) return ok(queue);
+        const shown = shownIn(command);
+        if (shown !== null) return show(shown, placeOf(command));
+        return placeOf(command) === "/work/acme-app" ? ok({ items: [], main: true }) : ok({ items: runs });
+      }, github);
+    const read = (docker: CommandRunner, facts = newIssueFacts(), at = NOW, reasons: string[] = []) => readSessionQueue(docker, "nd-ses_a", at, facts, AS_IS, (reason) => reasons.push(reason));
+    const titles = (queue: Awaited<ReturnType<typeof read>>) => queue?.runs.map((r) => [r.issue, r.title]);
+
+    it("題と状態をチケットから読み、管理先と URL を行と実行に付ける。同じ番号の GitHub の Issue は読まない", async () => {
+      const items = [{ kind: "issue", name: "#1", repo: "/work/acme-app", result: "running", reason: null }];
+      const { docker, calls } = world({ runs: [runAt(1, "running"), runAt(2, "stopped"), runAt(3, "stopped")], queue: { ...OLD_QUEUE, items }, projects: { ".": REDMINE, "/work/acme-app": REDMINE }, show: (n) => ticket(`チケット ${n} ${n === 3 ? SECRET : ""}`.trim(), { is_closed: n === 2, sections: n === 3 ? "## 進行\n\n- 記録\n\n## ndf のマーカー\n\n- ndf: waiting\n" : "" }) });
+      const queue = await read(docker);
+      const tracker = { kind: "redmine", url: URL_OF };
+      expect(queue?.items[0]).toMatchObject({ title: "チケット 1", tracker });
+      expect(queue?.runs.map((r) => [r.issue, r.title, r.settled, r.held, r.tracker])).toEqual([
+        [1, "チケット 1", undefined, undefined, tracker],
+        [2, "チケット 2", true, undefined, tracker],
+        [3, "[redacted]", false, true, tracker],
+      ]);
+      expect(askedBy(calls)).toEqual([]);
+    });
+
+    it("止まった実行の PR の状態だけは GitHub から読み、マージされていれば片付いたとする", async () => {
+      const { docker, calls } = world({ runs: [runAt(1, "stopped", 10), runAt(2, "stopped", 20)], github: { pull: (pr) => (pr === 10 ? "MERGED" : "OPEN") } });
+      expect((await read(docker))?.runs.map((r) => [r.issue, r.title, r.settled])).toEqual([[1, "チケット 1", true], [2, "チケット 2", false]]);
+      // 問い合わせは 1 回で、Issue の番号は 1 つも指さない
+      expect(askedBy(calls)).toEqual([[]]);
+    });
+
+    it("前に GitHub から読んで残した題（前の版の issue-titles.json の形）を使わず、チケットの題は起動し直しても使う", async () => {
+      const saved = savedTitlesFile.parse({ ses_a: [{ path: null, titles: [[1, "無関係な GitHub の題 1"]] }] })["ses_a"];
+      const unread = world({ runs: [runAt(1, "done")], show: () => stop("connect") });
+      expect(titles(await read(unread.docker, newIssueFacts(saved)))).toEqual([[1, null]]);
+      const facts = newIssueFacts(saved);
+      expect(titles(await read(world({ runs: [runAt(1, "done")] }).docker, facts))).toEqual([[1, "チケット 1"]]);
+      const restarted = newIssueFacts(savedTitlesFile.parse(JSON.parse(JSON.stringify({ ses_a: titlesToSave(facts) })))["ses_a"]);
+      expect(titles(await read(unread.docker, restarted))).toEqual([[1, "チケット 1"]]);
+      // 管理先を GitHub に替えたら、チケットの題を残さない
+      expect(titles(await read(world({ runs: [runAt(1, "done")], projects: {}, github: {} }).docker, restarted))).toEqual([[1, "題 1"]]);
+    });
+
+    it.each<[string, CommandResult, string]>([
+      ["redmine-cli が無い", stop("no_cli"), "issue:no_cli"],
+      ["見つからない", stop("not_found"), "issue:not_found"],
+      ["tickets を知らない前の NDF", { code: 2, stdout: "", stderr: "usage: ndf" }, "issue:exit_2"],
+      ["形が違う", ok({ metrics: {} }), "issue:shape"],
+    ])("読めなければ題を空にして理由の種類を渡し、GitHub の題で埋めない。5 分の間は読み直さない（%s）", async (_name, reply, reason) => {
+      const { docker, calls } = world({ runs: [runAt(1, "done")], show: () => reply });
+      const [facts, reasons] = [newIssueFacts(), [] as string[]];
+      for (const minutes of [0, 1, 5]) expect(titles(await read(docker, facts, NOW + minutes * 60_000, reasons))).toEqual([[1, null]]);
+      expect(reasons).toEqual([reason]);
+      expect(shownBy(calls)).toEqual([1, 1]);
+      expect(askedBy(calls)).toEqual([]);
+    });
+
+    it("1 回に読むのは 10 件までで、残りは次の回に読む。つながらなければ 1 件でやめ、見つからないだけなら次のチケットへ進む", async () => {
+      const runs = Array.from({ length: 12 }, (_, i) => runAt(i + 1, "done"));
+      const many = world({ runs });
+      const facts = newIssueFacts();
+      await read(many.docker, facts);
+      expect(shownBy(many.calls)).toHaveLength(10);
+      expect(titles(await read(many.docker, facts))?.every(([n, title]) => title === `チケット ${n}`)).toBe(true);
+      const down = world({ runs, show: () => stop("connect") });
+      await read(down.docker);
+      expect(shownBy(down.calls)).toHaveLength(1);
+      const gone = world({ runs: runs.slice(0, 3), show: (n) => (n === 1 ? stop("not_found") : ticket(`チケット ${n}`)) });
+      expect(titles(await read(gone.docker))).toEqual([[1, null], [2, "チケット 2"], [3, "チケット 3"]]);
+    });
+
+    it("主リポジトリとサブリポジトリで管理先が違えば、同じ番号でも、それぞれの管理先の題と値になる", async () => {
+      const queue = { metrics: { status_version: 1, state: "running", repos: ["/work/acme-app", "/work/acme-tools"] }, items: [] };
+      const { docker, calls } = world({ runs: [runAt(7, "stopped")], queue, projects: { "/work/acme-tools": REDMINE }, github: {} });
+      const found = (await read(docker))?.runs.map((r) => [r.repo, r.title, r.tracker?.kind]);
+      expect(found).toEqual(expect.arrayContaining([["acme-app", "題 7", undefined], ["acme-tools", "チケット 7", "redmine"]]));
+      expect([askedBy(calls), shownBy(calls)]).toEqual([[[7]], [7]]);
+    });
+
+    it("設定をコンテナの中で読めなければ、GitHub と取り違えて送らず、前の値を保つ", async () => {
+      const base = world({ runs: [runAt(1, "done")] });
+      const docker: CommandRunner = async (args, opts) => (args.some((part) => part.includes("project.json")) ? { code: 1, stdout: "", stderr: "" } : base.docker(args, opts));
+      const reasons: string[] = [];
+      expect(await read(docker, newIssueFacts(), NOW, reasons)).toBeNull();
+      expect(reasons).toEqual(["tracker:exit_1"]);
+      expect(askedBy(base.calls)).toEqual([]);
+    });
+
+    it("管理先は primary が redmine のときだけ返す。URL が無いか形が外れていれば url を null にする", () => {
+      const urlOf = (url?: unknown) => trackerOfProject(project({ primary: "redmine", redmine: { url } }));
+      expect(trackerOfProject(REDMINE)).toEqual({ kind: "redmine", url: URL_OF });
+      expect(urlOf("http://redmine.example.com")).toEqual({ kind: "redmine", url: "http://redmine.example.com" });
+      for (const url of [undefined, 1, "", "redmine.example.com", "javascript:alert(1)", "ftp://redmine.example.com", "https://user:pass@redmine.example.com", "https://redmine.example.com/?key=1"]) expect(urlOf(url)).toEqual({ kind: "redmine", url: null });
+      expect(trackerOfProject(project({ primary: "redmine" }))).toEqual({ kind: "redmine", url: null });
+      for (const text of ["", "{", "[]", "{}", project({ primary: "github" }), project({ primary: "markdown" }), project({ unknown: "未定" })]) expect(trackerOfProject(text)).toBeNull();
+    });
+
+    it("設定を読む sh は、clone ごとに 1 行を出し、無ければ空の行にする", async () => {
+      const root = mkdtempSync(join(tmpdir(), "nd-tracker-"));
+      try {
+        mkdirSync(join(root, "a", ".ndf"), { recursive: true });
+        writeFileSync(join(root, "a", ".ndf", "project.json"), JSON.stringify({ issues: { primary: "redmine", redmine: { url: URL_OF } } }, null, 2));
+        const { docker, calls } = world({ runs: [] });
+        await read(docker);
+        const script = calls.flat().find((part) => part.includes("project.json"))!.replace(/^cd "[^"]*"/, `cd "${root}"`);
+        const result = spawnSync("sh", ["-c", script, "sh", join(root, "none"), join(root, "a"), "."], { encoding: "utf8" });
+        expect(result.status).toBe(0);
+        expect(result.stdout.split("\n").map(trackerOfProject)).toEqual([null, { kind: "redmine", url: URL_OF }, null, null]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
   });
 });

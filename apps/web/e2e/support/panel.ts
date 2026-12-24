@@ -28,6 +28,13 @@ export async function closePanel(page: Page): Promise<void> {
   else await page.locator(".nd-panel-head").getByRole("button", { name: "閉じる" }).click();
 }
 
+/** 承認の依頼の資料。パネルの配置で描く幅では承認待ちの詳細、ほかの幅では会話の中のパネル（name は「承認資料」など） */
+export const materialPanel = (page: Page, name: string) => (paneled(page.viewportSize()!) ? page.locator('main [data-part="detail"]') : page.getByRole("complementary", { name }));
+
+/** 会話の資料の URL（path は会話のパス）を開いた後の URL。パネルの配置で描く幅では、承認待ちの詳細の URL にそろう */
+export const materialUrl = (page: Page, path: string, panel: "approval" | "question" | "verification", id: string, rest = ""): string =>
+  paneled(page.viewportSize()!) ? `/approvals?item=approval%3A${id}${rest}` : `${path}?panel=${panel}&id=${id}${rest}`;
+
 /** 承認待ちの一覧の入れ物。サイドバーを横に並べる幅（640 px 以上）ではサイドバー、狭い幅ではページ */
 export const waitingList = (page: Page) => page.locator(page.viewportSize()!.width >= 640 ? ".nd-side-approvals" : "main");
 

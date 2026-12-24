@@ -1210,7 +1210,7 @@ textarea {
 
 /* アクティビティバーと、サイドバーのセッションのほかの中身と、左右のペインの分割線。スマートフォンでは出さない */
 .nd-activity-bar,
-.nd-side-soon,
+.nd-side-files,
 .nd-side-approvals,
 .nd-side-divider {
   display: none;
@@ -1641,6 +1641,19 @@ a.nd-settings-head {
 .nd-settings-head[aria-expanded="true"]::after {
   transform: rotate(45deg);
 }
+/* 開かずに、行の右のリンクからほかのページへ移る項目 */
+div.nd-settings-head {
+  cursor: auto;
+}
+div.nd-settings-head:hover {
+  background: none;
+}
+div.nd-settings-head:hover .nd-settings-name > strong {
+  text-decoration: none;
+}
+div.nd-settings-head::after {
+  content: none;
+}
 .nd-settings-name {
   display: flex;
   flex-direction: column;
@@ -1944,12 +1957,16 @@ a.nd-settings-head {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] #side,
-  .nd-side:not([data-kind="session"]) > :not(.nd-side-soon, .nd-side-approvals, .nd-side-divider) {
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-divider) {
     display: none;
   }
-  .nd-side-soon {
+  /* 作業場所のツリーと検索。長い名前は、サイドバーの幅で切る */
+  .nd-side-files {
     display: block;
-    padding: var(--space-2);
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    padding: var(--space-1);
   }
   /* 承認待ちの一覧。行は、サイドバーの幅で折り返す */
   .nd-side-approvals {
@@ -1961,7 +1978,7 @@ a.nd-settings-head {
     padding: var(--space-1);
     overflow-wrap: anywhere;
   }
-  :is(.nd-side-soon, .nd-side-approvals) h2 {
+  :is(.nd-side-files, .nd-side-approvals) h2 {
     font-size: var(--font-size-body);
   }
   /* つかめる範囲は、サイドバーと本文の余白にまたがらせる。見える線はサイドバーの縁と同じ所に出す */
@@ -2585,13 +2602,30 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   border-radius: var(--radius-base);
 }
 /* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
-.nd-setting-plans {
+.nd-setting-plans,
+.nd-browser-card {
   min-inline-size: 0;
   margin-block: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   overflow-wrap: anywhere;
+}
+.nd-browser-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 2px solid var(--color-tone-waiting-text);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+.nd-browser-bar p {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
 }
 .nd-setting-change {
   padding-block: var(--space-2);
@@ -3795,6 +3829,87 @@ input.nd-head-name {
     display: contents;
   }
 }
+/* プレビューのタブ。次に開くファイルと入れ替わる */
+.nd-editor-tab[data-preview="true"] {
+  font-style: italic;
+}
+/* 作業場所のツリーと検索。サイドバーと、スマートフォンの幅のページの両方に出す */
+.nd-files-none,
+.nd-files-fields {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2);
+}
+:is(.nd-files-none, .nd-files-fields) > p,
+.nd-files .nd-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-files-fields > input {
+  inline-size: 100%;
+}
+.nd-files-results > .nd-note,
+.nd-files > .nd-note {
+  padding: var(--space-1) var(--space-2);
+}
+.nd-files-row,
+.nd-files-hit {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  inline-size: 100%;
+  min-block-size: 1.75rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-note);
+  text-align: start;
+  cursor: pointer;
+}
+.nd-files-row[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: default;
+}
+:is(.nd-files-row, .nd-files-hit):hover {
+  background: var(--color-hover);
+}
+:is(.nd-files-row, .nd-files-hit):focus-visible {
+  outline-offset: -2px;
+}
+.nd-files-mark {
+  flex: none;
+  inline-size: 1em;
+}
+.nd-files-name,
+.nd-files-hit > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-files-changed {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: var(--space-1);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-files-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-files-results ul ul .nd-files-hit {
+  padding-inline-start: var(--space-4);
+}
+@media (max-width: 639px) {
+  .nd-files-row,
+  .nd-files-hit {
+    min-block-size: 2.75rem;
+  }
+}
 /* 会話に残す承認の行と、承認資料。資料の下端に、質問・却下・承認を留める */
 .nd-decide {
   margin-block: var(--space-3);
@@ -3884,7 +3999,7 @@ input.nd-head-name {
 .nd-panel [data-material] {
   overflow-wrap: anywhere;
 }
-.nd-panel .nd-approval-foot {
+:is(.nd-panel, [data-panel-host="waiting"]) .nd-approval-foot {
   position: sticky;
   inset-block-end: 0;
   max-block-size: 60%;

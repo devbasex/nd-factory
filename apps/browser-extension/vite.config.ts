@@ -14,6 +14,7 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         popup: `${import.meta.dirname}/${manifest.action.default_popup}`,
+        scope: `${import.meta.dirname}/scope.html`,
         background: `${import.meta.dirname}/src/background.ts`,
         page: `${import.meta.dirname}/src/page.ts`,
       },

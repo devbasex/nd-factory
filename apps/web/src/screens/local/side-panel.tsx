@@ -2,10 +2,11 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffe
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
+import { openDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { usePlace } from "../shared/place.tsx";
-import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
+import type { DockPanelId } from "../../ui/panels.ts";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
@@ -124,7 +125,7 @@ export function DockLoading() {
   const dock = useContext(DockPanelsContext);
   const { pathname } = usePlace();
   if (dock === null) return null;
-  return DOCK_KINDS.map((kind) => (dock.places[kind]?.pathname === pathname ? createPortal(<Loading />, dock.hosts[kind], kind) : null));
+  return openDocks(dock.places).map(({ id, place }) => (place.pathname === pathname ? createPortal(<Loading />, dock.hosts.dock(id), id) : null));
 }
 
 /** 進捗のパネルの上に出す、どのセッションの進捗かと、固定の切り替え */
@@ -214,6 +215,7 @@ export function SidePanel({
   tabs,
   onTab,
   onClose,
+  goesBack = false,
   wide = false,
   actions = null,
   dock = null,
@@ -227,19 +229,21 @@ export function SidePanel({
   tabs: readonly PanelTab[];
   onTab: (search: string) => void;
   onClose: () => void;
+  // 閉じると、開く前にいたページへ戻るか。ボタンの名前を「戻る」にする
+  goesBack?: boolean;
   // エディターを広げた形。会話を隠して、画面の幅いっぱいに出す
   wide?: boolean;
   // 見出しに置く、種類ごとのボタン（エディターの「広げる」「戻す」）
   actions?: ReactNode;
   // 描くパネル。パネルの配置で描く幅だけ渡す
-  dock?: DockKind | null;
+  dock?: DockPanelId | null;
   // 見出しの上に出す行（進捗のパネルの、どのセッションか）
   heading?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   const hosts = useContext(DockPanelsContext)?.hosts;
-  const host = dock === null ? undefined : hosts?.[dock];
+  const host = dock === null ? undefined : hosts?.dock(dock);
   const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
   const panel = usePanelFocus(stay, tabFocus);
   const tabbed = dock === null || tabs.length > 1;
@@ -254,7 +258,7 @@ export function SidePanel({
           {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
           {actions}
           {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
-          {dock === null ? <Button onClick={onClose}>{t("common.close")}</Button> : null}
+          {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
         </header>
         <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
           {children}

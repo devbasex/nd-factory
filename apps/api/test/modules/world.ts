@@ -59,10 +59,12 @@ export type Result = { ok: boolean; status?: number; reason?: string; item: Reco
 export const issue = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({ number, title: `作業 ${number}`, url: `https://github.com/acme/web/issues/${number}`, author: "acme-dev", milestone: null, updated_at: AT, ...over });
 
 export type FakeIssues = Record<string, readonly GithubIssue[] | "unreadable">;
-const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "openIssue"> => ({
-  async openIssues(_installation, repository, after) {
-    const all = issues[repository] ?? [];
-    if (all === "unreadable") return all;
+// 担当者は、GitHub が Issue の行に返さないので、番号ごとに別に渡す。無い番号は担当者なし
+const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, string>>): Pick<GithubApp, "openIssues" | "openIssue"> => ({
+  async openIssues(_installation, repository, after, assignee) {
+    const open = issues[repository] ?? [];
+    if (open === "unreadable") return open;
+    const all = assignee === undefined ? open : open.filter((i) => (assignees[i.number] ?? null) === assignee);
     const start = Number(after ?? 0);
     return { issues: all.slice(start, start + 100), next: start + 100 < all.length ? String(start + 100) : null };
   },
@@ -72,7 +74,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -115,7 +117,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     options.github ??
     (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
       ? null
-      : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
+      : ({ ...fakeIssuesApp(options.issues ?? {}, options.assignees ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const operate = createOperate({ scope, handlers: () => handlers });

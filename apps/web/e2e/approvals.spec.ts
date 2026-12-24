@@ -52,7 +52,7 @@ test("一覧を開いた直後に、写しが置かれるのを待たずに人�
 test("通知を押して開く URL は、「承認待ち・問い合わせ」のその行の詳細を開き、もう待っていない行は「もう待っていない」と出す（#1329）", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals?${new URLSearchParams({ item: `approval:${APPROVAL}`, notice: "ntc_01935b4e-7c2a-7d10-8f3e-00000000f001" })}`);
   await expect(button(page, "承認")).toBeVisible();
-  await page.goto(`${DUMMY}/approvals?${new URLSearchParams({ item: "approval:apr_01935b4e-7c2a-7d10-8f3e-00000000dfff" })}`);
+  await page.goto(`${DUMMY}/approvals?${new URLSearchParams({ item: "failure:mch_01935b4e-7c2a-7d10-8f3e-00000000dfff/dev-1/api#1" })}`);
   await expect(page.locator('main [data-part="detail"]')).toContainText("もう回答や対処を待っていません");
 });
 

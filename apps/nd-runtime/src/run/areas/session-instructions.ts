@@ -3,19 +3,23 @@ import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createIsolatedDockerExec } from "../../docker-config.ts";
 import { createBrowserLinks } from "../../browser-links.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
+import { createCarryOmittedStore } from "../../session-carry-omitted.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions } }: RunContext): RunArea {
+export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
+  const omitted = createCarryOmittedStore(dir);
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const linkDeps: EditorLinkDeps = {
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
     container: (sessionId) => sessions.containerOf(sessionId),
+    // フィーチャートグルが Off の間は、置いてある一覧も無いものとして答える
+    omitted: async (sessionId) => (featureFlags.isOn("session_move") ? await omitted.read(sessionId) : { ok: false, error: "not_found" }),
     log,
   };
   const editorLinks = createEditorLinks(linkDeps);
@@ -41,8 +45,10 @@ export function createArea({ base: { deps, dir, io, log, persist }, link: { exch
   /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
   const doSessionReports = async (): Promise<Step> => {
     const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    const { failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
+    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
     if (isSettled(failed)) sessionContainers.sent(reports);
+    // 止まったとサーバーが受けてから、別の PC で再開するためのコピーを裏で作る
+    for (const [at, report] of reports.entries()) if (report.kind === "stopped" && data?.results[at] === "recorded") sessions.carries.make(report.session_id, report.generation);
     return await finish(failed);
   };
   return {
