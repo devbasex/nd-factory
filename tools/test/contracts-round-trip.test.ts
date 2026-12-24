@@ -112,7 +112,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user・runner はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 /**
  * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
@@ -126,6 +126,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "login_links.create",
   "logins.create",
   "logins.delete",
+  "users.delete",
   "teams.list",
   "teams.get",
   "teams.create",
@@ -134,6 +135,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "seats.update",
   "seats.delete",
   "seats.leave",
+  "teams.delete",
   "invitations.list",
   "invitations.create",
   "invitations.accept",
@@ -147,27 +149,66 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.delete",
   "machine_teams.update",
   "machine_concurrency.update",
+  "machine_runtime.update",
+  "machine_auto_update.update",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.confirm_code",
   "machine_registrations.create",
   "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
+  "local_input_images.create",
   "local_inputs.withdraw",
+  "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
+  "session_handoffs.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
+  "session_containers.restart",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
+  "session_queue_items.dismiss",
+  "session_queue_order.update",
+  "run_talk_messages.list",
+  "session_containers.rename",
+  "consultations.create",
+  "consultations.push",
+  "consultations.hand",
+  "consultation_diffs.list",
+  "session_editors.open",
+  "session_editors.close",
+  "session_editors.extend",
+  "github_requests.list",
+  "github_requests.answer",
+  "github_requests.dismiss",
+  "session_messages.list",
   "ndf_auths.get",
   "ndf_auths.delete",
+  "ndf_auths.update",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
+  "dev_containers.list",
+  "dev_containers.update",
+  "ndf_settings.list",
+  "ndf_setting_changes.get",
+  "ndf_setting_changes.create",
+  "ndf_setting_changes.withdraw",
+  "ndf_setting_pulls.create",
+  "secret_scans.list",
+  "secret_scans.create",
+  "secret_transfers.list",
+  "secret_transfers.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.import",
+  "setting_plans.revert",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
@@ -181,6 +222,7 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
   "repositories.update",
   "repositories.remove",
@@ -195,18 +237,25 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-/** Issue の候補・文書ビューア・実行の場所の 6 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "execution_settings.get", "execution_settings.update"];
+// シークレットの 8 つの操作（#754・#1008・#1440）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
+/** 許可されたドメインの 3 つの操作（#770） */
+const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+/** 手元の Chrome の登録の 4 つの操作（#2206） */
+const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.delete"];
+/** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 16 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
+const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "work_repositories.update", "work_repositories.delete", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
-  { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];
@@ -1626,7 +1675,7 @@ describe("リポジトリの形の正本", () => {
       const { views, issues } = operationViews(await loadContracts());
       expect(views.length).toBeGreaterThan(0);
       // やめた機能（docs/nd-factory/design.md の機能一覧）だけは、どの操作にも無い
-      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual(["F9", "F10", "F13"].map((f) => `どの操作の機能にも無い: ${f}`));
+      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual(["F9", "F10", "F13", "F17"].map((f) => `どの操作の機能にも無い: ${f}`));
     },
     SYNTH_TIMEOUT,
   );
@@ -1641,8 +1690,11 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
-    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
-    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
+    // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
+    writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
+    writeFileSync(join(webDist, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 
@@ -1650,7 +1702,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     for (const dir of temps) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("画面をビルドせずに合成でき、経路を 1 本以上取り出す", () => {
+  it("フロントをビルドせずに合成でき、経路を 1 本以上取り出す", () => {
     expect(synthRoutes.length).toBeGreaterThan(0);
   });
 
@@ -1668,7 +1720,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
 
 /**
  * `infra` の合成の起点を子のプロセスで打ち、一時のディレクトリへ出したテンプレートから経路を読む（`tools` は `infra` を import しない）。
- * 画面のアセットは一時のディレクトリを `ND_WEB_DIST` で渡し、Lambda の束ねは文脈で飛ばす
+ * フロントのアセットは一時のディレクトリを `ND_WEB_DIST` で渡し、Lambda の束ねは文脈で飛ばす
  */
 function synthesize(webDist: string, outDir: string): string[] {
   const result = spawnSync(process.execPath, [join(ROOT, SYNTH_ENTRY)], {

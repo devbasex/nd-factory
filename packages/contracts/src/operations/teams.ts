@@ -4,13 +4,13 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
 import { emailLabel } from "../rows/users.ts";
-import { at, REASON_FIELDS, version } from "./fields.ts";
+import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F3: チーム・席・招待（受け持つ子 #4）。
-// 画面 R9 が読み書きする操作の最初の形は #28 が書く
+// R9 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
@@ -19,21 +19,26 @@ const teamName = z.string().min(1).max(100);
 // 入力欄は正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
 const email = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
-// 自分が席を持つチームの一覧。枠の場所の一覧と、画面へ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
+// 1 人だけのチーム（仕事のリポジトリを登録する、人を招けないチーム）の印。ほかのチームは持たない
+const solo = z.literal(true).optional();
+
+// 自分が席を持つチームの一覧。枠の場所の一覧と、フロントへ渡す自分の席の役割（my_role）の出所（#28 の設計の「席の役割」）。
 // 自分の役割はこの結果だけが持ち、ほかの操作の結果には持たせない
 const teamListRow = z.strictObject({
   team_id: idOf("team"),
   name: teamName,
   my_role: seatRole,
+  solo,
 });
 type TeamListRow = z.infer<typeof teamListRow>;
 
-// チームの 1 件（R9 の名前）。rows/teams.ts のチームの行のうち、画面が読む項目
+// チームの 1 件（R9 の名前）。rows/teams.ts のチームの行のうち、フロントが読む項目
 const teamDetail = z.strictObject({
   team_id: idOf("team"),
   name: teamName,
   version,
   created_at: at,
+  solo,
 });
 type TeamDetail = z.infer<typeof teamDetail>;
 
@@ -42,7 +47,7 @@ type TeamDetail = z.infer<typeof teamDetail>;
 const seatListRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
-  // サインインのアカウントの表示。持ち主が読むときだけ、呼び名の無い席に入る（users-and-teams.md の「画面の決まり」）
+  // サインインのアカウントの表示。持ち主が読むときだけ、呼び名の無い席に入る（users-and-teams.md の「フロントの決まり」）
   account_label: z.string().min(1).max(254).optional(),
   role: seatRole,
   added_at: at,
@@ -192,7 +197,7 @@ export const TEAM_OPERATIONS = [
   }),
   human("teams.create", ["F3"], "teams.list", IDEMPOTENT, {
     fields: NAME_FIELDS,
-    item: itemWith(NAME_FIELDS, { idempotency_key: uuidValue }),
+    item: itemWith(NAME_FIELDS, { solo, idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ team_id: idOf("team") })),
     after: [
@@ -229,7 +234,7 @@ export const TEAM_OPERATIONS = [
     reasons: LAST_OWNER,
     examples: { normal: [one({ user_id: SEATS[1]!.user_id, version: 2 })], edge: [] },
   }),
-  // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 外した席は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("seats.delete", ["F3"], "seats.list", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, SEAT_KEY),
@@ -239,12 +244,21 @@ export const TEAM_OPERATIONS = [
     examples: { normal: [one({ user_id: SEATS[1]!.user_id })], edge: [] },
   }),
   // 自分の席を外す（チームから抜ける）。メンバーも呼べる。最後の持ち主は抜けられない（last_owner）。
-  // 抜けたチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 抜けたチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("seats.leave", ["F3"], "teams.list", {}, {
     item: z.strictObject({ team_id: idOf("team") }),
     sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team") })),
     reasons: LAST_OWNER,
+    examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
+  }),
+  // チームを消す（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。チームの行と席を消し、残りの行（招待など）は定期ジョブが消す。
+  // 割り当てたプロジェクトが残る間は断る。消したチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
+  human("teams.delete", ["F3"], "teams.get", OWNER_ONLY, {
+    item: z.strictObject({ team_id: idOf("team"), version }),
+    sameTarget: ["team_id"],
+    reasons: [{ code: "team_has_projects", status: 409, when: "always" }],
+    result: okItem(z.strictObject({ team_id: idOf("team") })),
     examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
   }),
   read("invitations.list", ["F3"], {
@@ -263,6 +277,7 @@ export const TEAM_OPERATIONS = [
     sameTarget: "item",
     result: okItem(z.strictObject({ invitation_id: idOf("inv"), team_id: idOf("team") })),
     after: [{ read: "invitations.list", target: "item.team_id" }],
+    reasons: [TEAM_SOLO],
     examples: { normal: CREATED_INVITATIONS.map((i) => one({ invitation_id: i.invitation_id, team_id: TEAM_A })), edge: [] },
   }),
   // 招待のリンク（R9 の invitation）から受ける。受けた人はまだ席を持たないので、反映先は本人の所属を返す teams.list と、加わったチームの teams.get

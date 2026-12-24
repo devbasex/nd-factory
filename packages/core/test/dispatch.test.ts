@@ -86,7 +86,6 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
   const auth: AuthSetup = {
     // 偽の Cognito の照らし: 署名と claim を通した token として、要求元のサインインの claim を返す
     cognito: async () => ({ ok: true, value: { sub: SUB, username: "acme-user", authTime: AUTH_TIME, originJti: SESSION } }),
-    signingKey: null,
     webhookSecret: null,
     clock,
     readers: {
@@ -107,9 +106,6 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
         return record;
       },
       async machine() {
-        return null;
-      },
-      async lane() {
         return null;
       },
     },
@@ -583,7 +579,7 @@ describe("dispatch: 認証と要求全体の拒み", () => {
 
   it("受け口と操作の受け口が食い違えば 405", async () => {
     const { deps } = setup();
-    await expect(dispatch(call("notes.get", [{ project_id: P_A }], { endpoint: "runner", channel: "runner" }), deps)).resolves.toEqual(problem(405, null));
+    await expect(dispatch(call("notes.get", [{ project_id: P_A }], { endpoint: "machine", channel: "machine" }), deps)).resolves.toEqual(problem(405, null));
   });
 
   it("token の誤りは 401 unauthorized で、主体の無い記録の行を 1 件書く", async () => {
@@ -621,7 +617,7 @@ describe("dispatch: 認証と要求全体の拒み", () => {
     expect(readerCalls).toEqual([]);
   });
 
-  it("画面と MCP から同じ操作を呼ぶと同じ要素の結果になる", async () => {
+  it("フロントと MCP から同じ操作を呼ぶと同じ要素の結果になる", async () => {
     const a = setup();
     const b = setup();
     const items = [{ project_id: P_A }, { project_id: P_B }];
@@ -868,7 +864,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
     });
   }
 
-  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（画面のダミーの API と同じ並び）", async () => {
+  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（フロントのダミーの API と同じ並び）", async () => {
     const c = cases[0]!;
     const { table, deps } = realSetup(c);
     const a = c.item("acme/a", IDEM_1);

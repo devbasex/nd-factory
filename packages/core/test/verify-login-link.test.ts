@@ -74,13 +74,9 @@ function setup(world: World = {}, opts: { fetcher?: Fetcher; cognito?: "none" } 
     async machine() {
       return null;
     },
-    async lane() {
-      return null;
-    },
   };
   const deps: AuthDeps = {
     cognito: opts.cognito === "none" ? null : createCognitoCheck({ userPoolId: POOL, clientId: CLIENT }, { fetcher: opts.fetcher ?? fakeFetcher() }),
-    signingKey: null,
     webhookSecret: null,
     readers,
     db: fakeTable().db,

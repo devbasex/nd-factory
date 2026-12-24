@@ -5,7 +5,9 @@
   "exports": {
     "./clock": "./src/clock.ts",
     "./ids": "./src/ids.ts",
+    "./document-title": "./src/document-title.ts",
     "./redact": "./src/redact.ts",
+    "./handover-check": "./src/handover-check.ts",
     "./log": "./src/log.ts",
     "./retry": "./src/retry.ts",
     "./outbound": "./src/outbound.ts",
@@ -15,12 +17,23 @@
     "./auth": "./src/auth/authenticate.ts",
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
     "./dpop": "./src/auth/dpop.ts",
+    "./receiving-key": "./src/auth/receiving-key.ts",
     "./response-signature": "./src/auth/response-signature.ts",
+    "./runtime-manifest": "./src/auth/runtime-manifest.ts",
     "./sealed-code": "./src/sealed-code.ts",
+    "./browser-relay": "./src/browser-relay.ts",
+    "./editor-files": "./src/editor-files.ts",
+    "./editor-relay": "./src/editor-relay.ts",
+    "./editor-tickets": "./src/editor-tickets.ts",
     "./audit": "./src/audit.ts",
+    "./ndf-setting": "./src/ndf-setting.ts",
+    "./session-dockerfile": "./src/session-dockerfile.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
-    "./dispatch": "./src/dispatch/dispatch.ts"
+    "./feature-flags": "./src/feature-flags.ts",
+    "./dispatch": "./src/dispatch/dispatch.ts",
+    "./requirements-file": "./src/requirements-file.ts",
+    "./onboarding-answers": "./src/onboarding-answers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
@@ -32,13 +45,19 @@
     "@noble/hashes": "2.4.0",
     "@smithy/node-http-handler": "4.14.2",
     "aws-jwt-verify": "5.2.1",
+    "dockerfile-ast": "0.7.1",
     "jose": "6.3.1",
     "ky": "2.2.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-gfm": "3.0.0",
     "p-retry": "9.0.0",
     "pino": "10.4.0",
-    "uuid": "14.0.3"
+    "uuid": "14.0.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@types/mdast": "4.0.4",
     "zod": "4.6.7"
   }
 }

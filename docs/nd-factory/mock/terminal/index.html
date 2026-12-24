@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ターミナルパネルのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../pc-stop/index.html と同じ値にそろえる。端末の色は配色のトークンから作る想定の作り物 */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+  --danger: light-dark(#b91c1c, #f87171); --link: light-dark(#1d4ed8, #93c5fd);
+  --tbg: light-dark(#ffffff, #1a1a19); --tink: light-dark(#1f1e1c, #e8e6de);
+  --tgreen: light-dark(#15803d, #4ade80); --tblue: light-dark(#1d4ed8, #93c5fd); --tyellow: light-dark(#a16207, #facc15); --tred: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h2, p, ul { margin: 0 }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 4px 12px; cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+.mockop { border-style: dashed; font-size: 12px }
+main { display: grid; grid-template-columns: 220px 1fr 260px; height: calc(100vh - 42px); min-height: 520px; border-top: 1px solid var(--line) }
+main[data-view=phone] { grid-template-columns: 1fr; max-width: 390px; margin: 0 auto; border: 1px solid var(--line) }
+main[data-view=phone] .side, main[data-view=phone] .right { display: none }
+.side, .right { background: var(--side); padding: 12px; display: grid; align-content: start; gap: 8px; border-right: 1px solid var(--line) }
+.right { border-right: 0; border-left: 1px solid var(--line) }
+.center { display: grid; grid-template-rows: auto 1fr auto; overflow: hidden }
+main[data-view=pc] .center { grid-template-rows: auto minmax(120px, 1fr) minmax(220px, 1.2fr) }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line) }
+.chat { padding: 12px; overflow: auto; display: grid; align-content: start; gap: 8px }
+.bubble { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--side) }
+.group { display: grid; grid-template-rows: auto 1fr auto; border-top: 1px solid var(--line); overflow: hidden }
+.tabs { display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid var(--line); background: var(--side); overflow-x: auto }
+.tab { display: flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 34px; border-right: 1px solid var(--line); white-space: nowrap; font-size: 13px; cursor: pointer }
+.tab[aria-selected=true] { background: var(--tbg); box-shadow: inset 0 2px 0 var(--pri) }
+.tab .x { border: 0; background: none; min-height: 24px; padding: 0 4px }
+.tabs .more { margin-left: auto; border: 0; background: none }
+.term { position: relative; background: var(--tbg); color: var(--tink); font: 13px/1.45 ui-monospace, 'BIZ UDGothic', 'Noto Sans Mono CJK JP', monospace; padding: 8px 10px; overflow: auto; white-space: pre-wrap }
+.term a { color: var(--link) }
+.g { color: var(--tgreen) } .b { color: var(--tblue) } .y { color: var(--tyellow) } .r { color: var(--tred) }
+.cursor { display: inline-block; width: .6em; background: var(--tink); animation: blink 1s steps(1) infinite }
+@keyframes blink { 50% { opacity: 0 } }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--warnbg); border-top: 1px solid var(--line); font-size: 13px }
+.notice { display: grid; place-content: center; gap: 10px; text-align: center; padding: 24px; background: var(--tbg) }
+.keys { display: none; gap: 4px; padding: 6px; border-top: 1px solid var(--line); background: var(--side); overflow-x: auto }
+main[data-view=phone] .keys { display: flex }
+.keys button { min-height: 40px; min-width: 44px; padding: 0 8px; font: 13px ui-monospace, monospace }
+.keys button[aria-pressed=true] { background: var(--pri); color: var(--onpri) }
+.menu { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); max-width: 520px }
+.menu pre { margin: 0; padding: 8px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; background: var(--side) }
+dialog { max-width: min(480px, 92vw); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink) }
+dialog form { display: grid; gap: 10px }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene">
+<option value="panel">1 開いたターミナル</option><option value="menu">2 「⋯」のターミナルに接続</option><option value="paste">3 複数行の貼り付け</option>
+<option value="reconnect">4 つなぎ直している</option><option value="ended">5 シェルが終わった</option><option value="stopped">6 止まったセッション</option>
+<option value="offline">7 オフライン</option><option value="pcoffline">8 PC がつながっていない</option><option value="denied">9 持ち主でない</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<dialog id="link"><form method="dialog"><h2>外のサイトを開きます</h2>
+<p>ターミナルの出力のリンクです。行き先を確かめてください。</p><p><code id="linkUrl"></code></p>
+<div class="acts"><button value="cancel">やめる</button><button class="pri" value="ok">新しいタブで開く</button></div></form></dialog>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+for (const id of ["scene", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => draw();
+}
+const esc = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+let tabs = [{ id: 1, title: "ターミナル 1" }, { id: 2, title: "ターミナル 2" }];
+let selected = 1;
+let ctrl = false;
+let pasted = "";
+
+const OUTPUT = `<span class="g">dev@nd-s3</span>:<span class="b">/work/acme-web</span>$ git status -sb
+## main...origin/main
+ <span class="r">M</span> src/日本語の見出し.tsx
+<span class="g">dev@nd-s3</span>:<span class="b">/work/acme-web</span>$ npm test
+<span class="g">✓</span> 42 件のテストが通りました（3.1 秒）
+<span class="y">!</span> 詳しくは <a href="#" data-url="https://example.com/report/42">https://example.com/report/42</a>
+<span class="g">dev@nd-s3</span>:<span class="b">/work/acme-web</span>$ `;
+
+const NOTICES = {
+  stopped: ["セッションが止まっています。再開すると開けます", "再開"],
+  offline: ["つながっていません。つながると開けます", ""],
+  pcoffline: ["PC がつながっていません", "所有PC の状態を見る"],
+  denied: ["ターミナルは PC の持ち主だけが開けます", ""],
+  ended: ["シェルが終わりました（終了コード 0）", "新しいシェルを開く"],
+};
+
+function termBody(scene) {
+  if (NOTICES[scene]) {
+    const [text, action] = NOTICES[scene];
+    return `<div class="notice" data-notice><p>${text}</p>${action ? `<p><button class="pri">${action}</button></p>` : ""}</div>`;
+  }
+  const typed = esc(pasted);
+  return `<div class="term" tabindex="0" aria-label="ターミナルの出力">${OUTPUT}${typed}<span class="cursor">&nbsp;</span></div>`;
+}
+
+function bar(scene) {
+  if (scene === "paste") return `<div class="bar" data-paste><span>3 行を貼り付けます。改行ごとに実行されます</span>
+<button class="pri" data-act="paste-run">貼り付ける</button><button data-act="paste-one">1 行にする</button><button data-act="paste-cancel">やめる</button></div>`;
+  if (scene === "reconnect") return `<div class="bar" data-reconnect><span>つなぎ直しています…（シェルは 15 分まで続きから使えます）</span></div>`;
+  return "";
+}
+
+const KEYS = ["Esc", "Tab", "Ctrl", "↑", "↓", "←", "→", "|", "~", "/"];
+
+function group(scene) {
+  const tabList = tabs.map((tab) => `<div class="tab" role="tab" aria-selected="${tab.id === selected}" data-tab="${tab.id}">${tab.title}<small>acme/web</small><button class="x" aria-label="${tab.title}を閉じる" data-close="${tab.id}">×</button></div>`).join("");
+  return `<section class="group" aria-label="ターミナルペイン">
+<div class="tabs" role="tablist">${tabList}<button class="more" aria-label="ターミナルの操作" title="コピー・貼り付け・検索・読み上げに合わせる・閉じる">⋯</button></div>
+${tabs.length === 0 ? `<div class="notice"><p>ターミナルはありません</p></div>` : termBody(scene)}
+<div>${bar(scene)}<div class="keys" aria-label="足りないキー">${KEYS.map((key) => `<button data-key="${key}" ${key === "Ctrl" ? `aria-pressed="${ctrl}"` : ""}>${key}</button>`).join("")}</div></div>
+</section>`;
+}
+
+function menu() {
+  return `<div class="chat"><div class="menu" role="dialog" aria-label="ターミナルに接続">
+<button class="pri" data-act="open-panel">ターミナルパネルで開く</button>
+<small>PC の端末でつなぐときは、次のコマンドを打ちます</small>
+<b>作業フォルダーでシェルを開く</b><pre>docker exec -it -e TERM=xterm-256color -w /work/acme-web nd-3f2a bash</pre>
+<b>動いている端末へ入る</b><pre>docker exec -it nd-3f2a tmux -L ndf-lanes attach -t session</pre></div></div>`;
+}
+
+function draw() {
+  const scene = $("scene").value;
+  const view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  history.replaceState(null, "", `?scene=${scene}&view=${view}&color=${$("color").value}`);
+  main.dataset.view = view;
+  const head = `<div class="head"><b>${view === "phone" ? "← 会話 ／ " : ""}acme/web のセッション</b><button aria-label="会話の操作">⋯</button></div>`;
+  const chat = scene === "menu" ? menu() : `<div class="chat"><div class="bubble">会社のログインのパスワードは、ターミナルパネルに打ってください。</div></div>`;
+  const center = view === "phone"
+    ? `<div class="center" style="grid-template-rows:auto 1fr">${head}${scene === "menu" ? chat : group(scene)}</div>`
+    : `<div class="center">${head}${chat}${group(scene)}</div>`;
+  main.innerHTML = `<nav class="side" aria-label="セッション"><b>セッション</b><div>acme/web</div><div class="mute">acme/api</div></nav>${center}<aside class="right" aria-label="進捗"><b>進捗</b><small>#42 を実装しています</small></aside>`;
+}
+
+main.addEventListener("click", (event) => {
+  const target = event.target.closest("button, a, [data-tab]");
+  if (!target) return;
+  if (target.dataset.url) { event.preventDefault(); $("linkUrl").textContent = target.dataset.url; $("link").showModal(); return; }
+  if (target.dataset.close) { tabs = tabs.filter((tab) => String(tab.id) !== target.dataset.close); selected = tabs[0]?.id; draw(); return; }
+  if (target.dataset.tab) { selected = Number(target.dataset.tab); draw(); return; }
+  if (target.dataset.key === "Ctrl") { ctrl = !ctrl; draw(); return; }
+  if (target.dataset.key) { pasted += ctrl ? `^${target.dataset.key}` : target.dataset.key === "Tab" ? "\t" : ""; ctrl = false; draw(); return; }
+  if (target.dataset.act === "paste-run") { pasted = "echo 1\necho 2\necho 3"; $("scene").value = "panel"; draw(); return; }
+  if (target.dataset.act === "paste-one") { pasted = "echo 1 && echo 2 && echo 3"; $("scene").value = "panel"; draw(); return; }
+  if (target.dataset.act === "paste-cancel") { $("scene").value = "panel"; draw(); return; }
+  if (target.dataset.act === "open-panel") { $("scene").value = "panel"; draw(); }
+});
+draw();
+</script>
+</body>
+</html>

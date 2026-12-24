@@ -28,6 +28,7 @@ export type LineStore = {
 type FileState = {
   fileId: string;
   generation: number;
+  continued: boolean;
   // 持っているバイト列の最初のオフセット（頭の切れ端の始まり）と、受けたバイト列の終わりのオフセット
   start: number;
   end: number;
@@ -50,6 +51,7 @@ type FileState = {
 type Held = {
   fileId: string;
   generation: number;
+  continued: boolean;
   body: { text: string } | { gap: true; reason: GapReason };
   startSeq: number;
   endSeq: number;
@@ -65,6 +67,7 @@ function newState(chunk: ChunkIn): FileState {
   return {
     fileId: chunk.fileId,
     generation: chunk.generation,
+    continued: chunk.continued === true,
     start: chunk.startOffset,
     end: chunk.startOffset,
     head: chunk.startOffset > 0 ? EMPTY : null,
@@ -80,7 +83,7 @@ function newState(chunk: ChunkIn): FileState {
 }
 
 function textDraft(state: FileState, bytes: Uint8Array, at: { startSeq: number; endSeq: number; startOffset: number; endOffset: number }): Draft {
-  return { fileId: state.fileId, generation: state.generation, body: { text: decodeLine(bytes) }, bytes: bytes.length + 1, ...at };
+  return { fileId: state.fileId, generation: state.generation, continued: state.continued, body: { text: decodeLine(bytes) }, bytes: bytes.length + 1, ...at };
 }
 
 // 1 つのチャンク（重なりを除いた後）を状態に足し、そろった行を out に足す
@@ -91,6 +94,7 @@ function feed(state: FileState, chunk: ChunkIn, out: Draft[]): void {
     out.push({
       fileId: state.fileId,
       generation: state.generation,
+      continued: state.continued,
       body: { gap: true, reason: chunk.gapReason ?? "missing" },
       startSeq: chunk.seq,
       endSeq: chunk.seq,
@@ -164,13 +168,95 @@ function clipBack(chunk: ChunkIn, to: number): ChunkIn | null {
   return { ...chunk, length: keep, body: chunk.body === null ? null : chunk.body.subarray(0, keep) };
 }
 
+// trim で古い側を落とした後の、持っているバイト列の始まり。rest は残った行
+function cutStart(state: FileState, rest: readonly Held[]): void {
+  // 残った最も古い行の始まりにする（そこは行の境目なので、頭の切れ端は無い）
+  state.start = rest[0]?.startOffset ?? (state.pending.length > 0 ? state.pendingStart : state.end);
+  state.head = null;
+  state.headComplete = false;
+}
+
+// trim で新しい側を落とした後の、受けたバイト列の終わり。rest は残った行
+function cutEnd(state: FileState, rest: readonly Held[]): void {
+  // 残った最も新しい行の終わりにする
+  const fallback = state.head !== null && state.headComplete ? state.headEnd : state.start;
+  state.end = rest.at(-1)?.endOffset ?? fallback;
+  if (rest.length === 0 && state.head !== null && !state.headComplete) state.head = EMPTY;
+  state.pending = EMPTY;
+  state.pendingStart = state.end;
+}
+
 function toSource(held: Held): SourceLine {
-  const base = { line: held.line, seq: held.startSeq, fileId: held.fileId, generation: held.generation };
+  // 同じ会話ログの書き換え（世代が進んだもの）の先頭は、会話の始まりではない
+  const opens = held.continued && held.generation === 0 && held.startOffset === 0;
+  const base = { line: held.line, seq: held.startSeq, fileId: held.fileId, generation: held.generation, ...(opens ? { opens } : {}) };
   return "text" in held.body ? { ...base, text: held.body.text } : { ...base, gap: true, reason: held.body.reason };
 }
 
 function bySeq(chunks: readonly ChunkIn[]): ChunkIn[] {
   return [...chunks].sort((a, b) => a.seq - b.seq);
+}
+
+// ページのチャンク（頭は start）を読み、ページの状態にする。ページの中でバイト列が続かなければ、そこまでの末尾を 1 行として出し、続きから読む
+function readPage(start: ChunkIn, clipped: readonly ChunkIn[], out: Draft[]): FileState {
+  const page = newState(start);
+  for (const chunk of clipped) {
+    if (chunk.startOffset !== page.end && chunk !== start) {
+      if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: page.pendingSeq, startOffset: page.pendingStart, endOffset: page.end }));
+      page.pending = EMPTY;
+      page.pendingStart = chunk.startOffset;
+      page.pendingSeq = chunk.seq;
+    }
+    feed(page, chunk, out);
+  }
+  return page;
+}
+
+// 読んだページ（最後のチャンクの seq は lastSeq）を、持っている状態の前につなぐ
+function joinPage(existing: FileState, page: FileState, lastSeq: number, out: Draft[]): void {
+  const contiguous = page.end === existing.start;
+  if (contiguous && existing.head !== null && page.head !== null && !page.headComplete) {
+    // ページに改行が無く、ページ全体が持っている頭の切れ端と同じ行の途中にある。行頭がまだ届いていないので行にせず、
+    // ページのバイト列を切れ端の前につないで持ち越す（1 行が 3 ページ以上にまたがっても途中のバイト列を欠かない）
+    existing.head = concatBytes(page.head, existing.head);
+    existing.start = page.start;
+    existing.headSeq = page.headSeq;
+    existing.trimmedStart = false;
+    return;
+  }
+  if (contiguous) joinTail(existing, page, out);
+  else splitTail(existing, page, lastSeq, out);
+  existing.start = page.start;
+  existing.head = page.head;
+  existing.headComplete = page.headComplete;
+  existing.headEnd = page.headEnd;
+  existing.headSeq = page.headSeq;
+  existing.trimmedStart = false;
+}
+
+// ページの末尾が、持っている頭の切れ端に続く
+function joinTail(existing: FileState, page: FileState, out: Draft[]): void {
+  if (existing.head === null) return;
+  if (existing.headComplete) {
+    // 頭の切れ端を、ページの末尾とつないで 1 行にする
+    const joined = concatBytes(page.pending, existing.head);
+    if (joined.length > 0) {
+      out.push(textDraft(page, joined, { startSeq: page.pendingSeq, endSeq: existing.headSeq, startOffset: page.pendingStart, endOffset: existing.headEnd }));
+    }
+    return;
+  }
+  // 持っているバイト列に改行がまだ無い。ページの末尾と合わせて、まだ行にならないバイト列として持つ
+  existing.pending = concatBytes(concatBytes(page.pending, existing.head), existing.pending);
+  existing.pendingStart = page.pendingStart;
+  existing.pendingSeq = page.pendingSeq;
+}
+
+// 頭の切れ端がつながらない。ページの末尾と切れ端を、それぞれ 1 行として出す（読めない行として見える）
+function splitTail(existing: FileState, page: FileState, lastSeq: number, out: Draft[]): void {
+  if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: lastSeq, startOffset: page.pendingStart, endOffset: page.end }));
+  if (existing.head !== null && existing.head.length > 0) {
+    out.push(textDraft(existing, existing.head, { startSeq: existing.headSeq, endSeq: existing.headSeq, startOffset: existing.start, endOffset: existing.headEnd }));
+  }
 }
 
 export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_STORE_MAX_BYTES }): LineStore {
@@ -219,56 +305,9 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
     const clipped = fileChunks.map((chunk) => clipBack(chunk, limit)).filter((chunk): chunk is ChunkIn => chunk !== null);
     const start = clipped[0];
     if (start === undefined) return;
-    const page = newState(start);
-    for (const chunk of clipped) {
-      if (chunk.startOffset !== page.end && chunk !== start) {
-        // ページの中でバイト列が続かない。そこまでの末尾を 1 行として出し、続きから読む
-        if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: page.pendingSeq, startOffset: page.pendingStart, endOffset: page.end }));
-        page.pending = EMPTY;
-        page.pendingStart = chunk.startOffset;
-        page.pendingSeq = chunk.seq;
-      }
-      feed(page, chunk, out);
-    }
-    if (existing === undefined) {
-      states.set(page.fileId, page);
-      return;
-    }
-    const contiguous = page.end === existing.start;
-    const lastSeq = clipped.at(-1)?.seq ?? start.seq;
-    if (contiguous && existing.head !== null && page.head !== null && !page.headComplete) {
-      // ページに改行が無く、ページ全体が持っている頭の切れ端と同じ行の途中にある。行頭がまだ届いていないので行にせず、
-      // ページのバイト列を切れ端の前につないで持ち越す（1 行が 3 ページ以上にまたがっても途中のバイト列を欠かない）
-      existing.head = concatBytes(page.head, existing.head);
-      existing.start = page.start;
-      existing.headSeq = page.headSeq;
-      existing.trimmedStart = false;
-      return;
-    }
-    if (contiguous && existing.head !== null && existing.headComplete) {
-      // 頭の切れ端を、ページの末尾とつないで 1 行にする
-      const joined = concatBytes(page.pending, existing.head);
-      if (joined.length > 0) {
-        out.push(textDraft(page, joined, { startSeq: page.pendingSeq, endSeq: existing.headSeq, startOffset: page.pendingStart, endOffset: existing.headEnd }));
-      }
-    } else if (contiguous && existing.head !== null) {
-      // 持っているバイト列に改行がまだ無い。ページの末尾と合わせて、まだ行にならないバイト列として持つ
-      existing.pending = concatBytes(concatBytes(page.pending, existing.head), existing.pending);
-      existing.pendingStart = page.pendingStart;
-      existing.pendingSeq = page.pendingSeq;
-    } else if (!contiguous) {
-      // 頭の切れ端がつながらない。ページの末尾と切れ端を、それぞれ 1 行として出す（読めない行として見える）
-      if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: lastSeq, startOffset: page.pendingStart, endOffset: page.end }));
-      if (existing.head !== null && existing.head.length > 0) {
-        out.push(textDraft(existing, existing.head, { startSeq: existing.headSeq, endSeq: existing.headSeq, startOffset: existing.start, endOffset: existing.headEnd }));
-      }
-    }
-    existing.start = page.start;
-    existing.head = page.head;
-    existing.headComplete = page.headComplete;
-    existing.headEnd = page.headEnd;
-    existing.headSeq = page.headSeq;
-    existing.trimmedStart = false;
+    const page = readPage(start, clipped, out);
+    if (existing === undefined) states.set(page.fileId, page);
+    else joinPage(existing, page, clipped.at(-1)?.seq ?? start.seq, out);
   }
 
   function prepend(chunks: readonly ChunkIn[]): { added: readonly SourceLine[] } {
@@ -293,41 +332,29 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
     return protectedRange !== null && item.line >= protectedRange.lo && item.line <= protectedRange.hi;
   }
 
-  function trim(keep: "newer" | "older"): { droppedBefore: number | null; droppedAfter: number | null } {
+  // 上限に収まるか、守る範囲に当たるまで、残さない側の端から行を落とす。返すのは落とした行
+  function dropOver(keep: "newer" | "older"): Held[] {
     let total = held.reduce((sum, item) => sum + item.bytes, 0);
-    if (total <= limits.maxBytes) return { droppedBefore: null, droppedAfter: null };
     const dropped: Held[] = [];
-    if (keep === "newer") {
-      while (total > limits.maxBytes && held[0] !== undefined && !isProtected(held[0])) {
-        const item = held.shift() as Held;
-        total -= item.bytes;
-        dropped.push(item);
-      }
-    } else {
-      for (let last = held.at(-1); total > limits.maxBytes && last !== undefined && !isProtected(last); last = held.at(-1)) {
-        held.pop();
-        total -= last.bytes;
-        dropped.push(last);
-      }
+    const edge = keep === "newer" ? () => held[0] : () => held.at(-1);
+    for (let item = edge(); total > limits.maxBytes && item !== undefined && !isProtected(item); item = edge()) {
+      if (keep === "newer") held.shift();
+      else held.pop();
+      total -= item.bytes;
+      dropped.push(item);
     }
+    return dropped;
+  }
+
+  function trim(keep: "newer" | "older"): { droppedBefore: number | null; droppedAfter: number | null } {
+    const dropped = dropOver(keep);
     if (dropped.length === 0) return { droppedBefore: null, droppedAfter: null };
     for (const fileId of new Set(dropped.map((item) => item.fileId))) {
       const state = states.get(fileId);
       if (state === undefined) continue;
       const rest = held.filter((item) => item.fileId === fileId);
-      if (keep === "newer") {
-        // 残った最も古い行の始まりを、持っているバイト列の始まりにする（そこは行の境目なので、頭の切れ端は無い）
-        state.start = rest[0]?.startOffset ?? (state.pending.length > 0 ? state.pendingStart : state.end);
-        state.head = null;
-        state.headComplete = false;
-      } else {
-        // 残った最も新しい行の終わりを、受けたバイト列の終わりにする
-        const fallback = state.head !== null && state.headComplete ? state.headEnd : state.start;
-        state.end = rest.at(-1)?.endOffset ?? fallback;
-        if (rest.length === 0 && state.head !== null && !state.headComplete) state.head = EMPTY;
-        state.pending = EMPTY;
-        state.pendingStart = state.end;
-      }
+      if (keep === "newer") cutStart(state, rest);
+      else cutEnd(state, rest);
     }
     // 境目のチャンクは丸ごと読み直すので、行を落としていない会話ログの ID とも重なる。どの ID でも重なった分を除く
     for (const state of states.values()) {

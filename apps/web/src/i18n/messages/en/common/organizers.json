@@ -1,0 +1,105 @@
+{
+  "errors": {
+    "reason": {
+      "organizer_limit": "The limit of running organizers is reached",
+      "start_failed": "Could not start",
+      "already_withdrawn": "It had already been withdrawn",
+      "already_delivered": "It was already delivered, so it cannot be withdrawn",
+      "organizer_owner_only": "Only the person who started this organizer can do this",
+      "credential_rotation_in_progress": "Credentials are being rotated"
+    }
+  },
+  "operations": {
+    "organizer_messages_create": "Send to the organizer chat",
+    "organizer_messages_withdraw": "Withdraw a chat item",
+    "approvals_answer": "Answer an approval request"
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "Kind",
+        "required": "Choose a kind",
+        "invalid": "Choose the kind again"
+      },
+      "body": {
+        "label": "Message",
+        "required": "Write a message",
+        "tooLong": "The message is too long",
+        "invalid": "Rewrite the message"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "Project",
+        "required": "Choose a project",
+        "invalid": "Choose the project again"
+      },
+      "title": {
+        "label": "Title",
+        "required": "Write a title",
+        "tooLong": "The title is too long",
+        "invalid": "Rewrite the title"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "Reason for ending (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "Answer",
+        "required": "Choose an answer",
+        "tooLong": "The answer is too long",
+        "invalid": "Choose the answer again"
+      },
+      "reason": {
+        "label": "Reason",
+        "required": "Write why you request changes",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      },
+      "option": {
+        "label": "Chosen option",
+        "required": "Choose an option or write a reply",
+        "tooLong": "The option name is too long",
+        "invalid": "Choose the option again"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "Filter (title or number)",
+        "required": "Enter text to filter by",
+        "tooLong": "The filter text is too long",
+        "invalid": "Rewrite the filter text"
+      },
+      "repository": {
+        "label": "Filter by repository",
+        "required": "Choose a repository",
+        "invalid": "Choose a repository again"
+      },
+      "milestone": {
+        "label": "Filter by milestone",
+        "required": "Choose a milestone",
+        "tooLong": "The milestone name is too long",
+        "invalid": "Choose a milestone again"
+      },
+      "issue": {
+        "label": "Add by number (repository#number)",
+        "required": "Enter an issue like acme/web#12",
+        "invalid": "Enter an issue like acme/web#12"
+      }
+    }
+  }
+}

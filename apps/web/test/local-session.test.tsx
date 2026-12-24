@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { act, useEffect } from "react";
+import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { LocalSession, LocalSessionScreen } from "../src/screens/local/local-session.tsx";
-import { connectCommand } from "../src/screens/local/session-head.tsx";
+import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
+import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { NO_PLACES } from "../src/screens/frame/dock-places.ts";
+import { DockPanelsContext, type PanelHosts, usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
+import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { connectCommand, shellCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -49,9 +55,9 @@ function chunks(lines: readonly string[], seqFrom: number, offset = 0, fileId = 
 
 const sessionRow = (over: Row = {}): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -65,7 +71,7 @@ const sessionRow = (over: Row = {}): Row => ({
   open_questions: [],
   ...over,
 });
-const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-pc", state: "online", last_heartbeat_at: "2026-01-02T00:00:00.000Z", ...over });
+const machineRow = (over: Row = {}): Row => ({ machine_id: MACHINE, name: "acme-pc", state: "online", last_heartbeat_at: "2026-01-02T00:00:00.000Z", dev_container_input: true, ...over });
 
 type World = {
   main: Chunk[];
@@ -78,24 +84,29 @@ type World = {
   status: number;
   calls: { name: string; item: Row }[];
   inputs: Row[];
+  // 文の作成を拒む理由。拒まなければ無い
+  createRejected?: string;
+  // 真なら、カーソルを付けた古い方への読み出しを 500 で返す
+  olderFails?: boolean;
 };
 
 function worldOf(over: Partial<World> = {}): World {
   return { main: [], others: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], inputs: [], ...over };
 }
 
-// local_messages.list の向きとカーソルの読み方（サーバーと同じ。50 チャンクで切る）
+// local_messages.list の向きとカーソルの読み方（サーバーと同じ。limit か 50 チャンクで切る）
 function page(source: readonly Chunk[], item: Row): unknown {
   const direction = item["direction"] ?? "newer";
   const cursor = typeof item["cursor"] === "string" ? Number(item["cursor"]) : null;
+  const limit = Math.min(typeof item["limit"] === "number" ? item["limit"] : 50, 50);
   if (direction === "older") {
     const pool = cursor === null ? source : source.filter((c) => c.seq < cursor);
-    const items = pool.slice(-50);
-    return { ok: true, items, next_cursor: pool.length > 50 ? String(items[0]!.seq) : null };
+    const items = pool.slice(-limit);
+    return { ok: true, items, next_cursor: pool.length > limit ? String(items[0]!.seq) : null };
   }
   const pool = cursor === null ? source : source.filter((c) => c.seq > cursor);
-  const items = pool.slice(0, 50);
-  return { ok: true, items, next_cursor: pool.length > 50 ? String(items.at(-1)!.seq) : null };
+  const items = pool.slice(0, limit);
+  return { ok: true, items, next_cursor: pool.length > limit ? String(items.at(-1)!.seq) : null };
 }
 
 function clientOf(world: World) {
@@ -112,20 +123,30 @@ function clientOf(world: World) {
           return reply({ ok: true, items: world.session === null ? [] : [world.session, ...world.agents], next_cursor: null });
         }
         case "local_messages.list": {
+          if (world.olderFails === true && item["direction"] === "older" && item["cursor"] !== undefined) return reply({ ok: false, status: 500 });
           const agent = item["agent_id"];
           return reply(page(typeof agent === "string" ? (world.agent[agent] ?? []) : world.main, item));
         }
         case "local_inputs.list":
           return reply({ ok: true, items: world.inputs, next_cursor: null });
         case "local_inputs.create": {
+          if (world.createRejected !== undefined) return reply({ ok: false, status: 409, reason: world.createRejected });
           if (item["question_id"] !== null && !((world.session?.["open_questions"] ?? []) as unknown[]).includes(item["question_id"])) return reply({ ok: false, status: 409, reason: "question_closed" });
           const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
-          world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
+          const images = item["images"] as string[] | undefined;
+          world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], ...(images === undefined ? {} : { images: images.map((image_id) => ({ image_id, type: "image/png", bytes: 1 })) }), state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
           return reply({ ok: true, item: { input_id } });
         }
+        case "local_input_images.create":
+          return reply({ ok: true, item: { images: (item["images"] as Row[]).map((_, i) => ({ image_id: `img_01935b4e-7c2a-7d10-8f3e-00000000000${i}`, url: "https://amzn-s3-demo-bucket.example.com/", fields: [{ name: "key", value: `k-${i}` }], expires_at: "2026-01-02T00:05:00.000Z" })) } });
         case "local_inputs.withdraw":
           world.inputs = world.inputs.map((input) => (input["input_id"] === item["input_id"] ? { ...input, state: "withdrawn" } : input));
           return reply({ ok: true, item: { input_id: item["input_id"] } });
+        case "local_inputs.interrupt": {
+          const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
+          world.inputs.push({ input_id, question_id: null, answers: [], interrupt: true, state: "pending", created_at: new Date().toISOString() });
+          return reply({ ok: true, item: { input_id } });
+        }
         default:
           throw new Error(`知らない操作: ${name}`);
       }
@@ -139,8 +160,8 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
-async function open(world: World, online = true, device: ScreenDevice | null = null) {
-  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+async function open(world: World, online = true, device: ScreenDevice | null = null, self: string | null = null) {
+  const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" self={self} />);
   await advance(0);
   await advance(0);
   return view;
@@ -194,6 +215,7 @@ beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   window.localStorage.clear();
+  window.sessionStorage.clear();
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
 });
 afterEach(() => {
@@ -202,13 +224,21 @@ afterEach(() => {
 });
 
 describe("LocalSession", () => {
-  it("この会話で待っている承認だけをカードにし、分からない項目の分からなさを書く。質問は入力欄に下書きを入れるだけで送らない", async () => {
+  it("枠の一覧を読む前でも、続きの会話は区切りから出し、引継ぎの文を発言として出さない", async () => {
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ continues: "organizer-0" }) }));
+    expect(host.querySelectorAll('[data-kind="relay_switch"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(0);
+  });
+
+  it("会話に承認の行を出さず、帯の回答待ちは今答えられる依頼だけを数える。資料は補助パネルで読み、質問は入力欄に下書きを入れるだけで送らない（#763・#1714）", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
-    const at = (repository: string) => ({ machine_id: MACHINE, container_id: "host", repository });
+    const at = (container_id: string) => ({ machine_id: MACHINE, container_id, repository: "acme/api" });
     const { ci: _ci, unverified: _unverified, ...old } = merge["material"] as Row;
-    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("acme/api"), pull_request: null, material: old };
-    const list = [own, { ...own, approval_id: "apr_other", title: "ほかのリポジトリ", place: at("acme/web") }];
+    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("dev-0"), pull_request: null, material: old, answerable: true };
+    // 出し直された前の依頼など、人が今答えても進まない依頼（answerable が偽）と、ほかのコンテナの依頼
+    const stale = { ...own, approval_id: "apr_stale", title: "出し直された前の依頼", answerable: false };
+    const list = [own, stale, { ...own, approval_id: "apr_other", title: "ほかのコンテナ", place: at("dev-9") }];
     const world = worldOf({ main: chunks([human(1)], 1), session: sessionRow({ status: { workspace: { repository: "api" } } }) });
     const base = clientOf(world);
     const client = {
@@ -216,75 +246,178 @@ describe("LocalSession", () => {
         name === "approvals.list" ? reply({ ok: true, items: list, next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
     } as unknown as RouteClient<"R17">;
     const frame = { ...FRAME, projectTeams: new Map([["prj_1", "team_1"]]) };
-    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    const id = (own as Row)["approval_id"] as string;
+    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />, {}, `/?panel=approval&id=${id}`);
     for (let i = 0; i < 6; i++) await advance(0);
-    const cards = [...host.querySelectorAll("[data-approval]")];
-    expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual(["請求の一覧を絞り込む"]);
-    const fact = (name: string) => [...cards[0]!.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
-    expect(fact("変更量")).toBe("ファイル 6 個、+180 −60 行");
-    expect(fact("CI")).toBe("このバージョンの NDF は対応していません");
-    expect(fact("未確認のこと")).toBe("このバージョンの NDF は対応していません");
-    click([...cards[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
-    for (let i = 0; i < 4; i++) await advance(0);
-    expect(host.querySelector('[data-panel="approval"] [data-material]')?.textContent).toContain("判断すること");
+    expect(host.querySelectorAll("[data-approval]")).toHaveLength(0);
+    expect(text(host)).not.toContain("出し直された前の依頼");
+    const answer = host.querySelector('.nd-queue-band [data-group="answer"]');
+    expect(answer?.textContent).toBe("回答待ち 1");
+    expect(answer?.getAttribute("href")).toBe(`/approvals?item=${encodeURIComponent(`approval:${id}`)}`);
+    // 資料の先頭は、固定の文の枠でなく、マージ先と先頭のコミットの 1 行（#1095）
+    const panel = host.querySelector('[data-panel="approval"] [data-material]');
+    expect(panel?.textContent).not.toContain("判断すること");
+    expect(panel?.querySelector('[data-part="merge-line"]')?.textContent).toMatch(/^\S+ へ · [0-9a-f]{7}$/);
     click(buttonNamed(host, "質問する"));
     await advance(0);
     expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).toContain("請求の一覧を絞り込む");
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
   });
 
+  it("2 列の形では、資料のタブの「質問する」で会話のタブへ移り、入力欄に下書きを入れる", async () => {
+    // jsdom は matchMedia を持たないので、会話の横にパネルを並べない幅に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(max-width: 1023px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const own = { ...(approvalsGetDoc as unknown as { normal: { item: Row }[] }).normal[2]!.item, place: { machine_id: MACHINE, container_id: "dev-0", repository: "acme/api" }, answerable: true } as Row;
+      const base = clientOf(worldOf({ main: chunks([human(1)], 1) }));
+      const client = {
+        call: async (name: string, items: readonly Row[]) =>
+          name === "approvals.list" ? reply({ ok: true, items: [own], next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
+      } as unknown as RouteClient<"R17">;
+      const talk = "/m/mch_1/c/dev-0/sessions/organizer-1";
+      let hosts: PanelHosts | null = null;
+      let url = "";
+      function Docked() {
+        hosts = usePanelHosts();
+        const location = useLocation();
+        url = `${location.pathname}${location.search}`;
+        const waiting = { pathname: talk, search: `?panel=approval&id=${own["approval_id"] as string}`, state: null, key: "" };
+        const none = () => {};
+        return (
+          <DockPanelsContext value={{ places: { ...NO_PLACES, talk, waiting }, hosts, offer: none, close: none, togglePin: none, leave: none, restore: none }}>
+            <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+          </DockPanelsContext>
+        );
+      }
+      const { host } = render(<Docked />, {}, `${talk}?panel=approval&id=${own["approval_id"] as string}`);
+      for (let i = 0; i < 6; i++) await advance(0);
+      click(buttonNamed(hosts!.waiting, "質問する"));
+      await advance(0);
+      expect(url).toBe(talk);
+      expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).not.toBe("");
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("既定では内部の行と思考を出さず、見出しの「⋯」の切り替えで出す。切り替えは端末に覚える（#1010・#1197）", async () => {
+    const record = (n: number, type: string) => JSON.stringify({ type, uuid: `r-${n}` });
+    const part = (n: number, block: object) => JSON.stringify({ type: "assistant", uuid: `a-${n}`, message: { id: `m-${n}`, model: "m", content: [block] } });
+    const lines = [human(1), record(1, "mode"), record(2, "data-flow-records"), part(1, { type: "thinking", thinking: "考えの本文" }), part(2, { type: "thinking", thinking: "" }), part(3, { type: "text", text: "応答の本文" })];
+    const { host } = await open(worldOf({ main: chunks(lines, 1) }));
+    expect(host.querySelectorAll('[data-kind="internal"]')).toHaveLength(0);
+    expect(buttonNamed(host, "思考")).toBeUndefined();
+    expect(text(host)).toContain("応答の本文");
+    click(buttonNamed(host, "⋯"));
+    const toggle = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement?.textContent?.includes("内部の行と思考を表示"));
+    click(toggle);
+    await advance(0);
+    expect(host.querySelectorAll('[data-kind="internal"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-kind="assistant"]')).toHaveLength(2);
+    click(buttonNamed(host, "内部の行"));
+    expect(text(host)).toContain("data-flow-records");
+    expect(window.localStorage.getItem("nd-transcript-detail")).toBe("true");
+    unmountAll();
+    const again = await open(worldOf({ main: chunks(lines, 1) }));
+    expect(again.host.querySelectorAll('[data-kind="internal"]')).toHaveLength(1);
+  });
+
   it("末尾のページから開き、見出しに置き場が出る", async () => {
     const world = worldOf({ main: chunks(Array.from({ length: 120 }, (_, i) => human(i)), 1000) });
     const { host } = await open(world);
     expect(text(host)).toContain("acme-organizer");
-    expect(text(host)).toContain("acme-pc › ホスト");
+    expect(text(host)).toContain("acme-pc › dev-0");
     expect(text(host)).toContain("発言 119");
     expect(text(host)).not.toContain("発言 0");
     const firstRead = world.calls.find((c) => c.name === "local_messages.list");
-    expect(firstRead?.item).toMatchObject({ direction: "older", machine_id: MACHINE, container_id: "host", session_id: "organizer-1" });
+    expect(firstRead?.item).toMatchObject({ direction: "older", machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" });
     expect(firstRead?.item["cursor"]).toBeUndefined();
   });
 
-  it("見出しに名前・状態・ブランチ・context の使用率・モデルを出す。ブランチが届いていなければ会話ログから取る", async () => {
+  it("見出しに名前・状態・ブランチを出し、モデルと使用率は入力欄のすぐ下だけに出す。ブランチが届いていなければ会話ログから取る", async () => {
     const line = JSON.stringify({ ...JSON.parse(human(1)), gitBranch: "feature/log" });
-    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_percentage: 42 } };
+    const status = { schema: 1, updated_at: new Date().toISOString(), model: { display_name: "Opus 5.5" }, context: { used_tokens: 252000, used_percentage: 63 } };
     const session = sessionRow({ status, state: { kind: "working", at: new Date().toISOString() } });
     const world = worldOf({ main: chunks([line], 1), session });
     const { host } = await open(world);
     const head = host.querySelector<HTMLElement>(".nd-local-head")!;
     expect(head.querySelector("h1")?.textContent).toBe("acme-organizer");
-    for (const shown of ["実行中", "acme-pc › ホスト ・ feature/log", "コンテキスト 42%", "Opus 5.5"]) expect(text(head)).toContain(shown);
+    for (const shown of ["実行中", "acme-pc › dev-0 ・ feature/log"]) expect(text(head)).toContain(shown);
+    const bars = host.querySelectorAll(".nd-status");
+    expect(bars).toHaveLength(1);
+    expect(bars[0]?.previousElementSibling?.className).toBe("nd-composer-box");
+    expect(text(bars[0] as HTMLElement)).toContain("コンテキスト 252k");
     world.session = { ...session, status: { ...status, workspace: { repository: "web", branch: "run/7" } } };
     await advance(2000);
     expect(text(head)).toContain("web・run/7");
     expect(text(head)).not.toContain("feature/log");
   });
 
-  it("「過去の会話」は、同じ場所の終わった会話だけを、新しい順に出す", async () => {
-    const ended = { state: { kind: "ended", at: "2026-01-01T00:00:00.000Z" } };
-    const world = worldOf({
-      main: chunks([human(1)], 1),
-      others: [
-        sessionRow({ session_id: "old-1", name: "古い会話", last_chunk_at: "2026-01-01T00:00:00.000Z", ...ended }),
-        sessionRow({ session_id: "old-2", name: "新しい会話", ...ended }),
-        sessionRow({ session_id: "live", name: "動いている会話", state: { kind: "waiting", at: "2026-01-01T00:00:00.000Z" } }),
-        sessionRow({ session_id: "elsewhere", container_id: "dev-1", name: "別の場所の会話", ...ended }),
-      ],
-    });
-    const { host } = await open(world);
-    click(buttonNamed(host, "過去の会話"));
-    await advance(0);
-    const links = [...host.querySelectorAll(".nd-local-actions a")];
-    expect(links.map((a) => a.querySelector("span")?.textContent)).toEqual(["新しい会話", "古い会話"]);
-    expect(links[0]?.getAttribute("href")).toBe(`/m/${MACHINE}/c/host/sessions/old-2`);
+  // NOTE: 現状固定（#801 のリファクタリングの前に、見出しの置き場の行を固定する）。根拠は仕様でなく今の出力。時刻の文は伏せて比べる
+  // 会話のタイトルを外した（#1328）ので、名前の無い会話の見出しは作業フォルダの名前になり、置き場の行に作業フォルダの名前を重ねて出さない
+  it("見出しの置き場の行に、マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻を出す（現状固定）", async () => {
+    const noteOf = (host: HTMLElement): string => {
+      const note = host.querySelector<HTMLElement>(".nd-local-head > p.nd-note")!.cloneNode(true) as HTMLElement;
+      for (const time of note.querySelectorAll("time")) time.textContent = "<time>";
+      return note.textContent ?? "";
+    };
+    const plain = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow() }));
+    const plainNote = noteOf(plain.host);
+    unmountAll();
+    const stale = { kind: "waiting", at: "2026-01-01T00:00:00.000Z" };
+    const status = { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7", folder: "apps/web" } };
+    const busy = await open(
+      worldOf({
+        main: chunks([human(1)], 1),
+        machine: machineRow({ state: "offline" }),
+        session: sessionRow({ name: "web", place: { name: "dev-box" }, last_chunk_at: null, state: stale, status }),
+      }),
+    );
+    const busyNote = noteOf(busy.host);
+    unmountAll();
+    const unnamed = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ place: { name: null }, container_id: "dev-container-a1b2c3" }) }));
+    expect([plainNote, busyNote, noteOf(unnamed.host)]).toEqual([
+      "acme-pc › dev-0 ・ 最終受信 <time>",
+      "acme-pc › dev-box ・ web・run/7 ・ 状態を確認した時刻 <time>",
+      "acme-pc › dev-containe ・ 最終受信 <time>",
+    ]);
   });
 
-  it("「ターミナル」は、つなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
+  it("見出しの右には「⋯」と補助パネルの開閉だけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルへの接続が入る（#1197）", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
-    click(buttonNamed(host, "ターミナル"));
-    expect(text(host.querySelector(".nd-local-actions")!)).toContain("claude --resume organizer-1");
+    const actions = host.querySelector<HTMLElement>(".nd-local-actions")!;
+    expect([...actions.querySelectorAll(":scope > * > button, :scope > button")].map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["acme-organizer の操作", "補助パネル"]);
+    expect(buttonNamed(host, "過去の会話")).toBeUndefined();
+    expect(buttonNamed(host, "名前")).toBeUndefined();
+    click(buttonNamed(host, "⋯"));
+    const menu = text(actions.querySelector(".nd-menu-panel")!);
+    expect(menu).toContain("内部の行と思考を表示");
+    expect(buttonNamed(actions, "ターミナルに接続")).toBeDefined();
+    // コマンドと説明は、メニューの中に広げない（#1496）
+    expect(menu).not.toContain("claude --resume");
+    // フロントから始めていないセッションは名前を変えられないので、見出しの名前は押せる所にならない
+    expect(host.querySelector("h1")?.textContent).toBe("acme-organizer");
+    expect(host.querySelector("h1 button")).toBeNull();
+  });
+
+  it("「⋯」の「ターミナルに接続」は、ダイアログにつなぐコマンドを出す。フロントが作ったコンテナでは、中の端末につなぐ", async () => {
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
+    click(buttonNamed(host, "⋯"));
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = host.querySelector("dialog")!;
+    expect(text(dialog)).toContain("claude --resume organizer-1");
+    // フロントが作ったものでないコンテナの会話には、シェルを開くコマンドも見出しも出さない（#1518）
+    expect(dialog.querySelectorAll("pre")).toHaveLength(1);
+    expect(dialog.querySelector("h3")).toBeNull();
+    expect(dialog.querySelector('[data-part="terminal-shell"]')).toBeNull();
+    expect(buttonNamed(dialog, "コピー")?.getAttribute("aria-label")).toBe("コマンドをコピー");
+    click(buttonNamed(dialog, "閉じる"));
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(shellCommand("dev-0", { repository: "acme/acme-app" })).toBeNull();
+    expect(shellCommand("ses_01935b4e-7c2a-7d10-8f3e-00000000e401", null)).toBeNull();
     expect(connectCommand({ container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401", session_id: "a" })).toEqual({
-      command: "docker exec -it nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
+      command: "docker exec -it -e TERM=xterm-256color nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
       attach: true,
     });
   });
@@ -351,10 +484,24 @@ describe("LocalSession", () => {
     expect(text(host)).not.toContain("読むだけです");
   });
 
-  it("ハートビートが途絶えたマシンで「つながっていません」の添え書きが出る", async () => {
-    const { host } = await open(worldOf({ main: chunks([human(1)], 1), machine: machineRow({ state: "offline" }) }));
-    expect(text(host)).toContain("PC に接続できません");
-    expect(text(host)).toContain("止まったとは限りません");
+  it("PC の知らせを会話の本文に出さず、見ている PC と、入力欄の上の 1 行がオフラインを言うかを枠へ伝える（#2224）", async () => {
+    const watchedBy = async (session: Row) => {
+      const watch = vi.fn();
+      const client = clientOf(worldOf({ main: chunks([human(1)], 1), session: sessionRow(session), machine: machineRow({ state: "offline", collector_state: "docker_unavailable" }) }));
+      const { host } = render(
+        <WatchMachineContext value={watch}>
+          <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+        </WatchMachineContext>,
+      );
+      for (let i = 0; i < 6; i++) await advance(0);
+      expect(host.querySelector("[data-notice]")).toBeNull();
+      expect(text(host)).not.toContain("PC に接続できません");
+      unmountAll();
+      return watch.mock.lastCall;
+    };
+    // 状態を送らない版の会話には、上の 1 行が出ない
+    expect(await watchedBy({})).toEqual([MACHINE, false]);
+    expect(await watchedBy({ state: { kind: "working", at: "2026-01-02T00:00:00.000Z" } })).toEqual([MACHINE, true]);
   });
 
   it("登録を解除した後（404）は見つからない表示になり、読み出しを止める", async () => {
@@ -364,6 +511,20 @@ describe("LocalSession", () => {
     const before = world.calls.length;
     await advance(6000);
     expect(world.calls.length).toBe(before);
+  });
+
+  it("コンテナの ID の形でない URL（PC のシェルの会話の host）は、端末に残した会話も出さずに見つからない表示にし、端末の写しを消す", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const { device, stored } = deviceOf();
+    const target = `${MACHINE}/host/organizer-1`;
+    stored.set(`local-sessions:${target}`, { machine: machineRow(), session: sessionRow(), agents: [] });
+    stored.set(`local-messages:${target}`, { items: chunks([human(1)], 1), older: false });
+    const { host } = render(<LocalSession client={clientOf(world)} io={io(true, device)} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    await advance(3000);
+    expect(host.querySelector('[data-state="notFound"]')).not.toBeNull();
+    expect(world.calls).toEqual([]);
+    expect(text(host)).not.toContain("発言 1");
+    expect(stored.get(`local-messages:${target}`)).toEqual({ items: [], older: false });
   });
 
   it("セッションの行が一覧に無ければ見つからない表示", async () => {
@@ -376,7 +537,7 @@ describe("LocalSession", () => {
     const flaky = clientOf(world);
     let down = false;
     const client = { call: async (...args: Parameters<typeof flaky.call>) => (down ? { kind: "network", owner: SESSION } : flaky.call(...args)) } as unknown as RouteClient<"R17">;
-    const { host } = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="host" sessionId="organizer-1" />);
+    const { host } = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
     await advance(0);
     await advance(0);
     expect(text(host)).toContain("発言 1");
@@ -395,16 +556,71 @@ describe("LocalSession", () => {
     expect(text(host)).toContain("まだ発言がありません");
   });
 
-  it("末尾の 1 ページから出て、「古い分を読む」で前に足される", async () => {
+  it("開いたときは、最新の 20 チャンクだけを読む", async () => {
     const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
     const { host } = await open(world);
-    expect(text(host)).not.toContain("発言 29");
+    const firstRead = world.calls.find((c) => c.name === "local_messages.list");
+    expect(firstRead?.item).toMatchObject({ direction: "older", limit: 20 });
+    // 読んだ最初のチャンクの行は、前のチャンクが無いと行の始まりと分からないので出ない
+    expect(text(host)).toContain("発言 61");
+    expect(text(host)).not.toContain("発言 59");
+  });
+
+  it("末尾の 1 ページから出て、「古い分を読む」で、その前の 20 チャンクが前に足される", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    expect(text(host)).not.toContain("発言 59");
     click(buttonNamed(host, "以前のメッセージを読み込む"));
     await advance(0);
     await advance(0);
-    expect(text(host)).toContain("発言 29");
+    expect(text(host)).toContain("発言 41");
+    expect(text(host)).not.toContain("発言 39");
     const older = world.calls.filter((c) => c.name === "local_messages.list").at(-1);
-    expect(older?.item).toMatchObject({ direction: "older", cursor: "130" });
+    expect(older?.item).toMatchObject({ direction: "older", cursor: "160", limit: 20 });
+  });
+
+  it("流れの上端が見えている高さの 2 倍より近づくと、押さなくても古い分を読み足す。離れている間は読まない", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    await advance(400);
+    const flow = host.querySelector("ol")!;
+    const olderReads = () => world.calls.filter((c) => c.name === "local_messages.list" && c.item["direction"] === "older").length;
+    const reads = olderReads();
+    // 上端が画面の 3 つ分より上にある（jsdom は寸法を持たないので、位置を作り物にする）
+    const rect = vi.spyOn(flow, "getBoundingClientRect").mockReturnValue({ top: -window.innerHeight * 3, bottom: window.innerHeight, height: window.innerHeight * 4 } as DOMRect);
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await advance(0);
+    expect(olderReads()).toBe(reads);
+    // 上へ送り、上端が画面の 1 つ分の上まで近づいた
+    rect.mockReturnValue({ top: -window.innerHeight, bottom: window.innerHeight * 3, height: window.innerHeight * 4 } as DOMRect);
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await advance(0);
+    await advance(0);
+    expect(text(host)).toContain("発言 41");
+    const older = world.calls.filter((c) => c.name === "local_messages.list").find((c) => c.item["cursor"] === "160");
+    expect(older?.item).toMatchObject({ direction: "older", limit: 20 });
+  });
+
+  it("読み足せなかったときは、上端の近くで送り続けても頼み直さない", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    await advance(400);
+    world.olderFails = true;
+    const flow = host.querySelector("ol")!;
+    vi.spyOn(flow, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: window.innerHeight, height: window.innerHeight } as DOMRect);
+    const olderReads = () => world.calls.filter((c) => c.name === "local_messages.list" && c.item["cursor"] !== undefined).length;
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await advance(0);
+    }
+    expect(text(host)).toContain("以前のメッセージを読み込めませんでした");
+    expect(olderReads()).toBe(1);
   });
 
   it("末尾に付いていないときは送らず、「新しい発言 N 件」が出て、押すと消える", async () => {
@@ -523,8 +739,8 @@ describe("LocalSession", () => {
     const world = worldOf({ main: chunks([human(1), human(2)], 10) });
     await open(world, true, device);
     await advance(0);
-    // 次に最初の画面（R2）を開いたときに出す会話
-    expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "host", session_id: "organizer-1" }]]);
+    // 次に最初のページ（R2）を開いたときに出す会話
+    expect(remembered).toEqual([["last-conversation", { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" }]]);
     unmountAll();
     await advance(0);
 
@@ -609,19 +825,20 @@ function Harness({ probe, sessionKey, createWorker }: { probe: Probe; sessionKey
 
 const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", generation: 0, startOffset: offset, length: encoder.encode(`${line}\n`).length, body: encoder.encode(`${line}\n`), gapReason: null });
 
-describe("手元の問いに画面から答える（#400）", () => {
+describe("手元の問いにフロントから答える（#400）", () => {
   const INPUT = {
     questions: [
       { question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A", description: "速い方。#108 を見る" }, { label: "案 B", description: "", preview: "見本の 1 行目" }] },
-      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "画面" }, { label: "文書" }] },
+      { question: "対象は", header: "対象", multiSelect: true, options: [{ label: "API" }, { label: "フロント" }, { label: "文書" }] },
     ],
   };
   const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
   const asked = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT }] } });
   const answeredLine = JSON.stringify({ type: "user", uuid: "u-2", timestamp: "2026-01-02T00:00:01.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_q", content: "案 B" }] } });
   const asking = (over: Row = {}): World => worldOf({ main: chunks([asked], 1000), session: sessionRow({ open_questions: [QUESTION], ...over }) });
-  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice")].find((l) => l.textContent === label)?.querySelector("input");
+  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice-item label")].find((l) => l.textContent === label)?.querySelector("input");
   const texts = (host: HTMLElement) => host.querySelectorAll('.nd-question-card .nd-field input');
+  const step = (host: HTMLElement) => host.querySelector('[data-part="question-step"]')?.textContent;
   // 送信中の記録のロックの名前は、時計と関係なく解ける要約値（crypto.subtle）で決まるので、本物の時間でも待つ
   const press = async (host: HTMLElement, name: string) => {
     click(buttonNamed(host, name));
@@ -637,14 +854,43 @@ describe("手元の問いに画面から答える（#400）", () => {
   const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
   const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
 
-  it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {
+  it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と、答える場所と、PC で打つコマンドを出す。見出しも帯も回答待ちと出さない。許すと欄が出る（#794・#952）", async () => {
+    const at = new Date(Date.now()).toISOString();
+    const world = asking({ state: { kind: "asking", at } });
+    world.machine = machineRow({ dev_container_input: false });
+    const { host } = await openWith(world);
+    expect(host.textContent).toContain("どちらにしますか");
+    expect(host.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("dev-containers input on");
+    expect(host.querySelector(".nd-composer")).toBeNull();
+    expect(option(host, "案 A")).toBeFalsy();
+    expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    expect(host.querySelector('[data-part="answer-place"]')?.textContent).toBe("回答は PC のターミナルで行います");
+    expect(host.querySelector(".nd-local-top")!.textContent).not.toContain("要対応");
+    expect(host.querySelector(".nd-activity, [data-activity]")).toBeNull();
+    world.machine = machineRow();
+    await advance(2000);
+    expect(host.querySelector('[data-part="dev-container-input"]')).toBeNull();
+    expect(host.querySelector(".nd-composer")).not.toBeNull();
+    expect(option(host, "案 A")).toBeTruthy();
+    expect(host.querySelector('[data-part="answer-place"]')).toBeNull();
+    expect(host.querySelector(".nd-local-top")!.textContent).toContain("要対応");
+  });
+
+  it("開いている問いのカードに選択肢と答える欄が 1 問ずつ出て、選んで送ると、問いの順の答えが手元へ渡す前として出る（#1811）", async () => {
     const world = asking();
     const { host } = await openWith(world);
+    expect(step(host)).toBe("1 / 2");
+    expect(option(host, "API")).toBeUndefined();
+    expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    expect(buttonNamed(host, "1 つ戻る")).toBeUndefined();
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    expect(step(host)).toBe("2 / 2");
+    expect(option(host, "案 A")).toBeUndefined();
     click(option(host, "文書"));
     click(option(host, "API"));
     await press(host, "回答を送信");
-    expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
+    expect(sent(world)).toMatchObject([{ machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1", question_id: QUESTION, answers: ["案 A", "API, 文書"] }]);
     expect(host.textContent).toContain("PC への送信待ち");
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
@@ -671,7 +917,9 @@ describe("手元の問いに画面から答える（#400）", () => {
     await advance(0);
     expect(box?.value).toBe("「どちらにしますか」について質問です。");
     expect(document.activeElement).toBe(box);
-    click(asks()[1]);
+    click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    click(asks()[0]);
     await advance(0);
     expect(box?.value).toBe("「どちらにしますか」について質問です。\n「対象は」について質問です。");
     expect(sent(world)).toEqual([]);
@@ -686,19 +934,75 @@ describe("手元の問いに画面から答える（#400）", () => {
     click(option(host, "案 B"));
     expect((texts(host)[0] as HTMLInputElement).value).toBe("");
     typeInto(texts(host)[0], "別の案");
-    click(option(host, "画面"));
-    typeInto(texts(host)[1], "設定");
+    click(buttonNamed(host, "次へ"));
+    click(option(host, "フロント"));
+    typeInto(texts(host)[0], "設定");
     await press(host, "回答を送信");
-    expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "画面, 設定"]]);
+    expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "フロント, 設定"]]);
   });
 
-  it("答えていない問いが残れば送らずに文言を出す", async () => {
+  it("答えていない問いからは次へ進まずに文言を出し、答えると消えて進む", async () => {
     const world = asking();
     const { host } = await openWith(world);
+    click(buttonNamed(host, "次へ"));
+    expect(host.textContent).toContain("どの質問にも回答してください");
+    expect(step(host)).toBe("1 / 2");
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    expect(step(host)).toBe("2 / 2");
+    expect(host.textContent).not.toContain("どの質問にも回答してください");
     await press(host, "回答を送信");
     expect(host.textContent).toContain("どの質問にも回答してください");
     expect(sent(world)).toEqual([]);
+  });
+
+  it("「1 つ戻る」で前の問いの答えを直せ、後の問いの答えも残ったまま、全部の答えを 1 回で送る（#1811）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    click(option(host, "文書"));
+    click(buttonNamed(host, "1 つ戻る"));
+    expect(step(host)).toBe("1 / 2");
+    expect(option(host, "案 A")?.checked).toBe(true);
+    click(option(host, "案 B"));
+    click(buttonNamed(host, "次へ"));
+    expect(option(host, "文書")?.checked).toBe(true);
+    await press(host, "回答を送信");
+    expect(sent(world).map((item) => item["answers"])).toEqual([["案 B", "文書"]]);
+  });
+
+  it("「おまかせ」は選んだ答えと書いた答えと一緒に選べず、AI が決めたものと分かる文で渡る（#1811）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(option(host, "おまかせ"));
+    expect(option(host, "案 A")?.checked).toBe(false);
+    click(buttonNamed(host, "次へ"));
+    click(option(host, "API"));
+    typeInto(texts(host)[0], "設定");
+    click(option(host, "おまかせ"));
+    expect(option(host, "API")?.checked).toBe(false);
+    expect((texts(host)[0] as HTMLInputElement).value).toBe("");
+    click(option(host, "文書"));
+    expect(option(host, "おまかせ")?.checked).toBe(false);
+    click(option(host, "おまかせ"));
+    await press(host, "回答を送信");
+    const delegated = "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）";
+    expect(sent(world).map((item) => item["answers"])).toEqual([[delegated, delegated]]);
+  });
+
+  it("問いが 1 つなら、番号も「次へ」も出さずにそのまま送れる", async () => {
+    const single = { questions: [INPUT.questions[0]] };
+    const id = `${localQuestionDigest(localQuestionsOf(single))}-1767000000000`;
+    const line = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: single }] } });
+    const world = worldOf({ main: chunks([line], 1000), session: sessionRow({ open_questions: [id] }) });
+    const { host } = await openWith(world);
+    expect(step(host)).toBeUndefined();
+    expect(buttonNamed(host, "次へ")).toBeUndefined();
+    click(option(host, "案 B"));
+    await press(host, "回答を送信");
+    expect(sent(world)).toMatchObject([{ question_id: id, answers: ["案 B"] }]);
   });
 
   it("渡す前の答えを取り下げると、もう一度答えられる", async () => {
@@ -706,14 +1010,56 @@ describe("手元の問いに画面から答える（#400）", () => {
     world.inputs = [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: QUESTION, answers: ["案 A", "API"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" }];
     const { host } = await openWith(world);
     await press(host, "取り下げる");
-    expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
-    expect(buttonNamed(host, "回答を送信")).toBeDefined();
+    // 呼び出しの前に実時間で終わる処理（要約値の計算）があるので、決めた時間でなく、届いたことを待つ
+    const withdrawn = () => world.calls.find((c) => c.name === "local_inputs.withdraw");
+    for (let i = 0; i < 500 && withdrawn() === undefined; i += 1) {
+      await act(() => new Promise<void>((resolve) => void realTimeout(resolve, 2)));
+      await advance(0);
+    }
+    expect(withdrawn()?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
+    expect(option(host, "案 A")).toBeDefined();
+    expect(step(host)).toBe("1 / 2");
+  });
+
+  describe("書きかけを残す（#1040）", () => {
+    const openAs = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, SESSION.userId);
+
+    it("選びと書いた答えは、ページが外れて戻っても残る", async () => {
+      const world = asking();
+      const first = await openAs(world);
+      click(option(first.host, "案 B"));
+      click(buttonNamed(first.host, "次へ"));
+      typeInto(texts(first.host)[0]!, "補足");
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(option(host, "案 B")?.checked).toBe(true);
+      click(buttonNamed(host, "次へ"));
+      expect((texts(host)[0] as HTMLInputElement).value).toBe("補足");
+    });
+
+    it("送った答えを取り下げて欄が戻っても、送る前の選びは出ない", async () => {
+      const world = asking();
+      const first = await openAs(world);
+      click(option(first.host, "案 A"));
+      click(buttonNamed(first.host, "次へ"));
+      click(option(first.host, "API"));
+      await press(first.host, "回答を送信");
+      expect(sent(world)).toHaveLength(1);
+      world.inputs = world.inputs.map((input) => ({ ...input, state: "withdrawn" }));
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(option(host, "案 A")?.checked).toBe(false);
+      click(option(host, "案 A"));
+      click(buttonNamed(host, "次へ"));
+      expect(option(host, "API")?.checked).toBe(false);
+    });
   });
 
   it("手元の端末で先に答えると、答える欄が消える。押すのが間に合っても、閉じたことを言って受け付けない", async () => {
     const world = asking();
     const { host } = await openWith(world);
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
     click(option(host, "API"));
     world.session = sessionRow({ open_questions: [] });
     await press(host, "回答を送信");
@@ -732,6 +1078,7 @@ describe("手元の問いに画面から答える（#400）", () => {
       const { host } = await openWith(world);
       expect(host.textContent).toContain("どちらにしますか");
       expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+      expect(buttonNamed(host, "次へ")).toBeUndefined();
       unmountAll();
     }
   });
@@ -751,20 +1098,109 @@ describe("会話の文", () => {
   };
   const textarea = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
   const inputOf = (n: number, state: string, answers = [`文 ${n}`]): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, question_id: null, answers, state, created_at: "2026-01-02T00:00:00.000Z" });
+  const enter = (host: HTMLElement) => act(() => void textarea(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
   const shown = (host: HTMLElement) => [...host.querySelectorAll("[data-message]")].map((m) => [m.querySelector(".nd-plain")?.textContent, m.getAttribute("data-message")]);
+  // 会話の流れに出た、送った文の行の文と状態
+  const rows = (host: HTMLElement) =>
+    [...host.querySelectorAll('[data-part="sent-state"]')].map((state) => [state.closest("article")?.querySelector(".nd-unit-body")?.textContent?.replace("フロントから送信したメッセージ", ""), state.querySelector(".nd-badge")?.textContent?.slice(1)]);
+  // フロントから送った文が、会話ログに載った行（待つ hook が渡した形）
+  const screenLine = (text: string) => {
+    const content = `<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
+    return JSON.stringify({ type: "user", uuid: `s-${text}`, timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
+  };
 
-  it("送ると欄が空になり、待っていることが出て、渡ると渡したことが出る", async () => {
+  it("押した時点で欄が空になり、末尾に送信中の行が出る。PC が受け取ると送った、会話ログに載ると読んだと、同じ行のまま状態だけが変わる（#1044）", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
     typeInto(textarea(host), "テストも足して");
-    await press(host, "送る");
-    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "host", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
+    click(buttonNamed(host, "送る"));
+    // 確定を待たずに、欄を空にして行を出す
     expect(textarea(host)?.value).toBe("");
-    expect(shown(host)).toEqual([["テストも足して", "pending"]]);
-    expect(host.textContent).toContain("PC への送信待ち");
+    expect(rows(host)).toEqual([["テストも足して", "送信中"]]);
+    const row = host.querySelector('[data-part="sent-state"]')?.closest("li");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1", question_id: null, answers: ["テストも足して"] }]);
+    expect(rows(host)).toEqual([["テストも足して", "送信中"]]);
+    // 送るたびの知らせは出さない
+    expect(host.textContent).not.toContain("メッセージを送信しました");
+    world.inputs = world.inputs.map((input) => ({ ...input, state: "claimed" }));
+    await advance(2000);
+    expect(rows(host)).toEqual([["テストも足して", "送りました"]]);
     world.inputs = world.inputs.map((input) => ({ ...input, state: "delivered" }));
     await advance(2000);
-    expect(host.textContent).toContain("PC の Claude Code へ渡しました");
+    expect(rows(host)).toEqual([["テストも足して", "Claude が読みました"]]);
+    world.main = [...world.main, ...chunks([screenLine("テストも足して")], 1001, encoder.encode(`${human(1)}\n`).length)];
+    await advance(2000);
+    expect(rows(host)).toEqual([["テストも足して", "Claude が読みました"]]);
+    expect(text(host).split("テストも足して").length - 1).toBe(1);
+    expect(host.querySelector('[data-part="sent-state"]')?.closest("li")).toBe(row);
+  });
+
+  it("Claude Code が会話ログで <status> を <\\status> に書き換えても、送った文の行は 1 つだけで、打ったとおりの文を出す（#1418）", async () => {
+    const typed = "「流し始めました: <status>」の形で答えて";
+    // 裏で待つ hook が渡した文を、Claude Code が知らせに包んで書いた行
+    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n「流し始めました: <\\status>」の形で答えて\n</system-reminder>';
+    const logged = JSON.stringify({ type: "user", uuid: "s-1418", timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
+    const world = worldOf({ main: chunks([human(1), logged], 1000), inputs: [inputOf(1, "delivered", [typed])] });
+    const { host } = await openWith(world);
+    expect(rows(host)).toEqual([[typed, "Claude が読みました"]]);
+    expect(text(host)).not.toContain("<\\status>");
+    expect(text(host).split(typed).length - 1).toBe(1);
+  });
+
+  it("送れなかったときは、欄に文を戻し、理由を出す（#1044）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), createRejected: "question_closed" });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "届かない文");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create")).toHaveLength(1);
+    expect(textarea(host)?.value).toBe("届かない文");
+    expect(rows(host)).toEqual([]);
+    expect(host.querySelector('.nd-dock-line[data-part="note"][role="alert"]')?.textContent).not.toBe("");
+  });
+
+  describe("画像を添えて送る（#1045）", () => {
+    const openWithImage = async (received: boolean) => {
+      vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+      Object.assign(URL, { createObjectURL: () => "blob:example", revokeObjectURL: () => {} });
+      const world = worldOf({ main: chunks([human(1)], 1000), machine: machineRow({ input_images: true }) });
+      const posted: { url: string; form: [string, unknown][] }[] = [];
+      const postForm = async (url: string, form: FormData) => {
+        posted.push({ url, form: [...form.entries()] });
+        return received;
+      };
+      const view = render(<LocalSession client={clientOf(world)} io={{ ...io(true, { ...deviceOf().device, records } as unknown as ScreenDevice), postForm }} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" self={null} />);
+      await advance(0);
+      await advance(0);
+      const file = new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" });
+      act(() => void textarea(view.host)!.dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [file], getData: () => "" } })));
+      await press(view.host, "画像を添える");
+      typeInto(textarea(view.host), "これを見て");
+      await press(view.host, "送る");
+      return { world, posted, file, host: view.host };
+    };
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("画像を送り先へ直に送り終えてから、画像の ID を付けて文を作る", async () => {
+      const { world, posted, file, host } = await openWithImage(true);
+      const ids = { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" };
+      expect(world.calls.filter((c) => c.name === "local_input_images.create").map((c) => c.item)).toMatchObject([
+        { ...ids, images: [{ type: "image/png", bytes: 3, sha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81" }] },
+      ]);
+      // S3 は file より後の欄を読まないので、file を最後に入れる
+      expect(posted).toEqual([{ url: "https://amzn-s3-demo-bucket.example.com/", form: [["key", "k-0"], ["file", file]] }]);
+      expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ ...ids, question_id: null, answers: ["これを見て"], images: ["img_01935b4e-7c2a-7d10-8f3e-000000000000"] }]);
+      expect(rows(host)).toEqual([["これを見て画像 1", "送信中"]]);
+    });
+
+    it("画像を送れなければ文を作らず、理由を出して、文と画像を欄へ戻す", async () => {
+      const { world, host } = await openWithImage(false);
+      expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+      expect(textarea(host)?.value).toBe("これを見て");
+      expect(host.querySelectorAll(".nd-attached-images li")).toHaveLength(1);
+      expect(host.querySelector('.nd-composer [role="alert"]')?.textContent).toContain("画像を送れませんでした");
+      expect(rows(host)).toEqual([]);
+    });
   });
 
   it("別のマシンに同じ置き場と ID の会話があっても、読む・送る・端末に残すのどれも、開いているマシンだけに行う（#403）", async () => {
@@ -776,17 +1212,17 @@ describe("会話の文", () => {
       [other]: worldOf({ main: chunks([human(2)], 1), session: sessionRow({ machine_id: other }), machine: machineRow({ machine_id: other, name: "other-pc" }) }),
     };
     const show = (machineId: string, online = true) => (
-      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "host", sessionId: "organizer-1" }} frame={FRAME} {...({} as Pick<RouteScreenProps<"R17">, "role" | "self">)} />
+      <LocalSessionScreen client={online ? clientOf(worlds[machineId]!) : OFFLINE} io={io(online, withRecords)} params={{ machineId, containerId: "dev-0", sessionId: "organizer-1" }} frame={FRAME} {...({} as Pick<RouteScreenProps<"R17">, "role" | "self">)} />
     );
     const view = render(show(MACHINE));
     await advance(0);
     await advance(0);
     typeInto(textarea(view.host), "1 台目への書きかけ");
-    // 同じ画面のまま、URL のマシンだけが変わる
+    // 同じページのまま、URL のマシンだけが変わる
     view.rerender(show(other));
     await advance(0);
     await advance(0);
-    expect(text(view.host)).toContain("other-pc › ホスト");
+    expect(text(view.host)).toContain("other-pc › dev-0");
     expect(text(view.host)).toContain("発言 2");
     expect(text(view.host)).not.toContain("発言 1");
     expect(textarea(view.host)?.value).toBe("");
@@ -798,7 +1234,7 @@ describe("会話の文", () => {
     expect(new Set(scoped.map((c) => c.item["machine_id"]))).toEqual(new Set([other]));
     unmountAll();
     await advance(0);
-    expect([...stored.keys()].filter((key) => key.startsWith("local-messages:")).sort()).toEqual([MACHINE, other].map((id) => `local-messages:${id}/host/organizer-1`));
+    expect([...stored.keys()].filter((key) => key.startsWith("local-messages:")).sort()).toEqual([MACHINE, other].map((id) => `local-messages:${id}/dev-0/organizer-1`));
     const offline = render(show(MACHINE, false));
     await advance(0);
     await advance(0);
@@ -806,28 +1242,128 @@ describe("会話の文", () => {
     expect(text(offline.host)).not.toContain("発言 2");
   });
 
-  it("開き直しても前に送った文が出て、渡す前なら取り下げられる。渡し始めた文には取り下げるボタンが無い", async () => {
+  describe("書きかけを残す（#1040）", () => {
+    const openAs = (world: World, self: string | null = SESSION.userId) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice, self);
+
+    it("書きかけの文は、会話のページが外れて戻っても欄に残る", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "書きかけの文");
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(textarea(host)?.value).toBe("書きかけの文");
+    });
+
+    it("会話を替えると、それぞれの会話の書きかけが出る", async () => {
+      const worlds: Record<string, World> = {
+        "organizer-1": worldOf({ main: chunks([human(1)], 1000) }),
+        "organizer-2": worldOf({ main: chunks([human(2)], 1000), session: sessionRow({ session_id: "organizer-2" }) }),
+      };
+      const withRecords = { ...deviceOf().device, records } as unknown as ScreenDevice;
+      const show = (sessionId: string) => (
+        <LocalSessionScreen client={clientOf(worlds[sessionId]!)} io={io(true, withRecords)} params={{ machineId: MACHINE, containerId: "dev-0", sessionId }} frame={FRAME} self={SESSION.userId} {...({} as Pick<RouteScreenProps<"R17">, "role">)} />
+      );
+      const view = render(show("organizer-1"));
+      await advance(0);
+      await advance(0);
+      typeInto(textarea(view.host), "1 つ目の会話へ");
+      view.rerender(show("organizer-2"));
+      await advance(0);
+      await advance(0);
+      expect(text(view.host)).toContain("発言 2");
+      expect(textarea(view.host)?.value).toBe("");
+      typeInto(textarea(view.host), "2 つ目の会話へ");
+      view.rerender(show("organizer-1"));
+      await advance(0);
+      await advance(0);
+      expect(textarea(view.host)?.value).toBe("1 つ目の会話へ");
+      view.rerender(show("organizer-2"));
+      await advance(0);
+      await advance(0);
+      expect(textarea(view.host)?.value).toBe("2 つ目の会話へ");
+    });
+
+    it("送った文は、ページが外れて戻っても欄に残らない", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "送る文");
+      await press(first.host, "送る");
+      expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(true);
+      unmountAll();
+      const { host } = await openAs(world);
+      expect(textarea(host)?.value).toBe("");
+    });
+
+    it("ほかの利用者でサインインし直したタブでは、前の人の書きかけを出さない", async () => {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const first = await openAs(world);
+      typeInto(textarea(first.host), "前の人の書きかけ");
+      unmountAll();
+      const other = await openAs(world, "usr_example-b");
+      expect(textarea(other.host)?.value).toBe("");
+      unmountAll();
+      // 次の人が開いた時点で消えるので、前の人に戻っても出ない
+      const again = await openAs(world);
+      expect(textarea(again.host)?.value).toBe("");
+    });
+  });
+
+  it("開き直しても前に送った文が出て、渡す前なら取り下げて欄へ戻せる。渡し始めた文は取り下げられない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "delivered"), inputOf(2, "failed"), inputOf(3, "pending")] });
     const { host } = await openWith(world);
     expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "pending"]]);
-    await press(host, "取り下げる");
+    await press(host, "送信を取り下げる");
+    expect(textarea(host)?.value).toBe("文 3");
     expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: inputOf(3, "")["input_id"] });
     expect(shown(host)).toEqual([["文 2", "failed"]]);
     world.inputs = [inputOf(4, "claimed")];
     unmountAll();
     const again = await openWith(world);
-    expect(shown(again.host)).toEqual([["文 4", "claimed"]]);
-    expect(buttonNamed(again.host, "取り下げる")).toBeUndefined();
+    expect(rows(again.host)).toEqual([["文 4", "送りました"]]);
+    expect(buttonNamed(again.host, "送信を取り下げる")).toBeUndefined();
   });
 
-  it("処理の途中では、送った文がいつ渡るかを欄の下に出し、停止中は欄を出さずに再開を案内する", async () => {
+  it("渡せなかった文は、届いていないと確かかで文言を分け、書きかけの後ろへ戻すか消せる。停止中は消すだけを出す（#849）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [{ ...inputOf(1, "failed"), failure: "not_delivered" }, { ...inputOf(2, "failed"), failure: "unconfirmed" }, inputOf(3, "failed")] });
+    const { host } = await openWith(world);
+    const labels = () => [...host.querySelectorAll("[data-message] .nd-badge")].map((badge) => badge.textContent?.includes("Claude に届いていません"));
+    expect(labels()).toEqual([true, false, false]);
+    typeInto(textarea(host), "書きかけ");
+    await press(host, "もう一度送る");
+    expect(textarea(host)?.value).toBe("書きかけ\n文 1");
+    expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "failed"]]);
+    await press(host, "消す");
+    expect(shown(host)).toEqual([["文 3", "failed"]]);
+    // 人が送るまで、同じ文を送らない
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+    world.session = sessionRow({ place_state: "stopped" });
+    await advance(2000);
+    expect(buttonNamed(host, "もう一度送る")).toBeUndefined();
+    await press(host, "消す");
+    expect(shown(host)).toEqual([]);
+  });
+
+  it("停止中も、待っている文を取り下げられる（#849）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ place_state: "stopped" }), inputs: [inputOf(1, "pending")] });
+    const { host } = await openWith(world);
+    await press(host, "送信を取り下げる");
+    expect(shown(host)).toEqual([]);
+    world.session = sessionRow();
+    await advance(2000);
+    expect(textarea(host)?.value).toBe("文 1");
+  });
+
+  it("処理の途中では、区切りで読まれることを欄の中の薄い文に出し、停止中は欄を出さずに再開を案内する", async () => {
     const at = "2026-01-02T00:00:00.000Z";
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("Enter で送信、Shift+Enter で改行します");
+    // ふだんは案内を出さず、送信のキーはボタンの説明で読める
+    expect(host.querySelector(".nd-dock-line, .nd-dock-text")).toBeNull();
+    expect(textarea(host)?.getAttribute("aria-describedby")).toBeNull();
+    expect(buttonNamed(host, "送る")?.title).toBe("Enter で送信・Shift+Enter で改行");
     world.session = sessionRow({ state: { kind: "working", at } });
     await advance(2000);
-    expect(host.querySelector(".nd-composer")?.textContent).toContain("現在の処理が終わると渡されます");
+    expect(textarea(host)?.placeholder).toContain("区切りで読まれます");
     for (const over of [{ state: { kind: "ended", at } }, { place_state: "stopped" }]) {
       world.session = sessionRow(over);
       await advance(2000);
@@ -836,15 +1372,166 @@ describe("会話の文", () => {
     }
   });
 
+  it("目安の時間を過ぎても届かない文があれば、当てはまる理由を、最後の行に 1 つだけ出す（#764・#1044）", async () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "pending"), { ...inputOf(2, "pending"), created_at: "2999-01-01T00:00:00.000Z" }] });
+    const { host } = await openWith(world);
+    const reasons = () => [...host.querySelectorAll('[data-part="sent-state"] .nd-note')].map((p) => p.textContent);
+    const cases: [Row, Row, string, string[]?][] = [
+      [{ kind: "working", at }, {}, "Claude が読むのは、次のツールの切れ目か応答の終わりです"],
+      [{ kind: "waiting", at }, {}, "PC が受け取るのを待っています"],
+      [{ kind: "asking", at }, {}, "質問への回答を待っています", ["q_1"]],
+      // `ndf ask` の質問を待つ間は会話が止まらない（#763）
+      [{ kind: "asking", at }, {}, "回答を待たずに渡します"],
+      [{ kind: "waiting", at, terminal_waiting: true }, {}, "Claude Code が確認の画面で止まっているため、まだ届いていません"],
+      [{ kind: "working", at }, { state: "offline" }, "PC がオフラインです"],
+      [{ kind: "working", at }, { paused: true }, "一時停止しています"],
+    ];
+    for (const [state, machine, expected, open_questions = []] of cases) {
+      world.session = sessionRow({ state, open_questions });
+      world.machine = machineRow(machine);
+      await advance(2000);
+      expect(reasons()).toEqual([expect.stringContaining(expected)]);
+    }
+    world.inputs = [inputOf(1, "delivered")];
+    await advance(2000);
+    expect(reasons()).toEqual([]);
+  });
+
+  // 枠の一覧が、この会話の回答待ちを持っているとき
+  const openWaiting = async (world: World, kinds: readonly BellItem["kind"][]) => {
+    const item = (kind: BellItem["kind"]) =>
+      ({ kind, key: `${kind}:1`, title: null, session: null, machine: "acme-pc", since: null, to: "/", sessionKey: null, place: { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" }, about: { type: kind } }) as unknown as BellItem;
+    const view = render(
+      <SessionFeedContext value={{ ...NO_FEED, bell: kinds.map(item) }}>
+        <LocalSession client={clientOf(world)} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+      </SessionFeedContext>,
+    );
+    await advance(0);
+    await advance(0);
+    return view;
+  };
+  const answerLink = (host: HTMLElement) => host.querySelector('.nd-queue-band [data-group="answer"]');
+  const dockLines = (host: HTMLElement) => [...host.querySelectorAll(".nd-activity, .nd-dock-line, .nd-dock-text")].map((line) => line.getAttribute("data-part") ?? line.getAttribute("data-activity"));
+
+  it("確認の画面で止まった会話は、上の帯の回答待ちで知らせ、入力欄の上には出さない。PC が受け取った文は送ったと出す（#903・#951・#1044）", async () => {
+    const state = { kind: "waiting", at: new Date().toISOString(), terminal_waiting: true };
+    const { host } = await openWaiting(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ state }), inputs: [inputOf(1, "claimed")] }), ["permission"]);
+    expect(answerLink(host)?.textContent).toBe("回答待ち 1");
+    expect(answerLink(host)?.getAttribute("href")).toBe("/approvals?item=permission%3A1");
+    expect(dockLines(host)).toEqual([]);
+    expect(rows(host)).toEqual([["文 1", "送りました"]]);
+    expect(host.textContent).not.toContain("Claude が読みました");
+  });
+
+  it("実行を読めない会話でも、質問と承認の件数を上の帯に足して出し、失敗は数えない。フロントから返信できない会話には出さない（#951）", async () => {
+    const session = sessionRow({ state: { kind: "asking", at: new Date().toISOString() } });
+    const { host } = await openWaiting(worldOf({ main: chunks([human(1)], 1), session }), ["question", "browser", "failure"]);
+    expect(answerLink(host)?.textContent).toBe("回答待ち 2");
+    expect(dockLines(host)).toEqual([]);
+    // 枠の一覧をまだ読めていなくても、会話の状態から出す
+    const early = await open(worldOf({ main: chunks([human(1)], 1), session }));
+    expect(answerLink(early.host)?.getAttribute("href")).toBe("/approvals");
+    const refused = await openWaiting(worldOf({ main: chunks([human(1)], 1), session, machine: machineRow({ dev_container_input: false }) }), ["question"]);
+    expect(answerLink(refused.host)).toBeNull();
+  });
+
+  it("入力欄の上の行は同時に 1 つだけで、送信の失敗・書いている間の知らせ・動いていることの順に出す。送信中の文は会話の末尾の行に出す（#951・#1044）", async () => {
+    const state = { kind: "working", at: new Date().toISOString() };
+    const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ state }), inputs: [inputOf(1, "failed"), inputOf(2, "pending")] });
+    const { host } = await openWaiting(world, ["permission"]);
+    expect(dockLines(host)).toEqual(["sent"]);
+    expect(host.querySelector(".nd-dock-line summary")?.textContent).toContain("文 1");
+    typeInto(textarea(host), "!続けて");
+    expect(dockLines(host)).toEqual(["sent"]);
+    world.inputs = [inputOf(2, "pending")];
+    await advance(2000);
+    expect(dockLines(host)).toEqual(["not-approval"]);
+    expect(host.querySelector('[data-part="not-approval"] a')?.getAttribute("href")).toBe("/approvals?item=permission%3A1");
+    typeInto(textarea(host), "");
+    expect(dockLines(host)).toEqual(["thinking"]);
+    expect(rows(host)).toEqual([["文 2", "送信中"]]);
+    world.inputs = [];
+    await advance(2000);
+    expect(host.querySelector(".nd-sent-messages")).toBeNull();
+    expect(rows(host)).toEqual([]);
+  });
+
+  const keydown = (host: HTMLElement, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    act(() => void textarea(host)!.dispatchEvent(event));
+    return event;
+  };
+
+  it("PC では Enter で送り、Shift+Enter では送らずに改行を入れさせる（#1164）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "1 行目");
+    expect(keydown(host, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(textarea(host)?.value).toBe("1 行目");
+    expect(keydown(host, {}).defaultPrevented).toBe(true);
+    expect(textarea(host)?.value).toBe("");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目"] }]);
+  });
+
+  it("タッチの端末では、Enter で送らずに改行を入れさせ、キーボードの Enter を「改行」と出す。送るのはボタンだけ（#1164）", async () => {
+    // jsdom は matchMedia を持たないので、タッチの端末の条件に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(pointer: coarse) and (hover: none)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const { host } = await openWith(world);
+      expect(textarea(host)?.getAttribute("enterkeyhint")).toBe("enter");
+      typeInto(textarea(host), "1 行目");
+      expect(keydown(host, {}).defaultPrevented).toBe(false);
+      expect(textarea(host)?.value).toBe("1 行目");
+      // 空の欄で Enter を押しても、送るときの案内を出さない
+      typeInto(textarea(host), "");
+      keydown(host, {});
+      expect(host.querySelector('.nd-composer [role="alert"]')).toBeNull();
+      typeInto(textarea(host), "1 行目\n2 行目");
+      await press(host, "送る");
+      expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目\n2 行目"] }]);
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
+    const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
+    const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);
+    enter(host);
+    expect(alerts()).toEqual(["メッセージを入力してください"]);
+    // 欄の説明にも入れると、欄に移ったときにもう一度読まれる
+    expect(textarea(host)?.hasAttribute("aria-describedby")).toBe(false);
+    await advance(3_500);
+    expect(alerts()).toHaveLength(1);
+    await advance(1_000);
+    expect(alerts()).toEqual([]);
+    expect(textarea(host)?.getAttribute("aria-invalid")).toBe("false");
+    enter(host);
+    expect(alerts()).toHaveLength(1);
+    typeInto(textarea(host), "あ");
+    expect(alerts()).toEqual([]);
+  });
+
   it("空の文と長すぎる文は送らずに文言を出し、つながらない間とレーンの会話では送れない", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000) });
     const { host } = await openWith(world);
-    await press(host, "送る");
+    expect(buttonNamed(host, "送る")?.disabled).toBe(true);
+    enter(host);
     expect(host.textContent).toContain("メッセージを入力してください");
     typeInto(textarea(host), "あ".repeat(4_001));
     await press(host, "送る");
     expect(host.textContent).toContain("メッセージが長すぎます");
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+    // 「長すぎる」は、時間がたっても、まだ長ければ直しても残る。上限に収まると消える
+    await advance(60_000);
+    typeInto(textarea(host), "あ".repeat(4_002));
+    expect(host.textContent).toContain("メッセージが長すぎます");
+    typeInto(textarea(host), "あ".repeat(4_000));
+    expect(host.textContent).not.toContain("メッセージが長すぎます");
     unmountAll();
     const run = await openWith(worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ role: "conductor" }) }));
     expect(textarea(run.host)).toBeNull();
@@ -852,7 +1539,7 @@ describe("会話の文", () => {
 });
 
 describe("useTranscript", () => {
-  it("Worker が無い環境（jsdom）では画面の側で動き、単位が出る", async () => {
+  it("Worker が無い環境（jsdom）ではフロントの側で動き、単位が出る", async () => {
     const probe: Probe = { current: null };
     const { host } = render(<Harness probe={probe} sessionKey="a" />);
     await act(async () => {
@@ -871,7 +1558,7 @@ describe("useTranscript", () => {
     expect(view.host.querySelector("p")?.getAttribute("data-units")).toBe("0");
   });
 
-  it("偽の Worker が error を出すと作り直し、2 回目で画面の側へ移る", async () => {
+  it("偽の Worker が error を出すと作り直し、2 回目でフロントの側へ移る", async () => {
     const made: WorkerLike[] = [];
     const createWorker = (): WorkerLike => {
       const worker: WorkerLike = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null, onerror: null };
@@ -903,7 +1590,7 @@ describe("useTranscript", () => {
       made[1]!.onerror?.(new Event("error"));
       await second;
     });
-    // 2 回目: もう Worker を作らず、画面の側で動かす
+    // 2 回目: もう Worker を作らず、フロントの側で動かす
     expect(made).toHaveLength(2);
     await act(async () => {
       await probe.current!.append([body(human(1), 1)]);
@@ -923,21 +1610,120 @@ describe("R17: セッションのキュー（#625）", () => {
     received_at: "2026-01-02T00:00:00.000Z",
   });
 
-  async function openSession(rows: readonly Row[], at = "/") {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { kind: "container", name: "acme-app" } }) });
+  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
+    const { host } = await openSession([]);
+    click(buttonNamed(host, "⋯"));
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = text(host.querySelector("dialog")!);
+    expect(dialog).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
+    expect(dialog).toContain("Ctrl+B の後に D を押すと、接続を切ります");
+  });
+
+  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
+    const { host } = await openSession([]);
+    click(buttonNamed(host, "⋯"));
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = text(host.querySelector("dialog")!);
+    expect(dialog).toContain(`nd-${SES} tmux -L ndf-lanes attach`);
+    expect(dialog).toMatch(/VS Code では Shift.*macOS では Option/);
+  });
+
+  it("フロントが作ったセッションの「ターミナルに接続」は、作業フォルダーでシェルを開くコマンドと会話に入るコマンドを、別々のコピーボタンで出す（#1518）", async () => {
+    const { host } = await openSession([], "/", { container: "running", kind: "waiting" });
+    click(buttonNamed(host, "⋯"));
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = host.querySelector("dialog")!;
+    const shell = dialog.querySelector<HTMLElement>('[data-part="terminal-shell"]')!;
+    const attach = dialog.querySelector<HTMLElement>('[data-part="terminal-attach"]')!;
+    expect(shell.querySelector("h3")?.textContent).toBe("シェルを開く");
+    expect(shell.querySelector("pre")?.textContent).toBe(`docker exec -it -e TERM=xterm-256color -w /work/acme-app nd-${SES} bash`);
+    expect(text(shell)).toContain("会話とは別に");
+    expect(text(shell)).toContain("渡したシークレットを使え");
+    expect(shell.querySelector("button")?.getAttribute("aria-label")).toBe("シェルを開くコマンドをコピー");
+    expect(attach.querySelector("h3")?.textContent).toBe("会話に入る");
+    expect(attach.querySelector("pre")?.textContent).toBe(`docker exec -it -e TERM=xterm-256color nd-${SES} tmux -L ndf-lanes attach -t session`);
+    expect(attach.querySelector("button")?.getAttribute("aria-label")).toBe("会話に入るコマンドをコピー");
+  });
+
+  it("フロントから始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {
+    const { host } = await openSession([], "/", { container: "running", kind: "waiting" });
+    click(host.querySelector('h1 [data-part="head-name"]'));
+    expect(host.querySelector<HTMLInputElement>('.nd-local-head h1 input[data-part="rename"]')?.value).toBe("acme-organizer");
+    unmountAll();
+    const deleting = await openSession([], "/", { container: "deleting", kind: "waiting" });
+    expect(deleting.host.querySelector("h1 button")).toBeNull();
+    expect(deleting.host.querySelector('[data-part="rename"]')).toBeNull();
+  });
+
+  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string; at?: string; resumed_at?: string } | null = null, machine: Row = {}) {
+    const world = worldOf({ machine: machineRow(machine), session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: state.at ?? "2026-01-02T00:00:00.000Z" } }) }) });
+    const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z", ...(state.resumed_at === undefined ? {} : { resumed_at: state.resumed_at }) }];
     const base = clientOf(world);
+    // 再開の指示が届いたら解ける。書き込みはロックの名前を crypto.subtle で作り、偽の時計の外で進むので、時計を進めずにこれを待つ
+    let resumeArrived!: () => void;
+    const resumed = new Promise<void>((resolve) => (resumeArrived = resolve));
     const client = {
       call: async (name: string, items: readonly Row[]) => {
+        // 再開で渡すものの読み出しと、再開の指示（#1135）
+        const resumeItems: Record<string, Row[]> = { session_secrets: [], session_clouds: [{ cloud: "aws", delivery: "always" }] };
+        if (name === "session_secrets.list" || name === "session_clouds.list") return reply({ ok: true, items: resumeItems[name.split(".")[0]!]!, next_cursor: null });
+        if (name === "session_containers.resume") {
+          world.calls.push({ name, item: items[0]! });
+          resumeArrived();
+          return reply({ ok: true, item: {} });
+        }
         if (name !== "session_queues.list") return base.call(name as never, items as never);
         world.calls.push({ name, item: items[0]! });
         return reply({ ok: true, items: rows, next_cursor: null });
       },
     } as unknown as RouteClient<"R17">;
-    const view = render(<LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />, {}, at);
+    const view = render(
+      <SessionFeedContext value={{ ...NO_FEED, containers: containers as never }}>
+        <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />
+      </SessionFeedContext>,
+      {},
+      at,
+    );
     await advance(0);
     await advance(0);
-    return { ...view, world };
+    return { ...view, world, resumed };
   }
+
+  // 停止中の案内の横の「再開」（#1135）。開いた直後にフロントへ入ることは e2e（session-control.spec.ts）で確かめる
+  const composerResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-composer [data-part="composer-resume"] [data-control="resume"]');
+  const headResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-local-head [data-control="resume"]');
+  const blockOf = (scope: Element | null) => scope?.querySelector('[data-part="control-block"]')?.textContent ?? null;
+
+  it.each([
+    ["入力欄の場所", composerResume],
+    ["見出し", headResume],
+  ])("停止中の会話では、%sの「再開」から再開を指示する。選ぶものが無ければ確かめを出さない（#1135・#1539）", async (_name, pick) => {
+    const { host, world, resumed } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
+    expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中のセッションです");
+    expect([pick(host)?.disabled, blockOf(host)]).toEqual([false, null]);
+    await act(async () => click(pick(host)));
+    await advance(0);
+    expect(document.querySelector("dialog")).toBeNull();
+    await act(async () => await resumed);
+    expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, clouds: ["aws"] }]);
+  });
+
+  it("再開できないときは、入力欄の場所の「再開」も押せず、見出しと同じ理由を出す（#1135）", async () => {
+    const { host } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { state: "offline", containers: "ready" });
+    expect([composerResume(host)?.disabled, headResume(host)?.disabled]).toEqual([true, true]);
+    expect(blockOf(host.querySelector('[data-part="composer-resume"]'))).toBe("オフライン");
+    expect(blockOf(host.querySelector('[data-part="composer-resume"]'))).toBe(blockOf(host.querySelector(".nd-local-head")));
+  });
+
+  it("動いている会話には、入力欄の場所に「再開」を出さない（#1135）", async () => {
+    const { host } = await openSession([], "/", { container: "running", kind: "waiting", at: new Date().toISOString() });
+    expect(host.querySelector('[data-part="composer-resume"]')).toBeNull();
+  });
+
+  it("実行の詳細を開いている間は、開いた実行を添えて読み、nd ランタイムにその 1 件の工程ごとの経過を頼む（#1371）", async () => {
+    const { world } = await openSession([queueRow(SES, "#1", "running")], "/?panel=run&repo=acme-app&issue=40");
+    expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES, run: { repo: "acme-app", issue: 40 } });
+  });
 
   it("自分のセッションのキューだけを読み、ほかのセッションのキューを混ぜずに帯へ出す", async () => {
     const { host, world } = await openSession([queueRow(OTHER, "#2", "stuck"), queueRow(SES, "#1", "running")]);
@@ -952,16 +1738,100 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
   });
 
+  // 見出しと枠の一覧が使うコンテナの行。会話だけが終わったときと、コンテナが止まったときを分ける
+  it.each([
+    ["stopped", "waiting", "中断 1", "paused"],
+    ["resuming", "waiting", "中断 1", "paused"],
+    ["stopping", "waiting", "実行中 1", "running"],
+    ["running", "ended", "実行中 1", "running"],
+  ])("コンテナが %s・会話が %s なら、最後に実行中と届いたキューを、帯とパネルで「%s」と出す（#900）", async (container, kind, count, group) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container, kind });
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
+  });
+
+  it.each([
+    ["再開の前に届いた値", "2026-01-02T00:00:01.000Z", "中断 1", "paused", false],
+    ["再開の後に届いた値", "2026-01-01T23:59:59.000Z", "実行中 1", "running", true],
+  ])("再開して動いているセッションで、キューが%sなら（再開は %s）「%s」と出し、裏の作業もそれに合わせる（#932）", async (_name, resumed_at, count, group, background) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")], "/?panel=queue", { container: "running", kind: "waiting", at: new Date().toISOString(), resumed_at });
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain(count);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')?.getAttribute("data-group")).toBe(group);
+    expect(host.textContent?.includes("裏で作業中")).toBe(background);
+  });
+
   it("キューの無いセッションでは、帯に件数の代わりに無いことを出し、パネルで始め方を案内する", async () => {
     const { host } = await openSession([], "/?panel=queue");
-    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("キューはありません");
+    expect(host.querySelector('[data-part="queue-band"]')?.textContent).toContain("実行はありません");
     expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
   });
 
-  it("画面から始めたセッションのコンテナでなければ、キューを読まない", async () => {
+  it("実行が動いていれば進捗のパネルを初めから開き、入力の場所を奪わない。閉じると、開き直しても閉じたままで、帯を押すとまた開く", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const first = await openSession(rows);
+    const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
+    expect(panel(first.host)).not.toBeNull();
+    expect(document.activeElement).not.toBe(panel(first.host));
+    await act(async () => buttonNamed(panel(first.host)!, "閉じる")!.click());
+    expect(panel(first.host)).toBeNull();
+
+    const second = await openSession(rows);
+    expect(panel(second.host)).toBeNull();
+    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"] a')!.click());
+    expect(panel(second.host)).not.toBeNull();
+    expect(panel((await openSession(rows)).host)).not.toBeNull();
+  });
+
+  const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="panel-toggle"]')!;
+  const kindOf = (host: HTMLElement) => host.querySelector(".nd-panel")?.getAttribute("data-panel") ?? null;
+  const pressToggle = async (host: HTMLElement) => {
+    const toggle = toggleOf(host);
+    toggle.focus();
+    await act(async () => toggle.click());
+    expect(document.activeElement).toBe(toggle);
+    expect(toggleOf(host)).toBe(toggle);
+    return [toggle.getAttribute("aria-expanded"), kindOf(host)];
+  };
+
+  it("見出しのボタンで進捗を開閉し、フォーカスはボタンに残り、読み上げに開閉の状態を伝える。閉じたことを覚え、押すと戻る（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows);
+    expect([toggleOf(host).getAttribute("aria-label"), toggleOf(host).getAttribute("aria-expanded")]).toEqual(["補助パネル", "true"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    const again = (await openSession(rows)).host;
+    expect(kindOf(again)).toBeNull();
+    expect(await pressToggle(again)).toEqual(["true", "queue"]);
+    expect(kindOf((await openSession(rows)).host)).toBe("queue");
+  });
+
+  it("資料を閉じると、進捗に替わらずに閉じ、もう一度押すと同じ資料を開く。ほかの会話では進捗を開く（#955）", async () => {
+    const rows = [queueRow(SES, "#1", "running")];
+    const { host } = await openSession(rows, "/?panel=question&id=apr_1&tab=evidence");
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle(host)).toEqual(["true", "question"]);
+    expect(await pressToggle(host)).toEqual(["false", null]);
+    expect(await pressToggle((await openSession(rows)).host)).toEqual(["true", "queue"]);
+  });
+
+  it("進捗の帯の無い開発コンテナの会話にも、同じボタンを出す（#955）", async () => {
+    const { host } = await open(worldOf());
+    expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
+    expect(await pressToggle(host)).toEqual(["true", "queue"]);
+  });
+
+  it("フロントから始めたセッションのコンテナでなければ、キューを読まない", async () => {
     const world = worldOf();
     const { host } = await open(world);
     expect(world.calls.some((c) => c.name === "session_queues.list")).toBe(false);
     expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
   });
+});
+
+// 版を切り替えた後に、読んでいた位置を指紋で探す（#760）。応答の続きで変わる値が混ざると、位置を見失う
+it("応答に続きが足されて最後の時刻と token の数が変わっても、単位の指紋は変わらない", () => {
+  const text = "長い文です。".repeat(100);
+  const unit = { kind: "assistant", key: "1", at: "2026-01-02T00:00:00.000Z", lastAt: "2026-01-02T00:00:00.000Z", model: null, outputTokens: 10, blocks: [{ type: "text", text }], source: { lines: [1] } } as const;
+  const grown = { ...unit, key: "2", lastAt: "2026-01-02T00:00:09.000Z", outputTokens: 900, blocks: [...unit.blocks, { type: "text", text: "続き" }], source: { lines: [1, 2] } } as const;
+  expect(markOf(grown)).toBe(markOf(unit));
+  expect(markOf({ ...unit, blocks: [{ type: "text", text: `別の${text}` }] })).not.toBe(markOf(unit));
 });

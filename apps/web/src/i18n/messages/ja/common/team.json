@@ -1,0 +1,114 @@
+{
+  "errors": {
+    "reason": {
+      "domain_too_broad": "範囲が広すぎます。だれでも使えるドメインのサブドメインは、まとめて許可できません",
+      "allowed_domain_limit": "登録できるドメインの数の上限です。使わないドメインを削除してください",
+      "local_browser_limit": "登録できる Chrome の数の上限です。使わない Chrome を削除してください",
+      "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
+      "last_saas_owner": "SaaS オーナーが 0 人になるため、操作できません。先に別の人を SaaS オーナーにしてください",
+      "invitation_accepted": "この招待は、すでに使われています",
+      "invitation_withdrawn": "この招待は、取り下げられています",
+      "invitation_expired": "この招待は、期限が切れています",
+      "usage_limit": "利用量の上限で止まりました",
+      "monthly_cap_reached": "今月の上限額に達しています",
+      "currency_mismatch": "利用額と上限額の通貨が違います",
+      "team_solo": "1 人だけのチームには、招待もプロジェクトの移管もできません",
+      "team_not_solo": "ndf-home のリポジトリは、1 人だけのチームにだけ登録できます",
+      "team_has_projects": "チームにプロジェクトが残っています。先にプロジェクトを永久にアーカイブするか、別のチームへ移管してください",
+      "already_saas_owner": "この人はもう SaaS オーナーです"
+    }
+  },
+  "operations": {
+    "teams_delete": "チームを消す"
+  },
+  "fields": {
+    "teams_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を入力してください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を入力し直してください"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を入力してください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を入力し直してください"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "メールアドレス",
+        "required": "メールアドレスを入力してください",
+        "tooLong": "メールアドレスが長すぎます",
+        "invalid": "メールアドレスを入力し直してください"
+      },
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "役割",
+        "required": "役割を選んでください",
+        "invalid": "役割を選び直してください"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "削除する理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "月間上限額",
+        "required": "月間上限額を入力してください",
+        "invalid": "0 以上の額を、通貨の最小単位までで入力してください"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "プロジェクト",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "actor": {
+        "label": "実行者",
+        "invalid": "実行者を選び直してください"
+      },
+      "entry": {
+        "label": "操作元",
+        "invalid": "操作元を選び直してください"
+      },
+      "from": {
+        "label": "期間の始まり",
+        "invalid": "期間の始まりを選び直してください"
+      },
+      "to": {
+        "label": "期間の終わり",
+        "invalid": "期間の終わりを選び直してください"
+      }
+    },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "追加するドメイン",
+        "required": "ドメインを入力してください",
+        "invalid": "example.com のように、ドメインだけを入力してください。IP アドレスとポート番号は登録できません"
+      }
+    }
+  }
+}

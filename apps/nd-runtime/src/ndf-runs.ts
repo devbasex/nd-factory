@@ -1,66 +1,98 @@
-import { stat } from "node:fs/promises";
-import { basename } from "node:path";
-import { NDF_QUEUE_STATUS_ARGS, NDF_STATUS_ARGS, NDF_STATUS_VERSION, ndfQueueAskArgs, ndfQueueRelease, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, knowsStatusVersion, NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_VERSIONS, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs, ndfVersionAtLeast } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
-import { RUN_REASON_MAX, runEntry, RUNS_MAX, type RunEntry } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
-import { type Approval, approvalOf, cut, type ReleaseApproval, releaseOf } from "./approvals.ts";
+import { type Approval, approvalOf, cut, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
-// `ndf run` を、NDF の公開の口だけで読み、答えを渡す。進み具合は `ndf run --status`、答えを渡せる版かは `ndf --version` で見る。
-// 打つコマンドと出力の形を知るのはこのモジュールだけにする。答えを打つかどうかは approval-answers.ts が決める。読めないものは送らず、理由だけを返す
+// セッションのコンテナの中の `ndf run` を、NDF の公開の口だけで読み、答えを渡す。待っている承認は `ndf run --status`、答えを渡せる版かは `ndf --version` で見る。
+// 打つコマンドと出力の形を知るのはこのモジュールだけにする。答えを打つかどうかは approval-answers.ts が決める
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
 export const RUNS_POLL_MS = 60_000;
 /** 1 つのリポジトリで待つ上限（ミリ秒） */
-export const RUNS_TIMEOUT_MS = 30_000;
-/** 終わった Issue を出す長さ（ミリ秒）。進行中と止まったものは、件数の上限まで出す */
-const DONE_KEEP_MS = 7 * 86_400_000;
-
-/** NDF の状態の語から、画面へ送る状態へ。承認待ちと、プロセスが落ちたものは、人が動かすまで進まないので止まったものとして出す */
-const STATE_OF = { running: "running", stopped: "stopped", waiting: "stopped", lost: "stopped", done: "done", partial: "done" } as const;
-const LOST_REASON = "ndf run のプロセスが途中で終わった";
-
-const invalidSchema = z.looseObject({ cause: z.looseObject({ kind: z.literal("invalid") }) });
-const itemSchema = ndfStatusItem.extend({ result: z.enum(["running", "stopped", "waiting", "lost", "done", "partial"]) });
-
-type RejectReason = "repo_missing" | "not_found" | "too_old" | "timeout" | "failed" | "version" | "shape";
-/** `item` は読めなかった Issue（`#<番号>`）。リポジトリの全体を読めなければ、打ったコマンド */
-export type RunRepo = { path: string; sending: number; rejected: { item: string; reason: RejectReason }[] };
+const RUNS_TIMEOUT_MS = 30_000;
 /** 待っている承認と、その Issue の PR の番号 */
 export type RunApproval = Approval & { pr: number | null };
-type NdfRuns = { runs: RunEntry[]; repos: RunRepo[] };
 
 /** `ndf` が引数の誤りで終わったときの終了コード */
 const USAGE_ERROR_CODE = 2;
 /** 答えを渡して戻るのを待つ上限（ミリ秒） */
 const ANSWER_TIMEOUT_MS = 60_000;
 
-/** 打った結果。`ok` は終了コード 0、`unusable` は引数の誤り（何も始めていない）、`unknown` は時間切れ（始まったかが分からない） */
-export type NdfCommandResult = { state: "ok" | "unusable" | "failed" | "unknown"; text: string | null };
+/**
+ * 打った結果。`ok` は終了コード 0、`unusable` は引数の誤り（何も始めていない）、`unknown` は時間切れ（始まったかが分からない）、
+ * `refused` は決まった形の答えを NDF が今の待ちと照らして受けなかった（先頭が違うなど。`text` が NDF の理由）
+ */
+export type NdfCommandResult = { state: "ok" | "unusable" | "failed" | "unknown" | "refused"; text: string | null };
+/** NDF が前提の違い（今の待ちと合わないなど）で断ったときの、原因の種類 */
+const PRECONDITION = "precondition";
 
 const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
 
 /** 答えのコマンドを打つ。終了コードと NDF の理由の文だけを返す。止める合図のほかでは投げない */
-export const runNdfCommand = (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<NdfCommandResult> => runNdf(ndf, path, ndfRunArgs(command), signal);
+export const runNdfCommand = async (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<NdfCommandResult> => {
+  const { state, text } = await runNdf(ndf, path, ndfRunArgs(command), signal);
+  return { state, text };
+};
 
-/** リリースの確認の答えを、人の要望として次の判断へ渡す。止める合図のほかでは投げない */
-export const answerRelease = (ndf: CommandRunner, path: string, level: string, answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<NdfCommandResult> =>
-  runNdf(ndf, path, ndfQueueAskArgs(answer.word === "approved" ? `${level.toUpperCase()} で出す` : `まだ出さない。理由: ${answer.reason ?? ""}`), signal);
+/** `ndf supervisor` を打つ。改名の前の版は、知らない名前を引数の誤りとして何もせずに断るので、前の名前で打ち直す */
+const supervisorOf =
+  (ndf: CommandRunner): CommandRunner =>
+  async (args, opts) => {
+    const [name, before] = NDF_SUPERVISOR_NAMES;
+    const result = await ndf(args, opts);
+    return result.code === USAGE_ERROR_CODE ? await ndf(args.map((arg) => (arg === name ? before : arg)), opts) : result;
+  };
 
-async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
+/**
+ * スーパーバイザーが待つものへ答える。承認を待つ Issue と版上げの PR は、対象と人が読んだ資料の先頭のコミットを持つ決まった形（`ndf supervisor --approve`・`--reject`）で、
+ * 判断の AI を通さずに渡す。その口を持たない前の版（引数の誤りで何もせずに断る）と、その形で答えられないものだけ、人の要望の文として次の判断へ渡す。
+ * 止める合図のほかでは投げない
+ */
+export async function answerSupervisor(ndf: CommandRunner, path: string, waiting: SupervisorApproval, answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<NdfCommandResult> {
+  const supervisor = supervisorOf(ndf);
+  const head = waiting.material.merge?.head ?? null;
+  if (waiting.target !== null && head !== null) {
+    const shape = answer.word === "approved" ? { word: answer.word } : { word: answer.word, reason: answer.reason ?? "" };
+    const ran = await runNdf(supervisor, path, ndfSupervisorAnswerArgs({ target: waiting.target, head, ...shape }), signal);
+    if (ran.state !== "unusable") return { state: ran.kind === PRECONDITION && ran.state === "failed" ? "refused" : ran.state, text: ran.text };
+  }
+  const { reply } = waiting;
+  const { state, text } = await runNdf(supervisor, path, ndfSupervisorAskArgs(answer.word === "approved" ? reply.approved : `${reply.rejected}${answer.reason ?? ""}`), signal);
+  return { state, text };
+}
+
+/**
+ * 順番待ちの並び順を、打つ所（path）のリポジトリの計画へ渡す（#1580）。並び順を受けるのは `supervisor` の名前を受ける版だけなので、前の名前では打ち直さない。
+ * 受けない前の版は unusable。止める合図のほかでは投げない
+ */
+export async function orderSupervisor(ndf: CommandRunner, path: string, names: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
+  const { state, text } = await runNdf(ndf, path, ndfSupervisorOrderArgs(names), signal);
+  return { state, text };
+}
+
+/** 打った結果と、0 でない終了コードで終わったときの NDF の原因の種類（読めなければ null） */
+type RanNdf = { state: Exclude<NdfCommandResult["state"], "refused">; text: string | null; kind: string | null };
+
+async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<RanNdf> {
   let result: CommandResult;
   try {
     result = await ndf(args, { cwd: path, timeoutMs: ANSWER_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
   } catch (error) {
     signal?.throwIfAborted();
-    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった" };
-    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった" };
+    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった", kind: null };
+    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった", kind: null };
   }
-  if (result.code === 0) return { state: "ok", text: null };
+  if (result.code === 0) return { state: "ok", text: null, kind: null };
+  const { kind, text } = failureOf(result);
+  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text, kind };
+}
+
+/** 0 でない終了コードで終わった `ndf` の、原因の種類（読めなければ null）と、人へ見せる理由の文 */
+export function failureOf(result: CommandResult): { kind: string | null; text: string } {
   let failure: z.infer<typeof failureSchema> | undefined;
   try {
     failure = failureSchema.safeParse(JSON.parse(result.stdout)).data;
@@ -69,62 +101,52 @@ async function runNdf(ndf: CommandRunner, path: string, args: readonly string[],
   }
   // 理由の文は訳さずに添える。伏せてから切る（切ってから伏せると、秘密の形が崩れて当たらない）
   const text = failure?.cause?.detail ?? failure?.summary ?? null;
-  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
+  return { kind: failure?.cause?.kind ?? null, text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
 }
 
 /** セッションのコンテナの中のクローンで、待っている承認。読めないか、知らない版なら null */
 export async function readRunApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RunApproval[] | null> {
   const items = await readItems(ndf, path, signal);
   signal?.throwIfAborted();
-  return typeof items === "string" ? null : items.flatMap((item) => runApprovalOf(item) ?? []);
+  return items === null ? null : items.flatMap((item) => runApprovalOf(item) ?? []);
 }
 
 /**
- * 1 つのリポジトリで、`ndf queue` がバージョンを出すかを人に聞いているもの。無ければ空、読めなければ null。
- * `ndf queue` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
+ * 1 つのリポジトリで、`ndf supervisor` が人の承認か回答を待つもの（リリースの確認・リリースの PR の承認・Issue の承認と質問）。無ければ空、読めなければ null。
+ * `ndf supervisor` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
  */
-export async function readReleases(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<ReleaseApproval[] | null> {
+export async function readSupervisorApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorApproval[] | null> {
+  const askings = await readSupervisorAskings(ndf, path, signal);
+  // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
+  return askings === null || askings === UNKNOWN_VERSION ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
+}
+
+/** `ndf supervisor --status` の形の版（`metrics.status_version`）を知らないので、承認を読めない（#1608）。NDF か nd ランタイムの更新が要る */
+export const UNKNOWN_VERSION = "unknown_version";
+
+/**
+ * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はマシンに 1 つなので、
+ * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
+ * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION（待っている承認が無いとは言えない）。止める合図のほかでは投げない
+ */
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; ask: string | null; approval: SupervisorApproval }[] | typeof UNKNOWN_VERSION | null> {
   try {
-    const result = await ndf(NDF_QUEUE_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
     const output = ndfStatusOutput.safeParse(JSON.parse(result.stdout));
-    if (!output.success || output.data.metrics.status_version !== NDF_STATUS_VERSION) return [];
+    if (!output.success) return null;
+    if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.data.metrics.status_version)) return UNKNOWN_VERSION;
     return output.data.items.flatMap((item) => {
-      const release = ndfQueueRelease.safeParse(item).data;
-      // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
-      return release === undefined || (release.repo != null && release.repo !== path) ? [] : (releaseOf(release) ?? []);
+      const asking = ndfSupervisorAsking.safeParse(item).data;
+      const approval = asking === undefined ? null : supervisorApprovalOf(asking);
+      if (asking === undefined || approval === null) return [];
+      const ask = asking["approval"] == null && typeof asking["reason"] === "string" ? askIdOf(asking["reason"]) : null;
+      return [{ repo: asking.repo ?? null, ask, approval }];
     });
   } catch (error) {
     signal?.throwIfAborted();
     return error instanceof SyntaxError || isErrno(error, "ENOENT") ? [] : null;
   }
-}
-
-/** リポジトリの並びから、進行中と止まったものを先に、それぞれ新しい順で、上限までの進み具合を返す。止める合図のほかでは投げない */
-export async function readNdfRuns(ndf: CommandRunner, repos: readonly string[], nowMs: number, signal?: AbortSignal): Promise<NdfRuns> {
-  const found: { repo: string; entry: RunEntry }[] = [];
-  const results: RunRepo[] = [];
-  for (const repo of repos) {
-    signal?.throwIfAborted();
-    // 作業ディレクトリが無いときの起動の失敗は、コマンドが無いときと同じ ENOENT になるので、先に見分ける
-    const exists = (await stat(repo).catch(() => null))?.isDirectory() === true;
-    const items = exists ? await readItems(ndf, repo, signal) : "repo_missing";
-    if (typeof items === "string") {
-      results.push({ path: repo, sending: 0, rejected: [{ item: `ndf ${NDF_STATUS_ARGS.join(" ")}`, reason: items }] });
-      continue;
-    }
-    const rejected: RunRepo["rejected"] = [];
-    items.forEach((item, i) => {
-      const entry = entryOf(repo, item);
-      if (entry === null) rejected.push({ item: z.looseObject({ name: itemSchema.shape.name }).safeParse(item).data?.name ?? `${i + 1} 件目`, reason: "shape" });
-      else if (entry.state !== "done" || nowMs - Date.parse(entry.updated_at) <= DONE_KEEP_MS) found.push({ repo, entry });
-    });
-    results.push({ path: repo, sending: 0, rejected });
-  }
-  found.sort((a, b) => Number(a.entry.state === "done") - Number(b.entry.state === "done") || b.entry.updated_at.localeCompare(a.entry.updated_at));
-  const sending = found.slice(0, RUNS_MAX);
-  for (const result of results) result.sending = sending.filter((item) => item.repo === result.path).length;
-  return { runs: sending.map((item) => item.entry), repos: results };
 }
 
 /**
@@ -137,50 +159,18 @@ const ANSWER_SAFE_VERSION = [12, 2, 4] as const;
 export async function ndfTakesAnswers(ndf: CommandRunner, signal?: AbortSignal): Promise<boolean> {
   const result = await ndf(["--version"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
-  const version = result?.code === 0 ? /^ndf (\d+)\.(\d+)\.(\d+)$/.exec(result.stdout.trim())?.slice(1).map(Number) : undefined;
-  if (version === undefined) return false;
-  const at = ANSWER_SAFE_VERSION.findIndex((n, i) => version[i] !== n);
-  return at === -1 || (version[at] ?? 0) > (ANSWER_SAFE_VERSION[at] ?? 0);
+  return result?.code === 0 && ndfVersionAtLeast(result.stdout, ANSWER_SAFE_VERSION);
 }
 
-/** 1 つのリポジトリの進みの、Issue ごとの項目。形はまだ見ていない */
-async function readItems(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<readonly unknown[] | RejectReason> {
-  let result: CommandResult;
+/** 1 つのリポジトリの進みの、Issue ごとの項目。形はまだ見ていない。読めないか、知らない版なら null */
+async function readItems(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<readonly unknown[] | null> {
   try {
-    result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-  } catch (error) {
-    return isErrno(error, "ENOENT") ? "not_found" : isErrno(error, "ETIMEDOUT") ? "timeout" : "failed";
-  }
-  let json: unknown;
-  try {
-    json = JSON.parse(result.stdout);
+    const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const output = result.code === 0 ? ndfStatusOutput.safeParse(JSON.parse(result.stdout)).data : undefined;
+    return output !== undefined && knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version) ? output.items : null;
   } catch {
-    return result.code === 0 ? "shape" : "failed";
+    return null;
   }
-  // `--status` か `run` を知らない版は、引数の誤りとして止まる
-  if (result.code !== 0) return invalidSchema.safeParse(json).success ? "too_old" : "failed";
-  const output = ndfStatusOutput.safeParse(json);
-  if (!output.success) return "shape";
-  return output.data.metrics.status_version === NDF_STATUS_VERSION ? output.data.items : "version";
-}
-
-function entryOf(repo: string, item: unknown): RunEntry | null {
-  const parsed = itemSchema.safeParse(item);
-  if (!parsed.success) return null;
-  const { name, result, step, pr, usd, updated_at } = parsed.data;
-  const state = STATE_OF[result];
-  const reason = parsed.data.reason ?? (result === "lost" ? LOST_REASON : null);
-  const entry = runEntry.safeParse({
-    repo: basename(repo),
-    issue: Number(name.slice(1)),
-    step,
-    pr,
-    state,
-    reason: state !== "stopped" || reason === null ? null : cut(reason, RUN_REASON_MAX),
-    usd,
-    updated_at: new Date(updated_at).toISOString(),
-  });
-  return entry.success ? entry.data : null;
 }
 
 function runApprovalOf(item: unknown): RunApproval | null {

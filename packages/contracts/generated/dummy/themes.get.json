@@ -1,0 +1,126 @@
+{
+  "operation": "themes.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "repository": "acme/notes",
+        "private": true,
+        "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "name": "問い合わせの対応を、人が考える仕事だけにする",
+        "status": "active",
+        "path": "support/theme.md",
+        "latest_decision": "2026-01-02 返事の下書きは AI、送るのは担当者にする",
+        "next": "どの種類の問い合わせから始めるかを、1 つに絞る。",
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "problem": null,
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "sections": [
+          {
+            "kind": "aim",
+            "heading": "ねらい",
+            "body": "担当者が、製品を良くする提案に時間を使えるようにする。"
+          },
+          {
+            "kind": "decisions",
+            "heading": "決めたことと理由",
+            "body": "- 2026-01-02 返事の下書きは AI、送るのは担当者にする\n  - 理由: 誤った返事を出したときの影響が大きい"
+          },
+          {
+            "kind": "undecided",
+            "heading": "まだ決めていないこと",
+            "body": "- 効果を何で見るか"
+          },
+          {
+            "kind": "next",
+            "heading": "次に考えること",
+            "body": "どの種類の問い合わせから始めるかを、1 つに絞る。"
+          }
+        ],
+        "documents": [
+          {
+            "path": "support/survey.md",
+            "title": "問い合わせの分け方",
+            "format": "markdown"
+          }
+        ],
+        "documents_omitted": 0
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "repository": "acme/notes",
+        "private": false,
+        "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+        "name": "問い合わせの対応を、人が考える仕事だけにする",
+        "status": "paused",
+        "path": "support/theme.md",
+        "latest_decision": null,
+        "next": null,
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "problem": null,
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "sections": [
+          {
+            "kind": null,
+            "heading": null,
+            "body": "メモ"
+          },
+          {
+            "kind": null,
+            "heading": "参考",
+            "body": ""
+          }
+        ],
+        "documents": [],
+        "documents_omitted": 5
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_not_found"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

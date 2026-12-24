@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -169,6 +169,49 @@ describe("dockerContainerStates", () => {
 });
 
 describe("collectCommand", () => {
+  it("hook が受け取った文が、置いた後の会話ログに載ったかを返す。前に載った同じ文と、置き場の外の会話ログでは、載ったとしない（#841）", async () => {
+    const container = await makeContainer(root, "c1");
+    const { id, dir } = container;
+    const text = "（nd-factory のフロントから ops が送った）\n\"続けて\" と答えて";
+    const row = `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
+    const log = await addContainerSession(container, "w-org", { content: row });
+    const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);
+    await mkdir(join(dir, "messages"));
+    await writeFile(fileOf("idle"), "1");
+    const message = { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", text };
+    await runCollect({ op: "message", container_id: id, session_id: "w-org", message });
+    await rename(fileOf("message"), fileOf("handed"));
+    const landed = async () => (await runCollect({ op: "collect", cursors: [], max_bytes: 1 })).response.messages?.[0]?.landed;
+    expect(await landed()).toBe(false);
+    // 確認の画面で止まっている間は、queue-operation の行だけが載る（#903）
+    await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: `Stop hook blocking error: ${text}` })}\n`);
+    expect(await landed()).toBe(false);
+    await appendFile(log, row);
+    expect(await landed()).toBe(true);
+    const outside = join(tmp, "outside.jsonl");
+    await writeFile(outside, row);
+    await writeFile(fileOf("log"), JSON.stringify({ input_id: message.input_id, path: outside, offset: 0 }));
+    expect(await landed()).toBe(false);
+  });
+
+  it("Claude Code が山かっこの語の前に \\ を足して会話ログに書いても載ったとし、違う文だけが載ったときは載ったとしない（#1418）", async () => {
+    const container = await makeContainer(root, "c1");
+    const { id, dir } = container;
+    const sent = (body: string) => `（nd-factory のフロントから ops が送った）\n「流し始めました: ${body}」の形で答えて`;
+    const rowOf = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
+    const log = await addContainerSession(container, "w-org", { content: "" });
+    const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);
+    await mkdir(join(dir, "messages"));
+    await writeFile(fileOf("idle"), "1");
+    await runCollect({ op: "message", container_id: id, session_id: "w-org", message: { input_id: "inp_0190a0b0-0000-7000-8000-000000000002", text: sent("<status>") } });
+    await rename(fileOf("message"), fileOf("handed"));
+    const landed = async () => (await runCollect({ op: "collect", cursors: [], max_bytes: 1 })).response.messages?.[0]?.landed;
+    await appendFile(log, rowOf(sent("<state>")));
+    expect(await landed()).toBe(false);
+    await appendFile(log, rowOf(sent("<\\status>")));
+    expect(await landed()).toBe(true);
+  });
+
   it("2 つのコンテナの 3 つのセッションファイル・status・cursors の増えた分を、コンテナの ID と container.json の名前を付けて返す", async () => {
     const c1 = await makeContainer(root, "c1-aaaaaa", { name: "開発 1", dockerId: "d1" });
     const c2 = await makeContainer(root, "c2-bbbbbb", { name: "開発 2", dockerId: "d2" });
@@ -463,5 +506,23 @@ describe("main collect", () => {
     const fake = fakeIo({ home: tmp, stdin: "{}" });
     expect(await main(["collect"], {}, { io: fake.io, uid: 0, relayRoot: join(tmp, "missing") })).toBe(2);
     expect(fake.err.join("\n")).toContain("nd-relay");
+  });
+});
+
+describe("実行の会話の会話ログを読む（#1458）", () => {
+  it("コンテナの会話ログの置き場の下の会話ログを、offset から最後の改行まで読む。無ければ gone、上へたどるパスとリンクは outside", async () => {
+    await mkdir(join(root, "ses_a", "projects", "-work-x"), { recursive: true });
+    await writeFile(join(root, "ses_a", "projects", "-work-x", "t1.jsonl"), "one\ntwo\nthr");
+    const read = async (path: string, offset = 0, container_id = "ses_a") => (await runCollect({ op: "talk", container_id, path, offset })).response as unknown as { body: string; missing?: string };
+    expect(Buffer.from((await read("-work-x/t1.jsonl")).body, "base64").toString()).toBe("one\ntwo\n");
+    expect(Buffer.from((await read("-work-x/t1.jsonl", 4)).body, "base64").toString()).toBe("two\n");
+    expect(await read("-work-x/t1.jsonl", 8)).toEqual({ op: "talk", body: "" });
+    expect(await read("-work-x/none.jsonl")).toEqual({ op: "talk", body: "", missing: "gone" });
+    expect(await read("-work-x/t1.jsonl", 0, "ses_other")).toEqual({ op: "talk", body: "", missing: "outside" });
+    await writeFile(join(tmp, "secret.jsonl"), "secret\n");
+    await symlink(join(tmp, "secret.jsonl"), join(root, "ses_a", "projects", "-work-x", "link.jsonl"));
+    expect(await read("-work-x/link.jsonl")).toEqual({ op: "talk", body: "", missing: "outside" });
+    // 形の違うパスは、要求の形の誤りとして読まない
+    expect((await runCollect({ op: "talk", container_id: "ses_a", path: "../x/t1.jsonl", offset: 0 })).code).toBe(2);
   });
 });

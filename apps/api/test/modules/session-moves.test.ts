@@ -1,0 +1,297 @@
+import { sessionCarryClaimResponse, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Id } from "@nd-factory/core/ids";
+import { describe, expect, it } from "vitest";
+import { containersHeartbeat, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { claimSession } from "../../src/modules/local/session-moves.ts";
+import { bodyOf, MCH as ENDPOINT_MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+
+// 停止中のセッションを別の PC で再開する（#2256。docs/nd-factory/session-move.md の「2 台で動かさない守り」）。MCH が元の PC、MCH2 が移す先
+
+const AT = "2026-12-01T00:00:00.000Z";
+const MCH3 = "mch_01890a5d-ac96-774b-bcce-00000000a003" as Id<"mch">;
+const session = SES as Id<"ses">;
+type Who = Parameters<ReturnType<typeof world>["call"]>[0];
+
+const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<SessionContainerRow> } = {}) => {
+  const w = world();
+  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: true, updated_at: AT }));
+  for (const machine of [MCH, MCH2, MCH3]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["session_move"] });
+  w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
+  w.session({ state: "stopped", generation: 4, short_id: 7, name: "ログインの改善", ...row });
+  const now = () => new Date(w.now.ms).toISOString();
+  // machine の PC が、ほかの 2 台を宛先にして作ったコピー
+  const copy = (machine: Id<"mch">, generation: number) =>
+    w.table.seed("local", writeRow(sessionCarryCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: machine, session_id: session, generation, first_bytes: 100, rest_bytes: null, omitted: 0, recipients: [MCH, MCH2, MCH3].filter((id) => id !== machine), created_at: now(), purge_pending: "1", expire_at: sessionCarryExpireAt({ created_at: now() }) }));
+  copy(MCH, 4);
+  const change = (kind: string, machine_id: Id<"mch">, item: object = {}, who: Who = human(OWNER)) => w.call(who, `session_containers.${kind}`, { machine_id, session_id: SES, ...item }, false);
+  const move = (to_machine_id: Id<"mch"> = MCH2, from: Id<"mch"> = MCH, who?: Who) => change("resume", from, { to_machine_id }, who);
+  const rowOf = (machine: Id<"mch">) => w.table.row("local", { pk: `MACHINE#${machine}`, sk: `CONTAINER#${SES}` }) as unknown as SessionContainerRow | undefined;
+  const machineRow = (machine: Id<"mch">) => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${machine}` }) as unknown as MachineRow;
+  const instructions = async (machine: Id<"mch">, withMoves = true) => (await sessionInstructions(w.db, machineRow(machine), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withForces: true, withMoves, nowMs: w.now.ms })).instructions;
+  // 起こしてよいかを聞く。書き込みは、マシンの API と同じく 1 回のトランザクションで確定させる
+  const claim = async (machine: Id<"mch">, generation = rowOf(machine)?.generation ?? 0) => {
+    const claimed = await claimSession(w.db, machine, { session_id: session, generation }, now());
+    if (claimed === null) return null;
+    return claimed.writes.length === 0 || (await writeAtomically(w.db, claimed.writes)).ok ? claimed.result : "conflict";
+  };
+  const report = (machine: Id<"mch">, over: object) => sessionReportsCreate(w.db, machine, [{ session_id: session, generation: rowOf(machine)?.generation, ...over } as SessionReport], w.now.ms);
+  const heartbeat = (machine: Id<"mch">, state?: "running" | "stopped") => containersHeartbeat(w.db, { machineId: machine, userId: OWNER }, state === undefined ? [] : [{ session_id: session, state }], w.now.ms);
+  // 移した先で動いた後
+  const moved = async () => {
+    expect(await move()).toMatchObject({ ok: true });
+    expect(await claim(MCH2)).toBe("granted");
+    expect(await report(MCH2, { kind: "running" })).toEqual(["recorded"]);
+  };
+  return { ...w, copy, change, move, rowOf, instructions, claim, report, heartbeat, moved };
+};
+
+describe("移す先を選んだ再開", () => {
+  it("移す先に始める指示を出し、元の行は停止中のまま印だけを付ける。同じ指示の 2 回目は何も書かない", async () => {
+    const at = setup();
+    expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
+    expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", instruction: null, moving_to: MCH2 });
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", moved_from: MCH, generation: 5, short_id: 7, name: "ログインの改善", project_id: PRJ, team_id: TEAM });
+    expect(await at.instructions(MCH2)).toMatchObject([{ session_id: SES, generation: 5, kind: "start" }]);
+    expect(await at.instructions(MCH)).toEqual([]);
+    const before = at.rowOf(MCH2);
+    expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
+    expect(at.rowOf(MCH2)).toEqual(before);
+  });
+
+  it("ほかの人の PC とセッションは 404、委任は 403 で、何も書かない", async () => {
+    const at = setup();
+    const before = at.table.rows("local");
+    const missing = refusal(404, "not_found");
+    expect(await at.move(MEMBER_MCH)).toEqual(missing);
+    expect(await at.move(`mch_${uuid(0x77)}` as Id<"mch">)).toEqual(missing);
+    expect(await at.move(MEMBER_MCH, MCH, human(MEMBER))).toEqual(missing);
+    expect(await at.move(MCH2, MCH, human(MEMBER))).toEqual(missing);
+    expect(await at.move(MCH2, MCH, delegation(OWNER) as never)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(at.table.rows("local")).toEqual(before);
+  });
+
+  it("フィーチャートグルが Off の間は移す先を受けず、選ばない再開は今と同じに通る", async () => {
+    const at = setup({ isOn: false });
+    const before = at.table.rows("local");
+    expect(await at.move()).toEqual(refusal(404, "feature_disabled"));
+    expect(at.table.rows("local")).toEqual(before);
+    expect(await at.change("resume", MCH)).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
+    expect(await at.instructions(MCH)).toMatchObject([{ kind: "start", generation: 5 }]);
+  });
+
+  it.each<[string, Partial<SessionContainerRow>]>([
+    ["動いている", { state: "running" }],
+    ["終わっていない指示がある", { state: "stopping", instruction: "stop" }],
+    ["失敗している", { state: "failed" }],
+  ])("停止中でないセッションは移せない: %s", async (_name, row) => {
+    const at = setup({ row });
+    expect(await at.move()).toEqual(refusal(409, "state_mismatch"));
+    expect(at.rowOf(MCH2)).toBeUndefined();
+  });
+
+  it("コピーを受け取れない nd ランタイムの PC と、使えない PC には移せない", async () => {
+    const at = setup();
+    at.machine(MCH2, OWNER, { containers: "ready" });
+    expect(await at.move()).toEqual(refusal(409, "runtime_outdated"));
+    at.machine(MCH2, OWNER, { containers: "ready", runtime_features: ["session_move"], paused: true });
+    expect(await at.move()).toEqual(refusal(409, "containers_unavailable"));
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+  });
+
+  it("移す準備の間は、ほかの PC へ移すことも、どちらの行を消すこともできない", async () => {
+    const at = setup();
+    await at.move();
+    expect(await at.move(MCH3)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.move(MCH3, MCH2)).toEqual(refusal(409, "state_mismatch"));
+    for (const machine of [MCH, MCH2]) expect(await at.change("delete", machine)).toEqual(refusal(409, "state_mismatch"));
+  });
+});
+
+describe("起こしてよいかの確かめ", () => {
+  it("移す先だけが通り、元の行は同時に移動済みになる。元の PC には、始める・再起動・続きの実行の指示を出さない", async () => {
+    const at = setup();
+    await at.move();
+    expect(at.rowOf(MCH)).toMatchObject({ state: "stopped" });
+    expect(await at.claim(MCH2)).toBe("granted");
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved", moved_to: MCH2, instruction: null });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    // 応答が届かずに聞き直した回も通る
+    expect(await at.claim(MCH2)).toBe("granted");
+    expect(await at.claim(MCH)).toBe("closed");
+
+    for (const kind of ["resume", "restart"]) expect(await at.change(kind, MCH)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.call(human(OWNER), "session_runs.continue", { machine_id: MCH, session_id: SES, issue: 12, updated_at: AT }, false)).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.change("stop", MCH)).toMatchObject({ ok: true, item: { state: "moved" } });
+    expect(await at.instructions(MCH)).toEqual([]);
+  });
+
+  it("2 台が同時に聞いても、1 台だけが通る", async () => {
+    // 移す先が聞くのと、元の PC で再開した後に元の PC が聞くのが並ぶ
+    const at = setup();
+    await at.move();
+    const target = await claimSession(at.db, MCH2, { session_id: session, generation: 5 }, AT);
+    expect(target?.result).toBe("granted");
+    expect(await at.change("resume", MCH)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.claim(MCH)).toBe("granted");
+    // 先に読んでいた移す先の書き込みは、元の行が変わったので外れる
+    expect(await writeAtomically(at.db, target?.writes ?? [])).toMatchObject({ ok: false });
+    expect(await at.claim(MCH2, 5)).toBe("closed");
+    expect(at.rowOf(MCH)).toMatchObject({ state: "resuming" });
+
+    const other = setup();
+    await other.move();
+    expect(await Promise.all([other.claim(MCH2), other.claim(MCH), other.claim(MCH3)])).toEqual(["granted", "closed", null]);
+  });
+
+  it("前の世代の始める指示と、始める指示の無いセッションは通さない。移していないセッションの始める指示は通す", async () => {
+    const at = setup({ row: { state: "resuming", instruction: "start" } });
+    expect(await at.claim(MCH, 3)).toBe("closed");
+    expect(await at.claim(MCH, 4)).toBe("granted");
+    expect(await at.report(MCH, { kind: "running" })).toEqual(["recorded"]);
+    expect(await at.claim(MCH, 4)).toBe("closed");
+  });
+
+  it("確かめずに動いたという知らせは受けず、確かめられない nd ランタイムには始める指示を渡さない", async () => {
+    const at = setup();
+    await at.move();
+    expect(await at.report(MCH2, { kind: "running" })).toEqual(["closed"]);
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming" });
+    expect(await at.instructions(MCH2, false)).toEqual([]);
+    await at.claim(MCH2);
+    expect(await at.report(MCH2, { kind: "running" })).toEqual(["recorded"]);
+  });
+
+  it("元の PC へ戻せる。移動済みの行を置き換え、世代はその PC の前の指示より新しくする", async () => {
+    const at = setup();
+    await at.moved();
+    await at.change("stop", MCH2);
+    await at.report(MCH2, { kind: "stopped" });
+    const generation = at.rowOf(MCH2)?.generation ?? 0;
+    at.copy(MCH2, generation);
+    expect(await at.move(MCH, MCH2)).toMatchObject({ ok: true });
+    expect(at.rowOf(MCH)).toMatchObject({ state: "resuming", moved_from: MCH2, generation: generation + 1 });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moved_to");
+    expect(await at.claim(MCH)).toBe("granted");
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "moved", moved_to: MCH });
+  });
+});
+
+describe("取りやめと失敗", () => {
+  it("元の PC で再開すると取りやめになり、元の PC だけが始まる", async () => {
+    const at = setup();
+    await at.move();
+    expect(await at.change("resume", MCH)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    expect(await at.instructions(MCH)).toMatchObject([{ kind: "start", generation: 5 }]);
+    expect(await at.instructions(MCH2)).toEqual([]);
+    expect(await at.claim(MCH2)).toBe("closed");
+    expect(await at.change("resume", MCH2)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it.each([["移す先", MCH2], ["元", MCH]])("%sの行で停止を押すと、元の行が停止中に戻り、もう一度移せる", async (_name, machine) => {
+    const at = setup();
+    await at.move();
+    expect(await at.change("stop", machine)).toMatchObject({ ok: true });
+    expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", instruction: null });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    expect(await at.claim(MCH2)).toBe("closed");
+    expect(await at.move()).toMatchObject({ ok: true });
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", generation: 6 });
+    expect(await at.claim(MCH2)).toBe("granted");
+  });
+
+  it("移す先の準備が失敗すると、元の行は理由を持って停止中に戻り、元の PC で再開できる", async () => {
+    const at = setup();
+    await at.move();
+    expect(await at.report(MCH2, { kind: "failed", step: "access", problem: { code: "repo_not_writable", text: "" } })).toEqual(["recorded"]);
+    expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", problem: { code: "repo_not_writable" } });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "moved", moved_to: MCH, step: "access", problem: { code: "repo_not_writable" } });
+    expect(await at.change("resume", MCH)).toMatchObject({ ok: true, item: { state: "resuming" } });
+  });
+
+  it("移す準備の間に元の PC でコンテナが動いたら、取りやめる", async () => {
+    const at = setup();
+    await at.move();
+    await at.heartbeat(MCH, "running");
+    expect(at.rowOf(MCH)).toMatchObject({ state: "running" });
+    expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    expect(await at.claim(MCH2)).toBe("closed");
+  });
+});
+
+describe("移動済みの行", () => {
+  it("動いているコンテナがあれば強制の停止を指示し、止まっても移動済みのままにする", async () => {
+    const at = setup();
+    await at.moved();
+    expect(await at.heartbeat(MCH, "stopped")).toBe(false);
+    expect(await at.instructions(MCH)).toEqual([]);
+
+    expect(await at.heartbeat(MCH, "running")).toBe(true);
+    expect(await at.instructions(MCH)).toMatchObject([{ session_id: SES, kind: "stop", force: true }]);
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved" });
+    expect(await at.report(MCH, { kind: "stopped" })).toEqual(["recorded"]);
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved", instruction: null });
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "running" });
+  });
+
+  it("削除が未保存の変更で止まっても、移動済みのままで再開できない", async () => {
+    const at = setup();
+    await at.moved();
+    expect(await at.change("delete", MCH)).toMatchObject({ ok: true, item: { state: "deleting" } });
+    await at.report(MCH, { kind: "unsaved", state: "stopped", unsaved: { changes: 1, commits: 0, stashes: 0, unknown: false } });
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved", unsaved: { changes: 1 } });
+    expect(await at.change("resume", MCH)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("nd ランタイムに渡す短いセッション ID の一覧に、移動済みと移す準備中の元の行を載せない", async () => {
+    const at = setup();
+    const other = `ses_${uuid(0x55)}` as Id<"ses">;
+    at.session({ machine_id: MCH3, session_id: other, short_id: 9 });
+    const listed = async () => (await sessionNumberLists(at.db, { machineId: MCH3, userId: OWNER }))[0]?.numbers.sessions.map(({ short_id, state }) => [short_id, state]);
+    expect(await listed()).toEqual([[7, "stopped"]]);
+    await at.move();
+    expect(await listed()).toEqual([[7, "resuming"]]);
+    await at.claim(MCH2);
+    expect(await listed()).toEqual([[7, "resuming"]]);
+  });
+});
+
+describe("マシンの経路 session_carries/claim", () => {
+  const seed = (e: Awaited<ReturnType<typeof newEnv>>, over: Partial<SessionContainerRow>) =>
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id: session, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "resuming", step: "claude", problem: null, unsaved: null, generation: 5, instruction: "start", confirmed: null, created_at: AT, updated_at: AT, ...over }));
+  // 登録のハートビートは席の無い持ち主のセッションを止めるので、行はその後に置く
+  const post = async (e: Awaited<ReturnType<typeof newEnv>>, rows: () => void = () => {}) => {
+    const { token, nonce } = await register(e);
+    rows();
+    return send(e, { path: "/v1/machine/session_carries/claim", body: { session_id: SES, generation: 5 }, token, nonce });
+  };
+  const source = (e: Awaited<ReturnType<typeof newEnv>>) => e.table.row("local", { pk: `MACHINE#${MCH3}`, sk: `CONTAINER#${SES}` });
+
+  it("通すと、要求の照合・記録と同じ確定で元の行を移動済みにする", async () => {
+    const e = await newEnv();
+    const response = await post(e, () => {
+      seed(e, { moved_from: MCH3 });
+      seed(e, { machine_id: MCH3, state: "stopped", step: null, instruction: null, generation: 4, moving_to: ENDPOINT_MCH });
+    });
+    expect([response.statusCode, sessionCarryClaimResponse.parse(bodyOf(response)).result]).toEqual([200, "granted"]);
+    expect(source(e)).toMatchObject({ state: "moved", moved_to: ENDPOINT_MCH, updated_at: new Date(NOW).toISOString() });
+    expect(e.table.rows("audit").filter((r) => r["operation"] === "machine.session_carries.claim")).toMatchObject([{ result: { outcome: "ok", status: 200, reasons: [] } }]);
+  });
+
+  it("取りやめた後は closed を返して元の行を変えず、このマシンに無いセッションは 404 にする", async () => {
+    const e = await newEnv();
+    const response = await post(e, () => {
+      seed(e, { moved_from: MCH3 });
+      seed(e, { machine_id: MCH3, state: "stopped", step: null, instruction: null, generation: 4 });
+    });
+    expect([response.statusCode, bodyOf(response)["result"]]).toEqual([200, "closed"]);
+    expect(source(e)).toMatchObject({ state: "stopped", version: 1 });
+    expect((await post(await newEnv())).statusCode).toBe(404);
+  });
+});

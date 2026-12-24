@@ -7,6 +7,7 @@ import { type AfterReadOf, type ResolvedTarget, resolvedTargetsOf, successCandid
 import type { DummyDoc } from "../src/client.ts";
 import { SECRET_SHAPES } from "../src/data.ts";
 import { PREFIX_SHAPE } from "../src/settings.ts";
+import { BRANCH_NAME_SHAPE } from "../src/rows/local.ts";
 import {
   AFTER_ROWS,
   type AfterChange,
@@ -76,6 +77,7 @@ const FAKE_ACCOUNT_ID = "123456789012";
 const FAKE_MAIL_DOMAIN = "example.com";
 const FAKE_MAIL = `ops@${FAKE_MAIL_DOMAIN}`;
 const FAKE_PREFIX = "acme";
+const FAKE_BRANCH = "feature/login";
 // 境目の見本の文字列の元の長さの下限。形に上限がある文字列は、その上限まで伸ばしてから切り詰める
 const EDGE_TEXT_LENGTH = 1024;
 
@@ -316,7 +318,8 @@ function childrenOf(def: z.core.$ZodTypeDef & Record<string, unknown>): z.core.$
 const CHILD_KEYS = ["element", "innerType", "options", "left", "right", "items", "rest", "keyType", "valueType", "in", "out"] as const;
 
 // 作り物の値だけを返す文字列の形。zod-schema-faker の custom は z.custom の形にしか効かず、メールの形は内部の randexp で作るため、
-// 生成の前に形の木を写し、メール・アカウント ID・接頭辞の文字列をそれぞれの作り物の値の literal へ置き換える
+// 生成の前に形の木を写し、メール・アカウント ID・接頭辞の文字列をそれぞれの作り物の値の literal へ置き換える。
+// ブランチの名前は先読みの否定（- で始まらないなど）を持ち、randexp は先読みを守らないので、同じく作り物の値にする
 function fakeValueOf(def: z.core.$ZodTypeDef & Record<string, unknown>): string | null {
   if (def.type !== "string") return null;
   const formats = new Set<string>();
@@ -331,6 +334,7 @@ function fakeValueOf(def: z.core.$ZodTypeDef & Record<string, unknown>): string 
   if (formats.has("email")) return FAKE_MAIL;
   if (patterns.has(AWS_ACCOUNT_ID.source)) return FAKE_ACCOUNT_ID;
   if (patterns.has(PREFIX_SHAPE.source)) return FAKE_PREFIX;
+  if (patterns.has(BRANCH_NAME_SHAPE.source)) return FAKE_BRANCH;
   return null;
 }
 
@@ -755,53 +759,83 @@ export function checkAfter(ops: readonly OperationDef[]): ExampleProblem[] {
       // 反映先の項目の形は defineOperation が照らす
       const path = afterPathOf(target.target);
       if (path === null) return;
-      // 診断には見本の名前（判別値を含む）を載せず、書き込みの名前と判別値の位置を載せる。判別値に誤って置いた秘密の値を CI の記録に出さない
-      const keys: { key: string; label: string; value?: DiscriminatorValue }[] =
-        target.discriminator === undefined
-          ? [{ key: afterSampleKey(write.name), label: write.name }]
-          : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目`, value: v }));
       const after = examplesOf(read).after;
       const list = read.verb === "list";
       const rowField = listRowIdFieldOf(read);
-      if (list && rowField === null) {
-        add(`${target.read} の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）`);
-        return;
-      }
-      // ダミーは行の ID を文字列で読むため、行のどの枝でも必ずある文字列であることを求める（rowId を書かずに決めた項目も照らす）
-      const rowShape = listRowShapeOf(read);
-      if (list && rowField !== null && rowShape !== null && !isStringIdAt(rowShape, [rowField])) {
-        add(`${target.read} の一覧の行自身の ID の項目が、行の形のどの枝でも必ずある文字列でない`);
+      const rowProblem = listRowProblemOf(read, list, rowField);
+      if (rowProblem !== null) {
+        add(rowProblem);
         return;
       }
       // プロジェクト別の見本を持つ一覧は、作る行・変えた後の行・足す行がどのプロジェクトの行かを project_id で照らす
-      const projects = list ? projectsOf(read) : null;
-      for (const { key, label, value } of keys) {
-        const sample = after[key];
-        if (sample === undefined) {
-          add(`${target.read} に ${label} の書いた後の見本が無い`);
-          continue;
-        }
-        // 形の違う見本は checkExamples が診断する。ここではプロパティを読まずに飛ばす
-        if (!Array.isArray(sample) && (!isRow(sample) || !Object.values(sample).every(isAfterChange))) continue;
-        if (Array.isArray(sample) && afterKindOf(list, path, sample) === "create") {
-          const ids = createdIdsOf(list, rowField, path);
-          checkCreated(write, sample, ids.made, ids.seen, add);
-          if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
-        } else if (list && !Array.isArray(sample)) {
-          checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
-          checkChangedRowInput(write, target, rowField ?? "", value, label, add);
-          if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, target, value, readOf, add);
-        } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
-          add(`${target.read} の ${label} の書いた後の見本が空`);
-        } else if (Array.isArray(sample)) {
-          checkTargeted(sample, createdIdsOf(false, null, path).seen, `${target.read} の ${label}`, add);
-        } else {
-          checkKeyedTargets(sample, readTargetIdFieldOf(read), `${target.read} の ${label}`, add);
-        }
-      }
+      const ctx: AfterCheck = { write, target, read, after, list, path, rowField, projects: list ? projectsOf(read) : null, readOf, add };
+      for (const sampleKey of afterSampleKeysOf(write, target)) checkAfterSample(ctx, sampleKey);
     });
   }
   return problems;
+}
+
+type AfterSampleKey = { key: string; label: string; value?: DiscriminatorValue };
+
+// 診断には見本の名前（判別値を含む）を載せず、書き込みの名前と判別値の位置を載せる。判別値に誤って置いた秘密の値を CI の記録に出さない
+function afterSampleKeysOf(write: OperationDef, target: AfterTarget): AfterSampleKey[] {
+  return target.discriminator === undefined
+    ? [{ key: afterSampleKey(write.name), label: write.name }]
+    : discriminatorValuesOf(write.fields).map((v, i) => ({ key: afterSampleKey(write.name, v), label: `${write.name} の判別値の ${i + 1} 個目`, value: v }));
+}
+
+// 一覧の読み出しの行自身の ID の項目の誤り。誤りが無ければ null
+function listRowProblemOf(read: OperationDef, list: boolean, rowField: string | null): string | null {
+  if (!list) return null;
+  if (rowField === null) return `${read.name} の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）`;
+  // ダミーは行の ID を文字列で読むため、行のどの枝でも必ずある文字列であることを求める（rowId を書かずに決めた項目も照らす）
+  const rowShape = listRowShapeOf(read);
+  if (rowShape !== null && !isStringIdAt(rowShape, [rowField])) return `${read.name} の一覧の行自身の ID の項目が、行の形のどの枝でも必ずある文字列でない`;
+  return null;
+}
+
+type AfterCheck = {
+  write: OperationDef;
+  target: AfterTarget;
+  read: OperationDef;
+  after: ExampleSet["after"];
+  list: boolean;
+  path: AfterPath;
+  rowField: string | null;
+  projects: ReadonlySet<string> | null;
+  readOf: AfterReadOf;
+  add: (problem: string) => void;
+};
+
+function isMalformedAfterSample(sample: unknown): boolean {
+  return !Array.isArray(sample) && (!isRow(sample) || !Object.values(sample).every(isAfterChange));
+}
+
+// 見本 1 つを、反映先の種類（afterKindOf）ごとに照らす
+function checkAfterSample(ctx: AfterCheck, { key, label, value }: AfterSampleKey): void {
+  const { write, target, read, after, list, path, rowField, projects, readOf, add } = ctx;
+  const sample = after[key];
+  if (sample === undefined) {
+    add(`${target.read} に ${label} の書いた後の見本が無い`);
+    return;
+  }
+  // 形の違う見本は checkExamples が診断する。ここではプロパティを読まずに飛ばす
+  if (isMalformedAfterSample(sample)) return;
+  if (Array.isArray(sample) && afterKindOf(list, path, sample) === "create") {
+    const ids = createdIdsOf(list, rowField, path);
+    checkCreated(write, sample, ids.made, ids.seen, add);
+    if (projects !== null) checkCreatedProjects(write, sample, projects, path, add);
+  } else if (list && !Array.isArray(sample)) {
+    checkModified(read, after, sample, rowField ?? "", target.appendedRef, projects, add);
+    checkChangedRowInput(write, target, rowField ?? "", value, label, add);
+    if (projects !== null && path.field === PROJECT_FIELD) checkModifyResults(write, target, value, readOf, add);
+  } else if ((Array.isArray(sample) ? sample.length : Object.keys(sample).length) === 0) {
+    add(`${target.read} の ${label} の書いた後の見本が空`);
+  } else if (Array.isArray(sample)) {
+    checkTargeted(sample, createdIdsOf(false, null, path).seen, `${target.read} の ${label}`, add);
+  } else {
+    checkKeyedTargets(sample, readTargetIdFieldOf(read), `${target.read} の ${label}`, add);
+  }
 }
 
 // 行を作る書き込み: k 件目の成功の結果から取った ID と、読み出しの側の k 件目の見本から取った ID が同じ。

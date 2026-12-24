@@ -13,9 +13,9 @@ import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.ts
 
 type Row = Record<string, unknown>;
 const samplesOf = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal.map((r) => r.item);
-const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row];
+const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, , RELEASE_PULL] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row, Row, Row];
 const materialOf = (row: Row, over: Row): Row => ({ ...(row["material"] as Row), ...over });
-const ANSWERED_BY = { option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+const ANSWERED_BY = { option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const reply = (results: unknown): ApiReply => ({
@@ -194,12 +194,11 @@ afterEach(unmountAll);
 const ready = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
 
 describe("承認の詳細（R6）", () => {
-  it("承認資料の末尾に要約値の先頭 8 文字を出し、「承認」は確認のダイアログなしの 1 手で確定する", async () => {
+  it("承認資料のハッシュ値を人が読む所に出さず（#1488）、「承認」は確認のダイアログなしの 1 手で確定する", async () => {
     const { host, answers } = screen({ rows: [DESIGN] });
     await ready(host);
     const material = host.querySelector<HTMLElement>("[data-material]")!;
-    expect(material.lastElementChild?.textContent).toContain((DESIGN["material_digest"] as string).slice(0, 8));
-    expect(material.textContent).not.toContain(DESIGN["material_digest"] as string);
+    expect(host.textContent).not.toContain((DESIGN["material_digest"] as string).slice(0, 8));
     expect(material.querySelector("script")).toBeNull();
     click(buttonNamed(host, "承認"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
@@ -226,7 +225,7 @@ describe("承認の詳細（R6）", () => {
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
   });
 
-  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューの画面で行う", async () => {
+  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューのページで行う", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
@@ -246,10 +245,11 @@ describe("承認の詳細（R6）", () => {
     expect(await linkOf(MERGE)).toBeUndefined();
   });
 
-  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ「なし」と出す", async () => {
+  it("設計の承認は、文書の差分とレビューの指摘を、別の見出しに出す。Pull Request が無ければ、値の無い欄を出さない（#1488）", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")?.nextElementSibling?.textContent).toBe("なし");
+    expect([...host.querySelectorAll("dt")].find((d) => d.textContent === "Pull Request")).toBeUndefined();
+    expect([...host.querySelectorAll('[data-outline="documents"] a')].map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/web/issues/12"]);
     click(buttonNamed(host, "差分"));
     expect(host.querySelector("[data-diff]")?.textContent?.trimEnd()).toBe(((DESIGN["material"] as Row)["diff"] as string).trimEnd());
     click(buttonNamed(host, "確認結果"));
@@ -308,6 +308,95 @@ describe("承認の詳細（R6）", () => {
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
   });
 
+  it("リリースの PR の承認は、NDF が知らせた項目をすべて出し、知らせない項目だけを「対応していません」にする", async () => {
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material: materialOf(RELEASE_PULL, { on_github: "GitHub でマージする" }) }] });
+    await ready(host);
+    const { merge } = RELEASE_PULL["material"] as { merge: { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] } };
+    const text = host.querySelector("[data-material]")!.textContent;
+    for (const part of ["2.4.0", "GitHub でマージする", "main へ", ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(part);
+    expect(host.querySelector('[data-outline="documents"] a[href="https://github.com/acme/api/pull/40"]')).not.toBeNull();
+    expect(host.querySelector(`[data-part="merge-line"] a[href="https://github.com/acme/api/commit/${merge.head}"]`)?.textContent).toBe(merge.head.slice(0, 7));
+    const unsupported = [...host.querySelectorAll('[data-told="unsupported"]')].map((item) => item.getAttribute("data-item"));
+    expect(unsupported).toEqual(["user_impact", "level_reason", "rollback"]);
+    click(buttonNamed(host, "含まれる Pull Request 3"));
+    expect(host.querySelector(`[data-tab="pulls"] a[href="${merge.pulls[0]!}"]`)).not.toBeNull();
+    expect(host.querySelector('[data-told="unsupported"]')).toBeNull();
+  });
+
+  it("リリースの PR の承認は、決めること・推す回答・要点・選ぶとどうなるか・読む資料（その PR のタイトルとリンク）を先に出し、含む PR をタイトルとリンクで出す（#1488）", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const outline = host.querySelector('[data-part="outline"]')!;
+    expect([...outline.querySelectorAll("[data-outline]")].map((e) => e.getAttribute("data-outline"))).toEqual(["decide", "recommendation", "points", "options", "documents"]);
+    expect(outline.querySelector('[data-outline="decide"]')?.textContent).toContain("リリースの Pull Request を本番へマージしてよいか");
+    expect(outline.querySelector('[data-outline="recommendation"]')?.textContent).toContain((RELEASE_PULL["material"] as Row)["recommendation"] as string);
+    expect([...outline.querySelectorAll("[data-outline-option]")].map((e) => e.getAttribute("data-outline-option"))).toEqual(["承認", "却下"]);
+    const head = outline.querySelector('[data-outline="documents"] a');
+    expect([head?.getAttribute("href"), head?.parentElement?.textContent]).toEqual(["https://github.com/acme/api/pull/40", "Pull Request #40（Release: 2.4.0）"]);
+    // 推奨と PR のリンクは、元の資料の中で繰り返さない
+    expect(host.querySelector('[data-material] [data-part="release-pull"], [data-material] [data-part="recommendation"]')).toBeNull();
+    expect(host.querySelector('[data-material] a[href="https://github.com/acme/api/pull/40"]')).toBeNull();
+    // 5 つの並びの後に、マージ先と判断に必要な項目が並ぶ
+    const order = [...host.querySelectorAll('[data-part="outline"], [data-part="merge-line"], .nd-decide')].map((e) => e.getAttribute("data-part") ?? "decide");
+    expect(order).toEqual(["outline", "merge-line", "decide"]);
+    click(buttonNamed(host, "含まれる Pull Request 3"));
+    const links = [...host.querySelectorAll('[data-tab="pulls"] a')].map((a) => [a.getAttribute("href"), a.textContent]);
+    expect(links).toEqual([
+      ["https://github.com/acme/api/pull/36", "#36 請求の一覧を月で絞り込めるようにする"],
+      ["https://github.com/acme/api/pull/37", "#37 請求の CSV に月の列を足す"],
+      // GitHub からタイトルを読めなかった PR は、URL のリンクのまま出す
+      ["https://github.com/acme/api/pull/38", "https://github.com/acme/api/pull/38"],
+    ]);
+  });
+
+  it("同じ文の未検証のリスクは 1 行と件数にまとめ、開けばすべての行を読める", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const { risks } = (RELEASE_PULL["material"] as { merge: { risks: string[] } }).merge;
+    const grouped = host.querySelector('[data-risk-count="3"]')!;
+    expect(grouped.querySelector("summary")?.textContent).toBe("検証環境のデプロイの記録が無い（3 件）");
+    expect([...grouped.querySelectorAll("details li")].map((li) => li.textContent)).toEqual(risks);
+  });
+
+  it("推奨を知らせない NDF の資料には、推奨の欄を出さない", async () => {
+    const { recommendation: _, ...material } = RELEASE_PULL["material"] as Row;
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material }] });
+    await ready(host);
+    expect(host.querySelector('[data-outline="recommendation"]')).toBeNull();
+  });
+
+  it("リリースの PR の承認は、判断に必要な項目のすぐ下に残りの確認を出し、まとめの Issue の URL をリンクにする", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const section = host.querySelector('.nd-decide + [data-part="confirmations"]');
+    expect(section?.textContent).toContain((RELEASE_PULL["material"] as Row)["confirmations"] as string);
+    expect(section?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/api/issues/41");
+  });
+
+  it("残りの確認を知らせない NDF の資料には、残りの確認の欄を出さない", async () => {
+    const { confirmations: _, ...material } = RELEASE_PULL["material"] as Row;
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material }] });
+    await ready(host);
+    expect(host.querySelector('[data-part="confirmations"]')).toBeNull();
+  });
+
+  it("リリースの確認とリリースの PR の承認は区分で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
+    const shown = async (row: Row) => {
+      const { host } = screen({ rows: [row] });
+      await ready(host);
+      return host.textContent;
+    };
+    const version = await shown(RELEASE);
+    expect(version).toContain("リリースの確認");
+    const pull = await shown(RELEASE_PULL);
+    expect(pull).toContain("リリースの Pull Request のマージの承認");
+    expect(pull).not.toContain("リリースの確認");
+    for (const row of [DESIGN, MERGE, RELEASE, RELEASE_PULL]) {
+      const text = await shown(row);
+      for (const fixed of ["を決めます。", "してよいかを決めます"]) expect(text).not.toContain(fixed);
+    }
+  });
+
   it("レビューを省いた設計は理由を出し、「問題なし」とは書かない", async () => {
     const material = materialOf(DESIGN, { design_review: { skipped: "変更が小さい", rounds: null, findings: [] } });
     const { host } = screen({ rows: [{ ...DESIGN, material }] });
@@ -325,10 +414,18 @@ describe("承認の詳細（R6）", () => {
     const merge = (MERGE["material"] as Row)["merge"] as { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] };
     const link = host.querySelector(`[data-material] a[href="${merge.pulls[0]!}"]`);
     expect(link).not.toBeNull();
+    // 含まれる PR は、番号とタイトルのリンクで出す
+    expect([...host.querySelectorAll(`[data-material] a[href="${merge.pulls[0]!}"]`)].map((a) => a.textContent)).toContain("#36 請求の一覧を月で絞り込めるようにする");
+    // マージ先のブランチの名前と、7 字に縮めた先頭のコミットを 1 行に出す。枠は付けない
+    const line = host.querySelector('[data-part="merge-line"]')!;
+    expect(line.textContent).toBe(`main へ · ${merge.head.slice(0, 7)}`);
+    expect(line.querySelector("a")?.getAttribute("href")).toBe(`https://github.com/acme/api/commit/${merge.head}`);
+    expect(line.querySelector("a")?.getAttribute("title")).toBe(merge.head);
+    expect(host.querySelector(".nd-decide")).toBeNull();
     const overview = host.querySelector("[data-material]")!.textContent;
     click(buttonNamed(host, "確認結果"));
     const text = overview + host.querySelector("[data-material]")!.textContent;
-    for (const value of [...merge.pulls, merge.head, merge.into, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
+    for (const value of [...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
     expect(text).toContain("変更したファイル 6 個、240 行。 CI は成功しました。");
     click(buttonNamed(host, "却下"));
     expect(host.querySelector("[data-answers]")?.textContent).toContain("却下すると、この Issue はそこで止まります");
@@ -347,11 +444,23 @@ describe("承認の詳細（R6）", () => {
   });
 
   it("答えられない人には、資料を出したまま、答えの欄の代わりに答えられる人を出す", async () => {
-    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false }] });
+    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false, cannot_answer_reason: "not_owner" }] });
     await ready(host);
     expect(host.querySelector("[data-material]")).not.toBeNull();
     expect(host.querySelector("[data-answers]")).toBeNull();
-    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("PC を登録した人だけ");
+    expect(host.querySelector('[data-cannot-answer="not_owner"]')?.textContent).toContain("PC を登録した人だけ");
+  });
+
+  it.each([
+    ["not_waiting", "この依頼を出した実行は、もう待っていません"],
+    ["replaced", "同じ承認を別の実行が出し直しました"],
+  ])("依頼を出した実行が待っていなければ、答えの欄の代わりに理由を出し、持ち主かどうかの文にしない（#1181）: %s", async (reason, text) => {
+    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false, cannot_answer_reason: reason }] });
+    await ready(host);
+    expect(host.querySelector("[data-answers]")).toBeNull();
+    const note = host.querySelector(`[data-cannot-answer="${reason}"]`)?.textContent ?? "";
+    expect(note).toContain(text);
+    expect(note).not.toContain("PC を登録した人だけ");
   });
 
   it("起票の依頼は、送信先・公開範囲・題・本文・ラベルを出し、答えは「起票する」と「起票しない」の 2 つだけ", async () => {
@@ -387,13 +496,37 @@ describe("承認の詳細（R6）", () => {
     const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: null }] });
     await ready(host);
     const note = host.querySelector('[data-delivery="failed"]')!;
-    expect(note.textContent).toContain("画面からの回答を渡せませんでした");
+    expect(note.textContent).toContain("フロントからの回答を渡せませんでした");
     expect([...note.querySelectorAll("code")].map((c) => c.textContent)).toEqual([expect.stringMatching(/^ndf run \d+ --approve$/), expect.stringMatching(/^ndf run \d+ --reject /)]);
     expect(host.querySelector("[data-answers]")).not.toBeNull();
 
     const failed = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "launch_failed", delivery_text: "tmux が無い" }] });
     await ready(failed.host);
     expect(failed.host.querySelector('[data-delivery="failed"]')!.textContent).toContain("tmux が無い");
+  });
+
+  it("NDF が先頭の違いで答えを断ったら、読んだ後に中身が変わったことと NDF の理由を出し、もう一度答えられる（#1111）", async () => {
+    const why = "#7 への回答を記録しない: 回答した先頭 0123456789ab は今の先頭 fedcba987654 と違う";
+    const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "approval_changed", delivery_text: why }] });
+    await ready(host);
+    const note = host.querySelector('[data-delivery="failed"]')!;
+    expect(note.textContent).toContain("読んだ後に承認の中身が変わったため");
+    expect(note.textContent).toContain(why);
+    expect(note.querySelector("code")).toBeNull();
+    expect(host.querySelector("[data-answers]")).not.toBeNull();
+  });
+
+  it("答えたら、この端末に届いているその依頼の通知だけを閉じる（#1329）", async () => {
+    const closed: string[] = [];
+    const shown = [DESIGN["approval_id"] as string, "apr_other"].map((tag) => ({ tag, close: () => void closed.push(tag) }));
+    const workers = { getRegistration: async () => ({ getNotifications: async ({ tag }: { tag: string }) => shown.filter((n) => n.tag === tag) }) };
+    Object.defineProperty(navigator, "serviceWorker", { value: workers, configurable: true });
+    const { host } = screen({ rows: [DESIGN, { ...DESIGN, state: "answered", answer: { word: "approved", reason: null, ...ANSWERED_BY } }] });
+    await ready(host);
+    expect(closed).toEqual([]);
+    click(buttonNamed(host, "承認"));
+    await until(() => expect(closed).toEqual([DESIGN["approval_id"]]));
+    Reflect.deleteProperty(navigator, "serviceWorker");
   });
 
   it("取り消した依頼は、もう答えを待っていないことと今の状態を出す", async () => {
@@ -518,7 +651,7 @@ describe("承認の詳細（R6）", () => {
 
   it("つながっていないときは確定待ちに置き、バッジ・期限・取り下げを出して、答えのボタンを出さない", async () => {
     const { device, press, withdraw } = pendingDevice(null);
-    // つながっていない画面は、端末の写しの値を出す
+    // つながっていないフロントは、端末の写しの値を出す
     const cached = { ...device, readSnapshot: async () => ({ kind: "value", value: DESIGN, receivedAt: NOW, generation: 0 }) } as ScreenDevice;
     const offline = screen({ rows: [DESIGN], device: cached, online: false });
     await until(() => expect(buttonNamed(offline.host, "承認")).toBeDefined());
@@ -550,5 +683,19 @@ describe("通知から開いた承認の詳細（S5-2）", () => {
     const { host, marked } = screen({ rows: [DESIGN], at });
     await until(() => expect(answerButtons(host).length).toBeGreaterThan(0));
     expect(marked()).toEqual([]);
+  });
+});
+
+describe("質問（ask）の回答の欄（現状固定。#1101）", () => {
+  it("選択肢も文も無いまま押すと、選ぶ枠と結んだ文を出して送らない", async () => {
+    const asked = samplesOf(approvalsGetDoc).find((row) => row["gate"] === "ask")!;
+    const { host, answers } = screen({ rows: [{ ...asked, state: "waiting", answer: null }] });
+    await until(() => expect(host.querySelector("[data-answers] fieldset")).not.toBeNull());
+    click(host.querySelector('[data-answers] .nd-answer-bar button[data-variant="primary"]'));
+    const group = host.querySelector("[data-answers] fieldset")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).toBe("選択肢を選ぶか、回答の文を入力してください");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(answers()).toEqual([]);
   });
 });

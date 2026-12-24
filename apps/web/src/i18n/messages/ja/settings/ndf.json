@@ -1,0 +1,210 @@
+{
+  "settings": {
+    "ndf": {
+      "lead": "NDF の設定を、スコープごとに読み、変更します。所有PC とリポジトリでは、選んだ場所で今効いている値と、その値を決めたスコープも出します。行を開くと変更できます。リポジトリの値は、Pull Request で変更します。",
+      "place": "表示する場所",
+      "machine": "所有PC",
+      "repository": "リポジトリ",
+      "noRepository": "選べるリポジトリがありません。プロジェクトにリポジトリを登録するか、リポジトリのセッションを始めてください。",
+      "noSession": {
+        "none": "{{repository}} のセッションがこの所有PC にないため、リポジトリの値を読めません。リポジトリの値は、セッションの中のリポジトリから読みます。このリポジトリのセッションを始めると読めます。",
+        "stopped": "{{repository}} の動いているセッションがないため、最後に届いたリポジトリの値を表示しています。このリポジトリのセッションを始めると、今の値を読めます。"
+      },
+      "scope": "スコープ",
+      "user": {
+        "definitions": "{{name}} の NDF {{version}} の設定項目を表示しています。",
+        "note": "ユーザーの値は、自分のすべての PC で同じです。所有PC かリポジトリの値が優先されることがあります。今効いている値は、所有PC かリポジトリのスコープで確認できます。",
+        "unset": "未設定",
+        "unsetDefault": "未設定（既定: {{value}}）"
+      },
+      "scopes": {
+        "default": "既定",
+        "user": "ユーザー",
+        "pc": "所有PC",
+        "container": "コンテナ",
+        "repo": "リポジトリ",
+        "local": "個人設定",
+        "launch": "起動ごとの値"
+      },
+      "search": "設定を検索",
+      "onlySettable": "{{scope}}で設定可能な項目だけ",
+      "shown_one": "{{count}} 件",
+      "shown_other": "{{count}} 件",
+      "hiddenMore_one": "ほかに設定できない項目 {{count}} 件",
+      "hiddenMore_other": "ほかに設定できない項目 {{count}} 件",
+      "hiddenOnly_one": "設定できない項目に {{count}} 件あります",
+      "hiddenOnly_other": "設定できない項目に {{count}} 件あります",
+      "noneSettable": "{{scope}}で設定可能な項目はありません。",
+      "noMatch": "当てはまる設定はありません",
+      "group": "{{group}} の設定",
+      "decided": "{{scope}}で決定",
+      "here": "{{scope}}: {{value}}",
+      "on": "オン",
+      "off": "オフ",
+      "none": "なし",
+      "withUnit": "{{value}} {{unit}}",
+      "hidden": "設定あり（値は表示しません）",
+      "tooLarge": "設定あり（大きいため表示しません）",
+      "table": {
+        "caption": "スコープごとの値",
+        "scope": "スコープ",
+        "value": "値",
+        "note": "状態",
+        "effective": "今効いている値",
+        "merged": "重ねて 1 つの値にしています: {{scopes}}",
+        "unset": "値なし",
+        "notAllowed": "このスコープには置けません"
+      },
+      "reasons": {
+        "overridden": "ほかのスコープの値を優先",
+        "larger": "小さい方の値を使うため不使用",
+        "smaller": "大きい方の値を使うため不使用",
+        "scope_not_allowed": "このスコープには置けないため不使用",
+        "invalid": "値の形が違うため不使用",
+        "removed": "今は使えない環境変数のため不使用",
+        "other": "不使用（{{reason}}）"
+      },
+      "classes": {
+        "command": "実行するコマンドを決める設定なので、値は PC の外へ送りません。値は、状態の欄のファイルで確認してください。"
+      },
+      "pending": "NDF はまだこの設定を使いません。書いても動作は変わりません。",
+      "unknown": {
+        "title": "この NDF が使わないキー",
+        "lead": "設定のファイルに書かれていますが、この場所の NDF は使いません。",
+        "row": "{{scope}} ・ {{path}}"
+      },
+      "retired": {
+        "title": "廃止したコンテナのスコープに残っている値",
+        "lead": "コンテナのスコープは廃止したため、この値は使われません。必要な値は、所有PC かリポジトリのスコープに書き直してください。",
+        "row": "{{path}}"
+      },
+      "version": "NDF {{version}}",
+      "readAt": "読み取り",
+      "reloading": "PC から読み直しています",
+      "old": "PC がオフラインか、セッションが停止しているため、最後に届いた値を表示しています。",
+      "noMachine": {
+        "title": "PC を登録すると、NDF の設定を表示できます",
+        "body": "設定の一覧は、PC の NDF から読み取ります。",
+        "act": "PC を登録"
+      },
+      "missing": {
+        "waiting": "PC から読み取っています。1 分ほどかかることがあります。",
+        "none": "この場所の値は、まだ届いていません。",
+        "help": "PC がオンラインで、nd ランタイムが最新のバージョンかを確認してください。「PC だけ」は、セッションのイメージの用意が終わると表示できます。",
+        "user": "設定項目の定義が、まだどの PC からも届いていません。"
+      },
+      "problems": {
+        "unsupported": "この NDF では設定を表示できません。セッションを再起動するか、新しいセッションを始めると、新しい NDF になります。",
+        "format_unknown": "この NDF の設定の形を、PC の nd ランタイムが読めません。nd ランタイムを更新してください。",
+        "ndf_missing": "このコンテナで ndf コマンドが見つかりません。",
+        "unreadable": "NDF が設定のファイルを読めません。ファイルを直すと表示できます。"
+      },
+      "undelivered": "この場所の NDF に、{{scope}}の設定を反映できていません。{{text}}",
+      "userProblem": "{{name}} の NDF に、ユーザーの設定を反映できていません。{{text}}",
+      "edit": {
+        "title": "{{scope}}の値を変更",
+        "field": "値",
+        "fieldUnit": "値（{{unit}}）",
+        "choose": "選択してください",
+        "range": {
+          "min": "{{value}} 以上",
+          "over": "{{value}} より大きい",
+          "max": "{{value}} 以下",
+          "under": "{{value}} 未満",
+          "and": "、"
+        },
+        "wide": "自分のすべての PC に反映します。",
+        "pc": "このPC のコンテナすべてに反映します。",
+        "other": "今は{{scope}}の値が効いています。保存しても、この場所で効く値は変わらないことがあります。",
+        "fileOnly": "このPC の設定ファイルには {{value}} があります。ユーザーの設定を保存すると、ファイルは nd-factory に保存した値だけになります。",
+        "save": "保存",
+        "saved": "変更を保存しました",
+        "invalid": "設定できない値です。範囲と形式を確認してください",
+        "remove": "値を削除",
+        "removeNext": "削除すると、この場所では{{scope}}の値（{{value}}）が効きます。",
+        "removeUnknown": "削除した後にこの場所で効く値は、反映した後に表示します。",
+        "removeUser": "削除すると、自分のすべての PC で、所有PC かリポジトリの値、無ければ既定の値が効きます。",
+        "removed": "値の削除を保存しました",
+        "undo": "元に戻す",
+        "withdraw": "変更を取り下げる",
+        "withdrawn": "変更を取り下げました",
+        "conflict": "変更の前に値が変わりました。今の値は {{current}}、保存しようとした値は {{value}} です。",
+        "redo": "{{value}} に変更",
+        "redoRemove": "値を削除",
+        "concurrency": "所有PC の「同時実行の上限」を開く",
+        "unavailable": "変更できる値を読み込めませんでした。ページを読み込み直してください。",
+        "blocked": {
+          "unknown": "この場所の NDF に定義がないため、変更できません。",
+          "notAllowed": "この設定は、{{scope}}には置けません。別のスコープを選択してください。",
+          "noRepository": "{{scope}}の値は、リポジトリのセッションから読むと変更できます。この所有PC で、そのリポジトリのセッション（相談でないもの）を始めてください。",
+          "managed": "この設定は、nd-factory が所有PC の「同時実行の上限」から決めます。",
+          "pending": "NDF がまだ使わない設定のため、変更できません。",
+          "runtime": "変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
+          "runtimeRepository": "リポジトリの値を変更するには、PC の nd ランタイムを最新のバージョンに更新してください。",
+          "class": "コマンドの実行や守りに関わる設定のため、フロントでは変更できません。PC かリポジトリの設定ファイルを直接変更してください。",
+          "form": "この設定は、1 つの入力欄で表せない形のため、フロントでは変更できません。PC かリポジトリの設定ファイルを直接変更してください。"
+        }
+      },
+      "changes": {
+        "title": "最近 30 日の変更",
+        "lead": "PC がオフラインの間やコンテナの停止中の変更は、動き出すと反映します。30 日反映できなければ期限切れになります。",
+        "none": "まだ変更はありません。",
+        "set": "{{scope}}の {{key}} を {{value}} に変更",
+        "remove": "{{scope}}の {{key}} を削除",
+        "status": {
+          "waiting": "反映前",
+          "done": "反映済み",
+          "conflict": "変更前に値が変わったため未反映",
+          "failed": "反映できませんでした",
+          "withdrawn": "取り下げ",
+          "expired": "期限切れ"
+        },
+        "count": "反映済み {{done}} / {{total}} 台"
+      },
+      "repo": {
+        "lead": "{{repository}} の .ndf/ を Pull Request で変更します。マージすると効きます。",
+        "add": "変更に加える",
+        "again": "変更に加え直す",
+        "undo": "取り消す",
+        "draft": "Pull Request の作成前",
+        "draftSet": "{{value}} への変更を、まだ Pull Request にしていません。ページを閉じると消えます。",
+        "draftRemove": "値の削除を、まだ Pull Request にしていません。ページを閉じると消えます。",
+        "setting": "{{value}} に変更",
+        "removing": "値を削除",
+        "bar": "Pull Request にする変更",
+        "count_one": "リポジトリの変更 {{count}} 件",
+        "count_other": "リポジトリの変更 {{count}} 件",
+        "create": "Pull Request を作成",
+        "created": "変更を受け付けました。PC が Pull Request を作成します"
+      },
+      "pulls": {
+        "title": "リポジトリの変更",
+        "set": "{{key}} を {{value}} に変更",
+        "remove": "{{key}} を削除",
+        "status": {
+          "waiting": "Pull Request を作成中",
+          "open": "Pull Request で変更中",
+          "merged": "マージ済み",
+          "closed": "マージせずに終了",
+          "unchanged": "リポジトリの値が同じため作成なし",
+          "conflict": "変更前に値が変わったため未作成",
+          "failed": "Pull Request を作成できませんでした",
+          "withdrawn": "取り下げ",
+          "expired": "期限切れ"
+        },
+        "problems": {
+          "github_login_required": "PC の GitHub のログインが必要です。設定の「NDF の認証」で GitHub を許可してください。",
+          "repo_not_writable": "GitHub のログインに、このリポジトリへ書き込む権限がありません。",
+          "repo_not_allowed": "このリポジトリは、今はこのPC で使えません。プロジェクトの登録と、このPC で使用するチームを確認してください。",
+          "clone_failed": "リポジトリを取得できませんでした。",
+          "push_refused": "GitHub がブランチへの push を断りました。リポジトリのルールを確認してください。",
+          "setting_refused": "NDF が変更を断りました。",
+          "pull_request_failed": "GitHub で Pull Request を作成できませんでした。"
+        },
+        "dockerfile": "{{path}} を変更",
+        "dockerfileRemove": "{{path}} を削除",
+        "prepare": "プロジェクトに追加したリポジトリに、NDF の設定（.ndf/）を追加"
+      }
+    }
+  }
+}

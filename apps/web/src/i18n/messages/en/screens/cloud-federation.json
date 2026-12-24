@@ -1,0 +1,25 @@
+{
+  "screens": {
+    "cloudFederation": {
+      "title": "Cloud federation",
+      "lead": "Lets sessions use your own AWS or Google Cloud without stored keys. Only a token that expires in one hour is passed. Changes apply the next time a session starts or resumes",
+      "risk": "The AI and code in a session can use every permission of the role set here. Start with read-only access",
+      "none": "Not set",
+      "clouds": {
+        "aws": "AWS",
+        "gcp": "Google Cloud"
+      },
+      "guide": "How to prepare your cloud",
+      "guides": {
+        "aws": "Run these commands in order in your AWS account. Replace <…> with your own values. Enter the ARN printed by the second command in the field below",
+        "gcp": "Run these commands in order in Google Cloud. Replace <…> with your own values. Enter the name printed by the last command in the field below"
+      },
+      "save": "Save",
+      "remove": "Remove",
+      "saved": "Saved the cloud federation",
+      "removed": "Removed the cloud federation",
+      "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
+      "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
+    }
+  }
+}

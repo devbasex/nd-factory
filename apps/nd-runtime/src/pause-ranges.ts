@@ -1,5 +1,5 @@
 import { lstat, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { isErrno, type PausedRange, type TranscriptRecord } from "./state.ts";
 
 // 一時停止で送らない範囲（設計書の決定 26）。会話ログごと（置き場と会話ログのファイル名の組）に持ち、ラッパーの ID に結びつけない。
@@ -70,23 +70,6 @@ export function nextPause(ranges: readonly PausedRange[], key: RangeKey, offset:
   return next.end === null ? { kind: "blocked" } : { kind: "skip", end: next.end };
 }
 
-/**
- * ホストの会話ログの大きさと inode を見る（本文は開かない）。ファイルが無くても、置き場の `projects` ごと見えないとき
- * （ホームがまだマウントされていないなど）は、会話ログが無くなったとはみなさない
- */
-export async function probeHostLog(path: string): Promise<LogProbe> {
-  try {
-    const info = await lstat(path);
-    return info.isFile() ? { kind: "present", ino: info.ino, size: info.size } : { kind: "unreadable" };
-  } catch (error) {
-    if (!isErrno(error, "ENOENT")) return { kind: "unreadable" };
-  }
-  // サブエージェントの会話ログは、プロジェクトのディレクトリの 2 段下（`<会話の ID>/subagents/`）にある
-  const projectDir = basename(dirname(path)) === "subagents" ? dirname(dirname(dirname(path))) : dirname(path);
-  const projects = await lstat(dirname(projectDir)).catch(() => null);
-  return projects === null ? { kind: "unreadable" } : { kind: "missing" };
-}
-
 /** 会話ログの大きさと、最後に書かれた時刻・作られた時刻（ミリ秒） */
 export type ChangedLog = { path: string; size: number; modified_at: number; created_at: number };
 
@@ -119,3 +102,35 @@ export async function listChangedLogs(roots: readonly string[], since: number): 
 /** 止めてから後に書かれ、再開の前からある会話ログか。止めている間の会話を含みうる（作られた時刻が分からなければ、含みうる側に倒す） */
 export const writtenWhilePaused = (log: ChangedLog, pause: { paused_at: number; resumed_at?: number | undefined }): boolean =>
   log.modified_at >= pause.paused_at && log.created_at < (pause.resumed_at ?? Number.POSITIVE_INFINITY);
+
+/** 同じ会話ログ（置き場とファイル名の組）の記録を引く */
+type RecordsOf = (key: RangeKey) => TranscriptRecord[];
+
+/**
+ * 1 つの範囲を、その会話ログのパスごとに見た結果（probes）で片付け、next に足す。大きさを見ていなければ（null）そのまま残す。
+ * 終わりの決まっていない範囲は終わりを決め（決められなければそのまま）、終わりの決まった範囲は、会話ログがどこにも無ければ落とす
+ */
+export function settleRange(next: readonly PausedRange[], range: PausedRange, probes: ReadonlyMap<string, LogProbe> | null, recordsOf: RecordsOf): PausedRange[] {
+  if (probes === null) return [...next, range];
+  if (range.end === null) return addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
+  return [...probes.values()].every((probe) => probe.kind === "missing") ? [...next] : [...next, range];
+}
+
+/** 置き場の、止めている間（pauses のどれか）に書かれた会話ログを、送信済みのオフセットから今の大きさまで送らない範囲にする。記録に無いパスは範囲に添える */
+export function addWrittenWhilePaused(
+  ranges: readonly PausedRange[],
+  place: string,
+  logs: readonly ChangedLog[],
+  pauses: readonly { paused_at: number; resumed_at?: number | undefined }[],
+  recordsOf: RecordsOf,
+): PausedRange[] {
+  let next = [...ranges];
+  for (const log of logs) {
+    if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
+    const key = rangeKeyOf(place, log.path);
+    const known = recordsOf(key);
+    const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
+    next = addRange(next, { ...key, start: sentUpTo(known), end: log.size, ...paths });
+  }
+  return next;
+}

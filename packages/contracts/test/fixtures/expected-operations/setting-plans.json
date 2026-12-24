@@ -1,0 +1,9 @@
+{
+  "operations": {
+    "setting_plans.list": {},
+    "setting_plans.apply": { "sameTarget": ["plan_id", "index"] },
+    "setting_plans.import": { "sameTarget": ["commit"] },
+    "setting_plans.revert": { "sameTarget": ["plan_id"] },
+    "machine.setting_plans.create": { "pending": true }
+  }
+}

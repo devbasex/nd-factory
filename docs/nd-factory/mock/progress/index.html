@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>進捗のパネルのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --soft: light-dark(#f6e6dd, #45332b); --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624);
+  --link: light-dark(#9c4424, #eb9a7b); --waiting: light-dark(#14532d, #dcfce7);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul { margin: 0; padding: 0 }
+ul { list-style: none }
+a { color: inherit; text-decoration: none }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; font: inherit }
+#plans { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; align-items: flex-start }
+.plan { width: 390px; max-width: 100% }
+[data-view=pc] .plan { width: 1024px }
+.plan > h2 { font-size: 16px }
+.plan > p { margin: 2px 0 8px; color: var(--muted) }
+[data-view=phone] .plan > p { min-height: 42px }
+.screen { display: flex; border: 1px solid var(--border); background: var(--ground) }
+.talk { flex: 1; padding: 16px; display: grid; gap: 12px; align-content: start }
+.talk p { padding: 8px 12px; border-radius: 8px; background: var(--surface) }
+[data-view=phone] .talk { display: none }
+.panel { width: 100%; padding: 12px 16px 16px }
+[data-view=pc] .panel { flex: none; width: 360px; border-left: 1px solid var(--border) }
+@media (max-width: 639px) {
+  #plans { padding: 16px 0 }
+  .plan > h2, .plan > p { padding-inline: 16px }
+  .screen { border-inline: 0 }
+}
+
+/* 4 つに共通の骨組み。組の名前・印・件数は、色でなく言葉と形で出す */
+.slots, .count, .sub { color: var(--muted); font-size: 12px }
+.count { font-weight: 400 }
+.group, .quiet { margin-top: 12px }
+summary { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none }
+summary::after { content: "›"; margin-left: auto; color: var(--muted) }
+details[open] > summary::after { content: "⌄" }
+.row { display: flex; align-items: center; gap: 8px; min-height: 44px }
+.lines { flex: 1; display: grid; align-content: center; min-height: 44px }
+.lines > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.meter { display: none }
+
+/* 今の形。比べるためだけに置く */
+[data-plan=now] .row { margin-top: 8px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px }
+[data-plan=now] .lines b { text-decoration: underline }
+[data-plan=now] .sub { font-size: 14px }
+
+/* 3 つの案に共通: 済みと急がないものは薄い普通の文字にする */
+.plan:not([data-plan=now]) .group li + li { margin-top: 8px }
+.plan:not([data-plan=now]) summary > [aria-hidden] { width: 16px; text-align: center }
+.plan:not([data-plan=now]) .quiet summary { font-weight: 400; color: var(--muted) }
+
+/* 案 A: 余白と濃さ。枠をやめる */
+[data-plan=a] :is(.run, .wait), [data-plan=a] .quiet { padding-left: 15px }
+[data-plan=a] .run summary { font-weight: 400; color: var(--muted); font-size: 12px }
+[data-plan=a] .run b { font-weight: 400 }
+[data-plan=a] .quiet { padding-top: 8px; border-top: 1px solid var(--border) }
+
+/* 案 B: 面。実行中を白い面に載せ、済みは面を持たない */
+[data-plan=b] .group { padding: 8px 12px; border-radius: 8px }
+[data-plan=b] .run { background: var(--surface); border: 1px solid var(--border) }
+[data-plan=b] .run .meter { display: flex; gap: 2px; padding-block: 4px 2px }
+.meter i { flex: 1; height: 3px; border-radius: 2px; background: var(--border) }
+.meter i.on { background: var(--muted) }
+[data-plan=b] .quiet { padding-inline: 12px }
+
+/* 案 C: 実行中は 1 行、済みと急がないものは 1 つにまとめる */
+[data-plan=c] .run summary { font-size: 12px; color: var(--muted) }
+[data-plan=c] .run .lines { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center }
+[data-plan=c] .run b { font-weight: 400 }
+[data-plan=c] .quiet { border-top: 1px solid var(--border) }
+</style>
+</head>
+<body>
+<header class="tools">
+  <h1>モックの操作</h1>
+  <label>案 <select name="plan"><option value="all">並べて比べる</option><option value="now">今の形</option><option value="a">A</option><option value="b">B</option><option value="c">C</option></select></label>
+  <label>幅 <select name="view"><option value="phone">390 px</option><option value="pc">PC</option></select></label>
+  <label>状態 <select name="state"><option value="asking">失敗がある</option><option value="calm">失敗は無い</option></select></label>
+  <label>配色 <select name="color"><option value="auto">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+</header>
+<main id="plans"></main>
+<script>
+// 見本のデータ。どれも作り物。行は [印, 名前, 題, 2 行目] で、at は工程の位置。
+// 承認待ち・問い合わせの枠は置かない。答えるものは「承認待ち・問い合わせ」のパネルだけに出し、計画が問うている行は、待っている工程の枠に置き、人が今答えられるときだけ「回答する」を添える。
+// どの枠も見出しを押して開閉する。上から、リリースに近い工程の順に並べ、その下に状態の枠を置く。開発・着手前は開いて、マージ後の確認と状態の枠は閉じて始まる
+const FAILED = { mark: "✕", label: "失敗", count: 1, sub: "検査する で停止 ・ 3 / 4" };
+const RUN = [
+  { mark: "▶", name: "#406", title: "見積の合計を明細ごとに丸めてから足す", step: "コードを書く", at: 2, time: "12 分" },
+  { mark: "▶", name: "#407", title: "通知の設定を端末ごとに分ける", step: "検査する", at: 3, time: "48 分" },
+];
+// 着手前の枠。上に、条件か前工程を待つ Issue を 1 行にたたんで置き、下に、順番を待つ Issue を並び順で並べる
+const HELD = { mark: "◌", label: "条件を待つ Issue", count: 1, sub: "#406 の完了を待っています" };
+const WAIT = [
+  { mark: "◌", name: "#409", title: "請求書の宛名を複数行にする", sub: "1 番目" },
+  { mark: "◌", name: "#410", title: "一覧の検索を前方一致にする", sub: "2 番目" },
+  { mark: "◌", name: "#411", title: "設定のページの説明を短くする", sub: "3 番目" },
+];
+// 確認の Issue と、確認だけが残る元の Issue を並べる
+const VERIFY = { mark: "◌", label: "マージ後の確認", count: 2, sub: "マージ後の確認待ち" };
+const QUIET = [
+  { mark: "■", label: "中断", count: 1, sub: "検査する で中断 ・ 3 / 4" },
+  { mark: "✓", label: "完了", count: 22, sub: "" },
+];
+const PLANS = {
+  now: ["今の形", "どの行も同じ強さの枠で囲む"],
+  a: ["案 A 余白と濃さ", "枠をやめる。実行中は普通の文字、済みは薄い文字（採った案）"],
+  b: ["案 B 面", "実行中は白い面と細い進み、済みは面なしの薄い文字"],
+  c: ["案 C まとめる", "実行中は 1 行、済みと急がないものは 1 つの行にまとめる"],
+};
+const STEPS = 4;
+const params = new URLSearchParams(location.search);
+const now = { plan: "all", view: "phone", state: "asking", color: "auto" };
+for (const select of document.querySelectorAll("select")) {
+  const asked = params.get(select.name);
+  if ([...select.options].some((option) => option.value === asked)) now[select.name] = asked;
+}
+
+function row({ name, title, sub, step, at, time }, plan) {
+  const place = `${at} / ${STEPS}`;
+  const second = at === undefined ? sub : plan === "c" ? `${step} ${place}` : `${step} ・ ${place} ・ ${time}`;
+  const meter = at === undefined ? "" : `<span class="meter" aria-hidden="true">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < at ? "on" : ""}"></i>`).join("")}</span>`;
+  return `<li><div class="row"><a class="lines" href="#"><span><b>${name}</b> ${title}</span>${second === "" ? "" : `<span class="sub">${second}</span>`}${meter}</a></div></li>`;
+}
+const sign = (mark, plan) => (plan === "now" ? "" : `<span aria-hidden="true">${mark}</span> `);
+const group = (kind, label, rows, plan, held = null) =>
+  `<section class="group ${kind}" aria-label="${label}"><details open><summary>${sign(rows[0].mark, plan)}<span>${label} <span class="count">${rows.length + (held?.count ?? 0)}</span></span></summary>${held === null ? "" : fold(held, plan)}<ul>${rows.map((r) => row(r, plan)).join("")}</ul></details></section>`;
+const fold = ({ mark, label, count, sub }, plan) =>
+  `<details><summary>${sign(mark, plan)}<span>${label} <span class="count">${count}</span></span></summary><ul>${Array.from({ length: Math.min(count, 3) }, (_, i) => row({ name: `#${300 + i}`, title: "一覧の並び順を直す", sub }, plan)).join("")}</ul></details>`;
+
+function panel(plan) {
+  const quietRows = now.state === "asking" ? [FAILED, ...QUIET] : QUIET;
+  const folds = quietRows.map((q) => fold(q, plan)).join("");
+  const total = quietRows.reduce((sum, { count }) => sum + count, 0);
+  const quiet = plan === "c" ? `<details><summary><span>済みと急がないもの <span class="count">${total}</span></span></summary>${folds}</details>` : folds;
+  return `<div class="panel"><p class="slots">実行中 ${RUN.length} / 3</p><section class="group wait" aria-label="${VERIFY.label}">${fold(VERIFY, plan)}</section>${group("run", "開発", RUN, plan)}${group("wait", "着手前", WAIT, plan, HELD)}<div class="quiet">${quiet}</div></div>`;
+}
+
+const narrow = matchMedia("(max-width: 639px)");
+function draw() {
+  document.documentElement.dataset.color = now.color;
+  // 狭い端末では、いつもスマートフォンの形を出す
+  document.body.dataset.view = narrow.matches ? "phone" : now.view;
+  const shown = now.plan === "all" ? Object.keys(PLANS) : [now.plan];
+  document.querySelector("#plans").innerHTML = shown
+    .map((plan) => `<section class="plan" data-plan="${plan}"><h2>${PLANS[plan][0]}</h2><p>${PLANS[plan][1]}</p><div class="screen"><div class="talk"><p>見積の合計が合わない件を直して</p><p>#406 として流しました。終わったら知らせます</p></div>${panel(plan)}</div></section>`)
+    .join("");
+}
+for (const select of document.querySelectorAll("select")) {
+  select.value = now[select.name];
+  select.addEventListener("change", () => {
+    now[select.name] = select.value;
+    history.replaceState(null, "", `?${new URLSearchParams(now)}`);
+    draw();
+  });
+}
+document.querySelector("#plans").addEventListener("click", (event) => {
+  if (event.target.closest("a")) event.preventDefault();
+});
+narrow.addEventListener("change", draw);
+draw();
+</script>
+</body>
+</html>

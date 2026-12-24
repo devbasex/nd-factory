@@ -1,0 +1,105 @@
+{
+  "errors": {
+    "reason": {
+      "organizer_limit": "動かせるオーガナイザーの数の上限です",
+      "start_failed": "起動できませんでした",
+      "already_withdrawn": "先に取り下げられています",
+      "already_delivered": "もう渡した後なので取り下げられません",
+      "organizer_owner_only": "オーガナイザーの作成者だけが操作できます",
+      "credential_rotation_in_progress": "資格情報を差し替えている途中です"
+    }
+  },
+  "operations": {
+    "organizer_messages_create": "オーガナイザーの会話へ送る",
+    "organizer_messages_withdraw": "会話の項目を取り下げる",
+    "approvals_answer": "承認の依頼に回答する"
+  },
+  "fields": {
+    "organizer_messages_create": {
+      "kind": {
+        "label": "送る種類",
+        "required": "送る種類を選んでください",
+        "invalid": "送る種類を選び直してください"
+      },
+      "body": {
+        "label": "本文",
+        "required": "本文を入力してください",
+        "tooLong": "本文が長すぎます",
+        "invalid": "本文を入力し直してください"
+      }
+    },
+    "organizer_messages_withdraw": {
+      "reason": {
+        "label": "取り下げる理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "organizers_create": {
+      "project_id": {
+        "label": "プロジェクト",
+        "required": "プロジェクトを選んでください",
+        "invalid": "プロジェクトを選び直してください"
+      },
+      "title": {
+        "label": "タイトル",
+        "required": "タイトルを入力してください",
+        "tooLong": "タイトルが長すぎます",
+        "invalid": "タイトルを入力し直してください"
+      }
+    },
+    "organizers_close": {
+      "reason": {
+        "label": "終える理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "approvals_answer": {
+      "answer": {
+        "label": "回答",
+        "required": "回答を選んでください",
+        "tooLong": "回答が長すぎます",
+        "invalid": "回答を選び直してください"
+      },
+      "reason": {
+        "label": "理由",
+        "required": "却下する理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      },
+      "option": {
+        "label": "選んだ選択肢",
+        "required": "選択肢を選ぶか、回答の文を入力してください",
+        "tooLong": "選択肢の名前が長すぎます",
+        "invalid": "選択肢を選び直してください"
+      }
+    },
+    "issue_candidates_list": {
+      "query": {
+        "label": "絞り込み（タイトルと番号）",
+        "required": "絞り込む文字を入力してください",
+        "tooLong": "絞り込む文字が長すぎます",
+        "invalid": "絞り込む文字を入力し直してください"
+      },
+      "repository": {
+        "label": "絞り込み（リポジトリ）",
+        "required": "リポジトリを選んでください",
+        "invalid": "リポジトリを選び直してください"
+      },
+      "milestone": {
+        "label": "絞り込み（マイルストーン）",
+        "required": "マイルストーンを選んでください",
+        "tooLong": "マイルストーンの名前が長すぎます",
+        "invalid": "マイルストーンを選び直してください"
+      },
+      "issue": {
+        "label": "番号で追加（リポジトリ#番号）",
+        "required": "Issue を acme/web#12 の形で入力してください",
+        "invalid": "Issue を acme/web#12 の形で入力してください"
+      }
+    }
+  }
+}

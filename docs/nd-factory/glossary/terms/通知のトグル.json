@@ -1,0 +1,7 @@
+{
+  "term": "通知のトグル",
+  "identifier": "NOTICE_FLAGS",
+  "context": "platform",
+  "meaning": "Web Push と Slack の通知を、受け取る人ごとに On/Off する運用のフィーチャートグル（`notice.web_push`・`notice.slack`）。Off なら送らず、送達の状態を `disabled` にし、On に戻しても送り直さない。既定は Off",
+  "source": "docs/nd-factory/detail/saas-admin.md"
+}

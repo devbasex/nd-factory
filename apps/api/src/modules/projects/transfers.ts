@@ -8,12 +8,14 @@ import type { Logger } from "@nd-factory/core/log";
 import { activeSessions, stopTransferSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { readTeam } from "../teams/teams.ts";
+import { isSolo, readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type Loaded, loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { withoutCloudFederation } from "./cloud-federation.ts";
+import { primaryClaim } from "./primary-repository.ts";
+import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
 // project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
-// 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
+// 流れは docs/nd-factory/detail/projects.md の「割り当てを変える流れ」にある
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -44,9 +46,15 @@ function withoutTransfer(row: ProjectRow): ProjectRow {
   return rest;
 }
 
-// 割り当てを外した行
+// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せず、前のチームのクラウドを使わせないよう、置き場とクラウドの連携も外す
+function accepted(row: ProjectRow, teamId: Id<"team">, assignId: string): ProjectRow {
+  const { shared_documents: _place, ...rest } = withoutCloudFederation(withoutTransfer(row));
+  return { ...rest, current_team_id: teamId, current_assign_id: assignId };
+}
+
+// 割り当てを外した行。クラウドの連携も外す
 function unassigned(row: ProjectRow): ProjectRow {
-  const { current_team_id: _team, current_assign_id: _assign, ...rest } = row;
+  const { current_team_id: _team, current_assign_id: _assign, ...rest } = withoutCloudFederation(row);
   return rest;
 }
 
@@ -116,6 +124,7 @@ export const transfersCreateHandler =
     if (item.to_team_id === owned.teamId) return refuse(400, "item_invalid");
     // 席の無いチームは、無いチームと同じ応答にする
     if ((await seatOf(ctx.db, item.to_team_id, owned.person)) === null) return refuse(404, "not_found");
+    if ((await isSolo(ctx.db, owned.teamId)) || (await isSolo(ctx.db, item.to_team_id))) return refuse(409, "team_solo");
     const transferId = newId("trf", deps.clock);
     const now = deps.clock.iso();
     const next: ProjectRow = { ...row, transfer_in_progress: transferId, transfer_pending: TRANSFER_PENDING, transfer_to_team_id: item.to_team_id, transfer: { confirmed_by: owned.person, created_at: now } };
@@ -133,19 +142,25 @@ export const transfersAcceptHandler =
     const item = raw as { readonly transfer_id: string; readonly team_id: Id<"team">; readonly version: number };
     const owned = await ownedTeam(ctx, item.team_id);
     if (!owned.ok) return owned.refused;
+    if (await isSolo(ctx.db, item.team_id)) return refuse(409, "team_solo");
     const project = (await transferring(ctx.db, item.team_id)).find((p) => p.row.transfer_in_progress === item.transfer_id);
     const transfer = project === undefined ? null : transferOf(project.row);
     if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");
     if ((await runningOf(ctx.db, project.row)) > 0) return refuse(409, "state_mismatch");
     if (project.row.version !== item.version) return refuse(409, "version_mismatch");
-    const assignId = newIdempotencyKey(deps.clock);
     const projectId = project.row.project_id;
+    const primary = (await repositoriesOf(ctx.db, projectId)).find((r) => r.row.primary);
+    if (primary === undefined) throw new Error("主のリポジトリが無いプロジェクト");
+    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: primary.row.github_repo, projectId });
+    if (claim === null) return refuse(409, "primary_repository_taken");
+    const assignId = newIdempotencyKey(deps.clock);
     const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: transfer.confirmedBy, accepted_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { transfer_id: item.transfer_id, project_id: projectId } },
       writes: [
-        replaceProject(project, { ...withoutTransfer(project.row), current_team_id: item.team_id, current_assign_id: assignId }, cond.eq("transfer_in_progress", item.transfer_id)),
+        replaceProject(project, accepted(project.row, item.team_id, assignId), cond.eq("transfer_in_progress", item.transfer_id)),
         putIfAbsent({ table: "projects", item: assignment, onConflict: "state_mismatch" }),
+        claim,
         owned.seatCheck,
       ],
     };
@@ -166,8 +181,18 @@ export const transfersDeleteHandler =
     return { result: { ok: true, item: { transfer_id: item.transfer_id, project_id: item.project_id } }, writes: [replaceProject(owned.project, next), owned.seatCheck] };
   };
 
-// 今の割り当てを外す。数えた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
-// 割り当ての無いプロジェクトは、どのチームからも見えない。オーガナイザー（#10）はまだ無いので照らさない
+/** アーカイブできない理由。できれば null。オーガナイザー（#10）はまだ無いので照らさない */
+export const archiveBlock = async (db: Db, row: ProjectRow): Promise<string | null> => blockedBy(row) ?? ((await runningOf(db, row)) > 0 ? "sessions_not_stopped" : null);
+
+/**
+ * 今の割り当てを外す書き込み。archiveBlock で確かめた行を渡す。確かめた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
+ * 割り当ての無いプロジェクトは、どのチームからも見えない
+ */
+export function archiveWrites(clock: Clock, { project, person, seatCheck }: Pick<Extract<Awaited<ReturnType<typeof ownedProject>>, { ok: true }>, "project" | "person" | "seatCheck">, onConflict: TransactItem["onConflict"]): TransactItem[] {
+  const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(clock), project_id: project.row.project_id, confirmed_by: person, confirmed_at: clock.iso() });
+  return [replaceProject(project, unassigned(project.row), undefined, onConflict), putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }), seatCheck];
+}
+
 export const projectsArchiveHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -175,18 +200,10 @@ export const projectsArchiveHandler =
     const owned = await ownedProject(ctx, item.project_id);
     if (!owned.ok) return owned.refused;
     const { row } = owned.project;
-    const blocked = blockedBy(row) ?? ((await runningOf(ctx.db, row)) > 0 ? "sessions_not_stopped" : null);
+    const blocked = await archiveBlock(ctx.db, row);
     if (blocked !== null) return refuse(409, blocked);
     if (row.version !== item.version) return refuse(409, "version_mismatch");
-    const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
-    return {
-      result: { ok: true, item: { project_id: item.project_id } },
-      writes: [
-        replaceProject(owned.project, unassigned(row)),
-        putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }),
-        owned.seatCheck,
-      ],
-    };
+    return { result: { ok: true, item: { project_id: item.project_id } }, writes: archiveWrites(deps.clock, owned, "version_mismatch") };
   };
 
 export type SettleTransfersDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger };

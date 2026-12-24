@@ -42,7 +42,7 @@ const ALLOWED_FILES: Record<string, string> = {
   "apps/web/src/app/compose.ts": 'import { createApiSender } from "../offline/api-transport.ts";\nexport const compose = createApiSender;\n',
   "apps/web/src/offline/send.ts": 'export const createSender = () => null;\nexport type SendEvent = unknown;\n',
   "apps/web/src/app/operations.ts": 'import { createOperationClient } from "@nd-factory/contracts/client";\nimport { createApiSender } from "../offline/api-transport.ts";\nexport const routeClientOf = [createOperationClient, createApiSender];\n',
-  // 画面は、ルートごとのクライアントの値と、送信の口の型だけを読める
+  // フロントは、ルートごとのクライアントの値と、送信の口の型だけを読める
   "apps/web/src/screens/ok-screen.ts": [
     'import { routeClientOf } from "../app/operations.ts";',
     'import type { ApiReply } from "../offline/api-transport.ts";',
@@ -57,6 +57,7 @@ const ALLOWED_FILES: Record<string, string> = {
   "packages/core/src/redact.ts": "export const redact = (v: string) => v;\n",
   "packages/core/src/log.ts": "export const log = () => undefined;\n",
   "packages/core/src/sealed-code.ts": "export const sealCode = () => null;\n",
+  "packages/core/src/ndf-setting.ts": "export const ndfSettingRefusal = () => null;\n",
   "packages/core/src/store.ts": 'import { schema } from "@nd-factory/contracts/schema";\nexport const store = schema;\nexport type Store = typeof schema;\n',
   "packages/core/src/usage-limit.ts": 'import { plans } from "@nd-factory/contracts/plans";\nimport type { Plan } from "../../contracts/src/plans.ts";\nexport const limit: unknown = plans;\nexport type P = Plan;\n',
   "packages/core/src/outbound.ts": "export const outbound = () => null;\n",
@@ -67,10 +68,11 @@ const ALLOWED_FILES: Record<string, string> = {
     'import { redact } from "@nd-factory/core/redact";',
     'import { log } from "@nd-factory/core/log";',
     'import { sealCode } from "@nd-factory/core/sealed-code";',
+    'import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";',
     'import { schema } from "@nd-factory/contracts/schema";',
     'import { useState } from "react";',
     'import { createRoot } from "react-dom";',
-    "export const app = [now, id, redact, log, sealCode, schema, useState, createRoot];",
+    "export const app = [now, id, redact, log, sealCode, ndfSettingRefusal, schema, useState, createRoot];",
     "",
   ].join("\n"),
   "apps/web/vite.config.ts": 'import react from "@vitejs/plugin-react";\nexport default react;\n',
@@ -113,6 +115,7 @@ const VIOLATIONS: Violation[] = [
     { file: "apps/web/src/bad-store-relative.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "相対のパスの import" },
     { file: "apps/web/src/bad-store-type.ts", code: 'import type { Store } from "@nd-factory/core/store";\nexport type S = Store;\n', note: "型だけの import" },
     { file: "apps/web/src/bad-outbound.ts", code: 'import { outbound } from "@nd-factory/core/outbound";\nexport const o = outbound;\n', note: "外部の呼び出しの部品（outbound）の import" },
+    { file: "apps/browser-extension/src/bad-store.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "拡張機能からの import" },
   ]),
   ...forRule("infra-depends-on-contracts-only", [
     { file: "infra/lib/bad-api-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },
@@ -136,7 +139,7 @@ const VIOLATIONS: Violation[] = [
   ]),
   ...forRule("screens-use-route-client-only", [
     { file: "apps/web/src/screens/bad-client-name.ts", code: 'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの名前の import" },
-    { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（画面の下の置き場）" },
+    { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（フロントの下の置き場）" },
     { file: "apps/web/src/screens/bad-api-sender.ts", code: 'import { createApiSender } from "../offline/api-transport.ts";\nexport const s = createApiSender;\n', note: "API の送信の口" },
     { file: "apps/web/src/screens/bad-send.ts", code: 'import { createSender } from "../offline/send.ts";\nexport const s = createSender;\n', note: "送る列の送信" },
   ]),
@@ -232,7 +235,7 @@ describe("受け入れ条件 1・4・7: .dependency-cruiser.cjs の依存の向�
     expect(options.doNotFollow).toEqual({ path: "node_modules" });
   });
 
-  it("許された依存（形の正本から zod・core から形の正本・画面から clock 等と react・判定のモジュールから料金プランの値）には当たらない", () => {
+  it("許された依存（形の正本から zod・core から形の正本・フロントから clock 等と react・判定のモジュールから料金プランの値）には当たらない", () => {
     for (const path of Object.keys(ALLOWED_FILES)) {
       expect(hits.get(path) ?? [], path).toEqual([]);
     }

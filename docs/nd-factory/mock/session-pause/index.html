@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>セッションの一時停止のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../pc-stop/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+  --danger: light-dark(#b91c1c, #f87171); --pause: light-dark(#1d4ed8, #93c5fd);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, p, ul, dd { margin: 0 }
+h1 { font-size: 16px } h2 { font-size: 14px }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger { color: var(--danger) }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+.mockop { border-style: dashed; font-size: 12px }
+main { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; display: grid; gap: 12px }
+main[data-view=phone] { max-width: 390px }
+.head { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); position: relative }
+.head .name { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { font-weight: 700; white-space: nowrap }
+.state[data-kind=paused] { color: var(--pause) }
+.state[data-kind=running] { color: var(--ok) }
+.state[data-kind=stopped], .state[data-kind=offline] { color: var(--mute) }
+.state[data-kind=failed] { color: var(--danger) }
+.menu { position: absolute; right: 0; top: 100%; z-index: 2; width: min(300px, 92vw); padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); display: grid; gap: 2px; box-shadow: 0 6px 20px #0003 }
+.menu h2 { font-size: 12px; color: var(--mute); padding: 4px 8px 0 }
+.menu button { border: 0; text-align: left; min-height: 40px }
+.menu .note { padding: 0 8px 4px; font-size: 12px; color: var(--mute) }
+.menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0 }
+.card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.warn { background: var(--warnbg) }
+.talk { display: grid; gap: 8px }
+.msg { padding: 8px 12px; border-radius: 10px; background: var(--side) }
+.msg.me { justify-self: end; background: var(--warnbg) }
+.input { display: flex; gap: 8px; align-items: flex-end }
+.input textarea { flex: 1; min-height: 44px; cursor: text }
+.rows { list-style: none; padding: 0; display: grid; gap: 6px }
+.rows li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="running">1 動いている</option><option value="paused">2 一時停止中</option><option value="list">3 一覧の状態</option><option value="progress">4 進捗</option><option value="failed">5 片方だけ失敗</option><option value="reboot">6 PC の再起動の後</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+for (const id of ["scene", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => { reset(); draw(); };
+}
+
+// S: 今のセッションの状態。menu は「⋯」が開いているか。sent は一時停止の間に送った文と答え
+const S = {};
+const reset = () => Object.assign(S, { state: $("scene").value === "paused" ? "paused" : "running", menu: false, force: false, sent: [], note: "", minutes: 12 });
+const LABEL = { running: "▶ 動いています", pausing: "⏸ 一時停止しています", paused: "⏸ 一時停止中（12:30 から）", unpausing: "▶ 再開しています", stopping: "■ 停止しています", stopped: "■ 停止中", failed: "✕ 起動に失敗", offline: "⚠ PC とつながっていません" };
+const KIND = { running: "running", pausing: "paused", paused: "paused", unpausing: "running", stopping: "stopped", stopped: "stopped", failed: "failed", offline: "offline" };
+const state = (s) => `<span class="state" data-kind="${KIND[s]}">${LABEL[s]}</span>`;
+
+// 「⋯」の中身。状態で使えない操作は出さない（local-conversation.md の「操作のメニュー」）
+function menu() {
+  const f = S.force ? "強制" : "";
+  const items = S.state === "paused"
+    ? `<button data-do="unpause">再開</button><button data-do="stop">${f}停止</button>`
+    : `<button data-do="restart">${f}再起動</button><button data-do="pause">一時停止</button><p class="note">すぐ止まります。メモリは空きません。長く止めるなら停止</p><button data-do="stop">${f}停止</button>`;
+  return `<div class="menu" role="menu" aria-label="acme/web の操作">
+    <h2>表示</h2><button>内部の行と思考を表示</button>
+    <h2>ツール</h2>${S.state === "paused" ? "" : `<button>シークレットを渡す</button>`}<button>ターミナルに接続</button>
+    <h2>セッション</h2>${items}<label class="note"><input type="checkbox" data-force ${S.force ? "checked" : ""}> 強制モード</label>
+    <hr><button class="danger" data-do="delete">${f}削除</button></div>`;
+}
+
+const head = () => `<div class="head"><span class="name">acme/web 2026-12-22 09:30</span>${S.state === "paused" ? `<button class="pri" data-do="unpause">再開</button>` : ""}
+  <button aria-label="acme/web の操作" aria-expanded="${S.menu}" data-menu>⋯</button>${S.menu ? menu() : ""}</div>
+  <p data-head-state>${state(S.state)}</p>`;
+
+const pausedNote = () => S.state !== "paused" ? "" : `<section class="card" aria-label="一時停止中">
+  <p>会話と作業はその場で止まっています。再開すると、止めた所から続きます。メモリは使ったままです。</p>
+  ${S.minutes > 30 ? `<p class="warn">止めてから 30 分を超えると、ほかの PC が同じ Issue を引き取ることがあります。長く止めるなら停止してください。</p>` : ""}
+  <div class="acts"><button class="mockop" data-later>（モック）40 分たたせる</button></div></section>`;
+
+const talk = () => `<div class="talk"><p class="msg">#128 の build を進めています。テストを流しています…</p>
+  ${S.sent.map((t) => `<div class="msg me"><p>${t}</p><small data-held>一時停止中です。再開すると渡します</small></div>`).join("")}</div>
+  ${S.note === "" ? "" : `<p role="status" class="state">${S.note}</p>`}
+  <div class="input"><textarea id="text" aria-label="指示を書く">テストが通ったら PR を作って</textarea><button class="pri" data-send>送る</button></div>
+  ${S.state === "paused" ? `<section class="card" aria-label="承認待ち"><p>#131 設計の承認</p><div class="acts"><button data-approve>承認する</button></div></section>` : ""}`;
+
+const VIEWS = {
+  running: () => `${head()}${pausedNote()}${talk()}`,
+  paused: () => `${head()}${pausedNote()}${talk()}`,
+  list: () => `<h1>セッション</h1><ul class="rows" aria-label="セッションの一覧">
+    ${[["S3", "acme/web", "running"], ["S5", "acme/api", "paused"], ["S7", "acme/docs", "stopped"], ["S8", "acme/site", "failed"], ["S9", "acme/ml", "offline"]].map(([id, repo, s]) => `<li data-session="${id}"><span>${id} ${repo}</span>${state(s)}</li>`).join("")}</ul>
+    <p class="mute">一時停止中は停止中と色も印も分け、要対応にも数えない。</p>`,
+  progress: () => `${head()}<section class="card" aria-label="進捗"><p class="warn" data-frozen>一時停止中のため、止めた時点の値です</p>
+    <h2>進行中</h2><ul class="rows"><li><span>#128 build</span><span>12 分（止めた時点）</span></li></ul><h2>順番待ち</h2><ul class="rows"><li><span>#131</span><span>順番待ち</span></li></ul></section>`,
+  failed: () => `${head()}<section class="card warn" aria-label="一時停止に失敗"><p class="state" data-kind="failed">一時停止できませんでした</p>
+    <p>Docker のサイドカーを止められなかったので、止めたセッションのコンテナも動かし直しました。セッションは動いたままです。</p>
+    <small>理由: pause_failed（サイドカー nd-…-docker が応えません）</small><div class="acts"><button data-do="pause">もう一度一時停止</button></div></section>`,
+  reboot: () => { S.state = "stopped"; return `${head()}<section class="card" aria-label="再起動の後"><p>PC か Docker が起動し直したので、一時停止の状態は残っていません。停止中として出しています。</p>
+    <p class="mute">再開すると、停止と同じく支度をしてから起動し、会話は続きから始まります。</p><div class="acts"><button class="pri" data-do="resume">再開</button></div></section>`; },
+};
+
+const on = (selector, handle) => main.querySelectorAll(selector).forEach((el) => { el.onclick = () => handle(el); });
+const go = (scene) => { $("scene").value = scene; draw(); };
+function act(what) {
+  S.menu = false;
+  if (what === "pause") { S.state = "paused"; S.note = ""; S.minutes = 12; go("paused"); return; }
+  if (what === "unpause") {
+    S.state = "running";
+    S.note = S.sent.length === 0 ? "再開しました" : `再開しました。待たせていた ${S.sent.length} 件を渡しました`;
+    S.sent = []; go("running"); return;
+  }
+  if (what === "stop") { S.note = S.state === "paused" ? "再開してから、区切って停止します（最長 120 秒）" : "区切って停止します（最長 120 秒）"; S.state = "stopping"; }
+  if (what === "resume") { S.state = "running"; S.note = "再開しました"; go("running"); return; }
+  draw();
+}
+function draw() {
+  main.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  main.innerHTML = VIEWS[$("scene").value]();
+  on("[data-menu]", () => { S.menu = !S.menu; S.force = false; draw(); });
+  on("[data-do]", (el) => act(el.dataset.do));
+  main.querySelectorAll("[data-force]").forEach((el) => { el.onchange = () => { S.force = el.checked; draw(); }; });
+  on("[data-send]", () => { const t = $("text").value; if (S.state === "paused") S.sent.push(t); else S.note = "渡しました"; draw(); });
+  on("[data-approve]", () => { S.sent.push("#131 設計の承認: 承認する"); draw(); });
+  on("[data-later]", () => { S.minutes = 42; draw(); });
+}
+reset();
+draw();
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ import {
 import type { RouteId } from "../src/routes/route-table.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 画面の読み出し。写しを先に出し、読み直した結果をそろえ方の判定に通してから出す。失効の後に届いた応答・
+// フロントの読み出し。写しを先に出し、読み直した結果をそろえ方の判定に通してから出す。失効の後に届いた応答・
 // 別のセッションの応答・世代の進んだ値を描かない
 
 afterEach(unmountAll);
@@ -279,7 +279,7 @@ describe("useScreenRead（端末のデータあり）", () => {
     expect(shownOf(host)).toBe("held:");
   });
 
-  it("apply が保留にした画面は、そろえ方の読み直しで保留が解けると読み直して値を出す", async () => {
+  it("apply が保留にしたページは、そろえ方の読み直しで保留が解けると読み直して値を出す", async () => {
     const g = generationOf();
     const d = deviceOf(g.generation);
     const { client, calls } = clientOf<"R17">(() => ok([one({ project_id: "prj_1", name: "まだ見られる資料" })]));
@@ -506,6 +506,36 @@ describe("useScreenRead（写しの値から組む行ありの状態）", () => 
     expect(shownOf(host)).toBe("rows:1 件目");
   });
 
+  it("読み足した続きのページは、端末の写しへ置いてから前の行の後ろに出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client, calls } = clientOf<"R17">((_name, items) =>
+      (items[0] as { cursor?: string }).cursor === undefined ? ok([list([row("1 件目")], "c1")]) : ok([list([row("2 件目")])]),
+    );
+    const { io } = ioOf({ device: d.device });
+    function LoadMoreProbe() {
+      const view = useScreenRead(LIST_SPEC, client, io, { generation: g.generation });
+      const text = "value" in view && view.value !== null ? view.value : "";
+      return (
+        <>
+          <p>
+            {view.kind}:{text}
+            {view.loadMore !== null ? " more" : ""}
+          </p>
+          <button onClick={() => view.loadMore?.()}>more</button>
+        </>
+      );
+    }
+    const { host } = render(<LoadMoreProbe />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:1 件目 more");
+    click(host.querySelector("button"));
+    await settle();
+    expect(calls.map((c) => c.items)).toEqual([[{}], [{ cursor: "c1" }]]);
+    expect(shownOf(host)).toBe("rows:1 件目,2 件目");
+    expect(d.snapshots.get("approval/apr_1")?.value).toEqual([row("1 件目"), row("2 件目")]);
+  });
+
   it("送る列の件を重ねた写しの値は、古い印を付けず、読み直した続きを残して出す", async () => {
     const g = generationOf();
     const d = deviceOf(g.generation);
@@ -582,21 +612,21 @@ describe("useScreenRead（端末のデータ無し）", () => {
   });
 
   it.each([
-    ["世代が同じ読み直しでは、読めなかった部分を前の値のまま残す", false, "rows:acme の画面"],
+    ["世代が同じ読み直しでは、読めなかった部分を前の値のまま残す", false, "rows:acme のページ"],
     ["世代が進んだ後の読み直しでは、読めなかった部分に失効の前の値を残さない", true, "rows:"],
   ])("%s", async (_name, revoked, expected) => {
     const g = generationOf();
     let down = false;
     const { client } = clientOf<"R16">((name) => {
-      if (name === "organizers.list") return ok([list([{ project_id: "prj_1" }])]);
-      return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme の画面" }])]);
+      if (name === "notices.list") return ok([list([{ project_id: "prj_1" }])]);
+      return down ? { kind: "network", owner: OWNER } : ok([list([{ project_id: "prj_2", name: "acme のページ" }])]);
     });
     const spec: ReadSpec<"R16", string> = {
       reads: [
-        { op: "organizers.list", item: {}, pages: "all" },
+        { op: "notices.list", item: {}, pages: "all" },
         { op: "approvals.list", item: {}, pages: "all" },
       ],
-      snapshot: { kind: "organizers", targetId: "list" },
+      snapshot: { kind: "notices", targetId: "list" },
       returnTo: "/",
       select: (parts) => ((parts["approvals.list"] ?? []) as { name: string }[]).map((p) => p.name).join(),
     };
@@ -612,7 +642,7 @@ describe("useScreenRead（端末のデータ無し）", () => {
     }
     const { host } = render(<Reloadable io={ioOf().io} />);
     await settle();
-    expect(shownOf(host)).toBe("rows:acme の画面");
+    expect(shownOf(host)).toBe("rows:acme のページ");
     down = true;
     if (revoked) {
       // ほかのタブが失効の世代を進めた。世代の変化を受けて読み直す
@@ -742,11 +772,12 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     const { host } = render(
       <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation }} />,
     );
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10));
+    // 待つ長さは実行の速さで変わるので、時間でなく結果が出るまで待つ
+    await vi.waitFor(async () => {
+      await settle();
+      expect(shownOf(host)).toBe("empty:");
     });
     expect(calls.map((c) => c.items.length)).toEqual([2, 2]);
-    expect(shownOf(host)).toBe("empty:");
   });
 
   it("続きのページも同じ project_ids と条件に cursor を足して読み、全ページの行を出す", async () => {
@@ -854,6 +885,36 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     expect(shownOf(host)).toMatch(/^rows:apr_9/);
   });
 
+  // 現状固定（#1475）。run と runPerProject の応答の出し方をまとめる前に、端末のデータの有無で分かれる経路を固定する
+  it("端末のデータを使えないとき、404 のプロジェクトをメモリの保留へ渡し、読めた行を出す", async () => {
+    const g = generationOf();
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1", project_id: "prj_1" }]), missing]));
+    const { io } = ioOf();
+    const hold = { hold: vi.fn(async () => {}), verdict: () => "show" as const, subscribe: () => () => {}, recheck: async () => {}, start: () => () => {} };
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation, hold }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toBe("rows:apr_1 unread=0");
+    expect(hold.hold.mock.calls).toEqual([["prj_2"]]);
+  });
+
+  // 現状固定（#1475）。端末のデータを使う経路では、404 のプロジェクトをメモリの保留へ渡さない
+  it("端末のデータが応答を保留したら保留の表示にし、404 のプロジェクトをメモリの保留へ渡さない", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    d.device.apply = async () => "held";
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1", project_id: "prj_1" }]), missing]));
+    const { io } = ioOf({ device: d.device });
+    const hold = { hold: vi.fn(async () => {}), verdict: () => "show" as const, subscribe: () => () => {}, recheck: async () => {}, start: () => () => {} };
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation, hold }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toBe("held:");
+    expect(hold.hold).not.toHaveBeenCalled();
+  });
+
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {
     const g = generationOf();
     const { client, calls } = clientOf<"R16">(() => ok([]));
@@ -894,7 +955,7 @@ describe("toScreenRead", () => {
   };
   const okPart = (value: unknown, complete = true) => ({ kind: "ok" as const, value, complete });
 
-  it("1 つの画面の 3 つの操作が、写しの 1 件にそろう", () => {
+  it("1 つのページの 3 つの操作が、写しの 1 件にそろう", () => {
     const read = toScreenRead(spec, {
       groups: [
         {

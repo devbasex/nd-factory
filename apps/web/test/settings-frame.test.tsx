@@ -1,10 +1,10 @@
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } from "../src/screens/settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { click, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 設定の 3 区分の枠（#621）。要対応の数え方・タブの件数・次に必要な対応・項目の行
+// 設定の 4 区分の枠（#621・#752）。要対応の数え方・タブの件数・次に必要な対応・項目の行
 
 type Machine = ListRow<"machines.list">;
 const machine = (over: Partial<Machine> = {}) =>
@@ -23,7 +23,11 @@ describe("要対応の数え方", () => {
     ]);
     const machines = attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" }), machine({ machine_id: "mch_b", runtime_outdated: true }), machine({ machine_id: "mch_c" })] });
     expect(machines.map((a) => a.machineId)).toEqual(["mch_a", "mch_b"]);
-    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1 });
+    const failed = { phase: "failed", version: "0.5.0", problem: "rolled_back", started_at: "2026-01-02T00:00:00.000Z", at: "2026-01-02T00:00:00.000Z" };
+    const updateOf = (available: string | null) => machine({ runtime_update: { available_version: available, supported: true, auto: true, state: failed } as Machine["runtime_update"] });
+    expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf("0.5.0")] }).map((a) => a.item)).toEqual(["environment"]);
+    expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf(null)] })).toEqual([]);
+    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1, ndf: 0, saas: 0 });
   });
 });
 
@@ -48,6 +52,7 @@ describe("設定の枠", () => {
       ["me", "/me"],
       ["machines", "/me/machines"],
       ["team", "/t/team_a"],
+      ["ndf", "/me/ndf-settings"],
     ]);
     expect(count(host, "me")).toBeNull();
     expect(count(host, "machines")).toBe("2");
@@ -55,10 +60,43 @@ describe("設定の枠", () => {
     expect(host.querySelector('[data-tab="machines"]')!.textContent).toContain("要対応 2 件");
   });
 
+  it("探す欄に書くと、当たる項目を区分をまたいで出し、出していた項目は隠すだけで残す。当たらなければその文を出す", () => {
+    const host = draw([]);
+    const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const found = () => [...host.querySelectorAll('[data-part="settings-found"] a')].map((a) => [a.textContent, a.getAttribute("href")]);
+    typeInto(find, "通知");
+    expect(found()).toEqual([["通知アカウント", "/me?item=notifications"]]);
+    expect(host.querySelector('[data-item="profile"]')!.closest("[hidden]")).not.toBeNull();
+    typeInto(find, "メンバー");
+    expect(found()).toEqual([["メンバーと招待チーム", "/t/team_a?item=members"]]);
+    typeInto(find, "当たらない語");
+    expect([found(), host.querySelector('[data-part="settings-found"]')!.textContent]).toEqual([[], "当てはまる設定はありません"]);
+    typeInto(find, "");
+    expect([host.querySelector('[data-part="settings-found"]'), host.querySelector('[data-item="profile"]')!.closest("[hidden]")]).toEqual([null, null]);
+  });
+
+  it("探して同じ区分の項目を選ぶ URL は、選んでいるマシンを保ち、区分を押すと探す欄を空に戻す", () => {
+    const host = draw([], ITEMS, "/me?machine=mch_a");
+    const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    typeInto(find, "acme");
+    expect(host.querySelector('[data-part="settings-found"] a')!.getAttribute("href")).toBe("/me?machine=mch_a&item=profile");
+    click(host.querySelector('[data-tab="me"]'));
+    expect([find.value, host.querySelector('[data-part="settings-found"]')]).toEqual(["", null]);
+  });
+
   it("この区分に要対応が無ければ、ほかの区分の要対応を次の対応に出し、その項目へ移る", () => {
     const host = draw(attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" })] }));
     const next = host.querySelector('[data-part="next"]')!;
     expect(next.querySelector("a")!.getAttribute("href")).toBe("/me/machines?item=environment&machine=mch_a");
+  });
+
+  it("開いているフロントのサービスのバージョンとコミットの番号を、nd-factory の名前を付けて出す", () => {
+    vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.16-2230+0123456789ab");
+    try {
+      expect(draw([]).querySelector('[data-part="service-version"]')!.textContent).toBe("nd-factory 2026.12.16-2230（コミット 0123456789ab）");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("要対応が無ければ、その旨を出す", () => {

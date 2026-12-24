@@ -1,12 +1,11 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { planKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -21,8 +20,8 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, AskDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（Issue ごと、新しい順）を出し、
-// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
-// 上限額を今月の使った額より小さくして保存するときは、確認のダイアログで、この後セッションを始められなくなることを出す
+// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「フロントの決まり」）。オフラインでは「読めない」ページ。
+// 上限額は戻せるので確認を出さずに保存する。今月の使った額より小さい額を入れている間は、この後始められなくなることを欄の下に書く（fewer-actions.md の「確認の一覧」24）
 
 type Usage = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>>, { ok: true }>["item"];
 type UsageRecord = ListRow<"usage_records.list">;
@@ -95,39 +94,32 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
   const currency = (usage.cap ?? usage.used).currency;
   const [text, setText] = useState(usage.cap === null ? "" : String(major(usage.cap)));
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [below, setBelow] = useState<number | null>(null);
+  const entered = text.trim() === "" ? null : minorOf(text, currency);
+  const below = entered !== null && entered < usage.used.amount_minor;
+  const belowId = useId();
 
-  const save = (amount: number) => {
-    setBelow(null);
-    action.run(CAP, { amount }, { ids: { team_id: usage.team_id }, check: { version: usage.version } }, "screens.usage.states.saved");
-  };
   const submit = () => {
-    const amount = text.trim() === "" ? undefined : (minorOf(text, currency) ?? Number.NaN);
+    const amount = text.trim() === "" ? undefined : (entered ?? Number.NaN);
     const checked = errorsOf(CAP, { amount });
     setErrors(checked.errors ?? {});
     if (checked.errors !== null || amount === undefined) return;
-    // 使った額より小さい上限額は、この後セッションを始められなくなるので、確認してから保存する
-    if (amount < usage.used.amount_minor) setBelow(amount);
-    else save(amount);
+    action.run(CAP, { amount }, { ids: { team_id: usage.team_id }, check: { version: usage.version } }, "screens.usage.states.saved");
   };
   return (
     <section aria-label={t("screens.usage.sections.cap")} data-section="cap">
       <h2>{t("screens.usage.sections.cap")}</h2>
-      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} />
+      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} {...(usage.cap === null ? {} : { saved: String(major(usage.cap)) })} />
       <p className="nd-note">{t("screens.usage.items.currency", { currency })}</p>
+      {below ? (
+        <p className="nd-note" id={belowId} data-part="cap-below">
+          {t("screens.usage.below.body")}
+        </p>
+      ) : null}
       <p>
-        <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
+        <Button needsConnection={!online} disabled={action.busy} onClick={submit} aria-describedby={below ? belowId : undefined}>
           {t("screens.usage.actions.save")}
         </Button>
       </p>
-      <ConfirmDialog
-        open={below !== null}
-        title={t("screens.usage.below.title")}
-        body={t("screens.usage.below.body")}
-        confirmLabel={t("screens.usage.actions.confirm")}
-        onConfirm={() => (below === null ? undefined : save(below))}
-        onClose={() => setBelow(null)}
-      />
     </section>
   );
 }

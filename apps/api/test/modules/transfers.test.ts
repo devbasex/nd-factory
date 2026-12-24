@@ -1,10 +1,12 @@
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { stopTransferSessions } from "../../src/modules/local/project-sessions.ts";
 import { settleTransfers } from "../../src/modules/projects/index.ts";
-import { delegation, human, id, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // プロジェクトの割り当てを移す・プロジェクトを永久にアーカイブする。動いているセッションを止める流れまでを、偽の表の上で動かす
 
@@ -58,6 +60,18 @@ describe("割り当てを移す・プロジェクトを永久にアーカイブ�
     expect(await w.accept(transferId)).toMatchObject(refusal(404, "not_found"));
   });
 
+  it("受け取る側のチームに同じメインのプロジェクトがあれば、受け入れを断って移しを残し、無くなれば受け入れる（#775）", async () => {
+    const w = transferWorld();
+    const repository = { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 9), project_id: OTHER_PRJ, github_repo: "ACME/web", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" } as const;
+    w.table.seed("projects", writeRow(repositoryCodec, repository));
+    const transferId = await w.moved();
+    expect(await w.accept(transferId)).toMatchObject(refusal(409, "primary_repository_taken"));
+    expect(await w.projectView()).toMatchObject({ team_id: TEAM, transfer: { state: "waiting" } });
+    expect(await w.read(human(OUTSIDER), "projects.archive", { project_id: OTHER_PRJ, version: 1 })).toMatchObject({ ok: true });
+    expect(await w.accept(transferId)).toMatchObject({ ok: true });
+    expect(w.table.rows("projects")).toContainEqual(expect.objectContaining({ pk: `TEAM#${OTHER_TEAM}`, sk: "PRIMARY#acme/web", project_id: PRJ }));
+  });
+
   it("移す確定で、動いているセッションに止める指示を出し、止まるまで受け入れを 409 で拒む", async () => {
     const w = transferWorld();
     w.session();
@@ -108,13 +122,13 @@ describe("割り当てを移す・プロジェクトを永久にアーカイブ�
     expect(w.container()).toEqual({ state: "running", instruction: null });
   });
 
-  it("I3: 委任とランナーの主体では、移す・受け入れる・取り下げる・永久にアーカイブするが 403 になる", async () => {
+  it("I3: 委任と手元のマシンの主体では、移す・受け入れる・取り下げる・永久にアーカイブするが 403 になる", async () => {
     const w = transferWorld();
     const transferId = await w.moved();
     const before = w.table.rows("projects");
     const scoped = (userId: Id<"usr">): Principal => ({ ...delegation(userId), scope: { projectIds: [PRJ, OTHER_PRJ], operations: "manage" } }) as Principal;
-    const runner: Principal = { kind: "runner", laneId: `lane_${uuid(8)}` as Id<"lane">, projectId: PRJ, generation: 1 };
-    for (const [principal, reason] of [[scoped(OWNER), "human_only"], [scoped(OUTSIDER), "human_only"], [runner, "scope_insufficient"]] as const) {
+    const machine: Principal = { kind: "machine", userId: OWNER, machineId: `mch_${uuid(8)}` as Id<"mch"> };
+    for (const [principal, reason] of [[scoped(OWNER), "human_only"], [scoped(OUTSIDER), "human_only"], [machine, "scope_insufficient"]] as const) {
       for (const act of [() => w.move(principal), () => w.accept(transferId, principal), () => w.withdraw(transferId, principal), () => w.archive(principal)]) {
         expect(await act()).toMatchObject({ status: 403, reason });
       }

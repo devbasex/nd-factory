@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { useKeptState } from "../sw/kept-state.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -13,9 +14,9 @@ import { TimeText } from "../ui/time-text.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 
 // 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか）・入口・操作・対象・結果を新しい順に出し、
-// 絞り込み（プロジェクト・主体・入口・期間）と古い分の読み足しを置く（users-and-teams.md の「画面の決まり」）。
-// 秘密と個人情報の値は記録に無いので、画面も出さない（I9）。行の形が持つ項目だけを描き、ほかの値を読まない。
-// メンバーには自分と自分の委任の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」画面
+// 絞り込み（プロジェクト・主体・入口・期間）と古い分の読み足しを置く（users-and-teams.md の「フロントの決まり」）。
+// 秘密と個人情報の値は記録に無いので、フロントも出さない（I9）。行の形が持つ項目だけを描き、ほかの値を読まない。
+// メンバーには自分と自分の委任の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」ページ
 
 type AuditRecord = ListRow<"audit_records.list">;
 type Entry = AuditRecord["entry"];
@@ -98,7 +99,7 @@ export function AuditScreen({ client, io, frame, params }: RouteScreenProps<"R9"
   const location = useLocation();
   const returnTo = `${location.pathname}?item=audit`;
   const teamId = params["teamId"] ?? "";
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useKeptState<Filters>("audit-filters", NO_FILTERS);
   const owner = frame.role(null) === "owner";
   const clock = io.clock;
   const spec = useMemo((): ReadSpec<"R9", AuditRecord[]> => {

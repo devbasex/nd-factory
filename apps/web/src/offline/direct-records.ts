@@ -3,15 +3,15 @@ import { withAuthzLock } from "./authz.ts";
 import { tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type HeldRow, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type Owner, prepareGuard, sameBytes } from "./guarded-commit.ts";
-import { readable, readHeldAuthz } from "./held-store.ts";
-import { locked, type OutboxBody, outboxRowOf } from "./outbox.ts";
+import { type HeldItem, readable, readHeldAuthz } from "./held-store.ts";
+import { type HeldCheck, locked, type OutboxBody, outboxRowOf } from "./outbox.ts";
 
-// 画面から直に送る書き込みの「送信中」の記録の、端末のデータを使えるときの置き場（#28 の設計書の「画面を離れた後の引き継ぎ」）。
+// フロントから直に送る書き込みの「送信中」の記録の、端末のデータを使えるときの置き場（#28 の設計書の「ページを離れた後の引き継ぎ」）。
 // 記録は #12 の保留の件（結果の分からない件）として暗号化して置き、保留の件の一覧に出る。利用者が一覧で破棄すると消える。
 // 同じ利用者・操作・対象の記録の確認と登録は、保留の件を書く錠（nd-outbox）の中で 1 つのトランザクションで行う
 
-// 記録に要る項目。画面の側（screens/shared/write.ts の UnconfirmedWrite）はこれに項目を足した形を渡す
-/** 画面の側の記録の型が満たす形。今はテストだけが名前で使う @internal */
+// 記録に要る項目。フロントの側（screens/shared/write.ts の UnconfirmedWrite）はこれに項目を足した形を渡す
+/** フロントの側の記録の型が満たす形。今はテストだけが名前で使う @internal */
 export type DirectWrite = {
   // 押下ごとの識別子（buildItem の localId）。答えの ID（answerTag）はこれから作る
   id: string;
@@ -23,12 +23,16 @@ export type DirectWrite = {
   // 保留の件の一覧に出す入力欄の値。秘密の項目を持つ操作は持たない
   input?: unknown;
   sentAt: number | null;
+  // 送っている最中は sending。結果が分からないまま送り直しと読み直しを止めたら stopped
+  phase?: "sending" | "stopped";
+  // 確かめ直して対象から読めたこと。保留の件の一覧に出す
+  checked?: HeldCheck;
 };
 
 // denied は残った記録のプロジェクトを今の権限で見られると確かめられない。中身は返さず、新しい件も置かない
 type DirectClaim<W> = { kind: "created" } | { kind: "denied" } | { kind: "existing"; write: W } | { kind: "session" };
 
-// 画面の側の型（UnconfirmedWrite）をこのモジュールが知らずに済むよう、メソッドを記録の型で総称にする
+// フロントの側の型（UnconfirmedWrite）をこのモジュールが知らずに済むよう、メソッドを記録の型で総称にする
 export type DirectRecordStore = {
   // anew は新しいキーで始め直す件で、残った件があっても並べて置く
   claim<W extends DirectWrite>(write: W, anew: boolean): Promise<DirectClaim<W>>;
@@ -41,6 +45,41 @@ export type DirectRecordStore = {
 type DirectBody<W> = OutboxBody & { direct: W };
 
 const KIND = "direct" as const;
+
+const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * 記録を確かめるタブが持つロックの名前。利用者の ID・操作の名前・対象の ID の SHA-256 で、推し量れない値で中身を持たない。
+ * フロントの書き込み（screens/shared/write.ts）がこの名前で取り、送っている最中かどうかの見分け（withoutSending）が引く
+ */
+export async function lockNameOf(write: Pick<DirectWrite, "userId" | "operation" | "target">): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify([write.userId, write.operation, write.target]));
+  return `nd-direct-${hex(await crypto.subtle.digest("SHA-256", data))}`;
+}
+
+/**
+ * 保留の件から、今どこかのタブが送っている最中の直の送信の記録を除く（#966）。送っている最中とは、記録が sending で、
+ * その操作と対象のロックをどれかのタブが持つ件である。保留の件の読み出し（read）の前と後の両方でロックを引き、どちらかで持たれていれば
+ * 送っている最中とする（記録はロックを取ってから置き、消してからロックを放すので、読んだ記録はその間に必ず持たれる）。
+ * ページを閉じて残った sending の記録はロックが無いので除かない。ロックを引けない環境では何も除かない
+ */
+export async function withoutSending(
+  read: () => Promise<HeldItem[]>,
+  locks: Pick<LockManager, "query"> | undefined,
+): Promise<HeldItem[]> {
+  const heldNames = async () => new Set(locks === undefined ? [] : ((await locks.query()).held ?? []).map((lock) => lock.name));
+  const before = await heldNames();
+  const items = await read();
+  const sending = items.filter((item) => item.kind === KIND && (item.body as DirectBody<DirectWrite> | null)?.direct?.phase === "sending");
+  if (sending.length === 0) return items;
+  const after = await heldNames();
+  const tags = new Set<string>();
+  for (const item of sending) {
+    const name = await lockNameOf((item.body as DirectBody<DirectWrite>).direct);
+    if (before.has(name) || after.has(name)) tags.add(item.answerTag);
+  }
+  return items.filter((item) => !tags.has(item.answerTag));
+}
 // ログインの行は token の取り直しでも書き換わるので、照合からやり直す
 const ATTEMPTS = 3;
 
@@ -60,6 +99,7 @@ export function createDirectRecords(d: { db: DeviceDb; owner: Owner; clock: Cloc
     seq,
     sendStarted: true,
     sentAt: write.sentAt,
+    ...(write.checked === undefined ? {} : { checked: write.checked }),
     direct: write,
   });
 

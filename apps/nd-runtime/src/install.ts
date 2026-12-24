@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
+import { bundledNodePath, hasBundledNode, launcherPath, launcherScript } from "./bundled-node.ts";
+import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
-import { createCommandRunner, type CommandRunner } from "./command.ts";
-import { readNdfRuns } from "./ndf-runs.ts";
-import { isErrno, readState, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
+import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
@@ -13,8 +13,10 @@ import { isErrno, readState, sleep, stateDir, updateState, writeFileAtomic, type
 const SERVICE_NAME = "nd-runtime.service";
 const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
-/** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す */
-const APPLY_PENDING_FILE = "apply-pending";
+/** 0.2 台までが、PC の会話のセッションファイルと問い・文を置いていた場所 */
+const HOST_RELAY_DIR = "relay";
+/** サービスへの反映（読み直し・起こし直し）が済んでいない印。反映のステップを行う前に置き、すべて済んだら消す。在る間に常駐が受けた SIGTERM は、OS の終了でなく入れ替えとみる（run.ts） */
+export const APPLY_PENDING_FILE = "apply-pending";
 /** サービスの PATH に必ず入れる、OS の既定の場所（macOS は `/etc/paths` にある場所） */
 const SERVICE_PATH_DIRS = {
   linux: ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"],
@@ -25,23 +27,25 @@ const UNSTABLE_PATH = /\d+\.\d+\.\d+|\/fnm_multishells\//;
 /** `bootout` の後、外れるのを待つ上限。launchd が終わらないサービスを強制終了するまで（既定 20 秒）より長くする */
 const UNLOAD_TIMEOUT_MS = 30_000;
 const UNLOAD_POLL_MS = 200;
-/** サービスの PATH に足す道具（`node` はサービスに書く Node.js の場所を使う）。`docker` と `claude`・`gh` などは、無ければ名前を表示して進む */
-const SERVICE_TOOLS = ["docker", "tmux", "ndf", "claude", "git", "gh", "uv"] as const;
+/** サービスの PATH に足す道具（`node` はサービスに書く Node.js の場所を使う）。無ければ名前を表示して進む */
+const SERVICE_TOOLS = ["docker", "claude"] as const;
+const systemClock = createClock();
 
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
   | { id: string; kind: "copy"; description: string; from: string; to: string }
-  | { id: string; kind: "write"; description: string; path: string; content: string }
+  | { id: string; kind: "write"; description: string; path: string; content: string; mode?: number }
   | { id: string; kind: "remove"; description: string; path: string; recursive?: boolean }
   | { id: string; kind: "exec"; description: string; command: string; args: readonly string[] }
-  | { id: string; kind: "wait-unloaded"; description: string };
+  | { id: string; kind: "wait-unloaded"; description: string }
+  | { id: string; kind: "unhook"; description: string; path: string; runtime: string };
 
 /** 今の手元の状態。`installPlan` はこれを見て、済んでいるステップを飛ばす */
 type InstallCurrent = {
   /** 状態ディレクトリがあり、権限が 0700 */
   stateDirReady: boolean;
-  /** 共有ディレクトリがあり、権限が 0700 */
-  relayDirReady: boolean;
+  /** 前の版の hook がセッションファイルを書いていた、PC の共有ディレクトリがある */
+  relayDirPresent: boolean;
   /** 状態ディレクトリの `nd-runtime.mjs` の SHA-256（無ければ null） */
   copySha256: string | null;
   /** 今ある常駐サービスの設定のファイルの中身（無ければ null） */
@@ -50,6 +54,8 @@ type InstallCurrent = {
   serviceLoaded: boolean;
   /** 常駐サービスが動いている */
   serviceRunning: boolean;
+  /** 状態ディレクトリの `bin/nd-runtime` の中身（無ければ null） */
+  launcherFile: string | null;
   /** 状態ディレクトリに `outdated.json` がある */
   outdatedPresent: boolean;
   /**
@@ -64,6 +70,8 @@ export type InstallPaths = {
   uid: number;
   /** 常駐サービスが使う Node.js の絶対パス */
   nodePath: string;
+  /** `nodePath` が状態ディレクトリの同梱の Node.js（#1718）。真なら、利用者が打つコマンドの入口 `bin/nd-runtime` も置く */
+  bundledNode: boolean;
   /** サービスの PATH に足す、打った時の PATH で道具が見つかったディレクトリ */
   toolDirs: readonly string[];
   /** 打った時の PATH のディレクトリと、その実パス。サービスの PATH の並びだけに使う */
@@ -71,50 +79,41 @@ export type InstallPaths = {
   /** サービスに渡す `CLAUDE_CONFIG_DIR`。共有の設定のディレクトリを指す（渡さないなら null） */
   claudeConfigDir: string | null;
   stateDir: string;
-  /** 共有ディレクトリ（hook がセッションファイルを書く場所） */
-  relayDir: string;
+  /** 前の版が足した hook のある、PC の Claude Code の settings.json */
+  hookedSettings: readonly string[];
   /** 打った配布物 */
   bundlePath: string;
   bundleSha256: string;
+  /** 打った時の `XDG_CONFIG_HOME`。NDF の設定のファイルを、利用者の端末と同じ場所で読み書きするよう、サービスにも同じ値を渡す */
+  xdgConfigHome: string | null;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `state.json` の設定（`extra_config_dirs`・`run_repos`・`tools`・`session_titles`）を変える */
-  configChanged: boolean;
   current: InstallCurrent;
 };
+
+/** 動いている常駐サービスを起こし直すコマンド */
+export function restartCommand(platform: NodeJS.Platform, uid: number): [command: string, args: string[]] {
+  return platform === "darwin" ? ["launchctl", ["kickstart", "-k", `gui/${uid}/${LAUNCHD_LABEL}`]] : ["systemctl", ["--user", "restart", SERVICE_NAME]];
+}
 
 /** OS ごとに作るものを、副作用なしに順に並べる。済んでいるステップは並べない */
 export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): readonly InstallStep[] {
   if (platform !== "linux" && platform !== "darwin") throw new Error(`対応していない OS です: ${platform}`);
   const { current } = paths;
   const runtimeCopy = join(paths.stateDir, RUNTIME_FILE);
-  const steps: InstallStep[] = [];
+  const steps: InstallStep[] = unhookSteps(paths.hookedSettings, runtimeCopy);
 
   if (!current.stateDirReady) {
     steps.push({ id: "mkdir-state", kind: "mkdir", description: `状態ディレクトリを 0700 で作成する: ${paths.stateDir}`, path: paths.stateDir, mode: 0o700 });
   }
-  if (!current.relayDirReady) {
-    steps.push({ id: "mkdir-relay", kind: "mkdir", description: `共有ディレクトリを 0700 で作成する: ${paths.relayDir}`, path: paths.relayDir, mode: 0o700 });
-  }
-  const copyDiffers = current.copySha256 !== paths.bundleSha256;
   // 初めて入れる（写しが無い）回は「置き換え」ではない
-  const copyReplaced = copyDiffers && current.copySha256 !== null;
-  if (copyDiffers) {
-    steps.push({
-      id: "copy-runtime",
-      kind: "copy",
-      description: `${copyReplaced ? "nd-runtime.mjs のコピーを新しい配布物に置き換える" : "nd-runtime.mjs をコピーする"}: ${runtimeCopy}`,
-      from: paths.bundlePath,
-      to: runtimeCopy,
-    });
-    if (current.outdatedPresent) {
-      steps.push({
-        id: "remove-outdated",
-        kind: "remove",
-        description: "更新が必要なことを示すファイル（outdated.json）を消す",
-        path: join(paths.stateDir, "outdated.json"),
-      });
-    }
+  const copyReplaced = current.copySha256 !== paths.bundleSha256 && current.copySha256 !== null;
+  steps.push(...copySteps(paths, runtimeCopy, copyReplaced));
+
+  const launcher = paths.bundledNode ? launcherScript(paths.stateDir, RUNTIME_FILE) : null;
+  if (launcher !== null && current.launcherFile !== launcher) {
+    const path = launcherPath(paths.stateDir);
+    steps.push({ id: "write-launcher", kind: "write", description: `同梱の Node.js で動かすコマンドを書く: ${path}`, path, content: launcher, mode: 0o700 });
   }
 
   const service = platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
@@ -122,48 +121,97 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   if (serviceChanged) {
     steps.push({ id: "write-service", kind: "write", description: `常駐サービスの設定を書く: ${service.path}`, path: service.path, content: service.content });
   }
-  const restartNeeded = copyReplaced || paths.configChanged || current.applyPending;
-  const exec = (id: string, description: string, command: string, args: readonly string[]): void => {
-    steps.push({ id, kind: "exec", description, command, args });
-  };
-
-  if (platform === "linux") {
-    if (serviceChanged || current.applyPending) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
-    if (!current.serviceLoaded) {
-      exec("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
-      // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
-      if (current.serviceRunning && (restartNeeded || serviceChanged)) {
-        exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
-      }
-    } else if (restartNeeded || serviceChanged) {
-      exec("restart-service", "サービスを再起動する", "systemctl", ["--user", "restart", SERVICE_NAME]);
-    } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]);
-    }
-  } else {
-    const domain = `gui/${paths.uid}`;
-    const target = `${domain}/${LAUNCHD_LABEL}`;
-    if (!current.serviceLoaded) {
-      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
-    } else if (serviceChanged || current.applyPending) {
-      // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
-      exec("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]);
-      // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
-      steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" });
-      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
-    } else if (restartNeeded) {
-      exec("kickstart-service", "サービスを再起動する", "launchctl", ["kickstart", "-k", target]);
-    } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target]);
-    }
+  const state: ServiceState = { serviceChanged, restartNeeded: copyReplaced || current.applyPending };
+  steps.push(...(platform === "linux" ? linuxServiceSteps(paths, state) : darwinServiceSteps(paths, service.path, state)));
+  // 前の版のサービスが読んでいる間は消さない。待っている hook は、待つ印のファイルが消えると自分で終わる
+  if (current.relayDirPresent) {
+    const path = join(paths.stateDir, HOST_RELAY_DIR);
+    steps.push({ id: "remove-relay", kind: "remove", description: `使わなくなった、PC の会話の共有ディレクトリを削除する: ${path}`, path, recursive: true });
   }
   return steps;
 }
 
+/** 常駐サービスへの反映で見る、この回の変化 */
+type ServiceState = {
+  /** 常駐サービスの設定のファイルを書き換える */
+  serviceChanged: boolean;
+  /** 写しの置き換え・設定の変更・前の回の反映のやり残しがあり、起こし直す */
+  restartNeeded: boolean;
+};
+
+/** 写しが配布物と違えば、写しを置き換え、更新の印（outdated.json）があれば消す */
+function copySteps(paths: InstallPaths, runtimeCopy: string, copyReplaced: boolean): InstallStep[] {
+  if (paths.current.copySha256 === paths.bundleSha256) return [];
+  const copy: InstallStep = {
+    id: "copy-runtime",
+    kind: "copy",
+    description: `${copyReplaced ? "nd-runtime.mjs のコピーを新しい配布物に置き換える" : "nd-runtime.mjs をコピーする"}: ${runtimeCopy}`,
+    from: paths.bundlePath,
+    to: runtimeCopy,
+  };
+  if (!paths.current.outdatedPresent) return [copy];
+  return [
+    copy,
+    {
+      id: "remove-outdated",
+      kind: "remove",
+      description: "更新が必要なことを示すファイル（outdated.json）を消す",
+      path: join(paths.stateDir, "outdated.json"),
+    },
+  ];
+}
+
+const execStep = (id: string, description: string, command: string, args: readonly string[]): InstallStep => ({ id, kind: "exec", description, command, args });
+
+const WAIT_UNLOADED: InstallStep = { id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" };
+
+/** Linux（systemd の --user）で、サービスを有効にする・読み直させる・起こし直す */
+function linuxServiceSteps(paths: InstallPaths, { serviceChanged, restartNeeded }: ServiceState): InstallStep[] {
+  const { current } = paths;
+  const steps: InstallStep[] = [];
+  const restart = execStep("restart-service", "サービスを再起動する", ...restartCommand("linux", paths.uid));
+  if (serviceChanged || current.applyPending) steps.push(execStep("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]));
+  if (!current.serviceLoaded) {
+    steps.push(execStep("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]));
+    // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
+    if (current.serviceRunning && (restartNeeded || serviceChanged)) steps.push(restart);
+  } else if (restartNeeded || serviceChanged) {
+    steps.push(restart);
+  } else if (!current.serviceRunning) {
+    steps.push(execStep("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]));
+  }
+  return steps;
+}
+
+/** macOS（launchd の LaunchAgent）で、読み込む・読み込み直す・起こし直す */
+function darwinServiceSteps(paths: InstallPaths, servicePath: string, { serviceChanged, restartNeeded }: ServiceState): InstallStep[] {
+  const { current } = paths;
+  const domain = `gui/${paths.uid}`;
+  const target = `${domain}/${LAUNCHD_LABEL}`;
+  const bootstrap = execStep("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, servicePath]);
+  // `quit` が無効にしたままなら、bootstrap が失敗する。無効でなければ何も変わらない
+  if (!current.serviceLoaded) return [execStep("enable-service", "LaunchAgent を有効にする", "launchctl", ["enable", target]), bootstrap];
+  if (serviceChanged || current.applyPending) {
+    // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
+    return [
+      execStep("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]),
+      // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
+      WAIT_UNLOADED,
+      bootstrap,
+    ];
+  }
+  if (restartNeeded) return [execStep("kickstart-service", "サービスを再起動する", ...restartCommand("darwin", paths.uid))];
+  if (!current.serviceRunning) return [execStep("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target])];
+  return [];
+}
+
+const unhookSteps = (settings: readonly string[], runtime: string): InstallStep[] =>
+  settings.map((path) => ({ id: "unhook", kind: "unhook", description: `前のバージョンが追加した Claude Code の hook をアンインストールする（ほかの設定は変更しない）: ${path}`, path, runtime }));
+
 function linuxService(paths: InstallPaths, runtimeCopy: string): { path: string; content: string } {
   const lines = [
     "[Unit]",
-    "Description=nd-factory nd ランタイム（PC の会話ログをサービスへ送る）",
+    "Description=nd-factory nd ランタイム（コンテナの中の会話をサービスへ送る）",
     "After=network-online.target",
     "",
     "[Service]",
@@ -193,6 +241,7 @@ function serviceEnvironment(platform: keyof typeof SERVICE_PATH_DIRS, paths: Ins
   return [
     ["PATH", [...new Set([...ordered, ...dirs])].join(delimiter)],
     ...(paths.claudeConfigDir === null ? [] : [["CLAUDE_CONFIG_DIR", paths.claudeConfigDir] satisfies [string, string]]),
+    ...(paths.xdgConfigHome === null ? [] : [["XDG_CONFIG_HOME", paths.xdgConfigHome] satisfies [string, string]]),
   ];
 }
 
@@ -245,81 +294,66 @@ function xmlEscape(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export type InstallDeps = { sleep?: (ms: number) => Promise<void> };
+export type InstallDeps = {
+  sleep?: (ms: number) => Promise<void>;
+  /**
+   * サービスへ反映した後に、常駐から `sinceMs` の後の要求がサービスへ届いたかを確かめる（#1129）。届かなければ理由を出して false。
+   * 渡さなければ確かめない（コマンドの入口と `setup` が渡す）
+   */
+  confirmReached?: (dir: string, sinceMs: number) => Promise<boolean>;
+  nowMs?: () => number;
+};
 type InstallOptions = {
   yes: boolean;
-  configDirs: readonly string[];
-  runRepos?: readonly string[];
-  tools?: readonly string[];
-  /** 今の状況のタイトルを作るか。省くと今の値のまま */
-  sessionTitles?: boolean | null;
 };
 
-export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
-  let dir: string;
+/** 状態ディレクトリ。対応していない OS なら、理由を出して null */
+function stateDirOrTell(io: Io): string | null {
   try {
-    dir = stateDir(io.platform, io.env, io.home);
+    return stateDir(io.platform, io.env, io.home);
   } catch (error) {
     io.err(errorMessage(error));
-    return 1;
+    return null;
   }
-  const state = await readState(dir);
-  if (!isRegistered(state)) {
-    io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
-    return 1;
-  }
+}
 
-  const configDirs = await newDirectories(opts.configDirs, state.extra_config_dirs, "設定のディレクトリ", io);
-  const runRepos = await newDirectories(opts.runRepos ?? [], state.run_repos ?? [], "リポジトリ", io);
-  if (configDirs === null || runRepos === null) return 2;
-  const badTool = (opts.tools ?? []).find((name) => !/^[\w.+-]+$/.test(name));
-  if (badTool !== undefined) {
-    io.err(`--tool には、パスでなくコマンドの名前を渡してください: ${badTool}`);
-    return 2;
-  }
-  const tools = [...new Set(opts.tools ?? [])].filter((name) => !(state.tools ?? []).includes(name));
-  const sessionTitles = opts.sessionTitles ?? null;
-  const titlesChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
-  const configChanged = titlesChanged || [configDirs, runRepos, tools].some((added) => added.length > 0);
+/** 出した手順を行ってよいか。`--yes` が無ければ聞き、やめたらそう出して false */
+async function proceeds(opts: { yes: boolean }, io: Io): Promise<boolean> {
+  if (opts.yes || (await confirmed(io, "続けますか? [y/N] "))) return true;
+  io.out("キャンセルしました。何も変更していません");
+  return false;
+}
 
-  const relayDir = join(dir, "relay");
-  const nodePath = await stableNodePath(io);
+/** 常駐サービスと hook に書く値を、打った時の環境と状態ディレクトリから集める */
+async function installPaths(io: Io, dir: string, state: RuntimeState): Promise<InstallPaths> {
+  // 同梱の Node.js があればそれを書き、PC の Node.js の場所を PATH に足さない（#1718）
+  const bundledNode = await hasBundledNode(dir);
+  const nodePath = bundledNode ? bundledNodePath(dir) : await stableNodePath(io, "install");
   // NDF の中継の端末では CLAUDE_CONFIG_DIR がアカウントのディレクトリを指す。写すと、NDF がどのアカウントも選べない
   const sharedConfigDir = io.env.NDF_SHARED_CONFIG_DIR ?? io.env.CLAUDE_CONFIG_DIR;
-  const paths: InstallPaths = {
+  return {
     home: io.home,
     uid: io.uid,
     nodePath,
-    toolDirs: [...(await findToolDirs(io, [...SERVICE_TOOLS, ...(state.tools ?? []), ...tools])), dirname(nodePath)],
+    bundledNode,
+    toolDirs: [...(await findToolDirs(io, SERVICE_TOOLS)), ...(bundledNode ? [] : [dirname(nodePath)])],
     terminalDirs: await Promise.all(pathDirs(io).map(async (dir) => ({ dir, real: await realpath(dir).catch(() => dir) }))),
     claudeConfigDir: sharedConfigDir !== undefined && isAbsolute(sharedConfigDir) ? sharedConfigDir : null,
     stateDir: dir,
-    relayDir,
+    hookedSettings: await settingsWithHook(io, join(dir, RUNTIME_FILE), state.extra_config_dirs ?? []),
     bundlePath: io.scriptPath,
     bundleSha256: await sha256OfFile(io.scriptPath),
+    xdgConfigHome: io.env.XDG_CONFIG_HOME !== undefined && isAbsolute(io.env.XDG_CONFIG_HOME) ? io.env.XDG_CONFIG_HOME : null,
     xdgStateHome: io.platform === "linux" && io.env.XDG_STATE_HOME?.startsWith("/") ? io.env.XDG_STATE_HOME : null,
-    configChanged,
-    current: await currentStatus(io, dir, relayDir),
+    current: await currentStatus(io, dir),
   };
-  const steps = installPlan(io.platform, paths);
+}
 
-  if (steps.length === 0 && !configChanged) {
-    io.out("nd ランタイムはすでにインストールされています。やることはありません");
-    printHookLine(io, dir);
-    return 0;
-  }
-
-  io.out("次を行います（管理者の権限は使いません）:");
-  showSteps(io, steps);
-  if (configDirs.length > 0) io.out(`  - 読む設定のディレクトリを追加する: ${configDirs.join(", ")}`);
-  if (runRepos.length > 0) io.out(`  - ndf run の進み具合を送るリポジトリを追加する: ${runRepos.join(", ")}`);
-  if (tools.length > 0) io.out(`  - サービスの PATH にツールを追加する: ${tools.join(", ")}`);
-  if (titlesChanged) io.out(`  - 会話の状況を表すタイトルの自動作成を${sessionTitles ? "開始する" : "停止する"}`);
-  if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("キャンセルしました。何も変更していません");
-    return 1;
-  }
-
+/**
+ * 確認を受けた手順を行う。
+ * 手順が失敗したか、常駐からの要求が届いたと確かめられなければ false（理由はもう出してある）
+ */
+async function applyInstall(dir: string, steps: readonly InstallStep[], io: Io, deps: InstallDeps): Promise<boolean> {
   // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
   const pendingPath = join(dir, APPLY_PENDING_FILE);
   const applies = steps.some((step) => step.kind === "exec");
@@ -327,26 +361,129 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(pendingPath, "", 0o600);
   }
-  // 足したものは、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）。
-  // 確認を待つ間にも動いているサービスが token を差し替えるので、読み直した値に足す。古い token を書き戻すと、盗用とみなされて止まる
-  if (configChanged) {
-    await updateState(dir, (latest) => ({
-      ...latest,
-      extra_config_dirs: [...latest.extra_config_dirs, ...configDirs],
-      run_repos: [...(latest.run_repos ?? []), ...runRepos],
-      tools: [...(latest.tools ?? []), ...tools],
-      ...(titlesChanged ? { session_titles: sessionTitles } : {}),
-    }));
-  }
+  const appliedFrom = (deps.nowMs ?? systemClock.epochMs)();
   const result = await runSteps(steps, io, deps);
-  if (!result.ok) return 1;
-  if (applies) await rm(pendingPath, { force: true });
+  if (!result.ok) return false;
+  if (!applies) return true;
+  await rm(pendingPath, { force: true });
+  // 起こし直した常駐から要求が届かなければ、インストールできたと言わない（画面ログインの無い常駐で署名できないときなど）
+  if (deps.confirmReached !== undefined && !(await deps.confirmReached(dir, appliedFrom))) {
+    io.err("常駐サービスはインストールしましたが、常駐からの要求がサービスに届いていません。上の理由を直してから、status で状態を確認してください");
+    return false;
+  }
+  return true;
+}
+
+export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
+  const state = await readState(dir);
+  if (!isRegistered(state)) {
+    io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
+    return 1;
+  }
+
+  const steps = installPlan(io.platform, await installPaths(io, dir, state));
+
+  if (steps.length === 0) {
+    io.out("nd ランタイムはすでにインストールされています。やることはありません");
+    return 0;
+  }
+
+  io.out("次を行います（管理者の権限は使いません）:");
+  showSteps(io, steps);
+  if (!(await proceeds(opts, io))) return 1;
+  if (!(await applyInstall(dir, steps, io, deps))) return 1;
 
   io.out("nd ランタイムをインストールしました");
-  printHookLine(io, dir);
   if (io.platform === "linux") {
     io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が必要です（docs/operations/nd-runtime-setup.md）");
   }
+  return 0;
+}
+
+/**
+ * 常駐サービスの設定のファイルを、今の環境と状態ディレクトリから作り直した中身。同梱の Node.js へ移るときに、常駐の中から書き替えるのに使う（#1718）。
+ * `bin/nd-runtime` の中身も返す（同梱の Node.js が無ければ null）
+ */
+export async function serviceFileOf(io: Io, dir: string): Promise<{ path: string; content: string; launcher: string | null }> {
+  const paths = await installPaths(io, dir, (await readState(dir)) ?? {});
+  const runtimeCopy = join(dir, RUNTIME_FILE);
+  const service = io.platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
+  return { ...service, launcher: paths.bundledNode ? launcherScript(dir, RUNTIME_FILE) : null };
+}
+
+/** 書き替えた常駐サービスの設定を読み直させ、起こし直す。常駐の外のプロセス（見張り）から打つ。失敗したら false */
+export async function reloadService(io: Io, wait: (ms: number) => Promise<void>): Promise<boolean> {
+  if (io.platform === "linux") {
+    if ((await io.exec("systemctl", ["--user", "daemon-reload"])).code !== 0) return false;
+    const [command, args] = restartCommand("linux", io.uid);
+    return (await io.exec(command, args)).code === 0;
+  }
+  // launchd は、読み込んだときの設定で起こし直す。外してから読み込み直す（外れる前の bootstrap は失敗する）
+  await io.exec("launchctl", ["bootout", `gui/${io.uid}/${LAUNCHD_LABEL}`]);
+  await waitUnloaded(io, wait);
+  return (await io.exec("launchctl", ["bootstrap", `gui/${io.uid}`, serviceFilePath(io)])).code === 0;
+}
+
+/**
+ * `quit`: 常駐サービスを止め、PC の起動とログインで起きないようにする。設定のファイルは残す。失敗したら理由を出して false。
+ * macOS は `bootout` だけでは次のログインで plist が読み込まれるので、`disable` も打つ
+ */
+export async function disableService(io: Io, wait: (ms: number) => Promise<void> = sleep): Promise<boolean> {
+  if ((await readTextOrNull(serviceFilePath(io))) === null) {
+    io.out("常駐サービスはインストールされていません。run を直接動かしているときは、そちらも止めてください");
+    return true;
+  }
+  const target = `gui/${io.uid}/${LAUNCHD_LABEL}`;
+  const steps: InstallStep[] =
+    io.platform === "linux"
+      ? [execStep("disable-service", "サービスを止めて無効にする", "systemctl", ["--user", "disable", "--now", SERVICE_NAME])]
+      : [
+          execStep("disable-service", "LaunchAgent を無効にする", "launchctl", ["disable", target]),
+          ...((await serviceProbe(io)).loaded ? [execStep("bootout-service", "LaunchAgent をアンロードする", "launchctl", ["bootout", target]), WAIT_UNLOADED] : []),
+        ];
+  return (await runSteps(steps, io, { sleep: wait })).ok;
+}
+
+/** 終了した後の `start`: 常駐サービスを有効に戻して起こす。動いていれば何も変わらない。失敗したら理由を出して false */
+export async function enableService(io: Io): Promise<boolean> {
+  const path = serviceFilePath(io);
+  if ((await readTextOrNull(path)) === null) {
+    io.err("常駐サービスがインストールされていません。install を実行してから、もう一度 start を実行してください");
+    return false;
+  }
+  const steps: InstallStep[] =
+    io.platform === "linux"
+      ? [execStep("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME])]
+      : [
+          execStep("enable-service", "LaunchAgent を有効にする", "launchctl", ["enable", `gui/${io.uid}/${LAUNCHD_LABEL}`]),
+          ...((await serviceProbe(io)).loaded ? [] : [execStep("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", `gui/${io.uid}`, path])]),
+        ];
+  return (await runSteps(steps, io)).ok;
+}
+
+/**
+ * `restart`: 動いているセッションを止めずに、常駐サービスだけを起こし直す（#2101）。
+ * OS のコマンドを直に打つと、常駐は止める合図を OS の終了とみてセッションを止めるので、起こし直す間だけ入れ替えの印を置く
+ */
+export async function restartServiceCommand(io: Io): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
+  const probe = await serviceProbe(io);
+  if (!probe.loaded && !probe.running) {
+    io.err("常駐サービスが動いていません。終了した nd-factory を戻すなら start、インストールしていなければ install を実行してください");
+    return 1;
+  }
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  // 前の install の反映のやり残しの印なら、次の install がやり直すまで残す
+  const unapplied = await pathExists(pendingPath);
+  if (!unapplied) await writeFileAtomic(pendingPath, "", 0o600);
+  const result = await runSteps([execStep("restart-service", "サービスを再起動する", ...restartCommand(io.platform, io.uid))], io);
+  // 失敗しても消す。残すと、次の OS の終了でセッションを止めなくなる
+  if (!unapplied) await rm(pendingPath, { force: true });
+  if (!result.ok) return 1;
+  io.out("nd ランタイムを再起動しました。動いているセッションは止めていません");
   return 0;
 }
 
@@ -357,13 +494,13 @@ const pathDirs = (io: Io): string[] => (io.env.PATH ?? "").split(delimiter).filt
  * 常駐サービスと hook に書く Node.js のパス。今の Node.js と同じ実体を指し、更新しても残るパスを PATH から探す。
  * 無ければ今のパスを返し、更新の後に打ち直しが要ることを表示する
  */
-export async function stableNodePath(io: Io): Promise<string> {
+export async function stableNodePath(io: Io, command: "install" | "hook-install"): Promise<string> {
   const current = await realpath(io.execPath).catch(() => io.execPath);
   for (const dir of pathDirs(io)) {
     const candidate = join(dir, "node");
     if (!UNSTABLE_PATH.test(candidate) && (await realpath(candidate).catch(() => null)) === current) return candidate;
   }
-  io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、install と hook-install をもう一度実行してください`);
+  io.out(`Node.js のパスは ${io.execPath} を使います。Node.js を更新してこのパスが無くなったら、${command} をもう一度実行してください`);
   return io.execPath;
 }
 
@@ -392,15 +529,12 @@ async function findToolDirs(io: Io, names: readonly string[]): Promise<string[]>
 }
 
 /**
- * 道具の場所。版数の入らない、端末を閉じても残るものを先に選ぶ。無ければ見つかった場所を書き、更新の後に打ち直しが要ることを表示する。
- * `ndf` だけは、リンクの先にも版数の入らないものを先に選ぶ（プラグインの中へのリンクは、更新で古い版を指すか消える。Homebrew のリンクは更新で付け替わる）
+ * 道具の場所。版数の入らない、端末を閉じても残るものを先に選ぶ。無ければ見つかった場所を書き、更新の後に打ち直しが要ることを表示する
  */
 async function findToolDir(io: Io, name: string): Promise<string | null> {
   const dirs = await findCommandDirs(io, name);
-  for (const dir of dirs) {
-    const path = join(dir, name);
-    if (!UNSTABLE_PATH.test(path) && (name !== "ndf" || !UNSTABLE_PATH.test(await realpath(path)))) return dir;
-  }
+  const stable = dirs.find((dir) => !UNSTABLE_PATH.test(join(dir, name)));
+  if (stable !== undefined) return stable;
   const [first] = dirs;
   if (first === undefined) return null;
   // 端末ごとのリンク（fnm）は、端末を閉じると消えるので、指す先を書く
@@ -409,66 +543,30 @@ async function findToolDir(io: Io, name: string): Promise<string | null> {
   return real;
 }
 
-/** 渡されたディレクトリの実パスのうち、まだ `known` に無いもの。見つからないものがあれば知らせて null */
-async function newDirectories(given: readonly string[], known: readonly string[], label: string, io: Io): Promise<string[] | null> {
-  const found = new Set<string>();
-  for (const path of given) {
-    const real = await resolveDirectory(path);
-    if (real === null) {
-      io.err(`${label}が見つかりません: ${path}`);
-      return null;
-    }
-    if (!known.includes(real)) found.add(real);
-  }
-  return [...found];
-}
-
-type UninstallDeps = {
-  /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
-  ndf?: CommandRunner;
-};
-
-/** 流している課題の番号を出す。サービスを外しても課題は続き、画面からは見えなくなるため */
-async function showRunning(io: Io, dir: string, ndf: CommandRunner): Promise<void> {
-  const state = await readState(dir);
-  const paths = state?.run_repos ?? [];
-  // 読める件数に上限があるので、リポジトリごとに読む
-  for (const path of paths) {
-    const { runs, repos } = await readNdfRuns(ndf, [path], createClock().epochMs());
-    const running = runs.filter((run) => run.state === "running").map((run) => `#${run.issue}`);
-    if (running.length > 0) io.out(`実行中の Issue があります: ${path} の ${running.join(", ")}。削除しても止まりませんが、画面からは見えなくなります`);
-    if (repos.some((repo) => repo.rejected.length > 0)) io.out(`実行中の Issue があるかを確認できませんでした: ${path}`);
-  }
-}
-
-export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, io: Io, deps: UninstallDeps = {}): Promise<number> {
-  let dir: string;
-  try {
-    dir = stateDir(io.platform, io.env, io.home);
-  } catch (error) {
-    io.err(errorMessage(error));
-    return 1;
-  }
+export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, io: Io): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
   const steps = await uninstallPlan(io, dir, opts.purge);
   if (steps.length === 0) {
     io.out("nd ランタイムのサービスはインストールされていません。やることはありません");
     return 0;
   }
-  await showRunning(io, dir, deps.ndf ?? createCommandRunner("ndf", "SIGTERM"));
   io.out("次を行います:");
   showSteps(io, steps);
-  if (!opts.yes && !(await confirmed(io, "続けますか? [y/N] "))) {
-    io.out("キャンセルしました。何も変更していません");
-    return 1;
-  }
+  if (!(await proceeds(opts, io))) return 1;
+  // 常駐だけを外し、動いているセッションは止めない。印があれば、常駐は止める合図を OS の終了とみない
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  if (await pathExists(dir)) await writeFileAtomic(pendingPath, "", 0o600);
   const result = await runSteps(steps, io);
   if (!result.ok) return 1;
+  await rm(pendingPath, { force: true });
   io.out(opts.purge ? "nd ランタイムをアンインストールし、状態ディレクトリも削除しました" : `nd ランタイムのサービスをアンインストールしました（状態ディレクトリ ${dir} は残しています。削除するなら --purge）`);
   return 0;
 }
 
 async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<InstallStep[]> {
-  const steps: InstallStep[] = [];
+  const runtimeCopy = join(dir, RUNTIME_FILE);
+  const steps = unhookSteps(await settingsWithHook(io, runtimeCopy, (await readState(dir))?.extra_config_dirs ?? []), runtimeCopy);
   const probe = await serviceProbe(io);
   const servicePath = serviceFilePath(io);
   const serviceFileExists = (await readTextOrNull(servicePath)) !== null;
@@ -502,20 +600,21 @@ function serviceFilePath(io: Io): string {
     : join(io.home, ".config", "systemd", "user", SERVICE_NAME);
 }
 
-export function isRegistered(state: RuntimeState | null): state is RuntimeState {
+function isRegistered(state: RuntimeState | null): state is RuntimeState {
   return state !== null && !!state.machine_id && !!state.token;
 }
 
-async function currentStatus(io: Io, dir: string, relayDir: string): Promise<InstallCurrent> {
+async function currentStatus(io: Io, dir: string): Promise<InstallCurrent> {
   const probe = await serviceProbe(io);
   const servicePath = serviceFilePath(io);
   return {
     stateDirReady: await isPrivateDirectory(dir),
-    relayDirReady: await isPrivateDirectory(relayDir),
+    relayDirPresent: await pathExists(join(dir, HOST_RELAY_DIR)),
     copySha256: await sha256OfFileOrNull(join(dir, RUNTIME_FILE)),
     serviceFile: await readTextOrNull(servicePath),
     serviceLoaded: probe.loaded,
     serviceRunning: probe.running,
+    launcherFile: await readTextOrNull(launcherPath(dir)),
     outdatedPresent: await pathExists(join(dir, "outdated.json")),
     applyPending: await pathExists(join(dir, APPLY_PENDING_FILE)),
   };
@@ -577,7 +676,7 @@ async function runStep(step: InstallStep, io: Io, deps: InstallDeps): Promise<Ex
       return null;
     case "write":
       await mkdir(dirname(step.path), { recursive: true, mode: 0o755 });
-      await writeFileAtomic(step.path, step.content, 0o644);
+      await writeFileAtomic(step.path, step.content, step.mode ?? 0o644);
       return null;
     case "remove":
       await rm(step.path, { force: true, recursive: step.recursive === true });
@@ -588,6 +687,10 @@ async function runStep(step: InstallStep, io: Io, deps: InstallDeps): Promise<Ex
     }
     case "wait-unloaded":
       await waitUnloaded(io, deps.sleep ?? sleep);
+      return null;
+    case "unhook":
+      // 確認を待つ間に変わっていてもよいよう、読み直してから外す。残った hook は何もしないので、外せなくても更新は続ける
+      await removeHook(step.path, hookCalling(step.runtime), io).catch((error: unknown) => io.err(`hook をアンインストールできませんでした（続行します）: ${step.path}（${errorMessage(error)}）`));
       return null;
   }
 }
@@ -600,57 +703,18 @@ async function waitUnloaded(io: Io, wait: (ms: number) => Promise<void>): Promis
   }
 }
 
-function printHookLine(io: Io, dir: string): void {
-  io.out("Claude Code の会話を画面へ送るには、続けて次を実行して hook をインストールしてください:");
-  io.out(`node ${shellQuote(join(dir, RUNTIME_FILE))} hook-install`);
-}
-
-export function shellQuote(value: string): string {
-  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-}
-
 async function confirmed(io: Io, question: string): Promise<boolean> {
   const answer = (await io.ask(question)).trim().toLowerCase();
   return answer === "y" || answer === "yes";
 }
 
-async function resolveDirectory(path: string): Promise<string | null> {
-  try {
-    const real = await realpath(path);
-    return (await stat(real)).isDirectory() ? real : null;
-  } catch (error) {
-    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) return null;
-    throw error;
-  }
-}
-
 async function isPrivateDirectory(path: string): Promise<boolean> {
-  try {
-    const info = await lstat(path);
-    return info.isDirectory() && (info.mode & 0o777) === 0o700;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
+  const info = await orMissing(lstat(path), null);
+  return info !== null && info.isDirectory() && (info.mode & 0o777) === 0o700;
 }
 
 async function pathExists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
-}
-
-export async function readTextOrNull(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return (await orMissing(lstat(path), null)) !== null;
 }
 
 export async function sha256OfFile(path: string): Promise<string> {
@@ -658,12 +722,7 @@ export async function sha256OfFile(path: string): Promise<string> {
 }
 
 export async function sha256OfFileOrNull(path: string): Promise<string | null> {
-  try {
-    return await sha256OfFile(path);
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return await orMissing(sha256OfFile(path), null);
 }
 
 function errorMessage(error: unknown): string {

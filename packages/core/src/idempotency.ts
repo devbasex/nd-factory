@@ -170,13 +170,13 @@ export async function readIdempotency(db: Db, claim: IdempotencyClaimInput, cloc
   return decided({ kind: isPast(row.lease_until, clock) ? "unknown" : "in_progress" });
 }
 
+// 借りた後に取り直されても借り直されてもいないことの条件
+const sameLease = ({ version, incarnation }: IdempotencyRow): StoredVersion => ({ version: { kind: "value", value: version }, incarnation: { kind: "value", value: incarnation } });
+
+const heldLease = (leased: IdempotencyRow) => ({ table: "idempotency", key: idempotencyKey(leased), expect: sameLease(leased), onConflict: "fail" }) as const;
+
 // 借りの行（claimIdempotency が fresh で返した行）を済みにし、要素の結果を足した行全体を、借りの行の version と incarnation を条件に置き換える。
 // 取り直されれば version が、手放しや表の期限の後に同じ鍵で借り直されれば incarnation が変わるため、持ち主・状態・指紋の条件はこれに含まれる
-// 借りの行（claimIdempotency が fresh で返した行）の鍵と、その version と incarnation のままであることの条件
-function heldOf(leased: IdempotencyRow): { readonly key: RowKey; readonly expect: StoredVersion } {
-  return { key: idempotencyKey(leased), expect: { version: { kind: "value", value: leased.version }, incarnation: { kind: "value", value: leased.incarnation } } };
-}
-
 export function settleIdempotency(leased: IdempotencyRow, result: ItemResult, op: Pick<OperationDef, "onceOnly">, _clock: Clock): TransactItem {
   const settled: IdempotencyRow = { ...leased, state: "settled", result: withoutOnceOnly(result, op.onceOnly) };
   return replaceIfVersion({
@@ -184,26 +184,18 @@ export function settleIdempotency(leased: IdempotencyRow, result: ItemResult, op
     item: rowReplaceOf(idempotencyCodec, writeRow(idempotencyCodec, leased), settled) as Row,
     version: leased.version,
     incarnation: leased.incarnation,
-    expect: heldOf(leased).expect,
+    expect: sameLease(leased),
     onConflict: "fail",
   });
 }
 
 // 借りの行（claimIdempotency が fresh で返した行）を、ほかの要求に取り直されずにまだ持っているかの照らし
 export function checkLeaseHeld(leased: IdempotencyRow): TransactItem {
-  return checkIfVersion({
-    table: "idempotency",
-    ...heldOf(leased),
-    onConflict: "fail",
-  });
+  return checkIfVersion(heldLease(leased));
 }
 
 // 全部か無かで確定しなかったときの借りの手放し。借りの行の version と incarnation を条件に消す
 // （手放しや表の期限の後に同じ鍵で作り直した借りと、取り直された借り・済みにした行を消さない）
 export function releaseIdempotency(leased: IdempotencyRow): TransactItem {
-  return deleteIfVersion({
-    table: "idempotency",
-    ...heldOf(leased),
-    onConflict: "fail",
-  });
+  return deleteIfVersion(heldLease(leased));
 }

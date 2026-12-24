@@ -1,0 +1,202 @@
+{
+  "color": {
+    "ground": {
+      "$value": "#ffffff",
+      "$type": "color"
+    },
+    "surface": {
+      "$value": "#ffffff",
+      "$type": "color"
+    },
+    "side": {
+      "$value": "#f8f8f8",
+      "$type": "color"
+    },
+    "selected": {
+      "$value": "#e8e8e8",
+      "$type": "color"
+    },
+    "hover": {
+      "$value": "#f2f2f2",
+      "$type": "color"
+    },
+    "text": {
+      "$value": "#3b3b3b",
+      "$type": "color"
+    },
+    "muted": {
+      "$value": "#616161",
+      "$type": "color"
+    },
+    "border": {
+      "$value": "#e5e5e5",
+      "$type": "color"
+    },
+    "header": {
+      "bg": {
+        "$value": "#f8f8f8",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#1e1e1e",
+        "$type": "color"
+      },
+      "muted": {
+        "$value": "#616161",
+        "$type": "color"
+      },
+      "border": {
+        "$value": "#e5e5e5",
+        "$type": "color"
+      }
+    },
+    "primary": {
+      "soft": {
+        "$value": "#e1edf8",
+        "$type": "color"
+      },
+      "bg": {
+        "$value": "#005fb8",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#ffffff",
+        "$type": "color"
+      }
+    },
+    "danger": {
+      "ink": {
+        "$value": "#c72e24",
+        "$type": "color"
+      },
+      "bg": {
+        "$value": "#c72e24",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#ffffff",
+        "$type": "color"
+      },
+      "border": {
+        "$value": "#c72e24",
+        "$type": "color"
+      }
+    },
+    "focus": {
+      "$value": "#005fb8",
+      "$type": "color"
+    },
+    "tone": {
+      "waiting": {
+        "bg": {
+          "$value": "#dcfce7",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#14532d",
+          "$type": "color"
+        }
+      },
+      "running": {
+        "bg": {
+          "$value": "#dbeafe",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#1e3a8a",
+          "$type": "color"
+        }
+      },
+      "done": {
+        "bg": {
+          "$value": "#f3e8ff",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#581c87",
+          "$type": "color"
+        }
+      },
+      "stopped": {
+        "bg": {
+          "$value": "#fef9c3",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#713f12",
+          "$type": "color"
+        }
+      },
+      "failed": {
+        "bg": {
+          "$value": "#fee2e2",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#7f1d1d",
+          "$type": "color"
+        }
+      },
+      "neutral": {
+        "bg": {
+          "$value": "#e8e8e8",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#3b3b3b",
+          "$type": "color"
+        }
+      },
+      "pending": {
+        "bg": {
+          "$value": "#e8e8e8",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#3b3b3b",
+          "$type": "color"
+        }
+      },
+      "approve": {
+        "bg": {
+          "$value": "#166534",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#ffffff",
+          "$type": "color"
+        }
+      }
+    },
+    "link": {
+      "$value": "#005fb8",
+      "$type": "color"
+    },
+    "code": {
+      "comment": {
+        "$value": "#008000",
+        "$type": "color"
+      },
+      "keyword": {
+        "$value": "#0000ff",
+        "$type": "color"
+      },
+      "string": {
+        "$value": "#a31515",
+        "$type": "color"
+      },
+      "number": {
+        "$value": "#077a50",
+        "$type": "color"
+      },
+      "title": {
+        "$value": "#795e26",
+        "$type": "color"
+      },
+      "deletion": {
+        "$value": "#a31515",
+        "$type": "color"
+      }
+    }
+  }
+}

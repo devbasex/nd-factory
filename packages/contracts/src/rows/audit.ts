@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { flagName } from "../feature-flags.ts";
 import { rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
+import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
 // db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
@@ -22,6 +24,28 @@ export const auditResult = z.strictObject({
   reasons: z.array(reasonCode),
 });
 
+export const auditSetting = z.strictObject({ scope: z.enum(["user", "pc", "container", "repo"]), key: z.string().min(1).max(200), action: z.enum(["add", "change", "remove"]) });
+export type AuditSetting = z.infer<typeof auditSetting>;
+
+// GitHub の仲立ち（#1597）が扱った、ミッションのセッションの書き込み 1 件。宛先は変わらない数値の ID だけで、名前・文・差分・値は書かない。
+// 宛先が決まる前に拒んだ要求は repository_id が null
+export const auditGithub = z.strictObject({
+  repository_id: githubRepositoryId.nullable(),
+  kind: z.enum(["push", "issue", "comment", "pull_request", "merge", "publication", "grant", "other"]),
+  // asked から後は仲立ちが止めて本人に頼んだ・規則で拒んだ・本人が答えた
+  outcome: z.enum(["done", "failed", "asked", "refused", "allowed", "denied"]),
+});
+export type AuditGithub = z.infer<typeof auditGithub>;
+// SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか。
+// 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
+export const auditSaasChange = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("owner"), user_id: idOf("usr"), action: z.enum(["add", "remove"]) }),
+  z.strictObject({ kind: z.literal("flag"), name: flagName, level: z.enum(["global", "user"]), user_id: idOf("usr").optional(), before: z.boolean().nullable(), after: z.boolean().nullable() }),
+]);
+export type AuditSaasChange = z.infer<typeof auditSaasChange>;
+// 1 つの要素で残す SaaS 管理の変更の数の上限
+export const AUDIT_SAAS_CHANGES_MAX = 100;
+
 // 操作の記録（PROJECT#・USER#・TEAM#・ANON#<UTC の年月日> / <時刻>#<ID>）。記録を残す日数で TTL
 export const auditRow = auditRecordRow(1, {
   audit_id: idOf("aud"),
@@ -36,13 +60,25 @@ export const auditRow = auditRecordRow(1, {
   project_id: idOf("prj").optional(),
   // 要素の番号。要約の行は持たない
   item_index: z.int().min(0).optional(),
+  // ndf設定の変更（#752）で、どのスコープのどのキーを追加・変更・削除したか。値は書かない。成功した要素の行だけが持つ
+  setting: auditSetting.optional(),
+  // 1 つの要素でまとめて変えるリポジトリの変更は、キーごとにここへ並べる
+  settings: z.array(auditSetting).max(NDF_PULL_CHANGES_MAX).optional(),
+  // 仲立ちが通したか拒んだ GitHub への書き込みの要素だけが持つ
+  github: auditGithub.optional(),
+  // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
+  saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
   result: auditResult,
   expire_at: expireAt,
 });
 export type AuditRow = z.infer<typeof auditRow>;
 
-// 区切りの鍵: 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
+// SaaS 管理の操作の記録の区切り
+export const SAAS_AUDIT_PK = "SAAS";
+
+// 区切りの鍵: SaaS 管理の変更 → 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
 function auditPartition(row: AuditRow): string {
+  if (row.saas !== undefined) return SAAS_AUDIT_PK;
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
   const { actor } = row;
   if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;

@@ -1,0 +1,114 @@
+{
+  "errors": {
+    "reason": {
+      "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
+      "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
+      "local_browser_limit": "You have reached the limit on registered Chrome browsers. Delete the ones you no longer need",
+      "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
+      "last_saas_owner": "This would leave no SaaS Owner, so it cannot be done. Make someone else a SaaS Owner first",
+      "invitation_accepted": "This invitation has already been accepted",
+      "invitation_withdrawn": "This invitation has been withdrawn",
+      "invitation_expired": "This invitation has expired",
+      "usage_limit": "Stopped at the usage limit",
+      "monthly_cap_reached": "The monthly spending cap is reached",
+      "currency_mismatch": "The spend and the cap are in different currencies",
+      "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
+      "team_not_solo": "You can register an ndf-home repository only in a team for one person",
+      "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first",
+      "already_saas_owner": "This person is already a SaaS Owner"
+    }
+  },
+  "operations": {
+    "teams_delete": "Delete a team"
+  },
+  "fields": {
+    "teams_create": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "teams_update": {
+      "name": {
+        "label": "Name",
+        "required": "Write a name",
+        "tooLong": "The name is too long",
+        "invalid": "Rewrite the name"
+      }
+    },
+    "invitations_create": {
+      "email": {
+        "label": "Email address",
+        "required": "Write an email address",
+        "tooLong": "The email address is too long",
+        "invalid": "Rewrite the email address"
+      },
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_update": {
+      "role": {
+        "label": "Role",
+        "required": "Choose a role",
+        "invalid": "Choose the role again"
+      }
+    },
+    "seats_delete": {
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "invitations_delete": {
+      "reason": {
+        "label": "Reason for withdrawing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "spend_caps_update": {
+      "amount": {
+        "label": "Monthly cap",
+        "required": "Write the monthly cap",
+        "invalid": "Write an amount of 0 or more, down to the currency's smallest unit"
+      }
+    },
+    "audit_records_list": {
+      "project_id": {
+        "label": "Project",
+        "invalid": "Choose the project again"
+      },
+      "actor": {
+        "label": "Actor",
+        "invalid": "Choose the actor again"
+      },
+      "entry": {
+        "label": "Entry point",
+        "invalid": "Choose the entry point again"
+      },
+      "from": {
+        "label": "From",
+        "invalid": "Choose the start again"
+      },
+      "to": {
+        "label": "To",
+        "invalid": "Choose the end again"
+      }
+    },
+    "allowed_domains_create": {
+      "domain": {
+        "label": "Domain to add",
+        "required": "Enter a domain",
+        "invalid": "Enter only a domain, such as example.com. IP addresses and port numbers are not allowed"
+      }
+    }
+  }
+}

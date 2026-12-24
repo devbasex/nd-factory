@@ -1,0 +1,19 @@
+{
+  "local": {
+    "panel": {
+      "queue": "Progress",
+      "run": "Run details",
+      "approval": "Approval material",
+      "question": "Decision material",
+      "verification": "Verification request",
+      "editor": "Editor",
+      "talk": "Run conversation"
+    },
+    "sidePanel": {
+      "name": "Side panel",
+      "open": "Open the side panel",
+      "close": "Close the side panel",
+      "resize": "Side panel width"
+    }
+  }
+}

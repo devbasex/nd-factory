@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -16,6 +16,8 @@ import { list, uuid } from "./samples.ts";
 const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
+const { human: humanUpdate } = ownedBy("#700");
+const { write: writeStorage } = ownedBy("#1763");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -28,7 +30,7 @@ const placeRow = z.strictObject({
   removed_at: at.nullable(),
 });
 
-// 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
+// 手元のマシンの 1 行（R14 のページのマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
 // オフラインは最後のハートビートの時刻から導く（保存する状態ではない）。止めた理由は止めたマシンだけが持つ
 const machineRow = z.strictObject({
   machine_id: idOf("mch"),
@@ -47,6 +49,10 @@ const machineRow = z.strictObject({
   // 最後のハートビートの runtime_version が最小の版より古いか（決定 30）
   runtime_outdated: z.boolean(),
   min_runtime_version: z.string().min(1).max(64),
+  // 最後のハートビートの nd ランタイムが、クラウドの 1 時間の証明を受け取れるか（docs/nd-factory/detail/secrets.md の「渡し方」）。偽のマシンで始めると、連携の無いまま始まる
+  cloud_tokens: z.boolean(),
+  // 最後のハートビートの nd ランタイムが、引継ぎ文書を写して置けるか（session-handoffs.md の「前のセッションから続ける」）。偽のマシンでは、前のセッションから続けられない
+  handoff: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）
   stored_bytes_30d: z.int().min(0),
@@ -59,11 +65,48 @@ const machineRow = z.strictObject({
   containers: containerHostState.nullable(),
   // 最後のハートビートで測った、空いているメモリ（バイト）。まだ知らせていなければ null。新しいセッションのマシンを勧める順に使う
   free_memory_bytes: z.int().min(0).nullable(),
+  // PC 本体のストレージ（docs/nd-factory/disk-space.md）。最後のハートビートの値。まだ知らせていなければ null
+  storage: machineStorage.nullable(),
+  // 予備タンクを作れておらず、コンテナを起こせない
+  reserve_missing: z.boolean(),
+  // 最後のハートビートが送った、連絡が途絶える理由
+  offline_reason: offlineReason.nullable(),
+  // 今のストレージの通知。平常なら null。確認していれば acknowledged_at を持つ
+  storage_alert: z.strictObject({ level: storageAlertLevel, acknowledged_at: at.nullable() }).nullable(),
+  // 段階が注意以上のまま連絡が途絶えた知らせ。つながり直したら ended_at と、分かった理由を持つ。無ければ null
+  storage_silence: z.strictObject({ since: at, ended_at: at.nullable(), cause: storageSilenceCause, acknowledged_at: at.nullable() }).nullable(),
+  // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていないか（#1902）
+  storage_unmeasured: z.boolean(),
+  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）
+  docker_settings_blocked: z.boolean(),
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
+  // 最後のハートビートの値。開発コンテナの会話へのフロントからの送信と回答を、PC で許しているか（#794）
+  dev_container_input: z.boolean(),
+  // 会話の文に添えた画像を受け取れる版の nd ランタイムか
+  input_images: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
+  // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
+  // supported は、この PC の版がフロントの操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
+  runtime_update: z.strictObject({
+    available_version: z.string().min(1).max(64).nullable(),
+    supported: z.boolean(),
+    auto: z.boolean(),
+    state: z
+      .strictObject({
+        phase: runtimeUpdatePhase,
+        version: z.string().min(1).max(64),
+        // no_response は、求めたか始めた更新が進まないまま時間が過ぎた
+        problem: z.enum([...runtimeUpdateProblem.options, "no_response"]).nullable(),
+        started_at: at,
+        at,
+      })
+      .nullable(),
+  }),
+  // 最後のハートビートの値。nd ランタイムが同梱の Node.js へ移れていない理由（#2114）。移れていれば null
+  node_switch_problem: nodeSwitchProblem.nullable(),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -75,11 +118,13 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   key_storage: "secure_enclave",
   collector_state: "running",
   suspended_reason: null,
-  runtime_version: ND_RUNTIME_MIN_VERSION,
+  runtime_version: "2026.1216.2230",
   clock_skew_seconds: 0,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: ND_RUNTIME_MIN_VERSION,
+  cloud_tokens: true,
+  handoff: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,
@@ -87,21 +132,43 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 8_589_934_592,
+  storage: {
+    stage: "normal",
+    reasons: [],
+    kind: "docker_desktop_mac",
+    free_bytes: 90_000_000_000,
+    total_bytes: 1_000_000_000_000,
+    forecast_seconds: null,
+    // 見本の値は成果物に入らないよう、本番のコードが持つ名前（docker:Images など）を使わない
+    top: [{ name: "outside", bytes: 85_000_000_000 }],
+    measured_at: "2026-01-02T23:58:00.000Z",
+  },
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
+  storage_unmeasured: false,
+  docker_settings_blocked: false,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
+  input_images: true,
   response_unverified_at: null,
+  runtime_update: { available_version: null, supported: true, auto: true, state: null },
+  node_switch_problem: null,
   ...over,
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { container_concurrency: 3, machine_concurrency: 12 }),
-  machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
+  // 見本の会話（dev-1）に送信と回答ができるよう、PC で許したマシンにする
+  machine(1, { container_concurrency: 3, machine_concurrency: 12, dev_container_input: true }),
+  machine(2, { storage: null, state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
 
 // 登録で作るマシン（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
-  machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
+  machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
 );
 
 // 登録の入力欄。フィンガープリントは端末キーの公開鍵のもの（STD160 の jkt）。チームの ID を受けない
@@ -119,6 +186,11 @@ const CONCURRENCY_FIELDS = z.strictObject({
   machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
 });
 
+// 更新を求める入力欄は無い。入れる版はサーバーが決める
+const NO_FIELDS = z.strictObject({});
+// 自動の更新を使うか
+const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
+
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
     item: z.strictObject({ ...pageItem }),
@@ -126,7 +198,7 @@ export const MACHINE_OPERATIONS = [
     rowId: "machine_id",
     examples: {
       normal: [list(MACHINES)],
-      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })])],
+      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })])],
       after: { "machines.create": CREATED },
     },
   }),
@@ -151,7 +223,7 @@ export const MACHINE_OPERATIONS = [
       edge: [],
     },
   }),
-  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
   human("machines.delete", ["F18"], "machines.list", IDEMPOTENT, {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
@@ -159,7 +231,7 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す
+  // 反映先を持たない。フロントは確定の後に読み直す
   humanTeams("machine_teams.update", ["F35"], "machines.list", {}, {
     fields: TEAM_FIELDS,
     item: itemWith(TEAM_FIELDS, { machine_id: idOf("mch"), team_id: idOf("team") }),
@@ -167,12 +239,37 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled_team_ids: z.array(idOf("team")) })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled_team_ids: [] } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
+  // 反映先を持たない。フロントは確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
   humanConcurrency("machine_concurrency.update", ["F35"], "machines.list", {}, {
     fields: CONCURRENCY_FIELDS,
     item: itemWith(CONCURRENCY_FIELDS, { machine_id: idOf("mch") }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), container_concurrency: z.int().min(1), machine_concurrency: z.int().min(1).nullable() })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 3, machine_concurrency: 12 } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 1, machine_concurrency: null } }] },
+  }),
+  // nd ランタイムの更新を求める（#700）。反映先を持たない。進み具合は machines.list の runtime_update で読む
+  humanUpdate("machine_runtime.update", ["F18"], "machines.list", {}, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), version: z.string().min(1).max(64) })),
+    // 入れる新しい版が無いか、この PC の版がフロントからの更新を受けられない
+    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409 }],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, version: "0.2.2" } }], edge: [] },
+  }),
+  humanUpdate("machine_auto_update.update", ["F18"], "machines.list", {}, {
+    fields: AUTO_UPDATE_FIELDS,
+    item: itemWith(AUTO_UPDATE_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
+  }),
+  // ストレージの通知を確認する（disk-space.md の「知らせ方」）。今の知らせと途絶えの知らせの両方に確認の時刻を書き、繰り返しを止める。
+  // 段階が上がれば、確認の後でもまた知らせる。知らせが無ければ state_mismatch、確認してあれば今の値を返す
+  writeStorage("machine_storage_alerts.acknowledge", ["F18"], "run", {}, {
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), acknowledged_at: at })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, acknowledged_at: "2026-01-02T00:05:00.000Z" } }], edge: [] },
   }),
 ] as const;

@@ -1,299 +1,108 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generatePath, Link } from "react-router";
-import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
+import { useContext, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { formatElapsed } from "../i18n/format.ts";
-import { reasonKey } from "../i18n/translate.ts";
-import type { PlacesSnapshot } from "../offline/sync.ts";
-import { routePath } from "../routes/route-table.ts";
-import { EmptyState } from "../ui/empty-state.tsx";
-import { ErrorNotice } from "../ui/error-notice.tsx";
-import { Loading } from "../ui/loading.tsx";
-import { SelectField } from "../ui/select-field.tsx";
+import type { MessageKey } from "../i18n/translate.ts";
+import { Button } from "../ui/button.tsx";
+import { PANED_MEDIA } from "../ui/panels.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
-import { TimeText } from "../ui/time-text.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { GATE_KEYS } from "./shared/approval-material.tsx";
-import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
-import { useScreenRead, valueOf } from "./shared/read.ts";
-import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
-import { useWriter } from "./shared/use-writer.ts";
-import { useVisibleReload } from "./shared/visible-reload.ts";
+import { useMedia } from "./documents/media.ts";
+import { isWaitingList } from "./frame/dock-places.ts";
+import type { AskedQuestion } from "./local/chunks.ts";
+import { SessionFeedContext } from "./local/session-feed.ts";
+import { useNoticeRead } from "./shared/notice-read.ts";
+import { SearchLink, usePlace } from "./shared/place.tsx";
+import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
+import { ApprovalsNotices, type Entry, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
 
-// R16 承認待ちの一覧。止まったオーガナイザー・人を待つものの順に節を出す
-// （web-screens.md の「承認の流れ」）。節の読み出しはプロジェクトごとで、読めなかったプロジェクトは数だけを出す
-
-// 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
-export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
+// R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
+// （docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。一覧の読み出し・並び・行は、サイドバーと同じ部品（waiting-list.tsx）を使う
 
 export type ApprovalsScreenProps = RouteScreenProps<"R16"> & { projects: ProjectsSource };
 
-// 行の型と値の並びは、操作の定義（packages/contracts）から引く
-type ApprovalRow = ListRow<"approvals.list">;
-type StoppedRow = ListRow<"organizers.list">;
-type NoticeRow = ListRow<"notices.list">;
-
-// 読めた結果は操作の名前を鍵にした値で届く。行の型は鍵の操作で決める
-function rowsOf<N extends "approvals.list" | "organizers.list" | "notices.list">(
-  parts: Readonly<Record<string, unknown>>,
-  op: N,
-): ListRow<N>[] {
-  return (parts[op] ?? []) as ListRow<N>[];
+/** 640 px 以上では、一覧をサイドバーに出し、選んだ行の材料だけを描く。行の指定が無ければ、一覧から選ぶ案内を出す。640 px 未満では、一覧と材料を 1 つずつ描く */
+export function ApprovalsScreen(props: ApprovalsScreenProps) {
+  const paned = useMedia(PANED_MEDIA);
+  return paned && isWaitingList(usePlace()) ? <ChooseWaiting /> : <WaitingScreen {...props} paned={paned} />;
 }
 
-const sinceOf = (iso: string | null) => (iso === null ? Number.POSITIVE_INFINITY : Date.parse(iso));
-
-// 待っている承認の依頼を、待ち始めた古い順に並べる
-const waitingOf = (approvals: readonly ApprovalRow[]): ApprovalRow[] =>
-  approvals.filter((r) => r.state === "waiting").sort((a, b) => sinceOf(a.waiting_since) - sinceOf(b.waiting_since));
-
-type Names = ReadonlyMap<string, string>;
-
-// 見られるプロジェクトが無いものとして読む。何も送らない
-const noProjects = async (): Promise<ProjectsCheck> => ({ kind: "ok", projectIds: [] });
-
-function ProjectName({ names, id }: { names: Names; id: string }) {
-  const name = names.get(id);
-  return name === undefined ? null : <span className="nd-note">{name}</span>;
-}
-
-// 行の全体をリンクにする。行のどこを押しても詳細の画面へ移る
-function Row({ id, to, onOpen, children }: { id: string; to: string; onOpen: (id: string) => void; children: ReactNode }) {
+function ChooseWaiting() {
+  const { t } = useI18n();
+  const { bell } = useContext(SessionFeedContext);
   return (
-    <li data-row={id}>
-      <Link className="nd-queue-row" to={to} onClick={() => onOpen(id)}>
-        {children}
-      </Link>
-    </li>
+    <>
+      <TopBar title={t("routes.approvals.title")} />
+      <p className="nd-note" data-guide="choose">
+        {t(bell?.length === 0 ? "screens.approvals.empty.waiting" : "screens.approvals.detail.choose")}
+      </p>
+    </>
   );
 }
 
-// 見られるプロジェクトを読み、名前を覚える。読めるまで names は null。404（denied）は「見つからない」を出すために覚える
-function useProjects(projects: ProjectsSource) {
-  const [names, setNames] = useState<Names | null>(null);
-  const [denied, setDenied] = useState(false);
-  const check = useCallback(async (): Promise<ProjectsCheck> => {
-    const read = await projects();
-    setDenied(read.kind === "denied");
-    if (read.kind !== "ok") return { kind: "failed" };
-    setNames(new Map(read.items.map((p) => [p.project_id, p.name])));
-    return { kind: "ok", projectIds: read.items.map((p) => p.project_id) };
-  }, [projects]);
-  return { names, denied, check };
-}
-
-const NO_NAMES: Names = new Map();
-
-// 場所の一覧の写しのプロジェクトの名前。projects.list を読めていない間（オフラインを含む）に使う。
-// 出している行が変わるたびに読み直す
-function useStoredNames(device: ApprovalsScreenProps["io"]["device"], rows: string): Names {
-  const [names, setNames] = useState<Names>(NO_NAMES);
-  useEffect(() => {
-    if (device === null) return;
-    let alive = true;
-    void device.readSnapshot("places", "places").then(
-      (found) => {
-        if (!alive) return;
-        const listed = found.kind === "value" ? (found.value as PlacesSnapshot).projects : [];
-        setNames(new Map(listed.flatMap((p) => (p.name === undefined ? [] : [[p.project_id, p.name] as const]))));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [device, rows]);
-  return names;
-}
-
-// 確定待ちの対象の ID。端末のデータを使えないときは無い。出している行が変わるたびに読み直す
-function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: string): ReadonlySet<string> {
-  const [targets, setTargets] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    if (device === null) return;
-    let alive = true;
-    void device.pending().then(
-      (found) => {
-        if (alive) setTargets(new Set(found));
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [device, rows]);
-  return targets;
-}
-
-export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenProps) {
-  const { t, locale, timeZone } = useI18n();
-  const { names: listedNames, denied, check } = useProjects(projects);
-  const [only, setOnly] = useState("");
-
-  const spec = useMemo(
-    (): ReadSpec<"R16", ApprovalRow[]> => ({
-      reads: [{ op: "approvals.list", item: { state: "waiting" }, perProject: { kind: "approvals-list", prefix: "waiting" } }],
-      perProject: { projects: check },
-      offline: "readable",
-      returnTo: "/approvals",
-      select: (parts) => rowsOf(parts, "approvals.list"),
-    }),
-    [check],
-  );
-  // 止まったオーガナイザーは補助の読み出しで、読めなくてもほかの節を出す。
-  // 自分の利用者の ID が無ければ、他人のものを読んで写しに置かないように、どのプロジェクトも読まない
-  const stoppedSpec = useMemo(
-    (): ReadSpec<"R16", StoppedRow[]> => ({
-      reads: [
-        {
-          op: "organizers.list",
-          item: { state: "stopped", ...(self === null ? {} : { created_by: self }) },
-          perProject: { kind: "organizers", prefix: "stopped-mine" },
-        },
-      ],
-      perProject: { projects: self === null ? noProjects : check },
-      offline: "readable",
-      returnTo: "/approvals",
-      select: (parts) => rowsOf(parts, "organizers.list"),
-    }),
-    [check, self],
-  );
-  const noticeSpec = useMemo(
-    (): ReadSpec<"R16", NoticeRow[]> => ({
-      reads: [{ op: "notices.list", item: { limit: 100 }, pages: "first" }],
-      snapshot: { kind: "notices", targetId: "all" },
-      offline: "readable",
-      returnTo: "/approvals",
-      select: (parts) => rowsOf(parts, "notices.list"),
-    }),
-    [],
-  );
-
-  const read = useScreenRead(spec, client as RouteClient<"R16">, io);
-  const stoppedRead = useScreenRead(stoppedSpec, client, io);
-  const noticeRead = useScreenRead(noticeSpec, client, io);
-  useVisibleReload(read.reload, io);
-  useVisibleReload(stoppedRead.reload, io);
-  useVisibleReload(noticeRead.reload, io);
-  const writer = useWriter(client, io, { returnTo: "/approvals" });
-
-  const notices: readonly NoticeRow[] = valueOf(noticeRead) ?? [];
-  const unread = new Map<string, string[]>();
-  for (const n of notices) if (n.read_at === null) unread.set(n.target_id, [...(unread.get(n.target_id) ?? []), n.notice_id]);
-  // 既読にした通知。同じ行を押し直しても送り直さない
-  const marked = useRef(new Set<string>());
-  const open = (targetId: string) => {
-    for (const noticeId of unread.get(targetId) ?? []) {
-      if (marked.current.has(noticeId)) continue;
-      marked.current.add(noticeId);
-      void writer.submit("notices.mark_read", undefined, { ids: { notice_id: noticeId } });
-    }
+function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenProps & { paned: boolean }) {
+  const { t } = useI18n();
+  const list = useWaitingList({ client, io, projects, keep: "approvals" });
+  const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, selected, hrefOf, textOf } = list;
+  // 通知から開いた（?item=…&notice=…）ら、その通知を既読にする
+  useNoticeRead(client, io);
+  const { pathname } = usePlace();
+  const navigate = useNavigate();
+  // 答えた知らせ。at は知らせを出す行（一覧なら null）で、サイドバーからほかの行を開いたら出さない
+  const [notice, setNotice] = useState<{ text: string; at: string | null } | null>(null);
+  // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
+  const lastOrder = useRef<readonly string[]>([]);
+  if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
+  // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る。一覧がサイドバーに見えている幅では、戻らずに、答えた行と知らせを出したままにする
+  const advance = (entry: Entry, message: MessageKey) => {
+    const marks = new Map(answered).set(entry.key, entry.mark);
+    const order = lastOrder.current;
+    const index = order.indexOf(entry.key);
+    const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
+    const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
+    setAnswered(marks);
+    setNotice({ text: t(message, { title: textOf(entry) }), at: next ?? (paned ? entry.key : null) });
+    read.reload();
+    feed.reload();
+    if (next !== undefined || !paned) void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
+  const detail = useRef<HTMLElement>(null);
+  const opened = selected?.key ?? null;
+  // 選んだ行の材料へフォーカスを移し、頭から見せる
+  useEffect(() => {
+    if (opened === null) return;
+    detail.current?.focus({ preventScroll: true });
+    detail.current?.scrollIntoView?.({ block: "start" });
+  }, [opened]);
 
-  const value = valueOf(read);
-  const waiting = value === null ? [] : waitingOf(value);
-  const pending = usePendingTargets(io.device, waiting.map((w) => w.approval_id).join());
-  // 止まったオーガナイザーは、自分が立てたものだけを出す（ダミーは行を絞らない）
-  const stopped = (valueOf(stoppedRead) ?? []).filter((o) => o.state === "stopped" && o.created_by === self);
-  // 自分の利用者の ID が無いと自分のものを選べないので、読めなかったことにする
-  const stoppedFailed =
-    self === null || stoppedRead.kind === "error" || (stoppedRead.kind === "rows" && (stoppedRead.unreadProjects ?? 0) > 0);
-  const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
-
-  const storedNames = useStoredNames(io.device, [...stopped, ...waiting].map((r) => r.project_id).join());
-  const names = listedNames ?? storedNames;
-
-  // 絞り込みの選択肢は、行のあるプロジェクトだけにする。読めなかったプロジェクトの名前を出さない
-  const shownIds = [...new Set([...stopped, ...waiting].map((r) => r.project_id))].filter((id) => names.has(id));
-  const filter = shownIds.includes(only) ? only : "";
-  const within = <T extends { project_id: string }>(rows: readonly T[]) => (filter === "" ? rows : rows.filter((r) => r.project_id === filter));
-
-  let body;
-  if (denied) body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (waiting.length === 0 && stopped.length === 0 && unreadProjects === 0 && !stoppedFailed) {
-    body = stoppedRead.kind === "loading" ? <Loading /> : <EmptyState kind="empty" nextTo="/" />;
-  } else {
-    const shownStopped = within(stopped);
-    const shownWaiting = within(waiting);
+  let body = list.stateBody(selectedKey === null);
+  if (body === null) {
     body = (
-      <div data-state="rows">
-        {shownIds.length > 1 ? (
-          <SelectField
-            label={t("screens.approvals.actions.filter")}
-            value={filter}
-            options={[
-              { value: "", label: t("screens.approvals.items.allProjects") },
-              ...shownIds.map((id) => ({ value: id, label: names.get(id)! })),
-            ]}
-            onChange={setOnly}
-          />
-        ) : null}
-        {shownStopped.length === 0 && !stoppedFailed ? null : (
-          <section aria-label={t("screens.approvals.items.stopped")} data-section="stopped">
-            <h2>{t("screens.approvals.items.stopped")}</h2>
-            {stoppedFailed ? <p className="nd-note">{t("screens.approvals.states.stoppedUnread")}</p> : null}
-            <ul className="nd-queue">
-              {/* オーガナイザーの会話の画面は無いので、行は読むだけにする */}
-              {shownStopped.map((o) => (
-                <li key={o.organizer_id} data-row={o.organizer_id} className="nd-queue-row">
-                  <span>{o.title}</span>
-                  <ProjectName names={names} id={o.project_id} />
-                  {o.stop_reason === null ? null : <span className="nd-note">{t(reasonKey(o.stop_reason))}</span>}
-                  {o.stopped_at === null ? null : (
-                    <span className="nd-note">
-                      <TimeText iso={o.stopped_at} mode="relative" />
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
+      <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
+        {paned ? null : (
+          <div className="nd-waiting-list">
+            <WaitingList list={list} onOpen={() => setNotice(null)} />
+          </div>
+        )}
+        {selectedKey === null ? null : (
+          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+            {paned ? null : (
+              <p>
+                <SearchLink className="nd-link-block" search={hrefOf(null)}>
+                  {t("screens.approvals.detail.back")}
+                </SearchLink>
+              </p>
+            )}
+            {selected === null ? (
+              // 読めていない間は、もう待っていないと言わない
+              <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
+            ) : (
+              <div key={selected.key}>
+                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => advance(selected, message)} />
+              </div>
+            )}
           </section>
         )}
-        <section aria-label={t("screens.approvals.items.waiting")} data-section="waiting">
-          <h2>{t("screens.approvals.items.waiting")}</h2>
-          {shownWaiting.length === 0 ? (
-            <p>{t("screens.approvals.empty.waiting")}</p>
-          ) : (
-            <ul className="nd-queue">
-              {shownWaiting.map((w) => (
-                <Row
-                  key={w.approval_id}
-                  id={w.approval_id}
-                  to={generatePath(routePath("R6"), { projectId: w.project_id, approvalId: w.approval_id })}
-                  onOpen={open}
-                >
-                  {unread.has(w.approval_id) ? (
-                    <span className="nd-unread" data-unread="">
-                      <span aria-hidden="true">●</span>
-                      {t("screens.approvals.items.unread")}
-                    </span>
-                  ) : null}
-                  <StatusBadge tone="waiting" labelKey={GATE_KEYS[w.gate]} />
-                  <span>{w.title}</span>
-                  <ProjectName names={names} id={w.project_id} />
-                  {w.issues.length === 0 ? null : <span className="nd-note">{w.issues.join(" ")}</span>}
-                  {w.waiting_since === null ? null : (
-                    <span className="nd-note">
-                      <time dateTime={w.waiting_since}>
-                        {t("screens.approvals.items.waitingFor", {
-                          time: formatElapsed(w.waiting_since, io.clock.epochMs(), { locale, timeZone }),
-                        })}
-                      </time>
-                    </span>
-                  )}
-                  {pending.has(w.approval_id) ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
-                  {w.organizer_title === null ? null : (
-                    <span className="nd-note">{t("screens.approvals.items.organizer", { title: w.organizer_title })}</span>
-                  )}
-                </Row>
-              ))}
-            </ul>
-          )}
-        </section>
       </div>
     );
   }
@@ -301,13 +110,37 @@ export function ApprovalsScreen({ client, io, self, projects }: ApprovalsScreenP
   return (
     <>
       <TopBar title={t("routes.approvals.title")} />
-      {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
-      {unreadProjects > 0 ? (
-        <p className="nd-note" role="status" data-unread-projects="">
-          {t("screens.approvals.states.unreadProjects", { count: unreadProjects })}
+      <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
+      {notice === null || notice.at !== selectedKey ? null : (
+        <p className="nd-note" role="status" data-part="answered-notice">
+          {notice.text}
+          <Button onClick={() => setNotice(null)}>{t("common.close")}</Button>
         </p>
-      ) : null}
+      )}
       {body}
+    </>
+  );
+}
+
+type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void };
+
+// 選んだ行の材料と答えの欄
+function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: WaitingDetailProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {/* 選んだ行と同じ印と問いの 1 文を先頭に出し、一覧のどの行の詳細かが見て分かるようにする。承認の依頼は、この下に資料が自分の題を出す */}
+      <h2 className="nd-waiting-head" data-part="detail-head">
+        <StatusBadge {...entry.badge} />
+        <span>{text}</span>
+      </h2>
+      <p className="nd-note">{t(entry.blocks)}</p>
+      {entry.approval !== null ? (
+        <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} />
+      ) : entry.item !== null ? (
+        <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} />
+      ) : null}
+      <ConversationLink place={entry.item?.place ?? null} />
     </>
   );
 }

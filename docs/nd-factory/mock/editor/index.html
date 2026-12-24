@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>パネルの中のエディター（CodeMirror 6 の案）のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と panels/ のモックと同じ値にそろえる。色分けの色だけはエディターの配色の案で、#1586（配色テーマ）で同じトークンに寄せる */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --selected: light-dark(#ebe7db, #383733); --hover: light-dark(#efede6, #3a3936);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --focus: light-dark(#2563eb, #93c5fd);
+  --header: #2b2a27; --header-text: #f9fafb;
+  --warn-bg: light-dark(#fef9c3, #3a3210); --warn-text: light-dark(#713f12, #fde68a);
+  --ok: light-dark(#dcfce7, #1f3a2a); --ng: light-dark(#fee2e2, #4a2424);
+  --kw: light-dark(#9c4424, #eb9a7b); --str: light-dark(#166534, #86efac); --cm: light-dark(#6b7280, #8b93a5); --num: light-dark(#1e3a8a, #93c5fd);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace; --target: 32px;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0 }
+ul, ol { list-style: none }
+button, input { font: inherit; color: inherit }
+button { min-height: var(--target); padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer }
+button.pri { background: var(--pri); color: var(--onpri); border-color: var(--pri) }
+button.plain { border-color: transparent; background: transparent }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+
+/* モックの操作。実際のフロントには出さない（panels/ のモックと同じ見た目） */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: var(--header-text); border-bottom: 2px dashed var(--header-text) }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 4px }
+.tools select { min-height: 32px; font: inherit; color: #1f1e1c; background: #f9fafb; border: 1px solid #888; border-radius: 6px; padding: 0 6px }
+.lead { padding: 8px 16px; color: var(--muted); font-size: 12px; max-width: 1100px }
+
+.stage { padding: 16px }
+.screen { width: 1180px; max-width: 100%; height: 680px; border: 1px solid var(--border); background: var(--ground); display: flex; flex-direction: column; overflow: hidden }
+[data-view=phone] .screen { width: 390px; height: 760px; --target: 44px }
+
+/* ヘッダーと状態の帯。#1589 のパネルの配置のモック（panels/）と同じ形 */
+.top { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; background: var(--header); color: var(--header-text); flex: none }
+.top .logo { font-weight: 700; white-space: nowrap }
+[data-view=phone] .top { gap: 4px; white-space: nowrap }
+.top .grow { flex: 1 }
+.top button { display: inline-flex; align-items: center; min-height: 36px; min-width: 36px; padding: 0 8px; border: 1px solid #555; border-radius: 6px; background: transparent; color: var(--header-text) }
+[data-view=phone] .top button { min-height: 44px; min-width: 44px }
+.top .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 4px; border-radius: 9px; background: var(--pri); color: var(--onpri); font-size: 12px }
+.appstatus { display: flex; gap: 16px; padding: 2px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; flex: none }
+[data-view=phone] .appstatus { display: none }
+
+/* パネルの配置: 組がタブの列を持つ。左にセッション、真ん中に会話、右にエディター（進捗と同じ組） */
+.dock { flex: 1; display: flex; min-height: 0; overflow: hidden }
+.cell { display: flex; min-height: 0; min-width: 0; overflow: hidden }
+.sash { flex: 0 0 6px; background: var(--border) }
+.group { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--ground) }
+/* 選ばれているタブは上の角を丸め、上と左右に細い枠を付け、下は中身とつなげる。フォーカスのある組は、選ばれているタブの上端の線で示す（apps/web/src/ui/ui.css の「タブの形」と同じ） */
+.group.focus .tab.on { box-shadow: inset 0 2px 0 var(--focus), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tabs { display: flex; align-items: stretch; box-sizing: border-box; min-height: 36px; padding-top: 4px; background: var(--selected); flex: none }
+.tablist { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin }
+.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); white-space: nowrap }
+.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
+.tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis }
+.tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tab:not(.on):hover { background: var(--hover) }
+/* 隣り合う選ばれていないタブの間は細い区切りで分ける */
+.tab:not(.on) + .tab:not(.on) { box-shadow: inset 1px 0 0 var(--border) }
+.tab .x { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted) }
+.tab .x:hover { background: var(--hover) }
+.gmenu { flex: none; width: 36px; border: 0; border-radius: 0; background: transparent }
+.gbody { position: relative; flex: 1; display: flex; flex-direction: column; overflow: auto; min-height: 0 }
+.menu { position: absolute; z-index: 10; right: 4px; top: 4px; display: grid; min-width: 13rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
+.menu button { border: 0; text-align: left; background: transparent }
+.menu button:hover { background: var(--hover) }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none }
+.dot.need { background: var(--pri) } .dot.run { background: var(--focus) } .dot.idle { background: var(--border) }
+.btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 8px }
+[data-view=phone] .btn { min-height: 44px }
+.pad { padding: 10px 12px }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left }
+.row.on { background: var(--hover); font-weight: 700 }
+.row small { color: var(--muted) }
+.sec { margin: 10px 0 4px; color: var(--muted); font-size: 12px }
+.chead { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none }
+.chead strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.band { padding: 4px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; flex: none }
+.msgs { flex: 1; display: grid; gap: 10px; padding: 12px; align-content: start }
+.msg { padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px }
+.msg.me { justify-self: end; background: var(--hover) }
+.msg a { color: var(--pri) }
+.composer { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); flex: none }
+.composer span { flex: 1; min-height: 40px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted) }
+.follow { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none }
+.follow b { color: var(--text) }
+
+/* スマートフォン（640 px 未満）: パネルを 1 つずつ出し、下端に「一覧」と「新しいセッション」を留める */
+.single { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.single > .title { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border-bottom: 1px solid var(--border); flex: none }
+.single > .title strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bottom { display: flex; border-top: 1px solid var(--border); background: var(--surface); flex: none }
+.bottom button { flex: 1; min-height: 48px; padding: 0 4px; border: 0; border-radius: 0; background: transparent; white-space: nowrap; font-size: 13px }
+.bottom button + button { border-left: 1px solid var(--border) }
+
+/* アクティビティバーとサイドバー（#1679）。作業場所のツリーと検索は、エディターのパネルの外のサイドバーに置く */
+.abar { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 48px; padding: 4px 0; background: var(--side); border-right: 1px solid var(--border) }
+.abar button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted) }
+.abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
+.abar .sep { width: 28px; margin: 4px 0; border-top: 1px solid var(--border) }
+.abar .grow { flex: 1 }
+.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); flex: none }
+.shead span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.side { flex: 1; overflow: auto; background: var(--side); font-size: 13px }
+.side .field { width: calc(100% - 16px); min-height: var(--target); margin: 6px 8px 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
+[data-side=off] .sb-cell, [data-side=off] .sb-sash { display: none }
+[data-view=phone] .abar, [data-view=phone] .chat-cell, [data-view=phone] .sb-sash, [data-wide=on] .chat-cell, [data-wide=on] .sb-cell, [data-wide=on] .sb-sash, [data-wide=on] .abar { display: none }
+[data-view=phone][data-pane=doc] .sb-cell, [data-view=phone][data-pane=side] .ed-cell { display: none }
+[data-view=phone][data-pane=side] .sb-cell { display: flex !important; flex: 1 1 0 !important }
+
+/* エディター。ファイルのタブ・本文・状態の行だけを持つ */
+.ed { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.edmain { flex: 1; display: flex; min-height: 0 }
+.tree [role=treeitem] { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+[data-view=phone] .tree [role=treeitem] { min-height: 44px }
+.tree [role=treeitem][aria-selected=true] { background: var(--selected) }
+.tree [role=treeitem]:hover { background: var(--hover) }
+.tree .ai { margin-left: auto; font-size: 11px; color: var(--pri) }
+.results li { padding: 4px 10px; cursor: pointer }
+.results li:hover { background: var(--hover) }
+.results b { display: block; font-weight: 600; font-size: 12px }
+.results code { font: 12px var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-all }
+.results mark { background: var(--warn-bg); color: inherit }
+.doc { flex: 1; display: flex; flex-direction: column; min-width: 0 }
+.ftabs { display: flex; height: 32px; border-bottom: 1px solid var(--border); background: var(--side); flex: none; overflow-x: auto }
+[data-view=phone] .ftabs { height: 40px }
+.ftabs span { display: flex; align-items: center; gap: 6px; padding: 0 10px; border-right: 1px solid var(--border); font-size: 12px; color: var(--muted); white-space: nowrap }
+.ftabs span[aria-current] { background: var(--surface); color: var(--text) }
+.banner { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; border-bottom: 1px solid var(--border) }
+.banner p { flex: 1 1 220px }
+.banner button { background: var(--surface); color: var(--text) }
+.code { flex: 1; overflow: auto; font: 13px/1.6 var(--mono); padding: 6px 0; outline: none }
+.code .ln { display: flex }
+.code .ln i { font-style: normal; width: 44px; flex: none; text-align: right; padding-right: 12px; color: var(--muted); user-select: none }
+.code .ln span { white-space: pre; flex: 1 }
+[data-view=phone] .code .ln span { white-space: pre-wrap; word-break: break-all }
+.code .ln.hit { background: var(--selected) }
+.code .ln.add { background: var(--ok) } .code .ln.del { background: var(--ng) }
+.k { color: var(--kw) } .s { color: var(--str) } .c { color: var(--cm) } .n { color: var(--num) }
+.diff { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0 }
+.diff > div { overflow: auto; display: flex; flex-direction: column } .diff > div + div { border-left: 1px solid var(--border) }
+.diff h4 { margin: 0; font-size: 12px; padding: 4px 10px; color: var(--muted); border-bottom: 1px solid var(--border) }
+[data-view=phone] .diff { grid-template-columns: 1fr }
+[data-view=phone] .diff > div + div { border-left: 0; border-top: 1px solid var(--border) }
+.edstatus { display: flex; gap: 12px; align-items: center; height: 24px; padding: 0 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none }
+.edstatus .grow { flex: 1 }
+.empty { margin: auto; text-align: center; display: grid; gap: 10px; justify-items: center; padding: 24px; max-width: 360px }
+.empty p { color: var(--muted) }
+
+/* スマートフォン: アイコンの列を出さず、下端の帯の「作業場所」でツリーを、ファイルを押すと本文を 1 つで出す。保存は下の帯に留める */
+[data-view=phone] .edstatus { height: auto; padding: 6px 8px; gap: 8px }
+.phone-only { display: none }
+.single > .title.phone-only { display: none }
+[data-view=phone] .phone-only, [data-view=phone] .single > .title.phone-only { display: flex }
+[data-view=phone] .pc-only { display: none }
+.savebtn { display: none }
+[data-view=phone] .savebtn { display: inline-flex; align-items: center }
+[data-view=phone] .wideonly { display: none }
+</style>
+</head>
+<body>
+<div class="tools" role="group" aria-label="モックの操作">
+  <h1>エディターのパネル（CodeMirror 6 の案）</h1>
+  <label>幅 <select id="view"><option value="pc">PC（1180 px）</option><option value="phone">スマートフォン（390 px）</option></select></label>
+  <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+  <label>場面 <select id="scene">
+    <option value="edit">開いて編集する</option>
+    <option value="search">中身を検索する（サイドバー）</option>
+    <option value="conflict">AI が同じファイルを変えた</option>
+    <option value="diff">差分を見て選ぶ</option>
+    <option value="readonly">AI が作業中（読むだけ）</option>
+    <option value="stopped">開けない（セッションが停止中）</option>
+  </select></label>
+  <label><input type="checkbox" id="wide"> 最大化する（PC だけ）</label>
+</div>
+<p class="lead">設計は <code>docs/nd-factory/detail/session-editor.md</code> の「軽いエディターに替える（承認を受けた設計）」。作業場所のツリーと検索をサイドバーへ移すのも承認を受けた（#1679）。いちばん上の帯（モックの操作）と、この説明は、実際のフロントには出さない。作業場所のツリーと検索は、エディターのパネルから外し、左端のアクティビティバーで切り替えるサイドバーに置いた（<code>docs/nd-factory/panel-layout.md</code> の「アクティビティバーとサイドバー」、#1679）。中身は作り物で、押すと動くのはアイコン・ツリー・検索の結果・タブ・保存・差分の選択・エディターの中の Ctrl+P（サイドバーの検索へ移る）・Ctrl+B（サイドバーの開閉）だけである。</p>
+
+<div class="stage">
+<div class="screen" id="screen">
+  <header class="top">
+    <span class="logo">nd-factory</span>
+    <button type="button">すべてのチーム ▾</button>
+    <span class="grow"></span>
+    <button type="button" aria-label="検索・コマンド">⌕</button>
+    <button type="button" aria-label="承認待ち・問い合わせ"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg><span class="count">1</span></button>
+    <button type="button" aria-label="アカウント"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></button>
+  </header>
+  <div class="dock">
+    <nav class="abar" id="abar" role="toolbar" aria-orientation="vertical" aria-label="アクティビティバー">
+      <button type="button" data-ab="sessions" aria-label="セッション" title="セッション（Ctrl B で開閉）" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg></button>
+      <button type="button" data-ab="ws" aria-label="作業場所" title="作業場所" aria-pressed="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></button>
+      <button type="button" data-ab="search" aria-label="検索" title="検索" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></button>
+      <span class="sep" aria-hidden="true"></span><button type="button" aria-label="新しいセッション" title="新しいセッション">＋</button><span class="grow"></span>
+      <button type="button" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>
+    </nav>
+    <div class="cell sb-cell" style="flex:20 1 0"><section class="group" aria-label="サイドバー">
+      <div class="shead"><span id="sidetitle">作業場所: sample-app</span><button type="button" class="gmenu" aria-label="サイドバーの操作">⋯</button></div>
+      <nav class="side" id="side" aria-label="作業場所と検索"></nav>
+    </section></div>
+    <div class="sash sb-sash" role="separator" aria-label="パネルの境目"></div>
+    <div class="cell chat-cell" style="flex:33 1 0"><section class="group" aria-label="会話">
+      <div class="tabs"><div class="tablist" role="tablist"><div class="tab on"><button type="button" role="tab" aria-selected="true"><span class="dot run"></span><span>sample-app</span></button><button type="button" class="x" aria-label="sample-app を閉じる">×</button></div></div><button type="button" class="gmenu" aria-label="パネルの操作">⋯</button></div>
+      <div class="gbody">
+        <div class="chead"><span class="dot run"></span><strong>sample-app</strong><button type="button" class="btn">エディター</button><button type="button" class="btn">進捗</button></div>
+        <div class="band">実行中 1・回答待ち 0・順番待ち 0</div>
+        <div class="msgs">
+          <p class="msg">サインインのページの文言を直しました。<a href="#" data-open="apps/web/src/login.tsx" data-line="12">apps/web/src/login.tsx:12</a></p>
+          <p class="msg">テストも足しています。<a href="#" data-open="apps/web/test/login.test.ts" data-line="4">apps/web/test/login.test.ts:4</a></p>
+        </div>
+        <div class="composer"><span>「sample-app」へ送る</span><button type="button" class="btn pri">送る</button></div>
+      </div>
+    </section></div>
+    <div class="sash chat-cell" role="separator" aria-label="パネルの境目"></div>
+    <div class="cell ed-cell" style="flex:47 1 0"><section class="group focus" aria-label="エディター: sample-app">
+      <div class="tabs pc-only"><div class="tablist" role="tablist">
+        <div class="tab" data-ptab="progress"><button type="button" role="tab" aria-selected="false" data-tab="progress"><span>進捗</span></button><button type="button" class="x" aria-label="進捗 を閉じる">×</button></div>
+        <div class="tab on" data-ptab="editor"><button type="button" role="tab" aria-selected="true" data-tab="editor" title="エディター: sample-app"><span>エディター: sample-app</span></button><button type="button" class="x" aria-label="エディター: sample-app を閉じる">×</button></div>
+      </div><button type="button" class="gmenu" aria-haspopup="menu" aria-label="パネルの操作" id="gmenu">⋯</button></div>
+      <div class="single"><div class="title phone-only"><button type="button" class="btn" aria-label="戻る">←</button><strong>エディター: sample-app</strong></div>
+      <div class="gbody" id="gbody">
+        <div class="follow">固定: <b>sample-app</b></div>
+        <div class="ed" id="ed"></div>
+      </div></div>
+    </section></div>
+  </div>
+  <div class="bottom phone-only"><button type="button">セッション</button><button type="button" data-act="ws">作業場所</button><button type="button">＋ 新しいセッション</button></div>
+  <footer class="appstatus"><span>つながっています</span><span>my-pc 起動中 1</span><span>使用率 42%</span></footer>
+</div>
+</div>
+
+<script>
+const files = {
+  'apps/web/src/login.tsx': [
+    '<span class="k">import</span> { useState } <span class="k">from</span> <span class="s">"react"</span>;',
+    '<span class="k">import</span> { t } <span class="k">from</span> <span class="s">"./i18n"</span>;',
+    '',
+    '<span class="c">// サインインのページ。文言は翻訳のファイルから読む</span>',
+    '<span class="k">export function</span> Login() {',
+    '  <span class="k">const</span> [busy, setBusy] = useState(<span class="n">false</span>);',
+    '  <span class="k">return</span> (',
+    '    &lt;main&gt;',
+    '      &lt;h1&gt;{t(<span class="s">"login.title"</span>)}&lt;/h1&gt;',
+    '      &lt;button disabled={busy} onClick={() =&gt; setBusy(<span class="n">true</span>)}&gt;',
+    '        {t(<span class="s">"login.google"</span>)}',
+    '        {t(<span class="s">"login.github"</span>)}',
+    '      &lt;/button&gt;',
+    '    &lt;/main&gt;',
+    '  );',
+    '}',
+  ],
+  'apps/web/test/login.test.ts': [
+    '<span class="k">import</span> { expect, it } <span class="k">from</span> <span class="s">"vitest"</span>;',
+    '',
+    '<span class="c">// 押すと二重に送らない</span>',
+    '<span class="k">it</span>(<span class="s">"disables the button while signing in"</span>, () =&gt; {',
+    '  expect(<span class="n">1</span>).toBe(<span class="n">1</span>);',
+    '});',
+  ],
+  'README.md': ['# sample-app', '', 'サンプルのアプリ。', '', '## 動かし方', '', '<span class="s">npm ci</span>'],
+};
+const tree = [
+  { p: 'apps', d: 1 }, { p: 'apps/web', d: 2 }, { p: 'apps/web/src', d: 3 }, { p: 'apps/web/src/login.tsx', d: 4, f: 1, ai: 1 },
+  { p: 'apps/web/test', d: 3 }, { p: 'apps/web/test/login.test.ts', d: 4, f: 1, ai: 1 }, { p: 'README.md', d: 1, f: 1 },
+];
+const root = document.documentElement, scr = document.getElementById('screen'), ed = document.getElementById('ed');
+const st = { file: 'apps/web/src/login.tsx', line: 12, dirty: false, open: ['apps/web/src/login.tsx', 'README.md'], side: 'ws', sideOpen: true };
+const base = (p) => p.split('/').pop();
+function lines(p, hit, mark) { return (files[p] || []).map((l, i) => `<div class="ln${i + 1 === hit ? ' hit' : ''}${mark && mark[i + 1] ? ' ' + mark[i + 1] : ''}"><i>${i + 1}</i><span>${l || ' '}</span></div>`).join(''); }
+function side() {
+  if (st.side === 'search') return `<input class="field" id="qname" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身" value="login.google"><ul class="results" aria-label="検索の結果" style="margin-top:6px">
+    <li data-open="apps/web/src/login.tsx" data-line="11"><b>apps/web/src/login.tsx</b><code>11:  {t("<mark>login.google</mark>")}</code></li>
+    <li data-open="apps/web/test/login.test.ts" data-line="4"><b>apps/web/test/login.test.ts</b><code>4:  it("disables … <mark>login.google</mark>")</code></li></ul>
+    <p style="padding:6px 10px;color:var(--muted);font-size:12px">2 件・2 ファイル（作業場所の中だけ。.git と node_modules は探さない）</p>`;
+  const scene = document.getElementById('scene').value;
+  return `<div class="tree" role="tree" aria-label="作業場所のファイル">` + tree.map((t) =>
+    `<div role="treeitem" ${t.f ? `data-open="${t.p}" data-line="1"` : 'aria-expanded="true"'} aria-selected="${t.p === st.file}" style="padding-left:${t.d * 12}px">${t.f ? '' : '▾ '}${base(t.p)}${t.ai && (scene === 'conflict' || scene === 'diff') && t.p === st.file ? '<span class="ai">AI が変更</span>' : ''}</div>`).join('') + `</div>`;
+}
+// サイドバー: アイコンで作業場所と検索を切り替え、今の中身をもう一度押すと畳む
+function renderSide() {
+  document.getElementById('side').innerHTML = side();
+  document.getElementById('sidetitle').textContent = st.side === 'search' ? '検索' : '作業場所: sample-app';
+  root.dataset.side = st.sideOpen ? 'on' : 'off';
+  document.querySelectorAll('[data-ab]').forEach((b) => b.setAttribute('aria-pressed', String(st.sideOpen && b.dataset.ab === st.side)));
+}
+function render() {
+  renderSide();
+  const scene = document.getElementById('scene').value;
+  if (scene === 'stopped') { ed.innerHTML = `<div class="empty"><b>セッションが停止中のため、エディターを開けません</b><p>再開すると、そのまま開きます。</p><button class="pri">再開</button></div>`; return; }
+  const ro = scene === 'readonly';
+  let banner = '';
+  if (ro) banner = `<div class="banner" role="status"><p>Claude が作業中です。終わると編集できます。</p></div>`;
+  if (scene === 'conflict') banner = `<div class="banner" role="alert"><p>このファイルを AI が変えました（14:02）。あなたの保存していない変更があります。</p><button data-act="diff">差分を見る</button><button data-act="theirs">AI の変更を読む</button><button data-act="mine">自分の変更で上書き</button></div>`;
+  let body;
+  if (scene === 'diff') {
+    banner = `<div class="banner" role="status"><p>左が AI の変更、右があなたの変更です。行ごとに選べます。</p><button data-act="theirs">AI の方を採る</button><button class="pri" data-act="mine">自分の方で保存</button></div>`;
+    body = `<div class="diff"><div><h4>AI の変更（ファイル）</h4><div class="code">${lines(st.file, 0, { 12: 'del' })}</div></div><div><h4>あなたの変更（保存前）</h4><div class="code">${lines(st.file, 0, { 11: 'add', 12: 'add' }).replace('login.google', 'login.google_new')}</div></div></div>`;
+  } else {
+    body = `<div class="code" id="code" role="textbox" aria-multiline="true" aria-label="${st.file}" aria-readonly="${ro}" contenteditable="${!ro}" spellcheck="false">${lines(st.file, st.line)}</div>`;
+  }
+  ed.innerHTML = `<div class="edmain"><div class="doc"><div class="ftabs">${st.open.map((p) => `<span ${p === st.file ? 'aria-current="page"' : ''}>${base(p)}${p === st.file && st.dirty ? ' ●' : ''}</span>`).join('')}</div>${banner}${body}
+    <div class="edstatus"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st.file}</span><span class="wideonly">${st.line}:1</span><span>${ro ? '読むだけ' : st.dirty ? '保存していない変更' : '保存済み'}</span><button class="pri savebtn" id="save" ${ro || !st.dirty ? 'disabled' : ''}>保存</button></div></div></div>`;
+  const code = document.getElementById('code');
+  if (code) code.addEventListener('input', () => { if (!st.dirty) { st.dirty = true; render(); document.getElementById('code').focus(); } });
+}
+function openFile(p, line) { st.file = p; st.line = Number(line) || 1; if (!st.open.includes(p)) st.open.push(p); st.dirty = false; root.dataset.pane = 'doc'; render(); }
+document.addEventListener('click', (e) => {
+  const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); openFile(o.dataset.open, o.dataset.line); return; }
+  const ab = e.target.closest('[data-ab]');
+  if (ab) { const k = ab.dataset.ab; if (k === 'sessions') return; if (st.sideOpen && st.side === k) st.sideOpen = false; else { st.side = k; st.sideOpen = true; } render(); return; }
+  if (e.target.closest('[data-act="ws"]')) { st.side = 'ws'; root.dataset.pane = 'side'; render(); return; }
+  const a = e.target.closest('[data-act]'); if (a) { const s = document.getElementById('scene'); s.value = a.dataset.act === 'diff' ? 'diff' : 'edit'; st.dirty = false; render(); return; }
+  if (e.target.id === 'save') { st.dirty = false; render(); }
+  const tab = e.target.closest('[data-tab]'); if (tab) { showTab(tab.dataset.tab); return; }
+  if (e.target.id === 'gmenu') { toggleMenu(); return; }
+  if (e.target.id === 'maxop') { toggleMax(); return; }
+  if (!e.target.closest('.menu')) closeMenu();
+});
+// エディターの組のタブ（進捗とエディター）と「⋯」。#1589 のパネルの配置と同じ操作で、ダブルクリックか「⋯」で最大化する
+function showTab(k) {
+  document.querySelectorAll('[data-ptab]').forEach((t) => { const on = t.dataset.ptab === k; t.classList.toggle('on', on); t.querySelector('[role=tab]').setAttribute('aria-selected', String(on)); });
+  document.getElementById('gbody').hidden = k !== 'editor';
+  let pg = document.getElementById('progress');
+  if (k === 'progress' && !pg) { pg = document.createElement('div'); pg.id = 'progress'; pg.className = 'gbody'; pg.innerHTML = '<div class="follow">今見ている会話に合わせる: <b>sample-app</b></div><div class="pad"><p class="sec">進行中</p><div class="row">サインインの文言 <small>実装</small></div></div>'; document.getElementById('gbody').after(pg); }
+  if (pg) pg.hidden = k !== 'progress';
+}
+function toggleMax() { const w = document.getElementById('wide'); w.checked = !w.checked; closeMenu(); apply(); }
+function closeMenu() { document.querySelector('.group.focus .menu')?.remove(); }
+function toggleMenu() {
+  if (document.querySelector('.group.focus .menu')) { closeMenu(); return; }
+  const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<button type="button" role="menuitem" id="maxop">${root.dataset.wide === 'on' ? '元の大きさに戻す' : '最大化する'}</button>`;
+  document.getElementById('gbody').before(m); m.querySelector('button').focus();
+}
+document.addEventListener('dblclick', (e) => { if (e.target.closest('[data-tab="editor"]') && root.dataset.view === 'pc') toggleMax(); });
+document.querySelector('.group.focus').style.position = 'relative';
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 's') { e.preventDefault(); st.dirty = false; render(); }
+  // エディターの中の Ctrl P は、サイドバーを検索に替えて「ファイルの名前」の欄へ移る
+  if (e.ctrlKey && e.key === 'p' && e.target.closest('#ed')) { e.preventDefault(); st.side = 'search'; st.sideOpen = true; root.dataset.pane = 'side'; render(); document.getElementById('qname').focus(); }
+  if (e.ctrlKey && e.key === 'b') { e.preventDefault(); st.sideOpen = !st.sideOpen; render(); }
+});
+function apply() {
+  root.dataset.view = document.getElementById('view').value; root.dataset.color = document.getElementById('color').value;
+  root.dataset.wide = document.getElementById('wide').checked && root.dataset.view === 'pc' ? 'on' : 'off';
+  const q = new URLSearchParams({ view: root.dataset.view, color: root.dataset.color, scene: document.getElementById('scene').value }); history.replaceState(null, '', '?' + q);
+  if (q.get('scene') === 'search') { st.side = 'search'; st.sideOpen = true; }
+  render();
+}
+const q = new URLSearchParams(location.search);
+for (const k of ['view', 'color', 'scene']) if (q.get(k) !== null) document.getElementById(k).value = q.get(k);
+for (const k of ['view', 'color', 'scene', 'wide']) document.getElementById(k).addEventListener('change', apply);
+root.dataset.pane = 'doc'; apply();
+</script>
+</body>
+</html>

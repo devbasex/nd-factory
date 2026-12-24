@@ -20,8 +20,11 @@ const JWT_TTL_S = 540;
 const JWT_SKEW_S = 60;
 
 type GithubRepository = { readonly repository_id: number; readonly name: string };
-type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
-export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
+// private は、GitHub で private と確かめられたか。公開・組織の内部への公開・分からないものは偽
+type InstalledRepository = GithubRepository & { readonly private: boolean };
+// selection は、GitHub で App に許したリポジトリの範囲。分からなければ all とみなす（選ぶ欄を出す方に倒す）
+type UserInstallation = { readonly installation_id: number; readonly account: string; readonly selection: "all" | "selected"; readonly repositories: readonly GithubRepository[] };
+export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly InstalledRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
 // 先頭のコミットの検査をまとめた値。検査が 1 つも無ければ none
@@ -51,6 +54,11 @@ export type GithubContents = {
 export type ContentsScope = "contents" | "contents_and_pulls";
 const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents: { contents: "read" }, contents_and_pulls: { contents: "read", pull_requests: "read" } };
 
+// 承認のチェック（docs/nd-factory/detail/decisions.md の「承認のないマージを GitHub で止める」）の名前。利用者は、この名前をブランチの必須のチェックにする
+export const MERGE_CHECK_CONTEXT = "nd-factory/approval";
+// コミットに付けるチェックの状態と、GitHub に出す 1 行の説明（GitHub の上限は 140 字）
+export type CommitStatus = { readonly state: "success" | "pending"; readonly description: string };
+
 export type GithubApp = {
   readonly clientId: string;
   readonly slug: string;
@@ -67,6 +75,11 @@ export type GithubApp = {
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
   // Pull Request の変更の量と検査の結果。無い番号なら null
   pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
+  // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
+  pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
+  // コミットに承認のチェック（MERGE_CHECK_CONTEXT）を付ける。token は、そのリポジトリの Commit statuses の書き込みだけに絞る。
+  // App に権限が無い・導入の範囲に無いリポジトリは "refused"
+  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | "refused">;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
 };
@@ -193,6 +206,13 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
 
   // リポジトリの項目 1 つを読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目だけが無ければ null
   async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue" | "pullRequest"): Promise<unknown> {
+    const found = await repositoryFields(installationId, repository, query, variables);
+    if (found === "unreadable") return found;
+    return found.missing ? null : (found.repository[field] ?? null);
+  }
+
+  // リポジトリの下の項目を読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目が無いだけ（NOT_FOUND）なら、その項目は null で missing が真
+  async function repositoryFields(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>): Promise<{ readonly repository: Readonly<Record<string, unknown>>; readonly missing: boolean } | Unreadable> {
     const token = await installationToken(installationId);
     if (token === null) return "unreadable";
     const [owner, name] = repository.split("/");
@@ -202,11 +222,11 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       return "unreadable";
     }
     const { data, errors } = okBody(result);
-    const found = fieldsOf(fieldsOf(data)["repository"])[field];
-    if (!Array.isArray(errors) || errors.length === 0) return found ?? null;
+    const found = fieldsOf(fieldsOf(data)["repository"]);
+    if (!Array.isArray(errors) || errors.length === 0) return { repository: found, missing: false };
     const kinds = errors.map(fieldsOf);
     if (kinds.some((e) => e["type"] === "FORBIDDEN" || (e["type"] === "NOT_FOUND" && Array.isArray(e["path"]) && e["path"].length === 1))) return "unreadable";
-    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return null;
+    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return { repository: found, missing: true };
     throw new Error("GitHub の課題か Pull Request を読めない");
   }
 
@@ -263,6 +283,20 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       };
     },
 
+    async commitStatus(installationId, repository, sha, { state, description }) {
+      const key = `${installationId}/${repository}/statuses`;
+      const forget = () => void contentsTokens.delete(key);
+      try {
+        const token = await contentsToken(key, installationId, repository, { statuses: "write" });
+        // 同じ先頭に同じ名前で付け直すと、GitHub は最後の状態を使うので、繰り返しても困らない
+        contentsBody(await call("post", `/repos/${repository}/statuses/${sha}`, token, { state, context: MERGE_CHECK_CONTEXT, description }), forget);
+        return "set";
+      } catch (error) {
+        if (error instanceof GithubContentsError && error.cause === "access") return "refused";
+        throw error;
+      }
+    },
+
     async exchangeCode(code) {
       const form = new URLSearchParams({ client_id: config.clientId, client_secret: await secretOf(config.clientSecretId), code });
       const result = await callHttp(
@@ -291,14 +325,14 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       const found: UserInstallation[] = [];
       let left = max;
       for (const entry of visible) {
-        const { id, account, suspended_at: suspendedAt } = fieldsOf(entry);
+        const { id, account, suspended_at: suspendedAt, repository_selection: selection } = fieldsOf(entry);
         const { login } = fieldsOf(account);
         if (!isGithubId(id) || typeof login !== "string") throw new Error("GitHub の導入の形が違う");
         if (suspendedAt != null || (only !== undefined && id !== only)) continue;
         const repositories = await listAll(`/user/installations/${id}/repositories`, "repositories", userToken, left);
         if (repositories === "too_many") return "too_many";
         left -= repositories.length;
-        if (repositories.length > 0) found.push({ installation_id: id, account: login, repositories: repositoriesOf(repositories) });
+        if (repositories.length > 0) found.push({ installation_id: id, account: login, selection: selection === "selected" ? "selected" : "all", repositories: repositoriesOf(repositories) });
       }
       return found;
     },
@@ -313,7 +347,8 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       if (suspendedAt != null) return { account: login, state: "suspended", repositories: [] };
       const { token } = okBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt));
       if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
-      return { account: login, state: "active", repositories: repositoriesOf((await listAll("/installation/repositories", "repositories", token)) as readonly unknown[]) };
+      const entries = (await listAll("/installation/repositories", "repositories", token)) as readonly unknown[];
+      return { account: login, state: "active", repositories: repositoriesOf(entries).map((r, k) => ({ ...r, private: fieldsOf(entries[k])["visibility"] === "private" })) };
     },
 
     async openIssues(installationId, repository, after) {
@@ -334,6 +369,19 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     async pullRequest(installationId, repository, number) {
       const found = await repositoryField(installationId, repository, PULL_REQUEST_QUERY, { number }, "pullRequest");
       return found === "unreadable" || found === null ? found : pullRequestOf(found);
+    },
+
+    async pullTitles(installationId, repository, numbers) {
+      const wanted = [...new Set(numbers)].filter(isGithubId);
+      if (wanted.length === 0) return new Map();
+      // 番号ごとに別名を付けて、1 回の問い合わせで読む
+      const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${wanted.map((n) => `p${n}: pullRequest(number: ${n}) { title }`).join(" ")} } }`;
+      const found = await repositoryFields(installationId, repository, query, {});
+      if (found === "unreadable") return found;
+      return new Map(wanted.flatMap((n) => {
+        const title = fieldsOf(found.repository[`p${n}`])["title"];
+        return typeof title === "string" ? [[n, title] as const] : [];
+      }));
     },
   };
 }

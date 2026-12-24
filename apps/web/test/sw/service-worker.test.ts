@@ -8,7 +8,7 @@ import { CONFIG, fakeCaches } from "./fake-caches.ts";
 type Handler = (event: unknown) => void;
 const ORIGIN = "https://app.example.invalid";
 
-async function load(network: (path: string) => Response | Error) {
+async function load(network: (path: string, signal?: AbortSignal | null) => Response | Error | Promise<Response>) {
   vi.resetModules();
   globalThis.indexedDB = new IDBFactory();
   const fake = fakeCaches();
@@ -34,10 +34,10 @@ async function load(network: (path: string) => Response | Error) {
     registration: { showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, ...options }) },
     location: new URL(ORIGIN),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
-    fetch: async (input: string | Request) => {
+    fetch: async (input: string | Request, init?: RequestInit) => {
       const path = typeof input === "string" ? input : new URL(input.url).pathname;
       fetched.push(path);
-      const answer = network(path);
+      const answer = network(path, init?.signal);
       if (answer instanceof Error) throw answer;
       return answer;
     },
@@ -75,7 +75,15 @@ describe("Service Worker", () => {
     expect([...sw.stores.get("nd-shell-v2")!.keys()].sort()).toEqual(["/assets/index-abc.js", "/config.json", "/index.html"]);
   });
 
-  it("オフラインでは画面の URL に保存した殻を返し、API は保存から返さない", async () => {
+  it("install で、API の要求（POST）を Service Worker に通さない決まりを足す。足せなくても保存は終える", async () => {
+    const sw = await load(online("first"));
+    const addRoutes = vi.fn(async () => Promise.reject(new TypeError("unsupported")));
+    await sw.lifecycle("install", { addRoutes });
+    expect(addRoutes).toHaveBeenCalledWith({ condition: { requestMethod: "POST" }, source: "network" });
+    expect(await sw.config("nd-shell-v2")).toBe("first");
+  });
+
+  it("オフラインではページの URL に保存した殻を返し、API は保存から返さない", async () => {
     let up = true;
     const sw = await load((path) => (up ? online("first")(path) : offline()));
     await sw.lifecycle("install");
@@ -98,6 +106,24 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("second");
   });
 
+  it("設定の値の応答が返らなければ、上限で待つのをやめて、保存した値を返す", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    let answering = true;
+    const sw = await load((path, signal) =>
+      path !== "/config.json" || answering
+        ? online("first")(path)
+        : new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new DOMException("timeout", "TimeoutError")))),
+    );
+    await sw.lifecycle("install");
+    answering = false;
+    const reply = sw.request("/config.json");
+    await vi.waitFor(() => expect(sw.fetched.filter((path) => path === "/config.json")).toHaveLength(2));
+    limit.abort();
+    expect(((await (await reply)!.json()) as { client_id: string }).client_id).toBe("first");
+    timeout.mockRestore();
+  });
+
   it("旧い版の値がどれも形に合わず設定を読めなければ、install を失敗させる", async () => {
     const sw = await load(offline.bind(null) as never);
     sw.stores.set("nd-shell-v1", new Map([["/config.json", Response.json({ old: true })]]));
@@ -115,7 +141,7 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("running");
   });
 
-  it("画面が切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
+  it("フロントが切り替えを頼んだときだけ、待たずに有効になって、どのタブも受け持つ", async () => {
     const quiet = await load(online("first"));
     await quiet.lifecycle("install");
     await quiet.lifecycle("activate");
@@ -140,17 +166,23 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("page");
   });
 
-  it("届いた通知を出し、押すと承認の画面を直に開く（S5-2）", async () => {
+  it("届いた通知を依頼の題で出し、押すと「承認待ち・問い合わせ」のその行の詳細を開く（S5-2・#1329）", async () => {
     const sw = await load(online("first"));
-    const url = `${ORIGIN}/p/prj_x/approvals/apr_y?notice=ntc_z`;
-    await sw.lifecycle("push", { data: { json: () => ({ body: "スプリントが終わりました（#12）", url, tag: "ntc_z" }) } });
-    expect(sw.shown).toEqual([{ title: "nd-factory", body: "スプリントが終わりました（#12）", tag: "ntc_z", data: url, icon: "/icon.svg" }]);
+    const url = `${ORIGIN}/approvals?item=approval%3Aapr_y&notice=ntc_z`;
+    await sw.lifecycle("push", { data: { json: () => ({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: "apr_y" }) } });
+    expect(sw.shown).toEqual([{ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", tag: "apr_y", data: url, icon: "/icon.svg" }]);
     const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
     await press(url);
     expect(sw.calls).toEqual(["close", `open ${url}`]);
-    // 画面の外の URL は開かない
+    // フロントの外の URL は開かない
     await press("https://example.com/");
     expect(sw.calls).toEqual(["close", `open ${url}`, "close"]);
+  });
+
+  it("題を持たない前の版の送り手の通知は、サービスの名前で出す", async () => {
+    const sw = await load(online("first"));
+    await sw.lifecycle("push", { data: { json: () => ({ body: "b", url: ORIGIN, tag: "ntc_z" }) } });
+    expect(sw.shown).toEqual([expect.objectContaining({ title: "nd-factory", tag: "ntc_z" })]);
   });
 
   it("承認の依頼の通知だけを、人が閉じるまで残す", async () => {

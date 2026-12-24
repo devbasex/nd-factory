@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
+import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -7,7 +8,7 @@ import { newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
-import { destinationsOf, languageOf, stateAfter, userPk } from "./deliver.ts";
+import { destinationsOf, languageOf, type NoticeFlags, noticeOn, receivingOf, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { Sender } from "./send.ts";
 
@@ -16,6 +17,7 @@ import type { Sender } from "./send.ts";
 export type NoticeModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & {
   readonly webOrigin: string;
   readonly send: Sender;
+  readonly flags: NoticeFlags;
   readonly secrets: SecretStore;
   // 通知先の秘密の名前の頭
   readonly secretPrefix: string;
@@ -39,13 +41,17 @@ async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) =>
   return out.slice(0, limit);
 }
 
+// 一覧に並べる通知。所有PC のストレージの通知（storage）はプロジェクトを持たず、フロントの帯と所有PC に出す
+type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], "storage"> };
+const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && row.kind !== "storage";
+
 const listHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page;
     const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row);
+    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
     const items = rows.slice(0, limit);
     const last = items.at(-1);
     return {
@@ -69,7 +75,15 @@ const markReadHandler =
     return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, created_at }: DestinationRow) => ({ destination_id, kind, last4, fingerprint, state, show_details: show_details ?? false, created_at });
+const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at, ...row }: DestinationRow) => ({
+  destination_id,
+  kind,
+  last4,
+  fingerprint,
+  state,
+  ...receivingOf(row),
+  created_at,
+});
 
 const targetsListHandler: Handler = async (raw, ctx) => {
   const page = pageOf((await destinationsOf(ctx.db, personOf(ctx))).map((d) => d.row), (r) => r.destination_id, raw as Page);
@@ -81,8 +95,11 @@ type CreateItem = { readonly idempotency_key: string; readonly show_details?: bo
   | { readonly kind: "slack"; readonly webhook_url: string }
 );
 
-const withDetails = (read: Loaded<DestinationRow>, show_details: boolean): HandlerOutput => {
-  const next = { ...read.row, show_details };
+type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours">>;
+
+// 渡した設定だけを書き換える。省いた設定は今のまま
+const withSettings = (read: Loaded<DestinationRow>, settings: Settings): HandlerOutput => {
+  const next = { ...read.row, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) };
   return done(targetView(next), [replaceRead({ table: "notices", codec: destinationCodec, read, next, onConflict: "rebuild" })]);
 };
 
@@ -97,7 +114,7 @@ const createHandler =
     const destination_id = newId("dst", ctx.clock);
     // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかは、後から選んだ方に従う
     const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
-    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withDetails(known, show_details);
+    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withSettings(known, { show_details });
     const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
     await deps.secrets.put(secret_name, JSON.stringify(value));
     const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
@@ -108,12 +125,12 @@ const loadDestination = (db: Db, userId: string, destinationId: string): Promise
   load(db, destinationCodec, { pk: userPk(userId), sk: `DEST#${destinationId}` }, "notices");
 
 const updateHandler: Handler = async (raw, ctx) => {
-  const { destination_id, show_details } = raw as { readonly destination_id: string; readonly show_details: boolean };
+  const { destination_id, digest_hours, ...settings } = raw as Settings & { readonly destination_id: string };
   const read = await loadDestination(ctx.db, personOf(ctx), destination_id);
-  return read === null ? NOT_FOUND : withDetails(read, show_details);
+  return read === null ? NOT_FOUND : withSettings(read, { ...settings, ...(digest_hours === undefined ? {} : { digest_hours: digestHoursOf(digest_hours) }) });
 };
 
-// 止まった通知先にも送る。届けば送れる状態へ戻す
+// 止まった通知先にも送る。届けば送れる状態へ戻す。本人にトグルが Off なら、送らずに 404 feature_disabled で断る
 const testHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -121,6 +138,7 @@ const testHandler =
     const user = personOf(ctx);
     const read = await loadDestination(ctx.db, user, destination_id);
     if (read === null) return NOT_FOUND;
+    if (!(await noticeOn(deps.flags, read.row))) return { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
     const language = await languageOf(ctx.db, user);
     if (!(await ctx.checkRequester())) return { result: failed(409, "state_mismatch"), writes: [] };
     const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);

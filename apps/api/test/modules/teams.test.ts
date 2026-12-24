@@ -38,7 +38,7 @@ const ctxOf = (table: FakeTable, userId: Id<"usr">): HandlerContext =>
 const call = (name: (typeof TEAM_OPERATION_NAMES)[number], table: FakeTable, userId: Id<"usr">, item: unknown) => (handlers[name] as Handler)(item, ctxOf(table, userId));
 
 function seedTeam(table: FakeTable, version = 1): void {
-  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT }));
+  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
 }
 function seedSeat(table: FakeTable, userId: Id<"usr">, role: "owner" | "member", version = 1): void {
   table.seed("teams", writeRow(seatCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, user_id: userId, role, added_at: AT }));
@@ -132,6 +132,16 @@ describe("チーム", () => {
     seedSeat(table, usr(2), "member");
     expect((await call("teams.list", table, usr(2), {})).result).toEqual({ ok: true, items: [{ team_id: TEAM, name: "acme", my_role: "member" }], next_cursor: null });
     expect((await call("teams.list", table, usr(3), {})).result).toEqual({ ok: true, items: [], next_cursor: null });
+  });
+  it("廃した推論の列と持ち込みのキーの列を持つ保存済みの行も読め、名前を変えても列の値を前のまま残す（#1226）", async () => {
+    const table = fakeTable();
+    const saved = writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "byok", created_at: AT });
+    table.seed("teams", { ...saved, model_key_id: id("key", 1) });
+    seedSeat(table, usr(1), "owner");
+    expect((await call("teams.get", table, usr(1), { team_id: TEAM })).result).toMatchObject({ ok: true, item: { team_id: TEAM, name: "acme", version: 1 } });
+    const out = await call("teams.update", table, usr(1), { team_id: TEAM, name: "new", version: 1 });
+    expect((await commit(table, out.writes)).ok).toBe(true);
+    expect(table.row("teams", { pk: `TEAM#${TEAM}`, sk: "TEAM" })).toMatchObject({ name: "new", version: 2, default_inference: "byok" });
   });
   it("teams.update: 読んだ version を条件に名前を変え、古い version は 409", async () => {
     const table = fakeTable();
@@ -439,8 +449,8 @@ describe("招待", () => {
 });
 
 describe("createTeamHandlers", () => {
-  it("12 操作のハンドラーを返す", () => {
+  it("13 操作のハンドラーを返す", () => {
     expect(Object.keys(handlers).sort()).toEqual([...TEAM_OPERATION_NAMES].sort());
-    expect(TEAM_OPERATION_NAMES).toHaveLength(12);
+    expect(TEAM_OPERATION_NAMES).toHaveLength(13);
   });
 });

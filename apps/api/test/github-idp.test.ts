@@ -13,13 +13,14 @@ import { codeDigestOf, createCodeMarks } from "../src/modules/github-idp/code-ma
 import { readGithubIdpConfig, type GithubIdpConfig } from "../src/modules/github-idp/config.ts";
 import { createGithubClient } from "../src/modules/github-idp/github-client.ts";
 import { jsonResponse, readParams, redirectResponse } from "../src/modules/github-idp/http.ts";
-import { signIdToken, type IdTokenClaims } from "../src/modules/github-idp/id-token.ts";
 import { createGithubIdpHandler, discoveryDocument } from "../src/modules/github-idp/index.ts";
-import { publicJwkOf } from "../src/modules/github-idp/keys.ts";
-import { createKmsSigner } from "../src/modules/github-idp/kms-signer.ts";
-import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult, SignerPort } from "../src/modules/github-idp/ports.ts";
+import type { CodeMarkPort, ExchangeResult, GithubIdpDeps, GithubPort, ReadResult } from "../src/modules/github-idp/ports.ts";
 import { tokenErrorOf } from "../src/modules/github-idp/token.ts";
 import { bearerTokenOf } from "../src/modules/github-idp/userinfo.ts";
+import { signIdToken, type IdTokenClaims } from "../src/modules/oidc-signing/id-token.ts";
+import { publicJwkOf } from "../src/modules/oidc-signing/keys.ts";
+import { createKmsSigner } from "../src/modules/oidc-signing/kms-signer.ts";
+import type { SignerPort } from "../src/modules/oidc-signing/ports.ts";
 
 // GitHub・KMS の署名・印の行には触れない（ポートを差し替える）。値はすべて作り物
 
@@ -263,6 +264,13 @@ describe("createGithubIdpHandler", () => {
     const line = logged()[0] ?? {};
     expect(line).toMatchObject({ ...expected, fn: "github-idp-fn", request_id: "acme-request-1", duration_ms: 7 });
     expect(Object.keys(line).sort()).toEqual(["duration_ms", "endpoint", "fn", "level", "msg", "outcome", "request_id", "status", "time"]);
+  });
+
+  // NOTE: 現状固定（#1822 のリファクタリングの前に、ログの文を固定する）
+  it("要求ごとのログの文は「仲介の要求に答えた」（現状固定）", async () => {
+    const { call, logged } = setup(CONFIG);
+    await call(eventOf("GET", DISCOVERY));
+    expect(logged()[0]?.["msg"]).toBe("仲介の要求に答えた");
   });
 
   it.each([

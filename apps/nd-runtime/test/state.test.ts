@@ -43,16 +43,16 @@ describe("stateDir", () => {
 describe("writeState・readState", () => {
   it("ディレクトリが無ければ 0700 で作り、state.json を 0600 で書いて読み戻せる", async () => {
     const dir = join(root, "nd-runtime");
-    await writeState(dir, { extra_config_dirs: ["/a"], machine_id: "m1" });
+    await writeState(dir, { machine_id: "m1" });
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
     expect((await stat(join(dir, "state.json"))).mode & 0o777).toBe(0o600);
-    expect(await readState(dir)).toMatchObject({ machine_id: "m1", extra_config_dirs: ["/a"] });
+    expect(await readState(dir)).toMatchObject({ machine_id: "m1" });
   });
 
   it("書き直しても 0600 のままで、一時ファイルを残さない", async () => {
     const dir = join(root, "nd-runtime");
-    await writeState(dir, { extra_config_dirs: [] });
-    await writeState(dir, { extra_config_dirs: ["/b"] });
+    await writeState(dir, {});
+    await writeState(dir, { machine_id: "m1" });
     expect((await stat(join(dir, "state.json"))).mode & 0o777).toBe(0o600);
     const { readdir } = await import("node:fs/promises");
     expect(await readdir(dir)).toEqual(["state.json"]);
@@ -60,7 +60,7 @@ describe("writeState・readState", () => {
 
   it("あとの版が足す項目を読み書きで落とさない", async () => {
     const dir = join(root, "nd-runtime");
-    await writeState(dir, { extra_config_dirs: [], future_field: { a: 1 } } as never);
+    await writeState(dir, { future_field: { a: 1 } } as never);
     const state = await readState(dir);
     expect((state as Record<string, unknown>).future_field).toEqual({ a: 1 });
   });
@@ -80,17 +80,10 @@ describe("writeState・readState", () => {
     expect(await readState(dir)).toBeNull();
   });
 
-  it("extra_config_dirs が無い state.json は空の並びとして読む", async () => {
-    const dir = join(root, "nd-runtime");
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "state.json"), JSON.stringify({ machine_id: "m1" }));
-    expect((await readState(dir))?.extra_config_dirs).toEqual([]);
-  });
-
   it("書けない場所で投げる", async () => {
     const blocker = join(root, "file");
     await writeFile(blocker, "x");
-    await expect(writeState(join(blocker, "sub"), { extra_config_dirs: [] })).rejects.toThrow();
+    await expect(writeState(join(blocker, "sub"), {})).rejects.toThrow();
   });
 });
 

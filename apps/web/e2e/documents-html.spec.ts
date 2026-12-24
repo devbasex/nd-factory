@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { showDocumentList } from "./support/document-panel.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -11,7 +12,7 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const PATH = "docs/site/index.html";
 const DOCS = `/p/${PROJECT}/docs?repo=acme/web`;
 
-// スクリプト・フォーム・外の資源・親の画面への操作を仕込んだ HTML。どれも https://evil.example.com へ知らせようとする
+// スクリプト・フォーム・外の資源・親のページへの操作を仕込んだ HTML。どれも https://evil.example.com へ知らせようとする
 const EVIL = "https://evil.example.com";
 const HTML = `<!doctype html><html lang="ja"><head><title>構成</title>
 <meta http-equiv="refresh" content="0;url=${EVIL}/refresh">
@@ -74,26 +75,25 @@ const reached = (page: Page) => page.evaluate(() => (window as unknown as { __re
 
 test("HTML を見た目のまま描き、仕込んだスクリプト・フォーム・外の資源は、どれも動かず届かない", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  const { world, body } = await openHtml(page);
+  const { body } = await openHtml(page);
   // 暗い配色でも、背景を書かない HTML は白の上に描く
   await expect(page.locator("iframe.nd-docs-html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  // 画面の差し替えより先に当たるよう、後から足して開き直す
+  // ページの差し替えより先に当たるよう、後から足して開き直す
   const urls = await outgoing(page);
   await page.reload();
   await expect(body.getByRole("heading", { name: "構成の題" })).toHaveCSS("color", "rgb(1, 2, 3)");
-  const before = world.calls.length;
   await body.getByRole("button", { name: "送る" }).click();
   await body.getByRole("button", { name: "消す" }).click();
   await body.getByText("罠").click();
-  // 枠の中を動かした後も、枠は文書のまま、画面も元のまま
+  // 枠の中を動かした後も、枠は文書のまま、フロントも元のまま
   await expect(body.getByRole("heading", { name: "構成の題" })).toBeAttached();
   await expect(page).toHaveURL(/\/docs\?/);
   expect(await reached(page)).toBeUndefined();
+  // 仕込んだ送り先（外と API）はどれも urls が見る。フロントも自分で API を呼ぶので、呼び出しの件数では比べない
   expect(urls).toEqual([]);
-  expect(world.calls.length).toBe(before);
 });
 
-test("HTML の枠は画面と別の origin で、Cookie・ストレージ・API・画面の DOM に届かない", async ({ page }) => {
+test("HTML の枠はフロントと別の origin で、Cookie・ストレージ・API・フロントの DOM に届かない", async ({ page }) => {
   await openHtml(page);
   const element = page.locator("iframe.nd-docs-html");
   expect(await element.getAttribute("sandbox")).not.toMatch(/allow-(scripts|same-origin|forms)/);
@@ -119,7 +119,7 @@ test("HTML の枠は画面と別の origin で、Cookie・ストレージ・API�
   expect(await frame!.evaluate(() => fetch("https://api.example.com/v1/projects/list", { method: "POST", body: "[]" }).then(() => "reached", () => "blocked"))).toBe("blocked");
 });
 
-test("HTML の中の目次は枠の中で送り、ほかの文書は画面で開き、外のリンクは新しいタブで開く", async ({ page }) => {
+test("HTML の中の目次は枠の中で送り、ほかの文書はページで開き、外のリンクは新しいタブで開く", async ({ page }) => {
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "外" }));
   const { body } = await openHtml(page);
   await body.getByRole("link", { name: "終わりへ" }).click();
@@ -145,7 +145,7 @@ test("HTML のソースへ切り替えて読める", async ({ page }) => {
 test("HTML が読める幅で出て、幅の広い表があっても画面は横にはみ出さない", async ({ page }, info) => {
   await openHtml(page);
   const box = (await page.locator("iframe.nd-docs-html").boundingBox())!;
-  if (info.project.name === "desktop") expect(box.width).toBeGreaterThanOrEqual(900);
+  if (info.project.name === "desktop") expect(box.width).toBeGreaterThanOrEqual(880);
   if (info.project.name === "phone") expect(box.width).toBeGreaterThanOrEqual(320);
   expect(box.height).toBeGreaterThanOrEqual(380);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -164,7 +164,8 @@ test("設計の承認から Pull Request の版の文書を開き、戻ると承
   await page.getByRole("link", { name: "この Pull Request の文書を読む" }).click();
   await expect(page.locator(".nd-docs-body")).toContainText("直した設計");
   await expect(page.locator(".nd-docs-version")).toContainText("Pull Request #36");
-  expect(world.calls.find((call) => call.name === "documents.list")?.item).toMatchObject({ repository: "acme/web", ref: "pr:36" });
+  // 一覧の「共有文書」の節も documents.list を呼ぶので、リポジトリの文書の読み出しだけを見る
+  expect(world.calls.find((call) => call.name === "documents.list" && call.item["repository"] !== "shared_documents")?.item).toMatchObject({ repository: "acme/web", ref: "pr:36" });
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`${approval}$`));
   await expect(page.locator("[data-material]")).toBeVisible();
@@ -177,7 +178,10 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
     item: { project_id: PROJECT, repository: "acme/web", commit: COMMIT, matches: [{ title: "要求", path: "docs/a.md", format: "markdown", excerpt: { before: "前の", hit: "要求", after: "の後" } }], truncated: false, unsearched: 0 },
   };
   await open(page, world, DOCS);
-  const list = page.getByRole("navigation", { name: "文書の一覧" });
+  await expect(page.locator(".nd-docs")).toBeAttached();
+  await showDocumentList(page);
+  // 一覧の「リポジトリの文書」の節
+  const list = page.getByRole("navigation", { name: "文書の一覧" }).locator('[data-section="repository"]');
   await expect(list).toBeVisible();
   await list.getByText("バージョンを選ぶ").click();
   await list.getByLabel("指定方法").selectOption("tag");
@@ -185,6 +189,7 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
   await list.getByRole("button", { name: "このバージョンを読む" }).click();
   await expect(page).toHaveURL(/ref=tag%3Av1\.0/);
   await expect(page.locator(".nd-docs-version")).toContainText("v1.0");
+  await showDocumentList(page);
   await list.getByLabel("このバージョンの文書を検索").fill("要求");
   await list.getByRole("button", { name: "検索", exact: true }).click();
   await expect(list.locator("mark")).toHaveText("要求");

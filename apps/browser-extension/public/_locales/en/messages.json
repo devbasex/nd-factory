@@ -1,0 +1,9 @@
+{
+  "language": { "message": "en", "description": "The language of these messages, used as the HTML lang" },
+  "name": { "message": "nd-factory Chrome Connector" },
+  "description": { "message": "Lets the AI in your nd-factory session operate Chrome on this PC. Not ready yet: it cannot connect." },
+  "use": { "message": "Use this nd-factory" },
+  "added": { "message": "This nd-factory has been added." },
+  "unusable": { "message": "Open a page of your nd-factory (https:// or localhost), then click the icon again." },
+  "operating": { "message": "The AI can operate this tab" }
+}

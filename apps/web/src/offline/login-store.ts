@@ -1,7 +1,7 @@
 import type { Logger } from "@nd-factory/core/log";
 import type { StateStore } from "oidc-client-ts";
 import { seal, tagOf, unseal } from "./crypto.ts";
-import { createOwner, type DeviceDb, deleteDeviceDb, type KeyRow, readOwner } from "./db.ts";
+import { createOwner, type DeviceDb, deleteDeviceDb, type KeyRow, readOwner, withDeviceDb } from "./db.ts";
 import { onForgetDeviceMemory } from "./erase.ts";
 import { sameRow } from "./guarded-commit.ts";
 import { quarantinePending, restoreQuarantined } from "./quarantine.ts";
@@ -12,7 +12,7 @@ import { quarantinePending, restoreQuarantined } from "./quarantine.ts";
 /** refresh token の期限は、サインインした時刻から 30 日 @internal */
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** キャッシュの形の版。版の違う行は、前の版の画面が置いたものとして、復号せずに消す @internal */
+/** キャッシュの形の版。版の違う行は、前の版のフロントが置いたものとして、復号せずに消す @internal */
 export const LOGIN_FORM_VERSION = 2;
 
 type LoginBody = {
@@ -23,7 +23,7 @@ type LoginBody = {
   token_type: string;
   storeKey: string;
   refreshExpiresAt: number;
-  // セッションの指紋。token を取り直せないときの起動が、端末のデータの持ち主として使う。前の版の画面が置いた行は持たない
+  // セッションの指紋。token を取り直せないときの起動が、端末のデータの持ち主として使う。前の版のフロントが置いた行は持たない
   fingerprint?: string;
 };
 
@@ -85,14 +85,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
   };
   onForgetDeviceMemory(forget);
 
-  async function withDb<T>(fn: (db: DeviceDb) => Promise<T>): Promise<T> {
-    const db = await openDb();
-    try {
-      return await fn(db);
-    } finally {
-      db.close();
-    }
-  }
+  const withDb = <T>(fn: (db: DeviceDb) => Promise<T>): Promise<T> => withDeviceDb(openDb, fn);
 
   // 読んだ行を消す。別のタブが行を書き直していれば、その新しい行は消さない
   async function deleteStale(db: DeviceDb, iv: Uint8Array): Promise<boolean> {

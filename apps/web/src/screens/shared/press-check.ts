@@ -4,14 +4,14 @@ import { readAllPages, type RouteClient } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 
 // 照合できない間（端末のデータを使えないか、ほかのタブの照合できない送信が残る間）に、冪等キーつきの操作を押したときの扱い
-// （web-data.md の「操作の 3 つの扱い」の「照合できない間の押下」）。人に聞く前に画面が確かめる。
+// （web-data.md の「操作の 3 つの扱い」の「照合できない間の押下」）。人に聞く前にフロントが確かめる。
 //   repeatable: 2 回送っても結果が増えない。聞かずに送る
 //   list: 作る操作。送る前に一覧を読み直し、同じ名前や宛先のものが無ければ聞かずに送る。あれば、それを見せて聞く
 //   ask: 確かめる方法が無い。何が 2 回起きるかを、その操作の言葉で書いて聞く。端末のデータを開いている途中は聞かずに送る
 
 type Row = Record<string, unknown>;
 
-/** 一覧を読み直して見つけた、同じ名前や宛先のもの。open はそれを開く画面の path で、開く画面が無ければ null */
+/** 一覧を読み直して見つけた、同じ名前や宛先のもの。open はそれを開くページの path で、開くページが無ければ null */
 export type Found = { name: string; createdAt: string | null; open: string | null };
 
 /** 読み直しに使う口。frame は枠の一覧（teams.list・projects.list）を読むクライアントで、無ければ読めない */
@@ -86,7 +86,7 @@ async function findInvitation(reads: PressReads, sent: Row): Promise<Found | nul
 }
 
 /**
- * 画面が送る冪等キーつきの操作の扱い。冪等キーを持たない操作は送り直さず、照合できない間の押下の扱いを持たない。
+ * フロントが送る冪等キーつきの操作の扱い。冪等キーを持たない操作は送り直さず、照合できない間の押下の扱いを持たない。
  * 表に無い操作はテストが落とす（press-check.test.ts）
  * @internal
  */
@@ -98,13 +98,43 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "github_installations.verify": REPEATABLE,
   "github_installations.link": REPEATABLE,
   "repositories.add": REPEATABLE,
+  // 1 人に 1 つなので、2 回目は断られる
+  "work_repositories.create": REPEATABLE,
+  // 同じ置き場の同じ名前は 1 つなので、2 回目は断られる
+  "secrets.create": REPEATABLE,
   "project_transfers.create": REPEATABLE,
   "approvals.answer": REPEATABLE,
   "machines.delete": REPEATABLE,
+  // 版を持ち、利用者の行が消えていれば 2 回目は通らない（退会。#131）
+  "users.delete": REPEATABLE,
+  // 見ていた値と違えば断るので、2 回目は何も変えない
+  "ndf_setting_changes.create": REPEATABLE,
+  // 開いている Pull Request の値と同じなら、2 回目は何も足さない
+  "ndf_setting_pulls.create": REPEATABLE,
+  // まだ候補を返していない依頼があれば、2 回目はそれを返す
+  "secret_scans.create": REPEATABLE,
+  "secret_transfers.create": ask("write.check.twice.secret_transfers_create"),
+  // もう確定したか戻した変更は、2 回目は断られる
+  "setting_plans.apply": REPEATABLE,
+  "setting_plans.import": REPEATABLE,
+  "setting_plans.revert": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
+  // もう止まっていれば、2 回目は何もしない
+  "local_inputs.interrupt": REPEATABLE,
+  // 新しい送り先を求めるだけで、使わなかった送り先は期限で消える
+  "local_input_images.create": REPEATABLE,
+  // テーマごとに 1 つなので、2 回目は今ある相談を返す
+  "consultations.create": REPEATABLE,
+  // 渡した結果が届くまで、同じ相談からの次の渡しは断られる（作ったかを確かめられなければ作り直さない）
+  "consultations.hand": REPEATABLE,
+  "allowed_domains.create": REPEATABLE,
+  // 同じ公開鍵の Chrome は 1 つなので、2 回目は今ある登録を返す
+  "local_browsers.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,
+  // 既に SaaS オーナーの人を足し直すと 409 already_saas_owner で、印の行は増えない
+  "saas_owners.add": REPEATABLE,
 
   // 作る操作。一覧を読み直す
   "teams.create": { kind: "list", words: "team", find: findTeam },
@@ -118,7 +148,6 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "notification_targets.create": ask("write.check.twice.notification_targets_create"),
   "notification_targets.test": ask("write.check.twice.notification_targets_test"),
   "delegations.create": ask("write.check.twice.delegations_create"),
-  "model_keys.create": ask("write.check.twice.model_keys_create"),
   "machines.create": ask("write.check.twice.machines_create"),
   "machine_registrations.create": ask("write.check.twice.machine_registrations_create"),
   "local_inputs.create": ask("write.check.twice.local_inputs_create"),

@@ -9,7 +9,8 @@ import { awsClient } from "@nd-factory/core/outbound";
 import type { DynamoDBStreamEvent } from "aws-lambda";
 import { type DeliverDeps, deliverNotice } from "../modules/notices/deliver.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
-import { secretReader } from "../modules/projects/github-app.ts";
+import { featureFlagsOf } from "../modules/saas/flags.ts";
+import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { type ApiClients, tableNamesOf } from "./api-fn.ts";
 
 // 通知を送る Lambda の起点。通知の表のストリームが、行ができるたびに呼ぶ。中身は modules/notices/deliver.ts にある
@@ -20,10 +21,13 @@ export function defaultDeliverDeps(env: Readonly<Record<string, string | undefin
   const clock = createClock();
   const log = createLogger({ request_id: "-", fn: FN, endpoint: "scheduled" });
   const webOrigin = env[API_ENV_NAMES.webOrigin];
-  if (webOrigin === undefined || webOrigin === "") throw new Error("画面の URL の環境変数が無い");
+  if (webOrigin === undefined || webOrigin === "") throw new Error("フロントの URL の環境変数が無い");
   const secret = secretReader(clients.secrets ?? awsClient(SecretsManagerClient, "aws-control"), clock);
   const outbound = { log, clock, ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }) };
-  return { db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)), clock, log, webOrigin, send: createSender({ secret, vapid: vapidOf(env), webOrigin, outbound }) };
+  const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
+  const githubConfig = githubAppConfigOf(env);
+  const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  return { db, github, clock, log, webOrigin, flags: featureFlagsOf(db, clock, log), send: createSender({ secret, vapid: vapidOf(env), webOrigin, outbound }) };
 }
 
 // 行を読み書きできなければ投げ、Lambda が同じまとまりを送り直す。送り終えた通知は行の送達の状態で見分け、2 度送らない
@@ -37,4 +41,8 @@ export function createNotifyHandler(deps: () => DeliverDeps): (event: DynamoDBSt
   };
 }
 
-export const handler = createNotifyHandler(() => defaultDeliverDeps(process.env));
+// 実行環境ごとに 1 回だけ組む。フラグの提供者は組むたびに SDK に登録され、読んだ値も使い回せなくなる
+let ready: DeliverDeps | undefined;
+export const deliverDepsOnce = (): DeliverDeps => (ready ??= defaultDeliverDeps(process.env));
+
+export const handler = createNotifyHandler(deliverDepsOnce);

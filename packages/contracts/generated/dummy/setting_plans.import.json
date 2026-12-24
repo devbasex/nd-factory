@@ -1,0 +1,106 @@
+{
+  "operation": "setting_plans.import",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "plan_id": "spl_01935b4e-7c2a-7d10-8f3e-00000000f603",
+        "refused": [],
+        "secrets": []
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "plan_id": null,
+        "refused": [
+          {
+            "file": "ndf_user",
+            "index": 0,
+            "change": null,
+            "reason": "secret_like"
+          },
+          {
+            "file": "projects",
+            "index": 0,
+            "change": "repository_add",
+            "reason": "repository_not_allowed"
+          }
+        ],
+        "secrets": [
+          {
+            "index": 0,
+            "name": "NPM_TOKEN",
+            "kind": "env",
+            "delivery": "ask",
+            "holder": "user",
+            "holder_name": null,
+            "projects": [
+              "acme-web"
+            ],
+            "registered": false
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -7,21 +7,27 @@
   "treatConfigHintsAsErrors": true,
   "workspaces": {
     ".": {
-      // 画面のモックの確認のスクリプト。手で打つので import では辿れない（docs/nd-factory/mock/README.md）
-      "entry": ["docs/nd-factory/mock/ui-v12/audit.mjs", "docs/nd-factory/mock/ui-v12/flow.mjs", "docs/nd-factory/mock/ui-v12/setup-shot.mjs"]
+      // フロントのモックの確認のスクリプト。手で打つので import では辿れない（docs/nd-factory/mock/*/README.md）
+      "entry": ["docs/nd-factory/mock/*/*.mjs"]
     },
     "packages/*": {},
+    "apps/nd-runtime": {
+      // `run` の領域のファイル。src/run/area-files.ts が置き場にあるものを名前で読むので、import では辿れない
+      "entry": ["src/run/areas/*.ts"]
+    },
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）
       "entry": ["src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts", "src/entries/notify-fn.ts"]
     },
-    // 画面の起点（index.html の script）は knip が vite の設定から拾う。生成するのはルートごとに呼べる操作の一覧
-    // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。
+    // フロントの起点（index.html の script）は knip が vite の設定から拾う。生成するのは、ルートごとに呼べる操作の一覧
+    // （src/routes/route-operations.generated.ts。ルートごとのクライアント src/app/operations.ts が読む）と、翻訳のファイルを合わせたもの
+    // （src/i18n/messages.generated.ts。src/i18n/translate.ts が読む）だけである。
     // 入口（package.json の exports など）にされても使われない書き出しを落とすよう、入口のファイルの書き出しも照らす
     "apps/web": {
-      // Service Worker は scripts/build-sw.ts が束ねる起点で、import では辿れない
-      "entry": ["src/sw/service-worker.ts!"],
+      // Service Worker は scripts/build-sw.ts が束ねる起点で、import では辿れない。
+      // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む。
+      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!"],
       "includeEntryExports": true,
       // production の検査は配る src を対象にし、生成のスクリプト・e2e・テストの部品を数えない（#12）
       "project": [
@@ -37,8 +43,8 @@
     "tools": {
       // モックのビューアーの起点。tools/mock-viewer/Dockerfile の CMD が打ち、import では辿れない（Skill mock-viewer）
       "entry": ["mock-viewer/src/viewer.ts"],
-      // 結合のテストが起こす npm の外の実行ファイル。ci.yml の leak-check・workflow-audit が固定の版を置く（#1）
-      "ignoreBinaries": ["gitleaks", "zizmor"]
+      // 結合のテストが起こす npm の外の実行ファイル。ci.yml の leak-check・workflow-audit が固定の版を置く（#1）。ndf は check が固定の点の版を置く（#1825）
+      "ignoreBinaries": ["gitleaks", "zizmor", "ndf"]
     }
   }
 }

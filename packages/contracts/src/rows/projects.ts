@@ -2,10 +2,12 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
+import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
-import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionlessRow } from "./common.ts";
+import { expireAt, identifier, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
+import { secretDelivery } from "./secrets.ts";
 
-// db-projects の行（プロジェクト・割り当て・リポジトリ・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
+// db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
 // プロジェクトと割り当ては全体の設計の列のまま
 
 // 索引 transfers の区切りの値
@@ -40,8 +42,18 @@ export const projectRow = overwriteRow(1, {
   progress_db_secret_version: z.string().min(1).optional(),
   // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),
+  // 廃した GitHub の token の記録の列（#1204）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   gh_token_max_expiry: utcDateTime.optional(),
   gh_token_generation: z.int().min(0),
+  // 共有文書の置き場（#860）。プロジェクトのリポジトリの行には足さない。別のチームへ移すと消す
+  shared_documents: z.looseObject({ github_repo: githubRepo, installation_id: z.int().min(1) }).optional(),
+  // クラウドの連携の設定（#1019）。前のチームのクラウドを使わせないよう、別のチームへ移すかアーカイブすると消す
+  cloud_federation: z
+    .looseObject({
+      aws: z.looseObject({ role_arn: awsRoleArn, delivery: secretDelivery }).optional(),
+      gcp: z.looseObject({ provider: gcpProvider, service_account: gcpServiceAccount.optional(), delivery: secretDelivery }).optional(),
+    })
+    .optional(),
   created_at: utcDateTime,
 });
 export type ProjectRow = z.infer<typeof projectRow>;
@@ -72,25 +84,22 @@ export const repositoryRow = overwriteRow(1, {
   // 文書ビューアが読むブランチと文書の置き場（#721）。無ければ、リポジトリの既定のブランチと DEFAULT_DOC_PATHS
   doc_branch: gitBranch.optional(),
   doc_paths: docPaths.optional(),
+  // リポジトリの GitHub の数の ID（#1595）。登録で書く。ndf-home のリポジトリは、GitHub で名前を変えても今の名前をこの ID から引く。前の行には無い
+  github_id: z.int().min(1).optional(),
 });
 export type RepositoryRow = z.infer<typeof repositoryRow>;
 export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `REPO#${row.repo_id}` });
 
-// 渡した GitHub の token の記録（PROJECT#<プロジェクト> / GHTOKEN#<期限>#<実行>#<連番>）。追記だけで、token の期限で TTL。
-// lane_id はホステッドの 1 回の実行の ID（tokens.ts の runnerTokenClaims と同じ）
-// 連番は記録を足したときのプロジェクトの行の gh_token_generation の値。token の値と識別は #33 の答えで足す
-export const githubTokenRow = versionlessRow(1, {
+// チームの中で、リポジトリをメイン（主）にしているプロジェクトの控え（TEAM#<チーム> / PRIMARY#<リポジトリ>）。上書き。
+// 並んだ作成と移しの受け入れを同じ行の条件で 1 つずつ通すための行で、主の正本はリポジトリの行。割り当てを外しても消さないので、
+// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/projects.md の「メインの重なり」）
+export const primaryRepositoryRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  github_repo: githubRepo,
   project_id: idOf("prj"),
-  lane_id: idOf("lane"),
-  generation: z.int().min(1),
-  expires_at: utcDateTime,
-  expire_at: expireAt,
 });
-export type GithubTokenRow = z.infer<typeof githubTokenRow>;
-export const githubTokenKey = (row: GithubTokenRow): RowKey => ({
-  pk: `PROJECT#${row.project_id}`,
-  sk: `GHTOKEN#${row.expires_at}#${row.lane_id}#${seqKey(row.generation)}`,
-});
+export type PrimaryRepositoryRow = z.infer<typeof primaryRepositoryRow>;
+export const primaryRepositoryKey = (row: Pick<PrimaryRepositoryRow, "team_id" | "github_repo">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `PRIMARY#${row.github_repo.toLowerCase()}` });
 
 const githubId = z.int().min(1);
 
@@ -129,7 +138,7 @@ export const githubInstallationKey = (row: Pick<GithubInstallationRow, "team_id"
 export const projectCodec = rowCodec({ latest: { version: 1, schema: projectRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: projectKey });
 export const assignmentCodec = rowCodec({ latest: { version: 1, schema: assignmentRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: assignmentKey });
 export const repositoryCodec = rowCodec({ latest: { version: 1, schema: repositoryRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: repositoryKey });
-export const githubTokenCodec = rowCodec({ latest: { version: 1, schema: githubTokenRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: githubTokenKey });
-// #5 で足した行で、前の版の行が無いため旧形式の補いを持たない
+// #5 と #775 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const githubFlowCodec = rowCodec({ latest: { version: 1, schema: githubFlowRow }, writeVersion: 1, keyOf: githubFlowKey });
 export const githubInstallationCodec = rowCodec({ latest: { version: 1, schema: githubInstallationRow }, writeVersion: 1, keyOf: githubInstallationKey });
+export const primaryRepositoryCodec = rowCodec({ latest: { version: 1, schema: primaryRepositoryRow }, writeVersion: 1, keyOf: primaryRepositoryKey });

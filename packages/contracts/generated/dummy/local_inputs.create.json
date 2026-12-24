@@ -78,7 +78,27 @@
     {
       "ok": false,
       "status": 409,
+      "reason": "local_machine_read_only"
+    },
+    {
+      "ok": false,
+      "status": 409,
       "reason": "question_closed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "images_unsupported"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "image_mismatch"
     }
   ],
   "byRole": null,

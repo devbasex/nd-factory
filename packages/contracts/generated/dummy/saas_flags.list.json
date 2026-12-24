@@ -1,0 +1,112 @@
+{
+  "operation": "saas_flags.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "name": "notice.web_push",
+          "kind": "ops",
+          "remove_by": null,
+          "global": {
+            "on": false,
+            "version": 2
+          },
+          "users": [
+            {
+              "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "display_name": "acme",
+              "on": true,
+              "version": 1
+            }
+          ]
+        },
+        {
+          "name": "notice.slack",
+          "kind": "ops",
+          "remove_by": null,
+          "global": null,
+          "users": []
+        },
+        {
+          "name": "features.sample",
+          "kind": "ndf",
+          "remove_by": null,
+          "global": {
+            "on": false,
+            "version": 1
+          },
+          "users": [],
+          "ndf": {
+            "description": "見本の機能を使うか",
+            "description_en": "Whether the sample feature is used",
+            "editable": true,
+            "readings": [
+              {
+                "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000b101",
+                "machine_name": "acme-note",
+                "setting": {
+                  "key": "features.sample",
+                  "scope": "user",
+                  "value": "false",
+                  "path": null,
+                  "merged": [],
+                  "unused": [
+                    {
+                      "scope": "pc",
+                      "value": "true",
+                      "path": null,
+                      "reason": "larger"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "name": "a.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b",
+          "kind": "ops",
+          "remove_by": null,
+          "global": null,
+          "users": []
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

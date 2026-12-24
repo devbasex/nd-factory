@@ -19,6 +19,7 @@ import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, DPOP_JTI_WINDOW_MS, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { createHash } from "node:crypto";
+import { displayNameOf } from "../teams/seats.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -60,6 +61,20 @@ export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<Machi
   return read.row;
 }
 
+// マシンの行だけを書き換える。ハートビートと並んだら組み直す
+export function machineWrite(machine: MachineRow, actions: UpdateAction[]): TransactItem[] {
+  return [
+    {
+      table: "local",
+      op: "update",
+      key: machineKey(machine),
+      update: [...actions, { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
+      onConflict: "rebuild",
+    },
+  ];
+}
+
 export type RegisterInput = {
   readonly row: NewMachine;
   // 持ち主のマシンの数の行（読んだ値。無ければ null）
@@ -84,6 +99,12 @@ export function buildRegister(input: RegisterInput): readonly [TransactItem, Tra
       : { table: "local", op: "update", key: countKey, update: [{ kind: "increment", path: "active", by: 1 }], condition: cond.and(cond.exists("pk"), cond.lt("active", input.maxMachines)), onConflict: "fail" };
   const keyCheck: TransactItem = { table: "local", op: "check", key: retiredKeyKey(input.row), condition: cond.notExists("pk"), onConflict: "fail" };
   return [machine, count, keyCheck];
+}
+
+// 持ち主の今の呼び名の列。人の操作を受ける api-fn が、行を作るときに入れる（マシンの API の関数は利用者のテーブルを読めない。#944）。呼び名が無ければ列を省く
+export async function ownerNameColumn(db: Db, userId: Id<"usr">): Promise<Pick<MachineRow, "owner_name">> {
+  const name = await displayNameOf(db, userId);
+  return name === "" ? {} : { owner_name: name };
 }
 
 // 使用するチームか。持ち主がまだ選んでいなければ、どのチームも使用する。席があるかは見ない
@@ -167,6 +188,8 @@ export type MachineRowPatch = {
   readonly expectState: "pending" | "online";
   // 経路ごとに書く列（状態・最後のハートビートの時刻・要求の数の窓など）
   readonly set?: Readonly<Record<string, unknown>>;
+  // 経路ごとに消す列
+  readonly remove?: readonly string[];
   readonly rotation: TokenRotation;
   // rotation が replace のとき、新しい送った未使用の値の要約値
   readonly newSha256?: string;
@@ -201,12 +224,14 @@ export async function commitMachineRequest(db: Db, row: MachineRow, accept: Mach
   if (patch.advanceNonce) sets["server_nonce"] = accept.nextServerNonce;
   if (patch.rotation !== "keep") sets["token_sha256"] = rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256);
   Object.assign(sets, patch.set ?? {});
-  if (!machineRow.safeParse({ ...row, ...sets, version: row.version + 1 }).success) {
+  const removed = patch.remove ?? [];
+  const next = Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path)));
+  if (!machineRow.safeParse(next).success) {
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
   const update: UpdateAction[] = Object.entries(sets).map(([path, value]): UpdateAction => ({ kind: "set", path, value }));
-  update.push({ kind: "increment", path: "version", by: 1 });
+  update.push(...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 });
   const machine: TransactItem = {
     table: "local",
     op: "update",

@@ -8,13 +8,13 @@ import { ROUTE_OPERATIONS } from "../routes/route-operations.generated.ts";
 import type { RouteId } from "../routes/route-table.ts";
 import type { ScreenDevice } from "./device-view.ts";
 
-// 呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
-// 画面は送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
+// 呼べる操作を型で絞ったクライアントと、ページの読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
+// ページは送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
 
-// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 2 つ（R2 のほかの操作は、セッションの一覧とベルが R2 のクライアントで読む）
+// 枠（どのルートでも出るページの外側）が読む操作。ページ一覧の R2 の行にある 2 つ（R2 のほかの操作は、セッションの一覧と「承認待ち・問い合わせ」の入口の件数が R2 のクライアントで読む）
 const FRAME_OPERATIONS = ["teams.list", "projects.list"] as const;
 
-// ルートごとの操作は、画面の文書の画面一覧の表から作った ROUTE_OPERATIONS だけを正にする
+// ルートごとの操作は、ルートの文書のページ一覧の表から作った ROUTE_OPERATIONS だけを正にする
 const CLIENT_OPERATIONS = { ...ROUTE_OPERATIONS, frame: FRAME_OPERATIONS } as const;
 
 type ClientKey = keyof typeof CLIENT_OPERATIONS;
@@ -28,7 +28,7 @@ export type RouteReply<N> = Exclude<ApiReply, Response> | (Omit<Response, "resul
 
 // 呼び出しごとに送信の口へ渡す値。timed は送り直しの直前に API の時刻を読み始めた時点（ScreenIo.readTime の since）で、
 // 端末のデータを使える場面の送信の口は、そこから長く経っていれば送らずに stale-time を返す（#12 の「時刻の新しさ」）
-/** 後の単位の画面が write.ts を通して使う。今はテストだけが使う @internal */
+/** 後の単位のページが write.ts を通して使う。今はテストだけが使う @internal */
 export type CallOptions = { timed?: { since: { perf: number; wall: number } } };
 
 export type RouteClient<K extends ClientKey> = {
@@ -56,7 +56,7 @@ export function frameClientOf(send: ApiSender): RouteClient<"frame"> {
   return clientOf("frame", send);
 }
 
-// そのルートの、画面一覧の表の操作だけを受けるクライアント
+// そのルートの、ページ一覧の表の操作だけを受けるクライアント
 export function routeClientOf<R extends RouteId>(route: R, send: ApiSender): RouteClient<R> {
   return clientOf(route, send);
 }
@@ -66,6 +66,9 @@ type PagedName = "teams.list" | "projects.list";
 
 // 一覧の操作の成功の結果の 1 行
 export type ListRow<N extends (typeof OPERATIONS)[number]["name"]> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { items: readonly (infer T)[] } ? T : never;
+
+// 1 件を返す操作の成功の結果のアイテム
+export type OneItem<N extends (typeof OPERATIONS)[number]["name"]> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { item: infer T } ? T : never;
 
 // 全ページを読んだ結果。kind は端末のデータのそろえ方の読み手（offline/sync.ts の ListResult）と同じ分け方にする。
 // denied はアイテムの 403・404、auth は 401、temporary はそのほか（通信の失敗・送らなかった・5xx・途中のページの失敗）
@@ -124,7 +127,7 @@ export function roleFor(route: RouteId, params: RouteParams, teams: TeamsRead, p
 
 type TimeRead = Awaited<ReturnType<typeof readApiTime>>;
 
-// 画面が使う認証の扱い。照合とサインインのやり直しは起動の組み立てが持つ
+// ページが使う認証の扱い。照合とサインインのやり直しは起動の組み立てが持つ
 export type ScreenAuth = {
   current(): SessionOwner | null;
   isCurrent(owner: SessionOwner): Promise<boolean>;
@@ -141,10 +144,15 @@ export type ScreenIo = {
   device: ScreenDevice | null;
   // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）なら真。無ければ偽とする
   deviceWaiting?: () => boolean;
+  // API が出した期限付きの送り先へ、ファイルを直に送る。受け取られたら真。ダミーには無い
+  postForm?: (url: string, form: FormData) => Promise<boolean>;
   // 枠の一覧を読むクライアント。照合できない間の作る操作が、送る前に一覧を読み直す
   frame?: RouteClient<"frame">;
   auth: ScreenAuth;
   clock: Clock;
+  // このセッションの利用者が答えたときに、承認の依頼の答えに出る名前（表示名、無ければ利用者の ID）。
+  // 結果の分からない回答を確かめ直すとき、答えた人が自分かを照らす。読めなければ null
+  selfName?: () => string | null;
 };
 
 export type ScreenIoDeps = {
@@ -152,26 +160,30 @@ export type ScreenIoDeps = {
   online: () => boolean;
   device: ScreenDevice | null;
   deviceWaiting?: () => boolean;
+  postForm?: ScreenIo["postForm"];
   auth: ScreenAuth;
   clock: Clock;
   // 送り方と同じ単調な時計
   perfNow: () => number;
+  selfName?: ScreenIo["selfName"];
 };
 
-// 画面の読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、画面へは渡さない
+// ページの読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、ページへは渡さない
 export function createScreenIo(d: ScreenIoDeps): ScreenIo {
   return {
     online: d.online,
     readTime: async () => (d.online() ? readApiTime(d.send, { perfNow: d.perfNow, wallNow: () => d.clock.epochMs() }) : null),
     device: d.device,
     ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
+    ...(d.postForm === undefined ? {} : { postForm: d.postForm }),
+    ...(d.selfName === undefined ? {} : { selfName: d.selfName }),
     frame: frameClientOf(d.send),
     auth: d.auth,
     clock: d.clock,
   };
 }
 
-// 枠の操作の読み出しと今のルートから作る、枠と画面が読む値
+// 枠の操作の読み出しと今のルートから作る、枠とページが読む値
 export type FrameState = {
   // 端末のデータを開いている途中。開き終えると ScreenIo を作り直し、途中の送信を止めるので、押下によらない送信はその後に始める
   deviceOpening?: boolean;
@@ -181,15 +193,13 @@ export type FrameState = {
   projectTeams: ReadonlyMap<string, string> | null;
   // teams.list の行（自分が席を持つチームの ID・名前・自分の席の役割）。読み込み中と読めないときは null。
   // 設定の区分のチームの選択と所属チームの一覧、プロジェクトの項目の割り当てたチームの名前と移す先の選択肢に使う
-  teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string }[] | null;
-  // 枠のチームとプロジェクト（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
-  reloadPlaces?: () => void;
-  // 画面の対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
+  teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string; readonly solo?: true | undefined }[] | null;
+  // ページの対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;
 };
 
-// ルートごとの機能の画面が受ける値（#28 の詳細設計の「機能の画面」）。self は起動が読んだ自分の利用者の ID で、
+// ルートごとの機能のページが受ける値（#28 の詳細設計）。self は起動が読んだ自分の利用者の ID で、
 // 読めなければ null。自分の立てたものだけに出す操作を、結果の行の created_by と照らして決める
 export type RouteScreenProps<R extends RouteId> = {
   client: RouteClient<R>;

@@ -1,0 +1,24 @@
+import type { BrowserEvent, BrowserReply, BrowserRequest } from "@nd-factory/contracts/browser-extension";
+import { RELAY_KINDS, type RelayItem } from "./editor-relay.ts";
+
+// 手元の Chrome の操作を中継に載せる形（docs/nd-factory/local-browser.md の「中継に載せる形」）。項目の種類は browser（RELAY_KINDS.browser）で、
+// 中身は JSON である。頼み・答え・知らせの形は contracts の browser-extension.ts が持つ。フロントと拡張機能でも動くよう node: の組み込みを読まない
+
+/** 知らせ（browserEvent）を載せる番号。頼みには使わず、答えは頼みと同じ番号で返す */
+export const BROWSER_EVENT_CHANNEL = 0;
+
+/** 頼み・答え・知らせを、中継の項目にする */
+export const browserItem = (channel: number, body: BrowserRequest | BrowserReply | BrowserEvent): RelayItem => ({ channel, kind: RELAY_KINDS.browser, data: new TextEncoder().encode(JSON.stringify(body)) });
+
+type Shape<T> = { safeParse(value: unknown): { success: true; data: T } | { success: false } };
+
+/** 項目の中身を、渡した形（browserRequest・browserReply・browserEvent）で読む。種類か形が違えば null */
+export function browserBody<T>(item: RelayItem, shape: Shape<T>): T | null {
+  if (item.kind !== RELAY_KINDS.browser) return null;
+  try {
+    const read = shape.safeParse(JSON.parse(new TextDecoder().decode(item.data)));
+    return read.success ? read.data : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,5 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
-import { LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -26,15 +26,15 @@ export type Target =
   // 今ある対象を指さない要素（作る操作・見える集まりで引く一覧）
   | { readonly kind: "none" };
 
-// ランナーに今割り当てた実行。lane の名前と読み手は、ホステッドを作る #372 が決め直すまで残す（今はどれも返さない）
+// 手元のマシンに今割り当てた実行。廃止したスプリント（#632）の lane の名前のまま残す（今はどれも返さない）
 export type LaneAssignment = { readonly laneId: Id<"lane">; readonly projectId: ProjectId };
 
 // 割り当てを移す途中のプロジェクトの、移す先のチーム
 export type TransferTarget = { readonly projectId: ProjectId; readonly toTeamId: TeamId };
 
-export type RunnerOrMachine = Extract<Principal, { kind: "runner" } | { kind: "machine" }>;
+export type MachinePrincipal = Extract<Principal, { kind: "machine" }>;
 
-// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、laneOf は #372、isHumanOnlyItem は projects.update を #5、
+// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、isHumanOnlyItem は projects.update を #5、
 // projectsOfTeams・projectOfTarget は #5、transferTargetOf は #285）。どれも、見えるべきでないものを返さない
 // （索引の候補は表の本体を強い整合で読み直し、今も成り立つものだけを返す。迷うときは見せない）
 export type ScopeReader = {
@@ -44,8 +44,8 @@ export type ScopeReader = {
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
   projectOfTarget(op: OperationDef, item: unknown): Promise<Target | null>;
-  // ランナーか手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
-  laneOf(principal: RunnerOrMachine): Promise<readonly LaneAssignment[]>;
+  // 手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
+  laneOf(principal: MachinePrincipal): Promise<readonly LaneAssignment[]>;
   // 要素が、割り当てを移す途中のプロジェクトの名前だけを読む要素なら、その移す先。ほかは null
   transferTargetOf(op: OperationDef, item: unknown): Promise<TransferTarget | null>;
   // 要素だけ人だけか（レッドラインに当たる問いなど）
@@ -67,6 +67,22 @@ const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, rea
 
 const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
 
+// 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
+const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
+
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。API は環境変数 ND_CONFIRMATION_STAGE だけから決める
+export type ConfirmationStage = "ai" | "human";
+
+// 環境変数の値から段階を決める。ai のときだけ ai で、無いか値が違えば human
+export function confirmationStageOf(value: string | undefined): ConfirmationStage {
+  return value === "ai" ? "ai" : "human";
+}
+
+// 委任に確定（人だけの操作・人だけの要素）を開くか。どの段階でも開かない（要求定義書の R3 の決定。api.md の「委任に確定を開かない扱い」）
+function delegationMayConfirm(_stage: ConfirmationStage): boolean {
+  return false;
+}
+
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
 async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats: Map<TeamId, SeatRole>; visible: Set<ProjectId> }> {
@@ -77,11 +93,9 @@ async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats
   return { seats, visible };
 }
 
-async function laneProjects(principal: RunnerOrMachine, scope: ScopeReader): Promise<Set<ProjectId>> {
+async function laneProjects(principal: MachinePrincipal, scope: ScopeReader): Promise<Set<ProjectId>> {
   const lanes = await scope.laneOf(principal);
-  // ランナーは自分の実行の、token に結んだプロジェクトだけ
-  const mine = principal.kind === "runner" ? lanes.filter((l) => l.laneId === principal.laneId && l.projectId === principal.projectId) : lanes;
-  return new Set(mine.map((l) => l.projectId));
+  return new Set(lanes.map((l) => l.projectId));
 }
 
 export async function visibleProjectIds(principal: Principal, scope: ScopeReader): Promise<readonly ProjectId[]> {
@@ -93,7 +107,6 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
       const { visible } = await humanView(principal.userId, scope);
       return principal.scope.projectIds.filter((id, i, all) => visible.has(id) && all.indexOf(id) === i);
     }
-    case "runner":
     case "machine":
       return [...(await laneProjects(principal, scope))];
     case "db_prep":
@@ -106,7 +119,7 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
 }
 
 // 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らし
-function requestReject(principal: Principal, op: OperationDef): "human_only" | "scope_insufficient" | null {
+function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): "human_only" | "scope_insufficient" | null {
   switch (principal.kind) {
     case "human":
       return op.endpoint === "user" ? null : "scope_insufficient";
@@ -115,10 +128,9 @@ function requestReject(principal: Principal, op: OperationDef): "human_only" | "
       // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
       // 空なのにフラグの無い委任は作れない形で、来たら全操作を断る
       if (principal.scope.projectIds.length === 0 && !(principal.scope.localMachines === true && LOCAL_READ_SET.has(op.name))) return "scope_insufficient";
-      if (op.humanOnly === "always") return "human_only";
+      if (op.humanOnly === "always" && !delegationMayConfirm(stage)) return "human_only";
       if (op.delegationKind === null) return "human_only";
       return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
-    case "runner":
     case "machine":
       return op.endpoint === principal.kind ? null : "scope_insufficient";
     case "db_prep":
@@ -190,25 +202,30 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
 }
 
 // 要素ごと: 見えない → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
-async function itemAuthz(principal: Principal, view: View, op: OperationDef, item: unknown, scope: ScopeReader): Promise<ItemAuthz> {
+async function itemAuthz(principal: Principal, view: View, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
   const target = await scope.projectOfTarget(op, item);
   if (target === null) return NOT_FOUND;
   const seen = await visibility(view, op, item, target, scope);
   if (seen === null) return NOT_FOUND;
-  if (op.humanOnly === "per_item" && principal.kind === "delegation" && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
+  if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
   return { decision: "allow", projectId: seen.projectId, role: seen.role };
 }
 
-export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger): Promise<AuthzDecision> {
-  const reject = requestReject(principal, op);
+// stage は人の確定の段階で、無ければ human とみなす
+export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger, stage: ConfirmationStage = "human"): Promise<AuthzDecision> {
+  if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
+    log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
+    return { items: items.map(() => NOT_FOUND) };
+  }
+  const reject = requestReject(principal, op, stage);
   if (reject !== null) {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });
     return { reject };
   }
   // 見える集まりは要求ごとに 1 回だけ求め、要素ごとに求め直さない
   const view = await viewOf(principal, scope);
-  const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope)));
+  const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope, stage)));
   const denied = results.filter((r): r is Extract<ItemAuthz, { decision: "deny" }> => r.decision === "deny");
   // 見えないプロジェクトの ID と絞る前の数は出さない（I2 の件数の出口）
   log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: denied.length, reasons: [...new Set(denied.map((d) => d.reason))] });

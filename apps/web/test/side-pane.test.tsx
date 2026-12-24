@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SideControls } from "../src/screens/frame/side-controls.tsx";
-import { savedSidePane, SIDE_PANE_KEY, useSidePane } from "../src/screens/frame/side-pane.ts";
-import { NO_FEED } from "../src/screens/local/session-feed.ts";
+import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
+import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
+import { useSidePane } from "../src/screens/frame/side-pane.ts";
+import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。ドラッグと並べ方は e2e/side-pane.spec.ts が見る
+// アクティビティバーと、サイドバーの開閉・幅・選んだ中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。ドラッグと並べ方は e2e/side-pane.spec.ts と e2e/activity-bar.spec.ts が見る
 
 afterEach(() => {
   unmountAll();
@@ -16,79 +17,105 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Pane({ paned = true }: { paned?: boolean }) {
+function Pane({ feed = NO_FEED }: { feed?: SessionFeed }) {
   const pane = useSidePane();
   return (
     <>
-      <SideControls open={pane.open} toggle={pane.toggle} paned={paned} feed={NO_FEED} teamId={null} owned={[]} />
-      <div className="nd-side">
+      <ActivityBar side={pane} account={(stop) => <AccountMenu name="acme" teams={[]} attention={[]} signout={<button type="button">サインアウト</button>} stop={stop} />} feed={feed} teamId={null} owned={[]} />
+      <div className="nd-side" id="side">
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
-      <p>{`${pane.open} ${pane.width}`}</p>
+      <p>{`${pane.open} ${pane.width} ${pane.kind}`}</p>
     </>
   );
 }
-const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="side-toggle"]')!;
+const icon = (host: HTMLElement, id: string) => host.querySelector<HTMLButtonElement>(`[data-activity-item="${id}"]`)!;
 const shown = (host: HTMLElement) => host.querySelector("p")!.textContent;
+const pressed = (host: HTMLElement) => [...host.querySelectorAll('[aria-pressed="true"]')].map((e) => e.getAttribute("aria-label"));
 const press = (init: KeyboardEventInit) => {
   const event = new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true, ...init });
   act(() => void window.dispatchEvent(event));
   return event.defaultPrevented;
 };
 
-describe("端末に覚えた値", () => {
-  const read = (value: string | null) => savedSidePane(() => ({ getItem: () => value, setItem: () => {} }));
-
-  it("無い・壊れた・読めない値は、開いた既定の幅にする", () => {
-    const initial = { open: true, width: 270 };
-    expect([read(null), read("{"), read("null"), read('{"open":"no","width":"1"}')]).toEqual([initial, initial, initial, initial]);
-    expect(
-      savedSidePane(() => {
-        throw new Error("使えない");
-      }),
-    ).toEqual(initial);
-  });
-
-  it("範囲の外の幅は、下限と上限に収める", () => {
-    expect([read('{"open":false,"width":1}'), read('{"open":true,"width":9999}')]).toEqual([
-      { open: false, width: 200 },
-      { open: true, width: 480 },
-    ]);
-  });
-
-  it("既定の幅は、見た目の値と同じ", () => {
-    expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
-  });
+it("既定の幅は、見た目の値と同じ", () => {
+  expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
 });
 
-describe("開閉の操作", () => {
-  it("閉じている間だけ「新しいセッション」を並べ、開閉と幅を描き直しの後も保つ", () => {
+describe("アクティビティバー", () => {
+  it("アイコンで中身を替え、今の中身のアイコンで畳み、描き直しの後も中身・開閉・幅を保つ", () => {
     const { host } = render(<Pane />);
-    expect(host.querySelector('[data-part="side-new-session"]')).toBeNull();
     click(host.querySelector("[data-inside]"));
-    expect(toggleOf(host).getAttribute("aria-label")).toBe("左ペインを閉じる");
-    click(toggleOf(host));
-    expect(toggleOf(host).getAttribute("aria-label")).toBe("左ペインを開く");
-    expect(host.querySelector('[data-part="side-new-session"]')).not.toBeNull();
+    click(icon(host, "workspace"));
+    expect([shown(host), pressed(host)]).toEqual(["true 320 workspace", ["作業場所"]]);
+    click(icon(host, "workspace"));
+    expect([shown(host), pressed(host)]).toEqual(["false 320 workspace", []]);
     unmountAll();
-    expect(shown(render(<Pane />).host)).toBe("false 320");
+    const again = render(<Pane />).host;
+    expect(shown(again)).toBe("false 320 workspace");
+    click(icon(again, "search"));
+    expect(shown(again)).toBe("true 320 search");
   });
 
-  it("Ctrl B で開閉し、閉じるときは左ペインの中のフォーカスをボタンへ移す。macOS では ⌘B だけを取る", () => {
+  it("タブキーで止まるアイコンは 1 つだけで、上下の矢印・Home・End で移る", () => {
     const { host } = render(<Pane />);
-    host.querySelector<HTMLElement>("[data-inside]")!.focus();
+    const stops = () => [...host.querySelectorAll('[role="toolbar"] [tabindex="0"]')].map((e) => e.getAttribute("data-activity-item"));
+    const key = (name: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
+    expect(stops()).toEqual(["session"]);
+    act(() => icon(host, "session").focus());
+    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
+    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["new"], ["account"], ["session"], ["account"], ["session"]]);
+    expect(document.activeElement).toBe(icon(host, "session"));
+  });
+
+  it("人のマークから開いたメニューの中で押した矢印では、列のアイコンへ移らない", () => {
+    const { host } = render(<Pane />);
+    click(icon(host, "account"));
+    const signout = [...host.querySelectorAll("button")].find((e) => e.textContent === "サインアウト")!;
+    act(() => signout.focus());
+    act(() => void signout.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.activeElement).toBe(signout);
+  });
+
+  it("承認待ちのアイコンに待つ件数を出し、読み上げでも伝える。0 件と、読めていない間は出さない", () => {
+    const shownFor = (count: number | null) => {
+      const bell = count === null ? null : (Array.from({ length: count }, () => ({})) as unknown as SessionFeed["bell"]);
+      const { host } = render(<Pane feed={{ ...NO_FEED, bell }} />);
+      const button = icon(host, "approvals");
+      const note = button.getAttribute("aria-describedby");
+      const texts = [button.querySelector("[data-count]")?.textContent ?? null, note === null ? null : document.getElementById(note)!.textContent];
+      unmountAll();
+      return texts;
+    };
+    expect(shownFor(null)).toEqual([null, null]);
+    expect(shownFor(0)).toEqual([null, null]);
+    expect(shownFor(99)).toEqual(["99", "承認待ち・問い合わせ 回答や対処を待っているもの 99 件"]);
+    expect(shownFor(100)[0]).toBe("99+");
+  });
+
+  it("端末に読み書きできなくても、既定の幅で開き、開いている間は操作が効く", () => {
+    for (const method of ["getItem", "setItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error("使えない");
+      });
+    }
+    const { host } = render(<Pane />);
+    expect(shown(host)).toBe("true 270 session");
+    click(host.querySelector("[data-inside]"));
+    click(icon(host, "session"));
+    expect(shown(host)).toBe("false 320 session");
+  });
+
+  it("Ctrl B で開閉し、畳むときはサイドバーの中のフォーカスをアイコンへ移す。macOS では ⌘B だけを取る", () => {
+    const { host } = render(<Pane />);
+    act(() => host.querySelector<HTMLElement>("[data-inside]")!.focus());
     expect(press({ metaKey: true })).toBe(false);
     expect(press({ ctrlKey: true })).toBe(true);
-    expect([shown(host), document.activeElement === toggleOf(host)]).toEqual(["false 270", true]);
+    expect([shown(host), document.activeElement === icon(host, "session")]).toEqual(["false 270 session", true]);
     unmountAll();
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const mac = render(<Pane />).host;
-    expect([press({ ctrlKey: true }), shown(mac)]).toEqual([false, "false 270"]);
-    expect([press({ metaKey: true }), shown(mac)]).toEqual([true, "true 270"]);
-  });
-
-  it("左ペインを横に並べない幅では、キーを取らず、何も覚えない", () => {
-    const { host } = render(<Pane paned={false} />);
-    expect([press({ ctrlKey: true }), shown(host), window.localStorage.getItem(SIDE_PANE_KEY)]).toEqual([false, "true 270", null]);
+    expect([press({ ctrlKey: true }), shown(mac)]).toEqual([false, "false 270 session"]);
+    expect([press({ metaKey: true }), shown(mac)]).toEqual([true, "true 270 session"]);
   });
 });

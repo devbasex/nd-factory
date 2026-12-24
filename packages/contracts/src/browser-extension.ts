@@ -1,0 +1,90 @@
+import { z } from "zod";
+import { CDP_COMMANDS } from "./cdp-commands.ts";
+import { idOf } from "./ids.ts";
+import { authPublicKey } from "./rows/local/ndf-auths.ts";
+import { localBrowserOrigins } from "./rows/users.ts";
+
+// フロントのページと、手元の Chrome の拡張機能のやり取りの形（docs/nd-factory/local-browser.md の「公開鍵のやり取り」と「つなぐときのやり取り」）。
+// どちらも window.postMessage で、ページが自分の窓へ送る。答えるのは、利用者が拡張機能に足したオリジンのページにだけである
+
+/** ページから拡張機能へ: 公開鍵を求める */
+export type ExtensionRequest = { type: "nd-extension:public-key-request" };
+
+/** 拡張機能からページへ: 拡張機能の公開鍵。登録の `local_browsers.create` にそのまま渡せる */
+export const extensionAnswer = z.strictObject({ type: z.literal("nd-extension:public-key"), public_key: authPublicKey });
+export type ExtensionAnswer = z.infer<typeof extensionAnswer>;
+
+// ---- Chrome の操作。コンテナの中の CDP の口が頼み、拡張機能が判定して答える。中継では packages/core の browser-relay.ts が運ぶ ----
+
+const tab = z.int().min(0);
+// タブの中の埋め込みなどの CDP のセッション。タブそのものは null
+const cdpSession = z.string().min(1).max(200).nullable();
+const cdpParams = z.record(z.string(), z.unknown());
+const tabView = { tab, url: z.string(), title: z.string() };
+
+/** 拡張機能への頼み。command は一覧（cdp-commands.ts）にある命令だけが形に合う */
+export const browserRequest = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("tabs") }),
+  z.strictObject({ op: z.literal("open"), url: z.union([z.literal("about:blank"), z.url({ protocol: /^https?$/ })]) }),
+  z.strictObject({ op: z.literal("close"), tab }),
+  z.strictObject({ op: z.literal("command"), tab, session: cdpSession, method: z.enum(CDP_COMMANDS), params: cdpParams }),
+]);
+export type BrowserRequest = z.infer<typeof browserRequest>;
+
+/** 断った理由。invalid は形が違うか一覧に無い命令、tab と origin は許していない範囲、failed は Chrome が返した誤り */
+export const browserRefusal = z.enum(["invalid", "tab", "origin", "failed"]);
+
+/** 頼み 1 つへの答え。tabs は操作してよいタブの全部、open は開いたタブ、command は result に Chrome の答え */
+export const browserReply = z.union([
+  z.strictObject({ ok: z.literal(true), tabs: z.array(z.strictObject(tabView)) }),
+  z.strictObject({ ok: z.literal(true), tab }),
+  z.strictObject({ ok: z.literal(true), result: cdpParams }),
+  z.strictObject({ ok: z.literal(true) }),
+  z.strictObject({ ok: z.literal(false), error: browserRefusal, message: z.string().max(1_000).optional() }),
+]);
+export type BrowserReply = z.infer<typeof browserReply>;
+
+/** 頼みによらない知らせ。操作してよいタブの増減と、CDP のイベント */
+export const browserEvent = z.discriminatedUnion("event", [
+  z.strictObject({ event: z.literal("tab_opened"), ...tabView }),
+  z.strictObject({ event: z.literal("tab_closed"), tab }),
+  z.strictObject({ event: z.literal("cdp"), tab, session: cdpSession, method: z.string().min(1).max(100), params: cdpParams }),
+]);
+export type BrowserEvent = z.infer<typeof browserEvent>;
+
+// ---- つなぐときのやり取り。どの通も接続の ID を持ち、違う接続の通を捨てられる ----
+
+const connection = { connection_id: idOf("bcn") };
+/** API が出す 1 回だけの値（32 バイトの base64url） */
+export const browserChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** P-256 の署名（r と s をつないだ 64 バイトの base64url） */
+export const browserSignature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
+const channel = z.int().min(1).max(0xffff_ffff);
+
+/** 切れた理由。refused は拡張機能の窓で断った、busy は別のページがつないでいる、page はフロントの「切断」、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
+export const browserDisconnectReason = z.enum(["refused", "busy", "page", "icon", "banner", "failed"]);
+
+/** ページから拡張機能へ。connect は、つなぐときと、つないだ後にオリジンを足すときに送る。範囲を許すのは拡張機能の窓で、ページの値は頼みにすぎない */
+export const connectionRequest = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("nd-extension:signature-request"), ...connection, challenge: browserChallenge }),
+  z.strictObject({ type: z.literal("nd-extension:connect"), ...connection, origins: localBrowserOrigins.min(1) }),
+  z.strictObject({ type: z.literal("nd-extension:command"), ...connection, channel, request: browserRequest }),
+  z.strictObject({ type: z.literal("nd-extension:disconnect"), ...connection }),
+]);
+export type ConnectionRequest = z.infer<typeof connectionRequest>;
+
+/** 拡張機能からページへ。scope は今操作できる範囲で、つながったときと変わったときに送る。タブの題と URL は載せない */
+export const connectionAnswer = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("nd-extension:signature"), ...connection, signature: browserSignature }),
+  z.strictObject({ type: z.literal("nd-extension:scope"), ...connection, origins: localBrowserOrigins, tab_count: z.int().min(0) }),
+  z.strictObject({ type: z.literal("nd-extension:reply"), ...connection, channel, reply: browserReply }),
+  z.strictObject({ type: z.literal("nd-extension:event"), ...connection, event: browserEvent }),
+  z.strictObject({ type: z.literal("nd-extension:disconnected"), ...connection, reason: browserDisconnectReason }),
+]);
+export type ConnectionAnswer = z.infer<typeof connectionAnswer>;
+
+/**
+ * 拡張機能が署名し、API が確かめる文（ECDSA P-256・SHA-256）。origin は、拡張機能では Chrome が知らせるページのオリジン、API ではフロントのオリジンを入れる。
+ * ページの申告を使わないので、偽の nd-factory のページが本物の値への署名を集めても、本物の API では通らない
+ */
+export const connectionSignatureText = (origin: string, connectionId: string, challenge: string): string => ["nd-factory/browser-connection/v1", origin, connectionId, challenge].join("\n");

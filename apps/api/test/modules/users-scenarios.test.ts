@@ -180,11 +180,9 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
     },
     delegation: async () => null,
     machine: async () => null,
-    lane: async () => null,
   };
   const auth: AuthSetup = {
     cognito,
-    signingKey: null,
     webhookSecret: null,
     readers,
     clock,
@@ -215,7 +213,8 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
         log,
       },
       { github: null, visibleProjects: async () => [] },
-      { send: async () => "unreachable", secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
+      { send: async () => "unreachable", flags: { isOn: async () => true }, secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
+      { encrypt: async () => ({ ciphertext: new Uint8Array([1]) }), isPrivateRepository: async () => false },
     ),
     scope,
     auth,
@@ -392,7 +391,7 @@ describe("場面 (c): Cognito の呼び出しが途中で失敗した後に、�
     };
     expect(self.item.logins.find((l) => l.idp === "google")?.delete_pending).toBe(true);
 
-    // K1 の結果の照会（画面の送り直し）は、冪等キーのリースの期限の前は 409 in_progress、後は 409 result_unknown。連携の解除を実行しない
+    // K1 の結果の照会（フロントの送り直し）は、冪等キーのリースの期限の前は 409 in_progress、後は 409 result_unknown。連携の解除を実行しない
     const calls = w.pool.adminCalls().length;
     expect(await w.first(Y, "logins.delete", unlinkItem(X, w.boundAt.x, K1, { result_only: true }))).toEqual(refused(409, "in_progress"));
     w.run.ms = T0 + IDEMPOTENCY_LEASE_MS + 1;
@@ -517,7 +516,7 @@ describe("チームの操作の認可の配線", () => {
   });
 });
 
-describe("19 の操作の記録とログ（条件 49）", () => {
+describe("21 の操作の記録とログ（条件 49）", () => {
   // Z は GitHub の 3 つ目のログイン。X の利用者がつなぐ
   const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
 
@@ -576,6 +575,11 @@ describe("19 の操作の記録とログ（条件 49）", () => {
     const logins = (await w.first(X, "users.get", {})) as { item: { logins: { idp: string; subject: string; bound_auth_time: string }[] } };
     const zLogin = logins.item.logins.find((l) => l.subject === Z.subject);
     await send(X, "logins.delete", { idp: "github", subject: Z.subject, bound_auth_time: zLogin?.bound_auth_time, idempotency_key: key(9) });
+    // 持ち主がチームを消し、席の無くなった Y が退会する（#131）
+    const current = (await w.first(X, "teams.get", { team_id: teamId })) as { item: { version: number } };
+    expect(await send(X, "teams.delete", { team_id: teamId, version: current.item.version })).toEqual({ ok: true, item: { team_id: teamId } });
+    const ySelf = (await w.first(Y, "users.get", {})) as { item: { version: number } };
+    expect(await send(Y, "users.delete", { version: ySelf.item.version, idempotency_key: key(10) })).toEqual({ ok: true, item: { user_id: y.item["user_id"] } });
     await send(X, "sessions.delete", {});
 
     expect([...new Set(called)].sort()).toEqual(

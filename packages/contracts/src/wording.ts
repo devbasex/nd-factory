@@ -1,4 +1,4 @@
-// 利用者に見える文で、言い換えた前の語（#690・#736）。画面の文言（apps/web/src/i18n/ja.json）・通知の文・nd ランタイムの出力の
+// 利用者に見える文で、言い換えた前の語（#690・#736）。フロントの文言（apps/web/src/i18n/ の日本語）・拡張機能の文言・通知の文・nd ランタイムの出力の
 // テストがこの一覧を読み、どれかが戻ると落ちる。コードのコメント・識別子・設計の文書は対象にしない
 
 export type RetiredWord = {
@@ -15,8 +15,12 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /導入/u, use: "インストール" },
   { pattern: /マシン/u, use: "所有PC・PC・このPC" },
   { pattern: /手元/u, use: "PC・セッション" },
+  // 設定の区分「アカウント」の前の名前（#851）
+  { pattern: /自分の設定|「自分」|^自分$/u, use: "設定の「アカウント」" },
   // GitHub 連携
   { pattern: /運用の担当者|承認を頼/u, use: "運用担当者・承認を依頼" },
+  // 所有PC のコンテナ（#931）。「ndfコンテナ」は送信と回答もできるもの、「その他のコンテナ」はほか（表示のみを含む。#956）
+  { pattern: /開発コンテナ/u, use: "ndfコンテナ・その他のコンテナ・自分で作成したコンテナ" },
   // チーム・プロジェクト
   { pattern: /席/u, use: "メンバー" },
   { pattern: /招(?!待)/u, use: "招待" },
@@ -32,6 +36,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /足[すしせさ]/u, use: "追加" },
   { pattern: /立てた人/u, use: "作成者" },
   // サインイン・通知・委任
+  { pattern: /委任/u, use: "Personal Access Token" },
   { pattern: /手段/u, use: "サインイン方法・モデルの利用方法" },
   { pattern: /つな/u, use: "連携・接続・オンライン・オフライン" },
   { pattern: /写[すしさ]/u, use: "コピー" },
@@ -40,10 +45,10 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /利用者の ID/u, use: "ユーザー ID" },
   { pattern: /クライアントの名前/u, use: "クライアント名" },
   // 承認・質問
-  { pattern: /対応を待つもの|人を待つもの/u, use: "対応待ち" },
+  { pattern: /対応を待つもの|人を待つもの|対応待ち/u, use: "承認待ち・問い合わせ" },
   { pattern: /(?<!問)題/u, use: "タイトル" },
   { pattern: /答え/u, use: "回答" },
-  { pattern: /問い/u, use: "質問" },
+  { pattern: /問い(?!合わせ)/u, use: "質問" },
   { pattern: /要約値/u, use: "ハッシュ値" },
   { pattern: /出した元|待ち始め/u, use: "依頼元・待機開始" },
   { pattern: /未検証の危険/u, use: "未検証のリスク" },
@@ -58,13 +63,18 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /課題/u, use: "Issue" },
   { pattern: /流[すしせさ]/u, use: "実行・再開" },
   { pattern: /登録の token/u, use: "登録トークン" },
-  { pattern: /置き場/u, use: "収集元" },
+  // 「共有文書の置き場」は用語集にある名前なので、そのまま出す
+  { pattern: /(?<!共有文書の)置き場/u, use: "収集元" },
   { pattern: /版/u, use: "バージョン" },
   { pattern: /(?<!間)違えた/u, use: "間違えた" },
   { pattern: /最後に受け|最後に読ん/u, use: "最終受信・最終読み込み" },
   { pattern: /古い分|新しい分/u, use: "以前のメッセージ・新しいメッセージ" },
   { pattern: /文を送|送った文/u, use: "メッセージを送信・送信したメッセージ" },
-  { pattern: /^(?:済み|省いた|空き待ち)$/u, use: "完了・スキップ・実行枠の空き待ち" },
+  { pattern: /^(?:済み|省いた)$/u, use: "完了・スキップ" },
+  // キューの状態の語（#853）
+  { pattern: /待ち行列|実行枠|待機中|空き待ち|完了待ち/u, use: "キュー・スロット・順番待ち・前工程待ち" },
+  // 会話が人の次の指示を待つ状態（#1568）。「待機」は待機モードだけに使う
+  { pattern: /アイドル/u, use: "指示待ち" },
   { pattern: /省[いき]/u, use: "スキップ・省略" },
   { pattern: /途中で終わった/u, use: "途中で終了" },
   // 利用量・実行環境・監査ログ・共通
@@ -81,7 +91,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // 全文を読んで見つけた言い方（#736）
   { pattern: /(?:ログイン|サインイン)が終わり|ログインを終え/u, use: "有効期限が切れ・中止し" },
   { pattern: /(?:最後の|ほかの|別の|同じ|この|その)ログイン(?:の連携|を|が進)|ログインの?を?連携/u, use: "サインイン方法" },
-  { pattern: /承認待ちの一覧/u, use: "対応待ちの一覧" },
+  { pattern: /承認待ちの一覧/u, use: "承認待ち・問い合わせ" },
   { pattern: /起こ[しす]/u, use: "起動・再起動" },
   { pattern: /道具/u, use: "ツール" },
   { pattern: /リポジトリの根/u, use: "リポジトリのルート" },

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -11,13 +11,30 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認・`ndf ask` の質問
+// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
+// リリースの PR のマージの承認・`ndf ask` の質問・`ndf ask` の検証依頼（人にしかできない確認の手順）
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "ask"]);
+export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
-// 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う。
+// 承認の区分。人が承認するのは、設計の承認（実装を始めてよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけで、
+// ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+export type ApprovalCategory = "design" | "release";
+export const APPROVAL_CATEGORIES: Readonly<Record<ApprovalGate, ApprovalCategory | null>> = {
+  design: "design",
+  merge: "release",
+  release: "release",
+  release_pull: "release",
+  other: null,
+  issue_request: null,
+  ask: null,
+  verify: null,
+};
+// 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが、VERIFY_WORDS の 3 つは検証依頼だけが使う。
 // drop（この課題を外す）は、廃止したスプリントの課題だけが使った（#632）。前の答えを読むためだけに残し、新しい答えには使わない
-export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply"]);
+export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply", "as_expected", "different", "cannot"]);
+// 検証依頼の答え。期待どおり・期待と違う（違った手順の番号と起きたことを添える）・できない（理由を添える。後でを含む）
+export const VERIFY_WORDS = ["as_expected", "different", "cannot"] as const satisfies readonly z.infer<typeof approvalWord>[];
+export type VerifyWord = (typeof VERIFY_WORDS)[number];
 // 答えの理由の上限
 export const ANSWER_REASON_MAX = 2_000;
 
@@ -27,6 +44,12 @@ export const MATERIAL_SUMMARY_MAX = 20_000;
 export const MATERIAL_DIFF_MAX = 1_048_576;
 export const MATERIAL_ITEMS_MAX = 100;
 export const MATERIAL_PULLS_MAX = 500;
+// 本番へのマージの材料の含む Pull Request の上限
+export const MERGE_PULLS_MAX = 100;
+// GitHub の Pull Request のタイトルの上限（GitHub は 256 字で切る）
+export const PULL_TITLE_MAX = 256;
+// 承認の 1 件が返す Pull Request のタイトルの上限。依頼の Pull Request 1 つと、含む Pull Request
+export const PULL_TITLES_MAX = MERGE_PULLS_MAX + 1;
 const fieldNames = z.array(z.string().min(1).max(100)).max(50);
 const materialLine = z.string().max(2_000);
 export const designFinding = z.strictObject({
@@ -38,7 +61,7 @@ export const designFinding = z.strictObject({
 });
 
 // NDF が項目ごとに知らせる状態。値がある（known）・無いと確かめた（none。何が無いか）・取れなかった（unavailable。理由）。
-// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。画面は「この NDF は知らせない」と出す
+// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。フロントは「この NDF は知らせない」と出す
 const told = <S extends z.ZodRawShape>(shape: S) =>
   z.discriminatedUnion("state", [z.strictObject({ state: z.literal("known"), ...shape }), z.strictObject({ state: z.literal("none"), detail: materialLine }), z.strictObject({ state: z.literal("unavailable"), reason: materialLine })]);
 const lineList = z.array(materialLine).max(MATERIAL_ITEMS_MAX);
@@ -76,12 +99,17 @@ export const ASK_EXCERPT_MAX = 4_000;
 export const ASK_LABEL_MAX = 200;
 const ASK_TEXT_MAX = 2_000;
 
-/** 抜粋を行（ASK_EXCERPT_LINES）と字（ASK_EXCERPT_MAX）の上限で切る。切ったら clipped が真。nd ランタイムと API が同じ切り方をする */
-export function clipAskExcerpt(text: string): { readonly excerpt: string; readonly clipped: boolean } {
-  let excerpt = text.split("\n").slice(0, ASK_EXCERPT_LINES).join("\n");
-  if (excerpt.length > ASK_EXCERPT_MAX) excerpt = excerpt.slice(0, ASK_EXCERPT_MAX).replace(/[\uD800-\uDBFF]$/, "");
+type Clipped = { readonly excerpt: string; readonly clipped: boolean };
+
+/** 抜粋を行と字の上限で切る。切ったら clipped が真 */
+function clipExcerpt(text: string, lines: number, max: number): Clipped {
+  let excerpt = text.split("\n").slice(0, lines).join("\n");
+  if (excerpt.length > max) excerpt = excerpt.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
   return { excerpt, clipped: excerpt.length < text.length };
 }
+
+/** 判断資料の抜粋を上限（ASK_EXCERPT_LINES・ASK_EXCERPT_MAX）で切る。nd ランタイムと API が同じ切り方をする */
+export const clipAskExcerpt = (text: string): Clipped => clipExcerpt(text, ASK_EXCERPT_LINES, ASK_EXCERPT_MAX);
 const ASK_LONG_MAX = 4_000;
 const askText = z.string().min(1).max(ASK_TEXT_MAX);
 export const askEvidence = z.strictObject({
@@ -118,6 +146,26 @@ export const askMaterial = z.strictObject({
 });
 export type AskMaterial = z.infer<typeof askMaterial>;
 
+// `ndf ask` の検証依頼の材料（docs/nd-factory/detail/decisions.md の「検証依頼」）。NDF の検証リクエスト（ask.schema.json の verification の request）の欄で、
+// 書式の欄と手順を NDF の決めた順に持つ。手順は、開く所・すること・こうなれば正しい、を分けて持つ
+export const VERIFY_STEPS_MAX = 50;
+export const verifyStep = z.strictObject({ open: askText, do: askText, expect: askText });
+export const verifyMaterial = z.strictObject({
+  // NDF の質問の ID。答えを渡すときに使う
+  question_id: askMaterial.shape.question_id,
+  title: askText,
+  // 対象の Issue か PR（#<番号>）・その題・確かめるバージョン
+  target: z.strictObject({ ref: z.string().regex(/^#\d+$/).max(20), title: askText, version: askText }),
+  purpose: askText,
+  why_you: askText,
+  cost: askText,
+  preparation: askText,
+  steps: z.array(verifyStep).min(1).max(VERIFY_STEPS_MAX),
+  rollback: askText,
+  asked_at: utcDateTime,
+});
+export type VerifyMaterial = z.infer<typeof verifyMaterial>;
+
 export const approvalMaterial = z.strictObject({
   // 設計の要約（Markdown）
   summary: z.string().max(MATERIAL_SUMMARY_MAX).nullable(),
@@ -130,7 +178,7 @@ export const approvalMaterial = z.strictObject({
   // 本番へのマージの材料。NDF が「何が無いか」を書いた欄も、そのまま持つ
   merge: z
     .strictObject({
-      pulls: z.array(materialLine).max(100),
+      pulls: z.array(materialLine).max(MERGE_PULLS_MAX),
       head: z.string().max(64).nullable(),
       into: materialLine.nullable(),
       deploys_checked: z.array(materialLine).max(100),
@@ -138,13 +186,162 @@ export const approvalMaterial = z.strictObject({
       reask: materialLine.nullable(),
     })
     .nullable(),
+  // リリースの PR が出すバージョン
+  version: z.string().max(64).optional(),
+  // GitHub の上の承認かマージを待つとき、人がすること（NDF の文）
+  on_github: materialLine.optional(),
+  // 推奨（承認してよいか、直すか、直すならどう直すか。NDF の文）。知らせない NDF の資料には無い
+  recommendation: materialLine.optional(),
+  // リリースの PR が出すバージョンの残りの確認（まとめの Issue の URL と、残りの件数の NDF の文）。知らせない NDF の資料には無い
+  confirmations: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
+  // `ndf ask` の検証依頼だけが持つ材料
+  verify: verifyMaterial.optional(),
   unknown_fields: fieldNames,
   truncated: fieldNames,
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
+
+// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
+// オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
+export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
+export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちでフロントに出さない、human は人へ出した（欄の無い前の行も同じ）
+export const triageState = z.enum(["butler", "organizer", "human"]);
+export type TriageState = z.infer<typeof triageState>;
+// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
+export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
+export type TriageReason = z.infer<typeof triageReason>;
+export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
+
+type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
+
+/** バトラーかオーガナイザーが捌いている（フロントに出さない）か。期限の前かは問わない */
+export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
+
+/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
+export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+
+/** 期限の前で、今捌いている者。人へ出したか期限を過ぎていれば null */
+export const triagedBy = (row: TriageFacts, nowMs: number): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
+
+/** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
+export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
+  if (isTriaging(row)) return isHeld(row, nowMs) ? null : "timed_out";
+  return row.triage_reason ?? null;
+};
+
+/**
+ * オーガナイザーが代わりに答えてよいか。設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
+ * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
+ */
+export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask"> | null): boolean {
+  if (APPROVAL_CATEGORIES[gate] !== null || gate === "other" || gate === "issue_request") return false;
+  if (gate === "ask") return material?.ask !== undefined && material.ask.reversible !== null;
+  return true;
+}
+
+// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ。
+// `ndf ask` の質問の選択肢は、元の質問の選択肢のどれに当たるか（option）を持つ。名前が元の選択肢と同じなら省ける（前の版が作った資料も同じに読む。#1489）
+export const RELAY_TITLE_MAX = 200;
+export const RELAY_SUMMARY_MAX = 4_000;
+// 取り次ぎの資料を、人が上から読むだけで判断できる並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）にする長さと数の上限（#1488）。
+// 文の数は句点（。．！？!?、英文は後ろに空白か終わりの続く . も）で数える。上限は `nd-approvals escalate` が relayProblems（relay-rules.ts）で当てる
+export const RELAY_DECIDE_MAX = 120;
+export const RELAY_REASON_MAX = 300;
+export const RELAY_REASON_SENTENCES = 2;
+export const RELAY_POINTS_MAX = 5;
+export const RELAY_POINT_MAX = 150;
+export const RELAY_DESCRIPTION_MAX = 200;
+export const RELAY_DOCUMENT_TITLE_MAX = 80;
+export const RELAY_DOCUMENT_NOTE_MAX = 120;
+// 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
+export const RELAY_DOCUMENT_KINDS = ["mock", "file", "issue", "commit"] as const;
+// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、フロントのリンクで開いて読む
+export const RELAY_EXCERPT_LINES = 24;
+export const RELAY_EXCERPT_MAX = 1_500;
+export const RELAY_FILES_MAX = 10;
+export const RELAY_PATH_MAX = 200;
+
+/** 読む資料の抜粋を上限（RELAY_EXCERPT_LINES・RELAY_EXCERPT_MAX）で切る */
+export const clipRelayExcerpt = (text: string): Clipped => clipExcerpt(text, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX);
+
+const count = z.int().min(0);
+// 変わるファイルと行数。files は先頭から RELAY_FILES_MAX 件で、total は全部の数
+const relayChanges = z.strictObject({
+  files: z.array(z.strictObject({ path: z.string().max(RELAY_PATH_MAX), additions: count, deletions: count })).max(RELAY_FILES_MAX),
+  total: count,
+  additions: count,
+  deletions: count,
+});
+export type RelayChanges = z.infer<typeof relayChanges>;
+// 読む資料の中身（#1506）。`nd-approvals escalate` が実物（gh と git）から取り、捌く AI は書かない。ファイルの行と Issue の節は、根拠と同じ excerpt に持つ。
+// CI はチェックの数と、取った時点（as_of）。どの数も 0 なら、まだ結果が出ていない。取れなかった資料は unavailable
+export const relayContent = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("pull"),
+    title: z.string().max(PULL_TITLE_MAX),
+    changes: relayChanges,
+    ci: z.strictObject({ passed: count, failed: count, running: count, as_of: utcDateTime }),
+    reviews: z.strictObject({ approved: count, changes_requested: count, commented: count }),
+  }),
+  z.strictObject({ kind: z.literal("issue"), title: z.string().max(PULL_TITLE_MAX) }),
+  z.strictObject({ kind: z.literal("commit"), title: z.string().max(PULL_TITLE_MAX), changes: relayChanges }),
+  z.strictObject({ kind: z.literal("file") }),
+  z.strictObject({ kind: z.literal("unavailable") }),
+]);
+export type RelayContent = z.infer<typeof relayContent>;
+// 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットとモックを足した。モックの ref は `<プロジェクトの ID>/<共有文書の ID>` で、url は持たない。前の版が作った資料は題と中身を持たない
+export const relayEvidence = askEvidence.extend({
+  kind: z.enum([...askEvidence.shape.kind.options, "commit", "mock"]),
+  title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
+  content: relayContent.optional(),
+});
+export type RelayEvidence = z.infer<typeof relayEvidence>;
+// 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
+export const RELAY_APPROVAL_WORDS = ["approved", "request_changes"] as const;
+export const RELAY_VERIFY_WORDS = ["as_expected", "cannot"] as const;
+export const relayOption = z.strictObject({
+  label: z.string().min(1).max(ASK_LABEL_MAX),
+  description: askText,
+  word: z.enum([...RELAY_APPROVAL_WORDS, ...RELAY_VERIFY_WORDS]).optional(),
+  option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
+});
+export type RelayOption = z.infer<typeof relayOption>;
+// no_mock は、設計の承認にモックが無い理由（#1698）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
+export const relayMaterial = z.strictObject({
+  language: conversationLanguage,
+  title: z.string().min(1).max(RELAY_TITLE_MAX),
+  decide: z.string().min(1).max(RELAY_DECIDE_MAX).optional(),
+  points: z.array(z.string().min(1).max(RELAY_POINT_MAX)).min(1).max(RELAY_POINTS_MAX).optional(),
+  summary: z.string().min(1).max(RELAY_SUMMARY_MAX).optional(),
+  options: z.array(relayOption).min(2).max(4),
+  recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
+  free_text: z.boolean(),
+  evidence: z.array(relayEvidence).max(20),
+  no_mock: z.string().min(1).max(RELAY_DOCUMENT_NOTE_MAX).optional(),
+});
+export type RelayMaterial = z.infer<typeof relayMaterial>;
+
+/** 取り次ぎの資料の選択肢が当たる、元の質問の選択肢の名前。当たる先を書いていなければ、選択肢の名前そのもの */
+export const relayTargetOf = (option: Pick<RelayOption, "label" | "option">): string => option.option ?? option.label;
+
+/** 元の質問の選択肢（askLabels）に当たらない、取り次ぎの資料の選択肢の名前 */
+export const relayUnmatched = (options: readonly Pick<RelayOption, "label" | "option">[], askLabels: readonly string[]): string[] =>
+  options.filter((o) => !askLabels.includes(relayTargetOf(o))).map((o) => o.label);
+
+/**
+ * 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか。
+ * 質問の選択肢は、元の質問の選択肢（askLabels。資料が無ければ null で確かめない）のどれかに当たり、ほかの区分は当たる先を持たない
+ */
+export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">, askLabels: readonly string[] | null = null): boolean {
+  const words: readonly string[] | null = gate === "ask" ? null : gate === "verify" ? RELAY_VERIFY_WORDS : RELAY_APPROVAL_WORDS;
+  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word) && o.option === undefined));
+  if (words === null && askLabels !== null && relayUnmatched(relay.options, askLabels).length > 0) return false;
+  return fits && new Set(relay.options.map((o) => o.label)).size === relay.options.length && relay.options.some((o) => o.label === relay.recommendation.option);
+}
 
 // セッションのコンテナの実行から作った依頼の出所。会話のコンテナの ID は、セッションの ID と同じ
 export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
@@ -163,7 +360,9 @@ export const approvalRow = overwriteRow(1, {
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
-  // Issue の Pull Request の番号。まだ無ければ無い
+  // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
+  estimate: z.string().min(1).max(200).optional(),
+  // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
   material_digest: sha256Hex,
   state: decisionState,
@@ -174,6 +373,19 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
+  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていないか、答えを渡せずに待ちへ戻った。答えられるようになったら 1 回だけ知らせて消す。
+  // この印の無い行（前の版が作った行を含む）は、もう知らせてある
+  notice_pending: z.literal(true).optional(),
+  // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
+  issuer: approvalIssuer.optional(),
+  // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
+  // triage_until は butler か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  triage: triageState.optional(),
+  triage_until: utcDateTime.optional(),
+  triage_reason: triageReason.optional(),
+  relay: z.literal(true).optional(),
+  // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
+  repeated: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -198,15 +410,36 @@ export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "conta
   sk: `OPEN#${row.container_id}#${row.digest}`,
 });
 
+// 前に答えた問い（MACHINE#<マシン> / ANSWERED#<セッション>#<要約値>。表 local）。同じ出所と要約値の依頼に、前の答えを送り直すための索引で、
+// 答えを渡し終えて待ちが解けたときに、渡した依頼を指して上書きする。答えた時刻から REPEAT_WINDOW_MS で TTL が消す（消えるまでの遅れは、読むときに答えた時刻で照らす）
+export const REPEAT_WINDOW_MS = 24 * 60 * 60_000;
+export const answeredDigestRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: idOf("ses"),
+  digest: sha256Hex,
+  approval_id: idOf("apr"),
+  project_id: idOf("prj"),
+  expire_at: expireAt,
+});
+export type AnsweredDigestRow = z.infer<typeof answeredDigestRow>;
+export const answeredDigestKey = (row: Pick<AnsweredDigestRow, "machine_id" | "container_id" | "digest">): RowKey => ({
+  pk: `MACHINE#${row.machine_id}`,
+  sk: `ANSWERED#${row.container_id}#${row.digest}`,
+});
+
 // 承認資料の切れ端（APPROVAL#<依頼> / MATERIAL#<番号>）。資料の JSON を gzip で縮め、1 行の上限（400 KB）に収まるように切る
 export const MATERIAL_PART_BYTES = 350_000;
 export const materialPartRow = versionlessRow(1, { approval_id: idOf("apr"), part: z.int().min(0).max(99), body: z.instanceof(Uint8Array) });
 export type MaterialPartRow = z.infer<typeof materialPartRow>;
+// 取り次ぎの資料の切れ端の最初の番号。承認資料の切れ端はこれより前の番号に置く（1 MB の差分を縮めても数個）
+export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
+// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）。
+// system は、同じ問いへの前の答えをサーバーが送り直した（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation"]),
+  kind: z.enum(["human", "delegation", "organizer", "butler", "system"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });
@@ -223,9 +456,14 @@ export const answerRow = overwriteRow(1, {
   reason: z.string().max(ANSWER_REASON_MAX).optional(),
   // `ndf ask` の質問の答えで選んだ選択肢の名前。文（reason）だけの答えには無い
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
+  // 検証依頼の「期待と違う」で、違った手順の番号（1 から）
+  step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,
+  // 質問に回答した人の、答えた時点の呼び名。マシンの API の関数は利用者のテーブルを読めないので、答えと一緒に残す（#939）。
+  // 呼び名の無い人の答え・前に書いた行・質問でない答えには無い
+  answered_by_name: z.string().min(1).max(100).optional(),
   answered_at: utcDateTime,
   claimed_generation: z.int().min(0).optional(),
   ndf_event_seqs: z.array(z.int().min(0)).optional(),
@@ -242,4 +480,5 @@ export const approvalCodec = rowCodec({ latest: { version: 1, schema: approvalRo
 export const approvalRefCodec = rowCodec({ latest: { version: 1, schema: approvalRefRow }, writeVersion: 1, keyOf: approvalRefKey });
 export const openApprovalCodec = rowCodec({ latest: { version: 1, schema: openApprovalRow }, writeVersion: 1, keyOf: openApprovalKey });
 export const materialPartCodec = rowCodec({ latest: { version: 1, schema: materialPartRow }, writeVersion: 1, keyOf: materialPartKey });
+export const answeredDigestCodec = rowCodec({ latest: { version: 1, schema: answeredDigestRow }, writeVersion: 1, keyOf: answeredDigestKey });
 export const answerCodec = rowCodec({ latest: { version: 1, schema: answerRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: answerKey });

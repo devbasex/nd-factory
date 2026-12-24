@@ -2,15 +2,16 @@ import type { ListRow } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import { machineNeedsAction } from "../settings/attention.ts";
 
-// サインイン直後のセットアップ（R18。web-screens.md の「サインイン直後のセットアップ」）の 5 つのステップを、今の状態から決める。
-// 保存した印は使わない。途中で閉じても、別の端末で進めても、開き直すと今の状態から続きが出る
+// サインイン直後のセットアップ（R18。web-settings.md の「サインイン直後のセットアップ」）の 6 つのステップを、今の状態から決める。
+// 保存した印は使わない。途中で閉じても、別の端末で進めても、開き直すと今の状態から続きが出る。
+// ただし ndf-home を作成（home）は、作ったかをサーバーが知らない（GitHub App を入れる前）ので、この端末で「GitHub で作る」か「あとで作る」を押したかで決める
 
 type MachineRow = ListRow<"machines.list">;
 type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name" | "my_role">;
 type InstallationRow = Pick<ListRow<"github_installations.list">, "team_id" | "state">;
 
-/** ステップ。最初の 1 人は team・github・machine・auth・session、招待された人は join・machine・auth・session */
-export type SetupStepId = "team" | "join" | "github" | "machine" | "auth" | "session";
+/** ステップ。最初の 1 人は team・home・github・machine・auth・session、招待された人は join・machine・auth・session */
+export type SetupStepId = "team" | "join" | "home" | "github" | "machine" | "auth" | "session";
 
 /** done は済んだ、open は今進められる、blocked は前のステップを待つ（blockedBy が待つステップ） */
 export type SetupStep = { id: SetupStepId; state: "done" | "open" | "blocked"; blockedBy?: SetupStepId };
@@ -26,6 +27,8 @@ export type SetupFacts = {
   auths: ReadonlyMap<string, NdfAuths>;
   // 自分のセッション（会話とセッションのコンテナ）の数。読めていなければ null
   sessions: number | null;
+  // この端末で ndf-home の「GitHub で作る」か「あとで作る」を押したか
+  homePassed: boolean;
 };
 
 export type SetupProgress = {
@@ -65,6 +68,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
   const done: Record<SetupStepId, boolean> = {
     team: teams.length > 0,
     join: invited,
+    home: facts.homePassed,
     // 組織の管理者の承認を待つ間は、導入がまだ無いので済んでいない
     github: (facts.installations ?? []).some((i) => owned.has(i.team_id) && i.state === "active"),
     machine: usable.length > 0,
@@ -75,12 +79,13 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
   const needs: Record<SetupStepId, readonly SetupStepId[]> = {
     team: [],
     join: [],
+    home: [],
     github: ["team"],
     machine: [],
     auth: ["machine"],
     session: invited ? ["machine", "auth"] : ["team", "github", "machine", "auth"],
   };
-  const ids: readonly SetupStepId[] = invited ? ["join", "machine", "auth", "session"] : ["team", "github", "machine", "auth", "session"];
+  const ids: readonly SetupStepId[] = invited ? ["join", "machine", "auth", "session"] : ["team", "home", "github", "machine", "auth", "session"];
   const steps = ids.map((id): SetupStep => {
     if (done[id]) return { id, state: "done" };
     const waiting = needs[id].find((need) => !done[need]);
@@ -102,4 +107,51 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
 export function setupActive(sessions: number | null, finishedOnce: boolean | undefined): boolean {
   if (sessions === null || finishedOnce === undefined) return false;
   return !finishedOnce && sessions === 0;
+}
+
+// 枠が読んだ形（session-feed.ts）に合わせ、名前とメインの印は省けるものとして受ける
+type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { name?: string | null };
+type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean | null };
+
+/**
+ * 最初のセッションを始める 1 手（fewer-actions.md の「セットアップ」の 14）。
+ * start は、あるプロジェクトのメインのリポジトリで始める。create は、プロジェクトを作ってから始める。none は、始められるものが無い
+ */
+export type FirstSession =
+  | { kind: "start"; projectId: string; projectName: string; repository: string }
+  | { kind: "create"; teamId: string; projectName: string; repository: string; candidates: readonly string[] }
+  | { kind: "none" };
+
+export type FirstSessionFacts = {
+  // 見られるプロジェクトとそのリポジトリ（枠が読んだもの）
+  projects: readonly ProjectRow[];
+  repositories: readonly RepositoryRow[];
+  // 持ち主のチーム（プロジェクトを作れる）
+  owned: readonly string[];
+  // 持ち主のチームに結んだ、使えるリポジトリ
+  available: readonly string[];
+  // プロジェクトを作るときに選んだリポジトリ。選んでいなければ null（候補の先頭）
+  chosen: string | null;
+  // セットアップで作ったプロジェクト。枠の一覧に載る前でも、作り直さずにそれで始める
+  created: { projectId: string; teamId: string; projectName: string; repository: string } | null;
+};
+
+/** リポジトリの名前（owner/name の name）を、作るプロジェクトの名前にする */
+const projectNameOf = (repository: string): string => repository.slice(repository.indexOf("/") + 1);
+
+/**
+ * 最初のセッションをどう始めるかを決める。プロジェクトがあれば、作らずにそれで始める（招待された人と、作った後に開始が失敗したとき）。
+ * プロジェクトを二重に作らないよう、セットアップで作ったものは一覧に載る前から使う
+ */
+export function firstSession({ projects, repositories, owned, available, chosen, created }: FirstSessionFacts): FirstSession {
+  if (created !== null) return { kind: "start", projectId: created.projectId, projectName: created.projectName, repository: created.repository };
+  const primaryOf = (projectId: string) => repositories.find((r) => r.project_id === projectId && r.primary === true) ?? repositories.find((r) => r.project_id === projectId);
+  for (const project of projects) {
+    const repository = primaryOf(project.project_id);
+    if (repository !== undefined) return { kind: "start", projectId: project.project_id, projectName: project.name ?? project.project_id, repository: repository.github_repo };
+  }
+  const teamId = owned[0];
+  const repository = chosen !== null && available.includes(chosen) ? chosen : available[0];
+  if (teamId === undefined || repository === undefined) return { kind: "none" };
+  return { kind: "create", teamId, projectName: projectNameOf(repository), repository, candidates: available };
 }

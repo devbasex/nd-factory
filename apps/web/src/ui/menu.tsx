@@ -1,4 +1,9 @@
-import { type FocusEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ComponentProps, type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../i18n/context.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import { Icon } from "./button.tsx";
+import { useCopy } from "./copy-button.tsx";
+import { useUnsaved } from "./draft.ts";
 
 export type MenuProps = {
   // ボタンの中身
@@ -10,15 +15,36 @@ export type MenuProps = {
   description?: string | undefined;
   // ボタンの data-nav（ヘッダーの場所の印）
   nav?: string;
+  // ボタンに足す属性（ツールチップと、アクティビティバーの中での止まり方）
+  button?: Pick<ComponentProps<"button">, "title" | "tabIndex" | "onFocus"> & { "data-activity-item"?: string };
+  // 外側を押したら閉じるか。操作できる所を押したときのほかは、ボタンへフォーカスを戻す
+  closeOutside?: boolean;
   // 開いて描き始めるか（URL で開くよう指したとき）
   defaultOpen?: boolean;
   // 開いた中身。close は、選んだ後に閉じてボタンへフォーカスを戻す
   children: (close: () => void) => ReactNode;
 };
 
-// 押すと開く小さな面。Escape か、フォーカスが外へ出たときに閉じる
-export function Menu({ label, name, description, className, nav, defaultOpen = false, children }: MenuProps) {
+// 矢印キーで移れる項目（MenuItem・MenuCopy・MenuToggle）の印
+const ITEM = "[data-menu-item]";
+
+// 押すと自分でフォーカスか操作を受ける所。本文（main の tabindex="-1"）は含めない
+const OPERABLE = 'a[href], button, input, select, textarea, label, summary, [contenteditable], [draggable="true"], [tabindex]:not([tabindex="-1"])';
+
+// キーで移る先の項目の番号。at は今の項目で、項目の上になければ -1。移るキーでなければ null
+function nextItem(key: string, at: number, count: number): number | null {
+  if (key === "ArrowDown") return (at + 1) % count;
+  if (key === "ArrowUp") return at <= 0 ? count - 1 : at - 1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+// 押すと開く小さな面。Escape か、フォーカスが外へ出たときに閉じる。中の項目は、矢印キー・Home・End で移れる
+export function Menu({ label, name, description, className, nav, button: buttonProps, closeOutside = false, defaultOpen = false, children }: MenuProps) {
   const [open, setOpen] = useState(defaultOpen);
+  useUnsaved(open);
+  const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
   const described = useId();
@@ -26,18 +52,50 @@ export function Menu({ label, name, description, className, nav, defaultOpen = f
     setOpen(false);
     button.current?.focus();
   };
+  useEffect(() => {
+    if (!open || !closeOutside) return;
+    const onPress = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || root.current?.contains(event.target)) return;
+      setOpen(false);
+      if (event.target.closest(OPERABLE) !== null) return;
+      // 押した所の本文へフォーカスが移るのを止めて、ボタンへ戻す
+      event.preventDefault();
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", onPress);
+    return () => document.removeEventListener("mousedown", onPress);
+  }, [open, closeOutside]);
   const onKeyDown = (event: KeyboardEvent) => {
     // 中のダイアログが受けた Escape では閉じない
-    if (event.key !== "Escape" || !open || event.defaultPrevented) return;
+    if (!open || event.defaultPrevented) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    const { target } = event;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>(ITEM)];
+    const at = items.findIndex((item) => item === target);
+    // 中の入力欄とダイアログで押したキーは、その欄に任せる
+    if (items.length === 0 || (at < 0 && target !== button.current)) return;
+    if (event.key === "Enter" && target instanceof HTMLInputElement) {
+      // チェックボックスは Enter では切り替わらないので、ボタンの項目にそろえる
+      event.preventDefault();
+      target.click();
+      return;
+    }
+    const next = nextItem(event.key, at, items.length);
+    if (next === null) return;
     event.preventDefault();
-    close();
+    items[next]?.focus();
   };
   const onBlur = (event: FocusEvent) => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   };
   return (
-    <div className={className === undefined ? "nd-menu" : `nd-menu ${className}`} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div ref={root} className={className === undefined ? "nd-menu" : `nd-menu ${className}`} onKeyDown={onKeyDown} onBlur={onBlur}>
       <button
+        {...buttonProps}
         ref={button}
         type="button"
         className="nd-menu-button"
@@ -58,5 +116,120 @@ export function Menu({ label, name, description, className, nav, defaultOpen = f
         {open ? children(close) : null}
       </div>
     </div>
+  );
+}
+
+// 項目の絵（24 x 24 の線の絵）
+const ICONS = {
+  copy: "M9 9h11v11H9zM15 9V4H4v11h5",
+  detail: "M4 6h16M4 12h10M4 18h13",
+  key: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8M11 13 20 4M16 8l3 3",
+  terminal: "M3 5h18v14H3zM7 10l3 2-3 2M12 15h5",
+  stop: "M6 6h12v12H6z",
+  resume: "M7 5l12 7-12 7z",
+  restart: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  edit: "M4 20l1-4L16 5l3 3L8 19z",
+  pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",
+  hide: "M4 4h16v16H4zM9 4v16M13 9l4 6M17 9l-4 6",
+  login: "M10 4h10v16H10M3 12h11M10 8l4 4-4 4",
+  use: "M5 13l4 4L19 7",
+  unuse: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M6 6l12 12",
+  top: "M5 4h14M12 20V8M7 13l5-5 5 5",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  split: "M4 4h16v16H4zM12 4v16",
+  move: "M4 12h14M13 7l5 5-5 5",
+  maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  restore: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
+  close: "M6 6l12 12M18 6 6 18",
+} as const;
+
+export type MenuIcon = keyof typeof ICONS;
+
+function Face({ icon, children }: { icon: MenuIcon; children: ReactNode }) {
+  return (
+    <>
+      <Icon>
+        <path d={ICONS[icon]} />
+      </Icon>
+      <span className="nd-menu-name">{children}</span>
+    </>
+  );
+}
+
+/** 「⋯」の中の、項目のまとまり。まとまりの間は線で区切る。labelKey は見出しで、無ければ出さない */
+export function MenuGroup({ labelKey, children }: { labelKey?: MessageKey; children: ReactNode }) {
+  const { t } = useI18n();
+  const heading = useId();
+  return labelKey === undefined ? (
+    <div className="nd-menu-group">{children}</div>
+  ) : (
+    <div className="nd-menu-group" role="group" aria-labelledby={heading}>
+      <p className="nd-menu-heading" id={heading}>
+        {t(labelKey)}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+export type MenuItemProps = {
+  icon: MenuIcon;
+  children: ReactNode;
+  onSelect: () => void;
+  // 元に戻せない操作だけに使う
+  danger?: boolean;
+  // 押せない理由。項目のすぐ下に出し、読み上げでも項目に結び付ける。null は押せる
+  reason?: string | null;
+  // 理由を出さずに押せなくする（操作の途中など）
+  disabled?: boolean;
+} & Pick<ComponentProps<"button">, "aria-label"> & { "data-control"?: string };
+
+/** 「⋯」の中の、押すと始まる項目。押せない間も矢印キーで来られるようにし、理由を読み上げで聞けるようにする */
+export function MenuItem({ icon, children, onSelect, danger = false, reason = null, disabled = false, ...rest }: MenuItemProps) {
+  const note = useId();
+  const blocked = disabled || reason !== null;
+  return (
+    <>
+      <button
+        type="button"
+        {...rest}
+        className="nd-menu-item"
+        data-menu-item
+        data-danger={danger}
+        aria-disabled={blocked}
+        aria-describedby={reason === null ? undefined : note}
+        onClick={blocked ? undefined : onSelect}
+      >
+        <Face icon={icon}>{children}</Face>
+      </button>
+      {reason === null ? null : (
+        <p className="nd-note nd-menu-reason" id={note} data-part="menu-reason">
+          {reason}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 「⋯」の中の、押すと文をコピーする項目。labelKey は読み上げの名前で、shownKey は狭い列でも 1 行に収まる、その一部の文字。結果を項目の文字で見せるので、メニューを閉じない */
+export function MenuCopy({ text, labelKey, shownKey, values }: { text: string; labelKey: MessageKey; shownKey: MessageKey; values?: Readonly<Record<string, string>> }) {
+  const { t } = useI18n();
+  const { result, copy } = useCopy(text);
+  return (
+    <MenuItem icon="copy" aria-label={result === null ? t(labelKey, values) : undefined} onSelect={copy}>
+      {t(result === null ? shownKey : `copy.${result}`, values)}
+    </MenuItem>
+  );
+}
+
+/** 「⋯」の中の、右端で切り替える項目。押してもメニューを閉じない */
+export function MenuToggle({ icon, checked, onChange, children }: { icon: MenuIcon; checked: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="nd-menu-item">
+      <Face icon={icon}>{children}</Face>
+      <input type="checkbox" role="switch" data-menu-item checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </label>
   );
 }

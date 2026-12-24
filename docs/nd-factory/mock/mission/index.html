@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ミッションモードのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは ../ui-v12/index.html（チャットモード）と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --sel: light-dark(#ebe7db, #383733); --hov: light-dark(#efece3, #30302d);
+  --ok: light-dark(#15803d, #4ade80); --urgent: light-dark(#8a5300, #facc15); --urgentbg: light-dark(#fff6da, #2f2812);
+  --bad: light-dark(#b91c1c, #ff8f8f); --badbg: light-dark(#fff1f1, #331a1d);
+  --h: 34px;
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul { margin: 0 }
+h2 { font-size: 13px; font-weight: 600; color: var(--mute) }
+a { color: inherit }
+small, .mute { color: var(--mute); font-size: 13px }
+button, .btn, select, input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px }
+button, .btn, select, input { min-height: var(--h); padding: 0 12px }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; text-decoration: none }
+button:hover, .btn:hover { background: var(--hov) }
+.pri, .pri:hover { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.link { border: 0; background: none; padding: 0 4px; color: var(--pri) }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+[hidden] { display: none !important }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; padding: 0 4px; color: var(--ink) }
+
+header { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; background: #2b2a27; color: #f9fafb }
+header .logo { display: flex; gap: 8px; align-items: center; text-decoration: none; font-weight: 700 }
+header svg { width: 28px; height: 28px; flex: none }
+.modes { display: flex; border: 1px solid #ffffff3d; border-radius: 8px; overflow: hidden }
+.modes a { display: flex; align-items: center; min-height: var(--h); padding: 0 12px; text-decoration: none; font-size: 13px; white-space: nowrap }
+.modes [aria-current] { background: #f9fafb; color: #2b2a27; font-weight: 700 }
+header .count { margin-left: auto; background: none; border-color: #ffffff3d; color: inherit; white-space: nowrap }
+header .count:hover { background: #ffffff26 }
+header .count b { min-width: 20px; padding: 0 5px; border-radius: 10px; background: #f9fafb; color: #2b2a27; font-size: 12px; text-align: center }
+.avatar { display: grid; place-items: center; width: var(--h); height: var(--h); padding: 0; border-radius: 50%; background: #ffffff24; color: inherit; border: 0; flex: none }
+
+/* 急ぎの帯（案 B）。どのページでも、ヘッダーのすぐ下に 1 行だけ出す */
+.band { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 20px; background: var(--urgentbg); border-bottom: 1px solid var(--line) }
+.band p { flex: 1 1 260px }
+.band b, .urgent > b:first-child { color: var(--urgent) }
+
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: calc(100vh - 80px) }
+.work { padding: 28px 40px 48px; max-width: 860px; width: 100%; margin: 0 auto; display: grid; gap: 28px; align-content: start }
+.hero { display: grid; gap: 14px; padding: 26px 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--side) }
+.hero h1 { font-size: 26px; line-height: 1.35 }
+.hero dl { display: grid; gap: 10px; margin: 0 }
+.hero dt { color: var(--mute); font-size: 13px }
+.hero dd { margin: 0; font-size: 16px }
+.hero .pri { min-height: 44px; padding: 0 22px }
+.themes { list-style: none; padding: 0; border-top: 1px solid var(--line) }
+.themes a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 11px 6px; border-bottom: 1px solid var(--line); text-decoration: none }
+.themes a:hover { background: var(--hov) }
+.themes b { font-size: 15px; font-weight: 600 }
+.themes span { grid-column: 1 / -1 }
+.hint { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center }
+.hint p { flex: 1 1 240px }
+.begin { display: flex; gap: 8px }
+.begin input { flex: 1; min-height: 46px; font-size: 16px }
+.begin button { min-height: 46px }
+
+.aside { padding: 24px 18px; border-left: 1px solid var(--line); background: var(--side); display: grid; gap: 22px; align-content: start }
+.aside section { display: grid; gap: 8px }
+.item { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); text-decoration: none }
+a.item:hover { background: var(--hov) }
+.item.urgent { border-color: var(--urgent); background: var(--urgentbg) }
+.alert { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--bad); border-radius: 12px; background: var(--badbg) }
+.alert h2 { color: var(--bad) }
+.alert textarea { width: 100%; min-height: 110px; padding: 8px }
+.calm { display: flex; gap: 8px; align-items: baseline; font-weight: 600 }
+.calm i { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none }
+.oneline { display: none }
+
+.tabs { display: none }
+.page { max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px; display: grid; gap: 14px }
+.back { color: var(--pri); text-decoration: none; justify-self: start; display: inline-flex; align-items: center; min-height: var(--h) }
+.page h1 { font-size: 22px; line-height: 1.4 }
+.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start }
+.doc { display: grid; gap: 18px }
+.doc h2 { font-size: 15px; color: var(--ink) }
+.doc ul { padding-left: 20px }
+.doc li { margin: 4px 0 }
+.doc li small { display: block }
+.doc ins { display: block; padding: 4px 10px; border-left: 3px solid var(--ok); background: var(--side); text-decoration: none }
+.owner { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center }
+.materials { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.chip { padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px }
+.next { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line) }
+.talk { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; position: sticky; top: 12px }
+.say { max-width: 88%; padding: 9px 14px; border-radius: 16px; background: var(--sel); justify-self: end }
+.talk form { display: flex; gap: 8px; align-items: end }
+.talk textarea { flex: 1; min-height: 60px; padding: 8px 12px; font-size: 16px; resize: vertical }
+.pages { display: none }
+.judge { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; align-items: start }
+.judge .list { display: grid; gap: 8px }
+.judge .item[aria-current] { outline: 2px solid var(--pri) }
+.detail { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 14px }
+.runs { display: grid; gap: 18px }
+.runs li { margin: 4px 0 }
+
+dialog { width: min(560px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink) }
+dialog::backdrop { background: #0008 }
+dialog form { display: grid; gap: 12px }
+dialog h2 { font-size: 17px; color: var(--ink) }
+dialog label { display: grid; gap: 4px }
+dialog label.check { display: flex; gap: 8px; align-items: center; min-height: var(--h) }
+dialog .check input { min-height: 18px; width: 18px; flex: none }
+dialog textarea { min-height: 130px; padding: 8px 10px }
+dialog fieldset { display: grid; gap: 4px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px }
+dialog table { width: 100%; border-collapse: collapse; font-size: 13px }
+dialog th, dialog td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere }
+.ng { color: var(--bad) }
+.warn { color: var(--urgent) }
+.toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 8px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); z-index: 5 }
+
+@media (max-width: 1023px) {
+  .home { grid-template-columns: minmax(0, 1fr) 260px }
+  .work { padding: 20px }
+  .split, .judge { grid-template-columns: minmax(0, 1fr) }
+  .judge.open .list { display: none }
+}
+@media (max-width: 639px) {
+  :root { --h: 44px }
+  body { padding-bottom: 60px }
+  header { padding: 0 10px; gap: 8px }
+  header .logo span, header .count span { display: none }
+  .modes a { padding: 0 10px }
+  .home { display: block; min-height: 0 }
+  .work { padding: 14px 14px 28px; gap: 22px }
+  .home .aside { display: none }
+  .oneline { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--side); text-decoration: none; font-size: 13px }
+  .oneline span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .oneline.urgent { background: var(--urgentbg) }
+  .oneline.urgent b { color: var(--urgent) }
+  .oneline.bad { background: var(--badbg) }
+  .oneline.bad b { color: var(--bad) }
+  .hero { padding: 18px 16px }
+  .hero h1 { font-size: 21px }
+  .hero .pri { width: 100% }
+  .band { flex-wrap: nowrap; padding: 4px 14px; font-size: 13px }
+  .band p { flex: 1 }
+  .band p span { display: none }
+  .tabs { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--side); border-top: 1px solid var(--line); z-index: 2 }
+  .tabs a { display: grid; place-items: center; min-height: 56px; text-decoration: none; font-size: 13px }
+  .tabs [aria-current] { color: var(--pri); font-weight: 700 }
+  .page { padding: 8px 14px 28px }
+  .pages { display: grid; grid-template-columns: 1fr 1fr }
+  .pages button { border-radius: 0 }
+  .pages [aria-pressed=true] { background: var(--sel); font-weight: 700 }
+  .split[data-page=doc] .talk, .split[data-page=talk] .doc { display: none }
+  .talk { position: static }
+}
+</style>
+</head>
+<body>
+<div class="mocknote">
+  <span>モックです。データはすべて見本です。</span>
+  <label>状態 <select id="state">
+    <option value="calm">順調なとき</option>
+    <option value="waiting">答えを待つものがあるとき</option>
+    <option value="alert">異常があるとき</option>
+    <option value="empty">何も無いとき</option>
+    <option value="first">はじめて使うとき</option>
+    <option value="stale">PC とつながらないとき</option>
+  </select></label>
+  <label>急ぎの見せ方 <select id="urgent">
+    <option value="b">案 B: 上の 1 行の帯（推奨）</option>
+    <option value="a">案 A: 右の列の中だけ</option>
+    <option value="c">案 C: 開いたときに止める</option>
+  </select></label>
+  <label>配色 <select id="color">
+    <option value="">端末に合わせる</option>
+    <option value="light">ライト</option>
+    <option value="dark">ダーク</option>
+  </select></label>
+</div>
+<header>
+  <a class="logo" href="#" aria-label="nd-factory"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="96" fill="#f9fafb"/><path fill="#2b2a27" d="M128 384V160l64 64v-64l64 64v-64h128v224z"/></svg><span>nd-factory</span></a>
+  <nav class="modes" aria-label="モード"><a href="#" aria-current="true">ミッション</a><a id="chat" href="../ui-v12/index.html">チャット</a></nav>
+  <a class="btn count" id="count" href="#judge"></a>
+  <button class="avatar" aria-label="アカウント" data-mock>O</button>
+</header>
+<div id="band"></div>
+<main id="main" tabindex="-1"></main>
+<nav class="tabs" id="tabs" aria-label="ミッションモードのフロント"></nav>
+<dialog id="dialog"></dialog>
+
+<script type="module">
+const $ = (selector) => document.querySelector(selector);
+const esc = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const params = new URLSearchParams(location.search);
+
+// ===== 見本のデータ。実在の組織・人・案件の名前を書かない =====
+const THEMES = [
+  {
+    id: 'inquiry', folder: 'support/inquiry', docs: ['現状の整理', '種類ごとの件数（11 月）'], sent: [],
+    suggest: ['最初は「請求書の再発行」だけにする', '件数が多く、答えが文書にある。間違えても担当者がすぐ直せる'],
+    name: '問い合わせの対応を、人が考える仕事だけにする', when: '昨日 18:20',
+    decided: '返事の下書きは AI、送るのは担当者、と分けた。',
+    next: 'どの種類の問い合わせから始めるかを、1 つに絞る。',
+    aim: '担当者が、同じ質問への返事でなく、製品を良くする提案に時間を使えるようにする。',
+    decisions: [
+      ['返事の下書きは AI、送るのは担当者にする', '誤った返事を出したときの影響が大きく、件数より信頼を優先する'],
+      ['まず社内で 1 か月試す', 'お客様に出す前に、直した所の傾向をつかむ'],
+    ],
+    open: ['どの種類の問い合わせから始めるか', '効果を何で見るか'],
+    talk: [['me', '最初に扱う種類を絞りたい。どう選べばよい？'], ['ai', '件数が多く、答えが文書に書いてあるものから始める案があります。「請求書の再発行」と「ログインできない」が当てはまります。どちらも、間違えたときに担当者がすぐ直せます。']],
+  },
+  {
+    id: 'roles', folder: 'team/roles', docs: ['今の担当の表'], sent: [], name: '来期のチームの役割分担', when: '3 日前', decided: 'レビューを 1 人に集めない。', next: '2 人目のレビュー担当に、何を任せるかを書き出す。',
+    aim: '1 人が休んでも、開発と問い合わせの対応が止まらないようにする。', decisions: [['レビューを 1 人に集めない', '待ちが週に 2 日分たまっていた']], open: ['2 人目に任せる範囲'], talk: [['ai', '今の担当と、止まった回数を並べた表があります。どこから見ますか？']],
+  },
+  {
+    id: 'shop', folder: 'shop/discount', docs: ['値引きの結果', '特典の案'], sent: [], name: 'ショップの値引きの考え方を見直す', when: '1 週間前', decided: '一律の値引きをやめる。', next: '続けて買う人への特典を 2 案に絞る。',
+    aim: '値引きに頼らず、続けて使う人を増やす。', decisions: [['一律の値引きをやめる', '新しい人は増えたが、2 回目の購入が増えなかった']], open: ['特典の形'], talk: [['ai', '特典の案が 4 つあります。費用と始めやすさで並べました。']],
+  },
+  {
+    id: 'plan', folder: 'plan/next-year', docs: ['去年の実績の表'], sent: [], name: '来年度の事業の計画', when: '2 週間前', decided: '柱を 3 つにする。', next: '1 つ目の柱の数字の根拠を集める。',
+    aim: '来年度に何をやり、何をやらないかを 1 枚で説明できるようにする。', decisions: [['柱を 3 つにする', '5 つでは人が足りない']], open: ['やめることの一覧'], talk: [['ai', '去年の計画と実績の差を、柱ごとに並べられます。']],
+  },
+];
+// ndf-home のリポジトリの中で、まだ theme.md の無いフォルダ。作り直さずに、そのまま出す
+let folders = [{ path: 'research/exhibition', docs: 4 }, { path: 'support/faq', docs: 7 }, { path: 'notes', docs: 12 }];
+const REPO = 'my-work';
+const REPOS = [
+  { name: 'my-work', readers: '読めるのはあなただけ', ok: true },
+  { name: 'team-notes', readers: 'ほかに 5 人が GitHub で読めます', ok: true },
+  { name: 'public-blog', readers: '公開されています。選べません', ok: false },
+];
+const PROJECTS = {
+  'web-app': 'acme チームの 5 人と、GitHub でこのリポジトリを読める人',
+  shop: 'acme チームの 5 人と、GitHub でこのリポジトリを読める人',
+  docs: 'だれでも読めます（公開のリポジトリです）',
+};
+// 急ぎ（urgent）= 期限がある、またはその答えが無いとプロジェクトのほかの作業も進まないもの
+const JUDGES = {
+  release: {
+    urgent: true, kind: 'リリースの確認', title: 'shop v2.1.0 を公開してよいか', stops: '答えるまで、shop の残り 4 件がすべて止まります', since: '25 分前', chat: 'ses=shop-dev&p=aprel',
+    body: ['含まれる変更は 6 件です。購入の流れの検査はすべて通りました。', '元に戻すときは、前の版を公開し直します（約 10 分）。'], options: ['却下', '承認して公開'],
+  },
+  merge: {
+    kind: '承認', title: 'web-app #101 ログイン後に元のページへ戻す変更を取り込んでよいか', stops: '止まるのは #101 だけです。ほかの作業は進みます', since: '8 分前', chat: 'ses=web-app-dev&p=ap101',
+    body: ['ログインの前に見ていたページへ戻るようになります。', '外のサイトの URL には戻しません。'], options: ['却下', '承認'],
+  },
+  order: {
+    kind: '質問', title: 'web-app #108 請求書の一覧の最初の並び順', stops: '止まるのは #108 だけです。ほかの作業は進みます', since: '12 分前', chat: 'ses=web-app-dev&p=q108',
+    body: ['Issue に並び順の指定がありません。', '推奨は「新しい順」です。ほかの一覧と同じ並びになります。'], options: ['古い順', '新しい順（推奨）'],
+  },
+};
+const ALERTS = {
+  fail: {
+    title: 'web-app #112 が、同じ失敗を 3 回くり返しています',
+    effect: '放っておくと、後ろの 3 件が始まりません。費用も 1 回ごとに約 $0.30 増えます。',
+    advice: 'オーガナイザーに原因を調べてもらう',
+    ask: '#112 のテストが同じ所で 3 回失敗しています。原因を調べて、直す案を 1 つに絞って教えてください。直すのは、私が答えてからにしてください。',
+    chat: 'ses=web-app-dev&p=112',
+  },
+};
+const RUNS = [
+  { name: 'web-app', ses: 'web-app-dev', rows: ['#112 検索の応答を速くする: 実装', '#115 通知に種別を付ける: レビュー', '#109 取り込みの再試行: テスト', '#104 検索条件を URL に残す: 実装'] },
+  { name: 'docs', ses: 'docs-dev', rows: ['#12 API の一覧を自動で作る: テスト', '#14 用語集を足す: 実装'] },
+];
+const STATES = {
+  calm: { judges: [], alerts: [], runs: 6, at: '12:04' },
+  waiting: { judges: ['release', 'merge', 'order'], alerts: [], runs: 6, at: '12:04' },
+  alert: { judges: ['merge'], alerts: ['fail'], runs: 5, at: '12:04' },
+  empty: { judges: [], alerts: [], runs: 0, at: '12:04' },
+  first: { judges: [], alerts: [], runs: 0, at: '12:04' },
+  stale: { judges: [], alerts: [], runs: null, at: '11:20' },
+};
+
+const stateName = params.get('state') in STATES ? params.get('state') : 'calm';
+const state = STATES[stateName];
+const urgentWay = ['a', 'b', 'c'].includes(params.get('urgent')) ? params.get('urgent') : 'b';
+const color = ['light', 'dark'].includes(params.get('color')) ? params.get('color') : '';
+let registered = stateName !== 'first';
+const themes = () => (registered ? THEMES : []);
+let hintShown = true;
+let asking = '';
+let page = 'doc';
+let materials = [];
+
+// ===== 部品 =====
+const chatUrl = (query) => `../ui-v12/index.html${query ? `?${query}` : ''}`;
+const urgentOnes = () => state.judges.filter((id) => JUDGES[id].urgent);
+const batchOnes = () => state.judges.filter((id) => !JUDGES[id].urgent);
+const waiting = () => state.judges.length + state.alerts.length;
+
+const judgeItem = (id, current) => {
+  const judge = JUDGES[id];
+  return `<a class="item ${judge.urgent ? 'urgent' : ''}" href="#judge/${id}" ${id === current ? 'aria-current="true"' : ''}><b>${judge.title}</b><small>${judge.stops}</small><small>${judge.kind} ・ ${judge.since}から</small></a>`;
+};
+const judgeGroups = (current) => [['急ぎ', urgentOnes()], ['まとめて答えればよいもの', batchOnes()]]
+  .filter(([, ids]) => ids.length > 0)
+  .map(([name, ids]) => `<h2>${name} ${ids.length} 件</h2>${ids.map((id) => judgeItem(id, current)).join('')}`).join('');
+
+const alertCard = (id) => {
+  const alert = ALERTS[id];
+  if (alert.done) return `<section class="item" role="status"><b>${alert.done}</b><small>直ると、ここから自動で消えます。</small></section>`;
+  const buttons = asking === id
+    ? `<label>頼む文（直してから送れます）<textarea id="ask">${alert.ask}</textarea></label><div class="acts"><button class="pri" data-alert="send">送る</button><button data-alert="cancel">キャンセル</button></div>`
+    : `<p><b>推奨:</b> ${alert.advice}</p><div class="acts"><button class="pri" data-alert="ask">調べてもらう</button><button data-alert="retry">続きから流す</button><button data-alert="ignore">正常として扱う</button></div>`;
+  return `<section class="alert" data-id="${id}"><h2>異常</h2><b>${alert.title}</b><p>${alert.effect}</p>${buttons}<a href="${chatUrl(alert.chat)}">会話の該当箇所を開く</a></section>`;
+};
+
+const runsLine = () => {
+  if (state.runs === null) return '';
+  if (state.runs === 0) return '<section><h2>任せているもの</h2><p>動いているものはありません。</p></section>';
+  return `<section><h2>任せているもの</h2><div class="acts"><span>順調 ${state.runs} 件</span><a class="btn link" href="#runs">進み具合を見る</a></div></section>`;
+};
+// 「任せて大丈夫」は、読めた値が新しく、待つものも異常も無いときだけ言い切る
+const calmLine = () => {
+  if (state.runs === null) return `<section><b>今の状態が分かりません</b><p>acme-mbp とつながっていません。最後に届いたのは ${state.at} です。</p><div class="acts"><button data-mock>もう一度つなぐ</button></div></section>`;
+  if (waiting() > 0) return `<small>最後に通信した時刻 ${state.at}</small>`;
+  return `<section><p class="calm"><i></i>今は任せて大丈夫です</p><small>最後に通信した時刻 ${state.at}</small></section>`;
+};
+const aside = () => `<aside class="aside" aria-label="判断と任せているもの">${state.alerts.map(alertCard).join('')}${state.judges.length ? `<section>${judgeGroups()}</section>` : ''}${waiting() ? '' : calmLine()}${runsLine()}${waiting() ? calmLine() : ''}</aside>`;
+
+// スマートフォンの上の 1 行。異常 → 急ぎ → 待つもの → 何も無い、の順に 1 つだけ出す
+const oneLine = () => {
+  const open = state.alerts.filter((id) => !ALERTS[id].done);
+  if (open.length) return `<a class="oneline bad" href="#judge"><b>異常</b><span>${ALERTS[open[0]].title}</span>開く ›</a>`;
+  const urgent = urgentOnes();
+  if (urgent.length) return urgentWay === 'b' ? '' : `<a class="oneline ${urgentWay === 'c' ? 'urgent' : ''}" href="#judge"><b>判断 ${state.judges.length} 件</b><span>急ぎ ${urgent.length} 件</span>開く ›</a>`;
+  if (state.judges.length) return `<a class="oneline" href="#judge"><b>判断 ${state.judges.length} 件</b><span>まとめて答えられます</span>開く ›</a>`;
+  if (state.runs === null) return `<a class="oneline" href="#judge"><b>今の状態が分かりません</b><span>最後 ${state.at}</span>開く ›</a>`;
+  return `<a class="oneline" href="#runs"><b>今は任せて大丈夫です</b><span>${state.at} に通信</span>›</a>`;
+};
+
+const hero = () => {
+  const [theme] = themes();
+  if (!theme) return `<section class="hero"><h1>ndf-home のリポジトリを選ぶ</h1><p>構想・計画・分析をためているリポジトリを選ぶと、次からここに続きが出ます。見えるのは、あなただけです。</p><div class="acts"><button class="pri" data-open="register">今あるリポジトリを選ぶ</button><button data-mock>GitHub で新しく作る</button></div></section>`;
+  return `<section class="hero" aria-label="前回の続き"><h2>前回の続き ・ ${theme.when}</h2><h1>${esc(theme.name)}</h1><dl><div><dt>前回決めたこと</dt><dd>${esc(theme.decided)}</dd></div><div><dt>次に考えること</dt><dd>${esc(theme.next)}</dd></div></dl><div class="acts"><a class="btn pri" href="#theme/${theme.id}">続きを開く</a></div></section>`;
+};
+const home = () => `${oneLine()}<div class="home"><div class="work">${hero()}${themes().length > 1 ? `<section><h2>ほかのテーマ</h2><ul class="themes">${themes().slice(1).map((t) => `<li><a href="#theme/${t.id}"><b>${esc(t.name)}</b><small>${t.when}</small><span class="mute">次: ${esc(t.next)}</span></a></li>`).join('')}</ul><a class="btn link" href="#themes">すべてのテーマとフォルダ</a></section>` : ''}${themes().length && hintShown ? '<section class="hint"><p><b>考える材料</b>　「来年度の事業の計画」が 2 週間進んでいません。去年の実績の表がそろいました。</p><a class="btn link" href="#theme/plan">開く</a><button class="link" id="hint">今は出さない</button></section>' : ''}${registered ? '<form class="begin" id="begin"><input name="text" aria-label="新しく考えはじめる" placeholder="新しく考えはじめる（例: 展示会で何を見せるか）"><button>始める</button></form>' : ''}</div>${aside()}</div>`;
+
+const themesPage = () => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>すべてのテーマ</h1>${ownerLine()}
+<section><h2>テーマ ${THEMES.length} 件</h2><ul class="themes">${THEMES.map((t) => `<li><a href="#theme/${t.id}"><b>${esc(t.name)}</b><small>${t.when}</small><span class="mute">次: ${esc(t.next)}</span></a></li>`).join('')}</ul></section>
+<section class="runs"><h2>まだテーマにしていないフォルダ ${folders.length} 件</h2><p class="mute">フォルダは今のまま使います。テーマにすると、そのフォルダに続きを書くファイル（theme.md）を 1 つ足します。</p>${folders.map((f) => `<div class="item"><b>${f.path}</b><small>文書 ${f.docs} 件</small><div class="acts"><button data-folder="${f.path}">テーマにする</button></div></div>`).join('')}</section></div>`;
+
+const ownerLine = () => '<p class="owner mute">見えるのは、あなただけです。<button class="link" data-open="where">どこに残るか</button></p>';
+const bubble = ([who, text]) => `<p ${who === 'me' ? 'class="say"' : ''}>${esc(text)}</p>`;
+const themePage = (theme) => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>${esc(theme.name)}</h1>${ownerLine()}
+<div class="pages" role="group" aria-label="表示"><button data-page="doc" aria-pressed="${page === 'doc'}">文書</button><button data-page="talk" aria-pressed="${page === 'talk'}">相談</button></div>
+<div class="split" data-page="${page}"><article class="doc" aria-label="文書">
+<section><h2>ねらい</h2><p>${esc(theme.aim)}</p></section>
+<section><h2>決めたことと理由</h2>${theme.decisions.length ? `<ul>${theme.decisions.map(([what, why]) => `<li>${esc(what)}<small>理由: ${esc(why)}</small></li>`).join('')}</ul>` : '<p class="mute">まだありません。</p>'}</section>
+<section><h2>まだ決めていないこと</h2><ul>${theme.open.map((text) => `<li>${esc(text)}</li>`).join('')}</ul></section>
+<section><h2>次に考えること</h2><p>${esc(theme.next)}</p></section>
+<section><h2>このテーマの文書</h2>${theme.docs.length ? `<ul>${theme.docs.map((name) => `<li>${esc(name)}</li>`).join('')}</ul>` : '<p class="mute">まだありません。</p>'}</section>
+${theme.sent.length ? `<section><h2>渡したもの</h2><ul>${theme.sent.map((text) => `<li>${esc(text)}</li>`).join('')}</ul></section>` : ''}
+<section class="next"><h2>この文書から進める</h2><div class="acts"><button data-out="project">新しいプロジェクトにする</button><button data-out="tell">既存のプロジェクトへ伝える</button><button data-out="slides">説明の資料にする</button></div></section>
+</article><section class="talk" aria-label="AI との相談"><h2>AI との相談</h2>${theme.talk.map(bubble).join('')}
+${theme.draft ? `<div class="item doc"><b>文書に書く前に、足す所を読んでください</b><ins>${esc(theme.draft[0])}<small>理由: ${esc(theme.draft[1])}</small></ins><div class="acts"><button class="pri" id="decide">文書に書く</button><button id="undecide">まだ決めない</button></div></div>` : ''}
+<div class="materials"><button data-open="material">材料を足す</button>${materials.map((name) => `<span class="chip">${name} の Issue・進み・文書</span>`).join('')}</div>
+<form id="say"><textarea name="text" aria-label="相談する" placeholder="相談する"></textarea><button class="pri">送る</button></form></section></div></div>`;
+
+const judgePage = (id) => {
+  const chosen = state.judges.includes(id) ? id : '';
+  const judge = JUDGES[chosen];
+  const list = `${state.alerts.map(alertCard).join('')}${judgeGroups(chosen)}${waiting() ? '' : calmLine()}`;
+  const detail = judge
+    ? `<section class="detail"><small>${judge.kind} ・ ${judge.since}から</small><h1>${judge.title}</h1>${judge.body.map((text) => `<p>${text}</p>`).join('')}<p><b>${judge.stops}</b></p><div class="acts">${judge.options.map((name, i) => `<button class="${i ? 'pri' : ''}" data-answer="${chosen}">${name}</button>`).join('')}</div><a href="${chatUrl(judge.chat)}">会話の該当箇所を開く</a></section>`
+    : state.judges.length ? '<p class="mute">左から 1 件選ぶと、判断の材料が出ます。</p>' : '';
+  return `<div class="page"><a class="back" href="#${chosen && innerWidth < 1024 ? 'judge' : ''}">‹ ${chosen && innerWidth < 1024 ? '判断の一覧' : 'ndf-home'}</a><h1 ${chosen ? 'hidden' : ''}>判断を待つもの</h1><div class="judge ${chosen ? 'open' : ''}"><div class="list">${list}</div>${detail}</div></div>`;
+};
+const runsPage = () => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>任せているもの</h1>${state.runs
+  ? `<p>順調 ${state.runs} 件 ・ 最後に通信した時刻 ${state.at}</p><div class="runs">${RUNS.map((run) => {
+    const rows = state.alerts.length ? run.rows.filter((row) => !row.startsWith('#112')) : run.rows;
+    return `<section><h2>${run.name} ・ ${rows.length} 件</h2><ul>${rows.map((row) => `<li>${row}</li>`).join('')}</ul><a class="btn" href="${chatUrl(`ses=${run.ses}&p=queue`)}">進捗を開く</a></section>`;
+  }).join('')}</div>`
+  : calmLine()}</div>`;
+
+// ===== 描く =====
+const currentTheme = () => THEMES.find((theme) => location.hash === `#theme/${theme.id}`);
+const draw = () => {
+  const [name, id] = location.hash.slice(1).split('/');
+  const theme = currentTheme();
+  const onJudge = name === 'judge';
+  $('#main').innerHTML = theme ? themePage(theme) : onJudge ? judgePage(id) : name === 'runs' ? runsPage() : name === 'themes' ? themesPage() : home();
+  const [urgent] = urgentOnes();
+  $('#band').innerHTML = urgent && urgentWay === 'b' && !onJudge
+    ? `<div class="band" role="status"><p><b>急ぎ</b>　${JUDGES[urgent].title}<span>。${JUDGES[urgent].stops}。</span></p><a class="btn pri" href="#judge/${urgent}">答える</a></div>` : '';
+  const count = waiting();
+  $('#count').innerHTML = `<span>判断を待つもの</span>${state.runs === null ? '<b>?</b>' : `<b>${count}</b>`}`;
+  $('#count').setAttribute('aria-label', state.runs === null ? '判断を待つもの。件数は分かりません' : `判断を待つもの ${count} 件`);
+  $('#tabs').innerHTML = [['', 'ndf-home'], ['judge', `判断${count ? ` ${count}` : ''}`], ['runs', '任せているもの']]
+    .map(([hash, label]) => `<a href="#${hash}" ${(theme ? '' : name) === hash ? 'aria-current="page"' : ''}>${label}</a>`).join('');
+  // チャットモードへ移っても、見ていたテーマの会話を開く。戻るときは sessionStorage の場所へ戻る
+  $('#chat').href = chatUrl(theme ? `theme=${encodeURIComponent(theme.name)}` : '');
+  sessionStorage.setItem('mission', location.search + location.hash);
+};
+const toast = (text) => {
+  $('.toast')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${esc(text)}</div>`);
+  setTimeout(() => $('.toast')?.remove(), 2400);
+};
+
+// ===== ダイアログ。外へ渡すのは、人が読んだ文だけ =====
+const showDialog = (html) => { $('#dialog').innerHTML = html; if (!$('#dialog').open) $('#dialog').showModal(); };
+const DIALOGS = {
+  register: () => `<form id="register"><h2>ndf-home のリポジトリを選ぶ</h2><fieldset><legend>リポジトリ</legend>${REPOS.map((repo) => `<label class="check"><input type="radio" name="repo" value="${repo.name}" required ${repo.ok ? '' : 'disabled'}><span>${repo.name}<br><small>${repo.readers}</small></span></label>`).join('')}</fieldset><p>あなた 1 人だけのチームを作り、そこに置きます。このチームには、人を招待できません。</p><p class="mute">相談の会話は、サーバーに 7 日残ります。nd-factory を設置した AWS の管理者は、技術的には読めます。</p><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">このリポジトリにする</button></div></form>`,
+  where: () => `<form method="dialog"><h2>どこに、いつまで残るか</h2><table><thead><tr><th>もの</th><th>場所</th><th>いつまで</th></tr></thead><tbody><tr><td>文書</td><td>GitHub の ${REPO}</td><td>あなたが消すまで</td></tr><tr><td>相談の会話</td><td>nd-factory のサーバー</td><td>最後のやり取りから 7 日</td></tr><tr><td>相談の作業場所</td><td>あなたのマシン</td><td>相談を削除するまで</td></tr><tr><td>読むための写し</td><td>この端末（暗号化）</td><td>14 日</td></tr></tbody></table><p class="mute">nd-factory のほかの利用者には、名前も件数も見えません。GitHub で ${REPO} を読める人・設置した AWS の管理者・Claude の提供元には、それぞれの場所の分が渡ります。</p><div class="acts"><button class="pri">閉じる</button></div></form>`,
+  material: () => `<form id="material"><h2>材料を足す</h2><p>選んだプロジェクトの Issue・進み・文書を、この相談で読めるようにします。相手のプロジェクトには何も書きません。</p><fieldset><legend>プロジェクト</legend>${Object.keys(PROJECTS).map((name) => `<label class="check"><input type="checkbox" name="project" value="${name}" ${materials.includes(name) ? 'checked' : ''}>${name}</label>`).join('')}</fieldset><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">読めるようにする</button></div></form>`,
+};
+const projectOptions = () => Object.keys(PROJECTS).map((name) => `<option>${name}</option>`).join('');
+const OUTS = {
+  project: {
+    title: '新しいプロジェクトにする', button: 'プロジェクトを作り、Issue を作る', text: '最初の Issue の文',
+    fields: '<label>プロジェクトの名前<input name="name" required maxlength="40" placeholder="例: inquiry-draft"></label><label>作るチーム<select name="team"><option>acme</option><option>ops-lab</option></select></label><label>リポジトリ<select name="repo"><option>inquiry-draft</option></select></label>',
+    readers: () => '作るチームの人と、GitHub でこのリポジトリを読める人',
+    done: (data) => [`プロジェクト ${data.get('name')} と Issue #1 を作りました`, `今日: プロジェクト ${data.get('name')} と Issue #1`],
+  },
+  tell: {
+    title: '既存のプロジェクトへ伝える', button: 'Issue を作る', text: 'Issue の文',
+    fields: `<label>伝える先<select name="to">${projectOptions()}</select></label><label class="check"><input type="checkbox" name="mvv">方針（MVV）の見直しも頼む</label>`,
+    readers: (data) => PROJECTS[data.get('to')],
+    done: (data) => [`${data.get('to')} に Issue #120 を作りました。進める順は、そのキューが決めます`, `今日: ${data.get('to')} の Issue #120${data.get('mvv') ? '（方針の見直しの Issue #121 を先に進めます）' : ''}`],
+  },
+  slides: {
+    title: '説明の資料にする', button: '資料の案を作る', text: '資料に入れること',
+    fields: '<label>読む人<select name="reader"><option>チームの人</option><option>経営の会議</option><option>お客様</option></select></label>',
+    readers: () => '案を見られるのは、あなただけです。人へ渡すのは、あなたが行います',
+    done: (data) => ['資料の案を、このテーマの文書に足しました', '', `説明の資料の案（${data.get('reader')}向け）`],
+  },
+};
+// 機械で見つけるもの。stop は渡せない。look は人が読んで決める
+const inspect = (text) => ({
+  stop: [REPO, ...THEMES.flatMap(({ folder }) => folder ?? [])].filter((word) => text.includes(word)),
+  look: text.match(/[0-9,.]+ ?(万円|億円|円|%)|\S{1,8}さん|\S+@\S+/g) ?? [],
+});
+const checkOut = () => {
+  const form = $('#out');
+  const data = new FormData(form);
+  const { stop, look } = inspect(data.get('text'));
+  $('#readers').textContent = OUTS[form.dataset.kind].readers(data);
+  $('#found').innerHTML = `${stop.length ? `<p class="ng"><b>渡せません。</b>ndf-home のリポジトリの名前か場所が入っています: ${stop.map(esc).join('、')}</p>` : ''}${look.length ? `<p class="warn"><b>人に見せてよいか、読んでください:</b> ${look.map(esc).join('、')}</p>` : ''}`;
+  form.querySelector('.pri').disabled = stop.length > 0;
+};
+const openOut = (kind) => {
+  const out = OUTS[kind];
+  const theme = currentTheme();
+  const text = `${theme.aim}\n\n決めたこと:\n${theme.decisions.map(([what]) => `- ${what}`).join('\n')}`;
+  showDialog(`<form id="out" data-kind="${kind}"><h2>${out.title}</h2>${out.fields}<label>${out.text}<textarea name="text" required>${esc(text)}</textarea></label><p>読める人: <b id="readers"></b></p><div id="found" role="status"></div><p class="mute">渡すのは上の文だけです。このテーマの文書と相談は、相手から見えません。</p><label class="check"><input type="checkbox" id="read" required>人に見せてはいけないことが無いか、読みました</label><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">${out.button}</button></div></form>`);
+  checkOut();
+};
+
+// ===== 操作 =====
+const ALERT_ACTIONS = {
+  ask: (id) => { asking = id; },
+  cancel: () => { asking = ''; },
+  send: (id) => { asking = ''; ALERTS[id].done = '#112 の調査を頼みました'; },
+  retry: (id) => { ALERTS[id].done = '#112 を続きから流しました'; },
+  ignore: (id) => { ALERTS[id].done = '#112 を正常として扱います。同じ異常は出しません'; },
+};
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { alert, answer, out, page: to, open, folder } = button.dataset;
+  if (alert) { ALERT_ACTIONS[alert](button.closest('[data-id]').dataset.id); draw(); }
+  if (answer) {
+    state.judges = state.judges.filter((id) => id !== answer);
+    toast('答えを送りました');
+    location.hash = state.judges.length ? `judge/${state.judges[0]}` : 'judge';
+    draw();
+  }
+  if (out) openOut(out);
+  if (open) showDialog(DIALOGS[open]());
+  if (folder) {
+    folders = folders.filter(({ path }) => path !== folder);
+    startTheme({ name: folder, folder, docs: ['フォルダにある文書'], talk: [['ai', 'フォルダの文書を読み、続きの案を作りました。ねらいは「展示会で、使う場面を 1 つ見せる」でよいですか？']] });
+  }
+  if (to) { page = to; draw(); }
+  if (button.id === 'close') $('#dialog').close();
+  if (button.id === 'hint') { hintShown = false; draw(); }
+  if (button.id === 'decide' || button.id === 'undecide') {
+    const theme = currentTheme();
+    if (button.id === 'decide') { theme.decisions.unshift(theme.draft); page = 'doc'; toast('文書に書きました'); }
+    delete theme.draft;
+    draw();
+  }
+  if ('mock' in button.dataset) toast('このボタンは、モックでは動きません');
+});
+const startTheme = (fields) => {
+  const theme = { id: `new-${THEMES.length}`, when: '今', decided: 'まだありません。', next: 'ねらいを 1 文で書く。', aim: 'まだ書いていません。', decisions: [], open: ['ねらい'], talk: [['ai', 'だれの、どんな困りごとを減らしたいですか？ 思いつくままで構いません。']], docs: [], sent: [], ...fields };
+  THEMES.unshift(theme);
+  page = 'talk';
+  location.hash = `theme/${theme.id}`;
+};
+// 文を直したら、前に付けた「読みました」を外す。読んだ文と渡す文を同じにする
+document.addEventListener('input', (event) => {
+  if (!event.target.closest('#out') || event.target.id === 'read') return;
+  $('#read').checked = false;
+  checkOut();
+});
+const SUBMITS = {
+  out: (data, form) => {
+    const theme = currentTheme();
+    const [message, sent, doc] = OUTS[form.dataset.kind].done(data);
+    if (sent) theme.sent.unshift(sent);
+    if (doc) theme.docs.unshift(doc);
+    page = 'doc';
+    toast(message);
+  },
+  register: (data) => { registered = true; toast(`${data.get('repo')} を、ndf-home のリポジトリにしました`); },
+  material: (data) => { materials = data.getAll('project'); },
+};
+document.addEventListener('submit', (event) => {
+  if (event.target.method === 'dialog') return;
+  event.preventDefault();
+  const { id } = event.target;
+  const data = new FormData(event.target);
+  const text = data.get('text')?.trim();
+  if (SUBMITS[id]) { SUBMITS[id](data, event.target); $('#dialog').close(); draw(); return; }
+  if (!text) return;
+  if (id === 'begin') startTheme({ name: text });
+  if (id === 'say') {
+    const theme = currentTheme();
+    theme.talk.push(['me', text], ['ai', '（モックの返事です）決めたことの案を作りました。下で読んでください。']);
+    theme.draft = theme.suggest ?? [text, '相談の中で決めた'];
+    draw();
+  }
+});
+for (const [id, value] of [['state', stateName], ['urgent', urgentWay], ['color', color]]) {
+  $(`#${id}`).value = value;
+  $(`#${id}`).addEventListener('change', (event) => {
+    params.set(id, event.target.value);
+    location.search = params;
+  });
+}
+if (color) document.documentElement.dataset.theme = color;
+addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
+draw();
+if (urgentWay === 'c' && urgentOnes().length && !location.hash) {
+  const [id] = urgentOnes();
+  $('#dialog').innerHTML = `<form method="dialog" class="stop"><h2>急ぎの判断があります</h2><p>${JUDGES[id].title}。${JUDGES[id].stops}。</p><div class="acts"><button type="button" id="close">あとで</button><a class="btn pri" href="#judge/${id}">答える</a></div></form>`;
+  $('#dialog').showModal();
+  addEventListener('hashchange', () => $('#dialog').close(), { once: true });
+}
+</script>
+</body>
+</html>

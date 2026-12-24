@@ -35,9 +35,9 @@ export type KeyRow = {
 
 type SnapshotRow = Sealed & { id: string; kind: string; receivedAt: number; projectTags: string[] };
 export type OutboxRow = Sealed & { answerTag: string; targetTag: string; kind: "queued" | "confirm"; projectTag?: string };
-// 保留の件の行。direct は画面から直に送った書き込みの「送信中」の記録（#28 の direct-records.ts）で、送る列には戻さない
+// 保留の件の行。direct はフロントから直に送った書き込みの「送信中」の記録（#28 の direct-records.ts）で、送る列には戻さない
 export type HeldRow = Omit<OutboxRow, "kind"> & { kind: OutboxRow["kind"] | "direct"; holdReason: HoldReason };
-// form_version はキャッシュの形の版（login-store.ts）。前の版の画面の行は持たない
+// form_version はキャッシュの形の版（login-store.ts）。前の版のフロントの行は持たない
 type LoginRow = Sealed & { id: "login"; userTag: string; fingerprintTag: string; form_version?: number };
 type PendingRow = Sealed & { id: "signout-proof" | "unlink-item"; fingerprintTag: string };
 type WaitRow = Sealed & { id: "retry" | "api-time" };
@@ -83,6 +83,16 @@ export async function openDeviceDb(o: { onClosed: () => void }): Promise<DeviceD
     o.onClosed();
   });
   return db;
+}
+
+/** 端末のデータベースを開いて `fn` に渡し、終わりに閉じる */
+export async function withDeviceDb<T>(openDb: () => Promise<DeviceDb>, fn: (db: DeviceDb) => Promise<T>): Promise<T> {
+  const db = await openDb();
+  try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
 }
 
 export async function readOwner(db: DeviceDb): Promise<KeyRow | null> {

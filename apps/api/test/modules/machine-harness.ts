@@ -9,10 +9,12 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
+import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
 // エンドポイント machine と WebSocket の $connect のテストが共有する道具。端末キーの代わりに WebCrypto の P-256 のキーを作り、本物の proof を組む。
@@ -20,10 +22,11 @@ import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/
 
 export const NOW = Date.parse("2026-12-11T03:04:05.000Z");
 export const API_URL = "https://api.example.com";
+const WEB_ORIGIN = "https://nd.example.com";
 export const SOCKET_URL = "wss://ws.example.com/prod";
 export const HEARTBEAT_PATH = "/v1/machine/heartbeats/create";
 export const INCARNATION = "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c";
-export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.2.0" };
+export const LIMITS = { maxStoredBytes: 1_073_741_824, maxRequestsPerMinute: 120, maxMachinesPerUser: 10, minRuntimeVersion: "0.3.0" };
 
 const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
 export const OWNER = id("usr", 1);
@@ -67,6 +70,8 @@ export function fakeConnections(): FakeConnections {
 
 export type Env = {
   readonly table: FakeTable;
+  // 人の操作を受ける api-fn の Db。deps.db と同じ表を、権限で絞らずに触る
+  readonly userDb: Db;
   readonly deps: MachineEndpointDeps;
   readonly localDeps: LocalDeps;
   readonly connections: FakeConnections;
@@ -97,8 +102,9 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
   };
 }
 
+// 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS> } = {}): Promise<Env> {
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps>; logSink?: (line: string) => void } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
@@ -124,14 +130,17 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     downloads: null,
     apiUrl: API_URL,
     responseChain: null,
+    release: null,
     connections,
-    db,
+    db: grantedDb(db),
     clock: createClock(() => clock.ms),
-    logFor: (context) => createLogger(context, () => {}),
+    featureFlags: featureFlagsOf(grantedDb(db), createClock(() => clock.ms), createLogger({ request_id: "-", fn: "test", endpoint: "machine" }, () => {})),
+    logFor: (context) => createLogger(context, over.logSink ?? (() => {})),
     socketUrl: SOCKET_URL,
+    webOrigin: WEB_ORIGIN,
   };
-  const localDeps: LocalDeps = { connections };
-  const built: Env = { table, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };
+  const localDeps: LocalDeps = { connections, ...over.local };
+  const built: Env = { table, userDb: db, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github: null })), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;
 }
@@ -148,6 +157,8 @@ export type SendOptions = {
   readonly nonce?: string | null;
   readonly jti?: string;
   readonly version?: string | null;
+  // 使える機能の知らせ。省くと知らせない（0.x の nd ランタイム）
+  readonly features?: string;
   readonly proof?: boolean;
   readonly iat?: number;
 };
@@ -163,7 +174,8 @@ export async function send(e: Env, options: SendOptions = {}): Promise<HttpRespo
   const requestNonce = `request-nonce-${(counter += 1)}`;
   const key = options.key ?? e.key;
   const headers: Record<string, string> = { "nd-request-nonce": requestNonce };
-  if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.2.0";
+  if (options.version !== null) headers["nd-runtime-version"] = options.version ?? "0.3.0";
+  if (options.features !== undefined) headers["nd-runtime-features"] = options.features;
   if (token !== null) headers["authorization"] = `Bearer ${token}`;
   if (options.proof !== false && token !== null) {
     headers["dpop"] = await createDpopProof(

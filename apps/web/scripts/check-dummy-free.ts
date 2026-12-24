@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 本番の成果物にダミーが入っていないことを、モジュールの一覧・残った書き出し・目印の 3 つで検査する
+// 本番の成果物にダミーが入っていないことを、モジュールの一覧・残った書き出し・目印・操作の見本の値の 4 つで検査する
 
 export type ModuleEntry = { id: string; renderedExports: string[] };
 
@@ -15,7 +15,25 @@ export const MODULE_LIST = resolve(fileURLToPath(new URL("../../../node_modules/
 export const SW_MODULE_LIST = resolve(fileURLToPath(new URL("../../../node_modules/.cache/nd-web/sw-modules.json", import.meta.url)));
 const DIST = resolve(fileURLToPath(new URL("../dist", import.meta.url)));
 
-export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; text: string }[]): string[] {
+// 操作の見本（examples）の文字列のうち、形に特徴のあるもの（空白・/・#・: を含む。日時・リポジトリ・課題・URL・文など）。
+// 列挙の値や短い語は本番のコードと翻訳の文にも現れるので、照らさない
+export function sampleValues(examples: readonly unknown[]): string[] {
+  const values = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (/[\s/#:]/.test(value)) values.add(value);
+    } else if (typeof value === "object" && value !== null) {
+      Object.values(value).forEach(walk);
+    }
+  };
+  examples.forEach(walk);
+  return [...values];
+}
+
+// 文字列のリテラルの全体として現れるかで照らす（部分の一致では、本番の文の一部に当たる）
+const QUOTES = ['"', "'", "`"];
+
+export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; text: string }[], samples: readonly string[] = []): string[] {
   // 一覧が空のときは、プラグインが働いていないので通さない
   if (modules.length === 0) return ["モジュールの一覧が空である"];
   const leaks: string[] = [];
@@ -28,6 +46,8 @@ export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; te
   }
   for (const file of files) {
     if (file.text.includes(MARK)) leaks.push(`目印 ${MARK} が成果物にある: ${file.path}`);
+    const found = samples.filter((value) => QUOTES.some((q) => file.text.includes(`${q}${value}${q}`)));
+    if (found.length > 0) leaks.push(`操作の見本の値が成果物にある: ${file.path}: ${found.slice(0, 5).map((v) => JSON.stringify(v)).join(", ")}`);
   }
   return leaks;
 }
@@ -45,7 +65,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .filter((e) => e.isFile())
         .map(async (e) => ({ path: join(e.parentPath, e.name), text: await readFile(join(e.parentPath, e.name), "utf8") })),
     );
-    const leaks = findDummyLeaks(modules, files);
+    const { OPERATIONS } = await import("@nd-factory/contracts/operations");
+    const leaks = findDummyLeaks(modules, files, sampleValues(OPERATIONS.map((op) => op.examples)));
     if (leaks.length > 0) throw new Error(leaks.join("\n"));
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

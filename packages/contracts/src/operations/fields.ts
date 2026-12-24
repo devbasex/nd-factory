@@ -13,3 +13,6 @@ export const optionalReason = z.string().min(1).max(10_000).optional();
 
 // 任意の理由だけを持つ入力欄
 export const REASON_FIELDS = z.strictObject({ reason: optionalReason });
+
+// 1 人だけのチームに、人を招くか、プロジェクトを移そうとした（I37）
+export const TEAM_SOLO = { code: "team_solo", status: 409, when: "always" } as const;

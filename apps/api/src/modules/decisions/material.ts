@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -21,6 +21,22 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
+/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠 */
+function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined): E {
+  const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000, cleanText).text);
+  const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+  return {
+    ...e,
+    ref: fitted(e.ref, 500, cleanText).text,
+    command: orNull(e.command),
+    note: orNull(e.note),
+    url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
+    excerpt,
+    clipped: e.clipped || clipped,
+    redacted: e.redacted || e.excerpt !== before,
+  };
+}
+
 /** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
 function cleanAsk(raw: AskMaterial): AskMaterial {
   const line = (text: string): string => fitted(text, 2_000, cleanText).text;
@@ -32,24 +48,63 @@ function cleanAsk(raw: AskMaterial): AskMaterial {
     question: line(ask.question),
     blocked: line(ask.blocked),
     findings: ask.findings.map(line),
-    evidence: ask.evidence.map((e, i) => {
-      const before = raw.evidence[i]?.excerpt;
-      const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
-      return {
-        ...e,
-        ref: fitted(e.ref, 500, cleanText).text,
-        command: orNull(e.command),
-        note: orNull(e.note),
-        url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
-        excerpt,
-        clipped: e.clipped || clipped,
-        redacted: e.redacted || e.excerpt !== before,
-      };
-    }),
+    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
     options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
     recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
     changes_if: orNull(ask.changes_if),
     reversible: orNull(ask.reversible),
+  };
+}
+
+/** 読む資料の中身の掃除（#1506）。題とパスの URL を条件で替える（伏せ字は資料の全体に通してある） */
+function cleanContent(content: RelayContent): RelayContent {
+  if (content.kind === "file" || content.kind === "unavailable") return content;
+  const title = fitted(content.title, PULL_TITLE_MAX, cleanText).text;
+  if (content.kind === "issue") return { ...content, title };
+  const files = content.changes.files.map((file) => ({ ...file, path: fitted(file.path, RELAY_PATH_MAX, cleanText).text }));
+  return { ...content, title, changes: { ...content.changes, files } };
+}
+
+/** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、URL を条件で替える。根拠は判断資料と同じく掃除する */
+export function cleanRelay(raw: RelayMaterial): RelayMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const label = (text: string): string => fitted(text, 200, cleanText).text;
+  const relay = redact(raw) as RelayMaterial;
+  const { decide, points, summary, no_mock } = relay;
+  return {
+    ...relay,
+    title: fitted(relay.title, RELAY_TITLE_MAX, cleanText).text,
+    ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX, cleanText).text }),
+    ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX, cleanText).text) }),
+    ...(summary === undefined ? {} : { summary: fitted(summary, RELAY_SUMMARY_MAX, cleanText).text }),
+    ...(no_mock === undefined ? {} : { no_mock: fitted(no_mock, RELAY_DOCUMENT_NOTE_MAX, cleanText).text }),
+    options: relay.options.map((o) => ({ ...o, label: label(o.label), description: line(o.description) })),
+    recommendation: { option: label(relay.recommendation.option), reason: line(relay.recommendation.reason) },
+    evidence: relay.evidence.map((e, i) => {
+      const cleaned = cleanEvidence(e, raw.evidence[i]?.excerpt);
+      return {
+        ...cleaned,
+        ...(e.title === undefined ? {} : { title: fitted(e.title, RELAY_DOCUMENT_TITLE_MAX, cleanText).text }),
+        ...(e.content === undefined ? {} : { content: cleanContent(e.content) }),
+      };
+    }),
+  };
+}
+
+/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、URL を条件で替える */
+function cleanVerify(raw: VerifyMaterial): VerifyMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const v = redact(raw) as VerifyMaterial;
+  return {
+    ...v,
+    title: line(v.title),
+    target: { ref: v.target.ref, title: line(v.target.title), version: line(v.target.version) },
+    purpose: line(v.purpose),
+    why_you: line(v.why_you),
+    cost: line(v.cost),
+    preparation: line(v.preparation),
+    steps: v.steps.map((s) => ({ open: line(s.open), do: line(s.do), expect: line(s.expect) })),
+    rollback: line(v.rollback),
   };
 }
 
@@ -60,7 +115,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const line = (text: string): string => plain(text, 2_000);
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
   const { design_review: review, merge, behavior_change, impact, criteria, ci, review: diffReview, unverified, rollback, change_size, user_impact, included_pulls, level_reason } = material;
-  // 無い項目は無いまま残す（画面は「この NDF は知らせない」と出す）。無し・取れなかったは、その文だけを掃除する
+  // 無い項目は無いまま残す（フロントは「この NDF は知らせない」と出す）。無し・取れなかったは、その文だけを掃除する
   const told = <K extends string, T extends { readonly state: "known" | "none" | "unavailable" }>(name: K, value: T | undefined, known: (value: Extract<T, { state: "known" }>) => Extract<T, { state: "known" }>): Partial<Record<K, T>> => {
     if (value === undefined) return {};
     const explained = value as { readonly detail?: string; readonly reason?: string };
@@ -93,6 +148,10 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
             risks: merge.risks.map(line),
             reask: orNull(merge.reask),
           },
+    ...(material.version === undefined ? {} : { version: plain(material.version, 64) }),
+    ...(material.on_github === undefined ? {} : { on_github: line(material.on_github) }),
+    ...(material.recommendation === undefined ? {} : { recommendation: line(material.recommendation) }),
+    ...(material.confirmations === undefined ? {} : { confirmations: line(material.confirmations) }),
     ...told("behavior_change", behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
     ...told("impact", impact, (v) => ({ ...v, changed: v.changed.map(line), api: area(v.api), data: area(v.data), config: area(v.config) })),
     ...told("criteria", criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),
@@ -106,22 +165,29 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
     ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
+    ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
     truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
   };
 }
 
-/** 資料を gzip で縮め、1 行の上限に収まる切れ端にする */
-export function materialParts(approvalId: string, material: ApprovalMaterial): Omit<MaterialPartRow, "incarnation" | "schema_version">[] {
+/** 資料を gzip で縮め、1 行の上限に収まる切れ端にする。first は最初の切れ端の番号（取り次ぎの資料は RELAY_PART_FIRST から） */
+export function materialParts(approvalId: string, material: ApprovalMaterial | RelayMaterial, first = 0): Omit<MaterialPartRow, "incarnation" | "schema_version">[] {
   const bytes = gzipSync(JSON.stringify(material));
   return Array.from({ length: Math.ceil(bytes.length / MATERIAL_PART_BYTES) }, (_, part) => ({
     approval_id: approvalId,
-    part,
+    part: first + part,
     body: new Uint8Array(bytes.subarray(part * MATERIAL_PART_BYTES, (part + 1) * MATERIAL_PART_BYTES)),
   }));
 }
 
-export async function readMaterial(db: Db, approvalId: string): Promise<ApprovalMaterial> {
-  const parts = await loadAll<MaterialPartRow>(db, materialPartCodec, `APPROVAL#${approvalId}`, "MATERIAL#", "decisions");
-  return approvalMaterial.parse(JSON.parse(gunzipSync(Buffer.concat(parts.map((p) => p.row.body))).toString("utf8")));
+/** 切れ端のうち、承認資料のもの（relay が偽）か、取り次ぎの資料のもの（relay が真）をつないで読む */
+async function readParts(db: Db, approvalId: string, relay: boolean): Promise<unknown> {
+  const parts = (await loadAll<MaterialPartRow>(db, materialPartCodec, `APPROVAL#${approvalId}`, "MATERIAL#", "decisions")).filter((p) => p.row.part >= RELAY_PART_FIRST === relay);
+  return JSON.parse(gunzipSync(Buffer.concat(parts.map((p) => p.row.body))).toString("utf8"));
 }
+
+export const readMaterial = async (db: Db, approvalId: string): Promise<ApprovalMaterial> => approvalMaterial.parse(await readParts(db, approvalId, false));
+
+/** オーガナイザーが人へ出すときに付けた取り次ぎの資料（#1385） */
+export const readRelay = async (db: Db, approvalId: string): Promise<RelayMaterial> => relayMaterial.parse(await readParts(db, approvalId, true));

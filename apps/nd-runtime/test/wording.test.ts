@@ -4,7 +4,7 @@ import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 
 // 利用者のターミナルに文を出すファイル（#690）。文の正本はコードの中の文字列なので、コメントを除いた文字列を読む
-const FILES = ["setup.ts", "install.ts", "register.ts", "keys.ts", "status.ts", "hook.ts", "main.ts", "run.ts"];
+const FILES = ["setup.ts", "install.ts", "register.ts", "keys.ts", "status.ts", "hook.ts", "hook-settings.ts", "main.ts", "run.ts", "run/link.ts", "dev-containers.ts", "shared-documents.ts", "nd-browser.ts"];
 
 /** 正規表現の終わりの次の位置。文字の集まり（[…]）の中の / は終わりにしない */
 function regexEnd(code: string, start: number): number {

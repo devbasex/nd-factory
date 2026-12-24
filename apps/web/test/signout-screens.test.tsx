@@ -12,7 +12,7 @@ import { SIGNOUT_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { closedWhileChecking, installLocks, ok, ORIGIN, sessionEnded, signedInPort } from "./support/signout-env.ts";
 
-// 画面のサインアウトの配線。起動の再開・専用の戻り先・完了の後のサインインの画面の告知・ほかのタブの知らせ
+// フロントのサインアウトの配線。起動の再開・専用の戻り先・完了の後のサインインのページの告知・ほかのタブの知らせ
 
 const t = createTranslator("ja");
 
@@ -56,8 +56,8 @@ const signingOut = (port: SignoutPort, signin = vi.fn(async () => {})): BootStat
 
 describe("起動のときの再開と専用の戻り先", () => {
   // 条件 21: 条件 20 の再開（理由を書いた後に存続の確認の途中で閉じた）の後にサインアウトへ移ると、
-  // サインインの画面の告知に、フラグに書いた最初の理由のコードの文が出る
-  it("条件 20 の再開の後にサインアウトへ移ると、完了の後のサインインの画面に最初の理由の文が出る", async () => {
+  // サインインのページの告知に、フラグに書いた最初の理由のコードの文が出る
+  it("条件 20 の再開の後にサインアウトへ移ると、完了の後のサインインのページに最初の理由の文が出る", async () => {
     const env = await signedInPort({ "users.get": [sessionEnded()] }, `${ORIGIN}/`);
     await closedWhileChecking(env, "last_login");
 
@@ -73,13 +73,13 @@ describe("起動のときの再開と専用の戻り先", () => {
     await load(signingOut(env.port), () => env.navigated.length === 2);
     const state = new URL(env.navigated[1]!).searchParams.get("state")!;
 
-    // Cognito がブラウザーセッションの無いことを答えた。サインインの画面に告知を出す
+    // Cognito がブラウザーセッションの無いことを答えた。サインインのページに告知を出す
     env.location.href = `${ORIGIN}/signed-out?error=login_required&state=${state}`;
     const signin = vi.fn(async () => {});
     const done = await load(signingOut(env.port, signin), () => document.querySelector('[data-part="signout-notice"]') !== null);
 
     const notices = [...done.querySelectorAll('[data-part="signout-notice"]')].map((n) => n.textContent);
-    expect(notices).toEqual([`サインイン方法の連携は解除されていません（${t("errors.reason.last_login")}）。サインインし直して、自分の設定で確認してください`]);
+    expect(notices).toEqual([`サインイン方法の連携は解除されていません（${t("errors.reason.last_login")}）。サインインし直して、設定の「アカウント」で確認してください`]);
     expect(done.querySelector('[data-state="signin"]')).not.toBeNull();
     expect(done.textContent).toContain(t("signout.idpHint"));
     expect(localStorage.getItem(SIGNOUT_FLAG_KEY)).toBeNull();
@@ -89,7 +89,7 @@ describe("起動のときの再開と専用の戻り先", () => {
     expect(signin).toHaveBeenCalledWith("github");
   });
 
-  it("フラグの無い端末で専用の戻り先を開くと、告知なしでサインインの画面を出す", async () => {
+  it("フラグの無い端末で専用の戻り先を開くと、告知なしでサインインのページを出す", async () => {
     const env = await signedInPort({}, `${ORIGIN}/signed-out`);
     const host = await load(signingOut(env.port), () => document.querySelector('[data-state="signin"]') !== null);
     expect(host.querySelector('[data-state="signin"]')).not.toBeNull();
@@ -98,7 +98,7 @@ describe("起動のときの再開と専用の戻り先", () => {
   });
 });
 
-describe("自分の設定（R14）のサインアウト", () => {
+describe("アカウントの設定（R14）のサインアウト", () => {
   const readyWith = (signout?: SignoutPort): BootState => ({
     kind: "ready",
     self: { kind: "ok", user: { id: "sub-1", created_at: "2026-01-02T23:30:00.000Z" } },
@@ -135,6 +135,22 @@ describe("自分の設定（R14）のサインアウト", () => {
     expect(host.querySelector('[data-part="signout"]')).toBeNull();
   });
 
+  it("送っていない操作が無ければ、確認のダイアログを出さずにすぐサインアウトを始める（#1546）", async () => {
+    const env = await signedInPort({ "sessions.delete": [ok({ revoked_at: "2026-01-02T03:04:05.000Z" })] });
+    const port = { ...env.port, discardable: async () => [] };
+    const host = await load(readyWith(port), () => buttonOf(document, t("signout.action")) !== undefined);
+
+    act(() => buttonOf(host, t("signout.action"))!.click());
+    for (let i = 0; i < 200 && env.navigated.length === 0; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(env.calls.map((c) => c.name)).toEqual(["sessions.delete"]);
+    expect(new URL(env.navigated[0]!).pathname).toBe("/logout");
+  });
+
   it("つながっていなければ、サインアウトを押せない", async () => {
     const env = await signedInPort({});
     const host = await load(readyWith(env.port), () => buttonOf(document, t("signout.action")) !== undefined, {
@@ -150,7 +166,7 @@ describe("自分の設定（R14）のサインアウト", () => {
 });
 
 describe("ほかのタブの知らせ", () => {
-  it("サインアウトの知らせを受けたタブは、利用者のデータを画面から外して「この端末はサインアウトしました」だけを出す", async () => {
+  it("サインアウトの知らせを受けたタブは、利用者のデータをフロントから外して「この端末はサインアウトしました」だけを出す", async () => {
     let notify = () => {};
     const ready: BootState = {
       kind: "ready",

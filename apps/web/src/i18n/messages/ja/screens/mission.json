@@ -1,0 +1,29 @@
+{
+  "screens": {
+    "mission": {
+      "continue": "前回の続き",
+      "open": "続きを考える",
+      "others": "ほかのテーマ",
+      "allThemes": "すべてのテーマ",
+      "newTitle": "新しく考えはじめる",
+      "newLead": "新しいテーマを、この会話で考えはじめます",
+      "newAction": "この会話で考えはじめる",
+      "material": {
+        "title": "考える材料",
+        "projectIdle": "「{{name}}」に開いた Issue がありますが、7 日以上動いていません。",
+        "themeIdle": "「{{name}}」の次に考えることが、14 日以上そのままです: {{next}}",
+        "openProject": "進み具合を開く",
+        "openTheme": "テーマを開く",
+        "dismiss": "今は出さない"
+      },
+      "newPrompt": "新しいテーマを考えはじめます。まず、ねらいを一緒に決めてください",
+      "makeTitle": "新しく作成",
+      "makeLead": "作成するものの種類を選ぶと、質問に回答して要件を決めはじめます。下の欄は書かなくても始められます",
+      "wish": "作りたいもの（書かなくてもよい）",
+      "scenarioPrompt": "シナリオ「{{name}}」（{{id}}）で始める",
+      "wishLine": "作りたいもの: {{text}}",
+      "setupTitle": "設定を進める",
+      "setupLead": "選ぶと、会話で 1 つずつ案内します"
+    }
+  }
+}

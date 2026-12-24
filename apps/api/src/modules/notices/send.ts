@@ -2,7 +2,7 @@ import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 import { generateRequestDetails } from "web-push";
-import { type Language, type Message, messageText, slackPlain } from "./text.ts";
+import { type Language, type Message, messageText, pushTitle, slackPlain } from "./text.ts";
 
 // 通知先 1 つへ送る。宛先の値は秘密の器からだけ読み、ログに出さない
 
@@ -27,17 +27,20 @@ export function vapidOf(env: Readonly<Record<string, string | undefined>>): Send
 
 export type Sender = (to: DestinationRow, message: Message, language: string | undefined) => Promise<SendResult>;
 
-// 通知から開く画面の URL。ID だけを持ち、notice は開いた画面が既読にする通知
-export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "project_id" | "target_id" | "notice_id">): string {
-  // 廃止したスプリントの通知（#632）は、開く画面がもう無いので最初の画面を開く
-  const page = row.target_id.startsWith("apr_") ? `/p/${row.project_id}/approvals/${row.target_id}` : "/";
-  return `${webOrigin}${page}?notice=${row.notice_id}`;
+// 通知から開くページの URL。ID だけを持ち、notice は開いたページが既読にする通知。
+// 依頼は「承認待ち・問い合わせ」（R16）のその行の詳細を開く。行の鍵はフロントの approvalKey（apps/web の bell-items.ts）と同じ形にする
+export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | "notice_id">): string {
+  // ストレージの通知は、そのマシンの所有PC を開く
+  if (row.target_id.startsWith("mch_")) return `${webOrigin}/me/machines?${new URLSearchParams({ machine: row.target_id, notice: row.notice_id })}`;
+  // 廃止したスプリントの通知（#632）は、開くページがもう無いので最初のページを開く
+  if (!row.target_id.startsWith("apr_")) return `${webOrigin}/?notice=${row.notice_id}`;
+  return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;
 }
 
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる
 export const NOTICE_TTL_MS = 3_600_000;
 
-// 届いたか分からない失敗でも送り直す（同じ通知が 2 度届いても、届かないよりよい）。試しは人が画面で待つので、API の関数の期限に収める
+// 届いたか分からない失敗でも送り直す（同じ通知が 2 度届いても、届かないよりよい）。試しは人がフロントで待つので、API の関数の期限に収める
 const repeatable = (message: Message): boolean => message.kind !== "test";
 
 // 宛先の誤りでない失敗を分ける。一時の失敗のうち、届いていないと言い切れるのは 429 だけ
@@ -47,7 +50,7 @@ export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
-    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
+    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
       TTL: NOTICE_TTL_MS / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },
@@ -63,8 +66,9 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
+    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language))}\n`;
     const answer = await callHttp(
-      { method: "post", url: webhook_url, body: { text: `${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
+      { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",
       deps.outbound,
     );

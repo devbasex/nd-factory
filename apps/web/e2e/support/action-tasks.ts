@@ -1,0 +1,62 @@
+import type { Locator } from "@playwright/test";
+
+// 主な作業のアクションの数（docs/nd-factory/fewer-actions.md の「数え方」と「数えた結果」）。budget.spec.ts がこの定数から作業のテストを作る。
+// 手数の目標の 9 場面（budget-scenes.ts）とは数え方が違う。こちらは、文字を入れることと、待って戻ることも 1 と数える
+
+/** 作業の名前と、今のフロントで要るアクションの数。フロントを直して数が減ったら、ここも下げる */
+export const ACTION_TASKS = [
+  { name: "M2 登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する", actions: 7 },
+  { name: "M3 使用するチームを 1 つオフにする", actions: 4 },
+  { name: "M4 nd ランタイムを更新する（自動の更新がオフ）", actions: 3 },
+  { name: "M5 PC の登録を解除する", actions: 5 },
+  { name: "A1 自分のシークレットを 1 件登録する", actions: 6 },
+  { name: "A2 自分のシークレットの値を変える", actions: 5 },
+  { name: "A3 自分のシークレットを削除する", actions: 4 },
+  { name: "A4 Slack の通知先を追加する", actions: 5 },
+  { name: "A5 通知に詳しい内容を出す", actions: 3 },
+  { name: "A7 サインイン方法をもう 1 つつなぐ", actions: 4 },
+  { name: "T1 チームに人を招待する", actions: 5 },
+  { name: "T2 チームを GitHub と接続する（GitHub で選んだリポジトリだけを許す）", actions: 4 },
+  { name: "T3 プロジェクトを作成する", actions: 4 },
+  { name: "T4 プロジェクトにリポジトリを追加する", actions: 3 },
+  { name: "T5 プロジェクトのシークレットを 1 件登録する", actions: 6 },
+  { name: "T6 プロジェクトに AWS の連携を設定する", actions: 4 },
+  { name: "N1 ndf 設定の値を自分のすべての PC で変える（ユーザー）", actions: 5 },
+  { name: "N2 ndf 設定の値をリポジトリで変える（Pull Request）", actions: 6 },
+  { name: "N3 ndf 設定のユーザーの値を削除する", actions: 4 },
+  { name: "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）", actions: 14 },
+  { name: "S1 新しいセッションを始める", actions: 2 },
+  { name: "S4 動いているセッションにシークレットを渡す（候補 1 件）", actions: 3 },
+  { name: "S5 セッションを停止する", actions: 2 },
+  { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
+] as const satisfies readonly { name: string; actions: number }[];
+
+export type ActionTaskName = (typeof ACTION_TASKS)[number]["name"];
+
+export type ActionCounter = ReturnType<typeof countTaskActions>;
+
+/** 1 つの作業のアクションを数える。フロントの操作は、どれもここを通す。リンクを押してページが移るのは、合わせて 1 と数える */
+export function countTaskActions() {
+  let actions = 0;
+  const act = async (run: Promise<unknown>) => {
+    actions += 1;
+    await run;
+  };
+  return {
+    /** 押す（リンク・確認のダイアログのボタン・チェックボックスとラジオを含む） */
+    press: (target: Locator) => act(target.click()),
+    /** 選ぶ欄から選ぶ */
+    select: (target: Locator, value: string) => act(target.selectOption(value)),
+    /** 文字を入れる。欄 1 つで 1 */
+    fill: (target: Locator, text: string) => act(target.fill(text)),
+    /** 次へ進むために、target が出るのを待って戻る */
+    waitBack: (target: Locator) => act(target.waitFor({ state: "visible" })),
+    count: () => actions,
+  };
+}
+
+/** 決めた数と違えば落とす。減ったときも落とし、決めた数を下げさせる。下げないと、次に増えたことに気づけない */
+export function assertActions(task: string, count: number, expected: number): void {
+  if (count === expected) return;
+  throw new Error(`${task} のアクションが${count > expected ? "増えた" : "減った（ACTION_TASKS の数を下げる）"}: ${count}（決めた数 ${expected}）`);
+}

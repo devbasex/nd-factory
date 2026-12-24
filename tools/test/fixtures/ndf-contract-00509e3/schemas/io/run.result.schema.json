@@ -1,0 +1,683 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run.result.schema.json",
+  "title": "ndf run の結果 JSON",
+  "allOf": [
+    {
+      "$ref": "../result.schema.json"
+    }
+  ],
+  "properties": {
+    "tool": {
+      "const": "run"
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "integer"
+        },
+        "partial": {
+          "type": "integer"
+        },
+        "skipped_closed": {
+          "type": "integer"
+        },
+        "stopped": {
+          "type": "integer"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "usd_metered": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/usd_metered"
+        },
+        "tokens": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/tokens"
+        },
+        "used": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/used"
+        },
+        "release": {
+          "type": "object"
+        },
+        "relaunch": {
+          "type": "object",
+          "required": [
+            "from",
+            "to",
+            "entrypoint"
+          ],
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "entrypoint": {
+              "type": "string"
+            }
+          }
+        },
+        "issues": {
+          "type": "integer"
+        },
+        "stopped_by_user": {
+          "type": "integer"
+        },
+        "merged": {
+          "type": "integer"
+        },
+        "lead_seconds_median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "usd_median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rework": {
+          "type": "integer"
+        },
+        "rework_rate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "breakdown_seconds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ai": {
+              "type": "integer"
+            },
+            "check": {
+              "type": "integer"
+            },
+            "ci": {
+              "type": "integer"
+            },
+            "queue": {
+              "type": "integer"
+            },
+            "human": {
+              "type": "integer"
+            },
+            "stopped": {
+              "type": "integer"
+            },
+            "other": {
+              "type": "integer"
+            }
+          }
+        },
+        "stopped_usd": {
+          "type": "number"
+        },
+        "usd_estimated": {
+          "type": "number"
+        },
+        "by_version": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "version",
+              "issues",
+              "usd",
+              "breakdown_seconds"
+            ]
+          }
+        },
+        "by_week": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "week",
+              "issues",
+              "usd",
+              "merged"
+            ]
+          }
+        },
+        "resumes": {
+          "type": "integer"
+        },
+        "resume_seconds_median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status_version": {
+          "type": "integer"
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "issue"
+          },
+          "name": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "done",
+              "partial",
+              "skipped_closed",
+              "closed_after_stop",
+              "stopped",
+              "running",
+              "waiting",
+              "lost",
+              "queued",
+              "stopped_by_user",
+              "requested",
+              "not_running",
+              "refused"
+            ]
+          },
+          "pr": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "usd": {
+            "type": "number"
+          },
+          "usd_metered": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/usd_metered"
+          },
+          "tokens": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/tokens"
+          },
+          "used": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/used"
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "docs": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ci_reruns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "head",
+                "reason",
+                "checks",
+                "runs"
+              ]
+            }
+          },
+          "restarted": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "worktree",
+              "branch",
+              "closed_pr"
+            ],
+            "properties": {
+              "worktree": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closed_pr": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "newer_version": {
+            "type": "object"
+          },
+          "unmet": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unmet_code": {
+            "type": "boolean"
+          },
+          "conditions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worktree": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ask": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "window"
+            ],
+            "properties": {
+              "window": {
+                "enum": [
+                  "cli",
+                  "screen"
+                ]
+              },
+              "ask_user_question": {
+                "type": "object"
+              },
+              "link_lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "approval_line": {
+                "type": "string"
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "$ref": "../../schemas/ask.schema.json#/$defs/link"
+                }
+              }
+            }
+          },
+          "approval": {
+            "type": "object",
+            "required": [
+              "what"
+            ],
+            "properties": {
+              "what": {
+                "type": "string"
+              },
+              "diff": {
+                "type": "string"
+              },
+              "on_github": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "wait",
+                  "pr",
+                  "url",
+                  "head",
+                  "how"
+                ],
+                "properties": {
+                  "wait": {
+                    "enum": [
+                      "merge",
+                      "review"
+                    ]
+                  },
+                  "pr": {
+                    "type": "integer"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "head": {
+                    "type": "string"
+                  },
+                  "how": {
+                    "type": "string"
+                  }
+                }
+              },
+              "design": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/design"
+              },
+              "behavior_change": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/behavior_change"
+              },
+              "impact": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/impact"
+              },
+              "verification": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/verification"
+              },
+              "unverified": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/unverified"
+              },
+              "rollback": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/rollback"
+              },
+              "change_size": {
+                "$ref": "../../schemas/approval-material.schema.json#/$defs/change_size"
+              }
+            }
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "halted_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "pid": {
+                "type": "integer"
+              },
+              "session": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "waiting": {
+            "type": "object",
+            "required": [
+              "kind",
+              "issues",
+              "since"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "turn",
+                  "base",
+                  "test_slot"
+                ]
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "since": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "step_progress": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "label",
+                "state",
+                "started_at",
+                "seconds",
+                "retries"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "done",
+                    "running",
+                    "failed",
+                    "waiting",
+                    "pending",
+                    "skipped"
+                  ]
+                },
+                "started_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "seconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "retries": {
+                  "type": "integer"
+                },
+                "output": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text",
+                    "truncated"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "stop": {
+            "type": "object",
+            "required": [
+              "issue",
+              "kind",
+              "detail",
+              "at"
+            ],
+            "properties": {
+              "issue": {
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "login_missing",
+                  "usage_limit",
+                  "input_wait",
+                  "relaunch_limit",
+                  "check_missing",
+                  "ndf_fault",
+                  "foreign_child",
+                  "no_change",
+                  "emergency_stop"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "config_dir": {
+                "type": "string"
+              },
+              "resets_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "attach": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "error": {
+                "type": "string"
+              },
+              "where": {
+                "type": "string"
+              },
+              "host": {
+                "type": "string"
+              },
+              "step": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "by": {
+                "type": "object"
+              }
+            }
+          },
+          "lead_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "repairs": {
+            "type": "integer"
+          },
+          "breakdown": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ai": {
+                "type": "integer"
+              },
+              "check": {
+                "type": "integer"
+              },
+              "ci": {
+                "type": "integer"
+              },
+              "queue": {
+                "type": "integer"
+              },
+              "human": {
+                "type": "integer"
+              },
+              "stopped": {
+                "type": "integer"
+              },
+              "other": {
+                "type": "integer"
+              }
+            }
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "week": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usd_estimated": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "resume_seconds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  }
+}

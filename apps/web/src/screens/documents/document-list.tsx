@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -49,8 +50,33 @@ function Rows({ entries, current, documentTo }: { entries: readonly Entry[] } & 
   );
 }
 
-// 枠の左の列に出す、文書の一覧
-export function DocumentList({ client, io, repositories, repository, onRepository, documentRef, onRef, set, current, documentTo }: Props) {
+/**
+ * 文書の一覧。共有文書とリポジトリの文書を節に分けて 1 つに並べる。枠の左の列（640 px 未満）と、文書のパネルの先頭のタブに出す。
+ * back は、一覧の上にセッションへ戻る道を置くか（左の列では、セッションの一覧の代わりに出すため）
+ */
+export function DocumentIndex({ back = false, shared, repository }: { back?: boolean; shared: ReactNode; repository: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
+      {back ? (
+        <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
+          {t("screens.documents.list.back")}
+        </Link>
+      ) : null}
+      <section data-section="shared">
+        <h2>{t("screens.documents.sources.shared")}</h2>
+        {shared}
+      </section>
+      <section data-section="repository">
+        <h2>{t("screens.documents.sources.repository")}</h2>
+        {repository}
+      </section>
+    </nav>
+  );
+}
+
+/** 一覧の「リポジトリの文書」の節の中身 */
+export function RepositoryList({ client, io, repositories, repository, onRepository, documentRef, onRef, set, current, documentTo }: Props) {
   const { t } = useI18n();
   const listed = set?.documents.filter((entry) => entry.kind !== "document" || entry.listed) ?? [];
   const rest = set === null ? [] : documentsOf(set).filter((entry) => !entry.listed);
@@ -61,15 +87,12 @@ export function DocumentList({ client, io, repositories, repository, onRepositor
     ...(set.untitled > 0 ? [t("screens.documents.list.untitled", { count: set.untitled })] : []),
   ];
   return (
-    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
-      <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
-        {t("screens.documents.list.back")}
-      </Link>
+    <>
       {repositories.length < 2 ? null : (
         <SelectField label={t("screens.documents.list.repository")} value={repository} options={repositories.map((name) => ({ value: name, label: name }))} onChange={onRepository} />
       )}
       <DocumentRef current={documentRef} onChoose={onRef} />
-      {set === null ? null : <DocumentSearch key={set.commit} client={client} io={io} set={set} documentTo={documentTo} />}
+      {set === null ? null : <DocumentSearch key={set.commit} client={client} io={io} set={set} source={set.repository} documentTo={documentTo} />}
       {notes.map((note) => (
         <p key={note} className="nd-note" role="note">
           {note}
@@ -78,10 +101,10 @@ export function DocumentList({ client, io, repositories, repository, onRepositor
       <Rows entries={listed} current={current} documentTo={documentTo} />
       {rest.length === 0 ? null : (
         <>
-          <h2>{t("screens.documents.list.unlisted")}</h2>
+          <h3>{t("screens.documents.list.unlisted")}</h3>
           <Rows entries={rest} current={current} documentTo={documentTo} />
         </>
       )}
-    </nav>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import type { AuditRow } from "@nd-factory/contracts/rows/audit";
+import { delegationCodec, delegationKey, type DelegationRow } from "@nd-factory/contracts/rows/users";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { AuditChannel } from "@nd-factory/core/audit";
 import type { Db } from "@nd-factory/core/db";
@@ -8,6 +9,7 @@ import { type Id, parseId } from "@nd-factory/core/ids";
 import { createProjectsOfTeams, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { parsed, userOf } from "./rows.ts";
 
 // 操作の記録の読み出し（F20。docs/nd-factory/detail/api.md の「記録の読み出し」）。
 // 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
@@ -28,7 +30,8 @@ type ListItem = {
 const ROWS_PER_READ = 500;
 const MAX_READS = 10;
 
-const ENTRY_OF: Record<AuditChannel, string> = { screen: "screen", api: "api", mcp: "mcp", runner: "runner", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
+// 移行の記録は区切り SAAS にだけ置き、プロジェクトの区切りに無い
+const ENTRY_OF: Record<Exclude<AuditChannel, "migration">, string> = { screen: "screen", api: "api", mcp: "mcp", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
 
 // 並びの鍵の頭（<時刻>#<記録の ID>）。同じ要求の要約の行と要素の行がそろって持つ。カーソルにもこの値を使い、プロジェクトの ID を載せない
 const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;
@@ -36,12 +39,6 @@ const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;
 function isCursor(value: string): boolean {
   const [at = "", id = "", ...rest] = value.split("#");
   return rest.length === 0 && utcDateTime.safeParse(at).success && parseId("aud", id) !== null;
-}
-
-function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
-  const read = readRow(auditCodec, raw);
-  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
-  return read.row;
 }
 
 // before より古い記録を、新しい順に要求ごとへまとめて返す。どれかの区切りに続きがあれば、すべての区切りを読み終えた所までで止めて more を立てる
@@ -64,24 +61,33 @@ async function readRequests(db: Db, projectIds: readonly string[], low: string, 
   return { requests, more: readTo !== "" };
 }
 
-// 人か、人の委任の記録の、その人
-function userOf({ actor }: AuditRow): Id<"usr"> | null {
-  return actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null;
+// 委任の記録の、委任の ID
+function delegationOf({ actor }: AuditRow): Id<"dlg"> | null {
+  return actor.kind === "delegation" && typeof actor["delegation_id"] === "string" ? parseId("dlg", actor["delegation_id"]) : null;
+}
+
+// 委任のクライアントの名前は記録に写さず、委任の行から引く（委任の行は記録と同じ期間残る）。行が無いか読めなければ、委任の ID を名前の代わりに返す
+async function clientNameOf(db: Db, userId: Id<"usr">, delegationId: Id<"dlg">): Promise<string> {
+  const raw = await db.get("users", delegationKey({ user_id: userId, delegation_id: delegationId } as DelegationRow), false);
+  if (raw === null) return delegationId;
+  const read = readRow(delegationCodec, raw);
+  return read.ok ? read.row.client_name : delegationId;
 }
 
 // 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む。
 // 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
-function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>) {
+function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>, clients: ReadonlyMap<string, string>) {
   const summary = rows.find((row) => row.item_index === undefined);
   const row = summary ?? rows[0]!;
   const userId = userOf(row);
   const projects = [...new Set(rows.map((r) => r.project_id))];
   const person = { kind: row.actor.kind, user_id: userId, display_name: names.get(userId ?? "") ?? "" };
+  const delegationId = delegationOf(row);
   return {
     record_id: row.audit_id,
     occurred_at: row.at,
-    actor: userId === null ? { kind: "system" } : row.actor.kind === "human" ? person : { ...person, delegation_id: row.actor["delegation_id"], client_name: row.actor["client_name"] },
-    entry: ENTRY_OF[row.channel as AuditChannel],
+    actor: userId === null ? { kind: "system" } : row.actor.kind === "human" ? person : { ...person, delegation_id: delegationId, client_name: clients.get(delegationId ?? "") ?? delegationId },
+    entry: ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">],
     operation: row.operation,
     target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
     result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
@@ -110,7 +116,7 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   const self = ctx.authz.role === "owner" ? null : personOf(ctx);
   const wanted = (row: AuditRow): boolean => {
     const user = userOf(row);
-    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as AuditChannel] === item.entry);
+    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === item.entry);
   };
 
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
@@ -134,7 +140,13 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
 
   const userIds = [...new Set(shown.flatMap((rows) => userOf(rows[0]!) ?? []))];
   const names = new Map(await Promise.all(userIds.map(async (id) => [id, await displayNameOf(ctx.db, id)] as const)));
-  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, names)), next_cursor: next }, writes: [] };
+  const delegations = new Map(shown.flatMap((rows) => {
+    const user = userOf(rows[0]!);
+    const delegationId = delegationOf(rows[0]!);
+    return user === null || delegationId === null ? [] : [[delegationId, user] as const];
+  }));
+  const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(ctx.db, user, delegationId)] as const)));
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, names, clients)), next_cursor: next }, writes: [] };
 };
 
 export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

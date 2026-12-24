@@ -1,9 +1,11 @@
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { expect, test } from "@playwright/test";
 import { listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 標準の質問（AskUserQuestion）のカード（#624）。選択肢の説明と見本・直前の本文のリンク・下書き・複数の問いと複数選択への答え
+// 標準の質問（AskUserQuestion）のカード（#624）。選択肢の説明と見本・直前の本文のリンク・下書き・複数の問いと複数選択への答え。
+// まとめて届いた問いは 1 つずつ見せ、「おまかせ」と「1 つ戻る」で答える（#1811）
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -24,7 +26,7 @@ const INPUT = {
   ],
 };
 const QUESTION = `${localQuestionDigest(localQuestionsOf(INPUT))}-1767000000000`;
-const asked = JSON.stringify({
+const askedWith = (input: unknown) => JSON.stringify({
   type: "assistant",
   uuid: "a-1",
   timestamp: "2026-01-02T00:00:01.000Z",
@@ -34,12 +36,13 @@ const asked = JSON.stringify({
     model: "example-model",
     content: [
       { type: "text", text: "#108 の並び順が、実装とテストで食い違っています。" },
-      { type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: INPUT },
+      { type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input },
     ],
   },
 });
+const asked = askedWith(INPUT);
 
-test("説明と見本と直前の本文のリンクが出て、複数の問いと複数選択に画面から答えられる", async ({ page }) => {
+test("説明と見本と直前の本文のリンクが出て、複数の問いと複数選択にフロントから答えられる", async ({ page }) => {
   const world = newWorld({ session: sessionRow({ open_questions: [QUESTION], status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }) });
   world.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e624" } };
   world.replies["local_inputs.list"] = listOf([]);
@@ -63,12 +66,80 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   await card.getByRole("button", { name: "質問する" }).first().click();
   await expect(page.locator(".nd-composer textarea")).toHaveValue("「請求書の一覧の並び順は」について質問です。");
 
+  await expect(card.locator('[data-part="question-step"]')).toHaveText("1 / 2");
   await card.getByRole("radio", { name: "古い順" }).check();
+  expect(await oddChoices(page)).toEqual([]);
+  await card.getByRole("button", { name: "次へ" }).click();
+  await expect(card.locator('[data-part="question-step"]')).toHaveText("2 / 2");
   await card.getByRole("checkbox", { name: "設計書" }).check();
   await card.getByRole("checkbox", { name: "実装" }).check();
-  await card.getByRole("textbox", { name: "ほかの回答を入力する" }).nth(1).fill("e2e の見本");
+  expect(await oddChoices(page)).toEqual([]);
+  await card.getByRole("textbox", { name: "ほかの回答を入力する" }).fill("e2e の見本");
   await card.getByRole("button", { name: "回答を送信" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
     expect.objectContaining({ question_id: QUESTION, answers: ["古い順", "実装, 設計書, e2e の見本"] }),
+  ]);
+});
+
+const FOUR = {
+  questions: [
+    { question: "作りたいものは", header: "種類", multiSelect: false, options: [{ label: "ブラウザのゲーム" }, { label: "スマホのゲーム" }] },
+    { question: "遊ぶ人は", header: "相手", multiSelect: false, options: [{ label: "1 人" }, { label: "対戦" }] },
+    { question: "見た目は", header: "見た目", multiSelect: false, options: [{ label: "ドット絵" }, { label: "手描き" }] },
+    { question: "入れたいものは", header: "機能", multiSelect: true, options: [{ label: "ランキング" }, { label: "セーブ" }] },
+  ],
+};
+const FOUR_ID = `${localQuestionDigest(localQuestionsOf(FOUR))}-1767000000000`;
+
+test("4 つまとめて届いた問いに 1 つずつ答え、「1 つ戻る」で前の答えを直し、「おまかせ」と自分の言葉を含めた全部の答えを 1 回で送る（#1811）", async ({ page }) => {
+  const world = newWorld({ session: sessionRow({ open_questions: [FOUR_ID] }) });
+  world.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000001811" } };
+  world.replies["local_inputs.list"] = listOf([]);
+  pushLines(world, [askedWith(FOUR)]);
+  await serveLocal(page, world);
+  await signIn(page, urlOf());
+
+  const card = page.locator(".nd-question-card");
+  const stepOf = card.locator('[data-part="question-step"]');
+  // 一度に見せる問いは 1 つだけ
+  await expect(stepOf).toHaveText("1 / 4");
+  await expect(card.locator("fieldset")).toHaveCount(1);
+  await expect(card.getByRole("button", { name: "回答を送信" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "1 つ戻る" })).toHaveCount(0);
+  await card.getByRole("radio", { name: "ブラウザのゲーム" }).check();
+  await card.getByRole("button", { name: "次へ" }).click();
+
+  await expect(stepOf).toHaveText("2 / 4");
+  await expect(card.getByRole("radio", { name: "ブラウザのゲーム" })).toHaveCount(0);
+  await card.getByRole("radio", { name: "おまかせ" }).check();
+  await card.getByRole("button", { name: "次へ" }).click();
+
+  await expect(stepOf).toHaveText("3 / 4");
+  await card.getByRole("textbox", { name: "ほかの回答を入力する" }).fill("水彩風");
+  await card.getByRole("button", { name: "次へ" }).click();
+
+  // 「1 つ戻る」で 1 問目まで戻って直し、後の答えは残ったまま進む
+  await expect(stepOf).toHaveText("4 / 4");
+  await card.getByRole("checkbox", { name: "セーブ" }).check();
+  for (const shown of ["3 / 4", "2 / 4", "1 / 4"]) {
+    await card.getByRole("button", { name: "1 つ戻る" }).click();
+    await expect(stepOf).toHaveText(shown);
+  }
+  await expect(card.getByRole("radio", { name: "ブラウザのゲーム" })).toBeChecked();
+  await card.getByRole("radio", { name: "スマホのゲーム" }).check();
+  await card.getByRole("button", { name: "次へ" }).click();
+  await expect(card.getByRole("radio", { name: "おまかせ" })).toBeChecked();
+  await card.getByRole("button", { name: "次へ" }).click();
+  await expect(card.getByRole("textbox", { name: "ほかの回答を入力する" })).toHaveValue("水彩風");
+  await card.getByRole("button", { name: "次へ" }).click();
+  await expect(card.getByRole("checkbox", { name: "セーブ" })).toBeChecked();
+  expect(await oddChoices(page)).toEqual([]);
+  // 送るボタンは今の幅の中に収まる
+  const send = card.getByRole("button", { name: "回答を送信" });
+  await expect(send).toBeInViewport();
+  await send.click();
+
+  await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
+    expect.objectContaining({ question_id: FOUR_ID, answers: ["スマホのゲーム", "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）", "水彩風", "セーブ"] }),
   ]);
 });

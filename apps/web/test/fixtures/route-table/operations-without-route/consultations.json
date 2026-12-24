@@ -1,0 +1,8 @@
+{
+  "reason": "書く前の差分・push・既存のプロジェクトへ伝えるの 3 つ。テーマのページの相談の欄を #1596 でやめて呼ぶ所が無い。API から外すまでの間だけ、ここに挙げる",
+  "operations": [
+    "consultations.push",
+    "consultations.hand",
+    "consultation_diffs.list"
+  ]
+}

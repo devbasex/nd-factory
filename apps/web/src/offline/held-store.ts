@@ -21,11 +21,10 @@ export type HeldView = {
   pressedAt?: number;
   unreadableKind?: HeldRow["kind"];
   // 対象を今の権限で見られると確かめられなければ null
-  content: Pick<OutboxBody, "input" | "targetId" | "projectId" | "check" | "transfer" | "result"> | null;
+  content: Pick<OutboxBody, "input" | "targetId" | "projectId" | "check" | "transfer" | "result" | "checked"> | null;
 };
 
 export type HeldStore = {
-  count(): Promise<number>;
   list(): Promise<HeldItem[]>;
   // このタブの利用者とセッションが端末の持ち主とログインの行に合うときだけ消す。合わなければ stale
   discard(answerTag: string): Promise<"deleted" | "kept" | "stale">;
@@ -33,7 +32,6 @@ export type HeldStore = {
 
 export function createHeldStore({ db, owner }: { db: DeviceDb; owner: Owner }): HeldStore {
   return {
-    count: () => db.count("held"),
     async list() {
       const owner = await readOwner(db);
       const rows = await db.getAll("held");
@@ -65,7 +63,7 @@ export function createHeldStore({ db, owner }: { db: DeviceDb; owner: Owner }): 
   };
 }
 
-// 自分の設定の操作は、常に見られる
+// アカウントの設定の操作は、常に見られる
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
 
 function targetOf(body: OutboxBody): Target | null {
@@ -91,7 +89,7 @@ export function readable(body: OutboxBody, record: AuthzRecord | null): boolean 
 export function visibleFieldsOf(item: HeldItem, record: AuthzRecord | null): HeldView {
   const { answerTag, holdReason, body } = item;
   if (body === null) return { answerTag, holdReason, unreadableKind: item.kind, content: null };
-  const { operation, pressedAt, input, targetId, projectId, check, transfer, result } = body;
-  const content = readable(body, record) ? { input, targetId, projectId, check, transfer, result } : null;
+  const { operation, pressedAt, input, targetId, projectId, check, transfer, result, checked } = body;
+  const content = readable(body, record) ? { input, targetId, projectId, check, transfer, result, ...(checked === undefined ? {} : { checked }) } : null;
   return { answerTag, holdReason, operation, pressedAt, content };
 }

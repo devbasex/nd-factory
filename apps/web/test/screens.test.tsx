@@ -1,16 +1,21 @@
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.json";
-import organizersListDoc from "@nd-factory/contracts/generated/dummy/organizers.list.json";
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
-import { act } from "react";
+import { act, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
 import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
+import { AnsweredContext, WaitingSide } from "../src/screens/waiting-list.tsx";
+import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -44,21 +49,21 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   };
 }
 
-describe("機能の画面の表", () => {
-  // 仮の画面（placeholder.tsx）を消し、R1 のほかのルートがすべて機能の画面を持つ（#28 の受け入れ条件 27）
-  it("R1 のほかのルートはすべて、表に機能の画面を持つ", () => {
+describe("機能のページの表", () => {
+  // 仮のページ（placeholder.tsx）を消し、R1 のほかのルートがすべて機能のページを持つ（#28 の受け入れ条件 27）
+  it("R1 のほかのルートはすべて、表に機能のページを持つ", () => {
     const missing = ROUTES.filter((r) => r.id !== "R1" && SCREENS[r.id as Exclude<RouteId, "R1">] === undefined).map((r) => r.id);
     expect(missing).toEqual([]);
     expect(Object.keys(SCREENS).sort()).toEqual(ROUTES.filter((r) => r.id !== "R1").map((r) => r.id).sort());
   });
 
-  it("画面の置き場に仮の画面のモジュールが無い", () => {
+  it("ページの置き場に仮のページのモジュールが無い", () => {
     const modules = Object.keys(import.meta.glob("../src/screens/**/*.tsx"));
     expect(modules.filter((path) => /placeholder/i.test(path))).toEqual([]);
   });
 });
 
-describe("サインインの画面と自分の設定", () => {
+describe("サインインのページとアカウントの設定", () => {
   // 選択肢は設定の値の idps だけから出す（#4 の受け入れ条件 2・39）
   it("サインインの選択肢は idps の IdP だけで、押した IdP を渡す", () => {
     const onSignin = vi.fn();
@@ -85,7 +90,7 @@ describe("サインインの画面と自分の設定", () => {
     expect(buttons[0]?.querySelectorAll("path")).toHaveLength(4);
   });
 
-  // 文言の出典は src/i18n/ja.json の signin.moved（#693・#718）
+  // 文言の出典は i18n/messages/ja/common/signin.json の signin.moved（#693・#718）
   it("古い URL から移ってきたときは、カードの上に URL が変わった知らせを出し、閉じられる。閉じたら見出しへフォーカスを移す", () => {
     const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
     const note = moved.querySelector('[role="note"]');
@@ -209,6 +214,20 @@ describe("App", () => {
     expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを完了できませんでした。もう一度サインインしてください");
     rejected.done();
 
+    // 現状固定: IdP の側の誤り・移ってきた知らせ・やり直しの操作は、起動の状態にあるときだけ出す
+    const restart = vi.fn(noop);
+    const full = await draw({ kind: "signin", idps: ["google"], signin: noop, idpError: "denied", moved: true, restart });
+    expect(full.host.querySelector('[data-part="idp-error"]')?.textContent).toContain("Google か GitHub の側でサインインが断られました");
+    expect(full.host.querySelector('[data-part="moved-notice"]')).not.toBeNull();
+    click(full.host.querySelector('[data-part="signin-restart"]'));
+    expect(restart).toHaveBeenCalledOnce();
+    full.done();
+    const bare = await draw({ kind: "signin", idps: ["google"], signin: noop });
+    expect(bare.host.querySelector('[data-part="idp-error"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="moved-notice"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="signin-restart"]')).toBeNull();
+    bare.done();
+
     // 初めて見るログインの案内（#720）。「新しく始める」を押したときだけ start を呼び、起動が返した次の状態を出す
     const start = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
     const back = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
@@ -236,7 +255,7 @@ describe("App", () => {
     failed.done();
   });
 
-  it("ready は枠の中に画面を出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
+  it("ready は枠の中にページを出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
     expect(ready.host.querySelector("main h1")?.textContent).toBe("設定");
@@ -253,21 +272,64 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("枠のベルは、セッションの一覧と承認とチームが読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない", async () => {
+  it("枠には「承認待ち・問い合わせ」の入口を 1 つだけ置き、ベルの一覧は置かない。読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない（#994）", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const frameSend = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const shown = await draw(ready, { sender: () => frameSend });
-    const bell = shown.host.querySelector('[data-nav="notices"]');
-    expect(bell?.querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(bell?.querySelector("[data-count]")).toBeNull();
-    expect(document.getElementById(bell?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
+    expect(shown.host.querySelector('[data-nav="notices"]')).toBeNull();
+    const entries = shown.host.querySelectorAll('[data-nav="waiting"]');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.getAttribute("href")).toBe("/approvals");
+    expect(entries[0]?.querySelector("[data-count]")).toBeNull();
+    expect(document.getElementById(entries[0]?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
     expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toEqual([]);
     shown.done();
     window.history.replaceState(null, "", "/");
   });
 
-  it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {
+  it("アカウントのメニューは 1 か所だけに出す。サイドバーを並べない幅ではヘッダーに、並べる幅ではアクティビティバーに置く（#995・#2221）", async () => {
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-activity-bar") === null ? "other" : "activity") : "header"));
+    const narrow = await draw(ready);
+    expect(placesOf(narrow.host)).toEqual(["header"]);
+    narrow.done();
+
+    // jsdom は matchMedia と ResizeObserver を持たないので、横に並べる幅に当たるものと、何もしないものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      const wide = await draw(ready);
+      // パネルの配置は遅れて読み込むので、アクティビティバーが描かれるまで待つ
+      await vi.waitFor(async () => {
+        await settle();
+        expect(placesOf(wide.host)).toEqual(["activity"]);
+      }, { timeout: 10_000 });
+      expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
+      wide.done();
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」のページを開く（#994）", async () => {
+    window.history.replaceState(null, "", "/me?open=notices");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
+    expect(window.location.pathname).toBe("/approvals");
+    expect(window.location.search).toBe("");
+    expect(shown.host.querySelector("main h1")?.textContent).toBe("承認待ち・問い合わせ");
+    shown.done();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("言語を替えると、フロントの文言が翻訳のファイルの文に変わる", async () => {
     const view = await draw({ kind: "login_waiting" }, { i18n: createI18n("en", "UTC", () => 0) });
     expect(view.host.textContent).toContain("Waiting for sign-in");
     expect(document.documentElement.lang).toBe("en");
@@ -380,8 +442,8 @@ describe("useFrameData", () => {
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
-  it("画面を移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
-    window.history.replaceState(null, "", `/t/${TEAM_A}`);
+  it("ページを移ってもチームを読み直さずに残し、つながっていなくてもアカウントのメニューとチームの切り替えに出す", async () => {
+    window.history.replaceState(null, "", "/");
     let online = true;
     const listeners = new Set<() => void>();
     const connectivity = {
@@ -396,22 +458,23 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    const teamLink = (name: string) => [...host.querySelectorAll(".nd-account a")].find((a) => a.textContent === name);
+    // アカウントのメニューは所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink("acme-lab")).toBeDefined());
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
-    // つながりが切れた後に、アカウント欄から別の画面へ移る
+    // つながりが切れた後に、アカウントのメニューから別のページへ移る
     await act(async () => {
       online = false;
       for (const l of listeners) l();
     });
-    click(teamLink("acme-lab"));
+    click(teamLink());
     await settle();
-    expect(window.location.pathname).toBe(`/t/${TEAM_B}`);
+    expect(window.location.pathname).toBe(`/t/${TEAM_A}`);
     open("nd-account");
-    expect(teamLink("acme")).toBeDefined();
+    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`);
     open("nd-teams");
     expect([...host.querySelectorAll(".nd-teams li button")].map((e) => e.textContent)).toEqual(["すべてのチーム", "acme", "acme-lab"]);
     expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);
@@ -421,7 +484,7 @@ describe("useFrameData", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("サインインの画面では枠の操作を読まない", async () => {
+  it("サインインのページでは枠の操作を読まない", async () => {
     const send = sender();
     probe(send, "R1", {});
     await settle();
@@ -429,7 +492,7 @@ describe("useFrameData", () => {
   });
 });
 
-// ---- 画面のテストの共通の作り物 ----
+// ---- フロントのテストの共通の作り物 ----
 
 const OWNER_SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const replyOf = (results: unknown): ApiReply => ({
@@ -463,7 +526,6 @@ function chatIo(device: ScreenDevice | null = null, now = NOW): ScreenIo {
   };
 }
 
-const ORGANIZERS = (organizersListDoc as unknown as { normal: [{ items: { organizer_id: string; state: string; created_by: string }[] }] }).normal[0].items;
 const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
 const FRAME = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const };
 // 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
@@ -490,23 +552,30 @@ type Item = { project_ids?: string[] };
 const rowsByProject = (doc: unknown, item: Item) => (doc as ByProject).byProject[item.project_ids![0]!]![0].items;
 const allRows = (doc: unknown) => Object.values((doc as ByProject).byProject).flatMap((v) => v[0].items);
 const NOTICES = (noticesListDoc as unknown as { normal: [{ items: Record<string, unknown>[] }] }).normal[0].items;
-const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string }[];
+const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string; shared_document_repository: string | null }[];
 const WAITING = allRows(approvalsListDoc).sort(
   (a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string),
 );
 const idOfWaiting = (row: Record<string, unknown>) => row["approval_id"] as string;
+// 自分の PC で待つ承認だけが自分の答えを待ち、ほかの人の PC のもの（置き場が返らない）は別の節に並ぶ。
+// オーガナイザーが先に捌いている依頼（answerable が偽）は、どの節にも並ばない（#1385）
+const HELD = WAITING.filter((row) => row["answerable"] === false);
+const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
+const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
   const docs: Record<string, unknown> = {
     "approvals.list": approvalsListDoc,
-    "organizers.list": organizersListDoc,
   };
   const client = {
     call: async (name: string, sent: readonly Record<string, unknown>[]) => {
       calls.push({ name, items: sent });
+      const answer = options.answers?.[name];
+      if (answer !== undefined) return replyOf([answer(sent[0]!)]);
+      if (name === "approvals.get") return replyOf([{ ok: false, status: 404, reason: "not_found" }]);
       if (name === "notices.list") return replyOf(listReply(NOTICES));
       if (name === "notices.mark_read") return replyOf([{ ok: true, item: { notice_id: sent[0]!["notice_id"], read_at: "2026-01-03T00:00:00.000Z" } }]);
       const projects = sent.map((i) => (i as Item).project_ids![0]!);
@@ -514,22 +583,27 @@ function approvalsScreen(options: R16Options = {}) {
         return { kind: "response", status: 503, result: { ok: false, status: 503, reason: "unavailable" }, retryAfter: null, date: null, owner: OWNER_SESSION };
       }
       return replyOf(
-        sent.map((i) => ({ ok: true, items: options.empty?.includes(name) === true ? [] : rowsByProject(docs[name], i as Item), next_cursor: null })),
+        sent.map((i) => ({ ok: true, items: options.empty?.includes(name) === true ? [] : rowsByProject(docs[name], i as Item).filter((row) => options.settled?.has(idOfWaiting(row)) !== true), next_cursor: null })),
       );
     },
   } as unknown as RouteClient<"R16">;
+  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, reload: vi.fn() };
   const view = render(
-    <ApprovalsScreen
-      client={client}
-      io={chatIo(options.device ?? null, options.now)}
-      role="unknown"
-      frame={FRAME}
-      self={options.self === undefined ? SAMPLE_SELF_ID : options.self}
-      params={{}}
-      projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
-    />,
+    <SessionFeedContext value={feed}>
+      <ApprovalsScreen
+        client={client}
+        io={chatIo(options.device ?? null, options.now)}
+        role="unknown"
+        frame={FRAME}
+        self={options.self === undefined ? SAMPLE_SELF_ID : options.self}
+        params={{}}
+        projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
+      />
+    </SessionFeedContext>,
+    {},
+    options.at ?? "/approvals",
   );
-  return { ...view, calls };
+  return { ...view, calls, feed };
 }
 
 const sectionsIn = (host: HTMLElement) => [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
@@ -539,22 +613,21 @@ const rowIdsIn = (host: HTMLElement, section: string) =>
 describe("承認待ちの一覧（R16）", () => {
   beforeEach(installLocks);
 
-  it("止まったオーガナイザー・人を待つものの順に節を出し、人を待つものは待ち始めた古い順に並べる", async () => {
+  it("自分の答えを待つもの・ほかの人の答えを待つものの順に節を出し、待ち始めた古い順に並べる", async () => {
     const { host, calls } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
-    expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting));
-    const stopped = ORGANIZERS.filter((o) => o.state === "stopped" && o.created_by === SAMPLE_SELF_ID);
-    expect(rowIdsIn(host, "stopped")).toEqual(stopped.map((o) => o.organizer_id));
-    expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("利用量の上限で止まりました");
-    // オーガナイザーの会話の画面は無いので、行からは開かない
-    expect(host.querySelector('[data-section="stopped"] a')).toBeNull();
+    await until(() => expect(sectionsIn(host)).toEqual(["waiting", "others"]));
+    expect(OTHERS.length).toBeGreaterThan(0);
+    expect(rowIdsIn(host, "waiting")).toEqual(MINE.map(idOfWaiting));
+    expect(rowIdsIn(host, "others")).toEqual(OTHERS.map(idOfWaiting));
+    expect(HELD.length).toBeGreaterThan(0);
+    for (const row of HELD) expect(host.querySelector(`[data-row="${idOfWaiting(row)}"]`)).toBeNull();
     // 節の読み出しは、プロジェクトごとのアイテムで送る
     expect(calls.find((c) => c.name === "approvals.list")?.items).toEqual(
       PROJECT_ROWS.map((p) => ({ state: "waiting", project_ids: [p.project_id] })),
     );
   });
 
-  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザーを出し、行は詳細の画面へのリンクになる", async () => {
+  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザー・止まることを出し、行は同じページで材料を開くリンクになる", async () => {
     const { host } = approvalsScreen();
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)!;
@@ -565,11 +638,21 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().textContent).toContain(approval["title"] as string);
     expect(row().textContent).toContain("待機");
     expect(row().textContent).toContain(approval["organizer_title"] as string);
-    expect(row().querySelector("a")?.getAttribute("href")).toBe(`/p/${approval["project_id"] as string}/approvals/${approval["approval_id"] as string}`);
+    expect(row().querySelector("a")?.getAttribute("href")).toBe(`/approvals?item=${encodeURIComponent(`approval:${approval["approval_id"] as string}`)}`);
+    expect(row().querySelector('[data-part="blocks"]')?.textContent).toContain("実装が始まりません");
   });
 
-  it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
-    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを見本の直後にする
+  it("フロントから答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
+    const machinesWith = (input: boolean) => [...new Set(MINE.map((row) => (row["place"] as { machine_id: string }).machine_id))].map((machine_id) => ({ machine_id, name: "acme-pc", dev_container_input: input }));
+    const refused = approvalsScreen({ machines: machinesWith(false) }).host;
+    await until(() => expect(rowIdsIn(refused, "others")).toEqual(OTHERS.map(idOfWaiting)));
+    expect(rowIdsIn(refused, "waiting")).toEqual([]);
+    const allowed = approvalsScreen({ machines: machinesWith(true) }).host;
+    await until(() => expect(rowIdsIn(allowed, "waiting")).toEqual(MINE.map(idOfWaiting)));
+  });
+
+  it("待ち時間は、フロントの口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
+    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、フロントの口の時計だけを見本の直後にする
     const { host } = approvalsScreen({ now: Date.parse("2026-01-02T03:00:00.000Z") });
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     await until(() => expect(host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)?.textContent).toContain("待機 2 時間"));
@@ -586,6 +669,16 @@ describe("承認待ちの一覧（R16）", () => {
     );
   });
 
+  it("通知から開く（?item=…&notice=…）と、その行の詳細を開き、その通知を既読にする（#1329）", async () => {
+    const unread = NOTICES.find((n) => n["read_at"] === null)!;
+    const at = `/approvals?${new URLSearchParams({ item: `approval:${unread["target_id"] as string}`, notice: unread["notice_id"] as string })}`;
+    const { host, calls } = approvalsScreen({ at });
+    await until(() => expect(host.querySelector('[data-part="detail"]')).not.toBeNull());
+    await until(() =>
+      expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"] }]]),
+    );
+  });
+
   it("端末のデータを使えるときは、既読を送る列に置き、確定待ちの対象の行にバッジを出す", async () => {
     const pressed: { operation: string; targetId: string }[] = [];
     const unread = NOTICES.find((n) => n["read_at"] === null)!;
@@ -596,6 +689,8 @@ describe("承認待ちの一覧（R16）", () => {
       readSnapshot: async () => ({ kind: "none" }),
       press: async (draft: { operation: string; targetId: string }) => (pressed.push(draft), "tag-1"),
       pending: async () => [unread["target_id"] as string],
+      pendingOf: async () => [],
+      watch: () => () => {},
       records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
       subscribe: () => () => {},
     } as unknown as ScreenDevice;
@@ -611,30 +706,23 @@ describe("承認待ちの一覧（R16）", () => {
 
   it("一部のプロジェクトを読めないとき、読めた分を出し、読めなかった数だけを上に出して名前を出さない", async () => {
     const failed = PROJECT_ROWS[1]!;
-    const { host } = approvalsScreen({ fail: (name, p) => name !== "organizers.list" && p === failed.project_id });
+    const { host } = approvalsScreen({ fail: (_name, p) => p === failed.project_id });
     await until(() => expect(host.querySelector("[data-unread-projects]")?.textContent).toBe("読めないプロジェクトが 1 件あります"));
-    expect(rowIdsIn(host, "waiting").length).toBeGreaterThan(0);
-    expect(rowIdsIn(host, "waiting")).toEqual(WAITING.filter((r) => r["project_id"] !== failed.project_id).map(idOfWaiting));
+    const shown = [...rowIdsIn(host, "waiting"), ...rowIdsIn(host, "others")];
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.sort()).toEqual(WAITING.filter((r) => r["project_id"] !== failed.project_id).map(idOfWaiting).sort());
     expect(host.textContent).not.toContain(failed.name);
   });
 
-  it("止まったオーガナイザーが 0 件なら節ごと出さず、人を待つものが 0 なら節の中に 1 行を出す", async () => {
-    const none = approvalsScreen({ empty: ["organizers.list"] });
-    await until(() => expect(sectionsIn(none.host)).toEqual(["waiting"]));
-    const { host } = approvalsScreen({ empty: ["approvals.list"] });
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
-    expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("対応待ちはありません");
-  });
-
-  it("止まったオーガナイザーを読めなければ、その節だけを「読めませんでした」にする", async () => {
-    const { host } = approvalsScreen({ fail: (name) => name === "organizers.list" });
-    await until(() => expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("読めませんでした"));
-    expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting));
-    expect(host.querySelector("[data-unread-projects]")).toBeNull();
+  it("人を待つものが 0 でも読めないプロジェクトがあれば、節の中に 1 行を出す", async () => {
+    const failed = PROJECT_ROWS[1]!;
+    const { host } = approvalsScreen({ empty: ["approvals.list"], fail: (_name, p) => p === failed.project_id });
+    await until(() => expect(sectionsIn(host)).toEqual(["waiting"]));
+    expect(host.querySelector('[data-section="waiting"]')?.textContent).toContain("待っているものはありません");
   });
 
   it("どの節も 0 件なら、空の状態を出す", async () => {
-    const { host } = approvalsScreen({ empty: ["organizers.list", "approvals.list"] });
+    const { host } = approvalsScreen({ empty: ["approvals.list"] });
     await until(() => expect(host.querySelector('[data-state="empty"]')).not.toBeNull());
     expect(sectionsIn(host)).toEqual([]);
   });
@@ -671,24 +759,181 @@ describe("承認待ちの一覧（R16）", () => {
     }
   });
 
-  it("自分の利用者の ID が無ければ、organizers.list を読まず、止まったオーガナイザーの節を「読めませんでした」にする", async () => {
-    const { host, calls } = approvalsScreen({ self: null });
-    await until(() => expect(rowIdsIn(host, "waiting")).toEqual(WAITING.map(idOfWaiting)));
-    expect(host.querySelector('[data-section="stopped"]')?.textContent).toContain("読めませんでした");
-    expect(rowIdsIn(host, "stopped")).toEqual([]);
-    expect(calls.filter((c) => c.name === "organizers.list")).toEqual([]);
-  });
-
   it("プロジェクトで絞ると、そのプロジェクトの行だけを出す", async () => {
     const { host } = approvalsScreen();
-    await until(() => expect(sectionsIn(host)).toEqual(["stopped", "waiting"]));
-    const select = host.querySelector("select")!;
+    await until(() => expect(sectionsIn(host)).toEqual(["waiting", "others"]));
+    const select = [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === PROJECT_ROWS[1]!.project_id))!;
     const only = PROJECT_ROWS[1]!.project_id;
     act(() => {
       select.value = only;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(rowIdsIn(host, "waiting")).toEqual(WAITING.filter((r) => r["project_id"] === only).map(idOfWaiting));
-    expect(sectionsIn(host)).toEqual(["waiting"]);
+    expect([...rowIdsIn(host, "waiting"), ...rowIdsIn(host, "others")].sort()).toEqual(WAITING.filter((r) => r["project_id"] === only && r["answerable"] !== false).map(idOfWaiting).sort());
+  });
+
+  const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "dev-0", session_id: "organizer-1" };
+  const waitingItem = (over: Partial<BellItem> & Pick<BellItem, "kind" | "key" | "about">): BellItem => ({ title: null, session: "acme-organizer", machine: "acme-pc", since: "2026-01-01T00:00:00.000Z", to: "/to", sessionKey: "s", place: PLACE, ...over });
+  const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission" } });
+  const browser = waitingItem({
+    kind: "browser",
+    key: "browser:s/ABCD-1234",
+    title: "gh auth refresh",
+    since: "2026-01-01T00:01:00.000Z",
+    about: { type: "browser", approval: { command: "gh auth refresh", url: "https://github.com/login/device", code: "ABCD-1234", expires_at: "2026-01-03T00:10:00.000Z" } },
+  });
+
+  it("会話の許可とブラウザーでの承認も同じ一覧に並べ、種類で絞れる。開くと URL・コード・期限・会話へのリンクを出す（#763）", async () => {
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission, browser] });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([permission.key, browser.key]));
+    const select = host.querySelector("select")!;
+    act(() => {
+      select.value = "browser";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(rowIdsIn(host, "waiting")).toEqual([browser.key]);
+    click(host.querySelector(`[data-row="${browser.key}"] a`));
+    const detail = host.querySelector('[data-part="detail"]')!;
+    expect(detail.querySelector('a[href="https://github.com/login/device"]')?.getAttribute("rel")).toContain("noopener");
+    expect(detail.querySelector('[data-part="code"]')?.textContent).toBe("ABCD-1234");
+    expect(detail.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-03T00:10:00.000Z");
+    expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-0/sessions/organizer-1");
+  });
+
+  it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [stopped], answers: { "session_queue_items.dismiss": () => ({ ok: true, item: {} }) } });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([stopped.key]));
+    const link = host.querySelector(`[data-row="${stopped.key}"] a`)!;
+    expect([...link.querySelectorAll(".nd-note")].map((e) => e.textContent)).toContain(stopped.machine);
+    click(link);
+    const detail = host.querySelector('[data-part="detail"]')!;
+    // 先頭に、一覧の行と同じ印と問いを出す（#1250）
+    expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toBe("✕失敗0.0.2 のリリース");
+    expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
+    expect(rowIdsIn(host, "waiting")).toEqual([]);
+  });
+
+  it("問い合わせのパネルで対処済みにすると、読み直す前でも、サイドバーの一覧の行も外れる（#2107）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const client = {
+      call: async (name: string, sent: readonly unknown[]) => replyOf(sent.map(() => (name.endsWith(".list") ? { ok: true, items: [], next_cursor: null } : { ok: true, item: {} }))),
+    } as unknown as RouteClient<"R16">;
+    const source = { client, io: chatIo(null), projects: async () => ({ kind: "ok" as const, items: PROJECT_ROWS as never, date: null }) };
+    function Both() {
+      const answered = useState<ReadonlyMap<string, string>>(new Map());
+      return (
+        <AnsweredContext value={answered}>
+          <div data-list="panel">
+            <ApprovalsScreen {...source} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />
+          </div>
+          <div data-list="side">
+            <WaitingSide {...source} />
+          </div>
+        </AnsweredContext>
+      );
+    }
+    // 枠の一覧（bell）は読み直されず、対処済みにした行を持ち続ける
+    const { host } = render(
+      <SessionFeedContext value={{ ...NO_FEED, kind: "ready", bell: [stopped], reload: vi.fn() }}>
+        <Both />
+      </SessionFeedContext>,
+      {},
+      `/approvals?item=${encodeURIComponent(stopped.key)}`,
+    );
+    const side = host.querySelector<HTMLElement>('[data-list="side"]')!;
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([stopped.key]));
+    expect(side.querySelector('[aria-current="true"]')).not.toBeNull();
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([]));
+    expect(side.textContent).toContain("回答や対処を待っているものはありません");
+  });
+
+  it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
+    const input = { questions: [{ question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A" }, { label: "案 B" }] }] };
+    const openId = `${localQuestionDigest(localQuestionsOf(input))}-1767000000000`;
+    const line = Buffer.from(`${JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input }] } })}\n`);
+    const chunk = { seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: line.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: line.toString("base64") };
+    const question = waitingItem({ kind: "question", key: "question:s", title: null, about: { type: "question", openQuestions: [openId] } });
+    const { host } = approvalsScreen({
+      empty: ["approvals.list"],
+      bell: [question],
+      at: `/approvals?item=${encodeURIComponent(question.key)}`,
+      answers: {
+        "local_messages.list": () => ({ ok: true, items: [chunk], next_cursor: null }),
+        "local_inputs.list": () => ({ ok: true, items: [], next_cursor: null }),
+        "local_inputs.create": () => ({ ok: true, item: {} }),
+      },
+    });
+    await until(() => expect(host.querySelector(`[data-row="${question.key}"] [data-part="question"]`)?.textContent).toBe("どちらにしますか"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).toBeNull();
+    click(host.querySelector(".nd-question-card input"));
+    click(buttonNamed(host, "回答を送信"));
+    // 端末のデータを使えない作り物なので、送るかを聞く
+    await until(() => expect(host.querySelector("dialog")).not.toBeNull());
+    click(buttonNamed(host.querySelector("dialog")!, "送る"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).not.toBeNull();
+  });
+
+  it("待ち始めた時刻の無い会話の行は、時間を出さずに最後に並べ、ある行は待ち始めてからの時間を出す（#829）", async () => {
+    const old = { ...permission, key: "permission:old", since: null };
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [old, browser, permission], now: Date.parse("2026-01-01T01:20:00.000Z") });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([permission.key, browser.key, old.key]));
+    const row = (key: string) => host.querySelector(`[data-row="${key}"]`)!;
+    expect(row(permission.key).textContent).toContain("待機 1 時間");
+    expect(row(old.key).querySelector("time")).toBeNull();
+    expect(row(old.key).textContent).not.toContain("待機");
+  });
+
+  it("選んだものが一覧から消えたら、もう待っていないと出す（#763）", async () => {
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at: `/approvals?item=${encodeURIComponent(browser.key)}` });
+    await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
+  });
+
+  it("承認が答えられたら、一覧から外して次の行を開き、枠の一覧も読み直す。（#763）", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const first = MINE[0]!;
+    let state = "waiting";
+    const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+    const bell = [{ ...permission, since: null }];
+    const { host, feed } = approvalsScreen({
+      bell,
+      at: `/approvals?item=${encodeURIComponent(`approval:${idOfWaiting(first)}`)}`,
+      answers: {
+        "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, state: item["approval_id"] === first["approval_id"] ? state : "waiting" } }),
+      },
+    });
+    await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+    state = "answered";
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
+    expect(rowIdsIn(host, "waiting")).not.toContain(idOfWaiting(first));
+    expect(host.querySelector('[data-row] a[aria-current="true"]')).not.toBeNull();
+    expect(feed.reload).toHaveBeenCalled();
+  });
+
+  // 答えた後は一覧と依頼を同時に読み直すので、どちらが先に届くかは決まらない（#1901）
+  it("答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const [, answered, next] = MINE.map(idOfWaiting);
+    const settled = new Set<string>();
+    let state = "waiting";
+    const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+    const { host } = approvalsScreen({
+      settled,
+      at: `/approvals?item=${encodeURIComponent(`approval:${answered}`)}`,
+      answers: { "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, state: item["approval_id"] === answered ? state : "waiting" } }) },
+    });
+    await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+    await until(() => expect(rowIdsIn(host, "waiting")).toContain(answered));
+    settled.add(answered!);
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(rowIdsIn(host, "waiting")).not.toContain(answered));
+    state = "answered";
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
+    expect(host.querySelector('[data-row]:has(a[aria-current="true"])')?.getAttribute("data-row")).toBe(next);
   });
 });

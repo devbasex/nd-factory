@@ -1,16 +1,19 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { writeAtomically, WriteConversionError } from "@nd-factory/core/conditional-write";
+import { createLogger } from "@nd-factory/core/log";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { generateKeyPairSync, sign as signDer } from "node:crypto";
-import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
+import type { HandlerContext, HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
 import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
 import { kmsResponseKey } from "../../src/modules/machines/response-key.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { machinesCreateHandler } from "../../src/modules/machines/registry.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/operations";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -19,7 +22,7 @@ import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, b
 
 // エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
 
-const HOST_SESSION = { container_id: "host", session_id: "organizer-1", name: "acme-organizer", role: "organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" };
+const DEV_SESSION = { container_id: "dev-0", session_id: "organizer-1", name: "acme-organizer", role: "organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" };
 const CONTAINER_A = { container_id: "dev-a", container_name: "acme-dev-a", session_id: "conductor-1", name: "acme-conductor", role: "conductor", started_at: "2026-12-11T03:00:00.000Z" };
 const CONTAINER_B = { container_id: "dev-b", container_name: "acme-dev-b", session_id: "organizer-2", name: "acme-organizer-2", role: "organizer", started_at: "2026-12-11T03:00:00.000Z" };
 
@@ -30,27 +33,41 @@ const writes = (e: Env) => e.table.transactions.filter((items) => items.some((it
 
 describe("最初のハートビート（登録待ちから online へ）", () => {
   it("登録待ちから online へ移り、手元の会話の行とキーの保存先が残り、応答に owner_name と socket_url と token が入る", async () => {
-    const e = await newEnv();
-    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION, CONTAINER_A, CONTAINER_B], collector: "running", key_storage: "tpm" }, e.key) });
+    const e = await newEnv({ machine: { owner_name: "acme-owner" } });
+    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, CONTAINER_A, CONTAINER_B], collector: "running", key_storage: "tpm" }, e.key) });
     expect(response.statusCode).toBe(200);
     const body = bodyOf(response);
     expect(body).toMatchObject({ request_interval_seconds: 60, owner_name: "acme-owner", socket_url: "wss://ws.example.com/prod" });
     expect(String(body["token"])).toMatch(/^ndfm_usr_.+\.mch_.+\.[A-Za-z0-9_-]{43}$/);
     expect(serverNonceOf(response)).not.toBe("");
     const row = machineRowNow(e);
-    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.2.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
+    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.3.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
     expect(row?.["server_nonce"]).toBe(serverNonceOf(response));
     // 送った未使用の値だけが増え、使用中の値は変わらない
     expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(body["token"]).split(".")[2] ?? ""), retired: [] });
-    // ホストと 2 つのコンテナの会話が、それぞれのコンテナの ID の手元の会話の行になる
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ container_id: "host", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", files: {}, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    // 3 つのコンテナの会話が、それぞれのコンテナの ID の手元の会話の行になる
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ container_id: "dev-0", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", files: {}, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
     expect(e.table.row("local", sessionKeyOf("dev-a", "conductor-1"))).toMatchObject({ container_id: "dev-a", container_name: "acme-dev-a", role: "conductor" });
     expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toMatchObject({ container_id: "dev-b", container_name: "acme-dev-b" });
   });
 
+  it("フロントの操作で作ったマシンは、最初のハートビートで持ち主の呼び名を受け取り、2 回目からは受け取らない（#944）", async () => {
+    const e = await newEnv();
+    const key = await makeKey();
+    const ctx = { principal: { kind: "human", userId: OWNER }, db: e.userDb, clock: e.deps.clock } as unknown as HandlerContext;
+    const created = await machinesCreateHandler(e.deps)({ name: "acme-pc-2", fingerprint: key.jkt }, ctx);
+    expect((await writeAtomically(e.userDb, created.writes)).ok).toBe(true);
+    const { token } = (created.result as unknown as { item: { token: string } }).item;
+    const first = await send(e, { token, key, body: heartbeatBody({}, key) });
+    expect(bodyOf(first)).toMatchObject({ owner_name: "acme-owner" });
+    const second = await send(e, { token: String(bodyOf(first)["token"]), key, nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    expect(bodyOf(second)).not.toHaveProperty("owner_name");
+  });
+
   it("要求 1 回につき持ち主の操作の記録が 1 行でき、入口は machine で本文も token も載らない", async () => {
     const e = await newEnv();
-    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
     const token = String(bodyOf(response)["token"]);
     const audits = auditRows(e);
     expect(audits).toHaveLength(1);
@@ -76,6 +93,50 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(response.statusCode).toBe(401);
     expect(bodyOf(response)["reason"]).toBe("dpop_invalid");
     expect(writes(e)).toBe(0);
+  });
+});
+
+describe("続きの会話（#811）", () => {
+  it("前の会話の ID を行に残し、載せないハートビートでは前の値を変えない", async () => {
+    const e = await newEnv();
+    const next = { ...DEV_SESSION, session_id: "organizer-2" };
+    const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, { ...next, continues: "organizer-1" }] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("continues");
+    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [next] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-2"))).toMatchObject({ continues: "organizer-1", version: 2 });
+  });
+});
+
+describe("会話で使える命令（#1492）", () => {
+  it("載せた一覧を会話の行に残し、載せないハートビートでは前の一覧を残す", async () => {
+    const e = await newEnv();
+    const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
+    const first = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, commands }] }, e.key) });
+    expect(first.statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands });
+    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [DEV_SESSION] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands, version: 2 });
+  });
+
+  it("許す一覧に無い組み込みの命令を載せたハートビートは、形の誤りとして受けない", async () => {
+    const e = await newEnv();
+    const response = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, commands: { skills: [], builtins: ["permissions"] } }] }, e.key) });
+    expect(response.statusCode).toBe(400);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toBeUndefined();
+  });
+});
+
+describe("会話の NDF のバージョン（#1570）", () => {
+  it("NDF を更新した後のハートビートで新しい値に替わり、載せなくなれば前の値を残さない", async () => {
+    const e = await newEnv();
+    const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ ndf_version: "11.4.7" });
+    const second = await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [{ ...DEV_SESSION, ndf_version: "12.4.29" }] }) });
+    expect(second.statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ ndf_version: "12.4.29", version: 2 });
+    const { ndf_version: _dropped, ...without } = DEV_SESSION;
+    expect((await send(e, { token: String(bodyOf(second)["token"] ?? bodyOf(first)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ sessions: [without] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("ndf_version");
   });
 });
 
@@ -247,10 +308,10 @@ describe("照合の後に登録を解除された要求", () => {
   it("照合の後、書き込みの前に登録解除を挟むと 401 machine_deleted で、手元の会話の行を書かない", async () => {
     const e = await newEnv();
     e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), state: "deleted", deleted_at: new Date(NOW).toISOString(), version: 2 });
-    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
     expect(response.statusCode).toBe(401);
     expect(bodyOf(response)["reason"]).toBe("machine_deleted");
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toBeUndefined();
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toBeUndefined();
     expect(machineRowNow(e)).toMatchObject({ state: "deleted" });
   });
 
@@ -274,13 +335,13 @@ describe("照合の後に登録を解除された要求", () => {
 
 describe("手元の会話の行の TTL", () => {
   const seedSession = (e: Env, over: Record<string, unknown>) =>
-    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 3, incarnation: INCARNATION, machine_id: MCH, container_id: "host", session_id: "organizer-1", name: "old-name", role: "organizer", started_at: "2026-11-01T00:00:00.000Z", files: { "0123456789abcdef-0": { next_offset: 10, last_at: "2026-12-10T00:00:00.000Z" } }, next_seq: 5, last_chunk_at: "2026-12-10T00:00:00.000Z", expire_at: Math.floor(NOW / 1000) + 1000, ...over }));
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 3, incarnation: INCARNATION, machine_id: MCH, container_id: "dev-0", session_id: "organizer-1", name: "old-name", role: "organizer", started_at: "2026-11-01T00:00:00.000Z", files: { "0123456789abcdef-0": { next_offset: 10, last_at: "2026-12-10T00:00:00.000Z" } }, next_seq: 5, last_chunk_at: "2026-12-10T00:00:00.000Z", expire_at: Math.floor(NOW / 1000) + 1000, ...over }));
 
   it("TTL の中の行は、名前などだけを書き、TTL・位置・連番を変えない", async () => {
     const e = await newEnv();
     seedSession(e, {});
-    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({
+    await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({
       name: "acme-organizer",
       version: 4,
       expire_at: Math.floor(NOW / 1000) + 1000,
@@ -292,14 +353,14 @@ describe("手元の会話の行の TTL", () => {
   it("TTL を過ぎた行は、会話ログの ID ごとの位置を空にして作り直し、連番を残し、TTL を今から 30 日にする", async () => {
     const e = await newEnv();
     seedSession(e, { expire_at: Math.floor(NOW / 1000) - 1 });
-    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ name: "acme-organizer", files: {}, next_seq: 5, expire_at: Math.floor(NOW / 1000) + 30 * 86_400, version: 4 });
+    await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ name: "acme-organizer", files: {}, next_seq: 5, expire_at: Math.floor(NOW / 1000) + 30 * 86_400, version: 4 });
   });
 
   it("行が無ければ、連番を今のミリ秒から始めて作る", async () => {
     const e = await newEnv();
-    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toMatchObject({ next_seq: NOW, files: {} });
+    await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ next_seq: NOW, files: {} });
   });
 });
 
@@ -308,15 +369,15 @@ describe("一時停止と置き場", () => {
 
   it("一時停止のハートビートは、マシンの行の paused だけを書き、手元の会話の行を書かず、places を前の値のまま保つ", async () => {
     const e = await newEnv();
-    const first = await register(e, { sessions: [HOST_SESSION], places: [place("dev-a", "running")] });
-    const sessionBefore = e.table.row("local", sessionKeyOf("host", "organizer-1"));
+    const first = await register(e, { sessions: [DEV_SESSION], places: [place("dev-a", "running")] });
+    const sessionBefore = e.table.row("local", sessionKeyOf("dev-0", "organizer-1"));
     e.clock.ms = NOW + 1000;
     const paused = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ paused: true }) });
     expect(paused.statusCode).toBe(200);
     const row = machineRowNow(e);
     expect(row).toMatchObject({ paused: true, state: "online" });
     expect(row?.["places"]).toEqual([place("dev-a", "running")]);
-    expect(e.table.row("local", sessionKeyOf("host", "organizer-1"))).toEqual(sessionBefore);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toEqual(sessionBefore);
     // 偽のハートビートで戻る
     const resumed = await send(e, { token: String(bodyOf(paused)["token"]), nonce: serverNonceOf(paused), body: heartbeatBody({ paused: false }) });
     expect(resumed.statusCode).toBe(200);
@@ -326,7 +387,7 @@ describe("一時停止と置き場", () => {
   it("一時停止の間に sessions か statuses か places を持つと 400 で、何も書かない", async () => {
     const e = await newEnv();
     const first = await register(e);
-    for (const bad of [{ sessions: [HOST_SESSION] }, { places: [place("dev-a", "running")] }]) {
+    for (const bad of [{ sessions: [DEV_SESSION] }, { places: [place("dev-a", "running")] }]) {
       const before = writes(e);
       const response = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ paused: true, ...bad }) });
       expect(response.statusCode).toBe(400);
@@ -345,18 +406,26 @@ describe("一時停止と置き場", () => {
   });
 });
 
-describe("ndf run の進み具合", () => {
-  it("runs のあるハートビートで 1 つの行を丸ごと上書きし、無いハートビートでは前の値を保つ", async () => {
+describe("会話を扱う範囲（#744）", () => {
+  it("PC のシェルの会話を載せたハートビートは 400 で、何も書かない", async () => {
     const e = await newEnv();
-    const run = (issue: number) => ({ repo: "acme-app", issue, step: "build", pr: null, state: "running", reason: null, usd: 0.5, updated_at: "2026-12-11T03:00:00.000Z" });
-    const runsOf = () => e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "RUNS" })?.["runs"];
-    const first = await register(e, { runs: [run(1), run(2)] });
-    expect(runsOf()).toEqual([run(1), run(2)]);
-    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
-    expect(runsOf()).toEqual([run(1), run(2)]);
-    const third = await send(e, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ runs: [run(2)] }) });
-    expect(third.statusCode).toBe(200);
-    expect(runsOf()).toEqual([run(2)]);
+    const response = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, container_id: "host" }] }, e.key) });
+    expect(response.statusCode).toBe(400);
+    expect(writes(e)).toBe(0);
+  });
+
+  it("ndf run の進み具合を空で送る版（0.4.3 まで）のハートビートは受け、進み具合の行を書かない", async () => {
+    const e = await newEnv();
+    expect((await send(e, { version: "0.4.0", body: heartbeatBody({ runs: [] }, e.key) })).statusCode).toBe(200);
+    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "RUNS" })).toBeUndefined();
+  });
+
+  it("PC のシェルの会話を読む版（0.2 台）は、更新が要ることを 426 で返し、何も書かない", async () => {
+    const e = await newEnv();
+    const response = await send(e, { version: "0.2.3", body: heartbeatBody({}, e.key) });
+    expect(response.statusCode).toBe(426);
+    expect(bodyOf(response)).toMatchObject({ reason: "runtime_outdated", min_version: "0.3.0" });
+    expect(writes(e)).toBe(0);
   });
 });
 
@@ -406,8 +475,8 @@ describe("版・要求の数・経路", () => {
     const e = await newEnv();
     const response = await send(e, { token: tokenOf("f".repeat(43)), version: "0.0.9", body: heartbeatBody({}, e.key) });
     expect(response.statusCode).toBe(426);
-    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: "0.2.0" });
-    expect(response.headers["ND-Runtime-Min-Version"]).toBe("0.2.0");
+    expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: "0.3.0" });
+    expect(response.headers["ND-Runtime-Min-Version"]).toBe("0.3.0");
     expect(writes(e)).toBe(0);
     const missing = await send(e, { version: null, body: heartbeatBody({}, e.key) });
     expect(missing.statusCode).toBe(426);
@@ -440,7 +509,7 @@ describe("版・要求の数・経路", () => {
 
   it("本文が JSON でなければ 400", async () => {
     const e = await newEnv();
-    const response = await e.handler({ rawPath: HEARTBEAT_PATH, headers: { "nd-runtime-version": "0.2.0" }, body: "{", isBase64Encoded: false, requestContext: { requestId: "r", http: { method: "POST" } } });
+    const response = await e.handler({ rawPath: HEARTBEAT_PATH, headers: { "nd-runtime-version": "0.3.0" }, body: "{", isBase64Encoded: false, requestContext: { requestId: "r", http: { method: "POST" } } });
     // 照合が先なので、token が無い要求は 401。本文の形の検査は照合の後
     expect(response.statusCode).toBe(401);
   });
@@ -448,11 +517,109 @@ describe("版・要求の数・経路", () => {
   it("書き込みの障害は 503 で、nd ランタイムは同じ token で送り直せる", async () => {
     const e = await newEnv();
     e.table.failNext("unavailable");
-    const response = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
     expect(response.statusCode).toBe(503);
     expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
-    const retry = await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION] }, e.key) });
+    const retry = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
     expect(retry.statusCode).toBe(200);
+  });
+});
+
+describe("処理が投げたときの応答とログ（#917）", () => {
+  const failing = async (thrown: Error) => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const db = { ...e.deps.db, transactWrite: async () => Promise.reject(thrown) };
+    const deps = { ...e.deps, db, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
+    return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
+  };
+
+  it.each([
+    ["無ければ、置き場を載せずに応答し、エラーのログに 1 回だけ残す", null, 1],
+    ["有れば、置き場を載せ、エラーのログに残さない", "https://nd.example.com", 0],
+  ])("フロントの URL の環境変数が%s（#943）", async (_name, webOrigin, errors) => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const deps = { ...e.deps, webOrigin, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const at = { ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+    expect("shared_document_places" in bodyOf(second)).toBe(webOrigin !== null);
+    const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["env"] === "WEB_ORIGIN");
+    expect(logged.map((line) => line["level"])).toEqual(Array(errors).fill("error"));
+  });
+
+  it("後から渡したシークレットを待つセッションを、ハートビートの応答に版と載せる。無ければ載せない（#1440）", async () => {
+    const e = await newEnv();
+    const wanted = [{ session_id: `ses_${"0".repeat(31)}1`, generation: 2, revision: 3 }];
+    const local = { ...createLocalMachineRoutes(e.localDeps), sessionSecretsWanted: async () => wanted };
+    const at = { ...e, handler: createMachineHandler(e.deps, local, createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(bodyOf(second)["session_secrets_wanted"]).toEqual(wanted);
+    const none = { ...e, handler: createMachineHandler(e.deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const third = await send(none, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody() });
+    expect("session_secrets_wanted" in bodyOf(third)).toBe(false);
+  });
+
+  // 現状固定（#1475）。記録を確定した後の読み書きは、投げても応答を返し、載せる値を落として例外の名前だけをログに残す
+  it("確定の後の読み書きが投げても 200 を返し、その値を載せず、失敗ごとにエラーのログを 1 行残す", async () => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const thrown = (name: string) => async () => Promise.reject(Object.assign(new Error("失敗"), { name }));
+    const base = createLocalMachineRoutes(e.localDeps);
+    const local = { ...base, containersHeartbeat: thrown("ContainersError"), queuesHeartbeat: thrown("QueuesError"), devContainerDocumentPlaces: thrown("DevPlacesError"), sessionNumberLists: thrown("NumbersError"), sessionProjects: thrown("ProjectsError") };
+    const approvals = { ...createApprovalMachineRoutes({ github: null }), heartbeat: thrown("ApprovalsError") };
+    const at = { ...e, handler: createMachineHandler(deps, local, approvals) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    lines.length = 0;
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    const body = bodyOf(second);
+    // 置き場は、先に読めた側だけを載せる
+    expect(["shared_document_places", "dev_container_document_places", "session_numbers", "session_projects", "has_session_instructions"].map((k) => k in body)).toEqual([true, false, false, false, false]);
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["level"] === "error");
+    expect(errors.map((line) => [line["msg"], line["machine_id"], line["error"]])).toEqual([
+      ["承認の依頼を書けない", MCH, "ApprovalsError"],
+      ["セッションのコンテナの状態を書けない", MCH, "ContainersError"],
+      ["セッションのキューを書けない", MCH, "QueuesError"],
+      ["共有文書の置き場を読めない", MCH, "DevPlacesError"],
+      ["短いセッション ID の一覧を読めない", MCH, "NumbersError"],
+      ["プロジェクトの設定の写しを読めない", MCH, "ProjectsError"],
+    ]);
+  });
+
+  // 現状固定（#1475）。共有文書の置き場は 2 つを 1 つの失敗として扱い、先が投げると後を読まない
+  it("共有文書の置き場の先の読み出しが投げると、どちらの置き場も載せない", async () => {
+    const e = await newEnv();
+    const base = createLocalMachineRoutes(e.localDeps);
+    let devRead = 0;
+    const local = {
+      ...base,
+      sessionDocumentPlaces: async () => Promise.reject(new Error("失敗")),
+      devContainerDocumentPlaces: (async (...args: Parameters<typeof base.devContainerDocumentPlaces>) => ((devRead += 1), base.devContainerDocumentPlaces(...args))) as typeof base.devContainerDocumentPlaces,
+    };
+    const at = { ...e, handler: createMachineHandler(e.deps, local, createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    devRead = 0;
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    expect(["shared_document_places" in bodyOf(second), "dev_container_document_places" in bodyOf(second), devRead]).toEqual([false, false, 0]);
+  });
+
+  it("変換の例外は 503 にせず 422 を返し、操作の名前と例外の名前をログに出す", async () => {
+    const { response, logged } = await failing(new WriteConversionError("書く値を変換できない", { cause: new RangeError("値") }));
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([422, "content_rejected"]);
+    expect(logged).toMatchObject({ operation: "machine.heartbeats.create", error: "WriteConversionError", cause: "RangeError" });
+  });
+
+  it("届かない失敗は 503 のままで、包む前の例外の名前もログに出す", async () => {
+    const { response, logged } = await failing(Object.assign(new Error("slow"), { name: "ThrottlingException" }));
+    expect(response.statusCode).toBe(503);
+    expect(logged).toMatchObject({ operation: "machine.heartbeats.create", error: "WriteUnavailableError", cause: "ThrottlingException" });
   });
 });
 
@@ -472,14 +639,14 @@ describe("judgeRequestRate と checkRuntimeVersion", () => {
   });
 
   it("checkRuntimeVersion: 最小の版と同じ・新しい版が通り、0.10.0 は 0.9.9 より新しい、前リリースの印は正式な版より古い", () => {
-    expect(checkRuntimeVersion("0.2.0", "0.2.0")).toEqual({ ok: true, version: "0.2.0" });
+    expect(checkRuntimeVersion("0.3.0", "0.3.0")).toEqual({ ok: true, version: "0.3.0" });
     expect(checkRuntimeVersion("0.10.0", "0.9.9").ok).toBe(true);
     expect(checkRuntimeVersion("1.0.0-rc.1", "1.0.0").ok).toBe(false);
-    expect(checkRuntimeVersion("0.2.0+build.1", "0.2.0").ok).toBe(true);
+    expect(checkRuntimeVersion("0.3.0+build.1", "0.3.0").ok).toBe(true);
   });
 
   it("checkRuntimeVersion: ヘッダが無い・1.0・v1.0.0 は拒み、最小の版を返す", () => {
-    for (const header of [undefined, "1.0", "v1.0.0", ""]) expect(checkRuntimeVersion(header, "0.2.0")).toEqual({ ok: false, minVersion: "0.2.0" });
+    for (const header of [undefined, "1.0", "v1.0.0", ""]) expect(checkRuntimeVersion(header, "0.3.0")).toEqual({ ok: false, minVersion: "0.3.0" });
   });
 });
 
@@ -489,26 +656,26 @@ describe("セッションの状態（statuses）", () => {
 
   it("ハートビートの statuses が状態の行になり、マシンの行の status_keys に書いた時刻が残る", async () => {
     const e = await newEnv();
-    await send(e, { body: heartbeatBody({ sessions: [HOST_SESSION], statuses: [item("host", "organizer-1")] }, e.key) });
-    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "STATUS#host#organizer-1" })).toMatchObject({ container_id: "host", session_id: "organizer-1", received_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
-    expect(machineRowNow(e)?.["status_keys"]).toEqual({ "host#organizer-1": NOW });
+    await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION], statuses: [item("dev-0", "organizer-1")] }, e.key) });
+    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "STATUS#dev-0#organizer-1" })).toMatchObject({ container_id: "dev-0", session_id: "organizer-1", received_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    expect(machineRowNow(e)?.["status_keys"]).toEqual({ "dev-0#organizer-1": NOW });
   });
 
   it("buildStatusWrites: 30 日より前に書いたキーを落とし、256 個に満ちていれば最も前に書いたキーの状態の行を消して入れ替える", () => {
     const DAY = 86_400_000;
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
-    const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW);
+    const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW, () => 30 * 86_400);
     expect(built.statusKeys.size).toBe(256);
     expect(built.statusKeys.has("dev-255#w255")).toBe(false);
     expect(built.statusKeys.get("new#w-new")).toBe(NOW);
     expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["delete:STATUS#dev-255#w255", "put:STATUS#new#w-new"]);
-    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW);
+    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW, () => 30 * 86_400);
     expect([...stale.statusKeys.keys()]).toEqual(["new#w-new"]);
   });
 
   it("buildStatusWrites: 満ちていても、この要求で書くキーは落とさず、既にあるキーの更新は入れ替えない", () => {
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
-    const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW);
+    const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW, () => 30 * 86_400);
     expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["put:STATUS#dev-255#w255"]);
     expect(built.statusKeys.size).toBe(256);
   });
@@ -584,7 +751,7 @@ describe("マシンの行の形に収まらない値を書かない", () => {
     expect(response.statusCode).toBe(426);
     expect(bodyOf(response)).toMatchObject({ status: 426, reason: "runtime_outdated", min_version: ND_RUNTIME_MIN_VERSION });
     expect(response.headers["ND-Runtime-Min-Version"]).toBe(ND_RUNTIME_MIN_VERSION);
-    expect(ND_RUNTIME_MIN_VERSION).toBe("0.2.0");
+    expect(ND_RUNTIME_MIN_VERSION).toBe("0.3.0");
     expect(writes(e)).toBe(0);
     // やめた経路も、同じ版の検査より前に 404 にする
     const retired = await send(e, { path: "/v1/machine/lane_instructions/list", version: "0.1.0", body: {} });
@@ -594,7 +761,7 @@ describe("マシンの行の形に収まらない値を書かない", () => {
   it("行の形の上限（64 字）を超える版のヘッダは、semver として正しくても 426 で何も書かない", async () => {
     const e = await newEnv();
     const version = `1.0.0-${"a".repeat(64)}`;
-    expect(checkRuntimeVersion(version, "0.2.0")).toEqual({ ok: false, minVersion: "0.2.0" });
+    expect(checkRuntimeVersion(version, "0.3.0")).toEqual({ ok: false, minVersion: "0.3.0" });
     const response = await send(e, { version, body: heartbeatBody({}, e.key) });
     expect(response.statusCode).toBe(426);
     expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
@@ -607,7 +774,7 @@ describe("応答の署名", () => {
     const e = await newEnv();
     const api = await makeInstallation(createClock(() => NOW));
     const deps = { ...e.deps, signResponse: api.sign };
-    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), approvalMachineRoutes) } };
+    return { e, api, signing: { ...e, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) } };
   };
   const verdictOf = async (response: HttpResponse, requestNonce: string, key: string, path = HEARTBEAT_PATH) => {
     const headers = new Headers(response.headers);
@@ -633,7 +800,7 @@ describe("応答の署名", () => {
     const first = await send(signing, { body: heartbeatBody({}, signing.key) });
     expect(first.headers).toMatchObject({ "content-type": "application/json", "DPoP-Nonce": serverNonceOf(first) });
     const broken = { ...signing.deps, signResponse: async () => await Promise.reject(new Error("KMS に届かない")) };
-    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), approvalMachineRoutes);
+    const handler = createMachineHandler(broken, createLocalMachineRoutes(signing.localDeps), createApprovalMachineRoutes({ github: null }));
     const second = await send({ ...signing, handler }, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
     expect(second.statusCode).toBe(200);
     expect(second.headers["ND-Response-Signature"]).toBeUndefined();

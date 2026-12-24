@@ -13,10 +13,20 @@ AWS へ設置するときは、設置のコマンド `npm run nd-setup` を使�
 
 | 要るもの | 中身 |
 | --- | --- |
-| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく |
+| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく。リポジトリは、履歴の全部を持つ `git clone` で取る（[バージョン](../nd-factory/detail/repository.md#バージョン) をコミットの時刻から決めるため） |
+| リポジトリのバージョン | 最新の Release のタグ（下のコマンド）。`main` の先頭は検証環境で確かめる前なので、勧めない |
 | AWS の profile | 反映する先のアカウントへ入れる profile。アカウントは profile の主体（`sts get-caller-identity`）から、リージョンは profile の `region` から読む。資格情報は profile だけから受け、環境変数の資格情報を混ぜない。環境変数 `AWS_REGION` を置いているとそちらのリージョンが先になるため、外して打つ |
 | 設定のファイル | リポジトリの外に置く JSON。キーと置き場は [settings.md](settings.md) にある |
 | CDK の bootstrap | 反映する先のアカウントとリージョンに、既定の qualifier（`hnb659fds`）の bootstrap があり、その版が合成の結果の求める版以上であること |
+
+最新の Release のタグは次で取る。
+
+```bash
+git clone https://github.com/devbasex/nd-factory.git && cd nd-factory
+git checkout "$(curl -fsSL https://api.github.com/repos/devbasex/nd-factory/releases/latest | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).tag_name')"
+```
+
+更新では `git fetch --tags` の後に新しいタグへ切り替え、`diff` から打つ。**Release を飛ばさず、古い順に 1 つずつ入れる。** 飛ばすと、データの移行をしないまま、古い形を消す Release が入る（[リリースをまたぐ変更](../nd-factory/detail/ci.md#リリースをまたぐ変更)）。
 
 bootstrap が無いか版が足りないと、コマンドは求める版と今の版を示して終了コード 5 で止まる。コマンドは bootstrap を自分では打たない。
 
@@ -48,7 +58,7 @@ npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> 
 1. 引数（終了コード 2）。設定のファイルに `pipeline` が無いのに `--stack pipeline` を渡したときもここで止まる
 2. 設定のファイル（3）。足りない・誤ったキーを 1 件 1 行で示す
 3. profile（4）
-4. 画面のビルドと合成（6）
+4. フロントのビルドと合成（6）
 5. bootstrap の版（5）。求める版は合成の結果にしか無いため、合成の後に読む
 6. 差分の作成（6）。`cdk diff --method=template` で、保存した合成の結果と今のスタックのテンプレートを比べる。変更のセットは作らない
 
@@ -69,13 +79,14 @@ npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> 
 
 | 行 | 出るとき | 直し方 |
 | --- | --- | --- |
-| Google のクライアントの ID が無い | 設定のファイルに `login.google.client_id` が無い | 画面はログインの設定を待つ。[idp-and-apps.md](idp-and-apps.md) の順でクライアントを作り、`client_id` を書いて `diff` と `deploy` を打ち直す |
+| Google のクライアントの ID が無い | 設定のファイルに `login.google.client_id` が無い | フロントはログインの設定を待つ。[idp-and-apps.md](idp-and-apps.md) の順でクライアントを作り、`client_id` を書いて `diff` と `deploy` を打ち直す |
 | コスト配分タグが有効でない | `budget.scope` が `tags`（既定）で、タグ `app-prefix`・`app-env` のどれかが有効でない | 有効になるまで予算は 0 を数え続け、予算の知らせは鳴らない。行が示す先（組織に入っていなければこのアカウントの請求の画面、組織のメンバーなら組織の管理のアカウント）で有効にする。請求の画面のコスト配分タグの一覧にキーがまだ無ければ（タグの状態が `Missing`）、すぐには有効にできない（行はそのキーを「一覧にまだ出ていない」と挙げる）。`Missing` は一覧にキーが無いことだけを示し、タグの付いた資源がまだ無いときのほか、資源はあるが一覧への反映を待っているときも出る。タグの付いた資源がまだ無ければ（初めての設置など）`deploy` で作り、すでにあれば `deploy` を打たずに一覧への反映を待つ（資源ができてから最大 24 時間）。一覧にキーが出てから有効にし、`diff` を打ち直して行が消えたことを確かめる（[AWS のタグの有効化](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html)）。有効にできなければ `budget.scope` を `account` にする（[settings.md](settings.md)） |
 | コスト配分タグが有効かを確かめられない | タグの状態を読めない | 行が示す次の操作に従う。組織に入っていなければ `ce:ListCostAllocationTags` を許した profile で打ち直し、組織のメンバーなら組織の管理のアカウントへ有効化を頼むか `budget.scope` を `account` にする |
 | 運用の知らせの宛先が空 | 設定のファイルの `ops.notify_emails` が無いか空 | 宛先のメールを書く。無いと予算と運用の知らせがどこにも届かない |
 | `Fn::GetAZs` が返す AZ が 2 つ未満 | 既定の VPC の既定のサブネットが 1 つの AZ にだけある | 反映がネットワークを作れずに止まる。既定の VPC の別の AZ に既定のサブネットを作る（`aws ec2 create-default-subnet --profile=<profile> --region=<リージョン> --availability-zone <AZ>`。行は `diff` に渡した profile と、それが解いたリージョンを入れて示す）か、既定のサブネットをすべて消す |
 | `Fn::GetAZs` が返す AZ の数を確かめられない | サブネットか AZ を読めない | 下の許しを持つ profile で打ち直す |
-| <照らし> を確かめられない（<例外の名前>: <文>） | 上の行の照らし（Google のクライアントの ID・コスト配分タグ・運用の知らせの宛先・`Fn::GetAZs` が返す AZ の数）が、上の行で扱わない例外を投げた。AWS の読みの失敗（例: タグの状態は読めたが組織を読めない。認証の期限切れ・通信の失敗・権限の不足）のほか、照らしのコードの不具合（例: `TypeError`）でも出る | 行は原因を決めつけないため、括弧の中の例外で原因を確かめる。AWS の読みの失敗なら profile の認証と通信を直し、権限が足りなければ下の許しを足して `diff` を打ち直す。コードの不具合なら打ち直しでは直らないため、行をそのまま添えて知らせる。ほかの照らしは続くため、その照らしの行だけが欠ける |
+| 利用者が居るのに、導入の時の移行が済んでいない | 利用者が居るのに、最初の SaaS オーナーを付けた印か、通知のトグルの導入を終えた印がテーブル `db-saas` に無い | アプリのスタックの反映の後に自動で流れるので、待ってから `diff` を打ち直す。反映から 1 時間を過ぎても出るなら [流れていないとき](saas-owner.md#流れていないとき) の順で調べる |
+| <照らし> を確かめられない（<例外の名前>: <文>） | 上の行の照らし（Google のクライアントの ID・コスト配分タグ・運用の知らせの宛先・`Fn::GetAZs` が返す AZ の数・導入の時の移行）が、上の行で扱わない例外を投げた。AWS の読みの失敗（例: タグの状態は読めたが組織を読めない。認証の期限切れ・通信の失敗・権限の不足）のほか、照らしのコードの不具合（例: `TypeError`）でも出る | 行は原因を決めつけないため、括弧の中の例外で原因を確かめる。AWS の読みの失敗なら profile の認証と通信を直し、権限が足りなければ下の許しを足して `diff` を打ち直す。コードの不具合なら打ち直しでは直らないため、行をそのまま添えて知らせる。ほかの照らしは続くため、その照らしの行だけが欠ける |
 
 `budget.scope` が `account` のときは、コスト配分タグの行を出さず、タグの状態も読まない。
 
@@ -87,6 +98,8 @@ npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> 
 | `organizations:DescribeOrganization` | 組織に入っているかと、組織の管理のアカウント（タグを有効にする先を示すため） |
 | `ec2:DescribeSubnets` | 既定のサブネットのある AZ |
 | `ec2:DescribeAvailabilityZones` | 既定のサブネットが無いときの、使える AZ |
+| `dynamodb:GetItem` | テーブル `db-saas` の、導入の時の移行が済んだ印 |
+| `dynamodb:Scan` | テーブル `db-users` に利用者が居るか（印が無いときだけ、件数だけを読む） |
 
 ## 確認の値
 
@@ -96,7 +109,7 @@ npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> 
 
 例: `3f2a9c0d1b7e:123456789012:us-west-2:app,pipeline`。スタックの一覧は渡した順に依らず `app`・`pipeline` の順に並ぶ。
 
-要約値は、置き場のすべてのファイル（テンプレート・manifest・画面と Lambda のアセット・選んだスタックの一覧 `nd-setup-stacks.json`）の中身から作る SHA-256 である。そのため、次のどれかで値が変わり、`deploy` は終了コード 7 で止まる。
+要約値は、置き場のすべてのファイル（テンプレート・manifest・フロントと Lambda のアセット・選んだスタックの一覧 `nd-setup-stacks.json`）の中身から作る SHA-256 である。そのため、次のどれかで値が変わり、`deploy` は終了コード 7 で止まる。
 
 - 置き場のファイルを 1 バイトでも書き換えた・足した・消した
 - `diff` と違うアカウントかリージョンの profile を `deploy` へ渡した
@@ -137,9 +150,10 @@ npm run nd-setup -- deploy --profile <profile> --assembly <合成の結果の置
 
 1. 設定のファイルに `"login": { "google": {} }` を置く（`client_id` は書かない）
 2. `diff` を打ち、差分と資源の名前を読む
-3. 差分に納得したら、出た確認の値で `deploy` を打つ。確認の値は端末にしか出ないため、控えておく（スタックを消して作り直すときに、反映した先のアカウントとリージョンの出所になる）。秘密の器ができ、画面は「サインインの設定を待っています」を示す
+3. 差分に納得したら、出た確認の値で `deploy` を打つ。確認の値は端末にしか出ないため、控えておく（スタックを消して作り直すときに、反映した先のアカウントとリージョンの出所になる）。秘密の器ができ、フロントは「サインインの設定を待っています」を示す
 4. [idp-and-apps.md](idp-and-apps.md) の順で Google のクライアントを作り、器へ secret を入れて確かめる
 5. 設定のファイルへ `client_id` を書き、`diff` と `deploy` を打ち直す
+6. 運営する人が最初にサインインし、設定に「SaaS 管理」が出ることを確かめる（[SaaS オーナーの手順](saas-owner.md)）
 
 手元のマシンへの応答の署名は、反映のパイプラインを併設した設置でだけ始まる（[設計](../nd-factory/detail/machine-security.md#応答の署名を始める)）。併設しない設置では、`deploy` は署名の鍵を作らず、API は署名なしで動く。マシンの登録と実行は今までどおり使える。併設した設置で設置のコマンドからアプリのスタックを反映したときは、前の証明を引き継ぐ。
 
@@ -147,7 +161,7 @@ npm run nd-setup -- deploy --profile <profile> --assembly <合成の結果の置
 
 ### 運用する環境
 
-- 設置のコマンドで反映するのはパイプラインのスタックだけにする。`diff` に `--stack pipeline` を渡す。アプリのスタックは反映のパイプラインが、人の承認を待たずに反映する（[pipeline-approval.md](pipeline-approval.md)）。承認を待たないのは起点のブランチへのマージの後のパイプラインの個々の実行である。本番のリリースに当たる `main` へのマージは、その前にリリース承認ゲートで持ち主の承認を受ける（[決定 142・158](../nd-factory/detail/pipeline.md#決めたことと理由)、[main へのマージの前の確認](pipeline-approval.md#main-へのマージの前の確認)）
+- 設置のコマンドで反映するのはパイプラインのスタックだけにする。`diff` に `--stack pipeline` を渡す。アプリのスタックは反映のパイプラインが、人の承認を待たずに反映する（[pipeline-approval.md](pipeline-approval.md)）。承認を待たないのは起点のブランチへのマージの後のパイプラインの個々の実行である。本番のリリースである GitHub Release とタグを作ることは、その前にリリース承認ゲートで持ち主の承認を受ける（[決定 142・158](../nd-factory/detail/pipeline.md#決めたことと理由)、[リリースの前の確認](pipeline-approval.md#リリースの前の確認)）
 - パイプラインのスタックの `diff` の差分をリリース承認ゲートで承認した後にだけ `deploy` を打つ（自動の承認では通さない）。`deploy` に渡した確認の値は、承認の記録と一緒に控えておく。アプリのスタックはパイプラインのスタックと同じアカウントとリージョンに反映されるため、アプリのスタックを消して作り直すときの接続先の出所になる。設定を変えるときも同じ（[settings.md](settings.md) の「運用する環境で設定を変える」）
 - パイプラインのスタックを反映する前に、次の 3 つを確認する。このリポジトリの検証環境では、[pipeline-approval.md の「このリポジトリの検証環境で外す条件」](pipeline-approval.md#このリポジトリの検証環境で外す条件)を当てて読み替える。確認が済んだらスタックを反映し、初めての設置ではその後で GitHub との接続を有効にする。確認の方法と順序は [pipeline-approval.md の「順序のまとめ」](pipeline-approval.md#順序のまとめ) にある
   - 起点のブランチの保護と、その保護を編集できる主体
@@ -177,27 +191,27 @@ DB の用意の関数は、プロジェクトの役割のパスワードを SCRA
 - 既にあるクラスタ（この値を持たない版のスタックで作ったもの・群をスタックの外で書き換えたもの）は、この値を持つ版を反映した後（設置のコマンドの `deploy` か反映のパイプライン）に、次の順で書き込みのインスタンスを再起動して実効値を確かめる。スタックは再起動しない。各コマンドの末尾には、反映した先の `--profile <profile> --region <region>` を付ける（例では「…」と略す）
 
 1. 書き込みのインスタンスと群の反映の状態を読む: `aws rds describe-db-clusters --db-cluster-identifier <prefix>-<environment>-progress-db --query 'DBClusters[0].DBClusterMembers[?IsClusterWriter].[DBInstanceIdentifier,DBClusterParameterGroupStatus]' …`。状態が `pending-reboot` なら 2 へ進む。`in-sync` でも 3 で実効値を確かめる
-2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、ホステッドの実行が動いていない時間に打つ
+2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、用意の関数と差し替えが動いていない時間に打つ
 3. 1 を打ち直して状態が `in-sync` であることを読み、実効値を読む: `aws rds-data execute-statement --resource-arn <クラスタの ARN> --secret-arn <管理の役割の秘密の器の ARN> --database postgres --sql "SHOW rds.restrict_password_commands" …` が `on` を返すことを確かめる。一時停止の後は `DatabaseResumingException` が返るため、間を置いて打ち直す。`off` なら群の値がスタックの値と合っているかを確かめて 2 から打ち直す
 
 実効値が `on` になるまで、プロジェクトの役割のパスワードの差し替えを始めない（始めても関数が止まり、保留が残る）。
 
-## 画面の独自のドメイン
+## フロントの独自のドメイン
 
-設定のファイルに `domain` を書くと、画面を独自のドメイン（例 `nd.example.com`）で配る。書かなければ、今までどおり CloudFront の既定の名前で配る。実際のドメイン名とホストゾーンの ID は設定のファイルにだけ書き、リポジトリ・Issue・Pull Request に書かない。本番の環境も、同じキーに値を入れるだけで付く。
+設定のファイルに `domain` を書くと、フロントを独自のドメイン（例 `nd.example.com`）で配る。書かなければ、今までどおり CloudFront の既定の名前で配る。実際のドメイン名とホストゾーンの ID は設定のファイルにだけ書き、リポジトリ・Issue・Pull Request に書かない。本番の環境も、同じキーに値を入れるだけで付く。
 
 ### 変わること
 
 | 所 | 変わり方 |
 | --- | --- |
-| 画面の URL（出力の `WebUrl`） | `https://<domain.name>/` になる |
+| フロントの URL（出力の `WebUrl`） | `https://<domain.name>/` になる |
 | CloudFront | 別名に `domain.name` を付け、`us-east-1` の ACM の証明書を付ける |
 | ホストゾーン | `domain.name` の A と AAAA のエイリアスと、証明書の検証の CNAME だけを作る。既にあるレコードは変えない |
-| 画面の出所を使う所 | API の CORS・Cognito の戻り先とサインアウト先・GitHub App の戻り先・通知の中のリンク・登録のコマンドの取得元・nd ランタイムの配布物の URL が新しい名前になる |
+| フロントの出所を使う所 | API の CORS・Cognito の戻り先とサインアウト先・GitHub App の戻り先・通知の中のリンク・登録のコマンドの取得元・nd ランタイムの配布物の URL が新しい名前になる |
 | 古い URL | CloudFront の既定の名前で開くと、パスとクエリを保って新しい URL へ移す（302）。`/downloads/` の配布物だけは移さずにそのまま返し、登録済みの PC が古い URL の配布物を読める |
 | API の URL | 変わらない。登録済みの PC は登録し直さずに接続を続ける |
 
-ブラウザの保存（サインインの状態・端末のデータ・Web Push の登録）は URL ごとなので、利用者は新しい URL で 1 度サインインし、通知を受ける端末を通知先に足し直す。サインインの画面がこれを案内する。
+ブラウザの保存（サインインの状態・端末のデータ・Web Push の登録）は URL ごとなので、利用者は新しい URL で 1 度サインインし、通知を受ける端末を通知先に足し直す。サインインのページがこれを案内する。
 
 ### 証明書の置き場と反映の順
 
@@ -206,7 +220,7 @@ CloudFront の証明書は `us-east-1` の ACM にしか置けない。アプリ
 1. 証明書を求め、DNS で検証して発行を待つ
 2. CloudFront に別名と証明書を付ける
 3. ホストゾーンに A と AAAA を作る
-4. 画面の出所を使う関数・Cognito・CORS と、古い URL を移す関数を新しい名前に変える
+4. フロントの出所を使う関数・Cognito・CORS と、古い URL を移す関数を新しい名前に変える
 
 CloudFront の関数とディストリビューションの更新が行き渡るまでの数分は、古い URL から移った先がまだ開けないことがある。使う人の少ない時に反映する。
 
@@ -229,7 +243,7 @@ CloudFront の関数とディストリビューションの更新が行き渡る
 
 3. 反映する。自分で設置する人は `diff` で、証明書の関数・A と AAAA のレコード・ディストリビューションの別名・関数の環境変数の差分を読んでから `deploy` を打つ。反映のパイプラインを併設した設置は、`domain` を書いた設定のファイルで、先にアプリ専用の bootstrap（証明書と Route 53 のレコードの権限が、このホストゾーンと名前に限って足される）とパイプラインのスタック（`--stack pipeline`）を更新し、その後にパイプラインでアプリを反映する。権限の差分は、反映の前に持ち主へ示す。順を逆にすると、反映が権限の不足か方針の本文の食い違いで止まる
 4. GitHub の側で人が変える（下の表）
-5. 確かめる: 新しい URL でサインインし、セッションを開いて送れること・リアルタイムの更新が届くこと・GitHub App を組織へ入れて画面へ戻れること・通知のリンクが新しい URL を開くこと。古い URL のいくつかのパス（クエリつき）を開き、新しい URL の同じ画面へ移ること。登録済みの PC が接続を続け、画面の登録のコマンドで更新できること
+5. 確かめる: 新しい URL でサインインし、セッションを開いて送れること・リアルタイムの更新が届くこと・GitHub App を組織へ入れてフロントへ戻れること・通知のリンクが新しい URL を開くこと。古い URL のいくつかのパス（クエリつき）を開き、新しい URL の同じページへ移ること。登録済みの PC が接続を続け、フロントの登録のコマンドで更新できること
 
 | GitHub の設定 | 項目 | 新しい値 |
 | --- | --- | --- |
@@ -241,7 +255,7 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 
 ### 戻し方
 
-1. 設定のファイルから `domain` を消し、3 と同じ経路で反映する。画面の出所を使う所が CloudFront の既定の名前へ戻り、別名を外した後に A と AAAA・証明書・検証の CNAME が消える。古い URL への移しは 302 なので、ブラウザは移し先を覚えたままにならない
+1. 設定のファイルから `domain` を消し、3 と同じ経路で反映する。フロントの出所を使う所が CloudFront の既定の名前へ戻り、別名を外した後に A と AAAA・証明書・検証の CNAME が消える。古い URL への移しは 302 なので、ブラウザは移し先を覚えたままにならない
 2. GitHub App の Callback URL を `https://<CloudFront の既定の名前>/github/return` に戻す
 3. 利用者は古い URL で 1 度サインインし直し、通知を受ける端末を通知先に足し直す
 
@@ -255,10 +269,10 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 | --- | --- | --- |
 | 進行表の DB のクラスタと書き手 | `<prefix>-<environment>-progress-db`（書き手の名前は CloudFormation が付ける） | クラスタの名前が衝突する |
 | 進行表の DB の管理の役割の秘密の器 | `<prefix>/<environment>/progress-db-admin` | 名前が衝突する |
-| 利用者の表 | `<prefix>-<environment>-accounts` | 名前が衝突する |
+| 骨組みの古い利用者の表（消す設定へ変えた版より前に消したスタックだけ。[消す手順](retire-accounts-table.md)） | `<prefix>-<environment>-accounts` | 名前が衝突する |
 | DB のパラメーターのグループとサブネットのグループ・出口の無い 2 つのサブネット・DB の SG・VPC | 名前は CloudFormation が付ける（SG と VPC の名前は VPC ごとに別） | 衝突しない。残ったクラスタが使う間は消せないため、クラスタと一緒に残す |
 | 応答の署名の配布キーと応答キー（KMS。反映のパイプラインがある設置だけ） | 名前は付けない | 衝突しない。作り直すと新しい鍵ができ、前の配布キーを固定したマシンは登録し直しになる |
-| 画面の置き場・利用者プール | 名前は CloudFormation が付ける（利用者プールの名前は重なってよい） | 衝突しない |
+| フロントの置き場・利用者プール | 名前は CloudFormation が付ける（利用者プールの名前は重なってよい） | 衝突しない |
 
 名前は設定の接頭辞と環境から決まり、変える口を持たない。名前が衝突する資源を残したまま同じ設定で `deploy` を打つと、作成が失敗して CloudFormation が戻す（終了コード 8）。作り直す前に、残った資源を次の順で消す。データが要るときは、各段の退避を先に取る。
 
@@ -281,11 +295,11 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 3. 書き手を消す: `aws rds delete-db-instance --db-instance-identifier <1 の名前> …`。消え終わるまで待つ（`aws rds wait db-instance-deleted --db-instance-identifier <1 の名前> …`）
 4. クラスタを消す: `aws rds delete-db-cluster --db-cluster-identifier <prefix>-<environment>-progress-db --final-db-snapshot-identifier <スナップショットの名前> …`。退避が要らなければ `--final-db-snapshot-identifier` の代わりに `--skip-final-snapshot` を渡す。削除は非同期のため、消え終わるまで待つ（`aws rds wait db-cluster-deleted --db-cluster-identifier <prefix>-<environment>-progress-db …`）。待ちが時間切れで止まったときは、同じ待ちを打ち直す
 5. 管理の役割の秘密の器を消す: `aws secretsmanager delete-secret --secret-id <prefix>/<environment>/progress-db-admin --force-delete-without-recovery …`。回復の期間を置くと、その間は同じ名前で作れない。回復の期間を置かなくても削除は非同期で、名前がすぐには空かない。`aws secretsmanager describe-secret --secret-id <prefix>/<environment>/progress-db-admin …` が `ResourceNotFoundException` を返すまで、間を置いて打ち直す
-6. 利用者の表を消す: 退避が要れば `aws dynamodb create-backup --table-name <prefix>-<environment>-accounts --backup-name <名前> …` を先に打ち、`aws dynamodb delete-table --table-name <prefix>-<environment>-accounts …`。消え終わるまで待つ（`aws dynamodb wait table-not-exists --table-name <prefix>-<environment>-accounts …`）
+6. 骨組みの古い利用者の表が残っていれば消す: 退避が要れば `aws dynamodb create-backup --table-name <prefix>-<environment>-accounts --backup-name <名前> …` を先に打ち、`aws dynamodb delete-table --table-name <prefix>-<environment>-accounts …`。消え終わるまで待つ（`aws dynamodb wait table-not-exists --table-name <prefix>-<environment>-accounts …`）
 7. 残った DB のグループ・サブネット・SG・VPC は、クラスタが消えた後に消せる。消さなくても作り直しは衝突しないが、VPC はリージョンごとの数の上限（既定 5）に数えられる
 8. 4〜6 の待ちと確かめがすべて終わってから、`diff` と `deploy` を打つ。終わる前に打つと、名前がまだ空いておらず作成が失敗する（終了コード 8）
 
-退避したスナップショットやバックアップを新しいスタックの資源へ戻す手順は、まだこの文書に無い。
+壊れたか誤って消したデータを、今のスタックの資源へ控えから戻す手順は [データを戻す手順](restore-data.md) にある。退避したスナップショットやバックアップを、作り直した新しいスタックの資源へ戻す手順は、まだ無い。
 
 ## 終了コード
 
@@ -301,7 +315,7 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 | 3 | `SETTINGS` | 設定のファイルが無い・JSON でない・形に合わない（足りない・誤ったキーを 1 件 1 行で示す）。`deploy` では合成の結果の置き場が無い・読めない | 書いていない |
 | 4 | `PROFILE` | profile が無い・資格情報を得られない・リージョンが無い | 書いていない |
 | 5 | `BOOTSTRAP` | bootstrap が無いか版が足りない（求める版と今の版を示す） | 書いていない |
-| 6 | `BUILD` | 画面のビルド・合成・差分の作成が失敗した | 書いていない |
+| 6 | `BUILD` | フロントのビルド・合成・差分の作成が失敗した | 書いていない |
 | 7 | `CONFIRM_MISMATCH` | 確認の値が `--confirm` と違う（保存した合成の結果が書き換わった・アカウントかリージョンが違う） | 書いていない |
 | 8 | `DEPLOY_FAILED` | 反映が失敗した。CloudFormation の戻しで前の状態へ戻る | 書いて戻した |
 <!-- exit-codes:end -->

@@ -12,21 +12,26 @@ import { loadRuntimeConfig } from "../runtime-config.ts";
 import { keepGithubReturn } from "./github-flow.ts";
 import { keepLinkReturn } from "./link-flow.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
-import type { SignoutPort } from "./signout.ts";
+import { cognitoLogoutUrl, type SignoutPort } from "./signout.ts";
 
-// 起動の順序を 1 周回して、最初の画面の状態を返す。ブラウザーの部品は deps から受ける。
+// 起動の順序を 1 周回して、最初のページの状態を返す。ブラウザーの部品は deps から受ける。
 // サインインの戻りの token はメモリにだけ置き、sessions.create が成功した後にログインのキャッシュを置く。
 // 再読み込みの後は、キャッシュの refresh token で token を取り直す
 
 type Idp = WebConfig["idps"][number];
 
+/** IdP か Cognito がサインインを断って error 付きで戻した理由（#1157）。denied は利用者か IdP が拒んだ（組織の外のアカウントなど） */
+export type IdpError = "denied" | "other";
+const idpErrorOf = (error: string): IdpError => (error === "access_denied" ? "denied" : "other");
+
 export type AuthClient = Pick<UserManager, "getUser" | "signinRedirect" | "signinRedirectCallback" | "signinSilent" | "removeUser">;
 
 export type BootDeps = {
   fetch: typeof fetch;
-  location: Pick<Location, "href" | "reload">;
+  // assign は、サインインを最初からやり直すときに Cognito の /logout へ移る
+  location: Pick<Location, "href" | "reload" | "assign">;
   history: Pick<History, "replaceState">;
-  // 前の版の画面が置いた token を消すのと、ログインをつなぐ戻りの認可コードをつなぐ流れのキャッシュへ保存するのに触る
+  // 前の版のフロントが置いた token を消すのと、ログインをつなぐ戻りの認可コードをつなぐ流れのキャッシュへ保存するのに触る
   sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   createAuth: (config: WebConfig) => AuthClient;
   // 認証のクライアントの userStore と同じ、暗号化したログインのキャッシュ
@@ -45,14 +50,23 @@ export type BootDeps = {
 export type BootState =
   | { kind: "config_unavailable" }
   | { kind: "login_waiting" }
-  // IdP を選ぶサインインの画面。failed は、直前のサインインを終えられなかった
-  // moved は、画面を独自のドメインへ移した設置（画面の設定の値の origin_moved）で、古い URL から移ってきた（印のクエリがある）ときだけ真。
-  // サインインの画面が知らせを出す（#718）
-  | { kind: "signin"; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void>; failed?: boolean; moved?: true }
+  // IdP を選ぶサインインのページ。failed は、直前のサインインを終えられなかった。idpError は、IdP か Cognito が断って戻した理由。
+  // restart は、Cognito の /logout を通して IdP の選択の記憶を消し、最初のサインインのページへ戻す（#1157。ダミーでは無い）
+  // moved は、フロントを独自のドメインへ移した設置（フロントの設定の値の origin_moved）で、古い URL から移ってきた（印のクエリがある）ときだけ真。
+  // サインインのページが知らせを出す（#718）
+  | {
+      kind: "signin";
+      idps: readonly Idp[];
+      signin: (idp: Idp) => Promise<void>;
+      restart?: () => Promise<void>;
+      failed?: boolean;
+      idpError?: IdpError;
+      moved?: true;
+    }
   // サインアウトか連携の解除の途中のフラグがある、または /signed-out を開いた。利用者のデータを読まずに手順を続ける
   | { kind: "signing_out"; port: SignoutPort; idps: readonly Idp[]; signin: (idp: Idp) => Promise<void> }
   // 初めて見るログインでサインインした（#720）。利用者はまだ無く、token はメモリにだけある。
-  // start は「新しく始める」で、利用者を作って次の状態を返す。back は token を捨ててサインインの画面へ戻す
+  // start は「新しく始める」で、利用者を作って次の状態を返す。back は token を捨ててサインインのページへ戻す
   | { kind: "first_signin"; start: () => Promise<BootState>; back: () => Promise<BootState> }
   // 戻り先の処理
   | { kind: "returning"; target: ReturnKind; error?: string; retry?: () => Promise<void> }
@@ -63,7 +77,7 @@ export type BootState =
       kind: "ready";
       self: SelfResult;
       idps: readonly Idp[];
-      // この端末を通知先に足すときに使う公開鍵（画面の設定の値の web_push_public_key）
+      // この端末を通知先に足すときに使う公開鍵（フロントの設定の値の web_push_public_key）
       webPushPublicKey?: string;
       relogin: (idp?: Idp) => Promise<void>;
       api: ApiSource;
@@ -71,7 +85,7 @@ export type BootState =
       linkReturn?: string;
     };
 
-/** API の出所。画面の送信の口はここから API の URL と、送るセッションと、画面を開いたセッションを受ける */
+/** API の出所。フロントの送信の口はここから API の URL と、送るセッションと、フロントを開いたセッションを受ける */
 export type ApiSource = {
   baseUrl: string;
   // 呼ぶたびに認証のクライアントを読み直し、期限切れなら取り直す。ログインのキャッシュが無いか、サインアウトの途中なら null。
@@ -88,7 +102,7 @@ export type ApiSource = {
 
 const BASE = "https://base.invalid";
 
-// サインインの後に戻す先は、同じ配信元の画面マップの path だけにする。サインインの画面（R1）へは戻さず、
+// サインインの後に戻す先は、同じ配信元のルートマップの path だけにする。サインインのページ（R1）へは戻さず、
 // オーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
 function returnPath(state: unknown): string {
   const to = typeof state === "object" && state !== null && "returnTo" in state ? state.returnTo : undefined;
@@ -177,9 +191,9 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     return { kind: "config_unavailable" };
   }
   const worker = deps.serviceWorker;
-  // 保存の完了を待つと最初の画面が遅れるので、待たない
+  // 保存の完了を待つと最初のページが遅れるので、待たない
   if (worker !== undefined) void worker.register(config).catch(worker.failed);
-  // 前の版の画面のキャッシュは、読まずに消す
+  // 前の版のフロントのキャッシュは、読まずに消す
   deps.sessionStorage.removeItem(legacyUserKey(config));
   if (!config.login_ready) return { kind: "login_waiting" };
 
@@ -196,19 +210,39 @@ export async function boot(deps: BootDeps): Promise<BootState> {
 
   const auth = deps.createAuth(config);
   let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
-  const redirect = (idp?: Idp) =>
+  const redirect = (idp?: Idp, chooseAccount = false) =>
     auth.signinRedirect({
       state: { returnTo: here },
+      ...(chooseAccount ? { prompt: "select_account" } : {}),
       ...(idp === undefined ? {} : { extraQueryParams: { identity_provider: IDP_PROVIDER_NAMES[idp] } }),
     });
   // サインインの流れは、錠を取ってフラグが無いことを確かめてから始める
   const signin = async (idp: Idp) => {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
   };
-  const toSignin = (failed = false): BootState => ({ kind: "signin", idps: config.idps, signin, ...(failed ? { failed } : {}), ...(config.origin_moved === true && arrivedMoved ? { moved: true as const } : {}) });
+  // 専用の戻り先（/signed-out）からのサインイン。Google は前に選んだアカウントを覚え、断ったアカウントでも選択の画面を出さずに
+  // 使い続けるので、アカウントを選ばせる（#1157）
+  const signinAfterSignout = async (idp: Idp) => {
+    if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp, idp === "google");
+  };
+  // サインインの途中で IdP の側に止められた後に、最初からやり直す。Cognito の /logout が IdP の選択の記憶を消し、
+  // 専用の戻り先（/signed-out）がサインインのページを出す。サインアウトの途中のフラグがあれば、そちらの手順に任せる
+  const restart = async () => {
+    if (await withSigninLock(async () => !deps.signoutFlag.present())) {
+      deps.location.assign(cognitoLogoutUrl(config.authority, config.client_id, deps.location.href));
+    }
+  };
+  const toSignin = (notice: { failed?: true; idpError?: IdpError } = {}): BootState => ({
+    kind: "signin",
+    idps: config.idps,
+    signin,
+    ...(port === undefined ? {} : { restart }),
+    ...notice,
+    ...(config.origin_moved === true && arrivedMoved ? { moved: true as const } : {}),
+  });
   // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
   if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
-    return { kind: "signing_out", port, idps: config.idps, signin };
+    return { kind: "signing_out", port, idps: config.idps, signin: signinAfterSignout };
   }
 
   async function ready(token: string): Promise<BootState> {
@@ -220,7 +254,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       // このセッションでは API を使えない。キャッシュを残すと次の起動も同じになるので消す
       await withSigninLock(() => dropCache(opened.fingerprint));
       await auth.removeUser();
-      return toSignin(true);
+      return toSignin({ failed: true });
     }
     return readyWith(self, opened);
   }
@@ -228,7 +262,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   function readyWith(self: SelfResult, opened: SessionOwner): Extract<BootState, { kind: "ready" }> {
     let leaving = false;
     const relogin = async (idp?: Idp) => {
-      // 画面の読み書きが重ねて求めたときは、先に始めた移動に任せる
+      // フロントの読み書きが重ねて求めたときは、先に始めた移動に任せる
       if (leaving && idp === undefined) return;
       leaving = true;
       try {
@@ -256,7 +290,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     return { kind: "ready", self, idps: config.idps, ...(config.web_push_public_key === undefined ? {} : { webPushPublicKey: config.web_push_public_key }), relogin, api, ...(port === undefined ? {} : { signout: port }) };
   }
 
-  // 画面が送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
+  // フロントが送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
   function sessionSource(opened: SessionOwner, leaving: () => boolean): ApiSource["session"] {
     const read = apiSessionOf(auth, opened.userId);
     return async () => {
@@ -265,7 +299,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       const result = await refreshToken();
       if (result === "ok") return read();
       if (deps.signoutFlag.present() || leaving()) return null;
-      // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインの画面を出す。貯めた操作は残る
+      // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインのページを出す。貯めた操作は残る
       if (result === "gone") {
         deps.location.reload();
         return null;
@@ -341,7 +375,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     // token を取り直せない間は、読み直して続けられるように URL を保つ
     if (state.kind === "restore_unavailable") return state;
     // 認可コードを履歴と再読み込みに残さない。確認のダイアログはサインイン方法の項目の中に出るので、その項目を開いた R14 へ置き換える
-    // （閉じた項目の中で開くと、見えないダイアログが画面を操作できなくする）
+    // （閉じた項目の中で開くと、見えないダイアログがフロントを操作できなくする）
     deps.history.replaceState(null, "", `${routePath("R14")}?item=logins`);
     return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
   }
@@ -364,6 +398,13 @@ export async function boot(deps: BootDeps): Promise<BootState> {
       token = user.access_token;
       here = returnPath(user.state);
     } catch {
+      // IdP か Cognito が断った戻り。理由と、別のアカウントか別の IdP で入り直す道を、サインインのページに出す
+      const refused = url.searchParams.get("error");
+      if (refused !== null) {
+        const idpError = idpErrorOf(refused);
+        log.info("IdP がサインインを断った", { reason: idpError });
+        return toSignin({ idpError });
+      }
       return { kind: "returning", target, error: "login_failed", retry: async () => deps.location.reload() };
     } finally {
       // 認可コードを履歴と再読み込みに残さない
@@ -388,7 +429,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     }
     // 確定しなかった token はメモリから捨てる
     await auth.removeUser();
-    if (confirmed === "failed") return toSignin(true);
+    if (confirmed === "failed") return toSignin({ failed: true });
     // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
     return fromCache();
   }

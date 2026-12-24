@@ -1,0 +1,98 @@
+{
+  "operation": "dev_containers.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "items": [
+            {
+              "docker_container_id": "1111111111111111111111111111111111111111111111111111111111111111",
+              "name": "web-app-devcontainer",
+              "source": {
+                "kind": "devcontainer",
+                "name": "web-app"
+              },
+              "state": "shown",
+              "requested": null,
+              "container_id": "web-app-devcontainer-a1b2c3"
+            },
+            {
+              "docker_container_id": "2222222222222222222222222222222222222222222222222222222222222222",
+              "name": "batch-dev-1",
+              "source": {
+                "kind": "compose",
+                "name": "batch"
+              },
+              "state": "not_installed",
+              "requested": null
+            },
+            {
+              "docker_container_id": "3333333333333333333333333333333333333333333333333333333333333333",
+              "name": "legacy-dev-1",
+              "source": {
+                "kind": "compose",
+                "name": "legacy"
+              },
+              "state": "node_missing",
+              "requested": null
+            },
+            {
+              "docker_container_id": "4444444444444444444444444444444444444444444444444444444444444444",
+              "name": "docs-dev-1",
+              "source": null,
+              "state": "read_only",
+              "requested": null
+            },
+            {
+              "docker_container_id": "5555555555555555555555555555555555555555555555555555555555555555",
+              "name": "tools-dev-1",
+              "source": {
+                "kind": "compose",
+                "name": "tools"
+              },
+              "state": "stopped",
+              "requested": null
+            }
+          ],
+          "reported_at": "2026-01-02T23:59:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

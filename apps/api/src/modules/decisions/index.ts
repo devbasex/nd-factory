@@ -1,4 +1,5 @@
 import type { Handler } from "@nd-factory/core/dispatch";
+import type { ConnectionApi } from "../local/wake.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { approvalsAnswerHandler } from "./answer.ts";
 import { approvalsGetHandler, approvalsListHandler, waitingCountsGetHandler } from "./reads.ts";
@@ -6,7 +7,10 @@ import { approvalsGetHandler, approvalsListHandler, waitingCountsGetHandler } fr
 // 承認のモジュール（#8）。待ちの数（F7）と、承認の依頼の読み出しと答え（F11・F12）のハンドラーを出す。
 // 依頼を作るのは session.ts で、エンドポイント machine が呼ぶ
 
-export type DecisionModuleDeps = Pick<ProjectModuleDeps, "github" | "visibleProjects">;
+export type DecisionModuleDeps = Pick<ProjectModuleDeps, "github" | "visibleProjects" | "log"> & {
+  // 答えた直後に PC を起こす、WebSocket の接続への通知の送り手。無ければ起こさない（次のハートビートが答えを知らせる）
+  readonly connections?: ConnectionApi;
+};
 
 export function createDecisionHandlers(deps: DecisionModuleDeps): Readonly<Record<string, Handler>> {
   return {
@@ -18,4 +22,4 @@ export function createDecisionHandlers(deps: DecisionModuleDeps): Readonly<Recor
 }
 
 export { approvalTargetOf } from "./reads.ts";
-export { approvalMachineRoutes, closeMachineApprovals } from "./session.ts";
+export { closeMachineApprovals, createApprovalMachineRoutes } from "./session.ts";

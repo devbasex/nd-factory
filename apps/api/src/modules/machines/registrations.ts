@@ -4,19 +4,23 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { CONFIRM_ATTEMPTS_MAX, type MachineRow, registrationCodec, registrationKey, type RegistrationRow } from "@nd-factory/contracts/rows/local";
 import { registrationCode } from "@nd-factory/contracts/tokens";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { newConfirmCode, newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import { ownerNameOf } from "./heartbeats.ts";
+import { secretShapeIn } from "@nd-factory/core/redact";
+import { readContainer } from "../local/containers.ts";
+import { type AskAudit, askConversationWrites, conversationOf } from "../local/queue-asks.ts";
+import { readSessions } from "../local/rows.ts";
 import type { MachineDeps } from "./index.ts";
 import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
-import { buildRegister, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
+import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
-// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面が登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
+// コマンド 1 つの登録（machine-setup.md の「コマンド 1 つの登録」）。フロントが登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
 // 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
 // 登録コードと確認コードは要約値だけを持ち、ログに出さない
 
@@ -46,14 +50,16 @@ function sameDigest(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 }
 
-// 画面に出す OS ごとのコマンド。配布物の取得と SHA-256 の照合・setup を 1 行にする。値がそろわなければ null
+// フロントに出す OS ごとのコマンド。登録のスクリプト nd-setup.sh の取得と SHA-256 の照合・sh での実行を 1 行にする（#1718）。
+// nd-setup.sh が決まった版の Node.js と配布物を取って照合するので、PC に Node.js は要らない。値がそろわなければ null
 export async function setupCommandsOf(deps: Pick<MachineDeps, "downloads" | "apiUrl" | "responseChain">, code: string): Promise<{ macos: string; linux: string } | null> {
-  if (deps.downloads === null || deps.apiUrl === null) return null;
+  const setup = deps.downloads?.setup;
+  if (deps.downloads === null || setup === undefined || deps.apiUrl === null) return null;
   const pin = deps.responseChain === null ? "" : ` --distribution-key ${await distributionKeyOf(deps.responseChain)}`;
-  const fetchPart = `curl -fsSLo nd-runtime.mjs '${deps.downloads.url}'`;
-  const setup = `node nd-runtime.mjs setup --api ${deps.apiUrl}${pin} --code ${code}`;
-  const check = (tool: string) => `echo '${deps.downloads?.sha256 ?? ""}  nd-runtime.mjs' | ${tool} -c -`;
-  return { macos: `${fetchPart} && ${check("shasum -a 256")} && ${setup}`, linux: `${fetchPart} && ${check("sha256sum")} && ${setup}` };
+  const fetchPart = `curl -fsSLo nd-setup.sh '${setup.url}'`;
+  const run = `sh nd-setup.sh --runtime '${deps.downloads.url}' --api ${deps.apiUrl}${pin} --code ${code}`;
+  const check = (tool: string) => `echo '${setup.sha256}  nd-setup.sh' | ${tool} -c -`;
+  return { macos: `${fetchPart} && ${check("shasum -a 256")} && ${run}`, linux: `${fetchPart} && ${check("sha256sum")} && ${run}` };
 }
 
 async function readRegistration(db: Db, userId: Id<"usr">, machineId: Id<"mch">): Promise<RegistrationRow | null> {
@@ -63,13 +69,48 @@ async function readRegistration(db: Db, userId: Id<"usr">, machineId: Id<"mch">)
   return read.ok ? read.row : null;
 }
 
+// ---- 会話の案内で始めた登録（machine-setup.md の「会話の案内で PC を追加する」） ----
+
+type Guide = NonNullable<RegistrationRow["guide"]>;
+
+// 案内しているのが、本人のマシンのミッションのセッションならその場所。違えば undefined で、登録だけを進める（在るか無いかを応答に出さない）
+async function ownGuide(db: Db, owner: Id<"usr">, guide: Guide | undefined): Promise<Guide | undefined> {
+  if (guide === undefined) return undefined;
+  const machineId = guide.machine_id as Id<"mch">;
+  const machine = await readMachine(db, owner, machineId);
+  if (machine === null || machine.state === "deleted") return undefined;
+  const container = await readContainer(db, machineId, guide.session_id);
+  return container?.consultation?.mission === true ? guide : undefined;
+}
+
+/** 会話へ送る文。PC の名前は PC が知らせた値なので、1 行にし、秘密の形なら出さない。登録コードと確認コードは持たない */
+function connectedText(machine: Pick<MachineRow, "machine_id" | "name">, webOrigin: string | null): string {
+  const name = secretShapeIn(machine.name) === null ? `「${machine.name.replace(/[\p{C}\p{Z}「」]+/gu, " ").trim()}」` : "";
+  const auth = `${webOrigin?.replace(/\/+$/, "") ?? ""}/me?${new URLSearchParams({ item: "auth", machine: machine.machine_id })}`;
+  return `PC${name}が nd-factory につながりました。PC を追加する案内の続きとして、つながったことを利用者に伝え、次の NDF の認証を案内してください。NDF の認証を開くリンク: ${auth}`;
+}
+
+/** 最初につながったマシンの登録を案内していた会話への知らせ。writes は最初のハートビートと同じトランザクションで書き、notified は起こすマシン */
+export async function connectedNotice(db: Db, machine: MachineRow, notice: { readonly clock: Clock; readonly webOrigin: string | null; readonly audit: AskAudit }): Promise<{ readonly writes: readonly TransactItem[]; readonly notified: Id<"mch"> | null }> {
+  const none = { writes: [], notified: null };
+  const guide = (await readRegistration(db, machine.user_id as Id<"usr">, machine.machine_id as Id<"mch">))?.guide;
+  if (guide === undefined) return none;
+  const machineId = guide.machine_id as Id<"mch">;
+  const container = await readContainer(db, machineId, guide.session_id);
+  if (container === null) return none;
+  const conversation = conversationOf(container, await readSessions(db, machineId), notice.clock.epochMs());
+  if (conversation === null) return none;
+  return { writes: askConversationWrites({ machineId, conversation, text: connectedText(machine, notice.webOrigin), origin: "machine_added", clock: notice.clock, audit: notice.audit }), notified: machineId };
+}
+
 // 呼んだ人を持ち主にして、登録コード・確認コード・OS ごとのコマンドを返す。どれもこの 1 回だけ返す
 export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
-  return async (_item, ctx): Promise<HandlerOutput> => {
+  return async (item, ctx): Promise<HandlerOutput> => {
     if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
     const owner = ctx.principal.userId;
     const count = await readMachineCount(ctx.db, owner);
     if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: LIMIT_REACHED, writes: [] };
+    const guide = await ownGuide(ctx.db, owner, (item as { readonly guide?: Guide }).guide);
     const machineId = newId("mch", ctx.clock);
     const secret = newTokenSecret();
     const confirm = newConfirmCode();
@@ -80,9 +121,11 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
       version: 1,
       user_id: owner,
       machine_id: machineId,
+      ...(await ownerNameColumn(ctx.db, owner)),
       code_sha256: sha256Hex(secret),
       confirm_sha256: confirmDigest(machineId, confirm),
       state: "waiting",
+      ...(guide === undefined ? {} : { guide }),
       failed_attempts: 0,
       expires_at: expiresAt,
       created_at: ctx.clock.iso(),
@@ -95,7 +138,7 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 画面の進み。期限は待っている・見つかった間だけ効く。登録の後は、マシンが Docker の様子を知らせたら動作環境の確認へ進む
+// フロントの進み。期限は待っている・見つかった間だけ効く。登録の後は、マシンが Docker の様子を知らせたら動作環境の確認へ進む
 function stepOf(row: RegistrationRow, machine: MachineRow | null, nowMs: number): string {
   if (row.state === "waiting" || row.state === "found") return nowMs > Date.parse(row.expires_at) ? "expired" : row.state;
   if (row.state === "declined" || row.state === "failed") return row.state;
@@ -131,7 +174,7 @@ export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 見つかったマシンの確認コードを作り直して返す。画面を読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
+// 見つかったマシンの確認コードを作り直して返す。フロントを読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
 // 前の確認コードは使えなくなる。違えた回数は戻さないので、試せる回数は 1 回の登録で 3 回のまま
 export function machineRegistrationsConfirmCodeHandler(): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
@@ -214,7 +257,7 @@ async function claim(row: RegistrationRow, parts: CodeParts, json: unknown, proo
   if (row.state !== "waiting" && row.state !== "found") return CLOSED;
   const existing = body.existing_machine_id === undefined ? null : await readMachine(deps.db, parts.userId, body.existing_machine_id as Id<"mch">);
   const update = existing !== null && existing.state !== "deleted" && existing.fingerprint === proof.jkt;
-  const account = (await ownerNameOf(deps, { userId: parts.userId })) ?? "";
+  const account = row.owner_name ?? "";
   if (row.state === "found") return { status: 200, body: { account, update: row.existing_machine_id !== undefined } };
   const outcome = await writeAtomically(
     deps.db,
@@ -257,6 +300,7 @@ async function confirm(row: RegistrationRow, parts: CodeParts, json: unknown, jk
       version: 1,
       user_id: parts.userId,
       machine_id: parts.machineId,
+      ...(row.owner_name === undefined ? {} : { owner_name: row.owner_name }),
       name: row.name ?? "machine",
       fingerprint: jkt,
       token_sha256: { current: sha256Hex(secret), retired: [] },

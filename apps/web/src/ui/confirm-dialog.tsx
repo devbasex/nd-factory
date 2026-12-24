@@ -1,77 +1,19 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
-import { useI18n } from "../i18n/context.ts";
-import { Button } from "./button.tsx";
+import { FormDialog, type FormDialogProps } from "./form-dialog.tsx";
 
-export type ConfirmProps = {
-  open: boolean;
-  title: string;
-  body: string;
-  // 確定のボタンには操作の名前を書く（「OK」にしない）
-  confirmLabel: string;
-  // 元に戻せない操作なら真。確定のボタンを赤くする
-  danger?: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-  // 確定の前に書く欄（取り消しの理由など）
-  children?: ReactNode;
-  // やめると確定のほかに並べる選択肢（見つけたものを開く、など）。やめるの前に置く
-  actions?: ReactNode;
-};
+// 操作を確かめるダイアログ。出すのは、操作した人がフロントから 1 人で元に戻せない操作だけにする
+// （docs/nd-factory/fewer-actions.md の「仕分けの線」）。使う所は test/confirm-places.test.ts の一覧と照らす
 
-// 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
-const FIELDS = 'input:not([type="checkbox"], [type="radio"]), select, textarea';
+/** 元に戻せない理由 */
+type ConfirmReason =
+  // 戻すには、ほかの人の操作が要る
+  | "needs_others"
+  // 失ったものが戻らない
+  | "lost"
+  // 外へ出したものを取り戻せない
+  | "sent"
+  // 同じものが 2 つできうる
+  | "duplicated";
 
-export function ConfirmDialog(props: ConfirmProps) {
-  return props.open ? <OpenDialog {...props} /> : null;
-}
-
-function OpenDialog({ title, body, confirmLabel, danger = false, onConfirm, onClose, children, actions }: ConfirmProps) {
-  const { t } = useI18n();
-  const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const previous = document.activeElement;
-    // showModal の無い環境では open の属性で出す
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-    (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button"))?.focus();
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const targets = [...(ref.current?.querySelectorAll<HTMLElement>("input, select, textarea, button:not(:disabled)") ?? [])];
-    const first = targets[0];
-    const last = targets.at(-1);
-    const [edge, next] = event.shiftKey ? [first, last] : [last, first];
-    if (document.activeElement === edge) {
-      event.preventDefault();
-      next?.focus();
-    }
-  };
-
-  return (
-    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={onKeyDown}>
-      <h2 id={heading}>{title}</h2>
-      <p>{body}</p>
-      {children}
-      <div className="nd-dialog-actions">
-        {actions}
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
-      </div>
-    </dialog>
-  );
+export function ConfirmDialog({ reason: _reason, ...props }: FormDialogProps & { reason: ConfirmReason }) {
+  return <FormDialog {...props} />;
 }

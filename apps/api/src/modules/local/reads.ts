@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, type LocalSessionRow, type MachineRow, type StatusRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, isListedConversation, type LocalSessionRow, type MachineRow, type SessionContainerRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -8,13 +8,13 @@ import { parseId, type Id } from "@nd-factory/core/ids";
 import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
-import { stateOf } from "../machines/limits.ts";
 import type { LocalDeps } from "./index.ts";
-import { isExpired, readMarkKeyOf, readReadMark, readRuns, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { hiddenContainers, readContainers } from "./consultations.ts";
+import { isExpired, type ListedSessionRow, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）と ndf run の進み具合の読み出し（local_runs.list）、最終閲覧時刻の書き込み。
+// 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）、最終閲覧時刻の書き込み。
 // 読めるのはマシンの持ち主の本人のログインと、持ち主が範囲に手元のマシンを選んだふつうの委任だけで、チームの席は読まない（machines.md の決定 218・I30）。
 // 読めない主体・登録を解除したマシン・無いマシンは、一覧は空、1 件を指す読み出しは 404 にして、存在を漏らさない
 
@@ -46,7 +46,6 @@ const READ_MARK_TTL_SECONDS = 86_400;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ITEM_INVALID = { ok: false, status: 400, reason: "item_invalid" } as const;
-const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
 
 const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -95,78 +94,93 @@ export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, 
   }
 }
 
-// 置き場の状態。ホストの会話はマシンの状態（online・offline）、コンテナの会話はマシンの行の places のそのコンテナの状態で、places に無ければ unknown
-function placeStateOf(machine: MachineRow, containerId: string, nowMs: number): "online" | "offline" | "running" | "stopped" | "removed" | "unknown" {
-  if (containerId === "host") return stateOf(machine, nowMs) === "online" ? "online" : "offline";
+// 置き場の状態。マシンの行の places のそのコンテナの状態で、places に無ければ unknown
+function placeStateOf(machine: MachineRow, containerId: string): "running" | "stopped" | "removed" | "unknown" {
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
-function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>, nowMs: number): Record<string, unknown> {
+// 応答にする会話の行。使える命令は、1 つの会話を指して読んだ本体の行だけが持つ
+type ViewedSessionRow = ListedSessionRow & Pick<LocalSessionRow, "commands">;
+
+// 行に無い任意の項目は null で返す。keys の順に並べる
+function nullsOf<K extends keyof ViewedSessionRow>(row: ViewedSessionRow, keys: readonly K[]): Record<K, ViewedSessionRow[K] | null> {
+  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, ViewedSessionRow[K] | null>;
+}
+
+// withCommands は、1 つの会話を指して読んだときだけ真。使える命令は長いので、一覧の読み出しには載せない
+function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: ReadonlyMap<string, StatusRow>, withCommands: boolean): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
   return {
     machine_id: row.machine_id,
     container_id: row.container_id,
-    place: row.container_id === "host" ? { kind: "host", name: null } : { kind: "container", name: row.container_name ?? null },
-    place_state: placeStateOf(machine, row.container_id, nowMs),
+    place: { name: row.container_name ?? null },
+    place_state: placeStateOf(machine, row.container_id),
     session_id: row.session_id,
-    agent_id: row.agent_id ?? null,
-    parent_file_id: row.parent_file_id ?? null,
-    tool_use_id: row.tool_use_id ?? null,
+    ...nullsOf(row, ["agent_id", "parent_file_id", "tool_use_id"]),
     name: row.name,
-    title: row.title ?? null,
     role: row.role,
     started_at: row.started_at,
-    last_chunk_at: row.last_chunk_at ?? null,
-    status: status?.status ?? null,
-    status_received_at: status?.received_at ?? null,
+    ...nullsOf(row, ["last_chunk_at"]),
+    status: status === undefined ? null : status.status,
+    status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
-    state: row.state ?? null,
+    ...nullsOf(row, ["state", "continues", "ndf_version"]),
+    commands: withCommands && row.agent_id === undefined ? (row.commands ?? null) : null,
   };
 }
 
+// 会話の置き場が止まったか消えたか。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（フロントの一覧の停止中と同じ分け方）
+function isPlaceEnded(machine: MachineRow, containers: ReadonlyMap<string, SessionContainerRow>, containerId: string): boolean {
+  const container = containers.get(containerId);
+  if (container !== undefined) return STOPPED_CONTAINER_STATES.includes(container.state);
+  const state = placeStateOf(machine, containerId);
+  return state === "stopped" || state === "removed";
+}
+
+// 入力の state に合う置き場か。state が無ければ、どれも合う
+async function placeFilterOf(db: Db, machine: MachineRow, state: string | null): Promise<(containerId: string) => boolean> {
+  if (state !== "active" && state !== "ended") return () => true;
+  const containers = new Map((await readContainers(db, machine.machine_id)).map((row) => [row.session_id as string, row]));
+  return (containerId) => isPlaceEnded(machine, containers, containerId) === (state === "ended");
+}
+
 // 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
-// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
+// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
 // ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
-// TTL を過ぎてまだ消えていない行は出さない
+// TTL を過ぎてまだ消えていない行と、バトラーの会話（人が話す会話でない）は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = readerOf(ctx.principal);
-    if (owner === null) return empty;
+    if (owner === null) return EMPTY_LIST;
     const body = record(item);
     const nowMs = ctx.clock.epochMs();
     const only = textOf(body["machine_id"]);
     const containerId = textOf(body["container_id"]);
     const sessionId = textOf(body["session_id"]);
+    const state = textOf(body["state"]);
     const machines = (await readOwnerMachines(ctx.db, owner)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
+    const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
-      const [rows, statuses] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs)]);
-      for (const row of rows) if (!isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses, nowMs));
+      const inPlace = await placeFilterOf(ctx.db, machine, state);
+      const isShown = (container: string): boolean => !hidden.has(container) && inPlace(container);
+      const rows = (await rowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs)).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
+      const statuses = await readStatuses(ctx.db, machineId, rows.filter((row) => row.agent_id === undefined), nowMs);
+      for (const row of rows) items.push(sessionView(machine, row, statuses, containerId !== null && sessionId !== null));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
-async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, sessionId: string | null, nowMs: number): Promise<readonly LocalSessionRow[]> {
-  if (containerId === null || sessionId === null) return readSessions(db, machineId);
+// 止まった置き場の会話は数が多いので、行を読む前に isShown で落とす
+async function rowsOf(db: Db, machineId: Id<"mch">, containerId: string | null, sessionId: string | null, isShown: (containerId: string) => boolean, nowMs: number): Promise<readonly ViewedSessionRow[]> {
+  if (containerId === null || sessionId === null) return readSessions(db, machineId, isShown);
+  if (!isShown(containerId)) return [];
   const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
   return main === null ? subagents : [main, ...subagents];
-}
-
-// 読める持ち主のすべてのマシンの、ndf run の進み具合を返す
-export function localRunsListHandler(): Handler {
-  return async (_item, ctx): Promise<HandlerOutput> => {
-    const owner = readerOf(ctx.principal);
-    if (owner === null) return empty;
-    const machines = await readOwnerMachines(ctx.db, owner);
-    const items = await Promise.all(
-      machines.map(async (machine) => (await readRuns(ctx.db, machine.machine_id as Id<"mch">, ctx.clock.epochMs())).map((run) => ({ machine_id: machine.machine_id, ...run }))),
-    );
-    return { result: { ok: true, items: items.flat(), next_cursor: null }, writes: [] };
-  };
 }
 
 const CURSOR_PATTERN = /^\d{1,16}$/;
@@ -199,6 +213,7 @@ export function localMessagesListHandler(deps: LocalDeps): Handler {
     if (machine === null || machineId === null || machine.state === "deleted") return { result: NOT_FOUND, writes: [] };
     const containerId = String(body["container_id"]);
     const sessionId = String(body["session_id"]);
+    if ((await hiddenContainers(ctx, [machineId])).has(containerId)) return { result: NOT_FOUND, writes: [] };
     const agentId = textOf(body["agent_id"]);
     const session = await readSession(ctx.db, machineId, containerId, sessionId, agentId);
     if (session === null) return { result: NOT_FOUND, writes: [] };

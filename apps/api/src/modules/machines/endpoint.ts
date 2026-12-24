@@ -1,17 +1,27 @@
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, authLoginsRequest, authReportsRequest, sessionInstructionsRequest, sessionReportsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
+import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
+import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
-import type { ApprovalMachineRoutes } from "../decisions/session.ts";
-import { heartbeatsCreate, ownerNameOf } from "./heartbeats.ts";
+import type { CarryAnswer } from "../local/session-carries.ts";
+import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
+import type { Id } from "@nd-factory/core/ids";
+import { heartbeatsCreate } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
-import type { TransactItem } from "@nd-factory/core/conditional-write";
+import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
+import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
+import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
+import type { z } from "zod";
 
 // エンドポイント machine の HTTP の要求の処理。利用者向けの振り分け（dispatch）を通さない（本文のバイト列と要求の nonce のヘッダと応答のヘッダが要るため）。
 // 順は 経路 → 版 → token と proof → 要求の数 → 本文の形 → 経路ごとの処理。拒んだ要求はマシンの行を書かない（持ち主へ結べる拒みは照合が持ち主の操作の記録へ残す）
@@ -28,25 +38,42 @@ const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
 const APPROVALS_OPERATION = "machine.approvals.create";
 const ANSWERS_OPERATION = "machine.approval_answers.list";
 const ANSWER_RESULTS_OPERATION = "machine.approval_answer_results.create";
+const TRIAGES_OPERATION = "machine.approval_triages.create";
 const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
+const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
+const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
+const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
+const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
+const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
+const SESSION_CARRY_CLAIM_OPERATION = "machine.session_carries.claim";
+const SESSION_CARRY_CREATE_OPERATION = "machine.session_carries.create";
+const SESSION_CARRY_COMPLETE_OPERATION = "machine.session_carries.complete";
+const SESSION_CARRY_GET_OPERATION = "machine.session_carries.get";
+const SESSION_CARRY_SETTLE_OPERATION = "machine.session_carries.settle";
+const RECEIVING_KEYS_CREATE_OPERATION = "machine.receiving_keys.create";
+const RECEIVING_KEYS_LIST_OPERATION = "machine.receiving_keys.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
-const SUPPORTED_OPERATIONS: ReadonlySet<string> = new Set([
-  HEARTBEAT_OPERATION,
-  CHUNK_OPERATION,
-  INPUTS_OPERATION,
-  INPUT_RESULTS_OPERATION,
-  APPROVALS_OPERATION,
-  ANSWERS_OPERATION,
-  ANSWER_RESULTS_OPERATION,
-  SESSION_INSTRUCTIONS_OPERATION,
-  SESSION_REPORTS_OPERATION,
-  AUTH_LOGINS_OPERATION,
-  AUTH_REPORTS_OPERATION,
-  REGISTRATION_CLAIM_OPERATION,
-  REGISTRATION_CONFIRM_OPERATION,
-]);
+const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
+const NDF_SETTING_REPORTS_OPERATION = "machine.ndf_setting_reports.create";
+const NDF_SETTINGS_OPERATION = "machine.ndf_settings.list";
+const NDF_SETTING_RESULTS_OPERATION = "machine.ndf_setting_results.create";
+const SECRET_SCANS_OPERATION = "machine.secret_scans.list";
+const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
+const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
+const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
+const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
+const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
+const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
+const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
+const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
+const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
+const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
+// 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
+const ANY_VERSION = "0.0.0";
+
+const isRegistration = (operation: string): operation is typeof REGISTRATION_CLAIM_OPERATION | typeof REGISTRATION_CONFIRM_OPERATION => operation === REGISTRATION_CLAIM_OPERATION || operation === REGISTRATION_CONFIRM_OPERATION;
 
 // ヘッダの値（名前の大文字小文字を区別しない）。無ければ null。WebSocket の $connect の関数も使う
 export function header(event: { readonly headers?: Readonly<Record<string, string | undefined>> }, name: string): string | null {
@@ -77,12 +104,21 @@ function urlOf(event: HttpEvent, apiUrl: string | null): string {
 }
 
 export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes): (event: HttpEvent) => Promise<HttpResponse> {
+  // 実行環境ごとに 1 回だけ、最初の要求で残す。起点（api-fn.ts）は WebSocket・定期ジョブ・通知の関数にも束ねられ、
+  // 読み込みのときに残すと、フロントの URL を使わない関数のログにも出る
+  let webOriginReported = deps.webOrigin !== null;
   return async (event) => {
     const requestId = event.requestContext.requestId;
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
+    if (!webOriginReported) {
+      webOriginReported = true;
+      log.error("フロントの URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
+    }
     const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
-      log.error("エンドポイント machine の処理が投げた", { error: error instanceof Error ? error.name : "unknown" });
-      return problem(503, "unavailable");
+      const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};
+      log.error("エンドポイント machine の処理が投げた", { operation: operationByRoute(event.rawPath)?.name ?? null, error: error instanceof Error ? error.name : "unknown", ...cause });
+      // nd ランタイムは 5xx を同じ中身で送り直し、4xx を送り直さない
+      return isContentRejected(error) ? problem(422, "content_rejected") : problem(503, "unavailable");
     });
     return await signed(event, response, deps, log);
   };
@@ -101,33 +137,48 @@ async function signed(event: HttpEvent, response: HttpResponse, deps: MachineEnd
   }
 }
 
+function requestBody(event: HttpEvent): Uint8Array {
+  return event.body === undefined ? new Uint8Array() : Buffer.from(event.body, event.isBase64Encoded ? "base64" : "utf8");
+}
+
+// token か proof の照合で拒んだ要求
+function unauthorized(refused: Exclude<Awaited<ReturnType<typeof authenticateMachine>>, MachineAuthOk>, log: Logger): HttpResponse {
+  log.warn("手元のマシンの要求を拒んだ", { row: refused.row, reason: refused.reason, ...(refused.principal === null ? {} : { machine_id: refused.principal.machineId }) });
+  return problem(401, refused.reason, refused.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: refused.nonce }, refused.detail === undefined ? {} : { detail: refused.detail });
+}
+
 async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, log: Logger): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   const operation = operationByRoute(event.rawPath)?.name;
-  if (operation === undefined || !SUPPORTED_OPERATIONS.has(operation)) return problem(404, null);
+  if (operation === undefined || !(isRegistration(operation) || EXCHANGES.has(operation))) return problem(404, null);
   if (event.requestContext.http.method.toUpperCase() !== "POST") return problem(405, null);
 
   // 版は token と proof より先に見る。古い nd ランタイムの要求は読まずに 426 を返し、何も書かない
-  const version = checkRuntimeVersion(header(event, RUNTIME_VERSION_HEADER) ?? undefined, deps.limits.minRuntimeVersion);
+  const version = checkRuntimeVersion(header(event, RUNTIME_VERSION_HEADER) ?? undefined, operation === RUNTIME_UPDATES_OPERATION ? ANY_VERSION : deps.limits.minRuntimeVersion);
   if (!version.ok) {
     log.warn("nd ランタイムの版が古い", { min_version: version.minVersion });
     return problem(426, "runtime_outdated", { [RUNTIME_MIN_VERSION_HEADER]: version.minVersion }, { min_version: version.minVersion });
   }
 
-  const body = event.body === undefined ? new Uint8Array() : event.isBase64Encoded ? Buffer.from(event.body, "base64") : Buffer.from(event.body, "utf8");
+  const body = requestBody(event);
+  const runtime = runtimeFacts(version.version, header(event, RUNTIME_FEATURES_HEADER));
   // コマンド 1 つの登録は token を持つ前の要求。登録コードと、それに結んだ proof で照合する（registrations.ts）
-  if (operation === REGISTRATION_CLAIM_OPERATION || operation === REGISTRATION_CONFIRM_OPERATION) {
+  if (isRegistration(operation)) {
     const result = await registrationRequest({ operation, code: bearerOf(event), proof: header(event, "dpop"), url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, log }, deps);
     return reply(result.status, result.body);
   }
+  return authenticatedRequest(event, { operation, body, runtime, deps, local, approvals, log });
+}
+
+// token を持つ要求。照合 → 要求の数 → 本文の形 → 操作ごとの処理
+async function authenticatedRequest(event: HttpEvent, request: Pick<Exchange, "operation" | "runtime" | "deps" | "local" | "approvals" | "log"> & { readonly body: Uint8Array }): Promise<HttpResponse> {
+  const { operation, body, deps, log } = request;
+  const requestId = event.requestContext.requestId;
   const auth = await authenticateMachine(
     { token: bearerOf(event), proof: header(event, "dpop"), method: "POST", url: urlOf(event, deps.apiUrl), body, requestNonce: header(event, REQUEST_NONCE_HEADER), requestId, operation, log },
     deps,
   );
-  if (!auth.ok) {
-    log.warn("手元のマシンの要求を拒んだ", { row: auth.row, reason: auth.reason, ...(auth.principal === null ? {} : { machine_id: auth.principal.machineId }) });
-    return problem(401, auth.reason, auth.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: auth.nonce }, auth.detail === undefined ? {} : { detail: auth.detail });
-  }
+  if (!auth.ok) return unauthorized(auth, log);
 
   // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求は何も書かない（jti も記さない）
   const nowMs = deps.clock.epochMs();
@@ -144,13 +195,49 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
     return problem(400, "body_not_json");
   }
 
-  const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" });
-  if (operation === CHUNK_OPERATION) return chunksCreate(auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  if (operation === INPUTS_OPERATION || operation === INPUT_RESULTS_OPERATION) return inputsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  if (operation === APPROVALS_OPERATION || operation === ANSWERS_OPERATION || operation === ANSWER_RESULTS_OPERATION) return approvalsExchange(operation, auth, json, deps, local, approvals, { rate: rate.patch, audit, log, nowMs });
-  if (operation === SESSION_INSTRUCTIONS_OPERATION || operation === SESSION_REPORTS_OPERATION) return sessionsExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  if (operation === AUTH_LOGINS_OPERATION || operation === AUTH_REPORTS_OPERATION) return authExchange(operation, auth, json, deps, local, { rate: rate.patch, audit, log, nowMs });
-  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtimeVersion: version.version, rate: rate.patch, audit, log });
+  // 渡したシークレットと証明の ID を記録に残す操作は、記録の行に足す
+  const auditOf = (more: Partial<AuditMore> = {}): TransactItem => machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok", ...more });
+  const exchange = EXCHANGES.get(operation) ?? heartbeatExchange;
+  return exchange({ operation, auth, json, deps, local: request.local, approvals: request.approvals, runtime: request.runtime, rate: rate.patch, auditOf, log, nowMs });
+}
+
+// 照合を終えた 1 つの要求と、その処理に要るもの
+type Exchange = {
+  readonly operation: string;
+  readonly auth: MachineAuthOk;
+  readonly json: unknown;
+  readonly deps: MachineEndpointDeps;
+  readonly local: LocalMachineRoutes;
+  readonly approvals: ApprovalMachineRoutes;
+  readonly runtime: RuntimeFacts;
+  readonly rate: RatePatch;
+  readonly auditOf: (more?: Partial<AuditMore>) => TransactItem;
+  readonly log: Logger;
+  readonly nowMs: number;
+};
+// operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
+// conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub };
+
+// 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
+async function commitAndReply(
+  { auth, deps, local, rate, log, nowMs }: Exchange,
+  writes: readonly TransactItem[],
+  bodyOf: () => Promise<Record<string, unknown>>,
+  set: Readonly<Record<string, unknown>> = {},
+): Promise<HttpResponse> {
+  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: { ...rate, ...set }, rotation: "promote", advanceNonce: true }, writes, log);
+  if (outcome === "invalid") return problem(400, "body_invalid");
+  if (outcome === "conflict") return conflictResponse(deps, auth);
+  const body = await bodyOf();
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+}
+
+async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, auditOf, log }: Exchange): Promise<HttpResponse> {
+  // キューの失敗を会話へ自動で頼んだ文と、案内した PC がつながった知らせは、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
+  const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
+  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "ok") {
     log.info("ハートビートを受けた", { machine_id: auth.machineId, status: 200 });
@@ -161,96 +248,451 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
 
 // チャンクの受け取り。local.messagesCreate が返した書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
 // 保存の量の上限では何も書かずに 429 storage_limit（jti も記さない）。token は送った未使用の値を使ったときだけ使用中へ上げる
-async function chunksCreate(auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
-  const { nowMs, log } = context;
+async function chunksCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   const result = await local.messagesCreate(deps.db, { machineId: auth.machineId, machine: auth.row, body: json, nowMs, maxStoredBytes: deps.limits.maxStoredBytes, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
-  const outcome = await commitMachineRequest(
-    deps.db,
-    auth.row,
-    auth.accept,
-    { nowMs, expectState: "online", set: { ...context.rate, ...result.machineSet }, rotation: "promote", advanceNonce: true },
-    [...result.writes, context.audit],
-    log,
-  );
-  if (outcome === "invalid") return problem(400, "body_invalid");
-  if (outcome === "conflict") return conflictResponse(deps, auth);
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  return reply(200, { results: result.results, inputs: [], request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+  return commitAndReply(exchange, [...result.writes, auditOf()], async () => ({ results: result.results, inputs: [] }), result.machineSet);
+}
+
+// 実行の会話の会話ログのチャンクの受け取り（#1458）。受けるチャンクの書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
+// 保存の量の上限では、手元の会話のチャンクと同じく何も書かずに 429 storage_limit。本文は記録とログに出さない
+async function runTalkChunkCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const result = await local.runTalkChunkCreate(deps.db, auth.row, json, nowMs, deps.limits.maxStoredBytes);
+  if (result.kind === "invalid") return problem(400, "body_invalid");
+  if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
+  log.info("実行の会話のチャンクを受けた", { machine_id: auth.machineId, result: result.result.result });
+  return commitAndReply(exchange, [...result.writes, auditOf()], async () => result.result, result.machineSet);
 }
 
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
-async function inputsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
-  const { nowMs, log } = context;
-  let body: Record<string, unknown>;
-  let writes: readonly TransactItem[] = [];
-  if (operation === INPUTS_OPERATION) {
-    const inputs = await local.inputsList(deps.db, auth.machineId, json, nowMs);
-    if (inputs === null) return problem(400, "body_invalid");
-    const ownerName = inputs.some((input) => input.question_id === null) ? await ownerNameOf(deps, auth) : null;
-    body = { inputs, ...(ownerName === null ? {} : { owner_name: ownerName }) };
-  } else {
-    const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
-    if (recorded === null) return problem(400, "body_invalid");
-    body = { results: recorded.results };
-    writes = recorded.writes;
-  }
-  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [...writes, context.audit], log);
-  if (outcome === "invalid") return problem(400, "body_invalid");
-  if (outcome === "conflict") return conflictResponse(deps, auth);
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+async function inputsList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
+  const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(runtime, "images"));
+  return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [auditOf()], async () => listed);
+}
+
+// 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す
+async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
+  if (recorded === null) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [...recorded.writes, auditOf()], async () => {
+    // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
+    await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
+    return { results: recorded.results };
+  });
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。
-// 途中で投げたら 503 にし、マシンが同じ要求を送り直す
-async function approvalsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
-  const { nowMs, log } = context;
-  const request = operation === APPROVALS_OPERATION ? approvalRequest : operation === ANSWERS_OPERATION ? approvalAnswersRequest : approvalAnswerResultsRequest;
-  if (!request.safeParse(json).success) return problem(400, "body_invalid");
-  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
-  if (outcome === "invalid") return problem(400, "body_invalid");
-  if (outcome === "conflict") return conflictResponse(deps, auth);
-  let body: Record<string, unknown>;
-  if (operation === APPROVALS_OPERATION) body = { result: await approvals.create(deps.db, auth.row, approvalRequest.parse(json), deps.clock, log) };
-  else if (operation === ANSWERS_OPERATION) body = { answers: await approvals.answers(deps.db, auth.machineId, log) };
-  else {
+// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す
+async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  const request = approvalRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
+  return commitAndReply(exchange, [auditOf()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log, resent) }));
+}
+
+async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  if (!approvalAnswersRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, log) }));
+}
+
+async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, approvals, auditOf, log, nowMs } = exchange;
+  const request = approvalAnswerResultsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => {
     const results: ("recorded" | "closed")[] = [];
-    for (const result of approvalAnswerResultsRequest.parse(json).results) results.push(await approvals.answerFailed(deps.db, auth.row.machine_id, result, new Date(nowMs).toISOString(), log));
-    body = { results };
-  }
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+    for (const result of request.data.results) results.push(await approvals.answerFailed(deps.db, auth.row.machine_id, result, new Date(nowMs).toISOString(), log));
+    return { results };
+  });
+}
+
+// バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
+// 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
+async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  const request = approvalTriagesRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const context = {
+    clock: deps.clock,
+    log,
+    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
+    ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
+  };
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
 }
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
-async function sessionsExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
-  const { nowMs, log } = context;
-  const reports = operation === SESSION_REPORTS_OPERATION ? sessionReportsRequest.safeParse(json) : null;
+async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
-  if (!(reports ?? asked).success) return problem(400, "body_invalid");
-  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
-  if (outcome === "invalid") return problem(400, "body_invalid");
-  if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = reports?.data === undefined ? await local.sessionInstructions(deps.db, auth.row, asked.data?.teams === true) : { results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) };
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+  if (!asked.success) return problem(400, "body_invalid");
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
+  return commitAndReply(exchange, [auditOf()], async () => {
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withMoves: supportsFeature(runtime, "session_move"), nowMs });
+    // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
+    return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
+  });
+}
+
+async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs, log } = exchange;
+  const reports = sessionReportsRequest.safeParse(json);
+  if (!reports.success) return problem(400, "body_invalid");
+  // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
+  const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
+}
+
+// セッションに渡すシークレットと、クラウドの 1 時間の証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
+// 渡せないときは、理由を返さずに null を返す。本文はログに出さない
+type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
+
+async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number } | null> {
+  if (operation === CLOUD_TOKENS_OPERATION) {
+    const request = cloudTokensRequest.safeParse(json);
+    if (!request.success) return null;
+    const issued = await local.issueCloudTokens(deps.db, auth.row, request.data, nowMs);
+    return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, writes: [] } : issued };
+  }
+  const request = sessionSecretsRequest.safeParse(json);
+  if (!request.success) return null;
+  const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
+  return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered, ...(delivered.ok ? { revision: delivered.revision } : {}) };
+}
+
+async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
+  const answer = await sealFor(exchange);
+  if (answer === null) return problem(400, "body_invalid");
+  const { auth, auditOf, log } = exchange;
+  const { sessionId: session_id, sealed } = answer;
+  const isCloud = exchange.operation === CLOUD_TOKENS_OPERATION;
+  const audit = auditOf(sealed.ok ? { targetIds: { session_id, ...sealed.auditIds } } : { targetIds: { session_id }, reasons: [isCloud ? "cloud_tokens_unavailable" : "secrets_unavailable"] });
+  return commitAndReply(exchange, [...(sealed.ok ? sealed.writes : []), audit], async () => {
+    if (!sealed.ok) log.warn(isCloud ? "クラウドの証明を渡さない" : "シークレットを渡さない", { machine_id: auth.machineId, session_id, reason: sealed.refusal });
+    return { sealed: sealed.ok ? sealed.sealed : null, ...(answer.revision === undefined ? {} : { revision: answer.revision }) };
+  });
+}
+
+// 引継ぎ文書の写しの受け取り（#1162）。要求の照合と記録を先に確定させ、写しはその後に 1 行ずつ書く。本文はログに出さない
+async function sessionHandoffsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = sessionHandoffsRequest.safeParse(json);
+  if (!request.success || !local.handoffsConsistent(request.data.handoffs)) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.sessionHandoffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
+}
+
+// 相談の push していない差分の受け取り（#819）。要求の照合と記録を先に確定させ、差分はその後に書く。本文とパスはログと記録に出さない
+async function consultationDiffsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = consultationDiffsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.consultationDiffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
+}
+
+// 始める途中のセッションへ、選ばれた引継ぎ文書を渡す。どのセッションの文書をどのセッションへ渡したかを記録に残し、本文は残さない。
+// 渡せなければ、理由を返さずに null を返す
+async function sessionHandoffGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = sessionHandoffGetRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const handed = await local.sessionHandoffGet(deps.db, auth.row, request.data, nowMs);
+  const audit = auditOf(handed === null ? { targetIds: { session_id }, reasons: ["handoff_unavailable"] } : { targetIds: { session_id, from_session_id: handed.fromSessionId, name: handed.handoff.name } });
+  return commitAndReply(exchange, [audit], async () => {
+    if (handed === null) log.warn("引継ぎ文書を渡さない", { machine_id: auth.machineId, session_id });
+    return { handoff: handed?.handoff ?? null };
+  });
+}
+
+// Claude Code を起こす直前の確かめ（session-move.md の「2 台で動かさない守り」）。元の行を移動済みにする書き込みを、要求の照合と 1 回のトランザクションで確定させてから返す。
+// 並んだ書き込みに外れたら 409 で、nd ランタイムが送り直す
+async function sessionCarryClaim(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = sessionCarryClaimRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const claim = await local.claimSession(deps.db, auth.machineId, request.data, new Date(nowMs).toISOString());
+  if (claim === null) return problem(404, "not_found");
+  const { result, writes } = claim;
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id }, reasons: result === "closed" ? ["claim_closed"] : [] })], async () => {
+    if (result === "closed") log.warn("セッションを起こさせない", { machine_id: auth.machineId, session_id });
+    return { result };
+  });
+}
+
+// 再開用のコピーの受け渡し（session-move.md の「コピーの受け渡し」）。行の書き込みを要求の照合と 1 回のトランザクションで確定させてから、置き場の中身を消す。
+// 署名した URL は応答にだけ載せ、ログにも操作の記録にも出さない
+const sessionCarryExchange =
+  <S extends z.ZodType<{ readonly session_id: string }>>(schema: S, answer: (exchange: Exchange, request: z.infer<S>) => Promise<CarryAnswer>) =>
+  async (exchange: Exchange): Promise<HttpResponse> => {
+    const { auth, json, auditOf, log, operation } = exchange;
+    const request = schema.safeParse(json);
+    if (!request.success) return problem(400, "body_invalid");
+    const answered = await answer(exchange, request.data);
+    if ("refused" in answered) return problem(404, answered.refused);
+    const { session_id } = request.data;
+    const { body, writes, afterCommit } = answered;
+    const closed = body.result === "closed";
+    return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id }, reasons: closed ? ["carry_closed"] : [] })], async () => {
+      log.info("再開用のコピーの受け渡しを受けた", { machine_id: auth.machineId, session_id, operation, result: body.result });
+      await afterCommit?.();
+      return body;
+    });
+  };
+
+// 受け取りキーの公開鍵の登録と読み出し（machine-security.md の「受け取りキー」）
+const movesSessions = async ({ auth, deps }: Exchange): Promise<boolean> => (await deps.featureFlags?.isOn("session_move", auth.userId)) === true;
+
+async function receivingKeysCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf, nowMs } = exchange;
+  const request = receivingKeysCreateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  const write = await receivingKeyWrite(deps.db, auth.row, request.data.signed_key, new Date(nowMs).toISOString());
+  if (write === null) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [write, auditOf()], async () => ({ result: "recorded" }));
+}
+
+async function receivingKeysList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf } = exchange;
+  if (!receivingKeysListRequest.safeParse(json).success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  return commitAndReply(exchange, [auditOf()], async () => ({ keys: await otherReceivingKeys(deps.db, auth.row) }));
 }
 
 // NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
 // 応答の暗号文はマシンだけが開ける。本文はログに出さない
-async function authExchange(operation: string, auth: MachineAuthOk, json: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, context: { rate: RatePatch; audit: TransactItem; log: Logger; nowMs: number }): Promise<HttpResponse> {
-  const { nowMs, log } = context;
-  const asked = operation === AUTH_LOGINS_OPERATION ? authLoginsRequest.safeParse(json) : null;
-  if (!(asked ?? authReportsRequest.safeParse(json)).success) return problem(400, "body_invalid");
-  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: context.rate, rotation: "promote", advanceNonce: true }, [context.audit], log);
-  if (outcome === "invalid") return problem(400, "body_invalid");
-  if (outcome === "conflict") return conflictResponse(deps, auth);
-  const body = asked !== null ? await local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data?.removals === true) : { results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] };
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
+async function authLoginsList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const asked = authLoginsRequest.safeParse(json);
+  if (!asked.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], () => local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data.removals === true));
 }
+
+async function authReportsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!authReportsRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] }));
+}
+
+// PC の認証情報を探す依頼の受け渡しと、候補の受け取り。要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
+// 候補の名前と場所は、ログにも操作の記録にも出さない（記録に残すのは依頼の ID だけ）
+async function secretScansList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!secretScansRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], () => local.secretScansList(deps.db, auth.machineId, nowMs));
+}
+
+async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = secretScanResultsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
+}
+
+// 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
+// 行はその後に書く。案を受けたら会話へ 1 行を送り、会話の文を作る操作として記録に残す。名前と場所はログにも操作の記録にも出さない
+async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = secretTransferPlanRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const notice = { clock: deps.clock, webOrigin: deps.webOrigin, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
+    const result = await local.secretTransferPlansCreate(deps.db, auth.row, request.data, nowMs, notice);
+    log.info("PC の認証情報の転送の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { scan_id: result.scan_id }), candidates: request.data.candidates.length, entries: request.data.entries.length });
+    return { result };
+  });
+}
+
+// ミッションのセッションの、今の設定の読み出しと設定の案の受け取り（api.md の「設定の案」）。要求の照合と記録を先に確定させ、行はその後に書く。
+// 変更の中身は、ログにも操作の記録にも出さない
+async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, runtime, auditOf, log } = exchange;
+  const request = settingPlanRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id, changes } = request.data;
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
+    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf, supportsFeature(runtime, "current_settings"));
+    const outcome = result.result === "refused" ? { reason: result.reason } : result.result === "settings" ? {} : { plan_id: result.plan_id };
+    log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), ...outcome });
+    return { result };
+  });
+}
+
+// GitHub の仲立ちの依頼・結果・扱った書き込みの受け取りと、本人の答えの受け渡し（detail/work-repository.md の「GitHub の仲立ち」）。扱った書き込みは、
+// 要求の照合と一緒に 1 件ずつ操作の記録に残す。残すのは宛先のリポジトリの ID・種類・結果だけで、名前と文はログにも記録にも出さない
+async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = githubRequestsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { asks, results, writes } = request.data;
+  const audits = writes.map(({ session_id, ...github }, itemIndex) => auditOf({ targetIds: { session_id }, itemIndex, github }));
+  const notice = { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf(), ...audits], async () => {
+    const handed = await local.githubRequestsUpdate(deps.db, auth.row, request.data, nowMs, notice);
+    log.info("GitHub の仲立ちの知らせを受けた", { machine_id: auth.machineId, asks: asks.length, results: results.length, writes: writes.length, publications: handed.publications.length });
+    return handed;
+  });
+}
+
+// 設定の控えの中身の受け渡し（detail/settings-backup.md の「控えの状態」）。中身は、ログにも操作の記録にも出さない
+async function settingsBackupsGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  if (!settingsBackupGetRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => {
+    const given = await local.settingsBackupGet(deps.db, auth.row, nowMs);
+    log.info("設定の控えの中身を求められた", { machine_id: auth.machineId, given: given.backup !== null, ...(given.backup === null ? { reason: given.reason } : { skipped: given.skipped }) });
+    return { backup: given.backup };
+  });
+}
+
+// 控えを書いた結果の受け取り
+async function settingsBackupsUpdate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = settingsBackupUpdateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => {
+    const result = await local.settingsBackupUpdate(deps.db, auth.row, request.data, nowMs);
+    log.info("設定の控えの結果を受けた", { machine_id: auth.machineId, state: request.data.outcome.state, result });
+    return { result };
+  });
+}
+
+// ミッションのセッションから別のセッションへ送る文の受け取り（detail/session-messages.md）。文の行は、要求の照合と記録と 1 回のトランザクションで書く。
+// 同じマシンの要求はマシンの行の版で 1 つずつ確定するので、送り直した依頼が並んでも二重に残らない。文はログにも操作の記録にも出さない
+async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = sessionMessageRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const { result, to, writes } = await local.sessionMessageCreate(deps.db, auth.row, request.data, deps.clock);
+  const audit = auditOf(result.result === "refused" ? { targetIds: { session_id }, reasons: [result.reason] } : { targetIds: { session_id, ...(to === null ? {} : { to_session_id: to.session_id }), input_id: result.input_id } });
+  return commitAndReply(exchange, [...writes, audit], async () => {
+    log.info("別のセッションへの文を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { input_id: result.input_id }) });
+    if (to !== null) await local.wakeForInput(deps.db, auth.userId, to.machine_id);
+    return { result };
+  });
+}
+
+// PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
+// ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
+async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!secretTransfersRequest.safeParse(json).success) return problem(400, "body_invalid");
+  const handed = await local.secretTransfersList(deps.db, auth.machineId, nowMs);
+  return commitAndReply(exchange, [auditOf({ targetIds: { transfer_ids: handed.transfers.map((transfer) => transfer.transfer_id) } })], async () => handed);
+}
+
+async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = secretTransferDeliverRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { transfer_id } = request.data;
+  let invalid = false;
+  const response = await commitAndReply(exchange, [auditOf({ targetIds: { transfer_id } })], async () => {
+    const delivered = await local.secretTransfersDeliver(deps.db, deps.clock, auth.row, request.data);
+    if (delivered.result === "invalid") {
+      invalid = true;
+      return {};
+    }
+    const secretIds = delivered.entries.flatMap((entry) => (entry?.secret_id === null || entry?.secret_id === undefined ? [] : [entry.secret_id]));
+    // 作るか置き換えたシークレットの ID を、同じ要求の 2 行目の記録に残す
+    if (delivered.result === "recorded") await writeAtomically(deps.db, [auditOf({ itemIndex: 1, targetIds: { transfer_id, secret_ids: secretIds } })]);
+    log.info("PC の認証情報の転送の値を受けた", { machine_id: auth.machineId, transfer_id, result: delivered.result, entries: delivered.entries.length, registered: secretIds.length });
+    return { result: delivered.result, entries: delivered.entries };
+  });
+  return invalid ? problem(400, "body_invalid") : response;
+}
+
+// ndf設定の読み取りの受け取りと、変更の受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に書く。値はログに出さない
+async function ndfSettingReportsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const report = ndfSettingReportRequest.safeParse(json);
+  if (!report.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], () => local.ndfSettingReportsCreate(deps.db, auth.row, report.data, nowMs));
+}
+
+async function ndfSettingsList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!ndfSettingsRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], () => local.ndfSettingsForMachine(deps.db, auth.row, nowMs));
+}
+
+async function ndfSettingResultsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const results = ndfSettingResultsRequest.safeParse(json);
+  if (!results.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.ndfSettingResultsCreate(deps.db, auth.row, results.data, nowMs) }));
+}
+
+// nd ランタイムの更新の受け渡し。知らせた段階を行に残し、入れる版と、今入れるかを返す。最小の版より古い nd ランタイムは
+// ハートビートを送れないので、版と最後に届いた時刻もここで書く
+async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, runtime, auditOf, log, nowMs } = exchange;
+  const request = runtimeUpdateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const nowIso = new Date(nowMs).toISOString();
+  const { report } = request.data;
+  const update = report === undefined ? auth.row.runtime_update : reportedUpdate(auth.row.runtime_update, report, nowIso);
+  const bodyOf = async (): Promise<Omit<RuntimeUpdateResponse, "request_interval_seconds">> => {
+    if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
+    const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps.release, nowMs);
+    const { release, downloads } = deps;
+    return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
+  };
+  return commitAndReply(exchange, [auditOf()], bodyOf, { last_heartbeat_at: nowIso, ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
+}
+
+// token と proof で照合した後の、操作ごとの処理
+const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpResponse>> = new Map([
+  [HEARTBEAT_OPERATION, heartbeatExchange],
+  [CHUNK_OPERATION, chunksCreate],
+  [INPUTS_OPERATION, inputsList],
+  [INPUT_RESULTS_OPERATION, inputResultsCreate],
+  [APPROVALS_OPERATION, approvalsCreate],
+  [ANSWERS_OPERATION, approvalAnswersList],
+  [ANSWER_RESULTS_OPERATION, approvalAnswerResultsCreate],
+  [TRIAGES_OPERATION, approvalTriagesCreate],
+  [SESSION_INSTRUCTIONS_OPERATION, sessionInstructionsList],
+  [SESSION_REPORTS_OPERATION, sessionReportsCreate],
+  [SESSION_SECRETS_OPERATION, sealedExchange],
+  [CLOUD_TOKENS_OPERATION, sealedExchange],
+  [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
+  [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
+  [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],
+  [SESSION_CARRY_CLAIM_OPERATION, sessionCarryClaim],
+  [SESSION_CARRY_CREATE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.createCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_COMPLETE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.completeCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_GET_OPERATION, sessionCarryExchange(sessionCarryGetRequest, ({ local, deps, auth, nowMs }, request) => local.getCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_SETTLE_OPERATION, sessionCarryExchange(sessionCarrySettleRequest, ({ local, deps, auth }, request) => local.settleCarry(deps.db, auth.row, request))],
+  [RECEIVING_KEYS_CREATE_OPERATION, receivingKeysCreate],
+  [RECEIVING_KEYS_LIST_OPERATION, receivingKeysList],
+  [AUTH_LOGINS_OPERATION, authLoginsList],
+  [AUTH_REPORTS_OPERATION, authReportsCreate],
+  [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],
+  [NDF_SETTING_REPORTS_OPERATION, ndfSettingReportsCreate],
+  [NDF_SETTINGS_OPERATION, ndfSettingsList],
+  [NDF_SETTING_RESULTS_OPERATION, ndfSettingResultsCreate],
+  [SECRET_SCANS_OPERATION, secretScansList],
+  [SECRET_SCAN_RESULTS_OPERATION, secretScanResultsCreate],
+  [SECRET_TRANSFERS_OPERATION, secretTransfersList],
+  [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
+  [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
+  [SETTING_PLANS_OPERATION, settingPlansCreate],
+  [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
+  [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
+  [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
+  [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
+  [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
+]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict
 async function conflictResponse(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<HttpResponse> {

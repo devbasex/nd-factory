@@ -1,70 +1,94 @@
 // api-fn へ POST の経路をつなぐ操作の一覧。アプリのスタック（app-stack.ts）が routes.json から経路を作る
 
-// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
-// 経路は形の正本の生成物 routes.json から作り、手で書かない
-export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
-  "sessions.create",
-  "sessions.delete",
-  "users.get",
-  "users.update",
-  "login_links.create",
-  "logins.create",
-  "logins.delete",
-  "teams.list",
-  "teams.get",
-  "teams.create",
-  "teams.update",
-  "seats.list",
-  "seats.update",
-  "seats.delete",
-  "seats.leave",
-  "invitations.list",
-  "invitations.create",
-  "invitations.accept",
-  "invitations.delete",
-];
+import { OPERATIONS } from "@nd-factory/contracts/operations";
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）
+// api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
+// 形の正本の操作の表で #4 が持つ操作から引き、手で書かない。経路は形の正本の生成物 routes.json から作り、手で書かない
+export const SIGNIN_TEAM_OPERATIONS: readonly string[] = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
+
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、相談の差分の読み出し（#819）と、既存のプロジェクトへ伝える操作（#821）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
   "machine_teams.update",
   "machine_concurrency.update",
+  "machine_runtime.update",
+  "machine_auto_update.update",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
   "machine_registrations.confirm_code",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
+  "local_input_images.create",
   "local_inputs.create",
   "local_inputs.withdraw",
+  "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
+  "session_handoffs.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
+  "session_containers.restart",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
+  "session_queue_items.dismiss",
+  "session_queue_order.update",
+  "run_talk_messages.list",
+  "session_containers.rename",
+  "consultations.create",
+  "consultations.push",
+  "consultations.hand",
+  "consultation_diffs.list",
+  "session_editors.open",
+  "session_editors.close",
+  "session_editors.extend",
+  "github_requests.list",
+  "github_requests.answer",
+  "github_requests.dismiss",
+  "session_messages.list",
   "ndf_auths.get",
   "ndf_auths.delete",
+  "ndf_auths.update",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
+  "dev_containers.list",
+  "dev_containers.update",
+  "ndf_settings.list",
+  "ndf_setting_changes.get",
+  "ndf_setting_changes.create",
+  "ndf_setting_changes.withdraw",
+  "ndf_setting_pulls.create",
+  "secret_scans.list",
+  "secret_scans.create",
+  "secret_transfers.list",
+  "secret_transfers.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.import",
+  "setting_plans.revert",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）と、クラウドの連携（#1019）
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
   "projects.create",
   "projects.update",
+  "shared_document_places.update",
+  "cloud_federations.update",
   "github_installations.list",
   "github_installations.start",
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
   "repositories.update",
   "repositories.remove",
@@ -77,9 +101,17 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "documents.list",
   "documents.get",
   "documents.search",
+  "documents.history",
+  "ndf_homes.list",
+  "work_repositories.create",
+  "work_repositories.update",
+  "work_repositories.delete",
+  "themes.list",
+  "themes.get",
+  "settings_backups.get",
+  "settings_backups.complete_import",
+  "settings_backups.overwrite",
 ];
-// 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
-export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];
 // 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
 export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
@@ -92,4 +124,12 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.test",
   "notification_targets.delete",
 ];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、シークレットの操作（#754）と、動いているセッションへ後から渡す操作（#1440）と、渡すクラウドの一覧（#1008）
+export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
+// 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
+export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+// 同じく api-fn へ経路をつなぐ、手元の Chrome の登録の操作（#2206）
+export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.delete"];
+// 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
+export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

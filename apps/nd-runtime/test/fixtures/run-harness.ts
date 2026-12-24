@@ -1,32 +1,39 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JWK } from "jose";
 import { SEND_AT_FILE } from "../../src/client.ts";
-import { createCollectorContext, type DockerRunner } from "../../src/collect.ts";
+import { createCollectorContext } from "../../src/collect.ts";
 import { createDeviceKey } from "../../src/keystore.ts";
 import type { RuntimeLogger } from "../../src/logs.ts";
 import { createLogger } from "@nd-factory/core/log";
 import { runCommand, type RunDeps } from "../../src/run.ts";
+import type { ReserveKeeper } from "../../src/storage-recovery.ts";
 import { readState, writeState, type RuntimeState } from "../../src/state.ts";
 import { fakeIo, MACHINE_ID, TOKEN, type FakeIo } from "../support.ts";
 import { createFakeClock, type FakeClock } from "./clock.ts";
 import { startMachineServer, type MachineServer, type MachineServerOptions } from "./machine-server.ts";
-import { makeHome, type FakeHome } from "./sessions.ts";
+import { fakeDocker, makeContainer, type FakeDocker } from "./collector.ts";
+import type { FakeHome } from "./sessions.ts";
+
+/** 予備タンクを確かめた後の見張り。予備タンクを扱わないテストは、通常のコンテナをいつも起こせる */
+const OPEN_RESERVE: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (docker) => docker, reserveMissing: () => false, dockerStopped: () => false };
 
 // `run` を、一時のディレクトリ・偽の HTTP のサーバー・手で進める時計で動かす道具。
 // 待ちは時計の上でだけ起こり、次に解ける待ちの時刻へ時計を飛ばして進める（何十秒もの間隔を、本物の待ちなしで試す）
 
 export const START_MS = Date.parse("2026-12-10T01:00:00Z");
 
-/** 収集コンテナを起こしていない Docker（既定。本物の docker を打たない） */
-export const noCollectorDocker: DockerRunner = async () => ({ code: 1, stdout: "", stderr: "Error: No such object: nd-relay-collector" });
+/** 会話の置き場にする開発コンテナの ID（Docker のコンテナの ID は `d1`） */
+export const CONTAINER_ID = "c1";
 
 export type Harness = {
   root: string;
   dir: string;
   jwk: JWK;
   fake: FakeHome;
+  /** 既定の偽の docker。動いている開発コンテナは `c1` だけ */
+  docker: FakeDocker;
   server: MachineServer;
   clock: FakeClock;
   io: FakeIo;
@@ -63,9 +70,14 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
   const server = await startMachineServer({ ...opts.server });
   // 受けた時刻を時計で記録する（フェイクのサーバーは時計を知らないので、経路の数が増えたときに今の時刻を足す）
   const jwk = await createDeviceKey("file", dir);
-  const fake = await makeHome(root, dir);
+  const volume = join(root, "nd-relay");
+  const container = await makeContainer(volume, CONTAINER_ID, { dockerId: "d1" });
+  const fake: FakeHome = { home: join(root, "home"), relay: container.dir, projects: container.projects };
+  await mkdir(fake.home, { recursive: true });
+  // 収集コンテナへ写す配布物
+  await writeFile(join(dir, "nd-runtime.mjs"), "export {};\n");
+  const docker = fakeDocker(volume, { ps: ["d1 running"] });
   await writeState(dir, {
-    extra_config_dirs: [],
     api: server.origin,
     token: TOKEN,
     machine_id: MACHINE_ID,
@@ -75,25 +87,28 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     server_nonce: "server-nonce-0001",
     ...opts.state,
   });
+  // 見本の会話は開発コンテナの中にある。フロントからの送信と回答を、持ち主が許したものとする
+  await writeFile(join(dir, "dev-containers.json"), JSON.stringify({ added: [], rechecked_at: 0, input: true }));
   if (opts.sendAt !== "missing") await writeFile(join(dir, SEND_AT_FILE), "", { mode: 0o600 });
   const io = fakeIo({ home: fake.home });
   let abort: AbortController | null = null;
   let running: Promise<number> | null = null;
 
   // `run` が待ちの外で動いている間は真。通知で切り上げた待ちは時計に残るので、待ちの数だけでは `run` が待っているかが分からない。
-  // 時計を読んだら動いている、待ちを登録したら待っている、最後に登録した待ちが解けたらまた動いている、とみなす
+  // 待ちを登録したら待っている、最後に登録した待ちが解けるか切り上げられたらまた動いている、とみなす。
+  // 時計の読み取りでは決めない。`run` が待ちに入った後も裏の処理（開発コンテナの調べなど）が時計を読むので、動いていると取り違えて `settle` が上限まで止まる
   let busy = false;
   let lastSleep = 0;
-  const nowMs = (): number => {
-    busy = true;
-    return clock.now();
-  };
-  const sleep = async (ms: number): Promise<void> => {
+  const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
     lastSleep += 1;
     const id = lastSleep;
+    const resumed = (): void => {
+      if (id === lastSleep) busy = true;
+    };
     busy = false;
+    signal?.addEventListener("abort", resumed, { once: true });
     await clock.sleep(ms);
-    if (id === lastSleep) busy = true;
+    resumed();
   };
 
   const noteTimes = (): void => {
@@ -119,6 +134,7 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     dir,
     jwk,
     fake,
+    docker,
     server,
     clock,
     io,
@@ -129,12 +145,11 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
       running = runCommand(dir, io.io, {
         version: "0.1.0",
         signal: abort.signal,
-        nowMs,
+        nowMs: clock.now,
         sleep,
-        collector: createCollectorContext(noCollectorDocker, {}, join(dir, "nd-runtime.mjs")),
+        collector: createCollectorContext(docker.run, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
-        // 本物の claude を呼ばない
-        titleEnv: async () => ({ code: 1, stdout: "", stderr: "" }),
+        reserveKeeper: OPEN_RESERVE,
         ...deps,
       }).finally(() => {
         busy = false;

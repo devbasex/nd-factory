@@ -19,7 +19,7 @@ const item = (over: Partial<HeldItem> = {}): HeldItem => ({
     operation: "approvals.answer",
     targetId: "apr_example",
     projectId: "prj_example",
-    input: { comment: "作り物のコメント" },
+    input: { answer: "request_changes", reason: "作り物のコメント" },
     idempotencyKey: "key",
     pressedAt: Date.parse("2026-01-02T03:04:00.000Z"),
     pressedFloor: null,
@@ -42,7 +42,6 @@ const ALLOWED: AuthzRecord = {
 function setup(items: HeldItem[], over: Partial<HeldListProps> & { record?: AuthzRecord | null } = {}) {
   let rows = items;
   const store: HeldStore = {
-    count: async () => rows.length,
     list: async () => rows,
     discard: vi.fn(async (tag: string) => {
       rows = rows.filter((r) => r.answerTag !== tag);
@@ -75,6 +74,71 @@ describe("HeldListDialog", () => {
     expect(host.textContent).toContain("承認の依頼に回答する");
     expect(host.querySelector("time")).not.toBeNull();
     expect(host.textContent).toContain("作り物のコメント");
+  });
+
+  // フロントから直に送った承認の回答の記録。対象はルートの ID の組の JSON
+  const direct = (checked?: NonNullable<HeldItem["body"]>["checked"]): HeldItem =>
+    item({
+      kind: "direct",
+      holdReason: "unknown-result",
+      body: {
+        ...item().body!,
+        targetId: JSON.stringify([["approval_id", "apr_example"], ["project_id", "prj_example"]]),
+        input: { answer: "reply", option: "承認する" },
+        ...(checked === undefined ? {} : { checked }),
+      },
+    });
+  const places = { projectNames: new Map([["prj_example", "acme-api"]]), projectTeams: new Map([["prj_example", "team_example"]]) };
+
+  it("依頼の題・プロジェクト・種類と、項目の名前つきの送った内容と「対象を開く」を出し、内部の値（reply）を出さない（#1840）", async () => {
+    const { host } = setup([direct({ state: "waiting", title: "版上げの PR のマージ", answer: null })], { places });
+    await settle();
+    expect(host.textContent).toContain("版上げの PR のマージ");
+    expect(host.textContent).toContain("acme-api");
+    expect(host.textContent).toContain("承認の依頼に回答する");
+    expect(host.querySelector('[data-part="held-sent"]')?.textContent).toContain("選んだ選択肢承認する");
+    expect(host.textContent).not.toContain("reply");
+    expect(host.querySelector('[data-part="held-open"]')?.getAttribute("href")).toBe("/p/prj_example/approvals/apr_example");
+    // まだ待っている依頼は、届いていないことを出す
+    expect(host.querySelector('[data-part="held-reason"]')?.textContent).toContain("回答は届いていません");
+  });
+
+  it("別の回答で確定した依頼は、確定した回答・回答した人を出す。取り下げた依頼はそのことを出す", async () => {
+    const answer = { word: "approved", option: null, reason: null, step: null, answered_by_name: "other", answered_at: "2026-12-21T15:50:00.000Z" };
+    const { host } = setup([direct({ state: "answered", title: "版上げ", answer }), { ...direct({ state: "withdrawn", title: "版上げ", answer: null }), answerTag: "tag-2" }], { places });
+    await settle();
+    expect(host.textContent).toContain("別の回答で確定しています");
+    expect(host.querySelector('[data-part="held-answered"]')?.textContent).toContain("other");
+    expect(host.textContent).toContain("依頼が取り下げられた");
+  });
+
+  it("題を読めなければ、その理由と「対象を開く」を出す", async () => {
+    const { host } = setup([direct({ state: "unreadable", title: null, answer: null }), { ...direct(), answerTag: "tag-2" }], { places });
+    await settle();
+    const reasons = [...host.querySelectorAll('[data-part="held-no-title"]')].map((e) => e.textContent);
+    expect(reasons).toEqual([expect.stringContaining("依頼を読めなかった"), expect.stringContaining("まだ結果を確認していない")]);
+    expect(host.querySelectorAll('[data-part="held-open"]')).toHaveLength(2);
+  });
+
+  it("見る権限を確かめられない記録は、確かめ直した題・回答・開く口を出さない", async () => {
+    const answer = { word: "approved", option: null, reason: null, step: null, answered_by_name: "other", answered_at: "2026-12-21T15:50:00.000Z" };
+    const { host } = setup([direct({ state: "answered", title: "秘密の題", answer })], { places, record: null });
+    await settle();
+    expect(host.textContent).not.toContain("秘密の題");
+    expect(host.textContent).not.toContain("other");
+    expect(host.querySelector('[data-part="held-open"]')).toBeNull();
+    expect(host.textContent).not.toContain("acme-api");
+  });
+
+  it("開いたときに確かめ直し、終わったら読み直す", async () => {
+    let rows = [direct()];
+    const recheck = vi.fn(async () => {
+      rows = [];
+    });
+    const { host } = setup([], { recheck, places, read: async () => rows.map((row) => visibleFieldsOf(row, ALLOWED)) });
+    await settle();
+    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(host.querySelector(".nd-held-item")).toBeNull();
   });
 
   it("見る権限を確かめられない件は、入力した文を出さずに理由を出す", async () => {

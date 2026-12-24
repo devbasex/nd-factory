@@ -101,6 +101,7 @@ const ctxOf = (table: FakeTable, principal: Principal, over: Partial<HandlerCont
     sessionRevokedAt: null,
     checkRequester: (async () => true) as unknown as HandlerContext["checkRequester"],
     attemptId: "attempt",
+    requestScope: new Map(),
     ...over,
   }) as HandlerContext;
 
@@ -415,6 +416,15 @@ describe("sessionsDeleteHandler", () => {
     expect((await commit(table, out.writes)).ok).toBe(true);
   });
 
+  it("確定の後に、そのサインインで開いたセッションのエディターを閉じる", async () => {
+    const table = fakeTable();
+    const closed: unknown[] = [];
+    const out = await sessionsDeleteHandler({ ...deps, closeEditors: async (_db, userId, opener) => closed.push([userId, opener]) })({}, revokeCtx(table));
+    expect(closed).toEqual([]);
+    await out.afterCommit?.();
+    expect(closed).toEqual([[USER_ID, { cognitoSub: "acme-sub-a", sessionId: "acme-jti-a" }]]);
+  });
+
   it("取り消しの行が既にあれば（ctx.sessionRevokedAt）書かずに、その時刻を成功で返す（条件 6）", async () => {
     const table = fakeTable();
     const first = "2026-12-01T00:00:00.000Z";
@@ -515,9 +525,8 @@ describe("認証との組み合わせ（条件 4）", () => {
     const admin: CognitoAdmin = { ...noCognito, getUser: async () => user };
     return {
       cognito: async () => ({ ok: true, value: claims }),
-      signingKey: null,
       webhookSecret: null,
-      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null },
       db: table.db,
       seatsOf: async () => [],
       clock,
@@ -624,6 +633,15 @@ describe("usersGetHandler", () => {
     const item = outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)));
     expect(item).toMatchObject({ locale: "ja", time_zone: "UTC" });
   });
+
+  it("対話の言語を選んでいない利用者には、フロントの表示の言語を対話の言語として返す（#1208）", async () => {
+    const { table, userId } = await signedIn();
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ conversation_language: "ja" });
+    const out = await usersUpdateHandler(deps)({ display_name: "", locale: "en", time_zone: "UTC", version: 1 }, humanCtx(table, userId));
+    expect((await commit(table, out.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "en" });
+    expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("conversation_language");
+  });
 });
 
 describe("usersUpdateHandler", () => {
@@ -636,6 +654,28 @@ describe("usersUpdateHandler", () => {
     expect((await commit(table, out.writes)).ok).toBe(true);
     const item = outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)));
     expect(item).toMatchObject({ display_name: "ops", locale: "en", time_zone: "Asia/Tokyo", version: 2 });
+  });
+
+  it("対話の言語を、フロントの表示の言語とは別に保存し、渡さない更新では変えない（#1208）", async () => {
+    const { table, userId } = await signedIn();
+    const chosen = await usersUpdateHandler(deps)(update({ locale: "ja", conversation_language: "ko" }), humanCtx(table, userId));
+    expect((await commit(table, chosen.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "ja", conversation_language: "ko", version: 2 });
+    const kept = await usersUpdateHandler(deps)(update({ version: 2 }), humanCtx(table, userId));
+    expect((await commit(table, kept.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "ko", version: 3 });
+  });
+
+  it("配色テーマを選んでいない利用者には standard を返し、選んだテーマを保存し、渡さない更新では変えない（#1586）", async () => {
+    const { table, userId } = await signedIn();
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "standard" });
+    expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("color_theme");
+    const chosen = await usersUpdateHandler(deps)(update({ color_theme: "monokai" }), humanCtx(table, userId));
+    expect((await commit(table, chosen.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "monokai", version: 2 });
+    const kept = await usersUpdateHandler(deps)(update({ version: 2 }), humanCtx(table, userId));
+    expect((await commit(table, kept.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "monokai", version: 3 });
   });
 
   it("0 字の呼び名は未設定として保存できる（条件 23）", async () => {
@@ -1526,7 +1566,6 @@ describe("連携の解除の組み立てと判定", () => {
       cognito: async () => {
         throw new Error("呼ばれない");
       },
-      signingKey: null,
       webhookSecret: null,
       clock,
       readers: {
@@ -1535,14 +1574,13 @@ describe("連携の解除の組み立てと判定", () => {
         cognitoIdentity: async () => null,
         delegation: async () => null,
         machine: async () => null,
-        lane: async () => null,
       },
     };
 
     // 実行ごとの時計・Cognito の網を持つ dispatch への入口（人の主体はサインインしている Google のセッション）
-    function harness(w: World, run: Run, over: { db?: Db; wrap?: (inner: Handler) => Handler } = {}) {
+    function harness(w: World, run: Run, over: { db?: Db; wrap?: (inner: Handler) => Handler; closeEditors?: UserModuleDeps["closeEditors"] } = {}) {
       const runClock = createClock(() => run.ms);
-      const moduleDeps: UserModuleDeps = { cognito: w.pool.admin(run), clock: runClock, config: CONFIG, link: noLink };
+      const moduleDeps: UserModuleDeps = { cognito: w.pool.admin(run), clock: runClock, config: CONFIG, link: noLink, ...(over.closeEditors === undefined ? {} : { closeEditors: over.closeEditors }) };
       const inner = createUserHandlers(moduleDeps)["logins.delete"];
       const op = operationByName("logins.delete");
       if (op === undefined) throw new Error("logins.delete が操作の表に無い");
@@ -1595,6 +1633,21 @@ describe("連携の解除の組み立てと判定", () => {
       expect(w.pool.subs.has(GH.username)).toBe(false);
     });
 
+    it("確定の後に、解除したログインの Cognito の主体で開いたセッションのエディターを、どのサインインのものも閉じる", async () => {
+      const w = await world();
+      const closed: unknown[] = [];
+      expect(await first(harness(w, { ms: T0 }, { closeEditors: async (_db, userId, opener) => closed.push([userId, opener]) })(ghItem(K1)))).toEqual(success);
+      expect(closed).toEqual([[w.userId, { cognitoSub: GH.cognitoSub }]]);
+    });
+
+    it("断ったときは、エディターを閉じない", async () => {
+      const { table, userId } = await twoLogins(1);
+      const w = { table, userId, pool: fakePool({ [GH.username]: GH.cognitoSub, [GOOGLE.username]: GOOGLE.sub }) };
+      const closed: unknown[] = [];
+      expect(await first(harness(w, { ms: T0 }, { closeEditors: async (_db, id, opener) => closed.push([id, opener]) })(ghItem(K1)))).toEqual(refused(409, "last_login"));
+      expect(closed).toEqual([]);
+    });
+
     it("要求を送ったセッション自身のログインの連携を解除すると確定し、次の要求は 401 session_ended になる（条件 14・68）", async () => {
       const w = await world();
       expect(await first(harness(w, { ms: T0 })(googleItem(K1)))).toEqual({ ok: true, item: { idp: "google", subject: GOOGLE.subject } });
@@ -1602,7 +1655,7 @@ describe("連携の解除の組み立てと判定", () => {
       const authDeps: AuthDeps = {
         ...authSetup,
         cognito: async () => ({ ok: true, value: { sub: GOOGLE.sub, username: GOOGLE.username, authTime: AUTH_SEC, originJti: "acme-jti-a" } }),
-        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null },
         db: w.table.db,
         seatsOf: async () => [],
       };
@@ -1642,7 +1695,7 @@ describe("連携の解除の組み立てと判定", () => {
     });
 
     describe("書く前の照合（条件 16）", () => {
-      it("画面が読んだ後に結び直されたログイン（bound_auth_time が違う）は 409 version_mismatch", async () => {
+      it("フロントが読んだ後に結び直されたログイン（bound_auth_time が違う）は 409 version_mismatch", async () => {
         const w = await world();
         expect(await first(harness(w, { ms: T0 })(ghItem(K1, { bound_auth_time: AUTH_ISO })))).toEqual(refused(409, "version_mismatch"));
         expect(cognitoCalls(w)).toEqual([]);

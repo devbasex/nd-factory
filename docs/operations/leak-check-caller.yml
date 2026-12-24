@@ -1,9 +1,15 @@
 name: leak-check
 
-# 呼び出しのワークフローの見本（#96 #101 の決定 1・4・7）。正本はこのファイルで、持ち主が検査用の非公開リポジトリの
+# 呼び出しのワークフローの見本（#96 #101 の決定 1・4・7、#159 の SHA の固定）。正本はこのファイルで、持ち主が検査用の非公開リポジトリの
 # .github/workflows/ へ写す（手順は docs/operations/ci-checks.md）。このファイルを変えたら、世代を切り替えて写し直す。
+# 呼ぶ先は、持ち主が承認した検査のコードのコミット（固定の SHA）に 40 桁で固定する。`@main` のような名前で呼ぶと、
+# 同じ名前のタグを作れる人が、秘密を受けるワークフローを差し替えられる。固定の SHA は、scan の uses と generation の
+# PINNED_CODE_SHA の 2 か所に同じ値で書く（CI の定義のテストが照合する）。検査のコードを main で変えたら、固定の SHA を更新する
 # 公開のリポジトリの .github/workflows/ の外に置くので、公開のリポジトリでは動かない。形は tools/test/ci-definition.test.ts の
-# callerViolations が縛る。NDF か持ち主が、ワークフローの起動の API で 6 つの入力を渡して起動する
+# callerViolations が縛る。起動の見本 leak-check-dispatch.yml か持ち主が、ワークフローの起動の API で 6 つの入力を渡して起動する。
+# 探しが成功したときだけ、report が公開のリポジトリの head に成功のステータス leak-check-secret を付ける（#198）。
+# main のルールセットがこのステータスを必須にするので、成功していない候補は main へマージできない
+run-name: "leak-check #${{ inputs.pr_number }} head ${{ inputs.head_sha }} gen ${{ inputs.generation }}"
 on:
   workflow_dispatch:
     inputs:
@@ -30,7 +36,9 @@ permissions:
   contents: read
 
 jobs:
-  # 設定の世代（変数 LEAK_CHECK_GENERATION）が切り替え中（0）か入力と違えば、探さずに失敗する
+  # 設定の世代（変数 LEAK_CHECK_GENERATION）が切り替え中（0）か入力と違うか、入力の検査のコードのコミットが
+  # 固定の SHA と違えば、秘密を渡す前に失敗する。再利用できるワークフローは入力の code_sha のスクリプトを動かすので、
+  # 呼ぶ先と同じく、動かすスクリプトも固定の SHA に限る
   generation:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -39,16 +47,22 @@ jobs:
         env:
           VAR_GENERATION: ${{ vars.LEAK_CHECK_GENERATION }}
           INPUT_GENERATION: ${{ inputs.generation }}
+          INPUT_CODE_SHA: ${{ inputs.code_sha }}
+          PINNED_CODE_SHA: "cfd49bc15c00e98fcf0a00e6ac2a61391af68c7d"
         run: |
           if [[ ! "$VAR_GENERATION" =~ ^[1-9][0-9]*$ || "$VAR_GENERATION" != "$INPUT_GENERATION" ]]; then
             echo "::error::設定の世代が入力と違うか、切り替え中"
             exit 1
           fi
+          if [[ "$INPUT_CODE_SHA" != "$PINNED_CODE_SHA" ]]; then
+            echo "::error::入力の検査のコードのコミットが、固定の SHA と違う"
+            exit 1
+          fi
 
-  # 公開のリポジトリの再利用できるワークフローを、秘密を名前で渡して呼ぶ（secrets: inherit を使わない）
+  # 公開のリポジトリの再利用できるワークフローを、固定の SHA で、秘密を名前で渡して呼ぶ（secrets: inherit を使わない）
   scan:
     needs: generation
-    uses: devbasex/nd-factory/.github/workflows/leak-check-secret.yml@main
+    uses: devbasex/nd-factory/.github/workflows/leak-check-secret.yml@cfd49bc15c00e98fcf0a00e6ac2a61391af68c7d
     with:
       pr_number: ${{ inputs.pr_number }}
       head_sha: ${{ inputs.head_sha }}
@@ -58,3 +72,66 @@ jobs:
       generation: ${{ inputs.generation }}
     secrets:
       LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}
+
+  # 探しが成功したときだけ動く（needs の既定。if と continue-on-error を付けない）。失敗のステータスは付けない:
+  # 成否を公開の場所に出すのは成功の 1 つだけにし、当たりの値・場所・理由を出さない。付けるのは検査用の GitHub App で、
+  # main のルールセットは、このステータスをその App が付けたものに限って必須にする。秘密 LEAK_CHECK_PATTERN は受けない
+  report:
+    needs: [generation, scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 検査用の App の token を作る
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.LEAK_CHECK_APP_ID }}
+          private-key: ${{ secrets.LEAK_CHECK_APP_KEY }}
+          owner: devbasex
+          repositories: nd-factory
+          permission-statuses: write
+          permission-pull-requests: read
+          permission-contents: read
+      # 探した組が今もマージの候補のままで、検査のコードが今の main に対して古くないときだけ、成功を付ける。
+      # 一覧の正規表現は docs/nd-factory/detail/leak-check.md の「秘密を受けて動くコードと設定の一覧」の写し（CI の定義のテストが、一覧のパスに当たり、ほかに当たらないことを確かめる）
+      - name: 探した組を読み直して成功のステータスを付ける
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          CODE_SHA: ${{ inputs.code_sha }}
+          INPUT_GENERATION: ${{ inputs.generation }}
+          VAR_GENERATION: ${{ vars.LEAK_CHECK_GENERATION }}
+          RULE_FILES: '^(\.github/workflows/leak-check-secret\.yml|tools/checks/(export-tree|leak-scan-secret|leak-scan|install-gitleaks)\.sh|tools/checks/leak_scan/.+|\.gitleaks\.toml|tools/checks/gitleaks-default\.toml)$'
+        run: |
+          set -euo pipefail
+          repo=devbasex/nd-factory
+          if [[ "$VAR_GENERATION" != "$INPUT_GENERATION" ]]; then
+            echo "::error::探した後に設定の世代が変わった"
+            exit 1
+          fi
+          pr="$(gh api "repos/$repo/pulls/$PR_NUMBER")"
+          if [[ "$(jq -r '[.state, .base.ref, .head.sha, .head.repo.full_name] | join(" ")' <<<"$pr")" != "open main $HEAD_SHA $repo" ]]; then
+            echo "::error::Pull Request が、開いた main 向けの同じリポジトリの探した head でない"
+            exit 1
+          fi
+          if [[ "$(gh api "repos/$repo/commits/main" --jq .sha)" != "$BASE_SHA" ]]; then
+            echo "::error::探した後に main が進んだ"
+            exit 1
+          fi
+          compare="$(gh api "repos/$repo/compare/$CODE_SHA...$BASE_SHA")"
+          if [[ ! "$(jq -r .status <<<"$compare")" =~ ^(identical|ahead)$ ]] || ! jq -e '(.files | type) == "array" and (.files | length) < 300' <<<"$compare" >/dev/null; then
+            echo "::error::検査のコードのコミットが今の main の祖先でないか、差分を全部読めない"
+            exit 1
+          fi
+          # 名前の一覧を先に変数へ取る（grep -q が先に終わると、pipefail で jq の SIGPIPE が「当たらない」に化けるため）
+          names="$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$compare")"
+          if grep -Eq "$RULE_FILES" <<<"$names"; then
+            echo "::error::検査のコードのコミットから main までに、秘密を受けて動くコードと設定の変更がある"
+            exit 1
+          fi
+          gh api --silent --method POST "repos/$repo/statuses/$HEAD_SHA" \
+            -f state=success \
+            -f context=leak-check-secret \
+            -f description="非公開の漏れの検査が成功した"

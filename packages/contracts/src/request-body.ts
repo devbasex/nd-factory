@@ -2,7 +2,7 @@ import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
 // 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
 // サーバーの振り分け（packages/core の dispatch）とダミーの送り手（client.ts）が同じ規則で照らすため、ここだけに置く。
-// 画面からも読むため、zod と操作の定義のほかを import しない
+// フロントからも読むため、zod と操作の定義のほかを import しない
 
 // 要求全体の誤りの理由のうち、本文で決まるもの（readHttpCall の検査の順）
 export type BodyFaultReason = "body_not_json" | "body_not_array" | "body_empty" | "too_many_items" | "duplicate_item";
@@ -56,6 +56,14 @@ export function canonicalJson(value: unknown): string {
 export async function itemFingerprintOf(item: unknown): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(item)));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// 冪等の鍵の照合に使うアイテムの指紋。結果の照会の印（resultOnlyField）と秘密の値（secretFields）を、値の有無によらず除いてから作る。
+// 結果の照会は 1 回目と印だけが違うため、除かないと idempotency_key_reused になる。API とダミーの再送の照合は、itemFingerprintOf を直に呼ばずにこれを使う
+export async function replayFingerprintOf(op: Pick<OperationDef, "resultOnlyField" | "secretFields">, item: unknown): Promise<string> {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return itemFingerprintOf(item);
+  const removed = new Set([op.resultOnlyField, ...op.secretFields]);
+  return itemFingerprintOf(Object.fromEntries(Object.entries(item).filter(([name]) => !removed.has(name))));
 }
 
 // 同じ対象かを比べる値。操作の定義の同じ対象の決まり（sameTarget）に従う（docs/nd-factory/detail/contracts.md の「同じ対象の重なり」）:

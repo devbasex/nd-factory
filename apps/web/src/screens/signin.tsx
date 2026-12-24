@@ -28,12 +28,20 @@ const IDP_LOGOS: Record<Idp, ReactNode> = {
   ),
 };
 
-// R1。選択肢は画面の設定の値の idps だけから出す。設定していない IdP は選べない。
+// R1。選択肢はフロントの設定の値の idps だけから出す。設定していない IdP は選べない。
 // moved が真なら、古い URL から移ってきたので、カードの上に URL が変わった知らせを出す。知らせは閉じられる（#693・#718）。
-// children は、カードの中の説明の下に出す告知（サインインの失敗・サインアウトの結果）
-export type SigninProps = { idps: readonly Idp[]; onSignin: (idp: Idp) => void; offline: boolean; moved?: boolean; children?: ReactNode };
+// children は、カードの中の説明の下に出す告知（サインインの失敗・サインアウトの結果）。
+// onRestart があれば、各社のボタンの下に、サインインの途中の状態を捨てて最初からやり直す操作を出す（#1157）
+export type SigninProps = {
+  idps: readonly Idp[];
+  onSignin: (idp: Idp) => void;
+  onRestart?: () => void;
+  offline: boolean;
+  moved?: boolean;
+  children?: ReactNode;
+};
 
-export function SigninScreen({ idps, onSignin, offline, moved = false, children }: SigninProps) {
+export function SigninScreen({ idps, onSignin, onRestart, offline, moved = false, children }: SigninProps) {
   const { t } = useI18n();
   const [noticeOpen, setNoticeOpen] = useState(moved);
   const title = useRef<HTMLHeadingElement>(null);
@@ -75,6 +83,14 @@ export function SigninScreen({ idps, onSignin, offline, moved = false, children 
             </Button>
           ))}
         </div>
+        {onRestart === undefined ? null : (
+          <div className="nd-signin-restart">
+            <p className="nd-note">{t("signin.restartHint")}</p>
+            <Button data-part="signin-restart" needsConnection={offline} onClick={onRestart}>
+              {t("signin.restart")}
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   );

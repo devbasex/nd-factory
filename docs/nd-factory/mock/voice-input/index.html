@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>音声入力のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624);
+  --hover: light-dark(#ebe7db, #3a3936); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, p { margin: 0 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; font: inherit }
+.tools p { flex-basis: 100%; color: #d6d3c8; font-size: 12px }
+
+#main { display: flex; justify-content: center; padding: 16px }
+.frame { display: grid; grid-template-rows: 1fr auto; width: 390px; max-width: 100%; height: 640px; border: 1px solid var(--border); background: var(--ground) }
+[data-view=pc] .frame { width: 1024px }
+@media (max-width: 639px) { #main { padding: 0 } .frame { border-inline: 0; height: calc(100dvh - 120px); min-height: 420px } }
+
+.talk { display: grid; align-content: end; gap: 12px; padding: 16px; overflow-y: auto }
+.talk .ai { color: var(--text) }
+.talk .me { justify-self: end; max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere }
+
+.dock { display: grid; gap: 6px; padding: 8px 12px 12px }
+[data-view=pc] .dock { padding-inline: 24px }
+.line { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; color: var(--muted); overflow: hidden }
+.line > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.line.error { color: var(--danger) }
+.line a { color: inherit; white-space: nowrap }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: blink 1.2s infinite }
+@keyframes blink { 50% { opacity: .3 } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none } }
+.rec { color: var(--text); font-weight: 600 }
+.level { display: flex; flex: none; align-items: center; gap: 2px; height: 16px }
+.level i { width: 3px; border-radius: 2px; background: var(--pri) }
+.where { flex: 1 }
+
+.box { display: flex; align-items: flex-end; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface) }
+.box textarea { flex: 1; min-height: 44px; max-height: 200px; padding: 10px 6px; border: 0; background: none; color: var(--text); font: inherit; resize: none }
+.box textarea:focus { outline: none }
+.box textarea[readonly] { color: var(--muted) }
+.box button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--text); cursor: pointer }
+.box button:hover { background: var(--hover) }
+.box button.send { background: var(--pri); color: var(--onpri) }
+.box button[aria-disabled=true] { opacity: .45; cursor: not-allowed }
+.box svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+</style>
+</head>
+<body>
+<div class="tools">
+  <h1>音声入力のモック</h1>
+  <label>状態 <select id="state">
+    <option value="idle">使える</option>
+    <option value="draft">書きかけがある</option>
+    <option value="unsupported">ブラウザーが対応しない</option>
+    <option value="denied">マイクを許可していない</option>
+    <option value="offline">オフライン</option>
+  </select></label>
+  <label>幅 <select id="view"><option value="phone">スマートフォン（390 px）</option><option value="pc">PC</option></select></label>
+  <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+  <p>マイクを押すと、作り物の認識が文を少しずつ返す。実際のフロントにはこの帯を出さない。設計は docs/nd-factory/voice-input.md にある。</p>
+</div>
+<main id="main">
+  <section class="frame" aria-label="会話">
+    <div class="talk" id="talk">
+      <p class="ai">テストは 3 件落ちています。どれから直しますか。</p>
+    </div>
+    <form class="dock" id="dock" novalidate>
+      <p class="line" id="line" role="status"></p>
+      <div class="box">
+        <button type="button" title="画像を添える"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01"/></svg><span class="hidden">画像を添える</span></button>
+        <label class="hidden" for="text">Claude へのメッセージ</label>
+        <textarea id="text" rows="1" placeholder="返信"></textarea>
+        <button type="button" id="mic"></button>
+        <button type="submit" id="send" class="send"></button>
+      </div>
+      <p class="hidden" id="say" aria-live="polite"></p>
+    </form>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const state = params.get("state") ?? "idle";
+const view = params.get("view") ?? "phone";
+const color = params.get("color") ?? "light";
+for (const [id, value] of [["state", state], ["view", view], ["color", color]]) {
+  $(id).value = value;
+  $(id).onchange = () => { params.set(id, $(id).value); location.search = params.toString(); };
+}
+document.body.dataset.view = view;
+document.documentElement.dataset.color = color;
+
+const ICON = {
+  mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
+  done: '<path d="M5 12l5 5 9-10"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+};
+// 作り物の認識が返す文。技術の用語が崩れる様子も見せる
+const HEARD = ["README の手順どおりに", "エヌピーエム ラン チェックを流して、", "落ちたテストを直してください"];
+const REASON = {
+  unsupported: "このブラウザーは音声入力に対応していません。Chrome か Safari で開くか、キーボードのマイクで話してください",
+  denied: "マイクが許可されていません。ブラウザーのサイトの設定でマイクを許可してから、もう一度押してください",
+  offline: "オフラインのため音声入力は使えません。オンラインになると使えます",
+};
+
+const text = $("text"), mic = $("mic"), send = $("send"), line = $("line");
+let recording = null; // { before, at, heard, timer, started }
+if (state === "draft") text.value = "テストの名前は ";
+
+const say = (words) => { $("say").textContent = ""; requestAnimationFrame(() => { $("say").textContent = words; }); };
+const button = (el, icon, name) => {
+  el.innerHTML = `<svg viewBox="0 0 24 24">${ICON[icon]}</svg><span class="hidden">${name}</span>`;
+  el.title = name;
+};
+const showLine = (kind, words) => {
+  line.className = `line ${kind}`;
+  line.replaceChildren();
+  if (kind === "error") { line.innerHTML = `<span></span>`; line.firstChild.textContent = words; }
+};
+const draw = () => {
+  if (recording === null) {
+    button(mic, "mic", "音声入力を始める");
+    mic.setAttribute("aria-disabled", String(state === "offline"));
+    button(send, "send", "送る");
+    send.setAttribute("aria-disabled", String(text.value.trim() === ""));
+    text.readOnly = false;
+    return;
+  }
+  button(mic, "cancel", "取り消す");
+  mic.removeAttribute("aria-disabled");
+  button(send, "done", "入力する");
+  send.removeAttribute("aria-disabled");
+  text.readOnly = true;
+  const seconds = Math.floor((Date.now() - recording.started) / 1000);
+  const bars = Array.from({ length: 5 }, () => `<i style="height:${4 + Math.round(Math.random() * 12)}px"></i>`).join("");
+  line.className = "line";
+  line.innerHTML = `<span class="dot"></span><span class="rec">録音中 0:${String(seconds).padStart(2, "0")}</span><span class="level" aria-hidden="true">${bars}</span><span class="where">音声はブラウザーの音声認識へ送られます</span><a href="#where">詳しく</a>`;
+};
+const fill = () => {
+  const { before, at, heard } = recording;
+  text.value = before.slice(0, at) + heard + before.slice(at);
+};
+const start = () => {
+  if (state === "offline") return;
+  if (REASON[state] !== undefined) { showLine("error", REASON[state]); return; }
+  const at = document.activeElement === text ? text.selectionStart : text.value.length;
+  recording = { before: text.value, at, heard: "", started: Date.now(), step: 0 };
+  recording.timer = setInterval(() => {
+    if (recording.step < HEARD.length) { recording.heard += HEARD[recording.step]; recording.step += 1; fill(); }
+    draw();
+  }, 700);
+  draw();
+  say("録音を始めました");
+  send.focus();
+};
+const finish = (keep) => {
+  clearInterval(recording.timer);
+  const { before, at, heard } = recording;
+  recording = null;
+  showLine("", "");
+  if (keep) {
+    text.value = before.slice(0, at) + heard + before.slice(at);
+    say(`${heard.length} 文字を入力しました`);
+  } else {
+    text.value = before;
+    say("取り消しました");
+  }
+  draw();
+  text.focus();
+  const end = keep ? at + heard.length : at;
+  text.setSelectionRange(end, end);
+};
+
+mic.onclick = () => (recording === null ? start() : finish(false));
+$("dock").onsubmit = (event) => {
+  event.preventDefault();
+  if (recording !== null) { finish(true); return; }
+  if (text.value.trim() === "") return;
+  const sent = document.createElement("p");
+  sent.className = "me";
+  sent.textContent = text.value;
+  $("talk").append(sent);
+  text.value = "";
+  draw();
+};
+text.oninput = draw;
+text.onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("dock").requestSubmit(); }
+};
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && recording !== null) { event.preventDefault(); finish(false); }
+});
+draw();
+</script>
+</body>
+</html>

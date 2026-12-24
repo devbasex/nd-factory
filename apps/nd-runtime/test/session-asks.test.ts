@@ -1,7 +1,8 @@
 import { approvalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { describe, expect, it } from "vitest";
+import { cut } from "../src/approvals.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { askOf, readAsks } from "../src/session-asks.ts";
+import { answerAsk, askOf, readAsks } from "../src/session-asks.ts";
 
 // `ndf ask` の質問を読み、依頼の資料にする（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
 
@@ -36,7 +37,7 @@ const json = (code: number, value: unknown): CommandResult => ({ code, stdout: J
 describe("askOf", () => {
   it("回答を待つ質問から、送れる形の依頼の資料を作る", () => {
     const ask = askOf(question());
-    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: null, step: "ask", what: "有料の検証環境を足すか" });
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: null, step: "ask", what: "有料の検証環境を足すか" });
     expect(ask?.material.ask).toMatchObject({
       question_id: "0123456789abcdef0123456789abcdef",
       options: [{ label: "足す", compare: [{ name: "費用", value: "増える" }], sample: "ENVIRONMENTS = 2" }, { label: "足さない", sample: null }],
@@ -45,7 +46,7 @@ describe("askOf", () => {
       reversible: "後から足せる",
       asked_at: "2026-12-13T14:00:00.000Z",
     });
-    const { asker: _asker, ...request } = ask!;
+    const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 
@@ -76,16 +77,168 @@ describe("askOf", () => {
 });
 
 describe("readAsks", () => {
-  it("ndf ask list の、回答を待つ質問だけを読む", async () => {
+  it("ndf ask list を終わったものも含めて読み、依頼にするのは回答を待つ質問だけで、ID は終わったものも残す", async () => {
     const calls: string[][] = [];
     const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, { status: "ok", items: [question(), question({ id: "f".repeat(32), state: "retracted" })], metrics: { ask_version: 1 } }));
-    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
-    expect(calls).toEqual([["--output-format=json", "ask", "list"]]);
+    const asks = await readAsks(ndf, "/work/web");
+    expect(asks?.waiting.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
+    expect([...(asks?.ids ?? [])]).toEqual(["0123456789abcdef0123456789abcdef", "f".repeat(32)]);
+    expect(calls).toEqual([["--output-format=json", "ask", "list", "--all"]]);
   });
 
   it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null", async () => {
-    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual([]);
+    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual({ waiting: [], ids: new Set() });
     expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
     expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
   });
+});
+
+// 現状固定: 回答が効かなかったときに、人へ見せる理由の文
+describe("answerAsk", () => {
+  const answer = { question_id: "0123456789abcdef0123456789abcdef", option: "足す", note: null, by: "acme" };
+
+  it.each([
+    ["打てた", json(0, {}), { state: "ok", text: null }],
+    ["先に閉じていた", json(1, { summary: "止めた", cause: { kind: "precondition", detail: "取り下げ済み" } }), { state: "closed", text: "取り下げ済み" }],
+    ["要約だけがある", json(1, { summary: "止めた" }), { state: "failed", text: "止めた" }],
+    ["理由が読めない", { code: 3, stdout: "壊れた出力", stderr: "" }, { state: "failed", text: "ndf が終了コード 3 で終わった" }],
+    ["理由が長い", json(1, { summary: "あ".repeat(3_000) }), { state: "failed", text: cut("あ".repeat(3_000), 2_000) }],
+  ])("%s", async (_name, result, expected) => {
+    expect(await answerAsk(async () => result, "/work/web", answer)).toEqual(expected);
+  });
+
+  it.each([
+    ["ETIMEDOUT", "ndf が時間内に戻らなかった"],
+    ["ENOENT", "ndf を起動できなかった"],
+  ])("%s で投げたら打てなかったことにする", async (code, text) => {
+    expect(await answerAsk(async () => Promise.reject(Object.assign(new Error(code), { code })), "/work/web", answer)).toEqual({ state: "failed", text });
+  });
+});
+
+// `ndf ask` の検証依頼（NDF 12.4.6 の ask.schema.json の verification。中身は作り物）を読み、区分 verify の依頼の資料にする
+// （docs/nd-factory/detail/decisions.md の「検証依頼」）
+const verification = (over: Record<string, unknown> = {}) => ({
+  version: 1,
+  id: "fedcba9876543210fedcba9876543210",
+  kind: "verification",
+  source: "ndf-ask:verification",
+  question: "検証リクエスト: 本物の SSO の設定で、セッションから AWS にログインできること",
+  request: {
+    title: "本物の SSO の設定で、セッションから AWS にログインできること",
+    target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
+    purpose: "済むと #123 を閉じられる",
+    why_you: "あなたの AWS のアカウントでのログインが要る",
+    cost: "約 5 分。動いているセッションには影響しない",
+    preparation: "PC に AWS の SSO の設定があること",
+    steps: [
+      { open: "設定 → シークレット", do: "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
+      { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
+    ],
+    rollback: "設定 → シークレットで、1 の行を削除する",
+    condition: "human: 本物の SSO の設定で AWS にログインできることを確かめる",
+  },
+  options: [
+    { label: "期待どおり", changes: "着手の条件の行にチェックを付ける" },
+    { label: "期待と違う", changes: "不具合として起票する" },
+    { label: "できない", changes: "理由を Issue に残す" },
+  ],
+  repo: "/work/web",
+  session: "0c1d2e3f-0000-4000-8000-000000000001",
+  asked_at: "2026-12-17T21:00:00+00:00",
+  state: "waiting",
+  answer: null,
+  retracted: null,
+  delivered_at: null,
+  issue: null,
+  ...over,
+});
+
+describe("askOf（検証依頼）", () => {
+  it("回答を待つ検証依頼から、対象の Issue を指す区分 verify の依頼の資料を、書式の欄と手順の順のまま作る", () => {
+    const ask = askOf(verification());
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: 123, step: "ask_verification", what: "本物の SSO の設定で、セッションから AWS にログインできること" });
+    expect(ask?.material.ask).toBeUndefined();
+    expect(ask?.material.verify).toEqual({
+      question_id: "fedcba9876543210fedcba9876543210",
+      title: "本物の SSO の設定で、セッションから AWS にログインできること",
+      target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
+      purpose: "済むと #123 を閉じられる",
+      why_you: "あなたの AWS のアカウントでのログインが要る",
+      cost: "約 5 分。動いているセッションには影響しない",
+      preparation: "PC に AWS の SSO の設定があること",
+      steps: [
+        { open: "設定 → シークレット", do: "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
+        { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
+      ],
+      rollback: "設定 → シークレットで、1 の行を削除する",
+      asked_at: "2026-12-17T21:00:00.000Z",
+    });
+    const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
+    expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
+  });
+
+  it("要約値は手順が変われば変わり、質問の要約値とも重ならない", () => {
+    const digest = askOf(verification())?.digest;
+    expect(askOf(verification({ delivered_at: "2026-12-17T22:00:00+00:00" }))?.digest).toBe(digest);
+    const steps = [{ open: "設定", do: "保存する", expect: "保存される" }];
+    expect(askOf(verification({ request: { ...verification().request, steps } }))?.digest).not.toBe(digest);
+    expect(digest).not.toBe(askOf(question())?.digest);
+  });
+
+  it("欄の秘密の形は伏せ字にしてから送る", () => {
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    const ask = askOf(verification({ request: { ...verification().request, preparation: `token=${token} を用意する` } }));
+    expect(ask).not.toBeNull();
+    expect(JSON.stringify(ask)).not.toContain(token);
+  });
+
+  it.each([
+    ["回答の来た検証依頼", { state: "answered" }],
+    ["手順の無い検証依頼", { request: { ...verification().request, steps: [] } }],
+    ["こうなれば正しいの無い手順", { request: { ...verification().request, steps: [{ open: "設定", do: "保存する" }] } }],
+    ["対象が番号でない", { request: { ...verification().request, target: { ref: "acme/web#1", title: "題", version: "1" } } }],
+  ])("%s は送らない", (_name, over) => {
+    expect(askOf(verification(over))).toBeNull();
+  });
+
+  it("ndf ask list に質問と検証依頼が混ざっても、どちらも読む", async () => {
+    const ndf: CommandRunner = async () => json(0, { status: "ok", items: [question(), verification()], metrics: { ask_version: 1 } });
+    expect((await readAsks(ndf, "/work/web"))?.waiting.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
+  });
+
+  it("検証依頼の「期待と違う」は、違った手順の番号を --step で渡す。ほかの回答には付けない", async () => {
+    const calls: string[][] = [];
+    const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, {}));
+    await answerAsk(ndf, "/work/web", { question_id: "fedcba9876543210fedcba9876543210", option: "期待と違う", note: "一覧に行が増えない", by: "acme", step: 1 });
+    await answerAsk(ndf, "/work/web", { question_id: "fedcba9876543210fedcba9876543210", option: "期待どおり", note: null, by: "acme" });
+    expect(calls).toEqual([
+      ["--output-format=json", "ask", "answer", "fedcba9876543210fedcba9876543210", "--option=期待と違う", "--note=一覧に行が増えない", "--by=acme", "--step=1"],
+      ["--output-format=json", "ask", "answer", "fedcba9876543210fedcba9876543210", "--option=期待どおり", "--by=acme"],
+    ]);
+  });
+});
+
+// 現状固定（#1413）: 質問と検証依頼が同じに持つ欄（版・ID・時刻・状態・セッション・リポジトリ）の読み方
+describe("askOf（質問と検証依頼が同じに持つ欄）", () => {
+  const kinds = [
+    ["質問", question],
+    ["検証依頼", verification],
+  ] as const;
+  const rejected = [
+    ["知らない版", { version: 2 }],
+    ["32 桁の 16 進でない ID", { id: "0123456789ABCDEF0123456789ABCDEF" }],
+    ["時刻帯の無い時刻", { asked_at: "2026-12-13T23:00:00" }],
+    ["状態の無いもの", { state: undefined }],
+    ["文字列でないセッション", { session: 1 }],
+    ["文字列でないリポジトリ", { repo: 1 }],
+  ] as const;
+  for (const [kind, make] of kinds) {
+    it.each(rejected)(`${kind}: %s は送らない`, (_name, over) => {
+      expect(askOf(make(over))).toBeNull();
+    });
+
+    it(`${kind}: セッションとリポジトリが無ければ、どちらも null にして送る`, () => {
+      expect(askOf(make({ session: null, repo: undefined }))).toMatchObject({ asker: null, repo: null });
+    });
+  }
 });

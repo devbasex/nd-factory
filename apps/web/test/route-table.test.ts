@@ -1,10 +1,21 @@
 // @vitest-environment node
-import { readFile } from "node:fs/promises";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import { parseScreensTable, renderRouteOperations, SCREENS_DOC } from "../scripts/build-route-operations.ts";
+import { parseScreensTable, readScreensDoc, renderRouteOperations } from "../scripts/build-route-operations.ts";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
 import { isMapPath, matchReturn, movedPath, ROUTES } from "../src/routes/route-table.ts";
+
+// 期待する一覧は fixtures/route-table/ に 1 件 1 ファイルで置き、ここで集める。足すときはファイルを置き、このファイルを変えない（#1915）
+// - routes/<ルートの ID>.json: ルートの path
+// - r17-operations/<並びの番号>-<領域>.json: R17 の操作。番号の順につなぐ
+// - operations-without-route/<領域>.json: ルートに載せない利用者の操作と、その理由
+const inNameOrder = <T>(files: Record<string, T>): [string, T][] =>
+  Object.entries(files)
+    .map(([path, value]): [string, T] => [path.slice(path.lastIndexOf("/") + 1, -".json".length), value])
+    .toSorted(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
+const EXPECTED_ROUTES = inNameOrder(import.meta.glob<{ path: string }>("./fixtures/route-table/routes/*.json", { eager: true, import: "default" })).map(([id, { path }]) => [id, path]);
+const R17_OPERATIONS = inNameOrder(import.meta.glob<string[]>("./fixtures/route-table/r17-operations/*.json", { eager: true, import: "default" })).flatMap(([, operations]) => operations);
+const WITHOUT_ROUTE = inNameOrder(import.meta.glob<{ reason: string; operations: string[] }>("./fixtures/route-table/operations-without-route/*.json", { eager: true, import: "default" })).flatMap(([, { operations }]) => operations);
 
 const url = (path: string) => new URL(path, "https://app.example.com");
 
@@ -20,68 +31,50 @@ describe("matchReturn", () => {
     expect(matchReturn(url("/?state=b"))).toBeNull();
     expect(matchReturn(url("/me?code=a&state=b"))).toBeNull();
   });
+  it("IdP か Cognito が断った error 付きの / もサインインの戻り。state の無いものは戻り先でない（#1157）", () => {
+    expect(matchReturn(url("/?error=access_denied&state=b"))).toBe("return:signin");
+    expect(matchReturn(url("/?error=access_denied"))).toBeNull();
+  });
   it("code 付きの /signed-out はサインアウトの戻り", () => {
     expect(matchReturn(url("/signed-out?code=a&state=b"))).toBe("return:signout");
   });
 });
 
-describe("画面マップの表", () => {
-  it("11 本（文書ビューアの R22 を足した後。R3〜R5・R7・R8・R10〜R13・R15・R21 は欠番）を、画面の文書の path で持つ", async () => {
-    const doc = await readFile(SCREENS_DOC, "utf8");
+describe("ルートマップの表", () => {
+  it("期待するルートのすべてを、ルートの文書の path で持つ", async () => {
+    const doc = readScreensDoc();
     const documented = [...doc.matchAll(/^\| (R\d+) `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]);
-    expect(documented).toHaveLength(11);
+    expect(documented).toEqual(EXPECTED_ROUTES);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 4 つと、セッションのキューを読む操作と、開始の画面が読む Issue の候補と、承認の 4 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、期待する操作をその順に持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
-    expect(route?.operations).toEqual([
-      "machines.list",
-      "local_sessions.list",
-      "local_messages.list",
-      "local_inputs.list",
-      "local_inputs.create",
-      "local_inputs.withdraw",
-      "session_containers.list",
-      "session_containers.stop",
-      "session_containers.resume",
-      "session_containers.delete",
-      "session_queues.list",
-      "issue_candidates.list",
-      "approvals.list",
-      "approvals.get",
-      "approvals.answer",
-      "notices.mark_read",
-    ]);
-    expect(isMapPath("/m/mch_1/c/host/sessions/organizer-1")).toBe(true);
+    expect(route?.operations).toEqual(R17_OPERATIONS);
+    expect(isMapPath("/m/mch_1/c/dev-0/sessions/organizer-1")).toBe(true);
   });
-  it("画面の path だけを画面マップの path と判定する", () => {
+  it("ページの path だけをルートマップの path と判定する", () => {
     expect(isMapPath("/p/prj_1/approvals/apr_1")).toBe(true);
     expect(isMapPath("/approvals")).toBe(true);
     expect(isMapPath("/p/prj_1/docs")).toBe(true);
     expect(isMapPath("/nowhere")).toBe(false);
     expect(isMapPath("/signed-out")).toBe(false);
     expect(isMapPath("/me/machines")).toBe(true);
-    // やめたルートの古い URL も画面の path として受け、移す先へ送る
+    // やめたルートの古い URL もページの path として受け、移す先へ送る
     expect(isMapPath("/t/team_1/usage")).toBe(true);
     expect(isMapPath("/p/prj_1/settings")).toBe(true);
     expect(isMapPath("/p/prj_1/sprints/spr_1")).toBe(true);
   });
-  it("画面の操作は、どれもスキーマの正本の操作の一覧にある", () => {
+  it("ページの操作は、どれもスキーマの正本の操作の一覧にある", () => {
     const known = new Set<string>(OPERATIONS.map((op) => op.name));
     const used = ROUTES.flatMap((r) => r.operations);
     expect(used.length).toBeGreaterThan(0);
     expect(used.filter((name) => !known.has(name))).toEqual([]);
   });
-  it("利用者が呼ぶ操作は、どれもどこかの画面にある", () => {
+  it("利用者が呼ぶ操作は、理由を書いて外したもののほかは、どれもどこかのページにある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
-    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、次の 2 つである。
-    // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
-    const outside = missing.filter((name) => name !== "issue_requests.create");
-    expect(missing).toContain("issue_requests.create");
-    expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
-    expect(outside).toHaveLength(7);
+    expect(missing.toSorted()).toEqual(WITHOUT_ROUTE.toSorted());
   });
 });
 
@@ -105,7 +98,7 @@ describe("やめたルートの古い URL（#621・#632）", () => {
     }
     expect(movedPath("/p/prj_1", "", null)).toBe("waiting");
     expect(movedPath("/p/prj_9", "", TEAMS)).toEqual({ to: "/" });
-    // 承認の詳細は今の画面なので移さない
+    // 承認の詳細は今のページなので移さない
     expect(movedPath("/p/prj_1/approvals/apr_1", "", TEAMS)).toBeNull();
   });
   it("今の URL と、知らない URL は移さない", () => {
@@ -115,18 +108,18 @@ describe("やめたルートの古い URL（#621・#632）", () => {
   });
 });
 
-const HEAD = "## 画面一覧\n\n| HTTP のルート | 画面 | 読む・書く API の操作 |\n| --- | --- | --- |\n";
+const HEAD = "## ページ一覧\n\n| HTTP のルート | ページ | 読む・書く API の操作 |\n| --- | --- | --- |\n";
 // 今のルートの行。drop の行を抜く
-const IDS = ["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20", "R22"];
+const IDS = EXPECTED_ROUTES.map(([id]) => id);
 const rows = (drop?: string) =>
   IDS.filter((id) => id !== drop)
-    .map((id) => `| ${id} \`/x\` | 画面 | （IdP へ移る） \`a.get\` と \`/\` |`)
+    .map((id) => `| ${id} \`/x\` | ページ | （IdP へ移る） \`a.get\` と \`/\` |`)
     .join("\n");
 
 describe("ルートと操作の対応の生成", () => {
-  it("実の画面の文書から 11 本を読み、コミットした生成物と一致する", async () => {
-    const map = parseScreensTable(await readFile(SCREENS_DOC, "utf8"));
-    expect([...map.keys()]).toHaveLength(11);
+  it("実のルートの文書から期待するルートのすべてを読み、コミットした生成物と一致する", async () => {
+    const map = parseScreensTable(readScreensDoc());
+    expect([...map.keys()]).toEqual(IDS);
     expect(Object.fromEntries(map)).toEqual(ROUTE_OPERATIONS);
   });
   it("コードの書式のうち操作の名前の形だけを読む", () => {

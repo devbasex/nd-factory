@@ -2,7 +2,6 @@ import type { DelegationKind } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
 import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
-import type { KeyObject } from "node:crypto";
 import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
@@ -12,20 +11,16 @@ import {
   isJwtShape,
   parseDelegationToken,
   parseMachineToken,
-  RUNNER_AUDIENCE,
-  runnerClaimsOf,
   secretMatches,
   unauthorized,
-  verifySignedJwt,
   webhookSignatureMatches,
   type CheckResult,
   type CognitoCheck,
   type CognitoClaims,
-  type SignedClaims,
   type TokenFault,
 } from "./tokens.ts";
 
-export { createCognitoCheck, RUNNER_AUDIENCE, type CognitoCheck, type CognitoCheckOptions, type CognitoClaims, type CognitoConfig } from "./tokens.ts";
+export { createCognitoCheck, type CognitoCheck, type CognitoCheckOptions, type CognitoClaims, type CognitoConfig } from "./tokens.ts";
 
 // 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで変えない。
 // 認可の判定（authorize）と操作の記録（audit）が主体を読む
@@ -96,7 +91,6 @@ export type Principal =
       readonly scope: DelegationScope;
       readonly clientName: string;
     }
-  | { readonly kind: "runner"; readonly laneId: Id<"lane">; readonly projectId: Id<"prj">; readonly generation: number }
   | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
@@ -112,7 +106,7 @@ export type AuthResult =
   | { readonly ok: false; readonly reason: "unauthorized" | "session_ended" | "unavailable" };
 
 // 受け口（受けた HTTP の経路の頭で決まる）。見回りは HTTP の経路を持たず、認証を通らない
-export type AuthEndpoint = "user" | "mcp" | "runner" | "machine" | "github";
+export type AuthEndpoint = "user" | "mcp" | "machine" | "github";
 
 export type InboundRequest = {
   readonly endpoint: AuthEndpoint;
@@ -148,18 +142,6 @@ type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: str
 // 手元のマシンの行の読んだ値（#7）
 export type MachineRecord = CredentialRecord;
 
-// ホステッドの 1 回の実行の行の読んだ値。終わった実行・前の世代の token は断つ（I11）。
-// exchangedGeneration は引き換えの token を使い終えた世代（まだなら null）。世代ごとに持つため、世代を上げても消し直さない。
-// lane の名前と行の読み手は、ホステッドを作る #372 が決め直すまで残す（今はどの行も返さない）
-export type LaneRecord = { readonly projectId: Id<"prj">; readonly generation: number; readonly ended: boolean; readonly exchangedGeneration: number | null };
-
-// 1 回だけの token（ランナーの引き換え）の使い終えの印:
-// authenticate は読んだ印で使い終えた token を断つだけで、印を書かない（読むだけでは同じ時の 2 つの要求を分けられない）。
-// 1 回だけを守るのはその経路のハンドラーで、返す値の書き込みと同じ writeAtomically に、印の無いときだけ印を付ける条件つきの書き込みを入れる。
-// 認証の読みの後に行が変わり得るため、その条件には authenticate が照らした状態も同じく入れ直す:
-// - ランナー: 実行が終わっておらず（終了・取り消し済みでない）、今の世代が token の世代と同じで、exchangedGeneration が token の世代でないときだけ token の世代にする
-// 条件に外れたら、authenticate の外れと同じ 401 unauthorized を返し、値を返さない
-
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
 // Cognito の主体の対応の行の読んだ値（docs/nd-factory/detail/signin.md の「ログインの行」）。行は状態を持たず、行があることが結んでいることである。
 // boundAuthTime は結んだときに使った token の auth_time（UTC の ISO 8601）で、これより前にサインインした token を断つ
@@ -192,14 +174,11 @@ export type AuthReaders = {
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
-  lane(laneId: Id<"lane">): Promise<LaneRecord | null>;
 };
 
 export type AuthDeps = {
   // Cognito の照らし（起点が実行環境ごとに 1 回 createCognitoCheck で作る）。設定が無い環境は null で、人の token を断つ
   readonly cognito: CognitoCheck | null;
-  // nd-factory 自身の Ed25519 の検証の鍵（秘密の器から起動のときに 1 回読む）
-  readonly signingKey: KeyObject | null;
   // GitHub の Webhook の署名の秘密
   readonly webhookSecret: string | null;
   readonly readers: AuthReaders;
@@ -237,9 +216,6 @@ export const SESSION_REVOKED_KEEP_MS = REFRESH_TOKEN_LIFETIME_MS + ACCESS_TOKEN_
 // ログインを結ぶ（sessions.create の初回と logins.create）token は、この時間の内に IdP でサインインしたものだけを受ける。
 // 結ぶ要求をその場のサインインの流れに限り、前に漏れた token や外す前のセッションの token で結べないようにする
 export const LOGIN_BIND_FRESH_MS = 300_000;
-
-// 引き換えの token を受ける経路。ほかの経路は実行の token だけを受ける
-const RUNNER_EXCHANGE = "runner.exchanges.create";
 
 // session_ended の内訳（ログにだけ出す）: 取り消しの行がある・結んだ時より前のサインイン・対応の行が無い
 type SessionEndedFault = "revoked" | "before_bound" | "unbound";
@@ -332,8 +308,6 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
       throw new Error(`まだ結んでいない人の冪等の鍵は sessions.create だけ: ${operation}`);
     case "delegation":
       return principal.userId;
-    case "runner":
-      return `LANE#${principal.laneId}#${principal.generation}`;
     case "machine":
       return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
@@ -427,29 +401,6 @@ async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "machine", userId, machineId });
 }
 
-function signedClaims(token: string, audience: string, deps: AuthDeps): CheckResult<SignedClaims> {
-  if (deps.signingKey === null) return unauthorized("endpoint");
-  return verifySignedJwt(token, deps.signingKey, audience, deps.clock.epochMs());
-}
-
-async function runner(token: string, operation: string, deps: AuthDeps): Promise<Outcome> {
-  const checked = signedClaims(token, RUNNER_AUDIENCE, deps);
-  if (!checked.ok) return checked;
-  const claims = checked.value;
-  // 引き換えの経路だけ引き換えの token、ほかは実行の token
-  if (claims["token_use"] !== (operation === RUNNER_EXCHANGE ? "exchange" : "lane")) return unauthorized("endpoint");
-  const runnerClaims = runnerClaimsOf(claims);
-  const laneId = runnerClaims === null ? null : parseId("lane", runnerClaims.sub);
-  const projectId = runnerClaims === null ? null : parseId("prj", runnerClaims.project_id);
-  if (runnerClaims === null || laneId === null || projectId === null) return unauthorized("shape");
-  const generation = runnerClaims.generation;
-  const lane = await deps.readers.lane(laneId);
-  if (lane === null || lane.ended || lane.generation !== generation || lane.projectId !== projectId) return unauthorized("state");
-  // 引き換えの token は引き換えた時点で断つ（印を付けるのは引き換えのハンドラー。上の「使い終えの印」）
-  if (claims["token_use"] === "exchange" && lane.exchangedGeneration === generation) return unauthorized("state");
-  return ok({ kind: "runner", laneId, projectId, generation });
-}
-
 function github(req: InboundRequest, deps: AuthDeps): Outcome {
   if (deps.webhookSecret === null || req.rawBody === undefined) return unauthorized("endpoint");
   return webhookSignatureMatches(req.rawBody, deps.webhookSecret, req.signature ?? null) ? ok({ kind: "github" }) : unauthorized("signature");
@@ -467,8 +418,6 @@ async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
     case "mcp":
       // MCP は委任の token だけ。人の JWT は断る
       return token.startsWith(DELEGATION_TOKEN_PREFIX) ? delegation(token, deps) : unauthorized("endpoint");
-    case "runner":
-      return runner(token, req.operation, deps);
     case "machine":
       return token.startsWith(MACHINE_TOKEN_PREFIX) ? machine(token, deps) : unauthorized("endpoint");
   }

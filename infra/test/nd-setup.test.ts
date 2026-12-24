@@ -38,6 +38,7 @@ type FakeOptions = {
   profileError?: boolean;
   target?: Target;
   azs?: number;
+  saas?: "done" | "pending" | "none";
 };
 
 type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[] };
@@ -105,6 +106,9 @@ function fake(o: FakeOptions = {}): Fake {
     },
     async readGetAzsCount() {
       return o.azs ?? 3;
+    },
+    async readSaasMigration() {
+      return o.saas ?? "done";
     },
     files: defaultFiles,
     digest: assemblyDigest,
@@ -221,7 +225,7 @@ describe("runDiff", () => {
     const diff = cdkCalls(f, "diff")[0]!;
     expect(diff.args).toEqual(expect.arrayContaining(["--app", out, "--method=template", "acme-test-app", "acme-test-pipeline"]));
     const text = f.out.join("\n");
-    expect(text).toContain("acme-test-accounts");
+    expect(text).toContain("acme-test-api-fn");
     expect(text).toContain(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/idpresponse`);
     const stacks = JSON.parse(readFileSync(join(out, STACKS_FILE), "utf8")) as { stacks: string[] };
     expect(stacks.stacks).toEqual(["app", "pipeline"]);
@@ -239,6 +243,12 @@ describe("runDiff", () => {
     expect(rows.every((l) => l.startsWith("  - "))).toBe(true);
     expect(rows.join("\n")).toContain("Google のクライアントの ID が無い");
     expect(rows.join("\n")).toContain("ops.notify_emails");
+  });
+
+  it("利用者が居るのに導入の時の移行が済んでいなければ、diff が知らせる（#2127）", async () => {
+    const f = fake({ saas: "pending" });
+    expect(await runDiff(diffOpts(), f.deps)).toBe(EXIT.OK);
+    expect(f.out.some((l) => l.includes("導入の時の移行が済んでいない"))).toBe(true);
   });
 
   it("足りない設定があっても終了コードは 0 で、AWS へ書かない", async () => {
@@ -322,7 +332,7 @@ describe("runDiff", () => {
   });
 
   it.each([
-    ["画面のビルド", { buildCode: 1 }],
+    ["フロントのビルド", { buildCode: 1 }],
     ["合成", { synthCode: 1 }],
     ["差分の作成", { diffCode: 1 }],
   ])("%s の失敗は 6 で、AWS へ書かない", async (_name, opts) => {
@@ -432,6 +442,17 @@ describe("runDeploy", () => {
     const f = fake({ profileError: true });
     expect(await runDeploy(deployOpts(out, confirm, { profile: "p" }), f.deps)).toBe(EXIT.PROFILE);
     expect(writes(f)).toBe(0);
+  });
+
+  // NOTE: 現状固定（#801 のリファクタリングの前に、profile の失敗の知らせを固定する）。根拠は仕様でなく今の出力
+  it("profile の失敗は diff と deploy のどちらも、理由を stderr に 1 行だけ出す（現状固定）", async () => {
+    const d = fake({ profileError: true });
+    await runDiff(diffOpts({ profile: "p" }), d.deps);
+    expect(d.err).toEqual(["profile p が見つからない"]);
+    const { out, confirm } = await diffThen(fake());
+    const f = fake({ profileError: true });
+    await runDeploy(deployOpts(out, confirm, { profile: "p" }), f.deps);
+    expect(f.err).toEqual(["profile p が見つからない"]);
   });
 
   it("bootstrap の失敗は 5", async () => {

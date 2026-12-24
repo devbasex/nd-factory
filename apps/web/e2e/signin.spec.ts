@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
-import { stubNetwork } from "./support/network.ts";
+import { CLIENT_ID, stubNetwork } from "./support/network.ts";
 
-// サインインの画面の見た目（#718）。中央のカード・縦に同じ幅で並ぶ各社のボタン・古い URL から移ってきたときだけの知らせ
+// サインインのページの見た目（#718）。中央のカード・縦に同じ幅で並ぶ各社のボタン・古い URL から移ってきたときだけの知らせ
 
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 // カードの最大の幅（tokens.json の size.card.max）と、狭い幅での左右の余白
@@ -72,7 +72,7 @@ test("古い URL から移ってきたときだけ、カードの上に知らせ
   await expect(page.getByRole("note")).toHaveCount(0);
 });
 
-test("知らせを出した画面は、明暗の両方で WCAG 2.2 AA の当たりが無い", async ({ page }) => {
+test("知らせを出したページは、明暗の両方で WCAG 2.2 AA の当たりが無い", async ({ page }) => {
   await openSignin(page, "/?moved=1", true);
   await expect(page.getByRole("note")).toBeVisible();
   for (const colorScheme of ["light", "dark"] as const) {
@@ -92,6 +92,51 @@ test("キーボードだけで、Tab で Google のボタンへ移り、Enter �
   await page.keyboard.press("Enter");
   await expect.poll(() => rec.authorize.length).toBe(1);
   expect(rec.authorize[0]?.searchParams.get("identity_provider")).toBe("Google");
+});
+
+// サインインの途中で IdP の側に止められた後の抜け道（#1157）。Cookie を消さずに、フロントの操作だけで最初のサインインのページへ戻る
+test("IdP の画面で止まった後にページへ戻り、「最初からやり直す」を押すと、Cognito の /logout を通って最初のサインインのページへ戻る", async ({ page, baseURL }) => {
+  const rec = await openSignin(page);
+  await page.getByRole("button", { name: "Google でサインイン" }).click();
+  // 認可の頁で止まる（Google が 403 org_internal を出して nd-factory へ戻さない体）
+  await expect.poll(() => rec.authorize.length).toBe(1);
+  await expect(page.getByText("sign in")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('[data-state="signin"]')).toBeVisible();
+
+  await page.getByRole("button", { name: "サインインを最初からやり直す" }).click();
+  await expect(page).toHaveURL(`${baseURL}/signed-out`);
+  expect(rec.logout).toHaveLength(1);
+  expect(rec.logout[0]?.searchParams.get("client_id")).toBe(CLIENT_ID);
+  expect(rec.logout[0]?.searchParams.get("logout_uri")).toBe(`${baseURL}/signed-out`);
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "GitHub でサインイン" })).toBeVisible();
+  // 認可コードを交換せず、サインインは自動で始めない
+  expect(rec.authorize).toHaveLength(1);
+  expect(rec.token).toHaveLength(0);
+
+  // Google は断ったアカウントを覚えているので、やり直した後はアカウントを選ぶ画面を出させる
+  await page.getByRole("button", { name: "Google でサインイン" }).click();
+  await expect.poll(() => rec.authorize.length).toBe(2);
+  expect(rec.authorize.map((url) => url.searchParams.get("prompt"))).toEqual([null, "select_account"]);
+});
+
+test("IdP が断って error 付きで戻ると、理由と、別の方法と最初からやり直す操作を出し、URL から error を消す", async ({ page, baseURL }) => {
+  const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  await page.goto("/?error=access_denied&error_description=org_internal&state=example-state");
+  await expect(page.locator('[data-part="idp-error"]')).toContainText("サインインが断られました");
+  await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "GitHub でサインイン" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "サインインを最初からやり直す" })).toBeVisible();
+  expect(page.url()).toBe(`${baseURL}/`);
+  expect(rec.token).toHaveLength(0);
+  expect(rec.api).toHaveLength(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), colorScheme).toEqual([]);
+  }
+  expect(await smallTargets(page)).toEqual([]);
 });
 
 test.describe("英語の表示", () => {

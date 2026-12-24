@@ -9,7 +9,7 @@ import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
 import { readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
-// `register`: 画面で発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
+// `register`: フロントで発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
 
 export type RegisterOptions = {
   /** 接続先（API の origin） */
@@ -28,6 +28,13 @@ export type RegisterDeps = KeyDeps & {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/** 配布キーのフィンガープリント（省ける）の形が正しいか。違えば、理由を出して false */
+export function acceptsDistributionKey(key: string | undefined, io: Io): boolean {
+  if (key === undefined || /^[A-Za-z0-9_-]{43}$/.test(key)) return true;
+  io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。フロントのコマンドをそのままコピーしてください");
+  return false;
+}
+
 export async function registerCommand(dir: string, opts: RegisterOptions, io: Io, deps: RegisterDeps): Promise<number> {
   const state = await readState(dir);
   if (state?.key_jwk === undefined || state.key_storage === undefined) {
@@ -39,10 +46,7 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
     io.err("接続先は https の URL で指定してください（--api）");
     return 2;
   }
-  if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
-    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
-    return 2;
-  }
+  if (!acceptsDistributionKey(opts.distributionKey, io)) return 2;
   io.out(`接続先: ${api}`);
   if (io.interactive) {
     const answer = (await io.ask("この接続先へ登録トークンを送ります。続けますか？ [y/N] ")).trim().toLowerCase();
@@ -63,7 +67,7 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
   if (sent.code !== 0) return sent.code;
   const { pending, owner } = sent;
   io.out("登録しました");
-  if (owner !== undefined) io.out(`このPCの Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
+  if (owner !== undefined) io.out(`このPCの Claude Code の会話ログをフロントで読めるのは ${owner} さんだけです`);
   const proceed = opts.yes === true || (io.interactive && isYes(await io.ask("続けますか？ [y/N] ")));
   const latest = (await readState(dir)) ?? pending;
   if (!proceed) {
@@ -137,7 +141,7 @@ export async function sendFirstHeartbeat(
       io.err(
         result.kind === "stopped" && result.reason === "clock_skew"
           ? "PC の時計がずれています。時計を合わせてもう一度実行してください"
-          : `登録を受け付けられませんでした（${result.status} ${result.reason}）。画面で登録し直してください`,
+          : `登録を受け付けられませんでした（${result.status} ${result.reason}）。フロントで登録し直してください`,
       );
       return { code: 1 };
     case "limited":
@@ -145,7 +149,7 @@ export async function sendFirstHeartbeat(
       return { code: 1 };
     case "retry":
       if (result.reason === "response_unverified") {
-        io.err("応答の署名を検証できませんでした。画面のコマンドをそのままコピーしたかを確認して、もう一度実行してください");
+        io.err("応答の署名を検証できませんでした。フロントのコマンドをそのままコピーしたかを確認して、もう一度実行してください");
         return { code: 1 };
       }
       io.err(`接続先へ送れませんでした（${result.reason}）。接続を確認して、もう一度実行してください`);

@@ -9,11 +9,11 @@ import { load } from "./load.ts";
 import { buildFirstSignin, buildRelink } from "./writes.ts";
 
 // sessions.create・sessions.delete（詳細設計「利用者のモジュール」）。
-// どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（画面の分岐を 1 つにする）
+// どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（フロントの分岐を 1 つにする）
 
 const rejected = { ok: false, status: 409, reason: "state_mismatch" } as const;
 
-// 初めて見るログインで、まだ「新しく始める」を選んでいない。何も書かず、画面が案内を出す（#720）
+// 初めて見るログインで、まだ「新しく始める」を選んでいない。何も書かず、フロントが案内を出す（#720）
 const firstSignin = { ok: false, status: 409, reason: "first_signin" } as const;
 
 const reject = (): HandlerOutput => ({ result: rejected, writes: [] });
@@ -38,8 +38,16 @@ export const sessionsCreateHandler =
         return { result: firstSignin, writes: [] };
       }
       const userId = newId("usr", deps.clock);
+      const nowIso = deps.clock.iso();
+      // 利用者の居ない環境で最初に作られた利用者なら、同じトランザクションで最初の SaaS オーナーにする（移行をまだ流していない環境では付けず、移行に任せる）
+      const saas = (await deps.saasOwners?.first(ctx.db, userId, nowIso)) ?? { writes: [], changes: [] };
       deps.log?.info("サインインを処理した", { result: "first" });
-      return { result: succeeded(userId), writes: buildFirstSignin(login, userId, deps.clock.iso()), createdUserId: userId };
+      return {
+        result: succeeded(userId),
+        writes: [...buildFirstSignin(login, userId, nowIso), ...saas.writes],
+        createdUserId: userId,
+        ...(saas.changes.length === 0 ? {} : { auditSaas: saas.changes }),
+      };
     }
 
     const owner = subject.row.user_id as Id<"usr">;
@@ -109,9 +117,12 @@ export const sessionsDeleteHandler =
       // 並んだ取り消しに負けたときは、先に書かれた行の revoked_at を返す
       onConflict: "return_existing",
     });
+    const { closeEditors } = deps;
     return {
       result: { ok: true, item: { revoked_at: revokedAt } },
       writes: [write],
+      // そのサインインで開いたセッションのエディターも切る。切れなくても、結んだ接続の 15 分の期限で中継が止める
+      ...(closeEditors === undefined ? {} : { afterCommit: async () => void (await closeEditors(ctx.db, principal.userId, { cognitoSub: principal.cognitoSub, sessionId: principal.sessionId })) }),
       conflicts: [
         {
           existing: (row) => {

@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
+import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
+import type { Page, WebSocketRoute } from "@playwright/test";
+
+// エディターの中継と、その先の nd ランタイムとコンテナの偽（e2e のエディターのパネル）。
+// ブラウザーが中継へ開く WebSocket を受け、nd ランタイムの側として鍵を交わし、ファイルの操作に、手元の作り物の作業場所で答える。
+// 書くのは、読んだときの要約値が今の中身と合うときだけ（本物と同じ）。AI の変更は change で真似て、変わった知らせを送る
+
+export type FakeWorkspace = {
+  /** 作業場所のファイル（作業場所からの相対の path と中身） */
+  readonly files: Map<string, string>;
+  /** 受けた要求の並び */
+  readonly requests: EditorFileRequest[];
+  /** ブラウザーが中継へ開いた接続の数 */
+  connections(): number;
+  /** 次の書き込みを、ファイルには書くが答えを返さずに接続を切ることにする */
+  dropNextWriteReply(): void;
+  /** AI がファイルを変えたことを真似る。見張っていれば、変わった知らせを送る */
+  change(path: string, content: string): Promise<void>;
+};
+
+export const sha256 = (content: string): string => createHash("sha256").update(content).digest("hex");
+
+function answer(files: Map<string, string>, request: EditorFileRequest): EditorFileReply {
+  switch (request.op) {
+    case "read": {
+      const content = files.get(request.path);
+      return content === undefined ? { ok: false, error: "not_found" } : { ok: true, content, sha256: sha256(content) };
+    }
+    case "write": {
+      const now = files.get(request.path);
+      const current = now === undefined ? null : sha256(now);
+      if (current !== request.base) return { ok: false, error: "conflict", sha256: current };
+      files.set(request.path, request.content);
+      return { ok: true, sha256: sha256(request.content) };
+    }
+    case "watch":
+      return { ok: true };
+    default:
+      return { ok: false, error: "invalid" };
+  }
+}
+
+/** relayUrl へ開く WebSocket を偽の中継で受ける */
+export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>): Promise<FakeWorkspace> {
+  const workspace = new Map(Object.entries(files));
+  const requests: EditorFileRequest[] = [];
+  const watched = new Set<string>();
+  const endpoints: RelayEndpoint[] = [];
+  let connections = 0;
+  let dropWriteReply = false;
+  await page.routeWebSocket(relayUrl, (socket: WebSocketRoute) => {
+    connections += 1;
+    // 鍵を作る間に届いた通は、作り終えてから受ける
+    const early: string[] = [];
+    let endpoint: RelayEndpoint | null = null;
+    socket.onMessage((message) => {
+      if (endpoint === null) early.push(String(message));
+      else void endpoint.receive(String(message)).catch(() => undefined);
+    });
+    void createRelayEndpoint("runtime", { send: (text) => socket.send(text) }, (items) => {
+      for (const item of items) {
+        if (item.kind !== RELAY_KINDS.files) continue;
+        const request = editorFileRequest(JSON.parse(new TextDecoder().decode(item.data)));
+        if (request === null) continue;
+        requests.push(request);
+        if (request.op === "watch") {
+          watched.clear();
+          for (const path of request.paths) watched.add(path);
+        }
+        const reply = answer(workspace, request);
+        if (request.op === "write" && dropWriteReply) {
+          dropWriteReply = false;
+          void socket.close();
+          return;
+        }
+        endpoint?.send({ channel: item.channel, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
+      }
+    }).then(async (made) => {
+      endpoint = made;
+      endpoints.push(made);
+      made.start();
+      for (const text of early.splice(0)) await made.receive(text).catch(() => undefined);
+    });
+  });
+  return {
+    files: workspace,
+    requests,
+    connections: () => connections,
+    dropNextWriteReply() {
+      dropWriteReply = true;
+    },
+    async change(path, content) {
+      workspace.set(path, content);
+      if (!watched.has(path)) return;
+      const event = { event: "changed", path, sha256: sha256(content) };
+      for (const endpoint of endpoints) {
+        endpoint.send({ channel: EDITOR_FILE_EVENT_CHANNEL, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(event)) });
+        await endpoint.flush();
+      }
+    },
+  };
+}

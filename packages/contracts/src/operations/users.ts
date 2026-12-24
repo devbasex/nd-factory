@@ -2,13 +2,14 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { timeZone } from "../values.ts";
+import { colorTheme, conversationLanguage, environmentKind, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
+import { LAST_SAAS_OWNER } from "./saas.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
 // F1・F2: サインイン・利用者・IdP のログインの組（受け持つ子 #4）。
-// 画面 R14 が読み書きする操作の最初の形は #28 が書く
+// R14 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#4");
 
 const idp = z.enum(["google", "github"]);
@@ -22,18 +23,27 @@ const loginRow = z.strictObject({
   // 今のセッションのサインインに使ったログイン。外すのは起動の組み立ての入口（unlinkCurrent）が持つ
   is_current: z.boolean(),
   bound_auth_time: at,
-  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真なら画面は改めて解除する操作へ導く（#106 の決定 3）
+  // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真ならフロントは改めて解除する操作へ導く（#106 の決定 3）
   delete_pending: z.boolean(),
 });
 
-// 自分の利用者の行。呼び名は 0〜32 字（画面 R14 の行）で、空は未設定
+// 自分の利用者の行。呼び名は 0〜32 字（R14 のページの行）で、空は未設定
 const selfRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
+  // 対話の言語。選んでいなければフロントの表示の言語（locale）を返す
+  conversation_language: conversationLanguage,
   time_zone: z.string().min(1).max(64),
+  // フロントの配色テーマ。選んでいなければ standard を返す
+  color_theme: colorTheme,
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
+  // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
+  work_project_id: idOf("prj").optional(),
+  // SaaS オーナーのときだけ持つ（#1752）。ほかの人には、SaaS 管理があることを伝えない。
+  // environment_kind は設定のファイルの環境の種類で、書いていない設置では null
+  saas_admin: z.strictObject({ environment_kind: environmentKind.nullable() }).optional(),
   version,
 });
 type SelfRow = z.infer<typeof selfRow>;
@@ -41,11 +51,14 @@ type SelfRow = z.infer<typeof selfRow>;
 // ログインをつなぐ流れの ID（認可の URL の state。rows/users.ts の LINK#<流れの ID>）
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
-// 自分の設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
+// アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）。
+// 対話の言語と配色テーマは、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ値を消さない）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
+  conversation_language: conversationLanguage.optional(),
   time_zone: timeZone,
+  color_theme: colorTheme.optional(),
 });
 
 // 外すログインを持たない流れの理由。流れの行が無い・期限切れ・別のセッションの流れ・IdP の主体を引けないなど、始め直すしかない外れ
@@ -79,7 +92,9 @@ const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
     user_id: SAMPLE_SELF_ID,
     display_name: "acme",
     locale: "ja",
+    conversation_language: "ja",
     time_zone: "Asia/Tokyo",
+    color_theme: "standard",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [GOOGLE, GITHUB],
     version: 1,
@@ -99,7 +114,7 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 
 export const USER_OPERATIONS = [
   // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
-  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、画面が案内を出す（#720）
+  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、フロントが案内を出す（#720）
   human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
     item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",
@@ -125,7 +140,7 @@ export const USER_OPERATIONS = [
       empty: self({ display_name: "", logins: [GOOGLE] }),
     },
   }),
-  // 呼び名・言語・時刻帯を、読んだ版を条件に置き換える。古い版は 409 version_mismatch
+  // 呼び名・言語・対話の言語・時刻帯・配色テーマを、読んだ版を条件に置き換える。古い版は 409 version_mismatch
   write("users.update", ["F2"], "manage", {}, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { version }),
@@ -186,5 +201,21 @@ export const USER_OPERATIONS = [
     ],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
+  }),
+  // 退会（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。利用者の行・ログイン・席を消し、削除待ちの行を書く。
+  // 残りの行は定期ジョブが消す。要求の中で Cognito の利用者を消す（外へ働きかける）。users.get で読んだ版で照らす
+  human("users.delete", ["F2"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
+    item: z.strictObject({ version, idempotency_key: uuidValue }),
+    sameTarget: ["version"],
+    // last_owner: ほかに持ち主のいないチームがある（先に持ち主を譲るか、チームを消す）。too_many_teams: 1 回の書き込みで外せない数の席がある（先に抜ける）。
+    // login_delete_in_progress: ログインの連携の解除が途中で止まっている。last_saas_owner: 最後の SaaS オーナー（先にほかの人を SaaS オーナーにする）
+    reasons: [
+      { code: "last_owner", status: 409, when: "always" },
+      LAST_SAAS_OWNER,
+      { code: "too_many_teams", status: 409, when: "always" },
+      { code: "login_delete_in_progress", status: 409, when: "always" },
+    ],
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
   }),
 ] as const;

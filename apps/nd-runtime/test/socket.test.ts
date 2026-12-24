@@ -27,7 +27,6 @@ afterEach(async () => {
 
 async function seed(over: { socket_url?: string } = {}): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api: "https://api.example.test",
     token: TOKEN,
     machine_state: "online",
@@ -91,11 +90,24 @@ describe("connectWake", () => {
     handle.close();
   });
 
-  it("9 分ごとの ping を送る（テストでは短い間隔）", async () => {
+  it("決めた間隔ごとに ping を送る（テストでは短い間隔）", async () => {
     await seed();
     const handle = connectWake(context(), () => undefined, { pingMs: 20 });
     await waitUntil(() => server.pings >= 2);
+    expect(handle.connected()).toBe(true);
     handle.close();
+  });
+
+  it("ping に決めた時間のうちに pong が返らなければ、切れたと見て接続を捨て、pong_timeout を知らせる", async () => {
+    await seed();
+    const closed: WakeClosed[] = [];
+    const handle = connectWake(context(), () => undefined, { pingMs: 20, pongTimeoutMs: 40, onClosed: (info) => closed.push(info) });
+    await waitUntil(() => handle.connected());
+    server.silenceAll();
+    await waitUntil(() => closed.length === 1);
+    expect(closed[0]).toEqual({ everOpened: true, reason: "pong_timeout" });
+    expect(handle.connected()).toBe(false);
+    await waitUntil(() => server.open() === 0);
   });
 
   it("切れると onClosed で everOpened を知らせる。こちらから close したときは知らせない", async () => {
@@ -105,7 +117,7 @@ describe("connectWake", () => {
     await waitUntil(() => first.connected());
     server.dropAll();
     await waitUntil(() => closed.length === 1);
-    expect(closed[0]).toEqual({ everOpened: true });
+    expect(closed[0]).toEqual({ everOpened: true, reason: "closed" });
     expect(first.connected()).toBe(false);
 
     const second = connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
@@ -122,11 +134,11 @@ describe("connectWake", () => {
     server.rejectWith(401);
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 1);
-    expect(closed[0]).toEqual({ everOpened: false, status: 401 });
+    expect(closed[0]).toEqual({ everOpened: false, reason: "rejected", status: 401 });
     server.rejectWith(429, { "Retry-After": "30" });
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 2);
-    expect(closed[1]).toEqual({ everOpened: false, status: 429, retryAfterSeconds: 30 });
+    expect(closed[1]).toEqual({ everOpened: false, reason: "rejected", status: 429, retryAfterSeconds: 30 });
     server.rejectWith(426);
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 3);
@@ -138,7 +150,7 @@ describe("connectWake", () => {
     const closed: WakeClosed[] = [];
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 1);
-    expect(closed[0]).toEqual({ everOpened: false });
+    expect(closed[0]).toEqual({ everOpened: false, reason: "unavailable" });
     expect(server.connects).toHaveLength(0);
     await expect(readFile(join(dir, SEND_AT_FILE), "utf8")).rejects.toThrow();
   });
@@ -157,8 +169,8 @@ describe("connectWake", () => {
     const closed: WakeClosed[] = [];
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 1);
-    expect(closed[0]).toEqual({ everOpened: false });
-    await writeState(dir, { extra_config_dirs: [], api: "https://api.example.test", token: TOKEN, key_jwk: jwk as Record<string, unknown> });
+    expect(closed[0]).toMatchObject({ everOpened: false });
+    await writeState(dir, { api: "https://api.example.test", token: TOKEN, key_jwk: jwk as Record<string, unknown> });
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 2);
   });

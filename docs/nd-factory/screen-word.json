@@ -1,0 +1,1196 @@
+{
+  "description": "nd-factory の UI を指す語は「フロント」にした（#1508。言い換え方は用語集の「フロント」）。ここには「画面」を残したファイルを、残した行の数の上限と理由とともに並べる。tools/test/screen-word.test.ts が、ここに無いファイルと、上限より多くの行に「画面」を書いたファイルを落とす。「画面」を減らしたら lines を下げ、無くしたらその行を消す",
+  "reasons": {
+    "pending": "まだ改めていない。MVV と指針（.ndf/mvv.md・.ndf/mvv.json・.ndf/policy.md）は、利用者の承認を受けて改める（#1508）",
+    "physical": "物としての画面（スマートフォンの画面の幅・画面の下端・ロック画面・ホーム画面・端末の画面・OS の画面へのログイン）",
+    "other_product": "ほかの製品の画面（GitHub・Claude Code・VS Code・AWS の請求・外部のサービスの設定の画面など）",
+    "quote": "オーナーの言葉の引用と承認の記録。書き換えない",
+    "old_mark": "プログラムが読み分ける前の印（「（nd-factory の画面から送った）」）と、セッションの Claude への案内の見分けの 1 行。前の印で送られた文と、更新前の nd ランタイムが残るので受け続ける",
+    "definition": "「画面」を言い換える決まりそのもの（用語集の「フロント」・この一覧と検査）",
+    "generated": "NDF が用語集から作り直す文書。用語集を直せば作り直される",
+    "banned_word": "用語集の検査が、使わない語として探す文字列（.ndf/glossary.json の check.banned.words）。語を変えると検査が見つけられなくなる"
+  },
+  "files": {
+    ".ndf/glossary.json": {
+      "lines": 3,
+      "reasons": [
+        "banned_word"
+      ]
+    },
+    ".ndf/mvv.json": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/mvv.md": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/policy.md": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/settings.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/api/src/modules/github-idp/authorize.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/api/src/modules/local/queue-asks.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/api/src/modules/notices/text.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/api/test/modules/decisions.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/api/test/modules/local.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/session/Dockerfile": {
+      "lines": 1,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/session/session.sh": {
+      "lines": 10,
+      "reasons": [
+        "old_mark",
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/docker-config.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/hook-settings.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/install.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/keys.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/main.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/message-landing.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/ndf-auths.ts": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/run/inputs.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/run/notices.ts": {
+      "lines": 5,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/src/setup.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/status.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/terminal.ts": {
+      "lines": 8,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/approval-answers.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/approvals-preview.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/collect.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/hook.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/ndf-auths.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/run.test.ts": {
+      "lines": 12,
+      "reasons": [
+        "old_mark",
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/session-containers.test.ts": {
+      "lines": 9,
+      "reasons": [
+        "old_mark",
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/status.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/test/terminal.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/allowed-domains.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/app-window.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/budget.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/composer-room.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/documents-html.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/documents.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/editor-panel.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/frame.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/layout.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/local-chat.spec.ts": {
+      "lines": 4,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/local-offline.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/local-session-large.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/machine-register.spec.ts": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/mobile-layout.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/progress.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/routes.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/session-control.spec.ts": {
+      "lines": 9,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/settings.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/shared-documents.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/side-pane.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/side-steady.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/signin.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/support/measure.ts": {
+      "lines": 5,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/e2e/verify-browser.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/verify/origins.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/verify/session.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/waiting.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/app/boot.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/app/github-flow.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/local/message.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/screens/approvals.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/screens/me.json": {
+      "lines": 5,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/screens/secrets.json": {
+      "lines": 9,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/i18n/messages/ja/settings/machines.json": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/screens/conversation.tsx": {
+      "lines": 6,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/documents/document-view.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/local/image-view.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/local/local-session.tsx": {
+      "lines": 3,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/local/message-composer.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/local/session-activity.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/screens/local/side-panel.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/me-notifications.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/screens/project-new-github.tsx": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/transcript/shown.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/src/ui/side-divider.tsx": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/ui.css": {
+      "lines": 16,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/test/decision-outline.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/local-session.test.tsx": {
+      "lines": 4,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/test/manifest.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/test/me-machines.test.tsx": {
+      "lines": 6,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/me-screen.test.tsx": {
+      "lines": 5,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/test/ndf-settings-screen.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/ndf-settings-view.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/queue-panel.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/session-activity.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/transcript/classify.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "docs/nd-factory/account-auth.md": {
+      "lines": 9,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/design.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/ci.md": {
+      "lines": 6,
+      "reasons": [
+        "physical",
+        "definition"
+      ]
+    },
+    "docs/nd-factory/detail/contracts.md": {
+      "lines": 1,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "docs/nd-factory/detail/decisions.md": {
+      "lines": 6,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/leak-check.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/local-conversation.md": {
+      "lines": 15,
+      "reasons": [
+        "physical",
+        "other_product",
+        "old_mark"
+      ]
+    },
+    "docs/nd-factory/detail/machine-auth.md": {
+      "lines": 8,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/machine-conversations.md": {
+      "lines": 7,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/machine-inputs.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/machine-messages.md": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/machine-setup.md": {
+      "lines": 7,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/machines.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/project-images.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/runner.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/secrets.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/session-claude.md": {
+      "lines": 2,
+      "reasons": [
+        "old_mark",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/session-editor.md": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/session-images.md": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/users-and-teams.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/verify-browser.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/web-app-window.md": {
+      "lines": 4,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-foundation.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-navigation.md": {
+      "lines": 4,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/web-panels.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-routes.md": {
+      "lines": 2,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/detail/web-settings.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/web-ui.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/detail/work-repository.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/feature-toggles.md": {
+      "lines": 3,
+      "reasons": [
+        "quote"
+      ]
+    },
+    "docs/nd-factory/fewer-actions.md": {
+      "lines": 13,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/glossary.json": {
+      "lines": 10,
+      "reasons": [
+        "definition",
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/glossary.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/audit.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/execution.md": {
+      "lines": 17,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/identity.md": {
+      "lines": 8,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/judgment.md": {
+      "lines": 5,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/local.md": {
+      "lines": 26,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/notice.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/organizer.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/platform.md": {
+      "lines": 17,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/project.md": {
+      "lines": 9,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/mission-mode.md": {
+      "lines": 5,
+      "reasons": [
+        "other_product",
+        "quote"
+      ]
+    },
+    "docs/nd-factory/mission-scenarios.md": {
+      "lines": 1,
+      "reasons": [
+        "quote"
+      ]
+    },
+    "docs/nd-factory/mission-work.md": {
+      "lines": 2,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/nd-factory/mock/account-auth/README.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/account-auth/index.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/documents/check.mjs": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/documents/index.html": {
+      "lines": 6,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/count.mjs": {
+      "lines": 25,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/counts.json": {
+      "lines": 58,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/index.html": {
+      "lines": 13,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/layout/index.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/mission/check.mjs": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/mock/project/ConvPhoneChat.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/Organizers.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R06Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflinePc.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflinePhone.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflineTablet.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Pc.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Phone.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Tablet.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/session-head/index.html": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/README.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/index.html": {
+      "lines": 12,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/requirements.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/screen-word.json": {
+      "lines": 5,
+      "reasons": [
+        "definition"
+      ]
+    },
+    "docs/nd-factory/verification-browser.md": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/verification-machines.md": {
+      "lines": 2,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/operations/ci-checks.md": {
+      "lines": 10,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/operations/idp-and-apps.md": {
+      "lines": 4,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/operations/nd-runtime-setup.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/operations/pipeline-approval.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/operations/rotate-secrets.md": {
+      "lines": 8,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/operations/settings.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "docs/operations/setup.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "infra/setup/missing-settings.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "infra/test/missing-settings.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/approvals.get.json": {
+      "lines": 70,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/approvals.list.json": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/documents.get.json": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/documents.list.json": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/issue_candidates.list.json": {
+      "lines": 6,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizer_messages.list.json": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizers.get.json": {
+      "lines": 5,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizers.list.json": {
+      "lines": 8,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/hook-notice.ts": {
+      "lines": 2,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "packages/contracts/src/operations/decisions.ts": {
+      "lines": 6,
+      "reasons": [
+        "other_product",
+        "physical"
+      ]
+    },
+    "packages/contracts/src/operations/documents.ts": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/operations/organizers.ts": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/operations/projects.ts": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/rows/local/conversations.ts": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/rows/local/ndf-auths.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "packages/contracts/src/rows/sprints.ts": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "tools/test/screen-word.test.ts": {
+      "lines": 8,
+      "reasons": [
+        "definition"
+      ]
+    }
+  }
+}

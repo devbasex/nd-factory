@@ -1,0 +1,773 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "approval-material.schema.json",
+  "title": "承認の材料の項目",
+  "$defs": {
+    "state": {
+      "enum": [
+        "known",
+        "none",
+        "unavailable"
+      ]
+    },
+    "detail": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "explained": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "none"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "detail"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "unavailable"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ]
+    },
+    "area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "detail"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "changed",
+            "unchanged",
+            "unchecked"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "design": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "summary",
+              "files"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "behavior_change": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "before",
+              "after"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "impact": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "api": {
+          "$ref": "#/$defs/area"
+        },
+        "data": {
+          "$ref": "#/$defs/area"
+        },
+        "config": {
+          "$ref": "#/$defs/area"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "changed",
+              "api",
+              "data",
+              "config"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "criteria",
+        "ci",
+        "review",
+        "test_commit"
+      ],
+      "properties": {
+        "test_commit": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/state"
+            },
+            "commit": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "detail": {
+              "$ref": "#/$defs/detail"
+            },
+            "reason": {
+              "$ref": "#/$defs/reason"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "const": "known"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "commit",
+                  "files"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/explained"
+            }
+          ]
+        },
+        "criteria": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/state"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "criterion",
+                  "met",
+                  "test"
+                ],
+                "properties": {
+                  "criterion": {
+                    "type": "string"
+                  },
+                  "met": {
+                    "type": "boolean"
+                  },
+                  "test": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "detail": {
+              "$ref": "#/$defs/detail"
+            },
+            "reason": {
+              "$ref": "#/$defs/reason"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "const": "known"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "items"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/explained"
+            }
+          ]
+        },
+        "ci": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/state"
+            },
+            "result": {
+              "enum": [
+                "passed",
+                "failed",
+                "running"
+              ]
+            },
+            "head": {
+              "type": "string"
+            },
+            "passed": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "running": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "detail": {
+              "$ref": "#/$defs/detail"
+            },
+            "reason": {
+              "$ref": "#/$defs/reason"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "const": "known"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "result",
+                  "head",
+                  "passed",
+                  "failed",
+                  "running"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/explained"
+            }
+          ]
+        },
+        "review": {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/state"
+            },
+            "rounds": {
+              "type": "integer"
+            },
+            "fixes": {
+              "type": "integer"
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "severity",
+                  "aspect",
+                  "path",
+                  "line",
+                  "body",
+                  "round",
+                  "handed_to_fix"
+                ],
+                "properties": {
+                  "round": {
+                    "type": "integer"
+                  },
+                  "handed_to_fix": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "detail": {
+              "$ref": "#/$defs/detail"
+            },
+            "reason": {
+              "$ref": "#/$defs/reason"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "state": {
+                    "const": "known"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "rounds",
+                  "fixes",
+                  "findings"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/explained"
+            }
+          ]
+        }
+      }
+    },
+    "unverified": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "what",
+              "impact"
+            ],
+            "properties": {
+              "what": {
+                "type": "string"
+              },
+              "impact": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "rollback": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "steps": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "integer"
+        },
+        "data_change": {
+          "type": "boolean"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "steps",
+              "minutes",
+              "data_change"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "change_size": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "additions": {
+          "type": "integer"
+        },
+        "deletions": {
+          "type": "integer"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "files",
+              "additions",
+              "deletions"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "user_impact": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compatibility": {
+          "type": "string"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "features",
+              "fixes",
+              "compatibility"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "included_pulls": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "title"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    },
+    "level_reason": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "text": {
+          "type": "string"
+        },
+        "detail": {
+          "$ref": "#/$defs/detail"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/explained"
+        }
+      ]
+    }
+  }
+}

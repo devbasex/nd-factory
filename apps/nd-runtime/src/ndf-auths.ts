@@ -1,24 +1,24 @@
 import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
-import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus } from "@nd-factory/contracts/rows/local";
+import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus, type NdfRelayAccount, type NdfRelayAccountState } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
 import type { CommandResult, CommandRunner, StreamRunner } from "./command.ts";
 import { type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
 import { isErrno } from "./state.ts";
 
-// NDF の認証のログインを、画面からの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machines.md の「画面からの認証」）。
+// NDF の認証のログインを、フロントからの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machine-auth.md の「フロントからの認証」）。
 // Claude アカウントは ndf relay account add の 2 段階。1 段目で認可の URL を出し、このログインだけのキーペアの公開鍵を添えて知らせる。
 // NDF は 1 段目でコードを待つ claude auth login をコンテナの中に残すので、2 段とも、ログインの期限まで残すコンテナへ docker exec で打つ（#705）。
-// 画面が暗号化した認証コードを受け取ったら、すぐに受け取ったと知らせ（サーバーは暗号文を消す）、ここで開いて 2 段目の標準入力へ渡す。
+// フロントが暗号化した認証コードを受け取ったら、すぐに受け取ったと知らせ（サーバーは暗号文を消す）、ここで開いて 2 段目の標準入力へ渡す。
 // 平文は引数・環境変数・ファイル・ログに書かない。秘密鍵はメモリーにだけ持ち、10 分で捨てる。
 // GitHub・Codex・Kiro はデバイスの形で、出力から URL とコードを拾って知らせ、相手の画面での入力を待つ。
-// 画面で取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う。
+// フロントで取り消したログインは CLI を止め、行き違いで済んでいた分は外す。認証を外す指示も、同じ形の一時のコンテナで行う。
 // URL を出すまでの間は、受け取ったこと・初回の準備（イメージの組み立ての段）・CLI の起動の段階を知らせる（#691）
 
 /** ログインの期限（ミリ秒）。サーバーの行の期限と同じ */
 const LOGIN_MS = AUTH_LOGIN_TTL_SECONDS * 1000;
 /** 1 段目と 2 段目のコマンドを待つ長さ */
 const STEP_MS = 120_000;
-/** 準備の間、同じ段階を送り直す間隔。サーバーは受けるたびにログインの期限を延ばし、画面は届かなくなったら応答が無いと出す */
+/** 準備の間、同じ段階を送り直す間隔。サーバーは受けるたびにログインの期限を延ばし、フロントは届かなくなったら応答が無いと出す */
 const PREPARING_RESEND_MS = 20_000;
 /** 状態を読み直す間隔 */
 const STATUS_INTERVAL_MS = 10 * 60_000;
@@ -41,7 +41,7 @@ export type NdfAuthDeps = {
 };
 
 export type NdfAuthManager = {
-  /** 受け取ったログインと認証を外す指示を裏で進め、画面で取り消したログイン（`cancelled`）を止める。処理中のものは二重に受けない */
+  /** 受け取ったログインと認証を外す指示を裏で進め、フロントで取り消したログイン（`cancelled`）を止める。処理中のものは二重に受けない */
   accept(logins: readonly MachineAuthLogin[], cancelled?: readonly string[]): void;
   /** まだ送っていない知らせ */
   reports(): readonly AuthReport[];
@@ -51,6 +51,8 @@ export type NdfAuthManager = {
   /** 間隔を過ぎていれば、状態を読み直す（イメージがまだ無ければ読まない）。起動の後の初回は、前の nd ランタイムが残したログインの待ちのコンテナを消す */
   refresh(): void;
   idle(): Promise<void>;
+  /** ログインを進めているか、フロントの認証コードを待っている（鍵はこのプロセスのメモリだけにある） */
+  busy(): boolean;
 };
 
 // eslint-disable-next-line no-control-regex -- 端末の色の制御文字を落とす
@@ -93,7 +95,7 @@ export function ndfResultOf(stdout: string): NdfResult | null {
   return { status, kind, summary, urls };
 }
 
-/** 止まった NDF の結果を、画面へ返す失敗の種類に分ける。種類と summary の文で見分け、当たらなければ cli_failed */
+/** 止まった NDF の結果を、フロントへ返す失敗の種類に分ける。種類と summary の文で見分け、当たらなければ cli_failed */
 const STOPPED_PROBLEMS: readonly { kind: string; summary: RegExp; problem: AuthLoginProblem }[] = [
   { kind: "precondition", summary: /PATH に無い/, problem: "cli_missing" },
   { kind: "precondition", summary: /期限切れ/, problem: "expired" },
@@ -107,10 +109,20 @@ function stoppedProblem(result: NdfResult): AuthLoginProblem {
 
 type StatusOutput = {
   github?: string;
+  github_workflow_missing?: unknown;
   codex?: string;
   kiro?: string;
-  accounts?: { name?: unknown; error?: unknown; five_hour?: unknown; seven_day?: unknown; five_hour_resets_at?: unknown; seven_day_resets_at?: unknown }[];
+  accounts?: Partial<Record<"name" | "kind" | "email" | "org_name" | "state" | "percent" | "five_hour" | "seven_day" | "five_hour_resets_at" | "seven_day_resets_at" | "pinned" | "fetched_at" | "error", unknown>>[];
 };
+
+// ndf relay account list の state の文言と、送る符号。「使用率を取れなかった（<符号>）」だけは後ろに理由が付くので、頭で見分ける
+const RELAY_STATES: Readonly<Record<string, NdfRelayAccountState>> = { 使える: "usable", 上限: "limited", 残量不明: "unknown", 再登録が要る: "relogin", broken: "broken" };
+const UNREADABLE_PREFIX = "使用率を取れなかった";
+const relayStateOf = (value: unknown): NdfRelayAccountState => {
+  if (typeof value !== "string") return "unknown";
+  return RELAY_STATES[value] ?? (value.startsWith(UNREADABLE_PREFIX) ? "unreadable" : "unknown");
+};
+const textOf = (value: unknown, max: number): string | null => (typeof value === "string" && value !== "" ? value.slice(0, max) : null);
 
 const stateOf = (value: unknown): NdfAuthStatus["state"] => (value === "ready" || value === "relogin" ? value : "unset");
 const percentOf = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : null);
@@ -120,7 +132,7 @@ const isoOf = (value: unknown): string | null => {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 };
 
-/** session.sh の status の出力を、サーバーへ送る状態にする。名前と使用率だけを残す */
+/** session.sh の status の出力を、サーバーへ送る状態にする。Claude アカウントは ndf relay account list の行の項目を、並びを保って残す（#1238） */
 export function statusesOf(stdout: string): NdfAuthStatus[] {
   let parsed: StatusOutput;
   try {
@@ -128,13 +140,28 @@ export function statusesOf(stdout: string): NdfAuthStatus[] {
   } catch {
     return [];
   }
-  const device = (["github", "codex", "kiro"] as const).map((kind): NdfAuthStatus => ({ kind, name: null, state: stateOf(parsed[kind]), usage_percent: null, resets_at: null }));
+  const device = (["github", "codex", "kiro"] as const).map((kind): NdfAuthStatus => ({ kind, name: null, state: stateOf(parsed[kind]), usage_percent: null, resets_at: null, ...(kind === "github" && parsed.github_workflow_missing === true ? { workflow_missing: true } : {}) }));
   const accounts = (parsed.accounts ?? []).map((a): unknown => {
     const five = percentOf(a.five_hour);
     const seven = percentOf(a.seven_day);
     // 使用率は高い方の窓と、その戻る時刻
     const useFive = five !== null && (seven === null || five >= seven);
-    return { kind: "claude", name: a.name, state: a.error === true ? "relogin" : "ready", usage_percent: useFive ? five : seven, resets_at: isoOf(useFive ? a.five_hour_resets_at : a.seven_day_resets_at) };
+    const state = relayStateOf(a.state);
+    const account: NdfRelayAccount = {
+      kind: a.kind === "api_key" ? "api_key" : "oauth",
+      email: textOf(a.email, 320),
+      org_name: textOf(a.org_name, 200),
+      state,
+      percent: percentOf(a.percent),
+      five_hour: five,
+      seven_day: seven,
+      five_hour_resets_at: isoOf(a.five_hour_resets_at),
+      seven_day_resets_at: isoOf(a.seven_day_resets_at),
+      pinned: a.pinned === true,
+      fetched_at: isoOf(a.fetched_at),
+      error: textOf(a.error, 200),
+    };
+    return { kind: "claude", name: a.name, state: state === "relogin" || state === "broken" ? "relogin" : "ready", usage_percent: useFive ? five : seven, resets_at: isoOf(useFive ? a.five_hour_resets_at : a.seven_day_resets_at), account };
   });
   return [...device, ...accounts.flatMap((a) => (ndfAuthStatus.safeParse(a).success ? [a as NdfAuthStatus] : []))].slice(0, NDF_AUTHS_MAX);
 }
@@ -353,10 +380,12 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       // 違うコードは refused、待ちが無いか期限切れは precondition で止まる
       const read = readNdf(result);
       if (read.status === "stopped") throw stopped(read);
-      report({ login_id: login.login_id, kind: "succeeded" });
     } finally {
       await stopContainer(login.login_id);
     }
+    // デバイスの形と同じく、新しい状態を先に読む。フロントは成功を見ると読み直しを止めるので、逆だと「未設定」のまま残る
+    await readStatuses(true);
+    report({ login_id: login.login_id, kind: "succeeded" });
   };
 
   // デバイスの形。URL とコードが出たら知らせ、終わるまで（10 分まで）待つ
@@ -401,6 +430,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     if (timedOut) throw new LoginFailure("expired");
     if (code === CLI_MISSING) throw new LoginFailure("cli_missing");
     if (code !== 0 || !waiting) throw new LoginFailure("cli_failed");
+    // フロントは成功を見ると読み直しを止めるので、新しい状態（権限を足した後など）を先に読む
+    await readStatuses(true);
     report({ login_id: login.login_id, kind: "succeeded" });
   };
 
@@ -408,7 +439,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     try {
       if (login.removal === true) {
         await logout(login.kind, login.name);
-        // 画面が「未設定」にできるよう、新しい状態を成功の知らせと一緒に送る
+        // フロントが「未設定」にできるよう、新しい状態を成功の知らせと一緒に送る
         await readStatuses(true);
         report({ login_id: login.login_id, kind: "succeeded" });
         return;
@@ -427,13 +458,10 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       if (signal.aborted) return;
       if (!(error instanceof LoginFailure)) deps.onProblem("ndf_auth_error");
       fail(login.login_id, error instanceof LoginFailure ? error.problem : "cli_failed");
-      return;
     }
-    // 1 段目のほかは、終わったら状態を読み直す
-    if (!(login.kind === "claude" && login.state === "requested")) await readStatuses(true);
   };
 
-  // 画面で取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。
+  // フロントで取り消したログインを止める。コンテナは nd ランタイムを起こし直した後にも残るので、進めていなくても消す。
   // 取り消しが届く前に相手の画面で許可して済んでいたデバイスの形のログインは、ここで外す
   const cancel = async (loginId: string): Promise<void> => {
     keys.delete(loginId);
@@ -497,5 +525,6 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     idle: async () => {
       while (tasks.size > 0) await Promise.all([...tasks]);
     },
+    busy: () => working.size > 0 || [...keys.values()].some(({ until }) => deps.now() < until),
   };
 }

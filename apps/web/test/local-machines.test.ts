@@ -22,9 +22,19 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
+  dev_container_input: false,
+  input_images: false,
+  runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
+  handoff: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -32,21 +42,23 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: null,
+  storage_unmeasured: false,
+  docker_settings_blocked: false,
+  node_switch_problem: null,
   places: [],
   ...over,
 });
 
 const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "s-1",
   agent_id: null,
   parent_file_id: null,
   tool_use_id: null,
   name: "acme-organizer",
-  title: null,
   role: "organizer",
   started_at: "2026-01-02T00:00:00.000Z",
   last_chunk_at: "2026-01-02T10:00:00.000Z",
@@ -54,11 +66,14 @@ const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   status_received_at: null,
   open_questions: [],
   state: null,
+  continues: null,
+  ndf_version: null,
+  commands: null,
   ...over,
 });
 
 const inContainer = (id: string, name: string | null, over: Partial<SessionRow> = {}): SessionRow =>
-  session({ container_id: id, place: { kind: "container", name }, place_state: "running", ...over });
+  session({ container_id: id, place: { name }, place_state: "running", ...over });
 
 const placesOf = (sessions: readonly SessionRow[], over: Partial<MachineRow> = {}) => collectedPlaces(machine(over), sessions);
 
@@ -83,13 +98,9 @@ describe("会話の状態", () => {
 });
 
 describe("collectedPlaces", () => {
-  it("ホストと 2 つのコンテナのセッションを 3 つの置き場に分け、ホストを先に、ほかは名前の順に置く", () => {
+  it("3 つのコンテナのセッションを 3 つの置き場に分け、名前の順に置く", () => {
     const places = placesOf([inContainer("b-222222", "beta", { session_id: "b" }), inContainer("a-111111", "alpha", { session_id: "a" }), session({ session_id: "h" })]);
-    expect(places.map((p) => [p.containerId, p.kind])).toEqual([
-      ["host", "host"],
-      ["a-111111", "container"],
-      ["b-222222", "container"],
-    ]);
+    expect(places.map((p) => p.containerId)).toEqual(["a-111111", "b-222222", "dev-0"]);
   });
 
   it("別の置き場の同じ名前のラッパーは別の行になり、どの行もちょうど 1 つの置き場に入る。サブエージェントの会話は行にしない", () => {
@@ -100,7 +111,7 @@ describe("collectedPlaces", () => {
       session({ session_id: "x", agent_id: "a1b2c3d4e5f6a7b8c" }),
     ];
     const places = placesOf(rows);
-    expect(places.map((p) => p.sessions.length)).toEqual([2, 1]);
+    expect(places.map((p) => p.sessions.length)).toEqual([1, 2]);
     expect(places.flatMap((p) => p.sessions.map((s) => s.name))).toEqual(["same", "same", "same"]);
   });
 
@@ -115,19 +126,12 @@ describe("collectedPlaces", () => {
       ["beta", true],
     ]);
   });
-
-  it("置き場の無い行（古い形）はホストに入る", () => {
-    const { place: _place, container_id: _id, ...old } = session();
-    const places = placesOf([old as unknown as SessionRow]);
-    expect(places.map((p) => [p.kind, p.sessions.length])).toEqual([["host", 1]]);
-  });
 });
 
 describe("placementLabel", () => {
-  it("ホストは「ホスト」の印を、コンテナは名前を返し、名前が無ければ ID の頭 12 字にする", () => {
-    expect(placementLabel({ kind: "host" })).toEqual({ text: null, title: "" });
-    expect(placementLabel({ kind: "container", id: "dev-1-a1b2c3", name: "dev-1" })).toEqual({ text: "dev-1", title: "dev-1-a1b2c3" });
-    expect(placementLabel({ kind: "container", id: "dev-container-a1b2c3", name: null })).toEqual({ text: "dev-containe", title: "dev-container-a1b2c3" });
+  it("コンテナの名前を返し、名前が無ければ ID の頭 12 字にする", () => {
+    expect(placementLabel("dev-1-a1b2c3", "dev-1")).toBe("dev-1");
+    expect(placementLabel("dev-container-a1b2c3", null)).toBe("dev-containe");
   });
 });
 
@@ -153,6 +157,12 @@ describe("machineNotices", () => {
     expect(keys({ response_unverified_at: undefined as never })).toEqual([]);
     expect(keys({ collector_state: "not_running" })).toEqual([["collector", "local.notices.collectorNotRunning", "warn"]]);
     expect(keys({ collector_state: "docker_unavailable" })).toEqual([["collector", "local.notices.dockerUnavailable", "warn"]]);
+    expect(keys({ storage_unmeasured: true })).toEqual([["storage", "local.notices.storageUnmeasured", "warn"]]);
+    expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
+    expect(keys({ docker_settings_blocked: true })).toEqual([["permission", "local.notices.dockerSettingsBlocked", "warn"]]);
+    expect(keys({ docker_settings_blocked: undefined as never })).toEqual([]);
+    expect(keys({ node_switch_problem: "rolled_back" })).toEqual([["node", "local.notices.nodeSwitch.rolled_back", "warn"]]);
+    expect(keys({ node_switch_problem: undefined as never })).toEqual([]);
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {

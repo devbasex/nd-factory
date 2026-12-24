@@ -87,6 +87,7 @@ describe("defineOperation", () => {
       "idempotencyKey",
       "sameTarget",
       "resultOnlyField",
+      "secretFields",
       "onceOnly",
       "item",
       "result",
@@ -105,9 +106,9 @@ describe("defineOperation", () => {
     ]);
   });
 
-  it("受け口 runner の経路は /v1/runner/…", () => {
-    const op = defineOperation(reportsGetInput(report, { name: "runner.events.create", endpoint: "runner", features: [], access: "write", delegationKind: null }));
-    expect(op.route).toBe("/v1/runner/events/create");
+  it("受け口 machine の経路は /v1/machine/…", () => {
+    const op = defineOperation(reportsGetInput(report, { name: "machine.events.create", endpoint: "machine", features: [], access: "write", delegationKind: null }));
+    expect(op.route).toBe("/v1/machine/events/create");
     expect(op.entity).toBe("events");
     expect(op.verb).toBe("create");
   });
@@ -188,6 +189,15 @@ describe("defineOperation", () => {
     expect(declare).not.toThrow(/lookup_only/);
   });
 
+  it("指紋に入れない項目は、冪等キーを持ち秘密の値を受ける操作の、アイテムにある項目だけを宣言でき、診断に宣言の値を載せない", () => {
+    const item = z.strictObject({ report_id: idOf("msg"), value: z.string() });
+    const declare = (over: object) => () => defineOperation(reportsGetInput(report, { ...ONCE_WRITE, item, secretInput: true, secretFields: ["value"], ...over }));
+    expect(declare({})().secretFields).toEqual(["value"]);
+    for (const over of [{ idempotencyKey: false }, { secretInput: false }]) expect(declare(over)).toThrow(/指紋に入れない項目は、冪等キーを持ち/);
+    expect(declare({ secretFields: ["no_such"] })).toThrow(/指紋に入れない項目がアイテムに無い/);
+    expect(declare({ secretFields: ["no_such"] })).not.toThrow(/no_such/);
+  });
+
   const ONCE_RESULT = okItem(z.strictObject({ delegation_id: idOf("dlg"), token: z.string().nullable(), token_expires_at: z.string() }));
 
   it.each<[string, Partial<OperationInput<string, Shape, ResultShape>>]>([
@@ -206,11 +216,11 @@ describe("defineOperation", () => {
     ["委任から呼べる操作に委任の種類が無い", { delegationKind: null }],
     ["人だけの操作に委任の種類", { humanOnly: "always", mcpRead: "reports.list" }],
     ["受け口 user で機能が無い", { features: [] }],
-    ["受け口 runner に機能", { name: "runner.events.create", endpoint: "runner", delegationKind: null }],
-    ["受け口 runner に委任の種類", { name: "runner.events.create", endpoint: "runner", features: [] }],
+    ["受け口 machine に機能", { name: "machine.events.create", endpoint: "machine", delegationKind: null }],
+    ["受け口 machine に委任の種類", { name: "machine.events.create", endpoint: "machine", features: [] }],
     ["名前に大文字", { name: "Reports.get" }],
     ["名前の区切りが 3 つ", { name: "reports.parts.get" }],
-    ["受け口 runner の名前の頭が違う", { name: "machine.events.create", endpoint: "runner", features: [], delegationKind: null }],
+    ["受け口 machine の名前の頭が違う", { name: "reports.events.create", endpoint: "machine", features: [], delegationKind: null }],
     ["list でない操作に並び", { order: "created_at の古い順" }],
     ["共通の理由のコードを書く", { reasons: [{ code: "not_found", status: 404, when: "always" }] }],
     ["理由のコードの形が違う", { reasons: [{ code: "Bad-Code", status: 409, when: "always" }] }],
@@ -284,13 +294,13 @@ describe("defineOperation", () => {
   });
 
   it("受け口 user でない経路は決まったキーに値を足せ、失敗の要素のキーは置けない", () => {
-    const runner = { name: "runner.answers.list", endpoint: "runner", features: [], delegationKind: null } as const;
+    const self = { name: "machine.answers.list", endpoint: "machine", features: [], delegationKind: null } as const;
     const added = z.strictObject({ ok: z.literal(true), items: z.array(report), next_cursor: z.string().nullable(), delivered_seqs: z.array(z.number()) });
-    expect(defineOperation(reportsGetInput(report, { ...runner, result: added as unknown as ResultShape })).route).toBe("/v1/runner/answers/list");
+    expect(defineOperation(reportsGetInput(report, { ...self, result: added as unknown as ResultShape })).route).toBe("/v1/machine/answers/list");
     const withReason = z.strictObject({ ok: z.literal(true), items: z.array(report), next_cursor: z.string().nullable(), reason: z.string() });
-    expect(() => defineOperation(reportsGetInput(report, { ...runner, result: withReason as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(reportsGetInput(report, { ...self, result: withReason as unknown as ResultShape }))).toThrow(OperationDefinitionError);
     const noItems = z.strictObject({ ok: z.literal(true), delivered_seqs: z.array(z.number()) });
-    expect(() => defineOperation(reportsGetInput(report, { ...runner, result: noItems as unknown as ResultShape }))).toThrow(OperationDefinitionError);
+    expect(() => defineOperation(reportsGetInput(report, { ...self, result: noItems as unknown as ResultShape }))).toThrow(OperationDefinitionError);
   });
 });
 
@@ -391,8 +401,8 @@ describe("外へ働きかける操作の印（syncOutbound）", () => {
     expect(() => defineOperation(reportsGetInput(report, { ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
   });
 
-  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test だけ", () => {
-    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test"]);
+  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test と users.delete だけ", () => {
+    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test", "users.delete"]);
   });
 
   it("定義の項目の並びで secretInput の次に置く", () => {
@@ -788,7 +798,7 @@ describe("keepsAccessReason", () => {
   });
 
   it("操作が持たない理由・not_found・印の無い 403 で偽", () => {
-    expect(keepsAccessReason(op, "place_not_allowed")).toBe(false);
+    expect(keepsAccessReason(op, "concurrency_full")).toBe(false);
     expect(keepsAccessReason(op, "not_found")).toBe(false);
     expect(keepsAccessReason(op, "fixture_forbidden")).toBe(false);
   });

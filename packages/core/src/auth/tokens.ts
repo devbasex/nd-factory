@@ -1,13 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
-import {
-  DELEGATION_TOKEN_PREFIX,
-  delegationToken,
-  MACHINE_TOKEN_PREFIX,
-  machineToken,
-  RUNNER_AUDIENCE,
-  runnerTokenClaims,
-  type RunnerTokenClaims,
-} from "@nd-factory/contracts/tokens";
+import { DELEGATION_TOKEN_PREFIX, delegationToken, MACHINE_TOKEN_PREFIX, machineToken } from "@nd-factory/contracts/tokens";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import {
   CognitoJwtInvalidClientIdError,
@@ -27,7 +19,7 @@ import {
 } from "aws-jwt-verify/error";
 import { SimpleFetcher, type Fetcher } from "aws-jwt-verify/https";
 import { SimpleJwksCache } from "aws-jwt-verify/jwk";
-import { createHash, createHmac, timingSafeEqual, verify, type KeyObject } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 // token の照らしの部品。authenticate だけが使う。token とその要約値・秘密の部分を戻り値の外へ運ばない（ログにも出さない）
 
@@ -86,13 +78,6 @@ export function webhookSignatureMatches(rawBody: Uint8Array, secret: string, sig
   return timingSafeEqual(expected, Buffer.from(hex, "hex"));
 }
 
-// nd-factory 自身が Ed25519 で署名する JWT（ランナー）。aws-jwt-verify を通さず node:crypto の verify で照らす。
-// 主張の形（宛先・期限・用途・sub・project_id・generation）の正本は形の正本の tokens.ts で、発行する子（#6）も同じ形を読む
-export { RUNNER_AUDIENCE };
-export type { RunnerTokenClaims };
-
-export type SignedClaims = Readonly<Record<string, unknown>>;
-
 function decodeSegment(segment: string): unknown {
   try {
     return JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
@@ -103,36 +88,6 @@ function decodeSegment(segment: string): unknown {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-// 署名・宛先・期限を照らし、通れば主張を返す。期限は exp の秒が今より後のときだけ通す。
-// verify(null, …) は渡された鍵の種別で方式を選ぶため、鍵が Ed25519 でなければ照らさない（ヘッダーの alg だけでは方式を固定できない）。
-// 鍵の種別の誤りは設定の誤りのため、token の外れ（401）でなく依存先の失敗（503）にする
-export function verifySignedJwt(token: string, key: KeyObject, audience: string, nowMs: number): CheckResult<SignedClaims> {
-  if (key.type !== "public" || key.asymmetricKeyType !== "ed25519") return { ok: false, reason: "unavailable", cause: "signing_key_not_ed25519" };
-  if (!isJwtShape(token)) return unauthorized("shape");
-  const [headerB64 = "", payloadB64 = "", signatureB64 = ""] = token.split(".");
-  const header = decodeSegment(headerB64);
-  const payload = decodeSegment(payloadB64);
-  if (!isRecord(header) || !isRecord(payload) || header["alg"] !== "EdDSA") return unauthorized("shape");
-  let valid: boolean;
-  try {
-    valid = verify(null, Buffer.from(`${headerB64}.${payloadB64}`, "utf8"), key, Buffer.from(signatureB64, "base64url"));
-  } catch {
-    valid = false;
-  }
-  if (!valid) return unauthorized("signature");
-  if (payload["aud"] !== audience) return unauthorized("endpoint");
-  const exp = payload["exp"];
-  if (typeof exp !== "number" || !Number.isFinite(exp)) return unauthorized("shape");
-  if (exp * 1000 <= nowMs) return unauthorized("expired");
-  return { ok: true, value: payload };
-}
-
-// 署名と宛先と期限を照らした主張を、形の正本の主張の形で読む。形に外れれば null
-export function runnerClaimsOf(claims: SignedClaims): RunnerTokenClaims | null {
-  const parsed = runnerTokenClaims.safeParse(claims);
-  return parsed.success ? parsed.data : null;
 }
 
 // Cognito の access token の照らし。aws-jwt-verify の Cognito の検証で、署名（kid の公開鍵）・発行元・client_id・token_use を照らす。

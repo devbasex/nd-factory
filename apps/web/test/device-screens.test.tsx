@@ -28,8 +28,9 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
     press: vi.fn(async () => null),
     withdraw: vi.fn(async () => "removed" as const),
     dismiss: vi.fn(),
-    heldStore: { count: async () => 0, list: async () => [], discard: async () => "kept" },
+    heldStore: { list: async () => [], discard: async () => "kept" },
     readHeld: async () => [],
+    heldItems: async () => [],
     stale: vi.fn(),
     screen: {
       begin: async () => null,
@@ -92,7 +93,7 @@ describe("枠と端末のデータ", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("画面を描けない中身の写しが残っていても、枠を残して「もう一度」を出し、押すと写しを使わずに読み直す（#584）", async () => {
+  it("ページを描けない中身の写しが残っていても、枠を残して「もう一度」を出し、押すと写しを使わずに読み直す（#584）", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     window.history.replaceState(null, "", "/p/prj_1/approvals/apr_1");
     const fake = fakeView();

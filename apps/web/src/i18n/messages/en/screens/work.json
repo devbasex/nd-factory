@@ -1,0 +1,211 @@
+{
+  "screens": {
+    "work": {
+      "teamName": "ndf-home",
+      "home": {
+        "title": "Create ndf-home",
+        "name": "Repository name",
+        "nameNote": "It is created as a private repository under your account. You can keep using it even if you rename it on GitHub later",
+        "create": "Create on GitHub",
+        "unmarked": "{{repository}} exists but has no ndf-home mark (ndf-home.json). nd-factory does not write to unrelated repositories, so create one with another name",
+        "connectLead": "{{repository}} has the ndf-home mark. It was used on another server. Connect it instead of creating a new one",
+        "connect": "Connect",
+        "adoptLead": "{{repository}} is empty. Use it as your ndf-home?",
+        "adopt": "Use as is",
+        "existing": "Choose an existing repository"
+      },
+      "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
+      "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
+      "start": "Start registration",
+      "started": "Created the team \"ndf-home\" for you alone",
+      "connect": "Connect the GitHub App and choose repositories",
+      "connectMore": "Add a repository that is not listed",
+      "new": "Create a private repository on GitHub",
+      "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
+      "choose": "ndf-home repository",
+      "notPrivate": "Not private, so it cannot be registered",
+      "taken": "This is your current ndf-home, so you cannot choose it",
+      "readers": {
+        "one": "You are the only person who can read this repository on GitHub",
+        "many": "{{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "full": "At least {{people}} people can read this repository on GitHub. They can still read its documents there after you register it",
+        "unknown": "We could not check how many people can read this repository on GitHub. Check its settings before you continue",
+        "open": "Check who can read it on GitHub"
+      },
+      "register": "Register",
+      "registered": "Registered your ndf-home repository",
+      "failed": "Something went wrong. Wait a moment and try again",
+      "exposed": "{{repository}} is no longer private on GitHub. Other people can read its documents",
+      "exposedOpen": "Open its GitHub settings",
+      "themes": "Themes",
+      "noThemes": "There are no themes yet. Put a theme.md in a folder to make that folder a theme",
+      "themesOmitted": "Showing up to 100 themes. There are {{omitted}} more",
+      "folders": "Folders that are not themes yet",
+      "folderRoot": "(top of the repository)",
+      "folderDocuments": "Documents: {{documents}}",
+      "foldersOmitted": "There are {{omitted}} more folders",
+      "truncated": "GitHub returned only part of the file list because there are many files. Some themes and folders are not shown",
+      "status": {
+        "active": "Active",
+        "paused": "Paused",
+        "done": "Done"
+      },
+      "latest": "Last decision: {{text}}",
+      "next": "Next to think about: {{text}}",
+      "updated": "Last updated",
+      "problem": {
+        "id_missing": "theme.md has no valid ID, so this cannot be opened as a theme",
+        "id_duplicated": "This ID is used twice. Give it a different ID from the theme.md in the other folder"
+      },
+      "openFile": "Read theme.md as a document",
+      "back": "All themes",
+      "sections": {
+        "aim": "Aim",
+        "decisions": "Decisions and reasons",
+        "undecided": "Not decided yet",
+        "next": "Next to think about",
+        "handed": "Handed over"
+      },
+      "nothing": "Nothing yet",
+      "noHeading": "Notes",
+      "documents": "Documents",
+      "noDocuments": "This theme has no documents yet",
+      "documentsOmitted": "There are {{omitted}} more documents",
+      "material": "Show one line of material to think about per day on the start page of mission sessions (this device)",
+      "mission": {
+        "continue": "Continue with this theme",
+        "continuePrompt": "Let us continue the theme \"{{name}}\" ({{path}}). Read theme.md and the documents in the same folder before you start",
+        "makeTheme": "Make a theme",
+        "makeThemePrompt": "Make the folder {{folder}} a theme. Read the documents in it and draft theme.md",
+        "begin": "Start thinking",
+        "beginLead": "Give it a short name to start a mission session. The AI creates the theme folder and theme.md and writes them to ndf-home through a pull request",
+        "name": "Short name",
+        "beginStart": "Start thinking",
+        "beginPrompt": "I want to start thinking about \"{{name}}\" as a new theme. Create a folder under themes/ and first decide the aim with me",
+        "machine": "PC to use",
+        "machines": "Open PC settings",
+        "noMachine": "No PC can run a mission session.",
+        "started": "Started preparing the mission session",
+        "failed": "Could not start the mission session. Wait a while and try again"
+      },
+      "now": "Current ndf-home",
+      "change": {
+        "action": "Change to another repository",
+        "note": "The previous repository and its contents do not change. After the change, the theme list and new mission sessions use the repository you choose",
+        "submit": "Change to this repository",
+        "done": "Changed your ndf-home to {{repository}}",
+        "title": "Change your ndf-home to another repository?",
+        "body": "The following cannot be undone, even if you change back to the previous repository. The previous repository and its contents do not change"
+      },
+      "remove": {
+        "action": "Unregister",
+        "note": "The GitHub repository and its contents do not change. After you unregister it, you can register the same repository or another one",
+        "done": "Unregistered your ndf-home",
+        "title": "Unregister your ndf-home?",
+        "body": "The following cannot be undone, even if you register the same repository again. The GitHub repository and its contents do not change",
+        "sessions": "Stopped sessions can no longer be resumed. You can read their conversations until the retention period ends. If you need changes that are not pushed, resume the session and push them first",
+        "secrets": "Secrets registered for this ndf-home are deleted"
+      },
+      "sessions": {
+        "active": "Some sessions are running, so this cannot continue. Stop the following sessions and try again",
+        "unpushed": "Some sessions have changes that are not pushed. If you need them, resume the session and push them first"
+      },
+      "backup": {
+        "title": "Settings backup",
+        "writtenAt": "Last written:",
+        "state": {
+          "pending": "Some settings are not backed up yet",
+          "written": "Backed up",
+          "stopped": "The backup was changed elsewhere"
+        },
+        "note": {
+          "pending": "While a PC is connected, the current settings are backed up to ndf-home",
+          "written": "ndf-home has a backup of the current settings. The backup is updated when you change settings",
+          "stopped": "Another server or a person changed the backup, so writing is paused. Until you import or overwrite it, neither side changes"
+        },
+        "overwrite": {
+          "action": "Overwrite with the settings here",
+          "title": "Overwrite the ndf-home backup with the settings here?",
+          "body": "This replaces the backup written elsewhere with the current settings of this server. Settings that exist only in that backup are lost. The settings of this server do not change"
+        },
+        "overwritten": "Overwrite accepted. The backup is written while a PC is connected",
+        "changed": "The backup changed, so it was not overwritten. Check the current state, then choose again",
+        "failed": "Could not overwrite the backup. Wait a while and try again"
+      },
+      "import": {
+        "action": "Import",
+        "title": "Import from the backup",
+        "lead": "These items differ from the current settings of this server. Choose items to create a plan of changes. Nothing changes until you confirm the plan",
+        "submit": "Import {{count}} selected",
+        "planned": "Created an import plan",
+        "nothingPlanned": "There was nothing to import. Check the reasons",
+        "changed": "The backup changed, so nothing was done. Check the current contents, then choose again",
+        "failed": "Could not finish. Wait a while and try again",
+        "none": "None",
+        "withheld": "(value cannot be shown)",
+        "items": {
+          "team": "Team",
+          "project": "Project",
+          "notification": "Notifications ({{kind}})",
+          "solo": "{{name}} (just you)",
+          "documents": "{{text}}, shared documents {{repository}}",
+          "backupTeam": "In the backup, this project belongs to the team \"{{team}}\". The team is not imported. You choose it",
+          "backupTeamUnknown": "The team name in the backup is unknown. The team is not imported. You choose it"
+        },
+        "files": {
+          "ndf_user": "NDF settings",
+          "account": "Account",
+          "teams": "Teams",
+          "projects": "Projects",
+          "secrets": "Secrets",
+          "nth": "{{file}}, item {{number}}"
+        },
+        "secrets": {
+          "title": "Secrets to register again",
+          "lead": "The backup has only the names, not the values",
+          "open": "Register secrets"
+        },
+        "refused": {
+          "title": "Items that cannot be imported",
+          "row": "{{title}}: {{reason}}"
+        },
+        "left": "Items not included in the plan",
+        "reason": {
+          "not_json": "The file format is not valid",
+          "too_large": "The file is too large",
+          "unknown_key": "This server does not know this item",
+          "shape_invalid": "The value format is not valid",
+          "secret_like": "It contains text that looks like a secret",
+          "machine_value": "It contains a value specific to a PC",
+          "email": "It contains an email address",
+          "server_value": "It contains a value specific to a server",
+          "duplicated": "The same item appears more than once",
+          "nothing_to_change": "There is nothing to change",
+          "current_withheld": "The current value contains text that cannot be shown, so it cannot be imported. Change it on its settings page",
+          "not_importable": "Importing cannot change this item",
+          "team_to_confirm": "The team of a project is not imported. To change it, transfer the project",
+          "destination_missing": "No notification destination of the same kind is registered",
+          "project_not_created": "Choose the shared documents location again after the project is created",
+          "too_many_changes": "This is over the limit for one import. Confirm this plan, then choose again"
+        },
+        "plan": {
+          "title": "Import plan",
+          "lead": "Choose the changes to confirm. Nothing changes until you confirm",
+          "notification": "Notification settings for {{target}}: {{receiving}}",
+          "targetUnknown": "unknown destination",
+          "solo": "Create the team \"{{name}}\" just for you",
+          "project": "Create the project \"{{name}}\" (repositories {{repositories}})",
+          "repository": "Add the repository {{repository}} to the project \"{{project}}\"",
+          "documents": "Shared documents location of the project \"{{project}}\"",
+          "team": "Team for the project \"{{name}}\"",
+          "chooseTeam": "Choose a team",
+          "needsTeam": "This project is not created until you choose a team",
+          "reselect": "Choose items again",
+          "changed": "The settings changed after the plan was created, so nothing was changed. Choose the items again"
+        },
+        "completed": "Import finished. The current settings are backed up while a PC is connected",
+        "remaining": "The backup still has items you have not imported, so writing stays paused. Import the rest, or overwrite with the settings here"
+      }
+    }
+  }
+}

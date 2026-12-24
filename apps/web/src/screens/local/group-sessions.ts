@@ -1,4 +1,5 @@
 import type { ListRow } from "../../app/operations.ts";
+import { conversationsOf, withEarlier } from "./session-chain.ts";
 
 // 手元の会話の行の名前・状態・置き場の決め方（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）。
 // 枠のセッションの一覧（session-list.ts）と、R14 の集めている置き場が使う
@@ -10,17 +11,20 @@ type ContainerRow = ListRow<"session_containers.list">;
 // 置き場の ID の短い形の字数
 const SHORT_ID = 12;
 
-/** 画面で名前を付けたセッションの会話は、その名前をタイトルにする（nd ランタイムが決めたタイトルより先に使う）。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
-export function withGivenName(row: SessionRow, containers: readonly ContainerRow[]): SessionRow {
+/** 会話の行に、セッションの名前を添えたもの。given_name はセッションのコンテナのオーガナイザーの会話だけが持つ */
+export type NamedSessionRow = SessionRow & { readonly given_name?: string };
+
+/** セッションのコンテナのオーガナイザーの会話に、セッションの名前を添える（会話の名前に使う）。コンテナの中の `ndf run` の会話は、自分の名前のままにする */
+export function withGivenName(row: SessionRow, containers: readonly ContainerRow[]): NamedSessionRow {
   if (row.role !== "organizer") return row;
   const name = containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id)?.name ?? null;
-  return name === null ? row : { ...row, title: name };
+  return name === null ? row : { ...row, given_name: name };
 }
 
 export type SessionData = {
   key: string;
   row: SessionRow;
-  // 会話のタイトル（画面で付けた名前があればそれ）、無ければ作業フォルダの名前・最後の人の発言・起動の時刻（nameIsStartedAt が真）
+  // セッションの名前（セッションのコンテナのオーガナイザーの会話）、無ければ作業フォルダの名前・最後の人の発言・起動の時刻（nameIsStartedAt が真）
   name: string;
   nameIsStartedAt: boolean;
   // 作業フォルダの名前。name に使ったか、届いていなければ null
@@ -35,7 +39,7 @@ export type SessionStateKind = NonNullable<SessionRow["state"]>["kind"] | "unkno
 export const stateKindOf = (row: SessionRow): SessionStateKind => row.state?.kind ?? "unknown";
 
 // マシンは 70 秒までに状態を確かめ直すので、これより古ければ今の状態とは言えない
-const STATE_FRESH_MS = 180_000;
+export const STATE_FRESH_MS = 180_000;
 
 /** 状態がいつのものかを添える時刻。マシンから今の状態が届いていれば null（終わった会話は、つながっていれば添えない） */
 export function stateAsOf(machine: Pick<MachineRow, "state" | "paused">, row: SessionRow, now: number): string | null {
@@ -47,8 +51,7 @@ export function stateAsOf(machine: Pick<MachineRow, "state" | "paused">, row: Se
 
 export type PlacementData = {
   containerId: string;
-  kind: "host" | "container";
-  // コンテナの表示の名前。ホストと、名前の分からないコンテナは null
+  // コンテナの表示の名前。分からなければ null
   name: string | null;
   stopped: boolean;
   lastReceivedAt: string | null;
@@ -59,11 +62,8 @@ export type PlacementData = {
 export const sessionKey = (row: Pick<SessionRow, "machine_id" | "container_id" | "session_id">): string =>
   `${row.machine_id}/${row.container_id}/${row.session_id}`;
 
-/** 置き場の小見出し。ホストは text が null（呼ぶ側が翻訳の「ホスト」を出す）。title はコンテナの ID の全体 */
-export function placementLabel(placement: { kind: "host" } | { kind: "container"; id: string; name: string | null }): { text: string | null; title: string } {
-  if (placement.kind === "host") return { text: null, title: "" };
-  return { text: placement.name ?? placement.id.slice(0, SHORT_ID), title: placement.id };
-}
+/** 会話の場所に出す名前。コンテナの名前で、分からなければ ID の頭 */
+export const placementLabel = (containerId: string, name: string | null): string => name ?? containerId.slice(0, SHORT_ID);
 
 export const timeOf = (iso: string | null): number => (iso === null ? 0 : Date.parse(iso));
 const latestOf = (times: readonly (string | null)[]): string | null =>
@@ -73,22 +73,17 @@ const latestOf = (times: readonly (string | null)[]): string | null =>
 const byRoleThenTime = (a: SessionData, b: SessionData): number =>
   Number(a.row.role === "conductor") - Number(b.row.role === "conductor") || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at);
 
-// ホストを先に、ほかはコンテナの名前（無ければ ID）の順
+// コンテナの名前（無ければ ID）の順
 const byPlace = (a: PlacementData, b: PlacementData): number =>
-  Number(a.kind === "container") - Number(b.kind === "container") || (a.name ?? a.containerId).localeCompare(b.name ?? b.containerId);
+  (a.name ?? a.containerId).localeCompare(b.name ?? b.containerId);
 
 export const byNameOrder = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
 
-// 置き場の無い行（古い形）はホストに入れる
-const containerOf = (row: SessionRow): string => row.container_id ?? "host";
-
-export function dataOf(given: SessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
-  const row = { ...given, container_id: containerOf(given) };
+export function dataOf(row: NamedSessionRow, names: ReadonlyMap<string, string>, branches: ReadonlyMap<string, string>): SessionData {
   const key = sessionKey(row);
   const lastHuman = names.get(key) ?? null;
   const folder = row.name === "" ? null : row.name;
-  // タイトルの項目は、前の形の端末の写しには無い
-  const name = row.title ?? folder ?? lastHuman;
+  const name = row.given_name ?? folder ?? lastHuman;
   const branch = row.status?.workspace?.branch || branches.get(key) || null;
   return { key, row, lastHuman, branch, name: name ?? row.started_at, nameIsStartedAt: name === null, folder: folder === name ? null : folder };
 }
@@ -101,11 +96,9 @@ export const isPlaceStopped = (machine: Pick<MachineRow, "places">, containerId:
 
 function placementOf(machine: MachineRow, containerId: string, sessions: readonly SessionData[]): PlacementData {
   const collected = (machine.places ?? []).find((place) => place.container_id === containerId);
-  const kind = containerId === "host" ? "host" : "container";
-  const name = kind === "host" ? null : (sessions.find((s) => (s.row.place?.name ?? null) !== null)?.row.place.name ?? collected?.container_name ?? null);
+  const name = sessions.find((s) => (s.row.place?.name ?? null) !== null)?.row.place.name ?? collected?.container_name ?? null;
   return {
     containerId,
-    kind,
     name,
     stopped: isPlaceStopped(machine, containerId, sessions.map((s) => s.row)),
     lastReceivedAt: latestOf(sessions.map((s) => s.row.last_chunk_at)),
@@ -115,10 +108,11 @@ function placementOf(machine: MachineRow, containerId: string, sessions: readonl
 
 function placementsOf(machine: MachineRow, sessions: readonly SessionRow[]): PlacementData[] {
   const byContainer = new Map<string, SessionData[]>();
-  for (const row of sessions) {
-    // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
-    if (row.machine_id !== machine.machine_id || (row.agent_id ?? null) !== null) continue;
-    const id = containerOf(row);
+  // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
+  for (const { row: current, earlier } of conversationsOf(sessions)) {
+    if (current.machine_id !== machine.machine_id) continue;
+    const row = withEarlier(current, earlier);
+    const id = row.container_id;
     byContainer.set(id, [...(byContainer.get(id) ?? []), dataOf(row, new Map(), new Map())]);
   }
   return [...byContainer].map(([id, rows]) => placementOf(machine, id, rows)).sort(byPlace);

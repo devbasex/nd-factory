@@ -1,0 +1,26 @@
+import { publicJwkOf } from "./keys.ts";
+import type { SignerPort } from "./ports.ts";
+
+// OIDC の ID token。署名は署名のポート（KMS の Sign）で作り、秘密鍵は KMS の外へ出ない
+
+export type IdTokenClaims = {
+  readonly iss: string;
+  readonly sub: string;
+  readonly aud: string;
+  readonly iat: number;
+  readonly exp: number;
+  // 使う側が足す claim（クラウドの証明の jti・session_id など）
+  readonly [claim: string]: string | number;
+};
+
+const base64url = (bytes: Uint8Array | string): string => Buffer.from(bytes).toString("base64url");
+
+// JWS の compact の形を返す。ヘッダーの kid は署名に使う枠の公開鍵の指紋で、公開鍵の端点の kid と一致する。
+// 署名のポートが投げたら、そのまま投げる（呼んだ端点が 503 にする）
+export async function signIdToken(claims: IdTokenClaims, signer: SignerPort, slot: string): Promise<string> {
+  const { kid } = publicJwkOf(await signer.publicKey(slot));
+  const header = { alg: "RS256", typ: "JWT", kid };
+  const input = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
+  const signature = await signer.sign(slot, new TextEncoder().encode(input));
+  return `${input}.${base64url(signature)}`;
+}

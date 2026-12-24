@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localQuestionDigest, localQuestionsOf } from "../src/local-question.ts";
+import { localQuestionDigest, localQuestionsOf, questionOpenedAt } from "../src/local-question.ts";
 
 // 問いの読み方（#624）。説明と見本を読んでも、問いの要約値は足す前と同じ値のままにする
 
@@ -28,6 +28,11 @@ describe("手元の問いの読み方", () => {
       ],
     });
     expect(second).toEqual({ question: "対象は", header: null, multiSelect: true, options: [{ label: "API", description: null, preview: null }] });
+  });
+
+  it("問いの ID から開いた時刻を読み、日時に直せなければ null にする", () => {
+    expect(questionOpenedAt(`${"0123456789abcdef".repeat(2)}-1767398280000`)).toBe("2026-01-02T23:58:00.000Z");
+    expect(questionOpenedAt(`${"0123456789abcdef".repeat(2)}-9999999999999999`)).toBeNull();
   });
 
   it("要約値は、説明・見本・見出しを足す前と同じ値になる", () => {

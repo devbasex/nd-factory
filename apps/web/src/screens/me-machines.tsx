@@ -1,9 +1,13 @@
-import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { storageItemKind } from "@nd-factory/contracts/storage-alerts";
+import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
+import { displayVersion } from "@nd-factory/contracts/version";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -12,27 +16,30 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
-import { machineNotices } from "./local/machine-notices.ts";
-import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
+import { collectedPlaces } from "./local/group-sessions.ts";
+import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherContainersSummary, splitContainers, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
-import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
-import { machineNeedsAction } from "./settings/attention.ts";
+import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
+import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
+import { environmentState } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
-// 登録は R20 の画面で行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-screens.md の「設定」）。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・登録の解除を項目に並べる。
+// 登録は R20 のページで行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-settings.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
 type Machine = ListRow<"machines.list">;
@@ -56,10 +63,24 @@ const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKe
   token_reused: "screens.me.machines.suspendedReasons.token_reused",
   owner_reported: "screens.me.machines.suspendedReasons.owner_reported",
 };
+const REMOVAL_KINDS: readonly RemovalKind[] = ["no_longer_used", "compromised"];
+const REMOVAL_DEFAULT: RemovalKind = "no_longer_used";
 const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
 };
+
+/** 選んだ PC に足りない認証。本人のほかの PC の認証と比べる。ほかの PC を読めない間は、この PC だけから決める */
+function useMissingAuths(client: RouteClient<"R19">, io: ScreenIo, machines: readonly Machine[], own: NdfAuths | null): readonly MissingAuth[] {
+  const [auths, setAuths] = useState<ReadonlyMap<string, NdfAuths>>(new Map());
+  const key = machines.length < 2 ? "" : machines.map((m) => m.machine_id).join(",");
+  const online = io.online();
+  useEffect(() => {
+    if (!online || key === "") return;
+    return untilCleanup(readNdfAuths(client, key.split(",")), setAuths);
+  }, [client, online, key]);
+  return useMemo(() => (own === null ? [] : missingAuths(own, machines.flatMap((m) => (m.machine_id === own.machine_id ? [] : (auths.get(m.machine_id) ?? []))))), [own, machines, auths]);
+}
 
 export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const { t } = useI18n();
@@ -91,7 +112,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const teams = frame.teams ?? stored;
   const [updating, setUpdating] = useState(false);
   const [removing, setRemoving] = useState<Machine | null>(null);
-  const [kind, setKind] = useState("");
+  // 理由の種類は「使わなくなった」を選んでおく。紛失・盗難は選び直す（fewer-actions.md の M5）
+  const [kind, setKind] = useState<RemovalKind>(REMOVAL_DEFAULT);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
@@ -105,16 +127,18 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
   const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
+  const missing = useMissingAuths(client, io, value?.machines ?? [], auths.value);
+  const devContainers = useDevContainers(client, io, machine?.machine_id ?? null);
 
   const close = () => {
     setRemoving(null);
-    setKind("");
+    setKind(REMOVAL_DEFAULT);
     setReason("");
     setErrors({});
   };
   const remove = () => {
     if (removing === null) return;
-    const values = { ...(kind === "" ? {} : { removal_kind: kind }), ...(reason === "" ? {} : { reason }) };
+    const values = { removal_kind: kind, ...(reason === "" ? {} : { reason }) };
     const invalid = fieldErrorsOf(checkFields("machines.delete", values));
     if (invalid !== null) {
       setErrors(invalid);
@@ -168,21 +192,23 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       },
     ];
   } else if (value !== null && machine !== null) {
-    const places = collectedPlaces(machine, value.sessions);
+    // このマシンの会話の数を、会話のコンテナの ID で数える
+    const conversations = (containerId: string) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
+    const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
     items = [
       {
         id: "environment",
         title: "settings.machines.environment",
-        state: machineNeedsAction(machine) ? "action" : "done",
+        state: environmentState(machine),
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
-        body: <Environment machine={machine} online={online} onUpdate={() => setUpdating(true)} />,
+        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
       },
       {
         id: "auth",
         title: "settings.machines.auth.title",
         state: ndfAuthsState(auths.value),
         value: <NdfAuthsSummary value={auths.value} />,
-        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} reload={auths.reload} />,
+        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} missing={missing} reload={auths.reload} />,
       },
       ...(usesTeams(machine, teams)
         ? [
@@ -198,18 +224,25 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       {
         id: "containers",
         title: "settings.machines.containers",
-        state: places.length === 0 ? "unset" : "done",
-        value: places.length === 0 ? t("settings.machines.containersNone") : t("settings.machines.containersCount", { count: places.length }),
-        body:
-          places.length === 0 ? (
-            <p className="nd-note">{t("settings.machines.containersNone")}</p>
-          ) : (
-            <ul>
-              {places.map((place) => (
-                <PlaceItem key={place.containerId} place={place} />
-              ))}
-            </ul>
-          ),
+        state: ndf.length === 0 ? "unset" : "done",
+        value: <NdfContainersSummary rows={ndf} />,
+        body: (
+          <NdfContainersPanel
+            machine={machine}
+            client={client}
+            io={io}
+            reload={devContainers.reload}
+            rows={ndf}
+            conversations={conversations}
+          />
+        ),
+      },
+      {
+        id: "dev-containers",
+        title: "settings.machines.devContainers.title",
+        state: null,
+        value: <OtherContainersSummary value={devContainers.value} others={others} viewOnly={viewOnly} />,
+        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} viewOnly={viewOnly} conversations={conversations} {...devContainers} />,
       },
       {
         id: "limits",
@@ -265,6 +298,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       />
       {updating ? <UpdateMachineDialog client={client} io={io} onClose={() => setUpdating(false)} /> : null}
       <ConfirmDialog
+        reason="lost"
         open={removing !== null}
         title={t("screens.me.machines.removeTitle")}
         body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
@@ -275,17 +309,10 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         <SelectField
           label={t("fields.machines_delete.removal_kind.label")}
           value={kind}
-          options={[
-            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
-            ...(["no_longer_used", "compromised"] as const).map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) })),
-          ]}
-          onChange={setKind}
+          options={REMOVAL_KINDS.map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) }))}
+          onChange={(next) => setKind(REMOVAL_KINDS.find((v) => v === next) ?? REMOVAL_DEFAULT)}
         />
-        {errors["removal_kind"] === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(errors["removal_kind"])}
-          </p>
-        )}
+        <FieldAlert errorKey={errors["removal_kind"]} />
         <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
       <WriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
@@ -304,8 +331,10 @@ function MachineSeen({ machine }: { machine: Machine }) {
   );
 }
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせ（版の食い違いは更新の手順を開く）
-function Environment({ machine, online, onUpdate }: { machine: Machine; online: boolean; onUpdate: () => void }) {
+type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
+
+// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
+function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
     <div className="nd-machine-item">
@@ -320,17 +349,90 @@ function Environment({ machine, online, onUpdate }: { machine: Machine; online: 
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
       {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
-      <MachineNotices
-        notices={machineNotices(machine)}
-        action={(notice) =>
-          notice.kind === "outdated" ? (
-            <Button needsConnection={!online} onClick={onUpdate}>
-              {t("local.notices.updateSteps")}
-            </Button>
-          ) : null
+      {machine.runtime_version === null ? null : (
+        <p className="nd-note" data-part="runtime-version">
+          {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
+        </p>
+      )}
+      <MachineStorage machine={machine} />
+      <MachineAlerts
+        machine={machine}
+        client={client}
+        io={io}
+        returnTo={routePath("R19")}
+        reload={reload}
+        steps={
+          <Button needsConnection={!io.online()} onClick={onUpdate}>
+            {t("local.notices.updateSteps")}
+          </Button>
         }
       />
+      <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+    </div>
+  );
+}
+
+// PC 本体のストレージ（disk-space.md の「フロント」）。段階・空き・見込み・内訳の上位と、今の知らせ。端末に残した前の写しには項目が無い
+function MachineStorage({ machine }: { machine: Machine }) {
+  const { t, locale, timeZone } = useI18n();
+  const storage = machine.storage ?? null;
+  const notice = storageNoticeOf(machine);
+  return (
+    <div data-part="machine-storage">
+      <p>
+        <strong>{t("storage.title")}</strong>
+      </p>
+      {storage === null ? (
+        <p className="nd-note">{t("storage.unmeasured")}</p>
+      ) : (
+        <>
+          <p className="nd-note" data-stage={storage.stage}>
+            {t("storage.stageLine", { stage: t(`storage.stages.${storage.stage}`) })}
+            {t("storage.join")}
+            {t("storage.freeOf", { free: freeText(storage.free_bytes), total: freeText(storage.total_bytes) })}
+            {storage.forecast_seconds != null && storage.forecast_seconds > 0 ? `${t("storage.join")}${t("storage.forecast", { hours: hoursOf(storage.forecast_seconds) })}` : null}
+          </p>
+          {storage.top.length === 0 ? null : (
+            <>
+              <p className="nd-note">{t("storage.top")}</p>
+              <ul className="nd-note">
+                {storage.top.map((item) => (
+                  <li key={item.name}>{t("storage.item", { name: t(`storage.items.${storageItemKind(item.name)}`), size: freeText(item.bytes) })}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="nd-note">{t("storage.measuredAt", { time: formatDateTime(storage.measured_at, { locale, timeZone }) })}</p>
+        </>
+      )}
+      {machine.reserve_missing === true ? <p className="nd-note">{t("storage.reserveMissing")}</p> : null}
+      {notice === null ? null : <p className="nd-note" data-part="machine-storage-notice">{t(`storage.actions.${notice.action}`)}</p>}
+    </div>
+  );
+}
+
+// nd ランタイムを自動で更新するか。何も決めていなければオン
+function AutoUpdate({ machine, client, io, reload }: EnvironmentProps) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  const update = machine.runtime_update ?? null;
+  if (update === null) return null;
+  return (
+    <div data-part="auto-update">
+      <label>
+        <input
+          type="checkbox"
+          checked={update.auto}
+          disabled={!online || action.busy}
+          onChange={(event) => action.run("machine_auto_update.update", { enabled: event.target.checked }, { ids: { machine_id: machine.machine_id } }, "screens.me.machines.autoUpdate.saved")}
+        />
+        {t("fields.machine_auto_update_update.enabled.label")}
+      </label>
+      <p className="nd-note">{t("screens.me.machines.autoUpdate.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
     </div>
   );
 }
@@ -342,35 +444,51 @@ const TEAMS_UPDATE = "machine_teams.update";
 const usesTeams = (machine: Machine, teams: readonly Team[] | null) => teams !== null && teams.length > 0 && (machine.state === "online" || machine.state === "offline");
 const enabledTeamNames = (machine: Machine, teams: readonly Team[] | null) => (teams ?? []).filter((team) => machine.enabled_team_ids?.includes(team.team_id) ?? true).map((team) => team.name);
 
-// 使用するチーム。1 つずつ変える。オフにするときは、動いているセッションをどうするかを選ぶまで送らない（初めから選んでおかない）
+// 動いているか準備しているセッションのコンテナか。止めている途中と止まったものは数えない
+const isActiveContainer = (state: string): boolean => state !== "stopping" && !STOPPED_CONTAINER_STATES.some((stopped) => stopped === state);
+
+// 使用するチーム。1 つずつ変える。オフは戻せるので確認を出さず、チェックを外したら「終わるまで続ける」で送る。
+// そのチームのセッションがこの PC で動いていれば、結果の知らせに「今すぐ停止」を添える（fewer-actions.md の M3）
 function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: Machine; teams: readonly Team[] | null; client: RouteClient<"R19">; io: ScreenIo; frame: Frame; reload: () => void }) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
-  const [turningOff, setTurningOff] = useState<{ team_id: string; name: string } | null>(null);
-  const [use, setUse] = useState("");
-  const [error, setError] = useState<MessageKey | undefined>(undefined);
-  const send = (teamId: string, values: { use?: string }) => action.run(TEAMS_UPDATE, values, { ids: { machine_id: machine.machine_id, team_id: teamId } }, "screens.me.machines.teams.saved");
-  const close = () => {
-    setTurningOff(null);
-    setUse("");
-    setError(undefined);
+  const { containers } = useContext(SessionFeedContext);
+  // オフにしたチームと、そのとき動いていたセッションの数。次の操作をするまで「今すぐ停止」を出す
+  const [running, setRunning] = useState<{ team: Team; count: number } | null>(null);
+  const send = (teamId: string, use: "on" | "off_keep" | "off_stop", onConfirmed?: () => void) =>
+    action.run(TEAMS_UPDATE, { use }, { ids: { machine_id: machine.machine_id, team_id: teamId } }, use === "off_stop" ? "screens.me.machines.teams.stopped" : "screens.me.machines.teams.saved", onConfirmed);
+  const teamOf = new Map(frame.projectTeams ?? []);
+  const runningOf = (teamId: string) => containers.filter((c) => c.machine_id === machine.machine_id && teamOf.get(c.project_id) === teamId && isActiveContainer(c.state)).length;
+  const change = (team: Team, on: boolean) => {
+    setRunning(null);
+    if (on) {
+      send(team.team_id, "on");
+      return;
+    }
+    const count = runningOf(team.team_id);
+    send(team.team_id, "off_keep", count === 0 ? undefined : () => setRunning({ team, count }));
   };
-  const turnOff = () => {
-    if (turningOff === null) return;
-    const values = use === "" ? {} : { use };
-    const invalid = fieldErrorsOf(checkFields(TEAMS_UPDATE, values));
-    setError(invalid?.["use"]);
-    if (invalid !== null) return;
-    close();
-    send(turningOff.team_id, values);
+  const stopNow = () => {
+    if (running === null) return;
+    setRunning(null);
+    send(running.team.team_id, "off_stop");
   };
   const projectsOf = (teamId: string) => [...(frame.projectTeams ?? [])].flatMap(([project, team]) => (team === teamId ? [projectNameOf(frame, project)] : []));
   return (
     <div data-part="machine-teams">
       <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
+      <p className="nd-note">{t("screens.me.machines.teams.offHelp")}</p>
       <ActionNotes action={action} online={online} />
-      <ul>
+      {running === null ? null : (
+        <div data-part="machine-teams-running">
+          <p>{t("screens.me.machines.teams.runningNote", { team: running.team.name, count: running.count })}</p>
+          <Button needsConnection={!online} disabled={action.busy} onClick={stopNow}>
+            {t("screens.me.machines.teams.stopNow")}
+          </Button>
+        </div>
+      )}
+      <ul className="nd-queue">
         {(teams ?? []).map((team) => (
           <li key={team.team_id}>
             <label>
@@ -379,39 +497,15 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
                 value={team.team_id}
                 checked={machine.enabled_team_ids?.includes(team.team_id) ?? true}
                 disabled={!online || action.busy}
-                onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
+                onChange={(event) => change(team, event.target.checked)}
               />
               {team.name}
-            </label>{" "}
+            </label>
             <span className="nd-note">{projectsOf(team.team_id).join("・")}</span>
           </li>
         ))}
       </ul>
       <p className="nd-note">{t("screens.me.machines.teams.publicHelp")}</p>
-      <ConfirmDialog
-        open={turningOff !== null}
-        title={t("screens.me.machines.teams.offTitle")}
-        body={t("screens.me.machines.teams.offBody", { team: turningOff?.name ?? "", machine: machine.name })}
-        confirmLabel={t("screens.me.machines.teams.off")}
-        onConfirm={turnOff}
-        onClose={close}
-      >
-        <SelectField
-          label={t("fields.machine_teams_update.use.label")}
-          value={use}
-          options={[
-            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
-            { value: "off_keep", label: t("screens.me.machines.teams.offKeep") },
-            { value: "off_stop", label: t("screens.me.machines.teams.offStop") },
-          ]}
-          onChange={setUse}
-        />
-        {error === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(error)}
-          </p>
-        )}
-      </ConfirmDialog>
       <AskDialog action={action} />
     </div>
   );
@@ -448,8 +542,8 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
     <div data-part="machine-concurrency">
       <p>{t("screens.me.machines.concurrency.help")}</p>
       <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} />
-      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} />
+      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} saved={String(machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT)} />
+      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} saved={String(machine.machine_concurrency ?? "")} />
       <p className="nd-note">{t("screens.me.machines.concurrency.machineHelp")}</p>
       <p className="nd-note">{t("screens.me.machines.concurrency.keepRunning")}</p>
       <p>
@@ -459,22 +553,5 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
       </p>
       <AskDialog action={action} />
     </div>
-  );
-}
-
-function PlaceItem({ place }: { place: PlacementData }) {
-  const { t } = useI18n();
-  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
-  return (
-    <li data-place={place.containerId}>
-      <span>{label.text ?? t("local.session.placeHost")}</span>
-      {place.kind === "host" ? null : <code>{place.containerId}</code>}
-      {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
-      {place.lastReceivedAt === null ? null : (
-        <span className="nd-note">
-          {t("local.session.lastReceived")} <TimeText iso={place.lastReceivedAt} mode="relative" />
-        </span>
-      )}
-    </li>
   );
 }

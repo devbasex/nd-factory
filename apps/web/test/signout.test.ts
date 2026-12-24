@@ -11,7 +11,7 @@ import { createPendingStore } from "../src/offline/pending-store.ts";
 import { readFlag, SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import { freshIndexedDb, USER } from "./offline/support.ts";
 
-// サインアウトと、今のログインの連携の解除の手順。API・Cognito・画面の遷移は作り物で、端末の保存先は本物の部品を使う
+// サインアウトと、今のログインの連携の解除の手順。API・Cognito・ページの遷移は作り物で、端末の保存先は本物の部品を使う
 
 const NOW = Date.parse("2026-01-02T03:04:05.000Z");
 const ORIGIN = "https://app.example.com";
@@ -34,7 +34,9 @@ const selfWith = (deletePending: boolean) =>
     user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000a001",
     display_name: "acme",
     locale: "ja",
+    conversation_language: "ja",
     time_zone: "Asia/Tokyo",
+    color_theme: "standard",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [{ idp: ITEM.idp, subject: ITEM.subject, account_label: "ops@example.com", is_current: true, bound_auth_time: ITEM.bound_auth_time, delete_pending: deletePending }],
     version: 1,
@@ -380,7 +382,7 @@ describe("runUnlinkCurrent", () => {
     await expect(flag()).resolves.toMatchObject({ unlink_result: "not_unlinked", unlink_reason: "last_login", api_revoke: "confirmed" });
     await finishSignout(env);
     const reason = createTranslator("ja")("errors.reason.last_login");
-    expect(text("ja", env.seen.completed!)).toEqual([`サインイン方法の連携は解除されていません（${reason}）。サインインし直して、自分の設定で確認してください`]);
+    expect(text("ja", env.seen.completed!)).toEqual([`サインイン方法の連携は解除されていません（${reason}）。サインインし直して、設定の「アカウント」で確認してください`]);
     expect(text("en", env.seen.completed!)[0]).toContain(createTranslator("en")("errors.reason.last_login"));
   });
 

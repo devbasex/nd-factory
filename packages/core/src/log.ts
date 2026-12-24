@@ -3,13 +3,13 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { redact } from "./redact.ts";
 
-// 1 行の JSON を出すログの書き手。書き手は pino（画面では pino のブラウザー版）で、値の伏せ字は redact だけが持つ
-// （pino の鍵のパスの伏せ字は使わない。同じ規則を 2 か所に置かない）。画面でも動くよう node: の組み込みを読まない（決定 6）
+// 1 行の JSON を出すログの書き手。書き手は pino（フロントでは pino のブラウザー版）で、値の伏せ字は redact だけが持つ
+// （pino の鍵のパスの伏せ字は使わない。同じ規則を 2 か所に置かない）。フロントでも動くよう node: の組み込みを読まない（決定 6）
 
 export type LogContext = {
   request_id: string;
   fn: string;
-  // 受け口（必須。画面は自分が呼ぶ受け口の名前を渡す）
+  // 受け口（必須。フロントは自分が呼ぶ受け口の名前を渡す）
   endpoint: string;
 };
 
@@ -64,7 +64,7 @@ type Entry = readonly [id: string, key: string, value: unknown];
 
 // 元の鍵から秘密の原文を残さずに同一性を判定する識別子を作る。ロガーごとに作る秘密の鍵で HMAC-SHA-256 を取り、
 // 識別子だけからは鍵の候補を照らせないようにする（固定の種のハッシュでは、URL の利用者名と宿が分かれば合言葉の候補を照らせる）。
-// 画面でも動くよう node:crypto を使わず、同期で要るため Web Crypto の subtle（非同期）も使わず、@noble/hashes の HMAC を使う。
+// フロントでも動くよう node:crypto を使わず、同期で要るため Web Crypto の subtle（非同期）も使わず、@noble/hashes の HMAC を使う。
 // 伏せない鍵は名前そのものを識別子にする（頭の "k:" と "h:" で 2 つを分ける）
 // ロガー（createLogger の 1 回）ごとの秘密の鍵。child は親の鍵を受け継ぎ、同じ鍵の上書きの判定を保つ
 function newKeyIdSecret(): Uint8Array {

@@ -12,11 +12,13 @@
           "key_storage": "secure_enclave",
           "collector_state": "running",
           "suspended_reason": null,
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 0,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
+          "handoff": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -32,9 +34,39 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "storage": {
+            "stage": "normal",
+            "reasons": [],
+            "kind": "docker_desktop_mac",
+            "free_bytes": 90000000000,
+            "total_bytes": 1000000000000,
+            "forecast_seconds": null,
+            "top": [
+              {
+                "name": "outside",
+                "bytes": 85000000000
+              }
+            ],
+            "measured_at": "2026-01-02T23:58:00.000Z"
+          },
+          "reserve_missing": false,
+          "offline_reason": null,
+          "storage_alert": null,
+          "storage_silence": null,
+          "storage_unmeasured": false,
+          "docker_settings_blocked": false,
           "container_concurrency": 3,
           "machine_concurrency": 12,
-          "response_unverified_at": null
+          "dev_container_input": true,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          },
+          "node_switch_problem": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -44,11 +76,13 @@
           "key_storage": "file",
           "collector_state": "not_used",
           "suspended_reason": null,
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 3,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
+          "handoff": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -56,9 +90,25 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "storage": null,
+          "reserve_missing": false,
+          "offline_reason": null,
+          "storage_alert": null,
+          "storage_silence": null,
+          "storage_unmeasured": false,
+          "docker_settings_blocked": false,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          },
+          "node_switch_problem": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -68,11 +118,13 @@
           "key_storage": "secure_enclave",
           "collector_state": "running",
           "suspended_reason": "token_reused",
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 0,
           "paused": true,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
+          "handoff": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -88,9 +140,39 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "storage": {
+            "stage": "normal",
+            "reasons": [],
+            "kind": "docker_desktop_mac",
+            "free_bytes": 90000000000,
+            "total_bytes": 1000000000000,
+            "forecast_seconds": null,
+            "top": [
+              {
+                "name": "outside",
+                "bytes": 85000000000
+              }
+            ],
+            "measured_at": "2026-01-02T23:58:00.000Z"
+          },
+          "reserve_missing": false,
+          "offline_reason": null,
+          "storage_alert": null,
+          "storage_silence": null,
+          "storage_unmeasured": false,
+          "docker_settings_blocked": false,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          },
+          "node_switch_problem": null
         }
       ],
       "next_cursor": null
@@ -117,7 +199,9 @@
           "clock_skew_seconds": null,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
+          "handoff": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -125,9 +209,25 @@
           "enabled_team_ids": null,
           "containers": "ready",
           "free_memory_bytes": 8589934592,
+          "storage": null,
+          "reserve_missing": false,
+          "offline_reason": null,
+          "storage_alert": null,
+          "storage_silence": null,
+          "storage_unmeasured": false,
+          "docker_settings_blocked": false,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          },
+          "node_switch_problem": null
         }
       ],
       "next_cursor": null
@@ -165,7 +265,9 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
+        "handoff": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -173,9 +275,25 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "storage": null,
+        "reserve_missing": false,
+        "offline_reason": null,
+        "storage_alert": null,
+        "storage_silence": null,
+        "storage_unmeasured": false,
+        "docker_settings_blocked": false,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -189,7 +307,9 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
+        "handoff": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -197,9 +317,25 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "storage": null,
+        "reserve_missing": false,
+        "offline_reason": null,
+        "storage_alert": null,
+        "storage_silence": null,
+        "storage_unmeasured": false,
+        "docker_settings_blocked": false,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -213,7 +349,9 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
+        "handoff": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -221,9 +359,25 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "storage": null,
+        "reserve_missing": false,
+        "offline_reason": null,
+        "storage_alert": null,
+        "storage_silence": null,
+        "storage_unmeasured": false,
+        "docker_settings_blocked": false,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -237,7 +391,9 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
+        "handoff": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -245,9 +401,25 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "storage": null,
+        "reserve_missing": false,
+        "offline_reason": null,
+        "storage_alert": null,
+        "storage_silence": null,
+        "storage_unmeasured": false,
+        "docker_settings_blocked": false,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        },
+        "node_switch_problem": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -261,7 +433,9 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
+        "handoff": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -269,9 +443,25 @@
         "enabled_team_ids": null,
         "containers": "ready",
         "free_memory_bytes": 8589934592,
+        "storage": null,
+        "reserve_missing": false,
+        "offline_reason": null,
+        "storage_alert": null,
+        "storage_silence": null,
+        "storage_unmeasured": false,
+        "docker_settings_blocked": false,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        },
+        "node_switch_problem": null
       }
     ]
   },

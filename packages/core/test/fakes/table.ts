@@ -144,12 +144,21 @@ export function fakeTable() {
     return table;
   };
 
+  // 手元の会話の索引は、多くのテストが会話の行を置くだけで読むので、置いていなければ本体から作る（疎の索引。写す列は tables.ts のとおり）
+  const localSessionsIndex = (): Mutable[] =>
+    [...tableOf("local").values()].filter((row) => row["started_at"] !== undefined).map(({ pk, sk, started_at, container_id }) => ({ pk, sk, started_at, container_id }));
+
   const db: Db = {
     async get(table, key, consistent) {
       reads.push({ table, key, consistent });
       if (getFailure !== null) throw getFailure;
       const row = tableOf(table).get(rowKey(key));
       return row === undefined ? null : (structuredClone(row) as StoredRow);
+    },
+    async getMany(table, keys, consistent, columns) {
+      if (new Set(keys.map(rowKey)).size !== keys.length) throw validationError("Provided list of item keys contains duplicates");
+      const rows = await Promise.all(keys.map((key) => db.get(table, key, consistent)));
+      return rows.flatMap((row) => (row === null ? [] : [Object.fromEntries(columns.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])))]));
     },
     async query(table, keyCond, opts) {
       const items = [...tableOf(table).values()].filter((row) => matchesKey(row, keyCond)).sort(bySortKey(keyCond.sort?.column ?? "sk"));
@@ -160,7 +169,8 @@ export function fakeTable() {
       return { items: structuredClone(page), lastKey: last !== undefined && start + page.length < items.length ? { pk: last["pk"], sk: last["sk"] } : null };
     },
     async queryIndex(table, index, keyCond, opts) {
-      const items = (indexes.get(`${table}/${index}`) ?? []).filter((row) => matchesKey(row, keyCond));
+      const held = indexes.get(`${table}/${index}`) ?? (index === "local-sessions" ? localSessionsIndex() : []);
+      const items = held.filter((row) => matchesKey(row, keyCond));
       return { items: structuredClone(items.slice(0, opts.limit ?? items.length)), lastKey: null };
     },
     async scan(table, opts) {

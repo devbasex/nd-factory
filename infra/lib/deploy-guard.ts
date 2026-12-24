@@ -15,7 +15,7 @@ import { type RecordState, confirmationStage, refusalReason } from "./confirmati
 
 // 反映の段で cdk deploy の直前に打つ検査。パイプラインのスタックの合成のときに束ねて反映の手順へ埋め込むので、
 // 起点のブランチの変更からは変えられない。1 つでも満たさないか確かめられなければ反映しない。
-// 既にある db-users を作り直す反映は、利用者の行が無いときだけ通す（#4 の決定 6）。
+// 既にある db-users を作り直す反映は、利用者の行が無いときだけ通す（#4 の決定 6）。ほかのデータを持つ資源を置き換えるか消す反映は通さない（#187）。
 // 反映の段に node_modules が無いため、node: の組み込みと AWS CLI だけを使う
 
 export type AwsCli = (args: string[], env?: Record<string, string>) => Promise<{ status: number; stdout: string; stderr: string }>;
@@ -30,8 +30,9 @@ const STACK_SIMULATION_CASES: ReadonlyArray<{ actions: string[]; withRole: boole
   { actions: ["UpdateStack", "CreateChangeSet"], withRole: true, app: "allowed" },
   { actions: ["UpdateStack", "CreateChangeSet"], withRole: false, app: "denied" },
   { actions: ["ExecuteChangeSet"], withRole: false, app: "allowed" },
-  { actions: ["DeleteStack"], withRole: true, app: "allowed" },
-  { actions: ["DeleteStack"], withRole: false, app: "allowed" },
+  // スタックの削除と削除保護の変更は、アプリのスタックにも許さない（#187）
+  { actions: ["DeleteStack"], withRole: true, app: "denied" },
+  { actions: ["DeleteStack", "UpdateTerminationProtection"], withRole: false, app: "denied" },
 ];
 
 // AWS CLI の失敗はエラーの種類だけを出す。応答の全文は記録へ出さない
@@ -332,35 +333,52 @@ const isJson = (value: unknown): value is Json => value !== null && typeof value
 
 const TABLE_TYPES = ["AWS::DynamoDB::GlobalTable", "AWS::DynamoDB::Table"];
 
-// テンプレートの DynamoDB の表。形が違えば、安全側で「作り直さない」にせず投げる
-function tablesOf(template: unknown, what: string): Map<string, { type: string; props: Json }> {
+type Resource = { type: string; props: Json };
+
+// データを持つ資源の種類と、変えると置き換え（作り直し）になる定義。消すか、論理 ID か種類を変えても作り直しになる。
+// 置き換えになるか分からない定義は、安全側で置き換えとして並べる。表に無い種類は、置き換えても利用者のデータを失わない
+const DATA_RESOURCES: Readonly<Record<string, { replacedBy: readonly string[]; holdsData?: (props: Json) => boolean }>> = {
+  "AWS::DynamoDB::GlobalTable": { replacedBy: ["TableName", "KeySchema", "LocalSecondaryIndexes"] },
+  "AWS::DynamoDB::Table": { replacedBy: ["TableName", "KeySchema", "LocalSecondaryIndexes"] },
+  "AWS::S3::Bucket": { replacedBy: ["BucketName"] },
+  "AWS::Cognito::UserPool": { replacedBy: ["AliasAttributes", "UsernameAttributes", "UsernameConfiguration", "Schema"] },
+  "AWS::RDS::DBCluster": {
+    replacedBy: ["DBClusterIdentifier", "Engine", "DatabaseName", "MasterUsername", "StorageEncrypted", "KmsKeyId", "SnapshotIdentifier"],
+  },
+  "AWS::SecretsManager::Secret": { replacedBy: ["Name"] },
+  // 署名の鍵は暗号文を持たない。枠を消した鍵を消すのは決めた動き（app-stack.ts の addSigningKeys）
+  "AWS::KMS::Key": { replacedBy: ["KeySpec", "KeyUsage"], holdsData: (props) => props.KeyUsage !== "SIGN_VERIFY" },
+};
+
+// テンプレートのデータを持つ資源。形が違えば、安全側で「作り直さない」にせず投げる
+function dataResourcesOf(template: unknown, what: string): Map<string, Resource> {
   const resources = isJson(template) ? template.Resources : undefined;
   if (!isJson(resources)) throw new Error(`${what}のテンプレートの形が違う`);
-  const tables = new Map<string, { type: string; props: Json }>();
+  const found = new Map<string, Resource>();
   for (const [id, resource] of Object.entries(resources)) {
-    if (!isJson(resource) || !TABLE_TYPES.includes(resource.Type as string)) continue;
-    if (!isJson(resource.Properties)) throw new Error(`${what}のテンプレートの表 ${id} の形が違う`);
-    tables.set(id, { type: resource.Type as string, props: resource.Properties });
+    const kind = isJson(resource) ? DATA_RESOURCES[resource.Type as string] : undefined;
+    if (!isJson(resource) || kind === undefined) continue;
+    const props = TABLE_TYPES.includes(resource.Type as string) ? resource.Properties : (resource.Properties ?? {});
+    if (!isJson(props)) throw new Error(`${what}のテンプレートの資源 ${id} の形が違う`);
+    if (kind.holdsData?.(props) ?? true) found.set(id, { type: resource.Type as string, props });
   }
-  return tables;
+  return found;
 }
 
 // 置き換えになる定義を比べる。キーの順の違いは同じとする
 const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
 
-// 表の置き換えになる定義（種類・名前・鍵・ローカルの索引）が次のテンプレートで変わるか、表が消えるか
-function replaced(before: { type: string; props: Json }, after: { type: string; props: Json } | undefined): boolean {
+// 置き換えになる定義が次のテンプレートで変わるか、資源が消えるか
+function replaced(before: Resource, after: Resource | undefined): boolean {
   return (
     after === undefined ||
     after.type !== before.type ||
-    !sameValue(after.props.TableName, before.props.TableName) ||
-    !sameValue(after.props.KeySchema, before.props.KeySchema) ||
-    !sameValue(after.props.LocalSecondaryIndexes, before.props.LocalSecondaryIndexes)
+    DATA_RESOURCES[before.type]!.replacedBy.some((key) => !sameValue(after.props[key], before.props[key]))
   );
 }
 
 // 表の型と鍵（鍵の列・列の型・索引の名前と鍵）。論理 ID と名前を両方変える反映で、反映済みの db-users を見分けるのに使う
-function tableShape(table: { type: string; props: Json }): string {
+function tableShape(table: Resource): string {
   const indexes = Array.isArray(table.props.GlobalSecondaryIndexes) ? table.props.GlobalSecondaryIndexes : [];
   return policyDigest({
     type: table.type,
@@ -370,27 +388,52 @@ function tableShape(table: { type: string; props: Json }): string {
   });
 }
 
+const tablesOf = (resources: Map<string, Resource>) => [...resources].filter(([, r]) => TABLE_TYPES.includes(r.type));
+
+// 反映済みの db-users と見分けた表（論理 ID と、置き換えか削除になるか）
+function usersTablesOf(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }) {
+  const before = tablesOf(dataResourcesOf(deployed, "反映済み"));
+  const after = dataResourcesOf(next, "次の反映");
+  let found = before.filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
+  const nextUsers = after.get(usersTable.logicalId);
+  if (found.length === 0 && nextUsers !== undefined) {
+    const shape = tableShape(nextUsers);
+    found = before.filter(([, t]) => tableShape(t) === shape);
+  }
+  return found.map(([id, t]) => ({ id, table: t, replaced: replaced(t, after.get(id)) }));
+}
+
 // 反映済み（今 AWS にある）のテンプレートの db-users のうち、次のテンプレートで置き換えか削除になる表の、反映済みの名前。
 // usersTable の値は次のテンプレートの側の新しい値なので、論理 ID か名前のどちらか一方で反映済みの表を探す。
 // 両方を変える反映ではどちらでも見つからないので、次のテンプレートの db-users と型と鍵が同じで、置き換えか削除になる表を db-users とする。
 // 数えるのは新しい名前でなく、反映済みの名前の表（置き換える前の、利用者の行がある表）
 export function recreatedUsersTables(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
-  const before = tablesOf(deployed, "反映済み");
-  const after = tablesOf(next, "次の反映");
-  let found = [...before].filter(([id, t]) => id === usersTable.logicalId || t.props.TableName === usersTable.tableName);
-  const nextUsers = after.get(usersTable.logicalId);
-  if (found.length === 0 && nextUsers !== undefined) {
-    const shape = tableShape(nextUsers);
-    found = [...before].filter(([, t]) => tableShape(t) === shape);
-  }
-  return found
-    .filter(([id, t]) => replaced(t, after.get(id)))
-    .map(([id, t]) => {
-      if (typeof t.props.TableName !== "string" || t.props.TableName === "") {
+  return usersTablesOf(deployed, next, usersTable)
+    .filter((t) => t.replaced)
+    .map(({ id, table }) => {
+      if (typeof table.props.TableName !== "string" || table.props.TableName === "") {
         throw new Error(`反映済みのテンプレートの表 ${id} に名前が無い`);
       }
-      return t.props.TableName;
+      return table.props.TableName;
     });
+}
+
+// 前のテンプレートのデータを持つ資源のうち、次のテンプレートで置き換えか削除になるもの。db-users も除かない。
+// Pull Request の検査（bin/data-loss-check.ts）も同じ判定を使う（#1931）
+export function lostDataResources(deployed: unknown, next: unknown): Array<{ id: string; type: string }> {
+  const after = dataResourcesOf(next, "次の反映");
+  return [...dataResourcesOf(deployed, "反映済み")].filter(([id, r]) => replaced(r, after.get(id))).map(([id, r]) => ({ id, type: r.type }));
+}
+
+// 反映済みのデータを持つ資源のうち、次の反映で置き換えか削除になるもの（論理 ID と種類）。自動の反映では 1 つでもあれば止める（#187）。
+// db-users と見分けた表のうち置き換えになるものが 1 つだけなら、その表は利用者の行を数える検査（#4 の決定 6）に任せて除く。
+// 2 つ以上なら、どれが db-users か決められないので、どれも除かない
+export function replacedDataResources(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
+  const users = usersTablesOf(deployed, next, usersTable).filter((t) => t.replaced);
+  const counted = users.length === 1 ? users[0]!.id : undefined;
+  return lostDataResources(deployed, next)
+    .filter(({ id }) => id !== counted)
+    .map(({ id, type }) => `${id}（${type}）`);
 }
 
 // IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる
@@ -511,8 +554,16 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
   await checkTemplateObject(config, { file: templateFile, key: assembly.templateKey }, aws);
   passed("S3 のテンプレートの中身");
 
-  // db-users を作り直す反映だけを、利用者の行で止める。作り直さない通常の反映は止めない
+  // データを持つ資源を置き換えるか消す反映は、自動では反映しない。人が承認して、承認を受ける操作 A7 の経路で反映する。
+  // db-users を作り直す反映だけは、利用者の行で止める。作り直さない通常の反映は止めない
   const deployed = await deployedTemplate(config, aws);
+  const lost = deployed === null ? [] : replacedDataResources(deployed, template, config.usersTable);
+  if (lost.length > 0) {
+    throw new Error(
+      `データを持つ資源を置き換えるか消す反映は、自動では反映しない（${lost.join("、")}）。持ち主の承認を受けて、人の反映の経路で反映する`,
+    );
+  }
+  passed("データを持つ資源を置き換えず、消さない（db-users は次で見る）");
   const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable);
   for (const tableName of recreated) await checkUsersTableEmpty(config, tableName, aws);
   if (recreated.length === 0) passed("db-users を作り直さない");

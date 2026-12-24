@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { ControlButtons, controlBlock, ControlNotices, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { ControlButtons, controlBlock, ControlNotices, prepOf, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { useResume } from "../src/screens/local/session-secrets.tsx";
+import { act } from "react";
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // セッションの停止・再開・削除（#667）。指示を送ってからの流れは e2e（session-control.spec.ts）で確かめる
@@ -13,15 +15,25 @@ const TEAM = "team_a";
 const machine = (over: Record<string, unknown> = {}) =>
   ({ machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, runtime_outdated: false, containers: "ready", enabled_team_ids: null, places: [], ...over }) as unknown as MachineRow;
 const container = (over: Record<string, unknown> = {}) =>
-  ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, ...over }) as unknown as ContainerRow;
+  ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, consultation: null, ...over }) as unknown as ContainerRow;
 
 function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null; online: boolean }) {
   const client = { call: vi.fn() } as unknown as RouteClient<"R17">;
-  const control = useSessionControl({ client, io: { online: () => online, device: null } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
+  const control = useSessionControl({ client, io: { online: () => online, device: null, clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") } } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
   return control === null ? null : (
     <>
-      <ControlButtons control={control} only={["stop", "resume", "delete"]} />
+      <ControlButtons control={control} only={["restart", "stop", "resume", "delete"]} />
       <ControlNotices control={control} />
+    </>
+  );
+}
+type Given = Pick<Parameters<ReturnType<typeof useResume>["press"]>[0], "secret_ids" | "clouds">;
+function ResumeProbe({ client, send, consultation, given = {} }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null; given?: Given }) {
+  const resume = useResume(client, send);
+  return (
+    <>
+      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation, ...given })} />
+      {resume.dialog}
     </>
   );
 }
@@ -33,11 +45,47 @@ afterEach(unmountAll);
 
 describe("停止・再開・削除のボタン", () => {
   it("動いているものには停止と削除、止まったものと失敗したものには再開と削除を出し、途中のものには進みだけを出す", () => {
-    expect(buttons(show(container()))).toEqual([["stop", false], ["delete", false]]);
+    expect(buttons(show(container()))).toEqual([["restart", false], ["stop", false], ["delete", false]]);
     for (const state of ["stopped", "failed"]) expect(buttons(show(container({ state })))).toEqual([["resume", false], ["delete", false]]);
+    // 移動済みの行には操作を出さない（#2247）
+    expect(buttons(show(container({ state: "moved" })))).toEqual([]);
     const stopping = show(container({ state: "stopping" }));
     expect(buttons(stopping)).toEqual([]);
     expect(stopping.querySelector('[data-part="control-progress"]')!.textContent).toContain("最長 120 秒");
+    // 再起動の途中は、再起動の進みを出し、停止と削除で再開を取りやめられる（#1494）
+    const restarting = show(container({ state: "stopping", restarting: true }));
+    expect(buttons(restarting)).toEqual([["stop", false], ["delete", false]]);
+    expect(restarting.querySelector('[data-part="control-progress"]')!.textContent).toContain("再起動しています");
+    // 再起動の停止の後に再開を断られたら、停止中のまま理由を出す
+    const refused = show(container({ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }));
+    expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
+  });
+
+  it("再起動の途中に PC の nd ランタイムから連絡が無ければ、つながるのを待っていることを出し、上限を過ぎたとは出さない（#1908）", () => {
+    const held = container({ state: "stopping", step: "settle", restarting: true, updated_at: "2026-01-02T23:00:00.000Z" });
+    const part = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`);
+    const away = show(held, machine({ state: "offline" }));
+    expect(part(away, "control-unreachable")!.textContent).toContain("連絡がない");
+    expect(part(away, "control-prep-overdue")).toBeNull();
+    expect(away.querySelector<HTMLButtonElement>('[data-control="force-now"]')!.disabled).toBe(false);
+    const here = show(held);
+    expect(part(here, "control-unreachable")).toBeNull();
+    expect(part(here, "control-prep-overdue")).not.toBeNull();
+    // 途中でなければ、待っているとは出さない
+    expect(part(show(container(), machine({ state: "offline" })), "control-unreachable")).toBeNull();
+  });
+
+  it("止めるのに失敗したものには、再開でなく停止と削除を出し、理由の下にもう一度止めるボタンを添える（#1602）", () => {
+    const problem = { code: "stop_failed", text: "docker stop" };
+    const failed = show(container({ state: "failed", step: "stop", problem }));
+    expect(buttons(failed)).toEqual([["stop", false], ["delete", false], ["stop", false]]);
+    const notice = failed.querySelector('[data-part="control-problem"]')!;
+    expect(notice.textContent).toContain("コンテナを停止できませんでした");
+    expect(notice.querySelector('[data-control="stop"]')).not.toBeNull();
+    // ハートビートで動いている扱いに戻った後も、理由と、もう一度止めるボタンを残す
+    const recovered = show(container({ state: "running", problem }));
+    expect(recovered.querySelector('[data-part="control-problem"] [data-control="stop"]')).not.toBeNull();
+    expect(show(container()).querySelector('[data-part="control-problem"]')).toBeNull();
   });
 
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
@@ -47,7 +95,7 @@ describe("停止・再開・削除のボタン", () => {
     const down = show(stopped, machine({ state: "offline" }));
     expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "オフライン"]);
     const paused = show(container(), machine({ paused: true }));
-    expect([buttons(paused), reason(paused)]).toEqual([[["stop", true], ["delete", true]], "一時停止しています"]);
+    expect([buttons(paused), reason(paused)]).toEqual([[["restart", true], ["stop", true], ["delete", true]], "一時停止しています"]);
     expect(reason(show(container(), null))).toBe("オフライン");
   });
 
@@ -56,10 +104,79 @@ describe("停止・再開・削除のボタン", () => {
     expect((["stop", "resume", "delete"] as const).map((kind) => controlBlock(kind, at))).toEqual([null, "local.start.block.teamOff", null]);
   });
 
-  it("停止を押すと最長 120 秒かかることを示し、未保存の変更があるものの削除では数を示す", () => {
-    const running = show(container());
-    click(running.querySelector('[data-control="stop"]'));
-    expect(running.querySelector("dialog")!.textContent).toContain("最長 120 秒");
+  it.each([
+    ["ふつうのセッションは、渡るシークレットとクラウドを読んでから再開する", null, [["session_secrets.list", "session_clouds.list"], 0]],
+    ["相談は、シークレットも証明も渡さないので読まずに再開する", {}, [[], 1]],
+  ])("再開: %s", (_name, consultation, expected) => {
+    const call = vi.fn((_name: string) => new Promise<never>(() => {}));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call }} send={send} consultation={consultation} />);
+    click(host.querySelector("button"));
+    expect([call.mock.calls.map(([name]) => name), send.mock.calls.length]).toEqual(expected);
+  });
+
+  it("再開: 証明を渡せるクラウドがあれば確かめを出し、いつも渡すものと選んだものだけを送る", async () => {
+    const items = (name: string) => (name === "session_clouds.list" ? [{ cloud: "aws", delivery: "always" }, { cloud: "gcp", delivery: "ask" }] : []);
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: items(name), next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    await act(async () => click(host.querySelector("button")));
+    expect(document.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
+    click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開"));
+    expect(send.mock.calls).toEqual([[{ clouds: ["aws"] }]]);
+  });
+
+  it.each([
+    ["いつも渡すものだけ", [{ secret_id: "sec_1", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }], [{ cloud: "aws", delivery: "always" }], [{ secret_ids: ["sec_1"], clouds: ["aws"] }]],
+    ["選ぶものに値が無い", [{ secret_id: "sec_2", holder: "team", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: false }], [], [{ secret_ids: [] }]],
+    ["当たるものが無い", [], [], [{}]],
+  ])("再開: 選ぶもの（開始時に選んだ回だけ渡すもの）が無ければ、ダイアログを出さずに送る（%s。#1539）", async (_name, secrets, clouds, expected) => {
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
+  });
+
+  // 前に渡したもの（行の secret_ids と clouds）だけを選んでおき、一覧に無いか値の無いものは送らない（#2229）
+  const ask = (secret_id: string, name: string, has_value = true) => ({ secret_id, holder: "team", name, kind: "env", delivery: "ask", has_value });
+  it.each<[string, Given, string[], object]>([
+    ["前に渡したシークレット", { secret_ids: ["sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["前に渡したクラウドの証明", { clouds: ["gcp"] }, ["Google Cloud"], { secret_ids: [], clouds: ["gcp"] }],
+    ["消えたか、ほかの置き場が優先するようになったシークレット", { secret_ids: ["sec_gone", "sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["値が無くなったシークレット", { secret_ids: ["sec_3"] }, [], { secret_ids: [], clouds: [] }],
+    ["何も渡していない", {}, [], { secret_ids: [], clouds: [] }],
+  ])("再開: 前に渡したものだけを選んでおく（%s）", async (_name, given, checked, expected) => {
+    const secrets = [ask("sec_1", "ACME_API_KEY"), ask("sec_2", "ACME_OTHER"), ask("sec_3", "ACME_EMPTY", false)];
+    const clouds = [{ cloud: "aws", delivery: "ask" }, { cloud: "gcp", delivery: "ask" }];
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} given={given} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([...document.querySelectorAll<HTMLInputElement>("dialog input:checked")].map((input) => input.closest("label")!.textContent)).toEqual(checked);
+    expect(send).not.toHaveBeenCalled();
+    click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開"));
+    expect(send.mock.calls).toEqual([[expected]]);
+  });
+
+  // 現状固定: 渡るものを読んでいる間に部品を外したら、読み終えても送らない（#1503 のリファクタリングの前に置く）
+  it("再開: 渡るものを読み終える前に外した部品からは送らない", async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const call = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    click(host.querySelector("button"));
+    unmountAll();
+    await act(async () => answers.forEach((answer) => answer({ kind: "response", result: { ok: true, results: [{ ok: true, items: [], next_cursor: null }] } })));
+    expect([answers.length, send.mock.calls]).toEqual([2, []]);
+  });
+
+  it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {
+    for (const kind of ["stop", "restart"]) {
+      const running = show(container());
+      click(running.querySelector(`[data-control="${kind}"]`));
+      expect(running.querySelector("dialog")).toBeNull();
+    }
     const kept = show(container({ state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }));
     const counts = "保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件";
     expect(kept.querySelector('[data-part="control-unsaved"]')!.textContent).toContain(counts);
@@ -68,5 +185,26 @@ describe("停止・再開・削除のボタン", () => {
     // 数えられなかったときは、0 件と見せない
     const unknown = show(container({ state: "stopped", unsaved: { changes: 0, commits: 0, stashes: 0, unknown: true } }));
     expect(unknown.querySelector('[data-part="control-unsaved"]')!.textContent).not.toContain("0 件");
+  });
+});
+
+describe("止める前の支度の進み（#1494）", () => {
+  const NOW = Date.parse("2026-01-03T00:00:00.000Z");
+  const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+
+  it("止める途中と削除の途中だけ、支度の段階を返し、段階の上限（区切り 150 秒・引継ぎ 150 秒・push 60 秒）を過ぎたかを見る", () => {
+    expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(149) }), NOW)).toEqual({ step: "settle", overdue: false });
+    expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(151) }), NOW)).toEqual({ step: "settle", overdue: true });
+    expect(prepOf(container({ state: "deleting", step: "push", updated_at: at(61) }), NOW)).toEqual({ step: "push", overdue: true });
+    expect(prepOf(container({ state: "stopping", step: "handoff", updated_at: at(149) }), NOW)).toEqual({ step: "handoff", overdue: false });
+    expect(prepOf(container({ state: "stopping", step: "handoff", updated_at: at(151) }), NOW)).toEqual({ step: "handoff", overdue: true });
+    // 止める段階には上限を置かない（nd ランタイムが打ち切る）
+    expect(prepOf(container({ state: "stopping", step: "stop", updated_at: at(9999) }), NOW)).toEqual({ step: "stop", overdue: false });
+  });
+
+  it("強制で止めている途中と、支度の外（動いている・準備の段階）は null", () => {
+    expect(prepOf(container({ state: "stopping", step: "settle", force: true, updated_at: at(0) }), NOW)).toBeNull();
+    expect(prepOf(container({ state: "running", step: null, updated_at: at(0) }), NOW)).toBeNull();
+    expect(prepOf(container({ state: "resuming", step: "image", updated_at: at(0) }), NOW)).toBeNull();
   });
 });

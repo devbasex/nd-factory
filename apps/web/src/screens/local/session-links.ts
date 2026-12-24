@@ -20,7 +20,7 @@ export function sessionRepoOf(status: LocalSessionStatus | null | undefined): Se
   return { repository, commit: commit !== undefined && COMMIT.test(commit) ? commit : null };
 }
 
-// 会話の画面が渡す、そのセッションのリポジトリ。読むだけの所と、分からないときは null
+// 会話のページが渡す、そのセッションのリポジトリ。読むだけの所と、分からないときは null
 export const SessionRepoContext = createContext<SessionRepo | null>(null);
 
 // `#番号`：前が語の字・`&`・`#`・`/` でなく、後ろが語の字でない（`C#`・`&#123;`・`#12a`・`a/#1` を外す）
@@ -29,26 +29,29 @@ const PATTERN = /(?<![\w&#/])#(\d{1,9})(?!\w)|(?<![\w./:@-])((?:[\w.-]+\/)*[\w.-
 
 const pathUrl = (path: string): string => path.split("/").map(encodeURIComponent).join("/");
 
-function urlOf(match: RegExpExecArray, repo: SessionRepo): string | null {
-  const [, issue, path, line, end] = match;
+/** リンクの 1 つ。ファイルのリンクは、エディターのパネルで開くファイルと行（file）も持つ */
+export type SessionLinkPart = Exclude<AutoLinkPart, string> & { file?: { path: string; line: number } };
+
+function partOf(match: RegExpExecArray, repo: SessionRepo): SessionLinkPart | null {
+  const [text, issue, path, line, end] = match;
   const base = `https://github.com/${repo.repository}`;
-  if (issue !== undefined) return Number(issue) > 0 ? `${base}/issues/${issue}` : null;
+  if (issue !== undefined) return Number(issue) > 0 ? { text, url: `${base}/issues/${issue}` } : null;
   if (path === undefined || line === undefined || repo.commit === null) return null;
   // 上の階層を指すパスは、リポジトリの中のファイルと決まらない
   if (path.split("/").some((part) => part === "" || part === "." || part === "..")) return null;
-  return `${base}/blob/${repo.commit}/${pathUrl(path)}#L${line}${end === undefined ? "" : `-L${end}`}`;
+  return { text, url: `${base}/blob/${repo.commit}/${pathUrl(path)}#L${line}${end === undefined ? "" : `-L${end}`}`, file: { path, line: Number(line) } };
 }
 
 /** 文を、ただの文字とリンクの並びに分ける。リポジトリが分からなければ、文をそのまま 1 つで返す */
-export function linkParts(text: string, repo: SessionRepo | null): AutoLinkPart[] {
+export function linkParts(text: string, repo: SessionRepo | null): (string | SessionLinkPart)[] {
   if (repo === null) return [text];
-  const parts: AutoLinkPart[] = [];
+  const parts: (string | SessionLinkPart)[] = [];
   let last = 0;
   for (const match of text.matchAll(PATTERN)) {
-    const url = urlOf(match, repo);
-    if (url === null) continue;
+    const part = partOf(match, repo);
+    if (part === null) continue;
     if (match.index > last) parts.push(text.slice(last, match.index));
-    parts.push({ text: match[0], url });
+    parts.push(part);
     last = match.index + match[0].length;
   }
   if (last < text.length) parts.push(text.slice(last));

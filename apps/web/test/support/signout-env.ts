@@ -7,8 +7,8 @@ import { createPendingStore } from "../../src/offline/pending-store.ts";
 import { UNLINK_FLAG_KEY } from "../../src/offline/signout-flag.ts";
 import { freshIndexedDb, USER } from "../offline/support.ts";
 
-// 画面のテストが、サインアウトと連携の解除の本物の手順を通すための準備。
-// API・Cognito・画面の遷移は作り物で、端末の保存先（fake-indexeddb）とフラグ（localStorage）は本物の部品を使う
+// フロントのテストが、サインアウトと連携の解除の本物の手順を通すための準備。
+// API・Cognito・ページの遷移は作り物で、端末の保存先（fake-indexeddb）とフラグ（localStorage）は本物の部品を使う
 
 const SIGNOUT_NOW = Date.parse("2026-01-02T03:04:05.000Z");
 export const ORIGIN = "https://app.example.com";
@@ -31,11 +31,13 @@ export function installLocks(target: Navigator | Record<string, unknown> = navig
   const locks = {
     request: async (name: string, ...rest: unknown[]) => {
       const fn = rest.at(-1) as () => Promise<unknown>;
-      held.push({ name });
+      const mine = { name };
+      held.push(mine);
       try {
         return await fn();
       } finally {
-        held.pop();
+        // 放す順は取った順と限らない（開いているダイアログの共有のロックなど）
+        held.splice(held.indexOf(mine), 1);
       }
     },
     query: async () => ({ held: [...held] }),

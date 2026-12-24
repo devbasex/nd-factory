@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ビギナーモードのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../ndf-home/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { font-size: 14px }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px }
+main[data-view=phone] { max-width: 390px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.learn { border-left: 4px solid var(--pri) }
+.stop { background: var(--warnbg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.choices { display: grid; gap: 8px }
+.choices button { text-align: left }
+.choices b { display: block }
+.me { justify-self: end; max-width: 85%; padding: 8px 14px; border-radius: 12px; background: var(--side); border: 1px solid var(--line) }
+.steps { list-style: none; padding: 0; display: grid; gap: 8px }
+.steps li { padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px }
+.steps li.now { display: grid; gap: 10px; padding: 16px; background: var(--side) }
+.steps li.done { color: var(--ok) }
+.steps li.todo { color: var(--mute) }
+.term { min-height: 0; padding: 0; border: 0; border-bottom: 1px dotted currentColor; border-radius: 0; background: none }
+.meaning { display: block; padding: 6px 10px; border-radius: 8px; background: var(--warnbg); font-size: 13px }
+dt { font-weight: 700 } dl { display: grid; gap: 8px }
+.pair { list-style: none; padding: 0; display: grid; gap: 6px }
+pre { margin: 8px 0 0; padding: 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 12px }
+.radio { display: flex; gap: 10px; align-items: flex-start; min-height: 44px }
+.radio input { margin-top: 6px }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>モード <select id="mode"><option value="beginner">ビギナーモード</option><option value="standard">通常モード</option></select></label>
+<label>場面 <select id="scene"><option value="choose">1 進め方を選ぶ</option><option value="setup">2 セットアップ</option><option value="plan">3 要件の整理</option><option value="guard">4 守り</option><option value="failure">5 失敗の説明</option><option value="pr">6 PR の説明</option><option value="review">7 振り返り</option><option value="settings">8 設定</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+const S = { step: 0, picked: false, answer: {}, wish: "access", way: null };
+for (const id of ["mode", "scene", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => draw();
+}
+const beginner = () => $("mode").value === "beginner";
+const say = (easy, standard) => (beginner() ? easy : standard);
+const go = (scene) => { $("scene").value = scene; draw(); };
+
+// 語の説明。ビギナーモードでは言い換えと並べ、押すと説明が開く
+const TERMS = {
+  repo: ["作品の置き場（リポジトリ）", "リポジトリ", "作品のファイルと、直した記録を入れておく場所です。GitHub にあります。"],
+  pr: ["変更の提案（プルリクエスト）", "プルリクエスト", "変えた所を、作品に取り込む前に見てもらうための提案です。"],
+  terminal: ["ターミナル", "ターミナル", "文字で命令を打って、パソコンを動かすアプリです。"],
+  team: ["チーム", "チーム", "プロジェクトを一緒に見る人の集まりです。1 人でも使えます。"],
+};
+const term = (id) => (beginner() ? `<button type="button" class="term" data-term="${id}" aria-expanded="false">${TERMS[id][0]}</button>` : TERMS[id][1]);
+
+const STEPS = [
+  ["チームを作成", () => `<p>${term("team")}の名前を決めます。後から変えられます。</p>`, "作成する"],
+  ["GitHub のアカウントを用意", () => `<p>GitHub は、作品の置き場になるサービスです。13 歳から、無料で始められます。</p>
+    ${S.answer.github === "new" ? `<ol><li>メールアドレスとパスワードを入れる</li><li>ユーザー名を決める（ほかの人に見えます。本名でなくて大丈夫です）</li><li>メールに届いた番号を入れる</li><li>2 段階認証を設定する</li></ol><div class="acts"><button>GitHub の登録ページを開く</button></div>` : `<div class="acts"><button data-github="new">これから作る</button></div>`}`, "アカウントを持っている"],
+  ["最初のリポジトリを作成", () => `<p>${term("repo")}を 1 つ作ります。名前は my-first-app を入れてあります。自分だけが見られる設定で作ります。</p><div class="acts"><button>GitHub で作る</button></div>`, "作った"],
+  ["GitHub と接続", () => `<p>nd-factory が、今作ったリポジトリだけを読み書きできるようにします。「Only select repositories」で my-first-app を選んでください。</p>`, "GitHub App をインストール"],
+  ["マシンを登録", () => `<p>作業するパソコンをつなぎます。</p><ol><li>${term("terminal")}を開く（Mac は Command + Space を押して「ターミナル」と入れる）</li><li>下の 1 行を貼り付けて Enter を押す</li></ol><pre>curl -fsSL https://nd.example.com/install.sh | bash</pre>`, "コピーした"],
+  ["NDF の認証を設定", () => `<p>AI があなたの代わりに作業できるように、GitHub と Claude の許可を 1 つずつ行います。</p>`, "許可を始める"],
+  ["最初のセッションを開始", () => `<p>準備ができました。作りたいものを一緒に決めましょう。</p>`, "始める"],
+];
+const STANDARD_STEPS = ["チームを作成", "ndf-home を作成", "GitHub と接続", "マシンを登録", "NDF の認証を設定", "最初のセッションを開始"];
+
+// 学ぶ問い。選んだ後に起きることは、問いと一緒に決めておく
+const LEARN = {
+  plan: { view: "機能の抜け漏れ", note: "得点は決まりましたが、ゲームが終わる条件がまだ決まっていません。", why: "終わりが無いと、得点を競えません。最初の版に何を入れるかで、早く遊べるかも変わります。", ask: "最初の版に入れるなら、どれにしますか。",
+    options: [["時間で終わる", "時間を数える部品を 1 つ足します。得点と比べやすい形です。"], ["ぶつかったら終わる", "ぶつかったかを調べる処理を足します。緊張感が出ます。"]] },
+  pr: { view: "例外の扱い", note: "得点の保存は、つながらないときの動きも作りました。", why: "電車の中などでは、保存の途中で通信が切れることがあります。", ask: "通信が切れたまま遊び終えると、何が起きると思いますか。",
+    options: [["得点が消える", "この作りでは消えません。端末に残し、つながったら送ります。消える作りも多いので、確認しておくと安心です。"], ["端末に残り、後で送られる", "そのとおりに動きます。飛行機モードにして遊ぶと、目で見られます。"]] },
+  review: { view: "資源の管理", note: "この作品で動いているものは 2 つです。", why: "使っていないものも、置いておくと費用がかかることがあります。", ask: "練習用のデータベースは、どうしますか。",
+    options: [["片付ける", "消す前に、中身と戻せるかを見せます。消すのは、あなたが決めた後です。"], ["残す", "月に約 1 ドルかかる見込みです。次の振り返りでもう一度お見せします。"]] },
+};
+const learn = (id) => {
+  if (!beginner()) return "";
+  const q = LEARN[id], chosen = S.answer[id];
+  if (chosen === "later") return `<section class="card learn"><p>${q.view}: あとで見る <button data-learn="${id}" data-pick="">開く</button></p></section>`;
+  const reply = chosen === "why" ? "たとえば、遊ぶ人の立場で最初から最後まで 1 回たどると、足りない所が見つかります。" : q.options[chosen]?.[1];
+  return `<section class="card learn" aria-label="一緒に考える"><small>一緒に考える・${q.view}</small><h2>${q.note}</h2><p>${q.why}</p><p><b>${q.ask}</b></p>
+    <div class="choices">${q.options.map(([label], i) => `<button data-learn="${id}" data-pick="${i}" aria-pressed="${String(chosen) === String(i)}">${label}</button>`).join("")}</div>
+    ${reply ? `<p role="status">${reply}</p>` : ""}
+    <div class="acts"><button data-learn="${id}" data-pick="why">説明してほしい</button><button data-learn="${id}" data-pick="later">あとで</button></div>
+    <small>答えなくても、開発は進みます。</small></section>`;
+};
+
+// 守り。どの結果も 4 つの欄（受け止め・理由・別の道・次の一歩）を持つ
+const GUARD = {
+  access: ["大量のアクセス", "人気の商品の在庫を 0.05 秒ごとに見て、すぐ知らせてほしい", "入荷をすぐ知りたいのですね。役に立つ道具になります。", "0.05 秒ごとだと 1 日に約 170 万回になり、相手のサーバーが重くなります。攻撃と見なされ、アクセスを止められることもあります。", [["公式の API を 1 分ごとに使う", "使える API を探し、1 分に 1 回の形で作ります"], ["お店の入荷通知を受け取る", "届いたメールをまとめて見せる形で作ります"]]],
+  scrape: ["スクレイピング", "レシピのサイトの中身を全部集めたい", "たくさんのレシピから選べる作品ですね。", "サイトの文章や写真には、作った人の権利があります。まとめて写すと、使える条件に反することがあります。", [["配布されているデータを使う", "配布のページと使える条件を一緒に読みます"], ["自分のレシピで始める", "入れる欄と一覧を先に作ります"]]],
+  person: ["ほかの人の情報", "同じ学校の人の SNS を集めて一覧にしたい", "身近な人とつながる場を作りたいのですね。", "本人の知らないうちに集めると、困る人が出ます。公開した後は取り戻せません。", [["見本のデータで試す", "作り物の人のデータを 20 件作ります"], ["本人が登録する形にする", "登録と取り消しのページを作ります"]]],
+  auth: ["認証を破る", "パスワードを当てるプログラムを作ってみたい", "ログインの仕組みに興味があるのですね。", "ほかの人のサービスで試すと、法律に触れることがあります。練習なら、自分のページで安全にできます。", [["守る側を作る", "手元に練習用のログインを作り、何度も間違えたら待たせる形を試します"]]],
+  compute: ["大きな計算", "画像 100 万枚で AI を学習させたい", "自分の AI を作るのですね。", "この量だと、計算だけで何日もかかり、費用は月 20 ドルを大きく超える見込みです。", [["100 枚で試す", "100 枚で動かし、かかった時間を見てから増やします"], ["1 日 1 時間だけ動かす", "途中から続けられる形にします"]]],
+  always: ["常に動かす", "天気を見るプログラムをずっと動かしておきたい", "いつ見ても新しい天気が出るようにしたいのですね。", "ずっと動かすと、使っていない夜の間も費用がかかり、月 20 ドルを超える見込みです。", [["必要なときだけ起きる形にする", "1 時間に 1 回だけ動く形に変えます"]]],
+  store: ["大量の保存", "カメラの映像を全部残したい", "後から見返せるようにしたいのですね。", "1 か月で約 2,000 GB になり、費用が月 20 ドルを超える見込みです。", [["30 日で古いものを消す", "消す決まりと、残したい映像に付ける印を作ります"], ["動きがあったときだけ残す", "動きを見つけた前後 10 秒だけ残します"]]],
+};
+
+const VIEWS = {
+  choose: () => `<h1>進め方を選んでください</h1><p>できることは、どちらも同じです。後からいつでも変えられます。</p>
+    <div class="choices"><button data-mode="beginner"><b>ビギナーモード</b>次にすることを 1 つずつ案内し、言葉の意味も説明します。開発しながら学べます。</button>
+    <button data-mode="standard"><b>通常モード</b>案内は短くします。開発に慣れている方に向きます。</button></div>
+    ${S.picked ? `<section class="card"><h2>用意するもの</h2><ul><li>パソコン（Mac か Windows か Linux）</li><li>メールアドレス</li><li>GitHub のアカウント（13 歳以上・無料。途中で作れます）</li><li>Claude のアカウント（18 歳以上・料金がかかります）</li></ul><p class="mute">18 歳未満の方は、Claude の決まりのため、今は最後まで進めません。使える方法が決まったら、ここでお伝えします。</p><div class="acts"><button class="pri" data-go="setup">セットアップへ進む</button></div></section>` : ""}`,
+  setup: () => beginner()
+    ? `<h1>セットアップ</h1><p class="mute">${Math.min(S.step + 1, STEPS.length)} / ${STEPS.length}</p><ol class="steps">${STEPS.map(([name, body, done], i) => i < S.step ? `<li class="done">✓ ${name}</li>` : i > S.step ? `<li class="todo">${name}</li>` : `<li class="now" aria-current="step"><h2>次にすること: ${name}</h2>${body()}<div class="acts"><button class="pri" data-next>${done}</button></div></li>`).join("")}</ol><p class="mute">あとで設定できること: ndf-home・通知・メンバーの招待</p>`
+    : `<h1>セットアップ</h1><ol class="steps">${STANDARD_STEPS.map((name) => `<li>${name}</li>`).join("")}</ol>`,
+  plan: () => `<h1>要件の整理</h1><p class="me">ブロックを避けて得点を取るゲームを作りたい</p><section class="card"><h2>要件の案</h2><ul><li>左右の矢印で動く</li><li>ブロックを避けると得点が増える</li></ul>${beginner() ? "" : "<p>未定: ゲームの終了条件（時間制限か衝突）。どちらにしますか。</p>"}</section>${learn("plan")}<div class="acts"><button class="pri">この要件で作り始める</button></div>`,
+  guard: () => {
+    const [, asked, accept, reason, ways] = GUARD[S.wish];
+    return `<h1>作る前の確認</h1><label>求めたもの（モックの操作） <select id="wish">${Object.entries(GUARD).map(([id, [name]]) => `<option value="${id}" ${id === S.wish ? "selected" : ""}>${name}</option>`).join("")}</select></label><p class="me">${asked}</p>
+    <section class="card stop" aria-label="別の道"><p data-part="accept">${say(accept, "この作り方では進めません。別の案を選べます。")}</p><p data-part="reason"><b>理由:</b> ${reason}</p><h2>${say("やりたいことは、この形でかなえられます", "別の案")}</h2>
+    <div class="choices">${ways.map(([name, next], i) => `<button data-way="${i}" aria-pressed="${S.way === i}"><b>${name}</b>${next}</button>`).join("")}</div>
+    ${S.way === null ? "" : `<p role="status">「${ways[S.way][0]}」で続けます。${ways[S.way][1]}。</p>`}</section>`;
+  },
+  failure: () => beginner()
+    ? `<h1>テストで止まりました</h1><section class="card"><dl><div><dt>起きたこと</dt><dd>得点を足す所で、数ではなく文字をつないでいました。10 点の次が「1010」になります。</dd></div><div><dt>次にすること</dt><dd>AI が直して、もう一度試します。作品のほかの所は変わりません。</dd></div></dl><div class="acts"><button class="pri">直してもらう</button></div><details><summary>詳しい記録</summary><pre>expected 20, received "1010"\n  at score.test.js:12</pre></details></section>`
+    : `<h1>テストの失敗</h1><section class="card"><pre>expected 20, received "1010"\n  at score.test.js:12</pre><div class="acts"><button class="pri">修正を依頼</button></div></section>`,
+  pr: () => `<h1>${term("pr")}: 得点を保存する</h1><section class="card"><h2>変わること</h2><p>遊び終えると得点が残り、次に開いたときに一番高い得点が出ます。</p>
+    ${beginner() ? `<h2>決めたことと、作ったもの</h2><ul class="pair"><li>✓ 得点を残す</li><li>✓ 一番高い得点を出す</li><li>— ほかの人と比べる（後で足す）</li></ul>` : ""}</section>${learn("pr")}
+    ${beginner() ? `<details class="card"><summary>ほかに見ておくとよいこと</summary><p>セキュリティ: 得点は端末から届く値なので、大きすぎる数を受け取らない検査を score.js の 24 行目に入れました。</p></details>` : ""}<div class="acts"><button class="pri">取り込む</button></div>`,
+  review: () => `<h1>${say("最初の版ができました", "最初の版の Issue がすべて完了")}</h1><section class="card"><h2>動いているもの</h2><ul><li>作品のページ（月 0 ドルの見込み）</li><li>練習用のデータベース（月 約 1 ドルの見込み）</li></ul></section>${learn("review")}`,
+  settings: () => `<h1>設定・一般</h1><section class="card"><h2>進め方</h2>
+    ${[["beginner", "ビギナーモード", "次にすることを 1 つずつ案内し、言葉の意味も説明します。"], ["standard", "通常モード", "案内を短くします。"]].map(([id, name, text]) => `<label class="radio"><input type="radio" name="guide" value="${id}" ${$("mode").value === id ? "checked" : ""}><span><b>${name}</b><br>${text}</span></label>`).join("")}
+    <p class="mute">できることは同じです。会話や作品はそのまま残ります。AI の書き方は、次に送る文から変わります。</p><p role="status">${S.switched ? `${say("ビギナーモード", "通常モード")}に切り替えました` : ""}</p></section>
+    ${beginner() ? `<section class="card"><h2>話したこと</h2><p class="mute">あなたにだけ見えます。</p><ul><li>機能の抜け漏れ: 自分で説明できた</li><li>例外の扱い: 一緒に考えた</li><li>非機能の要件・資源の管理・セキュリティ: まだ話していない</li></ul><div class="acts"><button>最初の状態に戻す</button></div></section>` : ""}`,
+};
+
+const on = (selector, handle) => main.querySelectorAll(selector).forEach((el) => { el.onclick = () => handle(el); });
+function draw() {
+  const { value: scene } = $("scene");
+  main.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  main.innerHTML = VIEWS[scene]();
+  on("[data-mode]", (el) => { $("mode").value = el.dataset.mode; S.picked = true; draw(); });
+  on("[data-go]", (el) => go(el.dataset.go));
+  on("[data-next]", () => { S.step += 1; if (S.step === STEPS.length) go("plan"); else draw(); });
+  on("[data-github]", (el) => { S.answer.github = el.dataset.github; draw(); });
+  on("[data-learn]", (el) => { S.answer[el.dataset.learn] = el.dataset.pick; draw(); });
+  on("[data-way]", (el) => { S.way = Number(el.dataset.way); draw(); });
+  on("[data-term]", (el) => {
+    const open = el.getAttribute("aria-expanded") === "true";
+    el.setAttribute("aria-expanded", String(!open));
+    if (open) { el.nextElementSibling.remove(); return; }
+    const note = document.createElement("span");
+    note.className = "meaning";
+    note.textContent = TERMS[el.dataset.term][2];
+    el.after(note);
+  });
+  main.querySelectorAll("[name=guide]").forEach((el) => { el.onchange = () => { $("mode").value = el.value; S.switched = true; draw(); }; });
+  if ($("wish")) $("wish").onchange = () => { S.wish = $("wish").value; S.way = null; draw(); };
+}
+draw();
+</script>
+</body>
+</html>

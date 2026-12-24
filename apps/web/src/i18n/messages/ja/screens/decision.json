@@ -1,0 +1,27 @@
+{
+  "screens": {
+    "decision": {
+      "items": {
+        "project": "プロジェクト",
+        "waitingSince": "待機開始",
+        "answer": "回答",
+        "answeredBy": "回答者",
+        "answeredAt": "回答日時",
+        "none": "なし"
+      },
+      "states": {
+        "changed": "承認資料が変わりました",
+        "notWaiting": "この依頼はもう回答を待っていません",
+        "canceled": "今の状態: 取り消し済み",
+        "delivering": "回答は受け付けました。実行へ渡しています",
+        "checking": "確定を確認しています",
+        "notConfirmed": "確定していません。もう一度押せます",
+        "inProgress": "処理中か、確定したかを確認できませんでした",
+        "unconfirmed": "確定したかを確認できませんでした",
+        "resultUnknown": "送った操作が確定したかは分かりません",
+        "failed": "確定できませんでした",
+        "willSend": "次の内容を送ります。前に回答のボタンを押した時点の内容で、その後に入力欄で変更した分は含みません"
+      }
+    }
+  }
+}

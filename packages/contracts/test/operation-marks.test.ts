@@ -15,10 +15,6 @@ function write(over: Partial<Input> = {}): Input {
   return reportsGetInput(report, { name: "reports.create", access: "write", delegationKind: "manage", ...over });
 }
 
-function runner(over: Partial<Input> = {}): Input {
-  return write({ name: "runner.events.create", endpoint: "runner", features: [], delegationKind: null, ...over });
-}
-
 function machine(over: Partial<Input> = {}): Input {
   return write({ name: "machine.events.create", endpoint: "machine", features: [], delegationKind: null, ...over });
 }
@@ -38,7 +34,7 @@ describe("defineOperation の印の検査の診断", () => {
   it.each<[string, Input, string]>([
     ["受け口 user で機能が無い", reportsGetInput(report, { features: [] }), "reports.get: 受け口 user の操作は機能を 1 つ以上持つ"],
     ["受け口 user で機能を省く", reportsGetInput(report, { features: undefined }), "reports.get: 受け口 user の操作は機能を 1 つ以上持つ"],
-    ["受け口 runner に機能", runner({ features: ["F8"] }), "runner.events.create: 受け口 user でない操作は機能を持たない"],
+    ["受け口 machine に機能", machine({ features: ["F8"] }), "machine.events.create: 受け口 user でない操作は機能を持たない"],
     ["受け口 machine に機能", machine({ features: ["F8"] }), "machine.events.create: 受け口 user でない操作は機能を持たない"],
     ["読む操作に冪等の鍵", reportsGetInput(report, { idempotencyKey: true }), "reports.get: 読む操作は冪等の鍵を持たない"],
     ["読む操作に全部か無か", reportsGetInput(report, { allOrNothing: { maxItems: 10 } }), "reports.get: 読む操作は全部か無かを持たない"],
@@ -57,11 +53,11 @@ describe("defineOperation の印の検査の診断", () => {
     ["委任の種類を省く", write({ delegationKind: undefined }), "reports.create: 委任から呼べる操作は委任の種類を持つ"],
     ["要素ごとに人だけの操作に委任の種類が無い", write({ humanOnly: "per_item", delegationKind: null }), "reports.create: 委任から呼べる操作は委任の種類を持つ"],
     ["人だけの操作に委任の種類", write({ humanOnly: "always", mcpRead: "reports.list", delegationKind: "manage" }), "reports.create: 委任から呼べない操作は委任の種類を持たない"],
-    ["受け口 runner に委任の種類", runner({ delegationKind: "run" }), "runner.events.create: 委任から呼べない操作は委任の種類を持たない"],
+    ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["list でない読む操作に並び", reportsGetInput(report, { order: "created_at の古い順" }), "reports.get: 並びは list の操作だけが持つ"],
     ["list でない書く操作に並び", write({ order: "created_at の古い順" }), "reports.create: 並びは list の操作だけが持つ"],
-    ["受け口 runner の list でない操作に並び", runner({ order: "seq の順" }), "runner.events.create: 並びは list の操作だけが持つ"],
+    ["受け口 machine の list でない操作に並び", machine({ order: "seq の順" }), "machine.events.create: 並びは list の操作だけが持つ"],
   ])("%s", (_why, def, message) => {
     expect(diagnosis(def)).toBe(message);
   });
@@ -111,7 +107,7 @@ describe("defineOperation の印の検査が通す定義", () => {
   });
 
   it("受け口 user でない操作は機能と委任の種類を省ける", () => {
-    for (const def of [runner({ features: undefined, delegationKind: undefined }), machine({ features: undefined, delegationKind: undefined })]) {
+    for (const def of [machine({ features: undefined, delegationKind: undefined })]) {
       const op = defineOperation(def);
       expect(op.features).toEqual([]);
       expect(op.delegationKind).toBeNull();
@@ -119,14 +115,14 @@ describe("defineOperation の印の検査が通す定義", () => {
   });
 
   it("受け口 user でない人だけの操作は読み出しの道具を持ち、委任の種類を持たない", () => {
-    const op = defineOperation(runner({ humanOnly: "always", mcpRead: "reports.list" }));
+    const op = defineOperation(machine({ humanOnly: "always", mcpRead: "reports.list" }));
     expect(op.humanOnly).toBe("always");
     expect(op.delegationKind).toBeNull();
   });
 
   it("受け口 user でない要素ごとに人だけの操作は委任の種類を持たない", () => {
-    expect(diagnosis(runner({ humanOnly: "per_item" }))).toBeNull();
-    expect(diagnosis(runner({ humanOnly: "per_item", delegationKind: "run" }))).toBe("runner.events.create: 委任から呼べない操作は委任の種類を持たない");
+    expect(diagnosis(machine({ humanOnly: "per_item" }))).toBeNull();
+    expect(diagnosis(machine({ humanOnly: "per_item", delegationKind: "run" }))).toBe("machine.events.create: 委任から呼べない操作は委任の種類を持たない");
   });
 
   it("list の操作は並びを持ち、並びを null にした list でない操作は通る", () => {
@@ -146,7 +142,7 @@ describe("defineOperation の印の検査の順", () => {
   it.each<[string, Input, string]>([
     ["名前の形が機能より先", reportsGetInput(report, { name: "Reports.get", features: [] }), "操作の名前の形が受け口 user に合わない: Reports.get"],
     ["機能が無いのが読む操作の冪等の鍵より先", reportsGetInput(report, { features: [], idempotencyKey: true }), "reports.get: 受け口 user の操作は機能を 1 つ以上持つ"],
-    ["受け口 user でない機能が読む操作の冪等の鍵より先", runner({ access: "read", features: ["F8"], idempotencyKey: true }), "runner.events.create: 受け口 user でない操作は機能を持たない"],
+    ["受け口 user でない機能が読む操作の冪等の鍵より先", machine({ access: "read", features: ["F8"], idempotencyKey: true }), "machine.events.create: 受け口 user でない操作は機能を持たない"],
     ["読む操作の冪等の鍵が全部か無かより先", reportsGetInput(report, { idempotencyKey: true, allOrNothing: { maxItems: 0 } }), "reports.get: 読む操作は冪等の鍵を持たない"],
     ["読む操作の全部か無かが外へ働きかける印より先", reportsGetInput(report, { allOrNothing: { maxItems: 0 }, syncOutbound: true }), "reports.get: 読む操作は全部か無かを持たない"],
     ["読む操作の外へ働きかける印が人だけの操作より先", reportsGetInput(report, { syncOutbound: true, humanOnly: "always" }), "reports.get: 読む操作は外へ働きかける印を持たない"],
@@ -154,7 +150,7 @@ describe("defineOperation の印の検査の順", () => {
     ["人だけの操作の読み出しの道具が委任の種類より先", write({ humanOnly: "always" }), "reports.create: 人だけの操作は読み出しの道具を持つ"],
     ["人だけでない操作の読み出しの道具が委任の種類より先", write({ mcpRead: "reports.list", delegationKind: null }), "reports.create: 人だけでない操作は読み出しの道具を持たない"],
     ["委任の種類が並びより先", write({ delegationKind: null, order: "created_at の古い順" }), "reports.create: 委任から呼べる操作は委任の種類を持つ"],
-    ["委任の種類が要らないのが並びより先", runner({ delegationKind: "run", order: "seq の順" }), "runner.events.create: 委任から呼べない操作は委任の種類を持たない"],
+    ["委任の種類が要らないのが並びより先", machine({ delegationKind: "run", order: "seq の順" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     [
       "並びが理由より先",
       write({ order: "created_at の古い順", reasons: [{ code: "not_found", status: 404, when: "always" }] }),

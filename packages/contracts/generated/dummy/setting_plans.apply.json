@@ -1,0 +1,161 @@
+{
+  "operation": "setting_plans.apply",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "plan_id": "spl_01935b4e-7c2a-7d10-8f3e-00000000f601",
+        "index": 0,
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "primary_repository_missing"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "primary_repository_taken"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_already_added"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_work"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_document_place"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "containers_unavailable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "machine_stopped"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_not_enabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "too_many_secrets"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "session_containers_full"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_invalid"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_changed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "ndf_setting_not_read"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_in_project"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "not_copyable"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, Stack, Tags } from "aws-cdk-lib";
 import { Construct, type IConstruct } from "constructs";
@@ -68,10 +69,7 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
-    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。消すのは #15
-    accountsTable: resourceName(s, "accounts"),
-    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #15 が古い表を消すまで残す
-    usersApiFunction: resourceName(s, "users-api"),
+    webMarkFunction: resourceName(s, "web-mark"),
     // API の起点の関数（apps/api/src/entries/api-fn.ts）
     apiFunction: resourceName(s, "api-fn"),
     api: resourceName(s, "api"),
@@ -81,26 +79,38 @@ export function appResourceNames(s: Naming) {
     githubAppClientSecret: secretName(s, "github-app-client-secret"),
     githubAppPrivateKey: secretName(s, "github-app-private-key"),
     githubIdpFunction: resourceName(s, "github-idp"),
+    // クラウドの 1 時間の証明の発行者の公開の端点の関数（apps/api/src/entries/cloud-oidc-fn.ts）
+    cloudOidcFunction: resourceName(s, "cloud-oidc"),
     // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
     notifyFunction: resourceName(s, "notify-fn"),
+    // まとめて受け取る通知先へ、待たせた通知を送る関数とスケジュール
+    notifyDigestFunction: resourceName(s, "notify-digest"),
+    notifyDigestSchedule: resourceName(s, "notify-digest"),
     webPushPrivateKey: secretName(s, "web-push-private-key"),
     notifySecretPrefix: secretName(s, "notify"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
     machineApiFunction: resourceName(s, "machine-api"),
+    // PC から転送の値を受ける関数（#1505）。暗号化だけができ、経路は値の受け取りだけ
+    secretIntakeFunction: resourceName(s, "secret-intake"),
     machineSocketApi: resourceName(s, "machine-socket"),
     machineSocketFunction: resourceName(s, "machine-socket"),
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
     // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
     machineSocketStage: resourceName(s, "ws"),
+    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表。
+    // 中継のステージの名前は machineSocketStage と同じにし、権限の境界の接続の管理の許可に収める
+    editorRelayApi: resourceName(s, "editor-relay"),
+    editorRelayFunction: resourceName(s, "editor-relay"),
+    editorTable: resourceName(s, "editor-tickets"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
+    // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
+    migrateFunction: resourceName(s, "row-migrate"),
+    // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）
+    saasMigrateSchedule: resourceName(s, "saas-migrate"),
+    censusFunction: resourceName(s, "row-census"),
     vpc: resourceName(s, "vpc"),
-    taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
-    runnerCluster: resourceName(s, "runner"),
-    runnerLogGroup: resourceName(s, "runner"),
-    // #6 が作るランナーのイメージのリポジトリの名前の形。タスクの実行の役割はこの形のリポジトリだけを引ける
-    imageRepositories: `${s.prefix}-${s.environment}-*`,
     progressDb: resourceName(s, "progress-db"),
     progressDbAdminSecret: secretName(s, "progress-db-admin"),
     dbPrepFunction: resourceName(s, "db-prep"),
@@ -132,9 +142,14 @@ export function pipelineResourceNames(s: Naming) {
     pipeline: resourceName(s, "pipeline"),
     prepareProject: resourceName(s, "prepare"),
     deployProject: resourceName(s, "deploy"),
+    // セッションのイメージの段のプロジェクト（CPU ごとの組み立てと、まとめて置く Publish）
+    imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish") },
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
+    // 失敗が続いたときに「反映が止まっている」を送る関数（deploy-stall.ts）
+    stalledFunction: resourceName(s, "pipeline-stalled"),
     settingsParameter: settingsParameterName(s),
+    checkRole: resourceName(s, "check"),
   };
 }
 
@@ -181,14 +196,23 @@ export function cdkRoleArn(
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
 }
 
-// nd ランタイムの配布物の置き場の名前（画面の配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
 // 事前条件: sha256Hex は 12 字以上の 16 進
-export function ndRuntimeDownloadName(sha256Hex: string): string {
+function downloadName(stem: string, extension: string, sha256Hex: string): string {
   if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
-  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
+  return `downloads/${stem}-${sha256Hex.slice(0, 12)}.${extension}`;
 }
 
-// 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる
+// nd ランタイムの配布物
+export const ndRuntimeDownloadName = (sha256Hex: string): string => downloadName("nd-runtime", "mjs", sha256Hex);
+
+// nd ランタイムのコンテナの部分の配布物（#1765）。nd ランタイムの本体が、署名したマニフェストの SHA-256 から同じ名前を作る
+export const ndRuntimeContainerDownloadName = (sha256Hex: string): string => `downloads/${runtimeContainerFileName(sha256Hex)}`;
+
+// 登録のコマンドが取るスクリプト nd-setup.sh（#1718）
+export const ndSetupDownloadName = (sha256Hex: string): string => downloadName("nd-setup", "sh", sha256Hex);
+
+// 利用者プールのドメインの URL。フロントの設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {
   return `https://${appResourceNames(s).loginDomain}.auth.${region}.amazoncognito.com`;
 }

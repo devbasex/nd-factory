@@ -1,0 +1,263 @@
+{
+  "operation": "settings_backups.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "stopped",
+          "written_at": "2026-01-01T00:00:00.000Z"
+        },
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "files": [
+          {
+            "file": "ndf_user",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "account",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "teams",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "projects",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "secrets",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          }
+        ],
+        "differences": [
+          {
+            "file": "ndf_user",
+            "index": 0,
+            "key": "run.repairs",
+            "current": null,
+            "current_withheld": false,
+            "backup": "3"
+          },
+          {
+            "file": "account",
+            "index": 0,
+            "current": [
+              {
+                "key": "language",
+                "value": "en"
+              }
+            ],
+            "backup": {
+              "key": "language",
+              "value": "ja"
+            }
+          },
+          {
+            "file": "teams",
+            "index": 0,
+            "current": null,
+            "current_withheld": false,
+            "backup": {
+              "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "name": "acme-sales"
+            }
+          },
+          {
+            "file": "projects",
+            "index": 0,
+            "current": null,
+            "current_withheld": false,
+            "backup": {
+              "name": "acme-web",
+              "repositories": [
+                {
+                  "github_id": 2001,
+                  "github_repo": "acme/web",
+                  "primary": true
+                }
+              ]
+            },
+            "team_to_confirm": {
+              "backup_team": "acme-sales",
+              "team_id": null
+            }
+          }
+        ],
+        "secrets": [
+          {
+            "index": 0,
+            "name": "NPM_TOKEN",
+            "kind": "env",
+            "delivery": "ask",
+            "holder": "user",
+            "holder_name": null,
+            "projects": [
+              "acme-web"
+            ],
+            "registered": false
+          }
+        ],
+        "refused": []
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "pending",
+          "written_at": null
+        },
+        "commit": null,
+        "files": [
+          {
+            "file": "ndf_user",
+            "state": "missing"
+          },
+          {
+            "file": "account",
+            "state": "missing"
+          },
+          {
+            "file": "teams",
+            "state": "missing"
+          },
+          {
+            "file": "projects",
+            "state": "missing"
+          },
+          {
+            "file": "secrets",
+            "state": "missing"
+          }
+        ],
+        "differences": [],
+        "secrets": [],
+        "refused": []
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "backup": {
+          "state": "written",
+          "written_at": "2026-01-02T00:00:00.000Z"
+        },
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "files": [
+          {
+            "file": "ndf_user",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "account",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "teams",
+            "state": "refused",
+            "reason": "not_json"
+          },
+          {
+            "file": "projects",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          },
+          {
+            "file": "secrets",
+            "state": "read",
+            "server_id": "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b",
+            "written_at": "2026-01-02T00:00:00.000Z"
+          }
+        ],
+        "differences": [
+          {
+            "file": "ndf_user",
+            "index": 0,
+            "key": "notify.slack_channel",
+            "current": null,
+            "current_withheld": true,
+            "backup": "\"dev\""
+          }
+        ],
+        "secrets": [],
+        "refused": [
+          {
+            "file": "ndf_user",
+            "index": 1,
+            "reason": "secret_like",
+            "key": null
+          },
+          {
+            "file": "ndf_user",
+            "index": 2,
+            "reason": "ndf_setting_not_allowed",
+            "key": "example.unknown"
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "documents_unreadable"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

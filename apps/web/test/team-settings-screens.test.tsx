@@ -18,7 +18,7 @@ const item = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal[0]!.i
 const items = (doc: unknown) => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const USAGE = item(usageDoc);
 const TEAM_ID = USAGE["team_id"] as string;
-// 形の外の秘密の値。結果の形が持たないので、画面のどこにも出ない
+// 形の外の秘密の値。結果の形が持たないので、フロントのどこにも出ない
 const SECRET = "example-model-key-value";
 const RECORDS = items(recordsDoc);
 const roleRecords = (role: "owner" | "member") => ((auditDoc as Doc).byRole![role][0] as { items: Row[] }).items;
@@ -117,7 +117,6 @@ const ready = (host: HTMLElement) =>
   });
 const section = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-section="${name}"]`)!;
 const dialog = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="dialog"]');
-const dialogButton = (host: HTMLElement, name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
 const inputLabeled = (root: HTMLElement, label: string) => {
   const target = [...root.querySelectorAll("label")].find((l) => l.textContent === label);
   return target === undefined ? null : root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${CSS.escape(target.htmlFor)}`);
@@ -153,16 +152,15 @@ describe("利用量と上限（R9）", () => {
     expect(issues[0]!.textContent).toContain("$1.80");
   });
 
-  it("上限額を使った額より小さくすると、確認のダイアログで止め、確定したときだけ保存する", async () => {
+  it("上限額を使った額より小さくすると、確認のダイアログを出さずに、始められなくなることを欄の下に書いて保存する（#1546）", async () => {
     const { host, named } = screen(UsageScreen as Screen, handlerOf());
     await ready(host);
+    const below = "サービスが費用を払う実行を、今月はこの後始められなくなります";
+    expect(section(host, "cap").textContent).not.toContain(below);
     type(inputLabeled(section(host, "cap"), "月間上限額"), "100");
+    expect(section(host, "cap").querySelector('[data-part="cap-below"]')?.textContent).toContain(below);
     click(buttonNamed(host, "上限額を保存する"));
-    expect(dialog(host)?.textContent).toContain("サービスが費用を払う実行を、今月はこの後始められなくなります");
-    click(dialogButton(host, "キャンセル"));
-    expect(named("spend_caps.update")).toHaveLength(0);
-    click(buttonNamed(host, "上限額を保存する"));
-    click(dialogButton(host, "保存する"));
+    expect(dialog(host)).toBeNull();
     await until(() => expect(named("spend_caps.update")).toHaveLength(1));
     expect(named("spend_caps.update")[0]!.item).toEqual({ team_id: TEAM_ID, version: USAGE["version"], amount: 10_000 });
   });

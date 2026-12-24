@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { inference, ISSUE_STEP, ISSUE_TITLE_MAX, overwriteRow, place, reasonCode, type RowKey, sha256Hex, STOP_TEXT_MAX, versionlessRow } from "./common.ts";
+import { ISSUE_STEP, ISSUE_TITLE_MAX, overwriteRow, reasonCode, type RowKey, sha256Hex, STOP_TEXT_MAX, versionlessRow } from "./common.ts";
 
 // db-sprints の行。スプリントとレーンは廃止し（#632）、サービスはこの表を読み書きしない。
 // 表と保存済みの行は消さないので、行の形だけを残す。データを読むか移すか消すときに、この形で読む（docs/nd-factory/detail/database.md の「使わなくなったテーブル」）
@@ -29,9 +29,8 @@ export const sprintRow = overwriteRow(1, {
   team_id: idOf("team"),
   title: z.string().min(1).max(200),
   issues: z.array(githubIssueRef).min(1).max(SPRINT_ISSUES_MAX),
-  place,
-  // 手元のマシンでは、サービスが推論の手段を持たない（マシンの Claude のログインを使う）ので null
-  inference: inference.nullable(),
+  // 廃した推論の列（#1226）。サービスは書かず、保存済みの行の値（前の版が書いた値か null）をそのまま読む
+  inference: z.string().min(1).nullable(),
   state: sprintState,
   // 始めた利用者。委任なら委任した人
   started_by: idOf("usr"),
@@ -85,7 +84,6 @@ export const laneRow = overwriteRow(1, {
   repo_id: idOf("repo"),
   repository: githubRepo,
   after: z.array(idOf("lane")).max(SPRINT_ISSUES_MAX),
-  place,
   machine_id: idOf("mch"),
   // マシンの持ち主（始めた人）
   owner_id: idOf("usr"),

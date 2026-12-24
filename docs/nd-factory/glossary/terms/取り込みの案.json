@@ -1,0 +1,7 @@
+{
+  "term": "取り込みの案",
+  "identifier": "import plan",
+  "context": "project",
+  "meaning": "設定の控えから選んだ項目を、本人が確定するための設定の案。どのセッションにも結ばず、控えの値のまま確定する。人が選べるのは、作るプロジェクトのチームだけである",
+  "source": "docs/nd-factory/detail/settings-backup.md"
+}

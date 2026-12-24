@@ -6,9 +6,10 @@ import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { WITHDRAW } from "../../offline/conversation.ts";
+import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
-import type { Draft } from "../../offline/outbox.ts";
+import type { Draft, HeldCheck } from "../../offline/outbox.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
@@ -16,10 +17,10 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import { handleAuthReply, type MemoryHold } from "./read.ts";
 
-// 画面の書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
+// フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
 // 操作の 3 つの区分に従って送る列・確定待ち・直の送信へ分ける。直の送信の結果は、確定した・確定していない・
 // 確定したか分からないの 3 つに分け、分からないときは同じアイテムと同じ冪等キーで送り直す。
-// 確定したか分からない送信は、初回の送信の前に記録を作り、画面を離れても引き継ぐ
+// 確定したか分からない送信は、初回の送信の前に記録を作り、ページを離れても引き継ぐ
 
 // 送り直しの回数の上限
 /** @internal */
@@ -115,7 +116,7 @@ export function deniedProjectOf(
 }
 
 // 同じキーの送り直しの応答が「未適用の終了」（アイテムの 409 で、理由が in_progress でない）か。
-// 判定はここ 1 か所に置き、judgeReread と画面の確定のボタンの判定はこれだけを使う
+// 判定はここ 1 か所に置き、judgeReread とフロントの確定のボタンの判定はこれだけを使う
 /** @internal */
 export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
   return (
@@ -134,6 +135,9 @@ export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
 export type RereadRow = "changed" | "not_confirmed" | "in_progress" | "unknown";
 
 type Row = Record<string, unknown>;
+type BuiltItem = { item: Row; idempotencyKey: string | null; localId: string };
+// 送る列に置く件の対象の ID。操作が決めた欄、無ければプロジェクトのほかの欄、それも無ければプロジェクト
+const targetIdOf = (def: OperationDef, ids: SubmitContext["ids"]): string => ids[def.targetId ?? ""] ?? Object.entries(ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ids[PROJECT_FIELD] ?? "";
 type RereadRule = {
   // 読み直す操作。frame は枠のクライアントで読む
   read: string;
@@ -143,6 +147,10 @@ type RereadRule = {
   changed: (after: unknown, sent: Row) => boolean;
   // 対象が操作の前のまま
   untouched: (after: unknown, sent: Row) => boolean;
+  // 対象が、送った中身のとおりに自分の操作で変わっている（届いたと見てよい）。確定のアイテムを返し、そう言えなければ null
+  delivered?: (after: unknown, sent: Row, selfName: string | null) => Row | null;
+  // 読み直して分かったことを、保留の件の一覧に出す形にする。読めなければ after は undefined
+  checkedOf?: (after: unknown) => HeldCheck;
 };
 
 const asRow = (value: unknown): Row | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : null);
@@ -158,10 +166,43 @@ const byState = (before: string, after: readonly string[]) => ({
   changed: (value: unknown) => after.includes(stateOf(value) as string),
   untouched: (value: unknown, sent: Row) => stateOf(value) === before && sameVersion(value, sent),
 });
-const ANSWERED = byState("waiting", ["answered"]);
+// 取り下げられた依頼も、送った回答の前の状態から変わっている
+const ANSWERED = byState("waiting", ["answered", "canceled"]);
+
+// 承認の依頼の答え（approvals.get の answer）
+const answerOf = (after: unknown): HeldCheck["answer"] => {
+  const a = asRow(asRow(after)?.["answer"]);
+  if (a === null || typeof a["word"] !== "string" || typeof a["answered_by_name"] !== "string" || typeof a["answered_at"] !== "string") return null;
+  const text = (v: unknown) => (typeof v === "string" ? v : null);
+  return { word: a["word"], option: text(a["option"]), reason: text(a["reason"]), step: typeof a["step"] === "number" ? a["step"] : null, answered_by_name: a["answered_by_name"], answered_at: a["answered_at"] };
+};
+
+// 答え済みで、答えた人が自分で、回答の種類・選択肢・手順の番号・理由が送った中身と同じなら届いたとする。
+// 自分の名前を読めなければ、届いたと言えない
+function answerDelivered(after: unknown, sent: Row, selfName: string | null): Row | null {
+  const answer = answerOf(after);
+  if (stateOf(after) !== "answered" || answer === null || selfName === null) return null;
+  const same =
+    answer.answered_by_name === selfName &&
+    answer.word === sent["answer"] &&
+    answer.option === (sent["option"] ?? null) &&
+    answer.step === (sent["step"] ?? null) &&
+    answer.reason === (sent["reason"] ?? null);
+  return same ? pick("approval_id", "state", "version")(asRow(after)!) : null;
+}
+
+const CHECKED_STATES: Readonly<Record<string, HeldCheck["state"]>> = { answered: "answered", canceled: "withdrawn", waiting: "waiting" };
+
+function approvalChecked(after: unknown): HeldCheck {
+  const row = asRow(after);
+  const title = typeof row?.["title"] === "string" ? row["title"] : null;
+  const state = CHECKED_STATES[stateOf(after) as string] ?? "unreadable";
+  return { state, title, answer: state === "answered" ? answerOf(after) : null };
+}
+
 // 表に無い操作は判断できない
 const REREAD: Readonly<Record<string, RereadRule>> = {
-  "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED },
+  "approvals.answer": { read: "approvals.get", via: "route", itemOf: pick("approval_id"), ...ANSWERED, delivered: answerDelivered, checkedOf: approvalChecked },
   "project_transfers.create": {
     read: "projects.get",
     via: "route",
@@ -179,6 +220,9 @@ const REREAD: Readonly<Record<string, RereadRule>> = {
   },
 };
 
+/** 結果の分からない記録を、確かめ直して読み直せる操作か。保留の件の確かめ直し（held-recheck.ts）が引く */
+export const rereadOf = (op: string): Pick<RereadRule, "read" | "via"> | undefined => REREAD[op];
+
 /** @internal */
 export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | null, after: unknown): RereadRow {
   const rule = REREAD[op];
@@ -188,8 +232,8 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
   return "unknown";
 }
 
-// 判断できないときに、画面で確かめる場所
-const CHECK_AT: Readonly<Record<string, RouteId>> = { "model_keys.create": "R9", "projects.archive": "R9" };
+// 判断できないときに、フロントで確かめる場所
+const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R9" };
 
 // ---- 待ち ----
 
@@ -202,7 +246,7 @@ export function resendWaitMs(attempt: number, reply: ApiReply, wallNow: number):
   return Math.min(RESEND_BASE_MS * 2 ** Math.max(0, attempt - 1), RESEND_MAX_MS);
 }
 
-// 待ち終えたら真、画面を離れて止めたら偽
+// 待ち終えたら真、ページを離れて止めたら偽
 const sleepFor = (ms: number, signal?: AbortSignal): Promise<boolean> =>
   new Promise((resolve) => {
     if (signal?.aborted === true) return resolve(false);
@@ -237,13 +281,15 @@ export type UnconfirmedWrite = {
   sentAt: number | null;
   sentPerf: number | null;
   lastReply: DirectVerdict | null;
+  // 確かめ直して対象から読めたこと。保留の件の一覧に出す
+  checked?: HeldCheck;
 };
 
 // 端末のデータを使えるときの記録の置き場（#12 の保留の件として暗号化して置く）。同じ利用者・操作・対象の記録の
 // 確認と登録は、保留の件を書く排他ロックの中で 1 つのトランザクションで行う。anew は新しいキーで始め直す件で、
 // 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない。
 // denied は残った件のプロジェクトを今の権限で見られない（中身を返さない）。
-// 端末側の実装は offline/direct-records.ts で、画面は ScreenIo.device.records をそのまま渡す
+// 端末側の実装は offline/direct-records.ts で、フロントは ScreenIo.device.records をそのまま渡す
 export type DirectRecords = {
   claim(
     write: UnconfirmedWrite,
@@ -272,7 +318,7 @@ export type UnconfirmedStore = {
   settle(claim: Claim): Promise<void>;
   // 照合の値を持たない冪等キーつきの操作の通常の確定を出さない間は真
   blinded(): boolean;
-  // 画面を離れた。端末のデータベースの記録は残し、このタブのロックを放す
+  // ページを離れた。端末のデータベースの記録は残し、このタブのロックを放す
   leave(): Promise<void>;
 };
 
@@ -284,17 +330,11 @@ export type UnconfirmedStoreDeps = {
   wallNow: () => number;
   // 記録をメモリにだけ持つ間、タブを離れる前にブラウザーの確認を出す
   unload?: Pick<Window, "addEventListener" | "removeEventListener">;
+  // 記録をメモリにだけ持つ間、新しい版への切り替えを止める。返す関数で放す
+  hold?: () => () => void;
 };
 
 type Mark = { n: string; until: number };
-
-const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-// ロックの名前は、利用者の ID・操作の名前・対象の ID の SHA-256。推し量れない値で中身を持たない
-async function lockNameOf(write: Pick<UnconfirmedWrite, "userId" | "operation" | "target">): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify([write.userId, write.operation, write.target]));
-  return `nd-direct-${hex(await crypto.subtle.digest("SHA-256", data))}`;
-}
 
 export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStore {
   // 印の乱数。横断の部品の鍵（時刻と乱数だけの UUID）を使う
@@ -326,12 +366,18 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
   const memoryCount = () => (d.records === null ? [...slots.values()].reduce((n, s) => n + s.writes.size, 0) : 0);
   const onUnload = (event: Event) => event.preventDefault();
   let guarding = false;
+  let letGo: (() => void) | undefined;
   const guardUnload = () => {
     const want = memoryCount() > 0;
-    if (want === guarding || d.unload === undefined) return;
+    if (want === guarding) return;
     guarding = want;
-    if (want) d.unload.addEventListener("beforeunload", onUnload);
-    else d.unload.removeEventListener("beforeunload", onUnload);
+    if (want) {
+      letGo = d.hold?.();
+      d.unload?.addEventListener("beforeunload", onUnload);
+    } else {
+      letGo?.();
+      d.unload?.removeEventListener("beforeunload", onUnload);
+    }
   };
 
   // 排他ロックを ifAvailable で取り、放すまで持ち続ける。取れなければ null
@@ -442,13 +488,13 @@ export type WriteOutcome =
   | { kind: "pending" }
   | { kind: "offline" }
   | { kind: "aborted" }
-  // 組んだアイテムが形に外れたか、照合の値がそろわない。画面の誤りなので共通のエラーを出す
+  // 組んだアイテムが形に外れたか、照合の値がそろわない。フロントの誤りなので共通のエラーを出す
   | { kind: "failed" }
   // 別のタブが同じ操作の結果を確かめている
   | { kind: "busy" }
   // 同じ操作と対象に残った件がある。新しく組まず、残った件の「確かめ直す」を主の操作にする
   | { kind: "resume"; pending: UnconfirmedWrite }
-  // 照合できない間に、画面が確かめても送ってよいと決められなかった。聞いてから startAnew で送る
+  // 照合できない間に、フロントが確かめても送ってよいと決められなかった。聞いてから startAnew で送る
   | { kind: "ask"; ask: PressAsk };
 
 // 照合できない間の押下で、人に聞く中身（press-check.ts）。found は同じ名前や宛先のものがある、unreadable は一覧を読み直せない、
@@ -461,8 +507,8 @@ export type PressAsk =
 export type SubmitContext = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
-  // 確定を押した時点に画面が表示していた照合の値
-  check?: Record<string, string | number>;
+  // 確定を押した時点にフロントが表示していた照合の値
+  check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
   // 送り直しを始めた（「確定を確かめています」を出し、確定のボタンを押せなくする）
@@ -487,7 +533,7 @@ export type WriterOptions = {
   frame?: RouteClient<"frame">;
   ops?: readonly OperationDef[];
   perfNow?: () => number;
-  // 画面を離れたら待ちと送り直しを止める
+  // ページを離れたら待ちと送り直しを止める
   signal?: AbortSignal;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<boolean>;
 };
@@ -509,6 +555,47 @@ const idsOfTarget = (target: string): Record<string, string> => {
 // 残った件のプロジェクトを見られない。送らずに、サーバーが見られない対象に返すのと同じ理由を出す
 const DENIED: WriteOutcome = { kind: "rejected", status: 404, reason: "not_found", retryAfter: null };
 
+// 送る前の記録。秘密の入力を持つ操作は、項目と入力を残さず、状態だけを読み直す
+function unsentWrite(owner: SessionOwner, def: OperationDef, built: BuiltItem, input: unknown, ids: SubmitContext["ids"], routeProjectId: string | null): UnconfirmedWrite {
+  const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : routeProjectId;
+  const withBody = built.idempotencyKey !== null && !def.secretInput;
+  return {
+    id: built.localId,
+    operation: def.name,
+    userId: owner.userId,
+    target: targetOf(ids),
+    projectId,
+    item: def.secretInput ? null : built.item,
+    input: def.secretInput ? null : input,
+    idempotencyKey: built.idempotencyKey,
+    resend: withBody ? "with_body" : "state_only",
+    phase: "sending",
+    sentAt: null,
+    sentPerf: null,
+    lastReply: null,
+  };
+}
+
+// 記録を登録できなかったときの結果
+function unclaimedOutcome(got: Exclude<ClaimResult, { kind: "claimed" }>): WriteOutcome {
+  switch (got.kind) {
+    case "busy":
+      return { kind: "busy" };
+    case "session":
+      return { kind: "aborted" };
+    case "denied":
+      return DENIED;
+    case "existing":
+      return { kind: "resume", pending: got.pending };
+  }
+}
+
+// 送った時刻。応答の Date を読めなければ、送る前に読んだ API の時刻（読んでいなければ null）
+function sentAtOf(reply: Exclude<ApiReply, { kind: "aborted" }>, apiNow: number | null): number | null {
+  const date = reply.kind === "response" && reply.date !== null ? Date.parse(reply.date) : Number.NaN;
+  return Number.isNaN(date) ? apiNow : date;
+}
+
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
   const call = callerOf(client);
@@ -518,10 +605,10 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   const sleep = options.sleep ?? sleepFor;
   const { store, signal } = options;
   const left = () => signal?.aborted === true;
-  // 画面を離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
+  // ページを離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
   const away = async (owner: SessionOwner) => left() || !(await io.auth.isCurrent(owner));
 
-  // 送り始めたセッションのままのときだけ、結果を画面へ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
+  // 送り始めたセッションのままのときだけ、結果をフロントへ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
   async function forSession(run: (owner: SessionOwner) => Promise<WriteOutcome>): Promise<WriteOutcome> {
     const owner = io.auth.current();
     if (owner === null) return { kind: "aborted" };
@@ -588,11 +675,22 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const stopped: UnconfirmedWrite = { ...pending, phase: "stopped" };
     await store.update(claim, stopped);
     const state = (await away(owner)) ? undefined : await reread(stopped, sent);
+    const rule = REREAD[stopped.operation];
+    // 対象が送った中身のとおりに変わっていれば、届いたとして記録を消す（応答だけを失った送信を失敗に見せない）
+    const done = state === undefined ? null : (rule?.delivered?.(state, sent, io.selfName?.() ?? null) ?? null);
+    if (done !== null) {
+      await store.settle(claim);
+      return { kind: "confirmed", item: done };
+    }
     const row = judgeReread(stopped.operation, sent, stopped.lastReply, state);
     // 未適用の終了と分かった件は記録を消す。次の押下で新しいキーを作れる
     if (row === "not_confirmed") await store.settle(claim);
+    // 残す件には、読み直して分かったこと（別の回答・取り下げ・まだ待っている）を添えて、保留の件の一覧に出す
+    const checked = row === "not_confirmed" || rule?.checkedOf === undefined ? undefined : rule.checkedOf(state);
+    const left: UnconfirmedWrite = checked === undefined ? stopped : { ...stopped, checked };
+    if (checked !== undefined) await store.update(claim, left);
     const checkAt = row === "unknown" ? CHECK_AT[stopped.operation] : undefined;
-    return { kind: "unconfirmed", row, state, pending: stopped, ...(checkAt === undefined ? {} : { checkAt }) };
+    return { kind: "unconfirmed", row, state, pending: left, ...(checkAt === undefined ? {} : { checkAt }) };
   }
 
   const confirmed = (def: OperationDef, verdict: Extract<DirectVerdict, { kind: "confirmed" }>, resent: boolean): WriteOutcome => {
@@ -644,33 +742,14 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   async function direct(
     owner: SessionOwner,
     def: OperationDef,
-    built: { item: Row; idempotencyKey: string | null; localId: string },
+    built: BuiltItem,
     input: unknown,
     ctx: SubmitContext,
     anew: boolean,
   ): Promise<WriteOutcome> {
-    const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : (options.routeProjectId ?? null);
-    const withBody = built.idempotencyKey !== null && !def.secretInput;
-    const pending: UnconfirmedWrite = {
-      id: built.localId,
-      operation: def.name,
-      userId: owner.userId,
-      target: targetOf(ctx.ids),
-      projectId,
-      item: def.secretInput ? null : built.item,
-      input: def.secretInput ? null : input,
-      idempotencyKey: built.idempotencyKey,
-      resend: withBody ? "with_body" : "state_only",
-      phase: "sending",
-      sentAt: null,
-      sentPerf: null,
-      lastReply: null,
-    };
+    const pending = unsentWrite(owner, def, built, input, ctx.ids, options.routeProjectId ?? null);
     const got = await store.claim(pending, { anew });
-    if (got.kind === "busy") return { kind: "busy" } as const;
-    if (got.kind === "session") return { kind: "aborted" } as const;
-    if (got.kind === "denied") return DENIED;
-    if (got.kind === "existing") return { kind: "resume", pending: got.pending } as const;
+    if (got.kind !== "claimed") return unclaimedOutcome(got);
     const { claim } = got;
 
     const ticket = io.device === null ? null : await io.device.begin();
@@ -682,13 +761,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       return { kind: "aborted" } as const;
     }
     const verdict = classifyDirect(reply, false);
-    const date = reply.kind === "response" && reply.date !== null ? Date.parse(reply.date) : Number.NaN;
-    const current: UnconfirmedWrite = {
-      ...pending,
-      sentAt: Number.isNaN(date) ? (time?.apiNow ?? null) : date,
-      sentPerf,
-      lastReply: verdict,
-    };
+    const current: UnconfirmedWrite = { ...pending, sentAt: sentAtOf(reply, time?.apiNow ?? null), sentPerf, lastReply: verdict };
     if (verdict.kind === "confirmed") {
       await store.settle(claim);
       return confirmed(def, verdict, false);
@@ -726,6 +799,27 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     }
   }
 
+  // 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
+  async function pressQueued(device: NonNullable<ScreenIo["device"]>, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
+    const { name } = def;
+    if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
+    const draft: Draft = {
+      operation: name,
+      targetId: targetIdOf(def, ctx.ids),
+      projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
+      input: values,
+      ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
+      ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
+      item: built.item,
+      localId: built.localId,
+      idempotencyKey: built.idempotencyKey,
+    };
+    const answerTag = await device.press(draft);
+    // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+    if (answerTag === null) return { kind: "failed" };
+    return queued ? { kind: "queued", answerTag } : { kind: "pending" };
+  }
+
   async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
     const def = ops.find((o) => o.name === name);
     if (def === undefined) return { kind: "failed" };
@@ -738,32 +832,14 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const built = buildItem({ operation: name, fields: values, ids: ctx.ids, check: ctx.check }, { clock: io.clock, ops });
     if (!built.ok) return { kind: "failed" };
 
-    // 照合の値を持たない冪等キーつきの操作は、照合できない間は画面が確かめ、送ってよいと決められなければ聞く
+    // 照合の値を持たない冪等キーつきの操作は、照合できない間はフロントが確かめ、送ってよいと決められなければ聞く
     const noCheck = ctx.check?.["version"] === undefined;
     if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) {
       const ask = await pressAsk(name, built.item);
       if (ask !== null) return { kind: "ask", ask };
     }
 
-    if (queueable) {
-      if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
-      const targetId = ctx.ids[def.targetId ?? ""] ?? Object.entries(ctx.ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ctx.ids[PROJECT_FIELD] ?? "";
-      const draft: Draft = {
-        operation: name,
-        targetId,
-        projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
-        input: values,
-        ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
-        ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
-        item: built.item,
-        localId: built.localId,
-        idempotencyKey: built.idempotencyKey,
-      };
-      const answerTag = await device.press(draft);
-      // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
-      if (answerTag === null) return { kind: "failed" };
-      return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
-    }
+    if (queueable) return pressQueued(device, def, cls.class === "queued", built, values, ctx);
     return forSession((owner) => direct(owner, def, built, values, ctx, anew));
   }
 

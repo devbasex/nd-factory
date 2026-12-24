@@ -109,7 +109,7 @@ describe("ExternalLinkDialog", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const onClose = vi.fn();
     const href = "https://example.com/a?b=1#c";
-    const { host } = render(<ExternalLinkDialog href={href} onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href={href} onAllow={null} onClose={onClose} />);
     expect(host.textContent).toContain(href);
     expect(open).not.toHaveBeenCalled();
     click(buttonNamed(host, "開く"));
@@ -120,7 +120,7 @@ describe("ExternalLinkDialog", () => {
   it("「やめる」では開かない", () => {
     const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
     const onClose = vi.fn();
-    const { host } = render(<ExternalLinkDialog href="https://example.com/" onClose={onClose} />);
+    const { host } = render(<ExternalLinkDialog href="https://example.com/" onAllow={null} onClose={onClose} />);
     click(buttonNamed(host, "キャンセル"));
     expect(open).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
     expect(host.querySelector('a[href^="https://example.com"]')).toBeNull();
     const trigger = buttonNamed(host, "外");
     expect(trigger).toBeDefined();
-    // 手元のホストは文字だけ、画面の中は Link
+    // 手元のホストは文字だけ、フロントの中は Link
     expect(buttonNamed(host, "手元")).toBeUndefined();
     expect(host.querySelector('a[href="/approvals"]')).not.toBeNull();
     click(trigger);
@@ -152,7 +152,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
 
 const base = { key: "k", at: null, source: SOURCE };
 const human = (text: string, images: readonly ImageRef[] = []): DisplayUnit => ({ ...base, kind: "human", text, images });
-const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", model: null, blocks });
+const assistant = (...blocks: AssistantBlock[]): DisplayUnit => ({ ...base, kind: "assistant", lastAt: null, model: null, blocks });
 const textResult = (text: string, isError = false): ToolResult => ({ isError, parts: [{ type: "text", text }] });
 const toolUse = (name: string, input: unknown, result: ToolResult | null = null, resultAgentId: string | null = null): AssistantBlock => ({
   type: "tool_use",
@@ -182,11 +182,76 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong, a, .nd-unit-body button")).toBeNull();
   });
 
-  it("画面から送った文は「画面から送った文」を添え、端末で打った文には添えない", () => {
+  it("フロントから送った文は「フロントから送信したメッセージ」を添え、端末で打った文には添えない", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
-    expect(host.textContent).toContain("画面から送信したメッセージ");
+    expect(host.textContent).toContain("フロントから送信したメッセージ");
     expect(host.querySelector(".nd-plain")?.textContent).toBe("見本: 送った文");
-    expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
+    expect(view(human("見本: 打った文")).host.textContent).not.toContain("フロントから送信したメッセージ");
+  });
+
+  it("nd-factory の仕組みが組んだ文は、人の見出しでなく、ボタンからの依頼と押した人を添える（#1085）", () => {
+    const { host } = view({ ...base, kind: "human", text: "見本: 止まっています", images: [], agent: { origin: "ask_conversation", by: "ops" } });
+    expect(host.textContent).not.toContain("フロントから送信したメッセージ");
+    expect(host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼: 「会話に対処を頼む」から送った決まった文（人が書いた文ではありません）・ops の操作で送りました");
+    expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
+  });
+
+  it("別のセッションから届いた文は、人の文とも仕組みが組んだ文とも違う見出しにし、送り元の番号を出す（#1983）", () => {
+    const heading = (agent: object) => view({ ...base, kind: "human", text: "見本: 頼んだ文", images: [], agent } as DisplayUnit).host.querySelector(".nd-note")?.textContent;
+    const received = heading({ origin: "session_message", by: null, session: 12 });
+    expect(received).toContain("別のセッションから届いた依頼: S12");
+    expect(received).not.toContain("フロントから送信したメッセージ");
+    expect(received).not.toContain("nd-factory からの依頼");
+    expect(heading({ origin: "session_message", by: null })).toContain("別のセッションから届いた依頼");
+  });
+
+  const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
+    view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
+
+  it.each([
+    ["done", "✓ バックグラウンドの作業が終わりました: 見本の作業"],
+    ["failed", "✕ バックグラウンドの作業が失敗しました: 見本の作業"],
+    ["stopped", "■ バックグラウンドの作業が止まりました: 見本の作業"],
+    ["progress", "○ バックグラウンドの作業の途中の知らせ: 見本の作業"],
+  ] as const)("裏の作業の行（%s）は、印と文の 1 行で、中身が無ければ開く操作を出さない", (status, expected) => {
+    const host = taskNotice({ status });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe(expected);
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+  });
+
+  it("裏の作業の行の報告は畳み、押すと Markdown で出す。名前が無ければ文だけを出す", () => {
+    const host = taskNotice({ name: "", body: "# 見本の報告\n\n**強い**" });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ✓ バックグラウンドの作業が終わりました");
+    click(buttonNamed(host, "バックグラウンドの作業"));
+    expect(host.querySelector("h2")?.textContent).toBe("見本の報告");
+    expect(host.querySelector("strong")).not.toBeNull();
+  });
+
+  const secretsNotice = (names: string[], missing: string[]) => view({ ...base, kind: "secrets_notice", text: "見本: AI への文", names, missing }).host;
+
+  it("シークレットを渡した知らせは 1 行に畳み、押すと名前だけを出す（#2032）", () => {
+    const host = secretsNotice(["ACME_TOKEN", "ACME_PROD"], []);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ シークレットを受け取りました");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "シークレットを受け取りました"));
+    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["ACME_TOKEN", "ACME_PROD"]);
+    expect(host.textContent).not.toContain("見本: AI への文");
+  });
+
+  it("入れられなかったクラウドの CLI は、押さなくても見える。渡し直しただけでも出す（#2032）", () => {
+    expect(secretsNotice(["AWS_CONFIG_FILE"], ["aws"]).textContent).toContain("aws をインストールできませんでした");
+    const again = secretsNotice([], ["aws", "gcloud"]);
+    expect(again.textContent).toContain("aws・gcloud をインストールできませんでした");
+    expect(again.textContent).not.toContain("シークレットを受け取りました");
+  });
+
+  it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {
+    const { host } = view({ ...base, kind: "relay_prompt", text: "見本: 引継ぎ文書を書き継ぐ" });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ NDF が自動で指示を送りました");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "NDF が自動で指示を送りました"));
+    expect(host.textContent).toContain("見本: 引継ぎ文書を書き継ぐ");
   });
 
   it("人の発言は 40 行を超えたら 40 行と「残り N 行を表示」で畳み、押すと全部を出す", () => {
@@ -230,14 +295,11 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(quiet(assistant({ type: "thinking", text: "" }))).toBe("false");
   });
 
-  it("思考は畳み、開くと pre-wrap の文字を出す。本文が空なら 1 行だけで開く操作が無い", () => {
+  it("思考は畳み、開くと pre-wrap の文字を出す", () => {
     const { host } = view(assistant({ type: "thinking", text: "考え **中**" }));
     expect(host.textContent).not.toContain("考え");
     click(buttonNamed(host, "思考"));
     expect(host.querySelector(".nd-plain")?.textContent).toBe("考え **中**");
-    const empty = view(assistant({ type: "thinking", text: "" })).host;
-    expect(empty.textContent).toContain("思考（中身は記録されていません）");
-    expect(empty.querySelector("button")).toBeNull();
   });
 
   it("ツールの呼び出しは要約の 1 行と結果のバッジで畳み、開くと入力と結果を出す", () => {
@@ -257,6 +319,26 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.textContent).not.toContain("失敗した");
     click(buttonNamed(host, "Bash"));
     expect(host.querySelector('.nd-code[data-error="true"]')).not.toBeNull();
+  });
+
+  const group = (...results: readonly [string, ToolResult | null][]) =>
+    view({ kind: "tool_group", key: "T", at: null, units: results.map(([name, result], i) => ({ ...base, key: `k${i}`, kind: "assistant", lastAt: null, model: null, blocks: [toolUse(name, { command: `見本 ${i}`, file_path: `/見本/${i}` }, result)] })) }).host;
+
+  it("続いたツールの実行は、件数と種類ごとの数（多い順）の 1 行で出し、開くと 1 回ごとの行が出る（#1035）", () => {
+    const ok = textResult("見本: 結果");
+    const host = group(["Read", ok], ["Bash", ok], ["Bash", ok]);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ツールの実行 3 件（Bash 2・Read 1）");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "ツールの実行 3 件"));
+    expect([...host.querySelectorAll(".nd-unit .nd-unit button")].map((button) => button.textContent)).toEqual(["▸ Read: /見本/0", "▸ Bash: 見本 1", "▸ Bash: 見本 2"]);
+    click(buttonNamed(host, "Bash: 見本 1"));
+    expect(host.querySelector(".nd-tool-output")?.textContent).toBe("見本: 結果");
+  });
+
+  it("実行中と失敗を含むまとまりは、閉じたままでもそのことを出す（#1035）", () => {
+    const badges = (host: HTMLElement) => [...host.querySelectorAll(".nd-badge")].map((badge) => [badge.getAttribute("data-tone"), badge.textContent]);
+    expect(badges(group(["Bash", textResult("失敗した", true)], ["Bash", textResult("結果")], ["Read", null]))).toEqual([["running", "▶実行中"], ["failed", "✕失敗 1"]]);
+    expect(badges(group(["Bash", textResult("結果")]))).toEqual([]);
   });
 
   it("Edit は変更前と変更後を 2 つの枠で出す", () => {
@@ -290,8 +372,8 @@ describe("UnitView の種類ごとの描き方", () => {
   });
 
   it("コマンドは 1 行で、出力は畳む", () => {
-    const { host } = view({ ...base, kind: "command", name: "clear", args: "all", output: "出力の文" });
-    expect(host.textContent).toContain("コマンド /clear all");
+    const { host } = view({ ...base, kind: "command", name: "/clear", args: "all", output: "出力の文" });
+    expect(host.textContent).toMatch(/^コマンド \/clear all/);
     expect(host.textContent).not.toContain("出力の文");
     click(buttonNamed(host, "出力"));
     expect(host.querySelector(".nd-code pre")?.textContent).toBe("出力の文");
@@ -310,6 +392,24 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ ...base, kind: "system", level: "warning", text: "注意の文" }).host.querySelector('[data-tone="stopped"]')).not.toBeNull();
   });
 
+  // 現状固定: 中継の切り替わりは要約と同じく区切りと 1 行で、引継ぎの内容は畳む。中身が無ければ畳む操作を出さない（#1264 の構造の直しの前に置く）
+  it("中継の切り替わりは区切りと 1 行で、引継ぎの内容は畳む。要約・引継ぎ・出力が無ければ畳む操作を出さない", () => {
+    const relay = view({ ...base, kind: "relay_switch", handover: "引継ぎの **文**" }).host;
+    expect(relay.querySelector("hr")).not.toBeNull();
+    expect(relay.textContent).toContain("文脈を整理して続けています");
+    expect(relay.querySelector("strong")).toBeNull();
+    click(buttonNamed(relay, "引継ぎの内容"));
+    expect(relay.querySelector("strong")).not.toBeNull();
+    const bare = view({ ...base, kind: "relay_switch", handover: null }).host;
+    expect(bare.querySelector("hr")).not.toBeNull();
+    expect(buttonNamed(bare, "引継ぎの内容")).toBeUndefined();
+    const compact = view({ ...base, kind: "compact", summary: null }).host;
+    expect(compact.querySelector("hr")).not.toBeNull();
+    expect(buttonNamed(compact, "要約")).toBeUndefined();
+    const command = view({ ...base, kind: "command", name: "/clear", args: "", output: null }).host;
+    expect(buttonNamed(command, "出力")).toBeUndefined();
+  });
+
   it("内部の行・読めない行・知らない形の行・区切りを出す", () => {
     const internal = view({ ...base, kind: "internal", count: 3, types: ["queue-operation", "summary"] }).host;
     expect(internal.textContent).toContain("内部の行 3 件");
@@ -325,6 +425,26 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ key: "g", kind: "gap", reason: "missing" }).host.textContent).toContain("この間の会話は PC に残っていません");
     expect(view({ key: "g", kind: "gap", reason: "paused" }).host.textContent).toContain("この間は送るのを止めていました");
     expect(view({ key: "f", kind: "file_switch", rewritten: false }).host.textContent).toContain("切り替わりました");
+  });
+
+  // 現状固定: まとまり（ツールの実行・サブエージェントの会話）の中の単位は、外と同じ読み手で描き、元の行の読み手も渡す
+  it("ツールの実行のまとまりとサブエージェントの会話は、中の単位を同じ描き方で出し、元の行の読み手を渡す", () => {
+    const load = vi.fn().mockResolvedValue(null);
+    const inner = [{ ...human("中の発言"), key: "i0" }];
+    const side = view({ ...base, kind: "sidechain", agentId: "agent-1", units: inner }, { sources: { load } }).host;
+    expect(side.textContent).toContain("サブエージェントの会話（agent-1）");
+    expect(side.textContent).not.toContain("中の発言");
+    click(buttonNamed(side, "サブエージェントの会話"));
+    expect(side.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
+    expect(buttonNamed(side.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? side, "元の行を表示")).toBeDefined();
+    const calls = [{ ...base, key: "t0", kind: "assistant" as const, lastAt: null, model: null, blocks: [toolUse("Read", { file_path: "/見本/0" }, textResult("結果"))] }];
+    const grouped = view({ kind: "tool_group", key: "T", at: null, units: calls }, { sources: { load } }).host;
+    openAll(grouped);
+    expect(buttonNamed(grouped.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? grouped, "元の行を表示")).toBeDefined();
+    const plain = view({ ...base, kind: "sidechain", agentId: "agent-1", units: inner }).host;
+    click(buttonNamed(plain, "サブエージェントの会話"));
+    expect(plain.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
+    expect(buttonNamed(plain, "元の行を表示")).toBeUndefined();
   });
 
   it("知らない type の行は畳んで出し、開くと元の行が読める", () => {
@@ -364,6 +484,20 @@ describe("UnitView の種類ごとの描き方", () => {
     await act(async () => {});
     expect(missing.textContent).toContain("この行はまだ読み込んでいません。以前のメッセージを読み込むと表示できます");
     expect(view(human("c"), { sources: NO_SOURCES }).host.textContent).not.toContain("元の行を表示");
+  });
+
+  it("発言を押すと操作を出す印が切り替わり、中のボタンを押しても切り替わらない。操作の無い単位は印を持たない", () => {
+    const { host } = view(human("a"), { sources: { load: vi.fn().mockResolvedValue([]) } });
+    const unit = host.querySelector<HTMLElement>(".nd-unit")!;
+    expect(unit.dataset["selected"]).toBe("false");
+    click(unit.querySelector(".nd-unit-body"));
+    expect(unit.dataset["selected"]).toBe("true");
+    click(buttonNamed(host, "元の行を表示"));
+    expect(unit.dataset["selected"]).toBe("true");
+    click(unit.querySelector(".nd-unit-body"));
+    expect(unit.dataset["selected"]).toBe("false");
+    const quiet = view({ kind: "file_switch", key: "F", rewritten: false }).host.querySelector<HTMLElement>(".nd-unit")!;
+    expect(quiet.dataset["selected"]).toBeUndefined();
   });
 });
 
@@ -467,7 +601,7 @@ describe("画像", () => {
   it("SVG と描かない種類は読まず、`<img>` も出さない", () => {
     const load = vi.fn();
     const { host } = render(<ImageView image={ref("image/svg+xml")} images={{ load }} />);
-    expect(host.textContent).toContain("画像（image/svg+xml。この画面では表示できません）");
+    expect(host.textContent).toContain("画像（image/svg+xml。フロントでは表示できません）");
     expect(host.querySelector("img, button")).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });

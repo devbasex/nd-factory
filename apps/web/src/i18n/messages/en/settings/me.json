@@ -1,0 +1,52 @@
+{
+  "settings": {
+    "me": {
+      "profile": "General",
+      "noName": "No display name",
+      "logins": "Sign-in methods",
+      "notifications": "Notifications",
+      "notificationsNone": "Get approval requests and more even when the app is closed",
+      "notificationsCount_one": "{{count}} destination",
+      "notificationsCount_other": "{{count}} destinations",
+      "domains": "Allowed domains",
+      "domainsNone": "You confirm the destination every time you open an external link",
+      "domainsCount_one": "{{count}} domain opens without asking",
+      "domainsCount_other": "{{count}} domains open without asking",
+      "browsers": "Chrome on your PC",
+      "browsersNone": "Register a Chrome browser that the AI in your sessions can operate",
+      "browsersCount_one": "{{count}} registered",
+      "browsersCount_other": "{{count}} registered",
+      "delegations": "Personal access tokens",
+      "delegationsCount_one": "{{count}} active personal access token",
+      "delegationsCount_other": "{{count}} active personal access tokens",
+      "teams": "Your teams",
+      "teamsLead": "Create a team, or join one from an invitation link.",
+      "manage": "Manage",
+      "view": "View",
+      "leave": "Leave",
+      "leaveTitle": "Leave the team",
+      "leaveBody": "You will leave {{name}}. You will no longer see the team's projects and sessions. To come back, accept a new invitation. The last owner cannot leave.",
+      "left": "You left the team",
+      "work": "ndf-home",
+      "workNone": "Not registered",
+      "workRegistered": "Registered",
+      "deleteAccount": "Delete account",
+      "deleteAccountValue": "Delete your account and personal data",
+      "deleteLead": "Deleting your account removes the following. This cannot be undone.",
+      "deleteItems": {
+        "profile": "Your display name, language, time zone, and other settings",
+        "logins": "Your sign-in methods and the email addresses they provided ({{labels}})",
+        "teams": "Your memberships in your teams ({{names}})",
+        "noTeams": "Your memberships in your teams (none)",
+        "machines": "Your registered PCs and their conversation records",
+        "others": "Notification targets, allowed domains, and secrets"
+      },
+      "deleteKept": "Your teams' projects and the audit log remain. The audit log can no longer be traced to your name or email address.",
+      "deleteOwned": "You cannot delete your account while you are the only owner of a team. For {{names}}, make someone else an owner or delete the team first.",
+      "deleteAction": "Delete account",
+      "deleteTitle": "Delete your account",
+      "deleteBody": "The following will be deleted. This cannot be undone. If you sign in again with the same account, you start as a new user and cannot see your previous teams or PCs.",
+      "deleted": "Your account was deleted. Signing out."
+    }
+  }
+}

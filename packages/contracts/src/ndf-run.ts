@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type { VerifyWord } from "./rows/decisions.ts";
 
 // nd-factory が使う `ndf run` の形。打つコマンドの引数と、結果 JSON のうち読む項目（docs/nd-factory/detail/runner.md）。
 // nd ランタイムがこれで打って読み、照合（`npm run ndf-contract`）が同じものを NDF の契約のスキーマと照らす
 
-/** 画面からの答えで打つもの。どれも、セッションのコンテナの中のクローンの根で打つ */
+/** フロントからの答えで打つもの。どれも、セッションのコンテナの中のクローンの根で打つ */
 export type NdfRunCommand = { kind: "approve"; issue: number } | { kind: "reject"; issue: number; reason: string };
 
 /** 打つ引数の配列。理由は人が書く文なので、`--approve` などで始まっても別の引数にならないよう、`--reject=` と 1 つの要素にする */
@@ -20,8 +21,20 @@ export function ndfRunArgs(command: NdfRunCommand): string[] {
 /** 進みを読む引数 */
 export const NDF_STATUS_ARGS = ["run", "--status"] as const;
 
-/** 進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
-export const NDF_STATUS_VERSION = 1;
+/** `ndf run --status` の進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
+export const NDF_RUN_STATUS_VERSIONS: readonly number[] = [1];
+/**
+ * `ndf supervisor --status` の状態の形の版（`metrics.status_version`）のうち、読み方を知っているもの。`ndf run --status` の版とは別の値で、別々に上がる。
+ * 2 は `metrics.verify_slots` をやめただけで、読む項目は 1 と同じ（devbasex/ai-plugins#6624。#1608）
+ */
+export const NDF_SUPERVISOR_STATUS_VERSIONS: readonly number[] = [1, 2];
+/** 読み方を知っている版か。知らない版は、待っている承認が無いと読まずに、読めないとする（runner.md の「結果の訳し方」） */
+export const knowsStatusVersion = (versions: readonly number[], value: unknown): boolean => typeof value === "number" && versions.includes(value);
+/**
+ * セッションのキューの `status_version`（nd ランタイムが `metrics.status_version` を JSON の文字列にして送る。計画が無ければ `none`）が、
+ * 承認を読めない版か。真なら、フロントは承認の行が無いと言わず、NDF か nd ランタイムの更新が要ると出す（#1608）
+ */
+export const supervisorStatusUnreadable = (statusVersion: string): boolean => statusVersion !== "none" && !NDF_SUPERVISOR_STATUS_VERSIONS.some((version) => JSON.stringify(version) === statusVersion);
 
 /** `--status` の結果 JSON の外側。`items` は 1 件ずつ読み、形の違うものだけを外す */
 export const ndfStatusOutput = z.looseObject({ metrics: z.looseObject({ status_version: z.unknown().refine((value) => value !== undefined) }), items: z.array(z.unknown()) });
@@ -40,18 +53,88 @@ export const ndfStatusItem = z.looseObject({
 });
 
 /** 読む側が扱いを決めた `--status` の `result`（runner.md の「結果の訳し方」） */
-export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial"] as const;
+export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "closed_after_stop", "queued"] as const;
+/** 途中で止まり、同じ番号の `ndf run` で続きから流せる `result` */
+export const NDF_UNFINISHED_RESULTS: ReadonlySet<string> = new Set(["stopped", "stopped_by_user", "lost"]);
+/** キューの実行の `repo`（ディレクトリの名前。分からなければ `-`）が、セッションのリポジトリ（owner/name）のものか */
+export const isSessionRun = (repo: string, repository: string): boolean => repo === "-" || repo === repository.slice(repository.indexOf("/") + 1);
 /** `--stop` だけが返す `result`。止まったかは `--status` を読み直して決めるので、訳さない */
 export const NDF_STOP_RESULTS = ["requested", "not_running", "refused"] as const;
 
-/** リリースの確認（`ndf queue` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
-export const NDF_QUEUE_STATUS_ARGS = ["queue", "--status"] as const;
-export const ndfQueueAskArgs = (text: string): string[] => ["--output-format=json", "queue", `--ask=${text}`];
-/** `ndf queue --status` のうち、リリースの確認の項目 */
-export const ndfQueueRelease = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish() });
+/** `ndf supervisor` の名前。新しい順。12.4.0 より前の版は `queue` だけを知り、知らない名前には何もせずに終了コード 2 を返す */
+export const NDF_SUPERVISOR_NAMES = ["supervisor", "queue"] as const;
+export type NdfSupervisorName = (typeof NDF_SUPERVISOR_NAMES)[number];
+/**
+ * `ndf run --status` が、まだ始めていない Issue を `queued` で返す版か。返すようになったのは、名前が `supervisor` になったのと同じ 12.4.0 で、
+ * `status_version` は上がっていないので、受ける名前で見分ける。名前が分からなければ、返すと言い切れないので偽
+ */
+export const ndfListsQueuedRuns = (command: NdfSupervisorName | undefined): boolean => command === "supervisor";
 
-// `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question
-export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list"] as const;
-export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string }): string[] {
-  return ["--output-format=json", "ask", "answer", answer.question_id, ...(answer.option === null ? [] : [`--option=${answer.option}`]), ...(answer.note === null ? [] : [`--note=${answer.note}`]), `--by=${answer.by}`];
+/** リリースの確認（`ndf supervisor` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
+export const NDF_SUPERVISOR_STATUS_ARGS = ["supervisor", "--status"] as const;
+export const ndfSupervisorAskArgs = (text: string): string[] => ["--output-format=json", "supervisor", `--ask=${text}`];
+/**
+ * 承認を待つ Issue か版上げの PR（`release`）への答えを、判断の AI を通さずに渡す引数（devbasex/ai-plugins#6399）。`head` は人が読んだ資料の先頭のコミットで、
+ * NDF は今の待ちの先頭と違えば受けない。理由は人が書く文なので、`--reason=` と 1 つの要素にする。この口を持たない前の版は、知らない引数として終了コード 2 を返す
+ */
+export type NdfSupervisorAnswer = { target: number | "release"; head: string } & ({ word: "approved" } | { word: "request_changes"; reason: string });
+export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] => [
+  "--output-format=json",
+  "supervisor",
+  ...(answer.word === "approved" ? [`--approve=${answer.target}`, `--head=${answer.head}`] : [`--reject=${answer.target}`, `--head=${answer.head}`, `--reason=${answer.reason}`]),
+];
+/**
+ * 順番待ちの Issue の並び順を渡す引数（#1580。口は devbasex/ai-plugins#6624 が作る）。names は、打つ所のリポジトリの順番待ちの項目の名前（`#番号`）を、
+ * 先に流すものから並べたもの。NDF はその順で計画を並べ直し、`--status` に返す。受ける版かは `--status` に出ないので、`ndf --version` の版で見分ける。
+ * 受けない前の版は、知らない引数として終了コード 2 を返す
+ */
+export const ndfSupervisorOrderArgs = (names: readonly string[]): string[] => ["--output-format=json", "supervisor", `--order=${names.join(",")}`];
+/** `ndf --version` の出力（`ndf 12.4.31` の形）が、版 `min` 以上か。読めなければ偽（受けない側に倒す） */
+export function ndfVersionAtLeast(output: string, min: readonly [number, number, number]): boolean {
+  const version = /^ndf (\d+)\.(\d+)\.(\d+)$/.exec(output.trim())?.slice(1).map(Number);
+  if (version === undefined) return false;
+  const at = min.findIndex((n, i) => version[i] !== n);
+  return at === -1 || (version[at] ?? 0) > (min[at] ?? 0);
 }
+/** `ndf supervisor --order` を受ける最初の版（devbasex/ai-plugins#6624）。`--status` は受けることを知らせないので、版の数字で見分ける */
+const ORDER_VERSION = [12, 4, 31] as const;
+/** `ndf supervisor` が順番待ちの並び順を受ける版か。`output` は `ndf --version` の出力 */
+export const ndfTakesOrder = (output: string): boolean => ndfVersionAtLeast(output, ORDER_VERSION);
+/** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
+export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
+
+// `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question。
+// 回答済みと取り下げたものも読み（`--all`。NDF 12.3.19 から）、計画の行が指す質問を見分ける（decisions.md の「人に問うもののただ 1 つの元」）
+export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list", "--all"] as const;
+/**
+ * セッションの中の会話が、自分のセッションの再起動を持ち主に頼む `ndf ask` の質問の区分（session-restarts.md の「会話から頼む」）。
+ * 文の正本は `session.sh` の `restart_guide` で、フロントはこの区分の質問に「再起動」と「再起動しない」を出す
+ */
+export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
+/**
+ * 計画の行（`ndf supervisor --status` の `asking`）の理由が回答の仕方に挙げる `ndf ask` の質問の ID（`ndf ask show <ID>`）。無ければ null。
+ * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行をフロントに出さない（decisions.md の「人に問うもののただ 1 つの元」）
+ */
+export const askIdOf = (reason: string | null | undefined): string | null => /`ndf ask show ([0-9a-f]{32})`/.exec(reason ?? "")?.[1] ?? null;
+/** 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける） */
+export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string; readonly step?: number | undefined }): string[] {
+  return [
+    "--output-format=json",
+    "ask",
+    "answer",
+    answer.question_id,
+    ...(answer.option === null ? [] : [`--option=${answer.option}`]),
+    ...(answer.note === null ? [] : [`--note=${answer.note}`]),
+    `--by=${answer.by}`,
+    ...(answer.step === undefined ? [] : [`--step=${answer.step}`]),
+  ];
+}
+
+/** 質問を取り下げる引数（`ndf ask retract`。オーガナイザーが先に捌いて取り下げるとき。#1385） */
+export const ndfAskRetractArgs = (questionId: string, reason: string): string[] => ["--output-format=json", "ask", "retract", questionId, `--reason=${reason}`];
+
+/**
+ * 検証依頼（`ndf ask` の kind が verification。NDF 12.4.6 から）の答えの語を、NDF の回答の名前（`--option`）へ当てる。
+ * 名前は NDF の Skill `development-workflow` の `references/verification-request.md` の「回答」が決める
+ */
+export const NDF_VERIFY_OPTIONS = { as_expected: "期待どおり", different: "期待と違う", cannot: "できない" } as const satisfies Record<VerifyWord, string>;

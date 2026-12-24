@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { AUTHZ_GENERATION_KEY, bumpGeneration, type GenerationStore, localGeneration } from "../../offline/authz-generation.ts";
@@ -7,11 +8,12 @@ import { retryUntilFrom } from "../../offline/send-wait.ts";
 import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
 import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { onStaleReads } from "./stale-reads.ts";
 
-// 画面の読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
+// ページの読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
 // そろえ方の判定（apply）を通ったものだけを表示に反映する。写しの書き換えはそろえ方に任せ、ここでは書かない
 
-// 画面が見えている間に失効の世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ
+// ページが見えている間に失効の世代を確かめる間隔。表示中の DOM を保留へ切り替えるまでの最大の遅れ
 const AUTHZ_POLL_MS = 1_000;
 // 認証の取り直しの後に、同じ読み出しを送り直す回数
 const AUTH_RETRY = 1;
@@ -97,7 +99,7 @@ export function createAuthzGeneration(d: AuthzGenerationDeps): AuthzGeneration {
 
 let windowGeneration: AuthzGeneration | null = null;
 
-// 画面の localStorage の世代。タブに 1 つ
+// フロントの localStorage の世代。タブに 1 つ
 function defaultGeneration(): AuthzGeneration {
   windowGeneration ??= createAuthzGeneration({
     store: localGeneration(),
@@ -263,8 +265,8 @@ type ReadVerdict =
 
 type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
 
-// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない
-/** @internal */
+// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
+// SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
 export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
   if (reply.kind === "aborted") return { kind: "aborted" };
   if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
@@ -339,7 +341,7 @@ export type ReadSpec<R extends RouteId, T> = {
   perProject?: { projects: () => Promise<ProjectsCheck> };
   // 対象が属するプロジェクト。404 を受けたときに保留へ渡す。無ければ前の値から集める
   projectId?: string;
-  // 画面一覧の「オフライン」の列
+  // ページ一覧の「オフライン」の列
   offline?: "readable" | "unreadable";
   // 読み直しを写しへ置いた後、送る列の件を重ねた写しの値を出す（会話への投稿の先映し。#28 の Task 12）
   overlaid?: true;
@@ -373,7 +375,7 @@ function snapshotValueOf(ops: readonly string[], parts: Record<string, unknown>)
   return ops.length === 1 ? parts[ops[0]!] : parts;
 }
 
-// 写しの値が、今の読み出しの置く形か。前の版の画面は、同じ対象に別の操作の組で置いていることがある（#584）。
+// 写しの値が、今の読み出しの置く形か。前の版のフロントは、同じ対象に別の操作の組で置いていることがある（#584）。
 // 読めなかった操作は組に無いことがあるので、足りない操作は許し、余る操作は形の違いとする
 function fitsReads(ops: readonly string[], value: unknown): boolean {
   const isRecord = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -384,7 +386,7 @@ function fitsReads(ops: readonly string[], value: unknown): boolean {
 
 type Device = NonNullable<ScreenIo["device"]>;
 
-// 画面の読み出しの写しを読む。今の読み出しと形の違う写しは使わず、mismatch にする
+// ページの読み出しの写しを読む。今の読み出しと形の違う写しは使わず、mismatch にする
 async function readStored(
   device: Device,
   snapshot: { kind: SnapshotKind; targetId: string },
@@ -394,7 +396,7 @@ async function readStored(
   return found.kind === "value" && !fitsReads(ops, found.value) ? { kind: "mismatch" } : found;
 }
 
-// 1 つの画面の読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
+// 1 つのページの読み出しの結果を、写しの種類と対象の ID の組に組む。読めなかった部分は前の値のまま残す
 /** @internal */
 export function toScreenRead<R extends RouteId>(spec: ReadSpec<R, unknown>, results: ReadResults): OkRead {
   const out: OkRead = { kind: "ok", snapshots: [], missing: [] };
@@ -441,6 +443,8 @@ export type ScreenReadView<T> = ReadState<T> & {
   reload(): void;
   // first で読んだ一覧の続きがあれば読み足す
   loadMore: (() => void) | null;
+  // 読み直しを頼んでから、その読み出しが終わるまでの間。読み直しの間も前の値を出し続けるので、古い値と見分けるのに使う
+  reloading: boolean;
 };
 
 /** 読み出しの応答の一覧の値を行の並びにする。配列でなければ 0 件 */
@@ -489,7 +493,7 @@ function callShared<R extends RouteId>(client: RouteClient<R>, owner: SessionOwn
   return call;
 }
 
-// 画面は送る口の値を import しない（screens-use-route-client-only）ので、セッションの照合をここに持つ
+// ページは送る口の値を import しない（screens-use-route-client-only）ので、セッションの照合をここに持つ
 const sameSession = (a: SessionOwner, b: SessionOwner): boolean => a.userId === b.userId && a.fingerprint === b.fingerprint;
 
 const verbOf = (op: string): "get" | "list" => (op.endsWith(".list") ? "list" : "get");
@@ -545,6 +549,8 @@ export function useScreenRead<R extends RouteId, T>(
   );
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
+  // 読み終えた回。round と違えば読み直している
+  const [settled, setSettled] = useState(-1);
 
   useEffect(() => {
     let alive = true;
@@ -560,6 +566,8 @@ export function useScreenRead<R extends RouteId, T>(
     };
     void run(specRef.current, client, io, generation, hold, innerRef, memory, depth.current.pages, order.current, set, () => alive, reload).catch(() => {
       if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
+    }).finally(() => {
+      if (alive) setSettled(round);
     });
     return () => {
       alive = false;
@@ -581,9 +589,12 @@ export function useScreenRead<R extends RouteId, T>(
   useEffect(() => {
     if (outdated) reload();
   }, [outdated, current, reload]);
+  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）でこのページの読み出しが当たったら読み直す
+  const readOps = spec.reads.map((r) => r.op).join(",");
+  useEffect(() => onStaleReads(readOps.split(","), reload), [readOps, reload]);
   const view = describe(inner, current, hold, spec.select);
   const loadMore = useMore(spec, client, io, generation, inner, setInner, () => depth.current.pages++);
-  return { ...view, reload, loadMore };
+  return { ...view, reload, loadMore, reloading: settled !== round };
 }
 
 // 内側の状態を描く状態へ。値の世代より今の世代が新しいか、世代を読めなければ、プロジェクトに属する値を描かない
@@ -720,34 +731,52 @@ async function run<R extends RouteId, T>(
   for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
   const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
   const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
+  // 主でない読み出しだけが失敗したときも、その部分は前の値のままなので「読み直せませんでした」を出す
+  const failedAt = [...fetched.values()].some((f) => f.verdict.kind === "error") ? io.clock.epochMs() : null;
   const next = (gen: number): Inner => ({
     state:
       main.verdict.kind === "empty"
         ? { kind: "empty", value, generation: gen }
-        : { kind: "rows", value, stale: false, failedAt: null, generation: gen },
+        : { kind: "rows", value, stale: false, failedAt, generation: gen },
     projects,
     cursors,
   });
 
-  if (device !== null && "fetchSeq" in ticket) {
-    const result = await device.apply(ticket, read, projects.map((project) => ({ project })), () => {
-      const gen = generation.read();
-      if (gen !== null) set(next(gen), true);
-    });
-    if (!alive()) return;
-    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
-    if (result === "dropped") await showStored(spec, io, ops, set, again);
-    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
-    return;
-  }
+  const result = await present(io, ticket, read, projects, generation, hold, sent, order, next, set, alive, again);
+  // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねるページは、重ねた写しの値を出す
+  if (result === "dropped") await showStored(spec, io, ops, set, again);
+  else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
+}
 
-  // 端末のデータを使えないとき。世代とセッションが送る前と同じで、後に送った応答を反映していなければ出す
+// 読み直した値を出す。端末のデータを使えれば応答を置いてから出し、置いた結果を返す（保留なら保留の表示にする）。
+// 使えなければ、世代とセッションが送る前と同じで、後に送った応答を反映していないときだけ出して "applied" を返す。
+// どちらも、出さずに止めたら null
+async function present(
+  io: ScreenIo,
+  ticket: ReadTicket | { generation: number | null; owner: SessionOwner },
+  read: OkRead,
+  projects: readonly string[],
+  generation: AuthzGeneration,
+  hold: MemoryHold | undefined,
+  sent: number,
+  order: { sent: number; applied: number },
+  next: (gen: number) => Inner,
+  set: Setter,
+  alive: () => boolean,
+  again: () => void,
+): Promise<Awaited<ReturnType<ScreenDevice["apply"]>> | "applied" | null> {
+  if (io.device !== null && "fetchSeq" in ticket) {
+    const result = await applyShown(io.device, ticket, read, projects, generation, (gen) => set(next(gen), true));
+    if (!alive()) return null;
+    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    return result;
+  }
+  // 前のセッションの応答は捨てる。世代が進んでいれば保留の表示にして確かめ直し、読み直す
   const gen = await checkUnstored(io, generation, hold, ticket, set, alive, again);
-  if (gen === null) return;
-  if (sent <= order.applied) return;
+  if (gen === null || sent <= order.applied) return null;
   order.applied = sent;
   set(next(gen), true);
+  return "applied";
 }
 
 // 端末のデータを使えないときの応答の照合。前のセッションの応答は捨てる。送った後に世代が進んだか世代を読めなければ、
@@ -769,6 +798,21 @@ async function checkUnstored(
   // 世代を読めないままなら、読めるようになって世代の知らせが届くまで保留の表示を続ける
   if (alive() && generation.read() !== null) again();
   return null;
+}
+
+// 応答を端末のデータへ置く。置けたら、今の世代の値を出す（世代を読めなければ出さない）
+function applyShown(
+  device: ScreenDevice,
+  ticket: ReadTicket,
+  read: Parameters<ScreenDevice["apply"]>[1],
+  projects: readonly string[],
+  generation: AuthzGeneration,
+  show: (gen: number) => void,
+): ReturnType<ScreenDevice["apply"]> {
+  return device.apply(ticket, read, projects.map((project) => ({ project })), () => {
+    const gen = generation.read();
+    if (gen !== null) show(gen);
+  });
 }
 
 async function ticketOf(io: ScreenIo, generation: AuthzGeneration): Promise<ReadTicket | { generation: number | null; owner: SessionOwner } | null> {
@@ -1132,29 +1176,17 @@ async function runPerProject<R extends RouteId, T>(
     cursors: {},
   });
 
-  if (io.device !== null && "fetchSeq" in ticket) {
-    const result = await io.device.apply(ticket, read, [...new Set(shownProjects)].map((project) => ({ project })), () => {
-      const gen = generation.read();
-      if (gen !== null) set(next(gen), true);
-    });
+  const result = await present(io, ticket, read, [...new Set(shownProjects)], generation, hold, sent, order, next, set, alive, again);
+  // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
+  // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
+  if (result === "dropped") {
+    const stored = await storedPerProject(spec, io.device!);
     if (!alive()) return;
-    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
-    // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
-    if (result === "dropped") {
-      const stored = await storedPerProject(spec, io.device);
-      if (!alive()) return;
-      if (stored !== null) set(stored);
-      else again();
-    }
-    return;
+    if (stored !== null) set(stored);
+    else again();
   }
-  // 前のセッションの応答だけを捨てる。世代が進んでいれば run と同じく保留の表示にして確かめ直し、読み直す
-  const gen = await checkUnstored(io, generation, hold, ticket, set, alive, again);
-  if (gen === null || sent <= order.applied) return;
-  order.applied = sent;
-  set(next(gen), true);
-  for (const p of notFound) await hold?.hold(p);
+  // 端末のデータを使えないときは、見つからないプロジェクトをメモリの保留へ渡す
+  if (result === "applied") for (const p of notFound) await hold?.hold(p);
 }
 
 // ---- 読み足し ----
@@ -1199,10 +1231,7 @@ function useMore<R extends RouteId, T>(
         const ops = opsOf(spec);
         if (io.device !== null && "fetchSeq" in ticket && spec.snapshot !== undefined) {
           const ok: OkRead = { kind: "ok", snapshots: [{ ...spec.snapshot, value: snapshotValueOf(ops, value) }], missing: [] };
-          await io.device.apply(ticket, ok, inner.projects.map((project) => ({ project })), () => {
-            const gen = generation.read();
-            if (gen !== null) flushSync(() => setInner(next(gen)));
-          });
+          await applyShown(io.device, ticket, ok, inner.projects, generation, (gen) => flushSync(() => setInner(next(gen))));
           return;
         }
         const gen = generation.read();

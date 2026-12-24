@@ -3,7 +3,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditGithub, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -16,7 +16,7 @@ import { classifyFailure } from "./retry.ts";
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
-export type AuditChannel = "screen" | "api" | "mcp" | "runner" | "machine" | "github" | "patrol" | "db_prep";
+export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep" | "migration";
 
 export type AuditResult = {
   // ok（すべての要素が成功）・partial（一部の要素が失敗）・rejected（要求全体を断った）
@@ -26,11 +26,19 @@ export type AuditResult = {
   readonly reasons: readonly string[];
 };
 
+// 要求の主体でなく、サーバーが自分で決めて行ったこと（同じ問いへの前の答えを送り直すなど）の主体
+export type SystemActor = { readonly kind: "system" };
+
+// 導入の時の移行（表の移しの関数が流す。最初の SaaS オーナーを付けるなど）の主体
+export type MigrationActor = { readonly kind: "migration" };
+
 export type AuditActor = {
   // 決まらなかった 401 は null
-  readonly principal: Principal | null;
-  // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）
+  readonly principal: Principal | SystemActor | MigrationActor | null;
+  // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
+  // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
+  readonly conversationRole?: "organizer" | "butler";
 };
 
 export type AuditEntry = {
@@ -49,6 +57,13 @@ export type AuditEntry = {
   readonly result: AuditResult;
   // 要素の番号。要約の行は null
   readonly itemIndex: number | null;
+  // ndf設定の変更の要素だけが持つ
+  readonly setting?: AuditSetting;
+  readonly settings?: readonly AuditSetting[];
+  // GitHub の仲立ちの記録の要素だけが持つ
+  readonly github?: AuditGithub;
+  // SaaS 管理の変更。持つ行は区切り SAAS に置く
+  readonly saas?: readonly AuditSaasChange[];
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -75,26 +90,31 @@ export const AUDIT_RETENTION_DAYS = 365;
 
 const SECONDS_PER_DAY = 86_400;
 
-// 主体の種類と、当たる ID とクライアントの名前だけ。委任の範囲は写さない
+// 記録に写す MCP の名乗りの形（英数字で始まり、英数字と . _ - だけの 64 字まで）。名乗りは確かめられない自由な文字列なので、
+// メールアドレス（@）や空白を含む呼び名のような個人情報の入りうる値は写さずに捨てる（docs/nd-factory/detail/api.md の「操作の記録」）
+const MCP_CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+// 主体の種類と、当たる ID と形を縛った MCP の名乗りだけ。委任の範囲と、人が付けた委任のクライアントの名前は写さない
+// （名前は読むときに delegation_id から委任の行を引く）
 function actorColumns(actor: AuditActor): Record<string, unknown> {
   const p = actor.principal;
-  const mcp = actor.mcpClientName === null ? {} : { mcp_client_name: actor.mcpClientName };
+  const mcp = actor.mcpClientName === null || !MCP_CLIENT_NAME.test(actor.mcpClientName) ? {} : { mcp_client_name: actor.mcpClientName };
   if (p === null) return { kind: null, ...mcp };
   switch (p.kind) {
     case "human":
       return { kind: p.kind, user_id: p.userId, ...mcp };
     case "delegation":
-      return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, client_name: p.clientName, ...mcp };
-    case "runner":
-      return { kind: p.kind, lane_id: p.laneId, project_id: p.projectId, generation: p.generation, ...mcp };
+      return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, ...mcp };
     case "machine":
-      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
+      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...(actor.conversationRole === undefined ? {} : { conversation_role: actor.conversationRole }), ...mcp };
     case "db_prep":
       return { kind: p.kind, project_id: p.projectId, prep_id: p.prepId, ...mcp };
     // まだ利用者へ結んでいない人は種類だけ（Cognito の sub・username・IdP の主体は写さない。作った利用者は actorOfCreatedUser で人の主体にする）
     case "newcomer":
     case "github":
     case "patrol":
+    case "system":
+    case "migration":
       return { kind: p.kind, ...mcp };
   }
 }
@@ -131,6 +151,10 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     target_ids: targetIdsOf(entry, op),
     ...(entry.projectId === null ? {} : { project_id: entry.projectId }),
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
+    ...(entry.setting === undefined ? {} : { setting: entry.setting }),
+    ...(entry.settings === undefined ? {} : { settings: entry.settings }),
+    ...(entry.github === undefined ? {} : { github: entry.github }),
+    ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,

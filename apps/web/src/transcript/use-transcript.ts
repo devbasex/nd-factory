@@ -3,11 +3,12 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ImageLoader } from "../screens/local/image-view.tsx";
 import type { SourceLoader } from "../screens/local/unit-view.tsx";
 import { createRawReporter } from "./fold.ts";
+import { keepSame } from "./keep-same.ts";
 import { createTranscriptEngine, MAIN_STREAM, type TranscriptEngine, type WorkerReply, type WorkerRequest } from "./engine.ts";
 import type { ChunkIn, DisplayUnit } from "./types.ts";
 
 // 会話ごとに Web Worker を作り、解析した表示単位の並びを受けて状態にする（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。
-// Worker を作れない環境（古いブラウザ・jsdom）と、2 回続けて落ちた後は、同じ関数を画面の側で動かす
+// Worker を作れない環境（古いブラウザ・jsdom）と、2 回続けて落ちた後は、同じ関数をフロントの側で動かす
 
 /** 表示単位の並びと、その流れの読み込みの状態 */
 type StreamView = {
@@ -41,7 +42,7 @@ export type WorkerLike = {
 };
 
 export type TranscriptOptions = {
-  // 無ければ Vite が束ねる Worker を作る。作れなければ null を返す（画面の側で動かす）
+  // 無ければ Vite が束ねる Worker を作る。作れなければ null を返す（フロントの側で動かす）
   createWorker?: () => WorkerLike | null;
 };
 
@@ -67,7 +68,7 @@ type TranscriptController = {
   dispose(): void;
 };
 
-/** 画面の側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
+/** フロントの側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
 function createTranscriptController(options: TranscriptOptions = {}): TranscriptController {
   const makeWorker = options.createWorker ?? defaultWorker;
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
@@ -113,7 +114,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
 
   function deliver(reply: WorkerReply): void {
     if (reply.type === "units") {
-      views.set(reply.stream, { units: reply.units, oldestSeq: reply.oldestSeq, hasOlder: reply.hasOlder, trimmedBefore: reply.trimmedBefore, trimmedAfter: reply.trimmedAfter });
+      views.set(reply.stream, { units: keepSame(views.get(reply.stream)?.units ?? [], reply.units), oldestSeq: reply.oldestSeq, hasOlder: reply.hasOlder, trimmedBefore: reply.trimmedBefore, trimmedAfter: reply.trimmedAfter });
       failed = false;
       reportRaw(reply.units);
       notify();
@@ -142,7 +143,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
     epoch += 1;
     failed = true;
     if (crashes >= 2) {
-      log.warn("会話の Worker を使わず、画面の側で動かす", { code: "worker_unavailable" });
+      log.warn("会話の Worker を使わず、フロントの側で動かす", { code: "worker_unavailable" });
       inline = createInlineTranscript();
     } else {
       attach();
@@ -253,7 +254,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
   };
 }
 
-/** Worker と同じ要求と返す値を、画面の側の関数呼び出しで行う（Worker を作れない環境の入れ物） */
+/** Worker と同じ要求と返す値を、フロントの側の関数呼び出しで行う（Worker を作れない環境の入れ物） */
 function createInlineTranscript(): TranscriptEngine {
   return createTranscriptEngine();
 }
@@ -264,7 +265,7 @@ export type UseTranscript = {
   oldestSeq: number | null;
   trimmedBefore: number | null;
   trimmedAfter: number | null;
-  // Worker を作り直した回数。変わったら、画面は端末のキャッシュとサーバーから読み直す
+  // Worker を作り直した回数。変わったら、フロントは端末のキャッシュとサーバーから読み直す
   epoch: number;
   // 返すのは、バイト列が続かず読み直しが要る会話ログの ID（空なら続いている）
   append(chunks: readonly ChunkIn[], caughtUp?: boolean): Promise<readonly string[]>;
@@ -291,17 +292,19 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
   const epoch = useSyncExternalStore(subscribe, () => active.epoch());
   const failed = useSyncExternalStore(subscribe, () => active.failed());
 
+  // 画像と元の行の読み手は、単位が届いても作り直さない。描いた単位を描き直さずに済むようにする（#1144）
+  const loaders = useMemo<{ images: ImageLoader; sources: SourceLoader }>(() => ({ images: { load: (ref) => active.image(MAIN_STREAM, ref) }, sources: { load: (ref) => active.source(MAIN_STREAM, ref) } }), [active]);
+
   return useMemo<UseTranscript>(
     () => ({
       ...main,
+      ...loaders,
       epoch,
       failed,
       append: (chunks, caughtUp) => active.append(MAIN_STREAM, chunks, caughtUp),
       prepend: (chunks) => active.prepend(MAIN_STREAM, chunks),
       reset: () => active.reset(MAIN_STREAM),
-      images: { load: (ref) => active.image(MAIN_STREAM, ref) },
       imagesOf: (agentId) => ({ load: (ref) => active.image(agentId, ref) }),
-      sources: { load: (ref) => active.source(MAIN_STREAM, ref) },
       openStream: (agentId) => {
         const listeners = new Set<(units: readonly DisplayUnit[]) => void>();
         const off = active.subscribe(() => {
@@ -330,6 +333,6 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
         };
       },
     }),
-    [active, main, epoch, failed],
+    [active, loaders, main, epoch, failed],
   );
 }

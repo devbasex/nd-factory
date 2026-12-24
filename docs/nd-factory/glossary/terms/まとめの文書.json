@@ -1,0 +1,6 @@
+{
+  "term": "まとめの文書",
+  "context": "platform",
+  "meaning": "断片から組み立てる文書と、用語集のもとのデータから作る用語集の文書。Git に置かず、文書サイトの公開の前と、手元で読むときに組み立てる",
+  "source": "docs/nd-factory/detail/repository.md"
+}

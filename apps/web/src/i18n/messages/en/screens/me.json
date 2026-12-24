@@ -1,0 +1,328 @@
+{
+  "screens": {
+    "me": {
+      "failed": "The operation failed. Try again",
+      "idps": {
+        "google": "Google",
+        "github": "GitHub"
+      },
+      "logins": {
+        "title": "Sign-in methods",
+        "current": "Current sign-in",
+        "remove": "Remove",
+        "removed": "The sign-in method was removed",
+        "unavailable": "This method cannot be removed now",
+        "blockedByOther": "Removing the {{idp}} sign-in method stopped partway. Remove that sign-in method again first",
+        "blockedBySame": "Another operation is removing this sign-in method. Wait a few minutes, check the list, and remove it again if it is still there",
+        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list",
+        "removeCurrentNote": "Removing the sign-in method you are signed in with now signs you out of this device"
+      },
+      "link": {
+        "action": "Connect {{idp}}",
+        "title": "Merge a sign-in method from another user?",
+        "confirm": "Merge",
+        "linked": "The sign-in method was connected",
+        "checking": "Checking the account to connect",
+        "unavailable": "Sign-in methods cannot be connected now",
+        "alreadyLinked": "This account is already connected. Choose another account at the IdP",
+        "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
+        "moveBody": "{{account}} on {{idp}} is connected to another user that has no teams or PCs. Press \"Merge\" to merge this sign-in method into your user and delete that user",
+        "notMovable": "This account is connected to another user. It cannot be merged because that user still has the following",
+        "remaining": {
+          "teams": "Teams",
+          "machines": "PCs",
+          "logins": "Other sign-in methods",
+          "delegations": "Personal access tokens",
+          "notices": "Notifications and destinations",
+          "other": "Other data"
+        },
+        "linkInvalid": "The connection is no longer valid. Start connecting again",
+        "cancelled": "You stopped connecting the account",
+        "refused": "Could not connect the account. Start connecting again",
+        "linkedAccount": "Connected {{account}} on {{idp}}. If this is the wrong account, press \"Remove\""
+      },
+      "delegations": {
+        "title": "Personal access tokens",
+        "lead": "Lets external tools such as AI agents operate nd-factory on your behalf",
+        "empty": "No personal access tokens yet",
+        "issue": "Issue a personal access token",
+        "issueTitle": "Issue a personal access token",
+        "issueBody": "Choose the operation type, projects, and expiry, then enter the client name. The token is shown once right after issuing",
+        "issueConfirm": "Issue",
+        "issuedTitle": "Personal access token issued",
+        "issuedBody": "The token is shown only this once. Copy it before closing",
+        "copy": "Copy",
+        "copied": "Copied",
+        "tokenLost": "The personal access token was issued, but its value cannot be shown. Revoke it and issue it again",
+        "lostNote": "The value of a personal access token could not be shown. Revoke it and issue it again",
+        "revoke": "Revoke",
+        "revokeTitle": "Revoke a personal access token",
+        "revokeBody": "Revoke the personal access token for {{name}}. A revoked token cannot be restored",
+        "revoked": "The personal access token was revoked",
+        "expires": "Expires",
+        "lastUsed": "Last used",
+        "unused": "Not used yet",
+        "states": {
+          "active": "Active",
+          "revoked": "Revoked",
+          "expired": "Expired"
+        },
+        "kinds": {
+          "read": "Read",
+          "run": "Run",
+          "manage": "Manage"
+        },
+        "expiresIn": {
+          "1h": "1 hour",
+          "1d": "1 day",
+          "7d": "7 days",
+          "30d": "30 days"
+        }
+      },
+      "profile": {
+        "save": "Save settings",
+        "saved": "Settings saved"
+      },
+      "theme": {
+        "names": {
+          "standard": "Standard (follows the OS light or dark setting)",
+          "light-modern": "Light Modern (light)",
+          "quiet-light": "Quiet Light (light)",
+          "solarized-light": "Solarized Light (light)",
+          "dark-modern": "Dark Modern (dark)",
+          "monokai": "Monokai (dark)",
+          "solarized-dark": "Solarized Dark (dark)"
+        },
+        "saved": "Color theme saved",
+        "reverted": "The color theme could not be saved, so the previous color theme is back. {{reason}}"
+      },
+      "locales": {
+        "ja": "Japanese",
+        "en": "English"
+      },
+      "targets": {
+        "title": "Notification destinations",
+        "help": "We notify you only when something new needs your approval or reply in \"Waiting for you\". Tapping it opens that item, and answering closes the notification on this device",
+        "empty": "No destinations yet. Nothing is sent until you add one",
+        "kinds": {
+          "web_push": "Device notification",
+          "slack": "Slack"
+        },
+        "states": {
+          "active": "Ready",
+          "invalid": "Stopped",
+          "failed": "Delivery failed"
+        },
+        "stoppedHere": "Turned off in this environment",
+        "here": "This device",
+        "fixPush": "The subscription has expired. Remove it, then add it again on that device",
+        "fixSlack": "Slack rejected the destination. To change the URL, remove it and add it again",
+        "addDevice": "Add this device",
+        "addDeviceBody": "Add only a device that nobody else uses. Notifications include the request title and can appear on the lock screen. To prevent that, turn off lock screen notifications in the device settings. Even when the text does not name the project, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
+        "addSlack": "Add Slack",
+        "addSlackBody": "Create an Incoming Webhook in Slack and paste its URL. Choose a direct message to yourself as the destination. If you choose a channel, every member sees the notifications. Even in a direct message, and even though the text contains no names, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
+        "add": "Add",
+        "added": "Destination added",
+        "test": "Test",
+        "tested": "Test notification sent",
+        "testFailed": "The test notification could not be sent",
+        "testUnknown": "We can't tell whether the test notification arrived. Check the destination. If you test again, you may receive it twice",
+        "withDetails": "Details shown",
+        "withoutDetails": "Details hidden",
+        "showDetails": "Show details",
+        "hideDetails": "Hide details",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, the text only says what to decide, the issue number, and whether you can approve now. Either way, the title of a device notification is the request title (except for requests from your ndf-home repository)",
+        "detailsShown": "Details will appear from the next notification",
+        "detailsHidden": "Details will be hidden from the next notification",
+        "remove": "Remove",
+        "removed": "Destination removed",
+        "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
+        "unsupported": "This browser's notifications are not supported",
+        "subscribeFailed": "This device could not be added. Try again",
+        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there",
+        "digestOn": "Batched ({{hours}})",
+        "digestOff": "Sent right away",
+        "digest": "Batch notifications",
+        "noDigest": "Send right away",
+        "digestTitle": "Batch notifications?",
+        "digestBody": "Only urgent decisions (nothing else in the queue can move until you reply) are sent right away. Everything else arrives as one message with the count at the times you choose. Nothing is sent when the count is 0. Times follow the time zone in your account",
+        "digestHours": "Times to send (hours, separated by commas)",
+        "digestHoursInvalid": "Enter hours from 0 to 23 separated by commas, such as 9, 13, 17",
+        "hour": "{{hour}}:00",
+        "digestShown": "Notifications will be batched",
+        "digestHidden": "Notifications will be sent right away from the next one",
+        "detailsNote": "With details on, anyone who sees the lock screen or a Slack preview can read the project name and the issue title. Notifications delivered while details are on cannot be taken back by turning details off. Either way, the title of a device notification is the request title (except for requests from your ndf-home repository)",
+        "removeNote": "Removing a destination stops sending to it. Notifications stay in the approvals list. You can add it again with \"Add this device\", or for Slack by entering the URL again"
+      },
+      "domains": {
+        "help": "https links to these domains open in a new tab without asking",
+        "empty": "No allowed domains yet",
+        "wildcard": "To include subdomains, enter *.example.com",
+        "add": "Add",
+        "added": "Added the allowed domain",
+        "remove": "Delete",
+        "removeOf": "Delete {{domain}}",
+        "removed": "Deleted the allowed domain. You'll be asked again from now on"
+      },
+      "browsers": {
+        "help": "Chrome browsers that the AI in your sessions can operate. Cookies and page contents are not saved",
+        "empty": "No Chrome browsers registered yet",
+        "this": "This Chrome",
+        "unused": "Not used yet",
+        "lastUsed": "Last used:",
+        "origins": "Allowed sites: {{origins}}",
+        "register": "Register this Chrome",
+        "registered": "Registered this Chrome",
+        "defaultName": "Chrome on {{os}}",
+        "noAnswer": "The extension did not respond. Click its icon, choose \"Use this nd-factory\", then reload the page",
+        "rename": "Rename",
+        "renameOf": "Rename {{name}}",
+        "renameHint": "This name helps you tell your browsers apart. It cannot be empty",
+        "name": "Chrome name",
+        "save": "Save name",
+        "renamed": "Renamed",
+        "remove": "Delete",
+        "removeOf": "Delete {{name}}",
+        "removed": "Deleted the registration. Register it again to use it again",
+        "guide": {
+          "title": "To register Chrome on the PC you are using:",
+          "install": "Install the \"nd-factory Chrome Connector\" extension",
+          "open": "Open the installation steps",
+          "use": "On this page, click the extension's icon and choose \"Use this nd-factory\"",
+          "register": "Click \"Register this Chrome\" when it appears here"
+        }
+      },
+      "machines": {
+        "title": "Local machines",
+        "register": "Register a machine",
+        "remove": "Unregister",
+        "empty": "No local machine registered yet",
+        "removed": "Unregistered",
+        "places": "Places being collected",
+        "keyStorage": {
+          "secure_enclave": "Key storage: Secure Enclave",
+          "tpm": "Key storage: TPM",
+          "file": "Key storage: file"
+        },
+        "keyInFile": "This machine keeps its key in a file (the key store could not be used). Possible reasons: Intel Mac, WSL2, or no TPM",
+        "collector": {
+          "running": "Collector container: running",
+          "not_running": "Collector container: not running",
+          "docker_unavailable": "Collector container: Docker is unavailable",
+          "not_used": "Collector container: not used"
+        },
+        "suspendedReasons": {
+          "token_reused": "Suspended because there are signs that the registration token was stolen",
+          "owner_reported": "Removed as stolen, lost, or suspicious"
+        },
+        "suspendedHelp": "To keep using it, unregister it, run `bin/nd-runtime init --new-key` in the state directory on the machine to create a new key, and register again",
+        "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
+        "runtimeVersion": "nd runtime version: {{version}}",
+        "autoUpdate": {
+          "help": "When a new version is released, it updates without stopping running sessions. Even when off, the screen tells you when an update is required",
+          "saved": "Automatic update setting saved"
+        },
+        "removeTitle": "Unregister this local machine?",
+        "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
+        "removalKinds": {
+          "no_longer_used": "No longer used",
+          "compromised": "Stolen, lost, or suspicious"
+        },
+        "teams": {
+          "title": "Teams to use",
+          "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
+          "publicHelp": "The queue of a public repository develops only issues created by people with write access",
+          "saved": "Saved the teams to use",
+          "offHelp": "Unchecking a team turns it off right away. Running sessions continue until they finish, and new sessions can't be started or resumed.",
+          "runningNote_one": "{{count}} {{team}} session is running on this machine. It continues until it finishes.",
+          "runningNote_other": "{{count}} {{team}} sessions are running on this machine. They continue until they finish.",
+          "stopNow": "Stop now",
+          "stopped": "Stopped the running sessions. The conversations and work are kept."
+        },
+        "concurrency": {
+          "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
+          "machineHelp": "The limit for the whole machine prevents running out of memory. Usually adjust only the limit per container. Leave it empty to use the default (20, or \"memory available to Docker (GB) − 4\" on machines with little memory).",
+          "keepRunning": "Lowering it does not stop running issues. Issues resumed by an approval, an answer or a check keep running over the limit, and no new ones start meanwhile.",
+          "save": "Save",
+          "saved": "Saved the concurrency limit",
+          "value": "Per container {{container}} ・ whole machine {{machine}}",
+          "valueAuto": "Per container {{container}} ・ whole machine automatic"
+        }
+      },
+      "register": {
+        "title": "Register a local machine",
+        "updateTitle": "Update nd runtime",
+        "notReady": "The nd runtime file is not ready",
+        "step": "Step {{step}} of 3",
+        "download": "Download the nd runtime file (nd-runtime.mjs) and check that its SHA-256 matches the value below",
+        "verifyMac": "macOS",
+        "verifyLinux": "Linux / WSL2",
+        "update": "After checking, run the following. Do not run `init` or `register`",
+        "next": "Next",
+        "init": "As your own OS user (without sudo), run the following and enter the fingerprint it prints and a machine name",
+        "issue": "Issue a registration token",
+        "token": "Registration token (it cannot be shown again after you close this dialog)",
+        "tokenLost": "The token could not be received. Unregister this machine in the list and register it again",
+        "register": "Run the following and paste the token when asked",
+        "install": "Then install it as a background service",
+        "noRelay": "To keep a conversation from being sent, start it with",
+        "noRelayCommand": "ND_RUNTIME_NO_RELAY=1 claude"
+      },
+      "setup": {
+        "osLabel": "Operating system of the machine",
+        "os": {
+          "macos": "macOS",
+          "linux": "Linux",
+          "wsl": "Windows (WSL2)"
+        },
+        "osHint": {
+          "macos": "Run it in the terminal you usually use.",
+          "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
+          "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
+        },
+        "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
+        "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
+        "expires": "This command can be used once within 10 minutes.",
+        "waiting": "Waiting for the machine to connect. This view updates by itself.",
+        "reissue": "Create a new code",
+        "legacy": "Register with the earlier method",
+        "found": "Found {{name}} ({{os}}).",
+        "typeCode": "Type this confirmation code in the terminal. Registration then completes and the background service is installed.",
+        "grants": "Once registered, this account's screen can start containers and run commands on this machine. Claude Code conversations inside containers are sent to the screen. Conversations you start in this machine's own shell are not.",
+        "notYours": "If you did not run the command yourself, do not share the confirmation code with anyone and close this screen.",
+        "installing": "Installing the background service.",
+        "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
+        "dockerMissing": "is not running.",
+        "dockerTooOld": "is too old (26 or later is required).",
+        "storageReserving": "is running. Reserving spare space on the machine's disk. If free space is short, clean up other files.",
+        "dockerNotRestarted": "stopped because the disk was full and could not be started automatically. Clean up other files, then start Docker.",
+        "dockerFix": {
+          "macos": "Install and start Docker Desktop.",
+          "linux": "Install Docker Engine and make docker usable by your OS user (run sudo usermod -aG docker $USER, then sign in again).",
+          "wsl": "Install Docker Desktop on Windows and turn on this distribution under Settings → Resources → WSL integration."
+        },
+        "runtimeName": "nd runtime",
+        "runtimeOutdated": "is out of date. Create a new code and run the command again.",
+        "done": "Registered {{name}}. It connects by itself while the machine is awake.",
+        "updated": "Updated {{name}}.",
+        "expired": "The code has expired. Create a new one.",
+        "declined": "Cancelled in the terminal. Nothing was registered.",
+        "failed": "The confirmation code was wrong 3 times, so this code can no longer be used. Create a new one.",
+        "lead": "Run one command in a terminal on the machine to register, and it connects by itself.",
+        "backToSetup": "Back to setup",
+        "backToTalk": "Back to the conversation",
+        "backToMachines": "Back to your machines",
+        "stages": {
+          "command": "Run the command",
+          "connect": "Confirm the connection",
+          "environment": "Check the environment"
+        },
+        "commandLost": "The command is shown only once, so it cannot be shown again after a reload. If you already ran it, just wait here. If not, create a new code.",
+        "codeLost": "The confirmation code is shown only once, so it cannot be shown again after a reload. Get a new one and type it in the terminal. The previous code stops working.",
+        "renewCode": "Get a new confirmation code",
+        "continueTalk": "Continue in the conversation",
+        "nextAuth": "Next: set up NDF sign-ins"
+      }
+    }
+  }
+}

@@ -5,9 +5,9 @@ import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { authLoginsList, authReportsCreate, hasAuthLogins } from "../../src/modules/local/ndf-auths.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
 
-// NDF の認証の操作と、マシンとの受け渡し（machines.md の「画面からの認証」）
+// NDF の認証の操作と、マシンとの受け渡し（machine-auth.md の「フロントからの認証」）
 
 const NOT_FOUND = refusal(404, "not_found");
 // 作り物の認証コード
@@ -35,11 +35,12 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
     return { loginId, key };
   };
   const everything = () => JSON.stringify([...["local", "audit", "idempotency"].flatMap((t) => w.table.rows(t as never)), ...logs]);
-  return { ...w, logs, create, get, code, cancel, remove, report, listed, handed, waiting, everything };
+  const setUnused = (item: object = {}, principal = human(OWNER)) => w.call(principal, "ndf_auths.update", { machine_id: MCH, kind: "claude", name: "sub", unused: true, ...item }, false);
+  return { ...w, setUnused, logs, create, get, code, cancel, remove, report, listed, handed, waiting, everything };
 };
 
 describe("Claude アカウントのログイン", () => {
-  it("始める → マシンが URL と公開鍵を出す → 画面が暗号文を渡す → マシンが受け取って開き、成功と状態が画面に出る", async () => {
+  it("始める → マシンが URL と公開鍵を出す → フロントが暗号文を渡す → マシンが受け取って開き、成功と状態がフロントに出る", async () => {
     const at = setup();
     const { loginId, key } = await at.waiting();
     expect((await at.get()).item).toMatchObject({ logins: [{ login_id: loginId, kind: "claude", name: "main", state: "waiting", url: URL_, public_key: key.publicKey }] });
@@ -69,7 +70,7 @@ describe("Claude アカウントのログイン", () => {
     expect(at.everything()).not.toContain(PLAIN);
   });
 
-  it("暗号文は 10 分を過ぎるとマシンへ渡さず、画面には期限切れと出て、始め直せる", async () => {
+  it("暗号文は 10 分を過ぎるとマシンへ渡さず、フロントには期限切れと出て、始め直せる", async () => {
     const at = setup();
     const { loginId, key } = await at.waiting();
     const sealed = await sealCode(key.publicKey, PLAIN);
@@ -132,7 +133,7 @@ describe("Claude アカウントのログイン", () => {
     expect((await at.get()).item["logins"]).toContainEqual(expect.objectContaining({ login_id: githubId, kind: "github", name: null, user_code: "ABCD-1234" }));
   });
 
-  it("始めたばかりのログインは、画面が読んだときにそのマシンへ知らせる", async () => {
+  it("始めたばかりのログインは、フロントが読んだときにそのマシンへ知らせる", async () => {
     const connections = fakeConnections();
     const at = setup({ connections });
     at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
@@ -140,12 +141,25 @@ describe("Claude アカウントのログイン", () => {
     await at.get();
     expect(connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "auth" }) }]);
   });
+
+  it("現状固定（#1413）: 始めてから 10 秒未満は読むたびに知らせ、10 秒ちょうどからは知らせない", async () => {
+    const connections = fakeConnections();
+    const at = setup({ connections });
+    at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
+    await at.create();
+    at.now.ms += 9_999;
+    await at.get();
+    expect(connections.posted).toHaveLength(1);
+    at.now.ms += 1;
+    await at.get();
+    expect(connections.posted).toHaveLength(1);
+  });
 });
 
 describe("URL を出すまでの準備（#691）", () => {
   const preparing = (loginId: string, phase: "image" | "starting", steps: { step: number; total: number } | null = null) => ({ login_id: loginId, kind: "preparing", phase, steps });
 
-  it("初回の準備の段と始めた時刻を画面に出し、準備が 10 分より長くても期限切れにせず、期限は URL を出した時点から数える", async () => {
+  it("初回の準備の段と始めた時刻をフロントに出し、準備が 10 分より長くても期限切れにせず、期限は URL を出した時点から数える", async () => {
     const at = setup();
     const created = await at.create({ kind: "github", name: undefined });
     const loginId = created.item["login_id"] as string;
@@ -183,7 +197,7 @@ describe("URL を出すまでの準備（#691）", () => {
     expect(await at.report([preparing(removal.item["login_id"] as string, "starting")])).toEqual(["closed"]);
   });
 
-  it("初回の準備の失敗を、画面に理由として出す", async () => {
+  it("初回の準備の失敗を、フロントに理由として出す", async () => {
     const at = setup();
     const created = await at.create({ kind: "github", name: undefined });
     const loginId = created.item["login_id"] as string;
@@ -211,7 +225,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect((await at.get()).item).toMatchObject({ logins: [{ state: "failed", problem: "cancelled" }] });
   });
 
-  it("取り消した直後に画面が読むと、そのマシンへ知らせる", async () => {
+  it("取り消した直後にフロントが読むと、そのマシンへ知らせる", async () => {
     const connections = fakeConnections();
     const at = setup({ connections });
     at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
@@ -221,7 +235,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect(connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "auth" }) }]);
   });
 
-  it("外す → マシンが受け取る → 消した後の状態と成功を一緒に受け、画面からその認証が無くなる", async () => {
+  it("外す → マシンが受け取る → 消した後の状態と成功を一緒に受け、フロントからその認証が無くなる", async () => {
     const at = setup();
     const main = { kind: "claude", name: "main", state: "ready", usage_percent: 12, resets_at: null };
     const github = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
@@ -234,6 +248,13 @@ describe("取り消しと、認証を外す指示", () => {
     expect(await at.report([{ login_id: loginId, kind: "succeeded" }], [{ ...github, state: "unset" }, main])).toEqual(["recorded"]);
     expect((await at.get()).item).toMatchObject({ statuses: [{ kind: "github", state: "unset" }, { kind: "claude", name: "main" }], logins: [{ removal: true, state: "succeeded" }] });
     expect(await at.handed()).toEqual([]);
+  });
+
+  it("GitHub に workflow の権限が無いという知らせを、フロントへ返す（#781）", async () => {
+    const at = setup();
+    const github = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
+    await at.report([], [{ ...github, workflow_missing: true }]);
+    expect((await at.get()).item["statuses"]).toEqual([{ ...github, workflow_missing: true }]);
   });
 
   it("外す指示の間は同じ相手のログインも外す指示も始められず、外す指示は取り消せない。名前の無い Claude アカウントは断る", async () => {
@@ -253,7 +274,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect(await at.listed(false)).toEqual({ logins: [] });
   });
 
-  it("使うセッションが動いていて外せなかったことを、画面に出す", async () => {
+  it("使うセッションが動いていて外せなかったことを、フロントに出す", async () => {
     const at = setup();
     const asked = await at.remove();
     await at.report([{ login_id: asked.item["login_id"] as string, kind: "failed", problem: "account_in_use" }]);
@@ -285,6 +306,48 @@ describe("持ち主だけ", () => {
   });
 });
 
+describe("この PC では使わない（#896）", () => {
+  const SUB = { kind: "claude", name: "sub" };
+  const CODEX = { kind: "codex", name: null };
+
+  it("種類と Claude アカウントの名前ごとに印を付け、「使う」に戻すとその印だけが消える", async () => {
+    const at = setup();
+    expect((await at.get()).item).toMatchObject({ unused: [] });
+    expect(await at.setUnused()).toEqual({ ok: true, item: { machine_id: MCH, unused: [SUB] } });
+    await at.setUnused({ kind: "codex", name: undefined });
+    // 同じ認証にもう一度付けても増えない
+    await at.setUnused();
+    expect((await at.get()).item["unused"]).toEqual([CODEX, SUB]);
+    await at.setUnused({ unused: false });
+    expect((await at.get()).item["unused"]).toEqual([CODEX]);
+  });
+
+  it("印は PC ごとに持ち、マシンの状態の知らせでは消えない", async () => {
+    const at = setup();
+    await at.setUnused();
+    await at.report([], [{ kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }]);
+    expect((await at.get()).item["unused"]).toEqual([SUB]);
+    expect((await at.read(human(OWNER), "ndf_auths.get", { machine_id: MCH2 })).item["unused"]).toEqual([]);
+  });
+
+  it("GitHub と、名前の無い Claude アカウントは断り、印を残さない", async () => {
+    const at = setup();
+    expect(await at.setUnused({ kind: "github", name: undefined })).toMatchObject({ ok: false, status: 400 });
+    expect(await at.setUnused({ name: undefined })).toEqual(refusal(400, "auth_name_required"));
+    expect((await at.get()).item["unused"]).toEqual([]);
+  });
+
+  it("ほかの人と、持ち主の委任は、印を読むのも書くのも 404", async () => {
+    const at = setup();
+    await at.setUnused();
+    for (const principal of [human(MEMBER), delegation(OWNER)]) {
+      expect(await at.get(principal)).toEqual(NOT_FOUND);
+      expect(await at.setUnused({ unused: false }, principal)).toEqual(NOT_FOUND);
+    }
+    expect((await at.get()).item["unused"]).toEqual([SUB]);
+  });
+});
+
 describe("マシンとの受け渡し", () => {
   it("状態と合わない知らせ・無いログインの知らせは closed で返し、同じ知らせの 2 回目は書かずに recorded", async () => {
     const at = setup();
@@ -309,5 +372,153 @@ describe("マシンとの受け渡し", () => {
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
     const invalid = await send(e, { path: "/v1/machine/auth_reports/create", body: { reports: [] }, token, nonce: serverNonceOf(reported) });
     expect(invalid.statusCode).toBe(400);
+  });
+});
+
+// NOTE: 現状固定（#801 のリファクタリングの前に、ログインの状態ごとに、マシンの知らせを当てた結果を固定する）。根拠は仕様でなく今の出力
+describe("ログインの状態と知らせの組み合わせ（現状固定）", () => {
+  const STATES = ["requested", "removal", "preparing", "waiting", "sent", "received", "succeeded", "failed", "cancelled", "stopped"] as const;
+  const REPORTS: Record<string, (loginId: string, publicKey?: string) => object> = {
+    preparing_image: (loginId) => ({ login_id: loginId, kind: "preparing", phase: "image", steps: { step: 1, total: 2 } }),
+    preparing_starting: (loginId) => ({ login_id: loginId, kind: "preparing", phase: "starting", steps: null }),
+    waiting_sealed: (loginId, publicKey) => ({ login_id: loginId, kind: "waiting", url: URL_, user_code: null, public_key: publicKey }),
+    waiting_device: (loginId) => ({ login_id: loginId, kind: "waiting", url: URL_, user_code: "ABCD-1234", public_key: null }),
+    received: (loginId) => ({ login_id: loginId, kind: "received" }),
+    succeeded: (loginId) => ({ login_id: loginId, kind: "succeeded" }),
+    failed: (loginId) => ({ login_id: loginId, kind: "failed", problem: "cli_failed" }),
+    failed_cancelled: (loginId) => ({ login_id: loginId, kind: "failed", problem: "cancelled" }),
+  };
+  // 状態 name のログインを作り、その ID を返す
+  const prepare = async (at: ReturnType<typeof setup>, name: (typeof STATES)[number]): Promise<string> => {
+    if (name === "removal") return (await at.remove()).item["login_id"] as string;
+    const created = await at.create();
+    const loginId = created.item["login_id"] as string;
+    if (name === "requested") return loginId;
+    if (name === "preparing") {
+      await at.report([REPORTS["preparing_image"]!(loginId)]);
+      return loginId;
+    }
+    if (name === "cancelled" || name === "stopped") {
+      await at.cancel(loginId);
+      if (name === "stopped") await at.report([REPORTS["failed_cancelled"]!(loginId)]);
+      return loginId;
+    }
+    const key = await createOpeningKey();
+    await at.report([{ login_id: loginId, kind: "waiting", url: URL_, user_code: null, public_key: key.publicKey }]);
+    if (name === "waiting") return loginId;
+    if (name === "failed") {
+      await at.report([REPORTS["failed"]!(loginId)]);
+      return loginId;
+    }
+    await at.code(loginId, await sealCode(key.publicKey, PLAIN));
+    if (name === "sent") return loginId;
+    await at.report([REPORTS["received"]!(loginId)]);
+    if (name === "received") return loginId;
+    await at.report([REPORTS["succeeded"]!(loginId)]);
+    return loginId;
+  };
+  const rowOf = (at: ReturnType<typeof setup>, loginId: string) => {
+    const row = at.table.rows("local").find((r) => r["login_id"] === loginId)!;
+    const { state, problem, stopped, phase, build_steps, image_started_at, phase_reported_at, expire_at, url, user_code, public_key, sealed } = row as Record<string, unknown>;
+    return { state, problem, stopped, phase, build_steps, image_started_at, phase_reported_at, expire_at, url, user_code, public_key: public_key === undefined || public_key === null ? public_key : "set", sealed: sealed === undefined || sealed === null ? sealed : "set" };
+  };
+
+  it("各状態に各知らせを当てた結果と、行の変わり方", async () => {
+    const out: Record<string, unknown> = {};
+    const { publicKey } = await createOpeningKey();
+    for (const state of STATES) {
+      for (const [name, make] of Object.entries(REPORTS)) {
+        const at = setup();
+        const loginId = await prepare(at, state);
+        at.now.ms += 1_000;
+        const before = rowOf(at, loginId);
+        const result = await at.report([make(loginId, publicKey)]);
+        const after = rowOf(at, loginId);
+        const changed = Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((before as Record<string, unknown>)[k])));
+        out[`${state} <- ${name}`] = [before.state, result?.[0], changed];
+      }
+    }
+    expect(out).toEqual({
+      "requested <- preparing_image": ["requested", "recorded", {"phase": "image", "build_steps": {"step": 1, "total": 2}, "image_started_at": "2026-12-10T03:04:06.000Z", "phase_reported_at": "2026-12-10T03:04:06.000Z", "expire_at": 1796872446}],
+      "requested <- preparing_starting": ["requested", "recorded", {"phase": "starting", "build_steps": null, "phase_reported_at": "2026-12-10T03:04:06.000Z", "expire_at": 1796872446}],
+      "requested <- waiting_sealed": ["requested", "recorded", {"state": "waiting", "expire_at": 1796872446, "url": "https://claude.example.com/oauth/authorize?code=true", "public_key": "set"}],
+      "requested <- waiting_device": ["requested", "closed", {}],
+      "requested <- received": ["requested", "closed", {}],
+      "requested <- succeeded": ["requested", "closed", {}],
+      "requested <- failed": ["requested", "recorded", {"state": "failed", "problem": "cli_failed"}],
+      "requested <- failed_cancelled": ["requested", "recorded", {"state": "failed", "problem": "cancelled"}],
+      "removal <- preparing_image": ["requested", "closed", {}],
+      "removal <- preparing_starting": ["requested", "closed", {}],
+      "removal <- waiting_sealed": ["requested", "closed", {}],
+      "removal <- waiting_device": ["requested", "closed", {}],
+      "removal <- received": ["requested", "closed", {}],
+      "removal <- succeeded": ["requested", "recorded", {"state": "succeeded"}],
+      "removal <- failed": ["requested", "recorded", {"state": "failed", "problem": "cli_failed"}],
+      "removal <- failed_cancelled": ["requested", "recorded", {"state": "failed", "problem": "cancelled"}],
+      "preparing <- preparing_image": ["requested", "recorded", {"phase_reported_at": "2026-12-10T03:04:06.000Z", "expire_at": 1796872446}],
+      "preparing <- preparing_starting": ["requested", "recorded", {"phase": "starting", "build_steps": null, "phase_reported_at": "2026-12-10T03:04:06.000Z", "expire_at": 1796872446}],
+      "preparing <- waiting_sealed": ["requested", "recorded", {"state": "waiting", "expire_at": 1796872446, "url": "https://claude.example.com/oauth/authorize?code=true", "public_key": "set"}],
+      "preparing <- waiting_device": ["requested", "closed", {}],
+      "preparing <- received": ["requested", "closed", {}],
+      "preparing <- succeeded": ["requested", "closed", {}],
+      "preparing <- failed": ["requested", "recorded", {"state": "failed", "problem": "cli_failed"}],
+      "preparing <- failed_cancelled": ["requested", "recorded", {"state": "failed", "problem": "cancelled"}],
+      "waiting <- preparing_image": ["waiting", "recorded", {}],
+      "waiting <- preparing_starting": ["waiting", "recorded", {}],
+      "waiting <- waiting_sealed": ["waiting", "recorded", {}],
+      "waiting <- waiting_device": ["waiting", "recorded", {}],
+      "waiting <- received": ["waiting", "closed", {}],
+      "waiting <- succeeded": ["waiting", "recorded", {"state": "succeeded"}],
+      "waiting <- failed": ["waiting", "recorded", {"state": "failed", "problem": "cli_failed"}],
+      "waiting <- failed_cancelled": ["waiting", "recorded", {"state": "failed", "problem": "cancelled"}],
+      "sent <- preparing_image": ["sent", "recorded", {}],
+      "sent <- preparing_starting": ["sent", "recorded", {}],
+      "sent <- waiting_sealed": ["sent", "closed", {}],
+      "sent <- waiting_device": ["sent", "closed", {}],
+      "sent <- received": ["sent", "recorded", {"state": "received", "sealed": null}],
+      "sent <- succeeded": ["sent", "closed", {}],
+      "sent <- failed": ["sent", "recorded", {"state": "failed", "problem": "cli_failed", "sealed": null}],
+      "sent <- failed_cancelled": ["sent", "recorded", {"state": "failed", "problem": "cancelled", "sealed": null}],
+      "received <- preparing_image": ["received", "recorded", {}],
+      "received <- preparing_starting": ["received", "recorded", {}],
+      "received <- waiting_sealed": ["received", "closed", {}],
+      "received <- waiting_device": ["received", "closed", {}],
+      "received <- received": ["received", "recorded", {}],
+      "received <- succeeded": ["received", "recorded", {"state": "succeeded"}],
+      "received <- failed": ["received", "recorded", {"state": "failed", "problem": "cli_failed"}],
+      "received <- failed_cancelled": ["received", "recorded", {"state": "failed", "problem": "cancelled"}],
+      "succeeded <- preparing_image": ["succeeded", "closed", {}],
+      "succeeded <- preparing_starting": ["succeeded", "closed", {}],
+      "succeeded <- waiting_sealed": ["succeeded", "closed", {}],
+      "succeeded <- waiting_device": ["succeeded", "closed", {}],
+      "succeeded <- received": ["succeeded", "closed", {}],
+      "succeeded <- succeeded": ["succeeded", "recorded", {}],
+      "succeeded <- failed": ["succeeded", "closed", {}],
+      "succeeded <- failed_cancelled": ["succeeded", "closed", {}],
+      "failed <- preparing_image": ["failed", "closed", {}],
+      "failed <- preparing_starting": ["failed", "closed", {}],
+      "failed <- waiting_sealed": ["failed", "closed", {}],
+      "failed <- waiting_device": ["failed", "closed", {}],
+      "failed <- received": ["failed", "closed", {}],
+      "failed <- succeeded": ["failed", "closed", {}],
+      "failed <- failed": ["failed", "recorded", {}],
+      "failed <- failed_cancelled": ["failed", "recorded", {}],
+      "cancelled <- preparing_image": ["failed", "closed", {}],
+      "cancelled <- preparing_starting": ["failed", "closed", {}],
+      "cancelled <- waiting_sealed": ["failed", "closed", {}],
+      "cancelled <- waiting_device": ["failed", "closed", {}],
+      "cancelled <- received": ["failed", "closed", {}],
+      "cancelled <- succeeded": ["failed", "closed", {}],
+      "cancelled <- failed": ["failed", "recorded", {}],
+      "cancelled <- failed_cancelled": ["failed", "recorded", {"stopped": true}],
+      "stopped <- preparing_image": ["failed", "closed", {}],
+      "stopped <- preparing_starting": ["failed", "closed", {}],
+      "stopped <- waiting_sealed": ["failed", "closed", {}],
+      "stopped <- waiting_device": ["failed", "closed", {}],
+      "stopped <- received": ["failed", "closed", {}],
+      "stopped <- succeeded": ["failed", "closed", {}],
+      "stopped <- failed": ["failed", "recorded", {}],
+      "stopped <- failed_cancelled": ["failed", "recorded", {}],
+    });
   });
 });

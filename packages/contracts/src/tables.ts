@@ -1,21 +1,27 @@
 import type { AnyRowCodec } from "./row-codec.ts";
-import { answerCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
-import { assignmentCodec, githubFlowCodec, githubInstallationCodec, githubTokenCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
+import { answerCodec, answeredDigestCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
+import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, purgeMarkCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, sessionContainerCodec, sessionQueueCodec, statusCodec, tailCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
+import { sessionCarryCodec } from "./rows/local/session-carries.ts";
+import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
+import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
+import { globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
 
-// サービスの 11 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
+// サービスの 13 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -99,6 +105,8 @@ export const TABLES = defineTables([
   table("users", {
     // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行が TTL で消える
     ttl: true,
+    // メールアドレスから利用者の候補を引く（saas_users.get。#1752）。account_label のある行（ログインの組と、ログインをつなぐ流れ）だけが載る
+    indexes: [{ name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] }],
     rows: [
       { name: "user", skPattern: /^USER$/, codec: userCodec, writes: "overwrite" },
       { name: "login_subject", skPattern: /^LOGIN$/, codec: loginSubjectCodec, writes: "overwrite" },
@@ -112,6 +120,8 @@ export const TABLES = defineTables([
       { name: "delegation", skPattern: new RegExp(`^DELEGATION#${ID}$`), codec: delegationCodec, writes: "overwrite" },
       // 委任の最後に使った時刻（委任の行と分ける。決定 10）
       { name: "delegation_used", skPattern: new RegExp(`^DELEGATION_USED#${ID}$`), codec: delegationUsedCodec, writes: "overwrite" },
+      { name: "allowed_domain", skPattern: /^ALLOWED_DOMAIN#.+$/, codec: allowedDomainCodec, writes: "overwrite" },
+      { name: "local_browser", skPattern: new RegExp(`^LOCAL_BROWSER#${ID}$`), codec: localBrowserCodec, writes: "overwrite" },
     ],
   }),
   table("teams", {
@@ -136,9 +146,9 @@ export const TABLES = defineTables([
       { name: "project", skPattern: /^PROJECT$/, codec: projectCodec, writes: "overwrite" },
       { name: "repository", skPattern: new RegExp(`^REPO#${ID}$`), codec: repositoryCodec, writes: "overwrite" },
       { name: "assignment", skPattern: new RegExp(`^ASSIGN#${ID}#${ID}$`), codec: assignmentCodec, writes: "append" },
-      { name: "github_token", skPattern: new RegExp(`^GHTOKEN#${ID}#${ID}#\\d+$`), codec: githubTokenCodec, writes: "append" },
       { name: "github_flow", skPattern: new RegExp(`^GHFLOW#${ID}$`), codec: githubFlowCodec, writes: "overwrite" },
       { name: "github_installation", skPattern: new RegExp(`^GHINST#${ID}#\\d+$`), codec: githubInstallationCodec, writes: "overwrite" },
+      { name: "primary_repository", skPattern: /^PRIMARY#[^#/]+\/[^#/]+$/, codec: primaryRepositoryCodec, writes: "overwrite" },
     ],
   }),
   // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。
@@ -171,6 +181,8 @@ export const TABLES = defineTables([
     ],
   }),
   table("notices", {
+    // digest-pending は、まとめて受け取る通知先へ送るのを待つ通知の行だけが載るスパースインデックス（定期の関数が待つ通知を表を走査せずに引く）
+    indexes: [{ name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] }],
     rows: [
       { name: "notice", skPattern: new RegExp(`^NOTICE#${ID}#${ID}$`), codec: noticeCodec, writes: "overwrite" },
       { name: "destination", skPattern: new RegExp(`^DEST#${ID}$`), codec: destinationCodec, writes: "overwrite" },
@@ -189,29 +201,80 @@ export const TABLES = defineTables([
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
   }),
   table("local", {
-    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン）と消えない行（マシン・数・止めたキー・セッションのコンテナ・NDF の認証の状態・削除待ち）が同居する。
-    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER で見分ける）
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・設定の控えの状態・削除待ち・ストレージの見張り）が同居する。
+    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER、チームの削除待ちは PURGE_TEAM、ストレージの見張りは STORAGE_WATCH、再開用のコピーは CARRY#<セッション> で見分ける）
     ttl: true,
-    indexes: [{ name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] }],
+    // local-sessions は手元の会話の行だけが載る索引。起動の時刻は、マシンの区切りでは会話の行だけが持つ（チャンクの行は載らない）
+    indexes: [
+      { name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
+      { name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
+    ],
     rows: [
       { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
       { name: "machine_count", skPattern: /^MACHINE_COUNT$/, codec: machineCountCodec, writes: "overwrite" },
+      { name: "session_number", skPattern: /^SESSION_NUMBER$/, codec: sessionNumberCodec, writes: "overwrite" },
       { name: "registration", skPattern: new RegExp(`^REGISTRATION#${ID}$`), codec: registrationCodec, writes: "overwrite" },
       { name: "retired_key", skPattern: /^RETIRED$/, codec: retiredKeyCodec, writes: "append" },
       { name: "connection", skPattern: new RegExp(`^CONNECTION#${ID}$`), codec: connectionCodec, writes: "overwrite" },
       { name: "read_mark", skPattern: /^LOCAL_READ$/, codec: readMarkCodec, writes: "overwrite" },
       { name: "user_purge_mark", skPattern: /^PURGE_USER$/, codec: userPurgeMarkCodec, writes: "append" },
+      { name: "team_purge_mark", skPattern: /^PURGE_TEAM$/, codec: teamPurgeMarkCodec, writes: "append" },
       { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
+      { name: "storage_watch", skPattern: /^STORAGE_WATCH$/, codec: storageWatchCodec, writes: "append" },
+      { name: "storage_record", skPattern: /^STORAGE_LOG#\d{4}-\d{2}-\d{2}T[0-9:.]+Z#(?:machine|owner|server)$/, codec: storageRecordCodec, writes: "append" },
       { name: "status", skPattern: new RegExp(`^STATUS#${ID}#${ID}$`), codec: statusCodec, writes: "overwrite" },
       { name: "runs", skPattern: /^RUNS$/, codec: runsCodec, writes: "overwrite" },
       { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },
       { name: "session_container", skPattern: new RegExp(`^CONTAINER#${ID}$`), codec: sessionContainerCodec, writes: "overwrite" },
+      // 前に答えた問い（同じ問いへ前の答えを送り直すための索引。行の形は rows/decisions.ts）
+      { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
+      { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },
+      { name: "session_handoff", skPattern: new RegExp(`^HANDOFF#${ID}#${ID}$`), codec: sessionHandoffCodec, writes: "overwrite" },
+      { name: "session_carry", skPattern: new RegExp(`^CARRY#${ID}$`), codec: sessionCarryCodec, writes: "overwrite" },
+      { name: "receiving_key", skPattern: /^RECEIVING_KEY$/, codec: receivingKeyCodec, writes: "overwrite" },
+      { name: "consultation_diff", skPattern: new RegExp(`^DIFF#${ID}$`), codec: consultationDiffCodec, writes: "overwrite" },
+      { name: "ndf_values", skPattern: new RegExp(`^NDF_VALUES#${ID}$`), codec: ndfValuesCodec, writes: "overwrite" },
+      { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },
+      { name: "ndf_view", skPattern: /^NDF_VIEW$/, codec: ndfViewCodec, writes: "overwrite" },
+      { name: "queue_view", skPattern: /^QUEUE_VIEW$/, codec: queueViewCodec, writes: "overwrite" },
+      { name: "talk_view", skPattern: /^TALK_VIEW$/, codec: talkViewCodec, writes: "overwrite" },
+      { name: "talk_chunk", skPattern: new RegExp(`^TALK#${ID}#${ID}#\\d{16}$`), codec: talkChunkCodec, writes: "append" },
+      { name: "ndf_user_settings", skPattern: /^NDF_SETTINGS$/, codec: ndfUserSettingsCodec, writes: "overwrite" },
+      { name: "settings_backup", skPattern: /^SETTINGS_BACKUP$/, codec: settingsBackupCodec, writes: "overwrite" },
+      { name: "ndf_user_receipt", skPattern: /^NDF_USER$/, codec: ndfUserReceiptCodec, writes: "overwrite" },
+      { name: "ndf_change", skPattern: new RegExp(`^NDF_CHANGE(?:_IN)?#${ID}$`), codec: ndfChangeCodec, writes: "overwrite" },
+      { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
+      { name: "github_request", skPattern: new RegExp(`^GITHUB#${ID}#${ID}$`), codec: githubRequestCodec, writes: "overwrite" },
+      { name: "secret_scan", skPattern: new RegExp(`^SECRET_SCAN#${ID}$`), codec: secretScanCodec, writes: "overwrite" },
+      { name: "secret_transfer", skPattern: new RegExp(`^SECRET_TRANSFER#${ID}$`), codec: secretTransferCodec, writes: "overwrite" },
+      { name: "setting_plan", skPattern: new RegExp(`^SETTING_PLAN#${ID}$`), codec: settingPlanCodec, writes: "overwrite" },
+      { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
       { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
       { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionCodec, writes: "overwrite" },
+    ],
+  }),
+  table("secrets", {
+    // 消した記録の行だけが TTL で消える
+    ttl: true,
+    rows: [
+      { name: "secret", skPattern: new RegExp(`^SECRET#${ID}$`), codec: secretCodec, writes: "overwrite" },
+      { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
+      { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}(?:#${ID})?$`), codec: secretNameCodec, writes: "append" },
+      { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
+    ],
+  }),
+  // その環境を運営するための値（フィーチャートグル。#1750。SaaS オーナー。#1751）。検証環境と本番環境はスタックが別なので、値は混ざらない
+  table("saas", {
+    rows: [
+      { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
+      { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
+      { name: "notice_flag_mark", skPattern: /^MARK#notice$/, codec: noticeFlagMarkCodec, writes: "append" },
+      { name: "saas_owner_mark", skPattern: /^MARK$/, codec: saasOwnerMarkCodec, writes: "overwrite" },
+      { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
     ],
   }),
 ]);

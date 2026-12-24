@@ -1,0 +1,223 @@
+{
+  "operation": "local_browsers.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+          "name": "macOS の Chrome",
+          "os": "macos",
+          "public_key": "B11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+          "origins": [
+            "https://staging.example.com"
+          ],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": "2026-01-02T00:00:00.000Z",
+          "version": 1
+        },
+        {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802",
+          "name": "Windows の Chrome",
+          "os": "windows",
+          "public_key": "B22222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "os": "macos",
+          "public_key": "B11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 1
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    }
+  ],
+  "byRole": null,
+  "after": {
+    "local_browsers.create": [
+      {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f803",
+        "name": "macOS の Chrome",
+        "os": "macos",
+        "public_key": "B33333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
+        "origins": [],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": null,
+        "version": 1
+      },
+      {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f804",
+        "name": "macOS の Chrome",
+        "os": "macos",
+        "public_key": "B44444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+        "origins": [],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": null,
+        "version": 1
+      },
+      {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f805",
+        "name": "macOS の Chrome",
+        "os": "macos",
+        "public_key": "B55555555555555555555555555555555555555555555555555555555555555555555555555555555555555",
+        "origins": [],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": null,
+        "version": 1
+      },
+      {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f806",
+        "name": "macOS の Chrome",
+        "os": "macos",
+        "public_key": "B66666666666666666666666666666666666666666666666666666666666666666666666666666666666666",
+        "origins": [],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": null,
+        "version": 1
+      },
+      {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f807",
+        "name": "macOS の Chrome",
+        "os": "macos",
+        "public_key": "B77777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+        "origins": [],
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "last_used_at": null,
+        "version": 1
+      }
+    ],
+    "local_browsers.update": {
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B11111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+          "origins": [
+            "https://staging.example.com"
+          ],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": "2026-01-02T00:00:00.000Z",
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802",
+          "name": "acme の Chrome",
+          "os": "windows",
+          "public_key": "B22222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f803": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f803",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B33333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f804": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f804",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B44444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f805": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f805",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B55555555555555555555555555555555555555555555555555555555555555555555555555555555555555",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f806": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f806",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B66666666666666666666666666666666666666666666666666666666666666666666666666666666666666",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      },
+      "lbr_01935b4e-7c2a-7d10-8f3e-00000000f807": {
+        "row": {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f807",
+          "name": "acme の Chrome",
+          "os": "macos",
+          "public_key": "B77777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 2
+        }
+      }
+    }
+  },
+  "byProject": null,
+  "refusals": null
+}

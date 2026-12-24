@@ -61,11 +61,21 @@ describe("Markdown の中の URL", () => {
     ["生の HTML", `<a href="${BAD}">x</a>\n\n文 <img src="${BAD}"> 文`],
     ["脚注", `a[^1]\n\n[^1]: ${BAD}`],
     ["スキームの無い形", "www.files.example.com/x?sig=1"],
+    // 設定値として書いた URL。直前の文字（=）によらず探す（#175）
+    ["インラインのコードの設定値", `\`KEY=${BAD}\``],
+    ["コードブロックの設定値", `\`\`\`sh\nexport KEY=${BAD}\n\`\`\``],
+    ["リンクの題の設定値", `[a](${WEB}/pull/1 "KEY=${BAD}")`],
   ])("%s も探す", (_name, markdown) => {
     const cleaned = cleanMarkdown(markdown);
     expect(cleaned).not.toMatch(/files\.example\.com|sig=1/);
     // もう一度掛けても変わらない
     expect(cleanMarkdown(cleaned)).toBe(cleaned);
+  });
+
+  it("コードに設定値として書いた署名つき URL は、「載せない URL」に替わる", () => {
+    const signed = "https://files.example.com/x?X-Amz-Signature=abc";
+    expect(cleanMarkdown(`\`KEY=${signed}\``)).toBe(`\`KEY=${HIDDEN_URL}\``);
+    expect(cleanMarkdown(`\`\`\`sh\nKEY=${signed}\n\`\`\``)).toBe(`\`\`\`sh\nKEY=${HIDDEN_URL}\n\`\`\``);
   });
 
   it("メールと相対のリンクと script のリンクは、リンクにしない", () => {
@@ -92,5 +102,33 @@ describe("Markdown の中の URL", () => {
     cleanText("a".repeat(1_000_000));
     cleanText(`https://${")".repeat(500_000)}x`);
     expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
+// 現状固定: 節の種類ごとの書き戻しの結果を固定する（リファクタリング #1264 の前の出力）
+describe("節の種類ごとの書き戻し", () => {
+  const FILE_URL = "https://files.example.com/x";
+  const PR_URL = `${WEB}/pull/1`;
+
+  it.each([
+    ["ブロックの生の HTML", `<b>${FILE_URL}</b>`, `\\<b>${HIDDEN_URL}\\</b>`],
+    ["引用の中の生の HTML", `> <b>${FILE_URL}</b>`, `> \\<b>${HIDDEN_URL}\\</b>`],
+    ["箇条書きの中の生の HTML", `* <b>${FILE_URL}</b>`, `* \\<b>${HIDDEN_URL}\\</b>`],
+    ["脚注の中の生の HTML", `a[^1]\n\n[^1]: <b>${FILE_URL}</b>`, `a[^1]\n\n[^1]: \\<b>${HIDDEN_URL}\\</b>`],
+    ["文の中の生の HTML", `文 <b>${FILE_URL}</b> 文`, `文 \\<b>${HIDDEN_URL}\\</b> 文`],
+    ["コードの言語と付記", `\`\`\`sh ${FILE_URL}\nx\n\`\`\``, `\`\`\`sh ${HIDDEN_URL}\nx\n\`\`\``],
+    ["言語の無いコード", `\`\`\`\nx\n\`\`\``, `\`\`\`\nx\n\`\`\``],
+    ["載せてよいリンクの題", `[見る](${PR_URL} "題")`, `[見る](${PR_URL})`],
+    ["表示が URL のリンク", `[${FILE_URL}](${FILE_URL})`, HIDDEN_URL],
+    ["山括弧のリンク", `<${FILE_URL}>`, HIDDEN_URL],
+    ["表示を持つリンク", `[*強い*](${FILE_URL})`, `*強い*（${HIDDEN_URL}）`],
+    ["載せてよい画像の題と代わりの文", `![図 ${FILE_URL}](${PR_URL} "題")`, `![図 ${HIDDEN_URL}](${PR_URL})`],
+    ["載せない画像", `![図 ${FILE_URL}](${FILE_URL})`, `図 ${HIDDEN_URL}（${HIDDEN_URL}）`],
+    ["代わりの文の無い載せない画像", `![](${FILE_URL})`, `（${HIDDEN_URL}）`],
+    ["参照の画像", `![図 ${FILE_URL}][r]\n\n[r]: ${PR_URL}`, `![図 ${HIDDEN_URL}][r]\n\n[r]: ${PR_URL}`],
+    ["載せてよい参照の定義の題", `[a][r]\n\n[r]: ${PR_URL} "題"`, `[a][r]\n\n[r]: ${PR_URL}`],
+    ["載せない参照の定義", `[a][r]\n\n[r]: ${FILE_URL}`, `\\[a]\\[r]`],
+  ])("%s の書き戻しの結果", (_name, markdown, cleaned) => {
+    expect(cleanMarkdown(markdown)).toBe(cleaned);
   });
 });

@@ -150,7 +150,7 @@ describe("teardown", () => {
   const fullConfig = (shard: Shard | null = null) => ({ shard, projects: PROJECTS.map((name) => ({ name })) }) as unknown as FullConfig;
 
   it("playwright.config.ts の globalSetup と globalTeardown が、FullConfig を受ける既定の書き出しを指す", async () => {
-    expect(config.globalSetup).toEqual(["../../tools/test/support/temp-root.ts", "./e2e/support/timings-setup.ts"]);
+    expect(config.globalSetup).toEqual(["../../tools/test/support/real-home.ts", "../../tools/test/support/temp-root.ts", "./e2e/support/timings-setup.ts"]);
     expect(config.globalTeardown).toBe("./e2e/support/merge-timings.ts");
     expect(typeof teardown).toBe("function");
     expect(teardown.length).toBe(1);
@@ -163,6 +163,14 @@ describe("teardown", () => {
     await put(dir, RUN_FILE, runInfo());
     await putWorkers(dir, SCENES);
     await teardownIn(fullConfig(), { dir, out });
+    expect(await merged()).toHaveLength(27);
+  });
+
+  it("手数の目標の場面を打たない枠（metadata.budgetScenes が false）は、組を求めない", async () => {
+    await put(dir, RUN_FILE, runInfo());
+    await putWorkers(dir, SCENES);
+    const withMobile = { shard: null, projects: [...PROJECTS.map((name) => ({ name })), { name: "mobile", metadata: { budgetScenes: false } }] } as unknown as FullConfig;
+    await teardownIn(withMobile, { dir, out });
     expect(await merged()).toHaveLength(27);
   });
 

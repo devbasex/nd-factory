@@ -1,0 +1,93 @@
+{
+  "screens": {
+    "projectSettings": {
+      "sections": {
+        "name": "名前",
+        "repositories": "リポジトリ",
+        "assignment": "所属チーム",
+        "danger": "危険な操作"
+      },
+      "items": {
+        "team": "チーム",
+        "transferTo": "移管先",
+        "transferState": "移管の状態",
+        "primary": "メイン",
+        "sub": "サブ",
+        "noTransfer": "移管していません",
+        "unread": "読めませんでした",
+        "subNote": "サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです",
+        "removeNote": "プロジェクトから削除しても、GitHub のリポジトリは残ります",
+        "addNote": "選ぶと追加します。行の「プロジェクトから削除」で元に戻せます"
+      },
+      "empty": {
+        "candidates": "GitHub App の対象のリポジトリに、このプロジェクトへ追加できるものがありません",
+        "teams": "移管先にできるチームがありません",
+        "places": "追加できるリポジトリは、どれも共有文書の置き場です。ほかのリポジトリを追加するか、プロジェクトの設定の「共有文書の置き場」を変更してください"
+      },
+      "transferStates": {
+        "stopping": "停止処理中",
+        "waiting": "受け入れ待ち",
+        "withdrawn": "取り消した後の片づけ中"
+      },
+      "actions": {
+        "rename": "名前を変更",
+        "remove": "プロジェクトから削除",
+        "transfer": "移管",
+        "withdraw": "移管を取り消す",
+        "archive": "永久にアーカイブ",
+        "readDocuments": "文書を読む",
+        "documentPlaces": "文書の場所",
+        "saveDocumentPlaces": "保存"
+      },
+      "transfer": {
+        "title": "別のチームへ移管しますか",
+        "body_one": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、移管が終わった後です",
+        "body_other": "動いているセッション {{count}} 件を止めます。会話と作業内容は残ります。再開できるのは、移管が終わった後です"
+      },
+      "withdraw": {
+        "note": "取り消した後も、もう一度依頼できます。止めたセッションは止まったままです。続けるには、セッションを再開してください"
+      },
+      "archive": {
+        "heading": "プロジェクトを永久にアーカイブ",
+        "lead": "どのチームからもプロジェクトが見えなくなります。元に戻せません。",
+        "title": "プロジェクトを永久にアーカイブしますか",
+        "body_one": "どのチームからも、プロジェクトとその設定が見えなくなります。プロジェクトとセッションの記録は消えずに残りますが、アーカイブは元に戻せません。動いているセッションがあるとアーカイブできません（今 {{count}} 件）",
+        "body_other": "どのチームからも、プロジェクトとその設定が見えなくなります。プロジェクトとセッションの記録は消えずに残りますが、アーカイブは元に戻せません。動いているセッションがあるとアーカイブできません（今 {{count}} 件）",
+        "confirmName": "確認のため、プロジェクトの名前「{{name}}」を入力してください",
+        "nameMismatch": "プロジェクトの名前と一致しません"
+      },
+      "states": {
+        "renamed": "名前を変更しました",
+        "added": "リポジトリを追加しました",
+        "removed": "リポジトリをプロジェクトから削除しました。GitHub のリポジトリは残ります",
+        "transferred": "移管を始めました",
+        "withdrawn": "移管を取り消しました",
+        "created": "プロジェクトを作成しました",
+        "failed": "処理できませんでした",
+        "documentPlacesSaved": "文書の場所を保存しました"
+      },
+      "lostSecrets": "このプロジェクトに登録した次のシークレットは引き継がれず、使えなくなります",
+      "sessionImage": {
+        "title": "セッションのイメージ",
+        "lead": "このプロジェクトのセッションに必要なツールを、{{repository}} の {{path}} に Dockerfile で書きます。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）に限ります。Pull Request をマージすると、新しいセッションと次の再開から効きます。",
+        "noSession": "{{repository}} のセッション（相談でないもの）を始めると、そのセッションの PC から Pull Request を作成できます。",
+        "field": "{{path}} の中身",
+        "blankNote": "リポジトリに Dockerfile があるときは Pull Request を作成せず、今の中身を表示します。今の中身から編集してください。",
+        "removeNote": "欄を空にして作成すると、Dockerfile を削除します。",
+        "conflict": "リポジトリの Dockerfile が、編集のもとにした中身と違うため、Pull Request を作成しませんでした。今の中身:",
+        "conflictNone": "リポジトリに Dockerfile が無いため、Pull Request を作成しませんでした。",
+        "startFrom": "今の中身から編集する",
+        "violation": "{{line}} 行目: {{rule}}",
+        "rules": {
+          "from": "FROM は ${ND_SESSION_IMAGE} か、前の段の名前にしてください",
+          "copy_from": "COPY --from は前の段の名前にしてください",
+          "mount_from": "RUN --mount の from は前の段の名前にしてください",
+          "syntax": "# syntax= の指示は使えません",
+          "onbuild": "ONBUILD は使えません",
+          "secret": "秘密の値の形の文字があります。秘密の値は Dockerfile に書けません",
+          "too_large": "Dockerfile が 64 KiB を超えています"
+        }
+      }
+    }
+  }
+}

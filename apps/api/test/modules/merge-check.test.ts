@@ -1,0 +1,177 @@
+import { generateKeyPairSync } from "node:crypto";
+import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
+import { createClock } from "@nd-factory/core/clock";
+import { createLogger } from "@nd-factory/core/log";
+import { describe, expect, it } from "vitest";
+import { syncMergeCheck } from "../../src/modules/decisions/merge-check.ts";
+import { type CommitStatus, createGithubApp, type GithubApp, MERGE_CHECK_CONTEXT } from "../../src/modules/projects/github-app.ts";
+import { delegation, human, OWNER, PRJ, SES, T0, world } from "./world.ts";
+
+// 承認のないマージを GitHub で止める（#258）。PR の先頭に付く承認のチェックを、依頼を作るところから人の承認と答えの受け渡しまで、
+// 本物のハンドラーとマシン側の部品を偽の表と偽の GitHub の上で動かして確かめる
+
+const DIGEST = "a".repeat(64);
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const PUSHED = "fedcba9876543210fedcba9876543210fedcba98";
+const MERGE: ApprovalMaterial = { summary: null, design_review: null, diff: null, merge: { pulls: ["#80"], head: HEAD.slice(0, 8), into: "main", deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
+
+type Posted = { readonly repository: string; readonly sha: string } & CommitStatus;
+
+// PR の先頭を変えられ、付いたチェックを残す偽の GitHub。refused なら、App にチェックを付ける権限が無い
+function fakeGithub(options: { refused?: boolean } = {}) {
+  const pull = { head: HEAD };
+  const posted: Posted[] = [];
+  const github = {
+    pullRequest: async () => ({ head_sha: pull.head, changed_files: 1, changed_lines: 1, ci: "success" as const }),
+    pullTitles: async () => new Map(),
+    commitStatus: async (_installation: number, repository: string, sha: string, status: CommitStatus) => {
+      if (options.refused === true) return "refused" as const;
+      posted.push({ repository, sha, ...status });
+      return "set" as const;
+    },
+  } as unknown as GithubApp;
+  // 先頭のコミットに今付いているチェック（GitHub は同じ名前の最後の状態を使う）
+  const checkOn = (sha: string) => posted.filter((p) => p.sha === sha).at(-1)?.state ?? null;
+  return { github, pull, posted, checkOn };
+}
+
+const requestOf = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({ container_id: SES, repository: "acme/web", issue: 12, pr: 80, step: "approve_merge", what: "本番へのマージ", digest: DIGEST, material: MERGE, ...over });
+
+async function waitingMerge(options: { refused?: boolean } = {}, over: Partial<ApprovalRequest> = {}) {
+  const fake = fakeGithub(options);
+  const w = world({ github: fake.github });
+  w.session();
+  expect(await w.requestApproval(requestOf(over))).toBe("recorded");
+  const [row] = (await w.read(human(OWNER), "approvals.list", { state: "waiting" })).items;
+  const answer = (principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id: row?.["approval_id"], version: row?.["version"], material_digest: DIGEST, answer: "approved" });
+  return { ...fake, w, answer };
+}
+
+describe("承認の要る PR は、人がフロントで承認するまでチェックが成功にならない", () => {
+  it("本番へのマージの承認を待ち始めると、PR の先頭のチェックを待ちにする", async () => {
+    const { posted, checkOn } = await waitingMerge();
+    expect(checkOn(HEAD)).toBe("pending");
+    expect(posted).toEqual([expect.objectContaining({ repository: "acme/Web", sha: HEAD, state: "pending" })]);
+  });
+
+  it("委任からは承認できず、チェックは待ちのままである", async () => {
+    const { w, answer, checkOn } = await waitingMerge();
+    expect(await answer(delegation(OWNER))).toMatchObject({ status: 403 });
+    expect(await w.answers()).toEqual([]);
+    expect(checkOn(HEAD)).toBe("pending");
+  });
+
+  it("人の承認なしに実行が進んで待ちが解けても、チェックは待ちのままである", async () => {
+    const { w, checkOn } = await waitingMerge();
+    // 工程の中の AI が `ndf run --approve` を直に打つと、待っている承認の一覧から消える
+    await w.waits([{ container_id: SES, repository: "acme/web", digests: [] }]);
+    expect(checkOn(HEAD)).toBe("pending");
+    expect(await syncMergeCheck(fakeGithub().github, w.db, PRJ, "acme/web", 80)).toMatchObject({ state: "pending", reason: "waiting" });
+  });
+
+  it("人がフロントで承認すると、答えをマシンへ渡す前に、承認した先頭のチェックを成功にする", async () => {
+    const { w, answer, checkOn } = await waitingMerge();
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(checkOn(HEAD)).toBe("pending");
+    expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", word: "approved" })]);
+    expect(checkOn(HEAD)).toBe("success");
+  });
+
+  it("却下では、チェックを成功にしない", async () => {
+    const { w, checkOn } = await waitingMerge();
+    const [row] = (await w.read(human(OWNER), "approvals.list", { state: "waiting" })).items;
+    expect(await w.call(human(OWNER), "approvals.answer", { approval_id: row?.["approval_id"], version: row?.["version"], material_digest: DIGEST, answer: "request_changes", reason: "直して" })).toMatchObject({ ok: true });
+    await w.answers();
+    expect(checkOn(HEAD)).toBe("pending");
+  });
+
+  it("資料が先頭を持たない承認は、どの中身を承認したかが分からないので成功にしない", async () => {
+    const { w, answer, checkOn } = await waitingMerge({}, { material: { ...MERGE, merge: { ...MERGE.merge!, head: null } } });
+    expect(await answer()).toMatchObject({ ok: true });
+    await w.answers();
+    expect(checkOn(HEAD)).toBe("pending");
+  });
+
+  it("App にチェックを付ける権限が無くても、依頼と答えの流れは止めない", async () => {
+    const { w, answer, posted } = await waitingMerge({ refused: true });
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(await w.answers()).toEqual([expect.objectContaining({ word: "approved" })]);
+    expect(posted).toEqual([]);
+  });
+});
+
+describe("承認の要らない PR は、待たずに成功になる", () => {
+  it("本番へ出す承認の依頼が無い PR は、成功にする", async () => {
+    const { github, checkOn } = fakeGithub();
+    const w = world({ github });
+    expect(await syncMergeCheck(github, w.db, PRJ, "acme/web", 81)).toMatchObject({ state: "success", reason: "not_required" });
+    expect(checkOn(HEAD)).toBe("success");
+  });
+
+  it("設計の承認だけを待った PR は、マージに人の承認が要らないので成功にする", async () => {
+    const { w, github, checkOn } = await waitingMerge({}, { step: "approve_design" });
+    expect(checkOn(HEAD)).toBeNull();
+    expect(await syncMergeCheck(github, w.db, PRJ, "acme/web", 80)).toMatchObject({ state: "success", reason: "not_required" });
+  });
+
+  it("プロジェクトに登録していないリポジトリと、GitHub App の無い設置では、チェックを付けない", async () => {
+    const { github, posted } = fakeGithub();
+    const w = world({ github });
+    expect(await syncMergeCheck(github, w.db, PRJ, "acme/unknown", 81)).toBeNull();
+    expect(await syncMergeCheck(null, w.db, PRJ, "acme/web", 81)).toBeNull();
+    expect(posted).toEqual([]);
+  });
+});
+
+describe("承認の後に中身が変わると、成功が外れる", () => {
+  it("承認の後にコミットが足された先頭は、成功にせず待ちにする", async () => {
+    const { w, github, pull, answer, checkOn } = await waitingMerge();
+    expect(await answer()).toMatchObject({ ok: true });
+    await w.answers();
+    expect(checkOn(HEAD)).toBe("success");
+    pull.head = PUSHED;
+    expect(await syncMergeCheck(github, w.db, PRJ, "acme/web", 80)).toMatchObject({ state: "pending", reason: "waiting" });
+    expect(checkOn(PUSHED)).toBe("pending");
+  });
+
+  it("承認した先頭と違う先頭で答えを渡しても、今の先頭を成功にしない", async () => {
+    const { w, pull, answer, checkOn } = await waitingMerge();
+    expect(await answer()).toMatchObject({ ok: true });
+    pull.head = PUSHED;
+    await w.answers();
+    expect(checkOn(PUSHED)).toBe("pending");
+  });
+});
+
+describe("GitHub App がチェックを付ける", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
+  // granted は、App に Commit statuses の書き込みがあり、リポジトリが導入の範囲にあるか
+  function app(granted: boolean) {
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
+    const fetch = async (input: Request): Promise<Response> => {
+      const { pathname } = new URL(input.url);
+      requests.push({ path: pathname, body: (await input.json()) as Record<string, unknown> });
+      if (pathname.endsWith("/access_tokens")) return granted ? Response.json({ token: "example-token" }, { status: 201 }) : Response.json({}, { status: 422 });
+      return Response.json({}, { status: 201 });
+    };
+    const clock = createClock(() => T0);
+    const github = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, async () => privateKey, { clock, log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}), fetch });
+    return { github, requests };
+  }
+
+  it("token をそのリポジトリの Commit statuses の書き込みだけに絞り、先頭のコミットに承認のチェックを付ける", async () => {
+    const { github, requests } = app(true);
+    expect(await github.commitStatus(1001, "acme/Web", HEAD, { state: "pending", description: "人の承認を待っている" })).toBe("set");
+    expect(requests).toEqual([
+      { path: "/app/installations/1001/access_tokens", body: { repositories: ["Web"], permissions: { statuses: "write" } } },
+      { path: `/repos/acme/Web/statuses/${HEAD}`, body: { state: "pending", context: MERGE_CHECK_CONTEXT, description: "人の承認を待っている" } },
+    ]);
+  });
+
+  it("App に権限が無いか導入の範囲に無いリポジトリは、付けずに refused を返す", async () => {
+    const { github, requests } = app(false);
+    expect(await github.commitStatus(1001, "acme/Web", HEAD, { state: "success", description: "人の承認は要らない" })).toBe("refused");
+    expect(requests.map((r) => r.path)).toEqual(["/app/installations/1001/access_tokens"]);
+  });
+});

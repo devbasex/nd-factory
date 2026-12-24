@@ -36,7 +36,7 @@ export async function loadPlanNames(load = () => import(PLAN_EXPORT), required =
 }
 
 // 実行時のコードの置き場（`apps/*` の src）。テストのディレクトリと e2e を含まない
-const APP_DIRS = ["api", "web", "runner", "nd-runtime", "db-prep"];
+const APP_DIRS = ["api", "web", "runner", "nd-runtime", "db-prep", "browser-extension"];
 const WEB_SRC = ["apps/web/src/**/*.ts", "apps/web/src/**/*.tsx"];
 const API_SRC = ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx"];
 const OTHER_APP_SRC = APP_DIRS.filter((d) => d !== "api" && d !== "web").flatMap((d) => [
@@ -117,6 +117,30 @@ const boundaryRules = {
 };
 
 /**
+ * フロントのファイル（`apps/web/src/screens`）のうち、間隔ごとの読み直しと描き直しを持つ共通の部品。ほかのフロントのファイルは `setInterval` を使わず、
+ * これらを使う。docs/nd-factory/detail/web-data.md の「間隔ごとの読み直し」の表と同じ一覧にする
+ */
+const SCREEN_INTERVAL_FILES = [
+  "apps/web/src/screens/shared/poll.ts",
+  "apps/web/src/screens/shared/foreground-polling.ts",
+  "apps/web/src/screens/shared/read.ts",
+];
+const SCREEN_SRC = ["apps/web/src/screens/**/*.ts", "apps/web/src/screens/**/*.tsx"];
+
+/** フロントのファイルで `setInterval` を落とす `no-restricted-globals`。同じ規則の横断の部品の選び方に足す（後の塊が上書きするため） */
+const [, boundaryGlobals] = boundaryRules["no-restricted-globals"];
+const screenIntervalGlobals = [
+  "error",
+  {
+    ...boundaryGlobals,
+    globals: [
+      ...boundaryGlobals.globals,
+      { name: "setInterval", message: "フロントの間隔ごとの読み直しと描き直しは、共通の部品（screens/shared/poll.ts の usePollWhile・usePollTargets・useTicker）だけが持つ（#1134）" },
+    ],
+  },
+];
+
+/**
  * 動的な import（`import("…")`）で丸ごと落とす指定子。静的な import は `no-restricted-imports` が落とすが、
  * 動的な import には掛からないので `no-restricted-syntax` で同じ対象を落とす
  */
@@ -153,7 +177,7 @@ const boundarySyntax = [
 ];
 
 /**
- * 画面の src のうち、`fetch` という名前のプロパティを読んでよいファイル。起動の組み立てと Service Worker は大域の `fetch` を読み、
+ * フロントの src のうち、`fetch` という名前のプロパティを読んでよいファイル。起動の組み立てと Service Worker は大域の `fetch` を読み、
  * 送信の口と起動は渡された関数を読む。docs/nd-factory/detail/web-data.md の「大域の fetch を読む場所」の表と同じ一覧にする
  */
 const WEB_FETCH_FILES = [
@@ -174,9 +198,9 @@ const fetchPropertySyntax = [
   "ObjectPattern > Property[computed=false][key.name='fetch']",
   "ObjectPattern > Property[key.value='fetch']",
   "Literal[value='fetch']:not(TSLiteralType > Literal):not(Property > Literal.key)",
-].map((selector) => ({ selector, message: `外部の呼び出し${BOUNDARY}。画面は画面の通信の部品を通して送る` }));
+].map((selector) => ({ selector, message: `外部の呼び出し${BOUNDARY}。フロントからは、フロントの通信の部品を通して送る` }));
 
-/** 画面・`apps/api`・`infra/lib` で経路の直書きを落とす選び方（I14・K2-2・K2-3）。`\x2F` は `/` */
+/** フロント・`apps/api`・`infra/lib` で経路の直書きを落とす選び方（I14・K2-2・K2-3）。`\x2F` は `/` */
 const ROUTE_MESSAGE = "HTTP の経路は形の正本の経路の登録の書き出しからだけ読む（I14）";
 const routeSyntax = [
   { selector: "Literal[value=/\\x2Fv1\\x2F/]", message: ROUTE_MESSAGE },
@@ -198,9 +222,9 @@ function regexpLiteral(value) {
   );
 }
 
-/** 画面で料金プランの名前と同じ文字列を落とす選び方（I8）。JSX の属性の値は Literal、本文は JSXText */
+/** フロントで料金プランの名前と同じ文字列を落とす選び方（I8）。JSX の属性の値は Literal、本文は JSXText */
 function planSyntax(planNames) {
-  const message = "画面は料金プランの名前で分けない。API が返す「使えるか」と理由のコードだけを見る（I8）";
+  const message = "フロントは料金プランの名前で分けない。API が返す「使えるか」と理由のコードだけを見る（I8）";
   return planNames.flatMap((name) => [
     { selector: `Literal[value=${selectorString(name)}]`, message },
     { selector: `TemplateElement[value.cooked=${selectorString(name)}]`, message },
@@ -210,7 +234,7 @@ function planSyntax(planNames) {
 
 /** `apps/web` の外の `*.tsx` を 1 ファイル 1 件で落とす選び方（決定 140） */
 const tsxOutsideWebSyntax = [
-  { selector: "Program", message: "画面（apps/web）の外は TSX を使わない（決定 140）" },
+  { selector: "Program", message: "フロント（apps/web）の外は TSX を使わない（決定 140）" },
 ];
 
 /** `files` の glob のうち `*.ts` だけ・`*.tsx` だけを取り出す */
@@ -224,7 +248,7 @@ const onlyTsx = (globs) => globs.filter((g) => g.endsWith(".tsx"));
 export function buildConfig({ planNames }) {
   const plan = planNames === null ? [] : planSyntax(planNames);
   const syntax = (...groups) => ({ "no-restricted-syntax": ["error", ...groups.flat()] });
-  // 画面の外の置き場を拡張子で 2 つの塊に分ける。*.tsx の塊には画面の外の TSX の選び方を足す
+  // フロントの外の置き場を拡張子で 2 つの塊に分ける。*.tsx の塊にはフロントの外の TSX の選び方を足す
   const syntaxByExtension = (globs, ...groups) => [
     { files: onlyTs(globs), rules: syntax(...groups) },
     { files: onlyTsx(globs), rules: syntax(...groups, tsxOutsideWebSyntax) },
@@ -252,18 +276,20 @@ export function buildConfig({ planNames }) {
       },
     },
     { files: [...WEB_SRC, ...API_SRC, ...OTHER_APP_SRC], rules: boundaryRules },
-    // 画面の大域のオブジェクトを知らせ、`window.fetch` と `self.fetch` も `checkGlobalObject` で落とす
+    // フロントの大域のオブジェクトを知らせ、`window.fetch` と `self.fetch` も `checkGlobalObject` で落とす
     { files: WEB_SRC, languageOptions: { globals: { window: "readonly", self: "readonly" } } },
+    // フロントのファイル: 間隔ごとの読み直しは共通の部品だけが持つ。`window.setInterval` も `checkGlobalObject` で落とす
+    { files: SCREEN_SRC, ignores: SCREEN_INTERVAL_FILES, rules: { "no-restricted-globals": screenIntervalGlobals } },
     // Node.js の大域のオブジェクトを知らせ、`global.console` と `global.fetch` も `checkGlobalObject` で落とす
     { files: [...API_SRC, ...OTHER_APP_SRC], languageOptions: { globals: { global: "readonly" } } },
-    // 画面: 横断の部品・料金プランの名前・経路。`fetch` という名前のプロパティは許す 4 ファイルの外で落とす
+    // フロント: 横断の部品・料金プランの名前・経路。`fetch` という名前のプロパティは許す 4 ファイルの外で落とす
     { files: WEB_SRC, ignores: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax, fetchPropertySyntax) },
     { files: WEB_FETCH_FILES, rules: syntax(boundarySyntax, plan, routeSyntax) },
-    // apps/api: 横断の部品・経路（*.tsx は画面の外の TSX も）
+    // apps/api: 横断の部品・経路（*.tsx はフロントの外の TSX も）
     ...syntaxByExtension(API_SRC, boundarySyntax, routeSyntax),
-    // ほかの apps/*: 横断の部品（*.tsx は画面の外の TSX も）
+    // ほかの apps/*: 横断の部品（*.tsx はフロントの外の TSX も）
     ...syntaxByExtension(OTHER_APP_SRC, boundarySyntax),
-    // infra/lib: 経路（*.tsx は画面の外の TSX も）
+    // infra/lib: 経路（*.tsx はフロントの外の TSX も）
     ...syntaxByExtension(INFRA_LIB, routeSyntax),
     // 上のどれにも当たらない、apps/web の外の *.tsx
     {

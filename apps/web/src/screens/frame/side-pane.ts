@@ -1,50 +1,26 @@
 import { useMemo, useState } from "react";
-import { clampSideWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
+import type { SideKindId } from "../../ui/panels.ts";
+import { keepSide, type KeptSide, keptSide } from "./kept-layout.ts";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）。
-// 端末ごとの見え方だけの値で秘密を含まないので、localStorage に置き、サインアウトでも消さない
+// サイドバー（左ペイン）の開閉・幅・選んだ中身（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。覚える所は、パネルの配置と同じ値（kept-layout.ts）
 
-type Saved = { open: boolean; width: number };
-type PaneStorage = Pick<Storage, "getItem" | "setItem">;
-
-/** @internal */
-export const SIDE_PANE_KEY = "nd-side-pane";
-
-const INITIAL: Saved = { open: true, width: SIDE_WIDTH.default };
-
-/** 覚えた開閉と幅。無い・読めない・壊れた値は既定にする @internal */
-export function savedSidePane(storage: () => PaneStorage): Saved {
-  try {
-    const value = JSON.parse(storage().getItem(SIDE_PANE_KEY) ?? "null") as { open?: unknown; width?: unknown } | null;
-    return {
-      open: typeof value?.open === "boolean" ? value.open : INITIAL.open,
-      width: typeof value?.width === "number" ? clampSideWidth(value.width) : INITIAL.width,
-    };
-  } catch {
-    return INITIAL;
-  }
-}
-
-function save(storage: () => PaneStorage, value: Saved): void {
-  try {
-    storage().setItem(SIDE_PANE_KEY, JSON.stringify(value));
-  } catch {
-    // 書けない端末（プライベートの窓など）では、開いている間だけ覚える
-  }
-}
-
-export type SidePane = Saved & { toggle: () => void; setWidth: (width: number) => void };
+export type SidePane = KeptSide & {
+  toggle: () => void;
+  setWidth: (width: number) => void;
+  // その中身を出す。畳んでいれば開く
+  show: (kind: SideKindId) => void;
+};
 
 const browserStorage = () => window.localStorage;
 
 export function useSidePane(): SidePane {
-  const [pane, setPane] = useState(() => savedSidePane(browserStorage));
+  const [pane, setPane] = useState(() => keptSide(browserStorage));
   return useMemo(() => {
-    const change = (part: Partial<Saved>) => {
+    const change = (part: Partial<KeptSide>) => {
       const next = { ...pane, ...part };
       setPane(next);
-      save(browserStorage, next);
+      keepSide(browserStorage, next);
     };
-    return { ...pane, toggle: () => change({ open: !pane.open }), setWidth: (width) => change({ width }) };
+    return { ...pane, toggle: () => change({ open: !pane.open }), setWidth: (width) => change({ width }), show: (kind) => change({ open: true, kind }) };
   }, [pane]);
 }

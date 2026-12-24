@@ -1,31 +1,33 @@
-import { useId } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
+import { Icon } from "./button.tsx";
 import { useDraft } from "./draft.ts";
 
-// secret は秘密の値（持ち込みのキーなど）の欄で、値を伏せて出し、ブラウザーに覚えさせない
+// secret は秘密の値（シークレットの値など）の欄で、値を伏せて出し、ブラウザーに覚えさせない。sending は、その値を送っている間に真。見せていても伏せ直す
+// multiline は、改行を含む文（ファイルの中身など）の欄
+// saved は保存済みの値で、欄の文が同じなら書きかけに数えない
 // suggestions は選べる候補で、候補に無い値も書ける
-export type TextFieldProps = { label: string; value: string; onChange: (value: string) => void; errorKey?: MessageKey; secret?: boolean; maxLength?: number; suggestions?: readonly string[] };
+export type TextFieldProps = { label: string; value: string; onChange: (value: string) => void; errorKey?: MessageKey; saved?: string; secret?: { sending: boolean }; maxLength?: number; multiline?: boolean; suggestions?: readonly string[] };
 
-export function TextField({ label, value, onChange, errorKey, secret = false, maxLength, suggestions = [] }: TextFieldProps) {
-  const { t } = useI18n();
-  useDraft(value);
+export function TextField({ label, value, onChange, errorKey, saved, secret, maxLength, multiline = false, suggestions = [] }: TextFieldProps) {
+  useDraft(value, saved);
   const id = useId();
   const error = `${id}-error`;
   const list = suggestions.length === 0 ? undefined : `${id}-list`;
+  const common = { id, value, maxLength, "aria-invalid": errorKey !== undefined, "aria-describedby": errorKey === undefined ? undefined : error };
+  // 綴りの検査は、ブラウザーの設定によって文を外へ送るので、秘密の値では切る
+  const unkept = secret === undefined ? {} : { autoComplete: "off", spellCheck: false };
   return (
     <div className="nd-field">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        value={value}
-        maxLength={maxLength}
-        list={list}
-        {...(secret ? { type: "password", autoComplete: "off" } : {})}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={errorKey !== undefined}
-        aria-describedby={errorKey === undefined ? undefined : error}
-      />
+      {multiline ? (
+        <textarea {...common} {...unkept} rows={6} onChange={(event) => onChange(event.target.value)} />
+      ) : secret !== undefined ? (
+        <SecretInput {...common} {...unkept} sending={secret.sending} onChange={(event) => onChange(event.target.value)} />
+      ) : (
+        <input {...common} list={list} onChange={(event) => onChange(event.target.value)} />
+      )}
       {list === undefined ? null : (
         <datalist id={list}>
           {suggestions.map((text) => (
@@ -33,11 +35,48 @@ export function TextField({ label, value, onChange, errorKey, secret = false, ma
           ))}
         </datalist>
       )}
-      {errorKey === undefined ? null : (
-        <span className="nd-error" id={error}>
-          {t(errorKey)}
-        </span>
-      )}
+      <FieldError id={error} errorKey={errorKey} />
     </div>
+  );
+}
+
+// 伏せた 1 行の欄と、今入力している値を見せる目のボタン。見せているかは、この欄が出ている間だけ持つ
+function SecretInput({ sending, ...input }: ComponentProps<"input"> & { sending: boolean }) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState(false);
+  if (sending && shown) setShown(false);
+  return (
+    <span className="nd-secret-input">
+      <input {...input} type={shown ? "text" : "password"} />
+      {/* 指やマウスで押しても、フォーカスを欄から移さない。スマートフォンのキーボードも閉じない */}
+      <button type="button" aria-label={t(shown ? "secretField.hide" : "secretField.show")} aria-controls={input.id} onMouseDown={(event) => event.preventDefault()} onClick={() => setShown(!shown)}>
+        <Icon>
+          <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6" />
+          {shown ? <path d="M4 4l16 16" /> : null}
+        </Icon>
+      </button>
+    </span>
+  );
+}
+
+type ErrorKey = { errorKey: MessageKey | undefined };
+
+/** 欄の誤りの文。欄の側が aria-describedby で id を指す。誤りが無ければ何も出さない */
+export function FieldError({ id, errorKey }: ErrorKey & { id: string }) {
+  const { t } = useI18n();
+  return errorKey === undefined ? null : (
+    <span className="nd-error" id={id}>
+      {t(errorKey)}
+    </span>
+  );
+}
+
+/** 欄と結べない誤りの文（選択の欄や、欄の組の下）。読み上げには role で知らせる。field は、どの欄の誤りかを指す名前 */
+export function FieldAlert({ field, errorKey }: ErrorKey & { field?: string }) {
+  const { t } = useI18n();
+  return errorKey === undefined ? null : (
+    <p className="nd-error" role="alert" data-field-error={field}>
+      {t(errorKey)}
+    </p>
   );
 }

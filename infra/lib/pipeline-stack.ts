@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
-import { BuildSpec, ComputeType, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
+import { type BuildEnvironmentVariable, BuildEnvironmentVariableType, BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
 import {
   Artifact,
   ExecutionMode,
@@ -17,8 +17,9 @@ import {
   CodeStarConnectionsSourceAction,
 } from "aws-cdk-lib/aws-codepipeline-actions";
 import { CfnConnection } from "aws-cdk-lib/aws-codestarconnections";
-import { SnsTopic } from "aws-cdk-lib/aws-events-targets";
+import { LambdaFunction, SnsTopic } from "aws-cdk-lib/aws-events-targets";
 import { Effect, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
+import { Code, Function as LambdaCode, Runtime } from "aws-cdk-lib/aws-lambda";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
 import { Topic } from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
@@ -29,6 +30,8 @@ import { buildSync } from "esbuild";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
+import { DEPLOY_STALL_CODE, STALL_TOPIC_ENV } from "./deploy-stall.ts";
+import { addCheckRole } from "./check-role.ts";
 import {
   appBootstrapArns,
   appQualifier,
@@ -42,7 +45,7 @@ import {
   stackName,
   usersTableIdentity,
 } from "./naming.ts";
-import { CHAIN_PARAMETER } from "./response-key-chain.ts";
+import { CHAIN_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
 // 反映するのと同じ合成の結果の差分を準備の記録に残すため、差分と要約値は準備のアクションが作り、
@@ -69,6 +72,65 @@ const INFRA_DIR = '"$CODEBUILD_SRC_DIR/infra"';
 
 // 準備と反映のプロジェクトの実行の環境
 const BUILD_ENVIRONMENT = { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL };
+
+// セッションのイメージの段の変数の名前空間。準備の設定から #{SessionImage.SESSION_IMAGE} で読む
+const SESSION_IMAGE_NAMESPACE = "SessionImage";
+// ECR Public の置き場と認証は us-east-1 にだけある
+const ECR_PUBLIC_REGION = "us-east-1";
+// セッションのイメージを組み立てる CPU ごとの実行の環境（apps/nd-runtime/scripts/session-image.ts の CPU の名前）。docker を使うので特権で動かす
+const IMAGE_ENVIRONMENTS = {
+  arm64: { buildImage: LinuxArmBuildImage.AMAZON_LINUX_2023_STANDARD_3_0, computeType: ComputeType.SMALL, privileged: true },
+  amd64: { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL, privileged: true },
+} as const;
+type ImageArch = keyof typeof IMAGE_ENVIRONMENTS;
+// 置き場の名前を受ける環境変数。手順に値を書かない
+const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
+const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
+
+// Docker Hub へのログイン。printf はシェルの組み込みなので、token はどのコマンドの引数にも入らない
+const DOCKERHUB_LOGIN = 'printf %s "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin';
+
+// Docker Hub の認証情報を受ける環境変数。値は CodeBuild が実行のときに秘密から読み、記録では伏せる。
+// その秘密 1 つを読む権限は、これを渡したプロジェクトのロールに CDK が足す。設定に秘密の名前が無ければ空で、認証なしで読む
+function dockerHubVariables(s: Settings): Record<string, BuildEnvironmentVariable> {
+  const secret = s.pipeline?.dockerhub_secret;
+  if (secret === undefined) return {};
+  const variable = (key: string) => ({ type: BuildEnvironmentVariableType.SECRETS_MANAGER, value: `${secret}:${key}` });
+  return { DOCKERHUB_USERNAME: variable("username"), DOCKERHUB_TOKEN: variable("token") };
+}
+
+// ECR Public の置き場の名前（public.ecr.aws/<登録の別名>/ の後）。IAM の資源の ARN に使う
+function ecrPublicRepositoryName(repository: string): string {
+  return repository.split("/").slice(2).join("/");
+}
+
+// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出す（publish）。
+// dockerHub が真なら、土台のイメージを取る前に Docker Hub へログインする
+function sessionImageBuildSpec(step: ImageArch | "publish", dockerHub: boolean): BuildSpec {
+  const command =
+    step === "publish"
+      ? `SESSION_IMAGE="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`
+      : `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" ${step}`;
+  return BuildSpec.fromObject({
+    version: "0.2",
+    env: { shell: "bash", ...(step === "publish" ? { "exported-variables": ["SESSION_IMAGE"] } : {}) },
+    phases: {
+      install: {
+        "runtime-versions": { nodejs: 22 },
+        // 束ねずに .ts をそのまま打つ。手順は Node の組み込みだけを使うので npm ci を要らない
+        commands: ['n "$(cat .node-version)"', "node --version"],
+      },
+      build: {
+        commands: [
+          `aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`,
+          ...(dockerHub ? [DOCKERHUB_LOGIN] : []),
+          command,
+          ...(step === "publish" ? ['echo "セッションのイメージ $SESSION_IMAGE"'] : []),
+        ],
+      },
+    },
+  });
+}
 
 // 反映のアクションが入れる CDK の CLI の版。最上位の package.json の版に揃え、手元の設置のコマンドと同じ CLI で反映する
 export function cdkCliVersion(): string {
@@ -137,17 +199,20 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
   });
 }
 
-// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）を 1 つの ESM に束ね、gzip と base64 にする。
+// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）と、nd ランタイムの配布物の署名（runtime-release.ts）を 1 つの ESM に束ね、gzip と base64 にする。
 // 反映の段は起点のブランチのソースを受けないので、手順へ埋め込む。S3 のアセットにすると、反映のプロジェクトのロールに読み取りの権限が要る
 export function bundleDeployGuard(): string {
   const result = buildSync({
     stdin: {
-      // 応答キーの証明の部品は core の 1 か所に置く。infra は core を import しないので、起点の文字列の中で渡す
+      // 署名の部品は core の 1 か所に置く。infra は core を import しないので、起点の文字列の中で渡す
       contents: `import { main } from "./deploy-guard.ts";
 import { mainChain } from "./response-key-chain.ts";
-import { certifyKey } from "../../packages/core/src/auth/response-signature.ts";
+import { mainRelease } from "./runtime-release.ts";
+import { certifyKey, declareSwitch, distributionKeyOf, fingerprintOf } from "../../packages/core/src/auth/response-signature.ts";
 import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
-await (process.argv[3] === "response-key-chain" ? mainChain({ certifyKey, derToRaw }) : main());
+import { signRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
+const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }) };
+await (commands[process.argv[3]] ?? main)();
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
       loader: "ts",
@@ -184,9 +249,10 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           'if [ -z "$EXPECTED_DIGEST" ] || [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then echo "合成の結果が準備したものと違うため反映しない"; exit 1; fi',
           // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
           'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
+          'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
-          // 空の証明は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"}`,
+          // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
+          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"}`,
         ],
       },
     },
@@ -206,6 +272,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
   const target = { partition, account, region };
   const qualifier = appQualifier(s);
   const names = pipelineResourceNames(s);
+  if (!s.pipeline) throw new Error("設定のファイルに pipeline が無いため、反映の直前の検査の値を作れない");
   // 方針の本文は app-bootstrap のコマンドと同じ値で作る。要約値を数えるので、パーティションは token にしない
   const input = { partition: RegionInfo.get(region).partition ?? "aws", account, region, settings: s, directRoleArns: [] };
   return {
@@ -216,6 +283,8 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
     settingsParameter: names.settingsParameter,
     recordParameter: launchDeclaredParameterName(s),
     qualifier,
+    repository: s.pipeline.repository,
+    branch: s.pipeline.branch,
     deployRoleName: deployRoleName(s, region),
     appArns: {
       executionRole: cdkRoleArn(target, qualifier, "cfn-exec"),
@@ -243,6 +312,10 @@ export class PipelineStack extends Stack {
       throw new Error(
         `GitHub との接続の名前 ${names.connection} が ${MAX_CONNECTION_NAME} 文字を超える（${names.connection.length} 文字）。prefix か environment を短くする`,
       );
+    }
+    // この設置の秘密の頭の下は、反映の段が引き受ける実行のロールが読める（app-bootstrap-template.ts）
+    if (p.dockerhub_secret?.startsWith(`${installationPrefixes(s).secret}/`)) {
+      throw new Error("pipeline.dockerhub_secret は <prefix>/<environment>/ の外の名前にする（反映の段から読めるため）");
     }
     const [owner, repo] = p.repository.split("/") as [string, string];
 
@@ -277,12 +350,15 @@ export class PipelineStack extends Stack {
     const source = new Artifact("Source");
     const assembly = new Artifact("Assembly");
 
+    const imageActions = p.session_image ? this.createSessionImageActions(s, p.session_image.repository, source) : null;
     const prepareAction = new CodeBuildAction({
       actionName: "Prepare",
       project: prepareProject,
       input: source,
       outputs: [assembly],
       variablesNamespace: PREPARE_NAMESPACE,
+      // 束ねる nd ランタイムに、置いたセッションのイメージを入れる。PC はそれを取り、組み立てない
+      ...(imageActions ? { environmentVariables: { ND_SESSION_IMAGE: { value: imageActions.publish.variable("SESSION_IMAGE") } } } : {}),
     });
 
     // 反映の直前の検査は始まり方が push のトリガーの実行だけを通すため、ソースの変更の検知は使わない
@@ -310,6 +386,7 @@ export class PipelineStack extends Stack {
       ],
       stages: [
         { stageName: "Source", actions: [sourceAction] },
+        ...(imageActions ? [{ stageName: "SessionImage", actions: imageActions.all }] : []),
         { stageName: "Prepare", actions: [prepareAction] },
         {
           stageName: "Deploy",
@@ -330,13 +407,78 @@ export class PipelineStack extends Stack {
       ],
     });
 
-    pipeline.onStateChange("FailedNotice", {
+    const failed = pipeline.onStateChange("FailedNotice", {
       target: new SnsTopic(topic),
       ruleName: names.failedRule,
       eventPattern: { detail: { state: ["FAILED"] } },
     });
+    // 失敗が続いたら、1 回ごとの失敗の知らせとは別に「反映が止まっている」を送る（deploy-stall.ts。#1333）
+    const stalled = new LambdaCode(this, "StalledNotice", {
+      functionName: names.stalledFunction,
+      runtime: Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: Code.fromInline(DEPLOY_STALL_CODE),
+      timeout: Duration.seconds(30),
+      environment: { [STALL_TOPIC_ENV]: topic.topicArn },
+    });
+    stalled.addToRolePolicy(new PolicyStatement({ actions: ["codepipeline:ListPipelineExecutions"], resources: [pipeline.pipelineArn] }));
+    topic.grantPublish(stalled);
+    failed.addTarget(new LambdaFunction(stalled));
+
+    if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
 
     applyTags(this, s);
+  }
+
+  // セッションのイメージの段（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。CPU ごとに組み立てて置き、
+  // 両方が済んだら 1 つのタグにまとめる。権限は、この置き場へ置くことだけにする
+  private createSessionImageActions(s: Settings, repository: string, source: Artifact): { all: CodeBuildAction[]; publish: CodeBuildAction } {
+    const names = pipelineResourceNames(s);
+    const repositoryArn = `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
+    const project = (step: ImageArch | "publish", id: string): PipelineProject => {
+      // まとめ（publish）は Docker Hub を読まないので、認証情報を渡さない
+      const dockerHub = step === "publish" ? {} : dockerHubVariables(s);
+      const made = new PipelineProject(this, id, {
+        projectName: names.imageProjects[step],
+        buildSpec: sessionImageBuildSpec(step, Object.keys(dockerHub).length > 0),
+        environment: step === "publish" ? { ...BUILD_ENVIRONMENT, privileged: true } : IMAGE_ENVIRONMENTS[step],
+        environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository }, ...dockerHub },
+        timeout: Duration.minutes(60),
+      });
+      made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken"], resources: ["*"] }));
+      made.addToRolePolicy(
+        new PolicyStatement({
+          actions: ["sts:GetServiceBearerToken"],
+          resources: ["*"],
+          conditions: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } },
+        }),
+      );
+      made.addToRolePolicy(
+        new PolicyStatement({
+          actions: [
+            "ecr-public:BatchCheckLayerAvailability",
+            "ecr-public:InitiateLayerUpload",
+            "ecr-public:UploadLayerPart",
+            "ecr-public:CompleteLayerUpload",
+            "ecr-public:PutImage",
+          ],
+          resources: [repositoryArn],
+        }),
+      );
+      return made;
+    };
+    const builds = [
+      new CodeBuildAction({ actionName: "Build-arm64", project: project("arm64", "SessionImageArm64Project"), input: source, runOrder: 1 }),
+      new CodeBuildAction({ actionName: "Build-amd64", project: project("amd64", "SessionImageAmd64Project"), input: source, runOrder: 1 }),
+    ];
+    const publish = new CodeBuildAction({
+      actionName: "Publish",
+      project: project("publish", "SessionImagePublishProject"),
+      input: source,
+      runOrder: 2,
+      variablesNamespace: SESSION_IMAGE_NAMESPACE,
+    });
+    return { all: [...builds, publish], publish };
   }
 
   // 準備のプロジェクトと、その権限
@@ -345,6 +487,7 @@ export class PipelineStack extends Stack {
       projectName: pipelineResourceNames(s).prepareProject,
       buildSpec: prepareBuildSpec(s, appStack),
       environment: BUILD_ENVIRONMENT,
+      environmentVariables: dockerHubVariables(s),
       timeout: Duration.minutes(30),
     });
     // 読むだけ: 設定のパラメーターと、差分のための lookup の役割

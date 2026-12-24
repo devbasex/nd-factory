@@ -134,6 +134,25 @@ describe("PipelineStack", () => {
     });
   });
 
+  it("実行の失敗の規則は、失敗の知らせに加えて、失敗が続いたら「反映が止まっている」を送る関数を起こす（#1333）", () => {
+    const all = resources(built.template);
+    const [ruleId, rule] = Object.entries(all).find(([, r]) => r.Type === "AWS::Events::Rule" && r.Properties?.Name === "acme-test-pipeline-failed")!;
+    expect(ruleId).toBeDefined();
+    const targets = JSON.stringify(rule.Properties?.Targets);
+    const [fnId, fn] = Object.entries(all).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-pipeline-stalled")!;
+    expect(targets).toContain("NotifyTopic");
+    expect(targets).toContain(fnId);
+    expect(JSON.stringify(fn.Properties?.Code)).toContain("ListPipelineExecutionsCommand");
+    expect(JSON.stringify(fn.Properties?.Environment)).toContain("NotifyTopic");
+    // 権限は、このパイプラインの実行の一覧を読むことと、知らせのトピックへ送ることだけ
+    const roleId = /"Fn::GetAtt":\["([^"]+)"/.exec(JSON.stringify(fn.Properties?.Role))?.[1];
+    const statements = Object.values(all)
+      .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.Roles).includes(`"${roleId}"`))
+      .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: Array<{ Action: unknown; Resource: unknown }> }).Statement);
+    expect(statements.map((x) => x.Action).sort()).toEqual(["codepipeline:ListPipelineExecutions", "sns:Publish"]);
+    for (const x of statements) expect(JSON.stringify(x.Resource)).toMatch(/Pipeline|NotifyTopic/);
+  });
+
   it("設定のファイルの全文を SSM のパラメーターに持つ", () => {
     const param = Object.values(resources(built.template)).find((r) => r.Type === "AWS::SSM::Parameter");
     expect(param?.Properties?.Name).toBe("/acme/test/settings");
@@ -275,7 +294,7 @@ describe("prepareBuildSpec", () => {
   const indexOf = (part: string) => commands.findIndex((c) => c.includes(part));
   const CONTRACT = "npm run ndf-contract -- --summary infra/approval/ndf-contract.md";
 
-  it("npm ci の後、画面のビルドと合成の前に、出力先を作ってから契約を照合する", () => {
+  it("npm ci の後、フロントのビルドと合成の前に、出力先を作ってから契約を照合する", () => {
     const check = commands.indexOf(CONTRACT);
     expect(check).toBeGreaterThan(indexOf("npm ci"));
     expect(indexOf("mkdir -p infra/approval")).toBeGreaterThanOrEqual(0);
@@ -349,14 +368,16 @@ describe("deployBuildSpec", () => {
     expect(commands.at(-1)).toContain("--no-previous-parameters");
   });
 
-  it("検査と要約値の照合の後に応答キーの証明を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-2)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+  it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
+    expect(commands.at(-2)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-3)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
-    const args = (chain: string) =>
-      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain } })
+    const args = (chain: string, release = "") =>
+      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release } })
         .trim()
         .split("\n");
     expect(args("a.b-c,d_e").slice(-3)).toEqual(["acme-test-app", "--parameters", "acme-test-app:ResponseKeyChain=a.b-c,d_e"]);
+    expect(args("a.b-c", "0.5.0,h.p.s").slice(-2)).toEqual(["--parameters", "acme-test-app:RuntimeRelease=0.5.0,h.p.s"]);
     expect(args("").at(-1)).toBe("acme-test-app");
   });
 
@@ -528,5 +549,148 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       },
       { ...allow("dynamodb:Scan", arn("dynamodb:us-west-2:123456789012:table/acme-test-*/index/*")), Effect: "Deny" },
     ]);
+  });
+});
+
+describe("セッションのイメージの段（#1263）", () => {
+  const REPOSITORY = "public.ecr.aws/example/nd-session";
+  let built: Built;
+  beforeAll(() => {
+    built = build({ ...PIPELINE_SETTINGS, pipeline: { ...PIPELINE_SETTINGS.pipeline!, session_image: { repository: REPOSITORY } } });
+  });
+  const project = (name: string) => Object.values(resources(built.template)).find((r) => r.Type === "AWS::CodeBuild::Project" && r.Properties?.Name === name)?.Properties ?? {};
+
+  it("置き場が無い設定では段を作らず、準備に置いたイメージを渡さない", () => {
+    const plain = build(PIPELINE_SETTINGS);
+    expect(stages(plain.template).map((x) => x.Name)).toEqual(["Source", "Prepare", "Deploy"]);
+    expect(stages(plain.template)[1]?.Actions[0]?.Configuration).not.toHaveProperty("EnvironmentVariables");
+  });
+
+  it("取る段と準備の間に段を置き、arm64 と x86_64 を並べて組み立ててから、2 つをまとめる", () => {
+    const s = stages(built.template);
+    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImage", "Prepare", "Deploy"]);
+    const actions = s[1]!.Actions.map((a) => [a.Name, a.RunOrder, (a.Configuration as { ProjectName: unknown }).ProjectName]);
+    expect(actions).toEqual([
+      ["Build-arm64", 1, { Ref: expect.stringMatching(/^SessionImageArm64Project/) }],
+      ["Build-amd64", 1, { Ref: expect.stringMatching(/^SessionImageAmd64Project/) }],
+      ["Publish", 2, { Ref: expect.stringMatching(/^SessionImagePublishProject/) }],
+    ]);
+    expect(s[1]!.Actions.every((a) => JSON.stringify(a.InputArtifacts) === JSON.stringify([{ Name: "Source" }]))).toBe(true);
+  });
+
+  it("CPU ごとの組み立ては、その CPU の環境で docker を使い、置き場の名前を環境変数で受けて手順のスクリプトを打つ", () => {
+    for (const [arch, type, image] of [
+      ["arm64", "ARM_CONTAINER", "aws/codebuild/amazonlinux-aarch64-standard:3.0"],
+      ["amd64", "LINUX_CONTAINER", "aws/codebuild/standard:7.0"],
+    ] as const) {
+      const p = project(`acme-test-image-${arch}`);
+      expect(p.Environment).toMatchObject({ Type: type, Image: image, PrivilegedMode: true, EnvironmentVariables: [{ Name: "SESSION_IMAGE_REPOSITORY", Value: REPOSITORY, Type: "PLAINTEXT" }] });
+      const spec = projectBuildSpec(built.template, `acme-test-image-${arch}`);
+      expect(spec).toContain(`node apps/nd-runtime/scripts/session-image.ts build \\"$SESSION_IMAGE_REPOSITORY\\" ${arch}`);
+      expect(spec).toContain("aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws");
+      expect(spec).not.toContain(REPOSITORY);
+    }
+  });
+
+  it("まとめた名前（ダイジェストで固定）を変数で出し、準備が束ねる nd ランタイムへ渡す", () => {
+    const spec = projectBuildSpec(built.template, "acme-test-image-publish");
+    expect(spec).toContain('SESSION_IMAGE=\\"$(node apps/nd-runtime/scripts/session-image.ts publish \\"$SESSION_IMAGE_REPOSITORY\\")\\"');
+    expect(JSON.parse(spec)).toMatchObject({ env: { "exported-variables": ["SESSION_IMAGE"] } });
+    const s = stages(built.template);
+    expect(s[1]!.Actions.find((a) => a.Name === "Publish")?.Namespace).toBe("SessionImage");
+    const prepare = s[2]!.Actions[0]!.Configuration as { EnvironmentVariables: string };
+    expect(JSON.parse(prepare.EnvironmentVariables)).toEqual([{ name: "ND_SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
+  });
+
+  it("組み立ての役割は、ECR Public の認証と、設定の置き場へ置くことだけを持つ", () => {
+    for (const step of ["arm64", "amd64", "publish"]) {
+      const statements = (JSON.parse(rolePolicyFor(built.template, `acme-test-image-${step}`)) as { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] }[]).flatMap((d) => d.Statement);
+      const own = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("ecr-public:") || a.startsWith("sts:")));
+      expect(own).toEqual([
+        expect.objectContaining({ Action: "ecr-public:GetAuthorizationToken", Resource: "*" }),
+        expect.objectContaining({ Action: "sts:GetServiceBearerToken", Resource: "*", Condition: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } } }),
+        expect.objectContaining({
+          Action: ["ecr-public:BatchCheckLayerAvailability", "ecr-public:InitiateLayerUpload", "ecr-public:UploadLayerPart", "ecr-public:CompleteLayerUpload", "ecr-public:PutImage"],
+          Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ecr-public::123456789012:repository/nd-session"]] },
+        }),
+      ]);
+    }
+  });
+
+  it("名前を持つ資源はすべて <prefix>-<environment>- で始まり、時間で費用が掛かる資源を足さない", () => {
+    expect(nameViolations(built.template, PIPELINE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(built.template)).toEqual([]);
+  });
+});
+
+describe("Docker Hub の認証情報（#2217）", () => {
+  const SECRET = "example/dockerhub";
+  const PROJECTS = ["prepare", "image-arm64", "image-amd64", "image-publish", "deploy"].map((name) => `acme-test-${name}`);
+  const READERS = ["acme-test-prepare", "acme-test-image-arm64", "acme-test-image-amd64"];
+  const withSecret = (dockerhub_secret?: string) =>
+    build({ ...PIPELINE_SETTINGS, pipeline: { ...PIPELINE_SETTINGS.pipeline!, session_image: { repository: "public.ecr.aws/example/nd-session" }, ...(dockerhub_secret === undefined ? {} : { dockerhub_secret }) } }).template;
+  const commands = (template: Template, name: string) => (JSON.parse(projectBuildSpec(template, name)) as { phases: { build: { commands: string[] } } }).phases.build.commands;
+  let plain: Template;
+  let signedIn: Template;
+  beforeAll(() => {
+    plain = withSecret();
+    signedIn = withSecret(SECRET);
+  });
+
+  it("キーが無い設定では、秘密を読む権限も、環境変数も、ログインの手順も足さない", () => {
+    expect(JSON.stringify(plain.toJSON())).not.toMatch(/dockerhub|secretsmanager|SECRETS_MANAGER/i);
+    expect(commands(plain, "acme-test-image-arm64")).toHaveLength(2);
+  });
+
+  it("準備と CPU ごとの組み立てだけが、その秘密 1 つだけを読める。まとめと反映は読めない", () => {
+    for (const name of PROJECTS) {
+      const statements = (JSON.parse(rolePolicyFor(signedIn, name)) as { Statement: { Action: string | string[]; Resource: unknown }[] }[]).flatMap((d) => d.Statement);
+      const reads = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("secretsmanager:") || a === "*"));
+      expect(reads, name).toEqual(
+        READERS.includes(name)
+          ? [{ Action: "secretsmanager:GetSecretValue", Effect: "Allow", Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:secretsmanager:us-west-2:123456789012:secret:${SECRET}-??????`]] } }]
+          : [],
+      );
+    }
+  });
+
+  it("名前と token は、CodeBuild が実行のときに秘密から読む環境変数で、同じ所にだけ渡す", () => {
+    for (const name of PROJECTS) {
+      const project = Object.values(resources(signedIn)).find((r) => r.Type === "AWS::CodeBuild::Project" && r.Properties?.Name === name);
+      const variables = ((project?.Properties?.Environment as { EnvironmentVariables?: { Name: string }[] }).EnvironmentVariables ?? []).filter((v) => v.Name.startsWith("DOCKERHUB_"));
+      expect(variables, name).toEqual(
+        READERS.includes(name)
+          ? [
+              { Name: "DOCKERHUB_USERNAME", Type: "SECRETS_MANAGER", Value: `${SECRET}:username` },
+              { Name: "DOCKERHUB_TOKEN", Type: "SECRETS_MANAGER", Value: `${SECRET}:token` },
+            ]
+          : [],
+      );
+    }
+  });
+
+  it("組み立ての前に docker login し、token は標準入力だけで渡して、引数にも記録にも出さない", () => {
+    for (const arch of ["arm64", "amd64"]) {
+      const all = commands(signedIn, `acme-test-image-${arch}`);
+      const at = all.findIndex((c) => c.includes("DOCKERHUB_TOKEN"));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(all.findIndex((c) => c.includes("session-image.ts build")));
+      // 作り物の docker で手順をそのまま打ち、受けた引数と標準入力を見る
+      const dir = mkdtempSync(join(tmpdir(), "nd-dockerhub-login-"));
+      writeFileSync(join(dir, "docker"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$OUT/args"\ncat > "$OUT/stdin"\n', { mode: 0o755 });
+      const run = spawnSync("bash", ["-c", all[at]!], {
+        encoding: "utf8",
+        env: { PATH: `${dir}:${process.env["PATH"]}`, OUT: dir, DOCKERHUB_USERNAME: "example-user", DOCKERHUB_TOKEN: "example-token" },
+      });
+      expect(run).toMatchObject({ status: 0, stdout: "", stderr: "" });
+      expect(readFileSync(join(dir, "stdin"), "utf8")).toBe("example-token");
+      expect(readFileSync(join(dir, "args"), "utf8").trim().split("\n")).toEqual(["login", "--username", "example-user", "--password-stdin"]);
+    }
+    for (const name of PROJECTS) if (!name.includes("image-a")) expect(projectBuildSpec(signedIn, name), name).not.toContain("DOCKERHUB");
+    for (const name of PROJECTS) expect(projectBuildSpec(signedIn, name), name).not.toContain(SECRET);
+  });
+
+  it("反映の段が読める、この設置の秘密の頭の下の名前では、理由を示して合成を止める", () => {
+    expect(() => withSecret("acme/test/dockerhub")).toThrow(/pipeline\.dockerhub_secret は <prefix>\/<environment>\/ の外の名前にする/);
   });
 });

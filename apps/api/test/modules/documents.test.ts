@@ -1,12 +1,14 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createByteCache } from "../../src/modules/projects/byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "../../src/modules/projects/document-search.ts";
-import { titleOf } from "../../src/modules/projects/document-title.ts";
+import { titleOf } from "@nd-factory/core/document-title";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
-import { delegation, human, id, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, world } from "./world.ts";
+import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, world } from "./world.ts";
 
 // documents.list・documents.get・documents.search・repositories.update。振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かす
 
@@ -224,6 +226,22 @@ describe("文書の版（#721）", () => {
     expect(await versions().get("README.md", human(MEMBER), { commit: COMMIT, pull_request: 7 })).toMatchObject(refusal(409, "document_not_found"));
   });
 
+  it("同じリポジトリが 2 つのプロジェクトにあっても、選んだプロジェクトの置き場で読む（#775）", async () => {
+    const { w, list, get } = versions();
+    const second = id("prj", 3);
+    w.project(second, TEAM);
+    w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 20), project_id: second, github_repo: "acme/Web", installation_id: 1001, primary: false, added_at: "2026-12-01T00:00:00.000Z", doc_paths: ["packages"] }));
+    const inSecond = { project_id: second };
+    // 置き場の外の変えた文書は、プロジェクトごとに違う
+    const outside = async (item: object) => ((await list(human(MEMBER), { ref: "pr:7", ...item })).items[0]!["documents"] as { path: string; listed: boolean }[]).map((d) => d.path);
+    expect((await list(human(MEMBER), { ref: "pr:7", ...inSecond })).items[0]).toMatchObject({ project_id: second });
+    expect(await outside(inSecond)).toEqual(["packages/ui/README.md", "docs/a.md"]);
+    expect(await outside({})).toContain("docs/b.md");
+    const inPull = { commit: commitOf("refs/pull/7/head"), pull_request: 7 };
+    expect(await get("docs/a.md", human(MEMBER), { ...inPull, ...inSecond })).toMatchObject({ ok: true, item: { project_id: second } });
+    expect(await get("docs/b.md", human(MEMBER), { ...inPull, ...inSecond })).toMatchObject(refusal(409, "document_not_found"));
+  });
+
   it("フォークからの Pull Request と、変えたファイルを読み切れないことを伝える", async () => {
     const many = Object.fromEntries(Array.from({ length: 501 }, (_, k) => [`src/${k}.ts`, "ADDED"]));
     const head = "refs/pull/8/head";
@@ -266,7 +284,7 @@ describe("文書の検索（#721）", () => {
     expect(await setup(FILES, { readable: [] }).search("A")).toMatchObject(refusal(409, "documents_unreadable"));
   });
 
-  it("HTML は画面に出る文字だけを探す", () => {
+  it("HTML はフロントに出る文字だけを探す", () => {
     const html = '<!doctype html><style>.api{}</style><SCRIPT>const secret = "<b>";</SCRIPT><!-- memo --><p class="x">設<b>計</b>の &#x8a9e; &amp; 1 < 2</p><p>次</p>';
     expect(searchableOf("html", html)).toBe("設計の 語 & 1 < 2 次");
     // 閉じていない要素があっても終わる

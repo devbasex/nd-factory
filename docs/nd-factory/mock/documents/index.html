@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>共有文書のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは ../ui-v12/index.html（チャットモード）と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --sel: light-dark(#ebe7db, #383733); --hov: light-dark(#efece3, #30302d);
+  --warn: light-dark(#8a5300, #facc15); --warnbg: light-dark(#fff6da, #2f2812);
+  --bad: light-dark(#b91c1c, #ff8f8f); --badbg: light-dark(#fff1f1, #331a1d);
+  --h: 34px;
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, p, ul { margin: 0 }
+h1 { font-size: 20px; line-height: 1.4 }
+h2 { font-size: 15px }
+small, .mute { color: var(--mute); font-size: 13px }
+a { color: var(--pri) }
+button, .btn, select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: var(--h); padding: 0 12px }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none }
+button:hover, .btn:hover { background: var(--hov) }
+button:disabled { opacity: .5; cursor: default }
+.pri, .pri:hover { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+[hidden] { display: none !important }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; padding: 0 4px; color: var(--ink) }
+.mocknote a { color: inherit }
+header { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; background: #2b2a27; color: #f9fafb; font-weight: 700 }
+header svg { width: 28px; height: 28px }
+.app { flex: 1; display: grid; grid-template-columns: 290px minmax(0, 1fr) }
+aside { display: grid; gap: 12px; align-content: start; padding: 14px 12px; background: var(--side); border-right: 1px solid var(--line) }
+.seg { display: grid; grid-template-columns: 1fr 1fr }
+.seg button { border-radius: 0; padding: 0 6px; font-size: 13px }
+.seg [aria-pressed=true] { background: var(--sel); font-weight: 700 }
+.list { list-style: none; padding: 0; display: grid; gap: 2px }
+.list a { display: block; padding: 8px 10px; border-radius: 8px; color: inherit; text-decoration: none }
+.list a:hover { background: var(--hov) }
+.list [aria-current] { background: var(--sel); font-weight: 600 }
+.list small { display: block; font-weight: 400 }
+summary { min-height: var(--h); padding: 6px 10px; cursor: pointer; color: var(--mute) }
+main { display: flex; flex-direction: column; gap: 12px; padding: 18px 24px }
+.narrow { max-width: 720px; width: 100%; margin: 0 auto }
+.note { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.note.warn { background: var(--warnbg); border-color: var(--warn) }
+.note.bad { background: var(--badbg); border-color: var(--bad) }
+.frame { flex: 1; width: 100%; min-height: 460px; border: 1px solid var(--line); border-radius: 10px; background: #fff }
+.frame.live { border: 2px solid var(--warn) }
+pre { margin: 0; padding: 14px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--side); font-size: 12.5px }
+.say { justify-self: end; max-width: 88%; padding: 9px 14px; border-radius: 16px; background: var(--sel); overflow-wrap: anywhere }
+.chat { display: grid; gap: 16px; align-content: start }
+.chat a { overflow-wrap: anywhere }
+fieldset { display: grid; gap: 4px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px }
+label.row { display: flex; gap: 10px; align-items: center; min-height: 44px }
+label.row input { min-height: 18px; width: 18px; flex: none }
+label.row small { display: block }
+.back { display: none }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 8px 16px; border-radius: 8px; background: var(--ink); color: var(--bg) }
+@media (max-width: 639px) {
+  :root { --h: 44px }
+  .app { display: block }
+  .app[data-view=list] main, .app:not([data-view=list]) aside { display: none }
+  aside { border: 0 }
+  main { padding: 10px 14px 24px; min-height: calc(100vh - 100px) }
+  .back { display: inline-flex; align-items: center; min-height: var(--h) }
+}
+</style>
+</head>
+<body>
+<div class="mocknote">
+  <span>モックです。データはすべて見本です。</span>
+  <label>状態 <select id="state">
+    <option value="ok">文書があるとき</option>
+    <option value="empty">まだ 1 つも無いとき</option>
+    <option value="unset">置き場を決めていないとき</option>
+    <option value="open">置き場が非公開でなくなったとき</option>
+  </select></label>
+  <label>配色 <select id="color">
+    <option value="">端末に合わせる</option>
+    <option value="light">ライト</option>
+    <option value="dark">ダーク</option>
+  </select></label>
+  <a href="#chat">1. 会話で受け取る</a><a href="#doc/compare">2. 読む・動かす</a><a href="#chat2">3. 別の会話で直す</a><a href="#setting">置き場を決める</a><a href="#doc/gone">消した文書</a>
+</div>
+<header><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="96" fill="#f9fafb"/><path fill="#2b2a27" d="M128 384V160l64 64v-64l64 64v-64h128v224z"/></svg><span>web-app</span></header>
+<div class="app" id="app"><aside id="side"></aside><main id="main" tabindex="-1"></main></div>
+
+<script type="module">
+const $ = (selector) => document.querySelector(selector);
+const esc = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const params = new URLSearchParams(location.search);
+
+// ===== 見本のデータ。実在の組織・人・案件の名前を書かない =====
+const page = (title, body, script = '') => `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>${title}</title><style>body{font:15px/1.7 system-ui,sans-serif;margin:0;padding:24px;color:#1f2937;background:#fff}h1{font-size:22px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d1d5db;padding:8px;text-align:left}button{font:inherit;padding:8px 14px;margin-right:8px;border:1px solid #9ca3af;border-radius:8px;background:#f3f4f6}</style></head><body><h1>${title}</h1>${body}${script && `<script>${script}<\/script>`}</body></html>`;
+const compare = (note) => page('検索の画面の 2 案', `<p>${note}</p><p><button id="a">案 A</button><button id="b">案 B</button></p><p id="out">ボタンを押すと、案を切り替えます。</p><table><tr><th></th><th>案 A</th><th>案 B</th></tr><tr><td>1 回で見える件数</td><td>8 件</td><td>20 件</td></tr><tr><td>片手での操作</td><td>しやすい</td><td>しにくい</td></tr></table>`, "for(const [id,text] of [['a','案 A: 1 件ずつ大きく出す'],['b','案 B: 1 行に 1 件を詰めて出す']])document.getElementById(id).onclick=()=>{document.getElementById('out').textContent=text}");
+const DOCS = [
+  { id: 'compare', title: '検索の画面の 2 案', when: '5 分前', live: true, versions: [['今日 14:32', compare('推奨は案 B です。一度に多く見比べられます。')], ['今日 11:05', compare('推奨はまだ決めていません。')]] },
+  { id: 'report', title: '取り込みが遅い原因の報告', when: '昨日', versions: [['昨日 18:10', page('取り込みが遅い原因の報告', '<p>時間の 7 割を、1 件ずつの問い合わせが使っていました。</p><table><tr><th>工程</th><th>時間</th></tr><tr><td>問い合わせ</td><td>42 秒</td></tr><tr><td>書き込み</td><td>18 秒</td></tr></table>')]] },
+];
+const OLD = [{ id: 'old', title: '料金の画面の流れの図', when: '4 か月前', versions: [['8 月 12 日', page('料金の画面の流れの図', '<p>一覧 → 詳細 → 支払い</p>')]] }];
+const REPOS = [
+  { name: 'example/shared-docs', note: '非公開。GitHub では 6 人が読めます。うち 1 人はチームの外の人です', ok: true },
+  { name: 'example/web-app', note: '公開されています。だれでも読めるので選べません', ok: false },
+  { name: 'example/handbook', note: '会社の全員が読めるので選べません', ok: false },
+];
+const URL_OF = (id) => `https://nd-factory.example.com/p/prj_01/docs?doc=doc_${id}`;
+
+const STATES = ['ok', 'empty', 'unset', 'open'];
+const state = STATES.includes(params.get('state')) ? params.get('state') : 'ok';
+const color = ['light', 'dark'].includes(params.get('color')) ? params.get('color') : '';
+let source = 'shared';
+let query = '';
+let version = 0;
+let live = false;
+let code = false;
+const docs = () => (state === 'ok' || state === 'open' ? DOCS : []);
+const old = () => (docs().length ? OLD : []);
+
+// 枠の形は設計書の「隔離の形」と同じ。止めた表示ではスクリプトを許さず、動かすときは枠を二重にする
+const meta = (policy) => `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+const STILL = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'";
+const still = (html) => `<iframe class="frame" title="文書" sandbox="" srcdoc="${esc(html.replace('<head>', `<head>${meta(STILL)}`))}"></iframe>`;
+const moving = (html) => {
+  const policy = meta(`${STILL}; script-src 'unsafe-inline'`);
+  const inner = html.replace('<head>', `<head>${policy}`);
+  const outer = `<!doctype html><html><head>${policy}<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style></head><body><iframe title="文書の中身" sandbox="allow-scripts" srcdoc="${esc(inner)}"></iframe></body></html>`;
+  return `<iframe class="frame live" title="動いている文書" sandbox="allow-scripts" srcdoc="${esc(outer)}"></iframe>`;
+};
+
+// ===== フロント =====
+const row = (doc, open) => `<li><a href="#doc/${doc.id}" ${doc.id === open ? 'aria-current="page"' : ''}>${doc.title}<small>${doc.when}</small></a></li>`;
+const results = (open) => {
+  const hit = (doc) => doc.title.includes(query);
+  if (source === 'repo') return '<p class="mute">今の文書ビューアと同じ一覧です。</p>';
+  if (query) return `<ul class="list">${[...docs(), ...old()].filter(hit).map((doc) => row(doc, open)).join('') || '<li class="mute">見つかりません</li>'}</ul>`;
+  if (!docs().length) return '<p class="mute">まだ文書はありません。</p>';
+  return `<ul class="list">${docs().map((doc) => row(doc, open)).join('')}</ul><details><summary>古い文書（90 日より前） ${old().length} 件</summary><ul class="list">${old().map((doc) => row(doc, open)).join('')}</ul></details>`;
+};
+const side = (open) => `<div class="seg"><button data-source="shared" aria-pressed="${source === 'shared'}">共有文書</button><button data-source="repo" aria-pressed="${source === 'repo'}">リポジトリの文書</button></div><input id="q" type="search" aria-label="文書を検索" placeholder="文書を検索" value="${esc(query)}"><div id="results">${results(open)}</div>`;
+
+const warning = () => (state === 'open' ? '<div class="note bad" role="alert"><b>置き場が、チームの外からも読める状態です</b><p>example/shared-docs が非公開でなくなりました。非公開に戻すまで、新しい文書を出せません。</p><p><a href="#setting">置き場を見る</a></p></div>' : '');
+const SCREENS = {
+  doc: (id) => {
+    const doc = [...docs(), ...old()].find((one) => one.id === id);
+    if (!doc) return `<div class="narrow note"><h1>この文書は消されました</h1><p>消した人に聞くか、GitHub の履歴から前の版を読めます。</p><p class="acts"><button data-mock>GitHub で開く</button><a href="#list">ほかの文書を見る</a></p></div>`;
+    const html = doc.versions[version][1];
+    const past = version > 0 ? '<div class="note warn"><p><b>前の版を読んでいます。</b> <button data-latest>最新の版を開く</button></p></div>' : '';
+    const run = live
+      ? '<div class="note warn" id="running"><p><b>動いています。</b>この文書から、nd-factory の操作やほかの文書には届きません。リンクは、止めると開けます。</p><p><button data-live>止める</button></p></div>'
+      : '<div class="note"><p class="acts"><button class="pri" data-live>動かす</button><span class="mute">動く部品が入っています。書いた人を信用できるときだけ、動かしてください。</span></p></div>';
+    return `${warning()}<a class="back" href="#list">‹ 文書の一覧</a><h1>${doc.title}</h1><div class="acts"><label>版 <select id="version">${doc.versions.map(([when], k) => `<option value="${k}" ${k === version ? 'selected' : ''}>${when}${k ? '' : '（最新）'}</option>`).join('')}</select></label><button data-copy="${URL_OF(doc.id)}">URL をコピー</button><button data-code aria-pressed="${code}">${code ? '表示に戻す' : 'ソース'}</button><button data-mock>ダウンロード</button><button data-mock>GitHub で開く</button></div><p class="mute">見られるのは、このプロジェクトのチームの人と、GitHub で置き場を読める人です。直すときは、URL を会話に貼って頼みます。</p>${past}${doc.live && !code ? run : ''}${code ? `<pre>${esc(html)}</pre>` : (live ? moving : still)(html)}`;
+  },
+  list: () => {
+    if (state === 'unset') return '<div class="narrow note"><h1>文書の置き場を決めましょう</h1><p>AI が作った報告や比較を、URL で渡せるようになります。置き場には、非公開のリポジトリを 1 つ使います。</p><p><a class="btn pri" href="#setting">置き場を決める</a></p></div>';
+    if (state === 'empty') return '<div class="narrow note"><h1>まだ文書はありません</h1><p>会話で「この結果を、見せられる文書にして」と頼むと、URL が返ります。</p></div>';
+    return `${warning()}<p class="mute">左の一覧から文書を選びます。</p>`;
+  },
+  chat: () => (state === 'unset'
+    ? `<div class="narrow chat"><p class="say">検索の画面の 2 案を、見比べられる文書にして</p><div><p>文書はできましたが、置き場が決まっていないので、まだ出していません。プロジェクトの持ち主が置き場を決めると、出せます。</p><p><a href="#setting">置き場を決める</a></p></div></div>`
+    : `<div class="narrow chat"><small>会話「検索の画面を作る」 · アカウント 1</small><p class="say">検索の画面の 2 案を、見比べられる文書にして</p><div><p>2 案を 1 つの文書にしました。「動かす」を押すと、案を切り替えられます。</p><p><a href="#doc/compare">${URL_OF('compare')}</a></p></div></div>`),
+  chat2: () => `<div class="narrow chat"><small>会話「検索の画面の続き」 · アカウント 2</small><p class="say">${URL_OF('compare')} に推奨を書いて。案 B がよい</p><div><p>今の版を取り出して、案 B を推奨にした理由を足しました。URL は同じです。</p><p><a href="#doc/compare">${URL_OF('compare')}</a></p></div></div>`,
+  setting: () => `<form class="narrow chat" id="place"><h1>共有文書の置き場</h1><p>AI が作った文書を置く、非公開のリポジトリを選びます。コードのリポジトリとは分けます。</p><fieldset><legend>リポジトリ</legend>${REPOS.map(({ name, note, ok }) => `<label class="row"><input type="radio" name="repo" value="${name}" ${ok ? '' : 'disabled'} ${ok && state !== 'unset' ? 'checked' : ''} required><span>${name}<small>${note}</small></span></label>`).join('')}</fieldset><p class="note">ここに置いた文書は、このプロジェクトのチームの人と、GitHub でこのリポジトリを読める人が見られます。</p><p class="acts"><button class="pri">この場所に置く</button><button type="button" data-mock>GitHub で新しく作る</button></p></form>`,
+};
+
+const toast = (text) => {
+  $('.toast')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `<p class="toast" role="status">${text}</p>`);
+  setTimeout(() => $('.toast')?.remove(), 4000);
+};
+const draw = () => {
+  const [name, id] = location.hash.slice(1).split('/');
+  const view = name in SCREENS ? name : 'list';
+  $('#app').dataset.view = state === 'ok' || state === 'open' || view !== 'list' ? view : 'note';
+  $('#side').innerHTML = side(id);
+  $('#main').innerHTML = SCREENS[view](id);
+};
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { source: to, copy } = button.dataset;
+  if (to) { source = to; draw(); }
+  if (copy) toast('URL をコピーしました');
+  if ('live' in button.dataset) { live = !live; draw(); }
+  if ('code' in button.dataset) { code = !code; live = false; draw(); }
+  if ('latest' in button.dataset) { version = 0; draw(); }
+  if ('mock' in button.dataset) toast('このボタンは、モックでは動きません');
+});
+document.addEventListener('input', ({ target }) => {
+  if (target.id !== 'q') return;
+  query = target.value;
+  $('#results').innerHTML = results(location.hash.split('/')[1]);
+});
+document.addEventListener('change', ({ target }) => {
+  if (target.id === 'version') { version = Number(target.value); live = false; draw(); }
+  if (target.id === 'state' || target.id === 'color') { params.set(target.id, target.value); location.search = params; }
+});
+document.addEventListener('submit', (event) => {
+  event.preventDefault();
+  toast('置き場を決めました');
+});
+addEventListener('hashchange', () => { version = 0; live = false; code = false; draw(); $('#main').focus(); });
+if (color) document.documentElement.dataset.theme = color;
+$('#state').value = state;
+$('#color').value = color;
+draw();
+</script>
+</body>
+</html>

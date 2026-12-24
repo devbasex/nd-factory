@@ -1,0 +1,468 @@
+{
+  "id": "phone-game",
+  "version": 1,
+  "name": {
+    "ja": "スマホのゲーム"
+  },
+  "summary": {
+    "ja": "スマートフォンのブラウザで遊び、ホームに置けるゲーム"
+  },
+  "repository": {
+    "name": "my-phone-game"
+  },
+  "questions": [
+    {
+      "id": "play",
+      "topic": {
+        "ja": "遊び"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "どんな遊びにしますか"
+        },
+        "beginner": {
+          "ja": "どんなゲームを作りたいですか"
+        }
+      },
+      "options": [
+        {
+          "id": "tap",
+          "label": {
+            "ja": "タイミングよくタップする"
+          },
+          "example": {
+            "ja": "ジャンプで穴をよける"
+          }
+        },
+        {
+          "id": "swipe",
+          "label": {
+            "ja": "なぞって動かす"
+          },
+          "example": {
+            "ja": "指の動きに主役が付いてくる"
+          }
+        },
+        {
+          "id": "puzzle",
+          "label": {
+            "ja": "パズル"
+          },
+          "example": {
+            "ja": "タイルを入れ替えてそろえる"
+          }
+        },
+        {
+          "id": "grow",
+          "label": {
+            "ja": "育てる"
+          },
+          "example": {
+            "ja": "毎日少しずつ大きくなる"
+          }
+        }
+      ]
+    },
+    {
+      "id": "look",
+      "topic": {
+        "ja": "主役と世界"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "主役と世界はどんな感じですか"
+        },
+        "beginner": {
+          "ja": "主役はだれですか"
+        }
+      },
+      "options": [
+        {
+          "id": "animal",
+          "label": {
+            "ja": "動物"
+          },
+          "example": {
+            "ja": "丸いひよこ"
+          }
+        },
+        {
+          "id": "food",
+          "label": {
+            "ja": "食べもの"
+          },
+          "example": {
+            "ja": "おにぎりが転がる"
+          }
+        },
+        {
+          "id": "shape",
+          "label": {
+            "ja": "図形"
+          },
+          "example": {
+            "ja": "色のついた丸"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "topic": {
+        "ja": "持ち方"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "どう持って遊びますか"
+        }
+      },
+      "options": [
+        {
+          "id": "portrait",
+          "label": {
+            "ja": "縦に持って片手"
+          },
+          "example": {
+            "ja": "電車の中でも遊べる"
+          }
+        },
+        {
+          "id": "landscape",
+          "label": {
+            "ja": "横に持って両手"
+          },
+          "example": {
+            "ja": "広く見える"
+          }
+        }
+      ]
+    },
+    {
+      "id": "length",
+      "topic": {
+        "ja": "1 回の長さ"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "1 回はどれくらいですか"
+        },
+        "beginner": {
+          "ja": "1 回でどれくらい遊びますか"
+        }
+      },
+      "options": [
+        {
+          "id": "short",
+          "label": {
+            "ja": "1 分くらい"
+          },
+          "example": {
+            "ja": "待ち時間に遊ぶ"
+          }
+        },
+        {
+          "id": "middle",
+          "label": {
+            "ja": "5 分くらい"
+          },
+          "example": {
+            "ja": "1 ステージをじっくり"
+          }
+        },
+        {
+          "id": "daily",
+          "label": {
+            "ja": "毎日少しずつ"
+          },
+          "example": {
+            "ja": "1 日 1 回"
+          }
+        }
+      ]
+    },
+    {
+      "id": "offline",
+      "topic": {
+        "ja": "電波が無いとき"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "電波が無くても遊べるようにしますか"
+        }
+      },
+      "options": [
+        {
+          "id": "yes",
+          "label": {
+            "ja": "遊べるようにする"
+          },
+          "example": {
+            "ja": "一度開けば地下鉄でも動く"
+          }
+        },
+        {
+          "id": "no",
+          "label": {
+            "ja": "つながるときだけでよい"
+          },
+          "example": {
+            "ja": "作るものが減る"
+          }
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "topic": {
+        "ja": "配り方"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "どうやって配りますか"
+        },
+        "beginner": {
+          "ja": "どうやって友だちに渡しますか"
+        }
+      },
+      "options": [
+        {
+          "id": "home",
+          "label": {
+            "ja": "URL で配り、ホームに置いてもらう"
+          },
+          "example": {
+            "ja": "お金と審査が要らない"
+          }
+        },
+        {
+          "id": "store",
+          "label": {
+            "ja": "いずれストアに出す"
+          },
+          "example": {
+            "ja": "開発者の登録とお金が要る。最初の版の後にする"
+          }
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "interrupt",
+      "topic": {
+        "ja": "中断したとき"
+      },
+      "viewpoint": "failure",
+      "look_for": {
+        "ja": "電話や通知で中断したとき、向きを変えたときの動きがあるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "途中で電話が来たら、どうしますか"
+          },
+          "beginner": {
+            "ja": "とちゅうで電話が来たら、どうしますか"
+          }
+        },
+        "why": {
+          "ja": "スマートフォンでは、遊びの途中で止まることがよくあります"
+        },
+        "options": [
+          {
+            "id": "pause",
+            "label": {
+              "ja": "自動で止めて、戻ったら続ける"
+            }
+          },
+          {
+            "id": "over",
+            "label": {
+              "ja": "そこで終わりにする"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "size",
+      "topic": {
+        "ja": "最初の版"
+      },
+      "viewpoint": "size",
+      "look_for": {
+        "ja": "最初に作る範囲が、Issue 5 件までに収まるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "最初の版は、遊びの中心だけに絞りますか"
+          },
+          "beginner": {
+            "ja": "最初は小さく作って、早く遊べるようにしますか"
+          }
+        },
+        "why": {
+          "ja": "全部を一度に作ると、遊べるまでが長くなります"
+        },
+        "options": [
+          {
+            "id": "core",
+            "label": {
+              "ja": "中心の遊びだけにする"
+            }
+          },
+          {
+            "id": "menu",
+            "label": {
+              "ja": "最初のページと設定も作る"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "thumb",
+      "topic": {
+        "ja": "押す所"
+      },
+      "viewpoint": "quality",
+      "look_for": {
+        "ja": "押す所の大きさと、指で隠れない置き方があるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "押す所はどこに置きますか"
+          },
+          "beginner": {
+            "ja": "ボタンはどこに置きますか"
+          }
+        },
+        "why": {
+          "ja": "指で主役が隠れると遊びにくくなります"
+        },
+        "options": [
+          {
+            "id": "bottom",
+            "label": {
+              "ja": "下の方に大きく置く"
+            }
+          },
+          {
+            "id": "all",
+            "label": {
+              "ja": "どこを押してもよいことにする"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "store",
+      "topic": {
+        "ja": "ストア"
+      },
+      "viewpoint": "operation",
+      "look_for": {
+        "ja": "配り方の費用と、要るアカウントが分かっているか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "ストアに出すのは、いつにしますか"
+          },
+          "beginner": {
+            "ja": "お店に出すのは、いつにしますか"
+          }
+        },
+        "why": {
+          "ja": "登録の費用と審査の待ちがあります"
+        },
+        "options": [
+          {
+            "id": "later",
+            "label": {
+              "ja": "最初の版を遊んでもらってから決める"
+            }
+          },
+          {
+            "id": "never",
+            "label": {
+              "ja": "出さない"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "save",
+      "topic": {
+        "ja": "記録"
+      },
+      "viewpoint": "conflict",
+      "look_for": {
+        "ja": "記録・電波の無いとき・端末を替えたときの答えが食い違わないか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "端末を替えたら、記録はどうしますか"
+          },
+          "beginner": {
+            "ja": "記録が消えてもだいじょうぶですか"
+          }
+        },
+        "why": {
+          "ja": "端末の中だけの記録は、端末を替えると消えます"
+        },
+        "options": [
+          {
+            "id": "lose",
+            "label": {
+              "ja": "消えてよい"
+            }
+          },
+          {
+            "id": "export",
+            "label": {
+              "ja": "後で引き継ぎを足す"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "what",
+      "heading": {
+        "ja": "作るもの"
+      }
+    },
+    {
+      "id": "usage",
+      "heading": {
+        "ja": "遊び方"
+      }
+    },
+    {
+      "id": "first",
+      "heading": {
+        "ja": "最初に作る範囲"
+      }
+    },
+    {
+      "id": "later",
+      "heading": {
+        "ja": "後で足すもの"
+      }
+    }
+  ]
+}

@@ -15,6 +15,14 @@
 | `login_links.create` | `/v1/login_links/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.create` | `/v1/logins/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.delete` | `/v1/logins/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `users.delete` | `/v1/users/delete` | F2 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
+| `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
+| `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
+| `local_browsers.list` | `/v1/local_browsers/list` | F2 | ツール | — | 読む（read） |
+| `local_browsers.create` | `/v1/local_browsers/create` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
+| `local_browsers.update` | `/v1/local_browsers/update` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
+| `local_browsers.delete` | `/v1/local_browsers/delete` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `teams.list` | `/v1/teams/list` | F3 | ツール | — | 読む（read） |
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
 | `teams.create` | `/v1/teams/create` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
@@ -23,6 +31,7 @@
 | `seats.update` | `/v1/seats/update` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.delete` | `/v1/seats/delete` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.leave` | `/v1/seats/leave` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
+| `teams.delete` | `/v1/teams/delete` | F3 | 依頼と材料の読み出しだけ（`teams.get`） | `human_only` | 書く |
 | `invitations.list` | `/v1/invitations/list` | F3 | ツール | — | 読む（read） |
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
@@ -31,11 +40,14 @@
 | `projects.get` | `/v1/projects/get` | F4 | ツール | — | 読む（read） |
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
 | `projects.update` | `/v1/projects/update` | F4 | ツール（`ask_human_only` を変えるアイテムは 403 `human_only`） | `ask_human_only` を変えるアイテムだけ `human_only`。AI エージェントが自分の答えられる範囲を広げないため | 書く（manage） |
+| `shared_document_places.update` | `/v1/shared_document_places/update` | F4 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
+| `cloud_federations.update` | `/v1/cloud_federations/update` | F44 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `github_installations.list` | `/v1/github_installations/list` | F5 | ツール | — | 読む（read） |
 | `github_installations.start` | `/v1/github_installations/start` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `github_installations.verify` | `/v1/github_installations/verify` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `github_installations.link` | `/v1/github_installations/link` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `repositories.list` | `/v1/repositories/list` | F5 | ツール | — | 読む（read） |
+| `repositories.get` | `/v1/repositories/get` | F5 | ツール | — | 読む（read） |
 | `repositories.add` | `/v1/repositories/add` | F5 | ツール | — | 書く（manage、全部か無か） |
 | `repositories.update` | `/v1/repositories/update` | F5・F38 | ツール | — | 書く（manage） |
 | `repositories.remove` | `/v1/repositories/remove` | F5 | ツール | — | 書く（manage） |
@@ -48,6 +60,16 @@
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `documents.search` | `/v1/documents/search` | F38 | ツール | — | 読む（read） |
+| `documents.history` | `/v1/documents/history` | F38 | ツール | — | 読む（read） |
+| `ndf_homes.list` | `/v1/ndf_homes/list` | F43 | ツール | — | 読む（read） |
+| `work_repositories.create` | `/v1/work_repositories/create` | F43 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
+| `work_repositories.update` | `/v1/work_repositories/update` | F43 | 依頼と材料の読み出しだけ（`repositories.list`） | `human_only` | 書く |
+| `work_repositories.delete` | `/v1/work_repositories/delete` | F43 | 依頼と材料の読み出しだけ（`repositories.list`） | `human_only` | 書く |
+| `themes.list` | `/v1/themes/list` | F43 | ツール | — | 読む（read） |
+| `themes.get` | `/v1/themes/get` | F43 | ツール | — | 読む（read） |
+| `settings_backups.get` | `/v1/settings_backups/get` | F43 | ツール | — | 読む（read） |
+| `settings_backups.complete_import` | `/v1/settings_backups/complete_import` | F43 | 依頼と材料の読み出しだけ（`settings_backups.get`） | `human_only` | 書く |
+| `settings_backups.overwrite` | `/v1/settings_backups/overwrite` | F43 | 依頼と材料の読み出しだけ（`settings_backups.get`） | `human_only` | 書く |
 | `waiting_counts.get` | `/v1/waiting_counts/get` | F7・F14 | ツール | — | 読む（read） |
 | `approvals.list` | `/v1/approvals/list` | F7・F11 | ツール | — | 読む（read） |
 | `approvals.get` | `/v1/approvals/get` | F11 | ツール（承認資料を含む） | — | 読む（read） |
@@ -62,41 +84,91 @@
 | `delegations.list` | `/v1/delegations/list` | F16 | ツール | — | 読む（read） |
 | `delegations.create` | `/v1/delegations/create` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
 | `delegations.revoke` | `/v1/delegations/revoke` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
-| `execution_settings.get` | `/v1/execution_settings/get` | F17 | ツール | — | 読む（read） |
-| `execution_settings.update` | `/v1/execution_settings/update` | F17 | 依頼と材料の読み出しだけ（`execution_settings.get`） | `human_only` | 書く |
-| `model_keys.list` | `/v1/model_keys/list` | F17 | ツール | — | 読む（read） |
-| `model_keys.create` | `/v1/model_keys/create` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
-| `model_keys.delete` | `/v1/model_keys/delete` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
 | `machines.list` | `/v1/machines/list` | F18 | ツール | — | 読む（read） |
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_auto_update.update` | `/v1/machine_auto_update/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_storage_alerts.acknowledge` | `/v1/machine_storage_alerts/acknowledge` | F18 | ツール | — | 書く（run） |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.confirm_code` | `/v1/machine_registrations/confirm_code` | F33 | 依頼と材料の読み出しだけ（`machine_registrations.get`） | `human_only` | 書く |
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
-| `local_runs.list` | `/v1/local_runs/list` | F27 | ツール | — | 読む（read） |
 | `local_inputs.list` | `/v1/local_inputs/list` | F28 | ツール | — | 読む（read） |
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
+| `local_input_images.create` | `/v1/local_input_images/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_inputs.withdraw` | `/v1/local_inputs/withdraw` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
+| `local_inputs.interrupt` | `/v1/local_inputs/interrupt` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
 | `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
+| `run_talk_messages.list` | `/v1/run_talk_messages/list` | F31 | ツール | — | 読む（read） |
+| `session_handoffs.list` | `/v1/session_handoffs/list` | F30 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.restart` | `/v1/session_containers/restart` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.rename` | `/v1/session_containers/rename` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_runs.dismiss` | `/v1/session_runs/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_queue_order.update` | `/v1/session_queue_order/update` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.hand` | `/v1/consultations/hand` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultation_diffs.list` | `/v1/consultation_diffs/list` | F43 | ツール | — | 読む（read） |
+| `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
+| `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
+| `github_requests.dismiss` | `/v1/github_requests/dismiss` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
+| `session_messages.list` | `/v1/session_messages/list` | F43 | ツール | — | 読む（read） |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `ndf_auths.update` | `/v1/ndf_auths/update` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.create` | `/v1/ndf_auth_logins/create` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.code` | `/v1/ndf_auth_logins/code` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auth_logins.cancel` | `/v1/ndf_auth_logins/cancel` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
+| `dev_containers.list` | `/v1/dev_containers/list` | F40 | ツール | — | 読む（read） |
+| `dev_containers.update` | `/v1/dev_containers/update` | F40 | 依頼と材料の読み出しだけ（`dev_containers.list`） | `human_only` | 書く |
+| `ndf_settings.list` | `/v1/ndf_settings/list` | F39 | ツール | — | 読む（read） |
+| `ndf_setting_changes.get` | `/v1/ndf_setting_changes/get` | F39 | ツール | — | 読む（read） |
+| `ndf_setting_changes.create` | `/v1/ndf_setting_changes/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `ndf_setting_changes.withdraw` | `/v1/ndf_setting_changes/withdraw` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `ndf_setting_pulls.create` | `/v1/ndf_setting_pulls/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `secrets.list` | `/v1/secrets/list` | F44 | ツール | — | 読む（read） |
+| `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `secrets.delete` | `/v1/secrets/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `session_secrets.list` | `/v1/session_secrets/list` | F44 | ツール | — | 読む（read） |
+| `session_secrets.give` | `/v1/session_secrets/give` | F44 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_clouds.list` | `/v1/session_clouds/list` | F44 | ツール | — | 読む（read） |
+| `given_secrets.list` | `/v1/given_secrets/list` | F44 | ツール | — | 読む（read） |
+| `secret_scans.list` | `/v1/secret_scans/list` | F44 | ツール | — | 読む（read） |
+| `secret_scans.create` | `/v1/secret_scans/create` | F44 | 依頼と材料の読み出しだけ（`secret_scans.list`） | `human_only` | 書く |
+| `secret_transfers.list` | `/v1/secret_transfers/list` | F44 | ツール | — | 読む（read） |
+| `secret_transfers.create` | `/v1/secret_transfers/create` | F44 | 依頼と材料の読み出しだけ（`secret_transfers.list`） | `human_only` | 書く |
+| `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
+| `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_plans.import` | `/v1/setting_plans/import` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_plans.revert` | `/v1/setting_plans/revert` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
 | `audit_records.list` | `/v1/audit_records/list` | F20 | ツール | — | 読む（read） |
+| `feature_flags.get` | `/v1/feature_flags/get` | F46 | ツール | — | 読む（read） |
+| `saas_users.get` | `/v1/saas_users/get` | F47 | ツール | — | 読む（read） |
+| `saas_flags.list` | `/v1/saas_flags/list` | F47 | ツール | — | 読む（read） |
+| `saas_flags.update` | `/v1/saas_flags/update` | F47 | 依頼と材料の読み出しだけ（`saas_flags.list`） | `human_only` | 書く |
+| `saas_owners.list` | `/v1/saas_owners/list` | F47 | ツール | — | 読む（read） |
+| `saas_owners.add` | `/v1/saas_owners/add` | F47 | 依頼と材料の読み出しだけ（`saas_owners.list`） | `human_only` | 書く |
+| `saas_owners.remove` | `/v1/saas_owners/remove` | F47 | 依頼と材料の読み出しだけ（`saas_owners.list`） | `human_only` | 書く |
+| `saas_audit_records.list` | `/v1/saas_audit_records/list` | F47 | ツール | — | 読む（read） |
 | `organizers.list` | `/v1/organizers/list` | F24 | ツール | — | 読む（read） |
 | `organizers.get` | `/v1/organizers/get` | F24 | ツール | — | 読む（read） |
 | `organizers.create` | `/v1/organizers/create` | F24 | 依頼と材料の読み出しだけ（`organizers.list`） | `human_only` | 書く |
@@ -111,20 +183,11 @@
 
 | HTTP のルート |
 | --- |
-| `/v1/runner/exchanges/create` |
-| `/v1/runner/events/create` |
-| `/v1/runner/heartbeats/create` |
-| `/v1/runner/state_urls/create` |
-| `/v1/runner/answers/list` |
-| `/v1/runner/answer_deliveries/create` |
-| `/v1/runner/organizer_inputs/list` |
-| `/v1/runner/organizer_replies/create` |
-| `/v1/runner/organizer_receipts/create` |
-| `/v1/runner/organizer_transcripts/create` |
 | `/v1/machine/heartbeats/create` |
 | `/v1/machine/approvals/create` |
 | `/v1/machine/approval_answers/list` |
 | `/v1/machine/approval_answer_results/create` |
+| `/v1/machine/approval_triages/create` |
 | `/v1/machine/local_messages/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
@@ -134,6 +197,33 @@
 | `/v1/machine/registration_confirmations/create` |
 | `/v1/machine/auth_logins/list` |
 | `/v1/machine/auth_reports/create` |
+| `/v1/machine/runtime_updates/create` |
+| `/v1/machine/ndf_setting_reports/create` |
+| `/v1/machine/ndf_settings/list` |
+| `/v1/machine/ndf_setting_results/create` |
+| `/v1/machine/session_secrets/list` |
+| `/v1/machine/cloud_tokens/list` |
+| `/v1/machine/session_handoffs/create` |
+| `/v1/machine/session_handoffs/get` |
+| `/v1/machine/session_carries/claim` |
+| `/v1/machine/session_carries/create` |
+| `/v1/machine/session_carries/complete` |
+| `/v1/machine/session_carries/get` |
+| `/v1/machine/session_carries/settle` |
+| `/v1/machine/receiving_keys/create` |
+| `/v1/machine/receiving_keys/list` |
+| `/v1/machine/consultation_diffs/create` |
+| `/v1/machine/secret_scans/list` |
+| `/v1/machine/secret_scans/update` |
+| `/v1/machine/secret_transfers/list` |
+| `/v1/machine/secret_transfers/deliver` |
+| `/v1/machine/secret_transfer_plans/create` |
+| `/v1/machine/setting_plans/create` |
+| `/v1/machine/run_talk_messages/create` |
+| `/v1/machine/github_requests/update` |
+| `/v1/machine/session_messages/create` |
+| `/v1/machine/settings_backups/get` |
+| `/v1/machine/settings_backups/update` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -143,24 +233,55 @@
 | 操作とルート | 課題 |
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
-| F4〜F6・F8（`projects.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
+| F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
+| F2 の手元の Chrome の登録（`local_browsers.*`） | #2206 |
+| F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
-| F17（`execution_settings.*`・`model_keys.*`）と、ランナー向けの 6 つの HTTP のルート（オーガナイザーのルートを除く） | #6 |
+| F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
+| F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
+| F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
+| F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルート `/v1/machine/session_messages/create` | #1983 |
+| F43 の控えとの差分から選んだ項目を設定の案にする（`setting_plans.import`） | #2165 |
+| F43 の設定の控えとの差分（`settings_backups.get`） | #2120 |
+| F43 の止めた設定の控えを選ぶ操作（`settings_backups.complete_import`・`settings_backups.overwrite`） | #2140 |
+| F43 の設定の控えの中身を渡し、書いた結果を受ける 2 つのルート（`/v1/machine/settings_backups/get`・`/v1/machine/settings_backups/update`） | #2119 |
+| F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
+| F43（`consultations.*`） | #818 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
-| F28（`local_inputs.*`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
+| F28（`local_inputs.*`・`local_input_images.create`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
 | F30（`session_containers.*`）とセッションのコンテナの指示を受け渡す 2 つのルート（`/v1/machine/session_instructions/list`・`/v1/machine/session_reports/create`） | #617 |
 | F33（`machine_registrations.*`）と、マシンが登録コードで登録する 2 つのルート（`/v1/machine/registrations/create`・`/v1/machine/registration_confirmations/create`） | #619 |
 | F34（`ndf_auths.*`・`ndf_auth_logins.*`）と、NDF の認証のログインを受け渡す 2 つのルート（`/v1/machine/auth_logins/list`・`/v1/machine/auth_reports/create`） | #626 |
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
-| F27 の `ndf run` の進み具合（`local_runs.*`） | #402 |
+| F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
+| F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
-| F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
+| F31 の止まった実行（`session_runs.*`） | #865 |
+| F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
+| F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
+| F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
+| F30 のセッションのエディター（`session_editors.*`） | #681 |
+| F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
+| F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
+| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
+| F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
+| F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
+| F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
+| F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
+| 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
+| F30 の別の PC で再開するときに、起こしてよいかを確かめるルート `/v1/machine/session_carries/claim` | #2256 |
+| F30 の再開用のコピーを受け渡す 4 つのルート（`/v1/machine/session_carries/create`・`/v1/machine/session_carries/complete`・`/v1/machine/session_carries/get`・`/v1/machine/session_carries/settle`） | #2257 |
+| F30 の受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む 2 つのルート（`/v1/machine/receiving_keys/create`・`/v1/machine/receiving_keys/list`） | #2248 |
+| F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
+| F46 のフィーチャートグル（`feature_flags.*`） | #1750 |
+| F47 の SaaS 管理（`saas_flags.*`・`saas_owners.*`・`saas_audit_records.list`） | #1751 |
+| F47 の、SaaS 管理ページが利用者を指す読み出し（`saas_users.get`） | #1752 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
-| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーのランナー・手元のマシン向けの 5 つの HTTP のルート（`/v1/runner/organizer_inputs/list`・`/v1/runner/organizer_replies/create`・`/v1/runner/organizer_receipts/create`・`/v1/runner/organizer_transcripts/create`・`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。画面は #28） |
+| F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。フロントは #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |
 | F26〜F29（`machines.*` を利用者本人が自分のマシンに対して呼ぶ形・`local_sessions.list`・`local_messages.list`・`local_inputs.*`）と、手元の会話向けの `/v1/machine/…` のルート（`local_messages/create`・`local_inputs/list`・`local_input_results/create`。ハートビートにも項目を足す） | #399（登録・読み出し・送信）・#400（答え）・#401（会話を送る・取り下げる） |
 
@@ -174,3 +295,4 @@
 | `delegations.create` |
 | `machines.create` |
 | `logins.delete` |
+| `users.delete` |

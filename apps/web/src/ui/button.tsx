@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { useI18n } from "../i18n/context.ts";
 
 export type ButtonProps = ComponentProps<"button"> & {
@@ -8,9 +8,11 @@ export type ButtonProps = ComponentProps<"button"> & {
   needsConnection?: boolean;
 };
 
-export function Button({ variant = "normal", needsConnection = false, disabled, children, ...rest }: ButtonProps) {
+export function Button({ variant = "normal", needsConnection = false, disabled, children, "aria-describedby": describedBy, ...rest }: ButtonProps) {
   const { t } = useI18n();
   const note = useId();
+  // 渡された説明（押す前に読ませる影響など）に、つながっていない理由を重ねる
+  const described = [describedBy, needsConnection ? note : undefined].filter((id) => id !== undefined).join(" ");
   return (
     <span className="nd-button-box">
       <button
@@ -19,7 +21,7 @@ export function Button({ variant = "normal", needsConnection = false, disabled, 
         className="nd-button"
         data-variant={variant}
         disabled={disabled === true || needsConnection}
-        aria-describedby={needsConnection ? note : undefined}
+        aria-describedby={described === "" ? undefined : described}
       >
         {children}
       </button>
@@ -29,5 +31,14 @@ export function Button({ variant = "normal", needsConnection = false, disabled, 
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** ボタンと入口の線の絵。意味は隣の文か aria-label で伝えるので、読み上げに出さない */
+export function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+      {children}
+    </svg>
   );
 }

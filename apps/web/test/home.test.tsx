@@ -3,20 +3,21 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
+import { AccountMenu, teamSettingsPath } from "../src/screens/frame/account-menu.tsx";
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
-import { listSessions } from "../src/screens/local/session-list.ts";
+import type { Attention } from "../src/screens/settings/attention.ts";
+import { type ListedSession, listSessions, openNdfVersion } from "../src/screens/local/session-list.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
-// 最初の画面（R2）と、枠のアカウント欄・下端の帯
+// 最初のページ（R2）と、枠のアカウントのメニュー・下端の帯
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
-const ROW = { machine_id: "mch_1", container_id: "host", session_id: "s-1" };
-const rows = listSessions({ machines: [MACHINE] as never, sessions: [{ ...ROW, agent_id: null, name: "acme", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, place_state: "online" }] as never, now: NOW });
+const ROW = { machine_id: "mch_1", container_id: "dev-0", session_id: "s-1" };
+const rows = listSessions({ machines: [MACHINE] as never, sessions: [{ ...ROW, agent_id: null, name: "acme", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, place_state: "running" }] as never, now: NOW });
 const FEED: SessionFeed = { ...NO_FEED, kind: "ready", machines: [MACHINE] as never, rows };
 
 const deviceOf = (value: unknown) =>
@@ -59,11 +60,11 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-describe("最初の画面（R2）", () => {
+describe("最初のページ（R2）", () => {
   it("最後に開いたセッションが今も一覧にあれば、その会話を開く", async () => {
     const { path } = show({ last: ROW as never });
     await settle();
-    expect(path()).toBe("/m/mch_1/c/host/sessions/s-1");
+    expect(path()).toBe("/m/mch_1/c/dev-0/sessions/s-1");
   });
 
   it("「一覧」から来たとき・消えたセッション・前の版が置いた値・まだ開いていないときは、一覧から選ぶ案内を出す", async () => {
@@ -164,40 +165,146 @@ describe("最初の画面（R2）", () => {
   });
 });
 
-describe("アカウント欄", () => {
-  it("設定・マシン・所属チームへの行き先と、サインアウトを出す", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} attention={0} signout={<button type="button">サインアウト</button>} />);
-    expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
+// 要対応 2 件。先頭は PC の動作環境で、アカウントのメニューの、名前の下に出る
+const TWO_ATTENTIONS: readonly Attention[] = [
+  { tab: "machines", item: "environment", key: "settings.attention.machine", machineId: "mch_a" },
+  { tab: "team", item: "create", key: "settings.attention.noTeam" },
+];
+
+describe("アカウントのメニュー", () => {
+  it("設定（とその下のシークレット・通知）・マシン・ndf設定・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={[]} signout={<button type="button">サインアウト</button>} />);
+    expect(host.textContent).not.toContain("acme");
     click(host.querySelector("button"));
+    // 名前と所属チームの数は、メニューの一番上に出す（#2221）
+    expect(host.querySelector(".nd-menu-panel")!.firstElementChild!.textContent).toBe("acme1 チームに所属");
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
+      ["シークレット", "/me?item=secrets"],
+      ["通知", "/me?item=notifications"],
       ["所有PC", "/me/machines"],
-      ["acme-lab", "/t/team_a"],
+      ["ndf設定", "/me/ndf-settings"],
+      ["チーム", "/t/team_a?item=projects"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });
 
-  it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[]} attention={2} signout={null} />);
-    expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
-    expect(host.querySelector("button")!.textContent).toContain("要対応 2 件");
+  it("チームとプロジェクトがいくつあっても、行は同じ 6 つで、「チーム」は選んだチームの「プロジェクト」の項目を開く（#1558）", () => {
+    const teams = Array.from({ length: 20 }, (_, i) => ({ team_id: `team_${i}`, name: `acme-${i}` }));
+    const projects = teams.flatMap((team) => [1, 2, 3].map((n) => ({ project_id: `prj_${team.team_id}_${n}`, team_id: team.team_id, name: `acme-web-${n}` })));
+    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={[]} signout={null} />);
     click(host.querySelector("button"));
+    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["設定", "/me"],
+      ["シークレット", "/me?item=secrets"],
+      ["通知", "/me?item=notifications"],
+      ["所有PC", "/me/machines"],
+      ["ndf設定", "/me/ndf-settings"],
+      ["チーム", "/t/team_3?item=projects"],
+    ]);
+  });
+
+  it("シークレットか通知を開いているときは、その行だけを今いる所として示す（#1541）", () => {
+    const current = (at: string) => {
+      const { host } = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} />, {}, at);
+      click(host.querySelector("button"));
+      return [...host.querySelectorAll('a[aria-current="page"]')].map((a) => a.textContent);
+    };
+    expect(current("/me?item=secrets")).toEqual(["シークレット"]);
+    expect(current("/me?item=notifications")).toEqual(["通知"]);
+    expect(current("/me?item=logins")).toEqual(["設定"]);
+  });
+
+  it("「チーム」で開くチームのプロジェクトが 1 つなら、そのプロジェクトの設定まで開く（#1558）", () => {
+    const projects = [
+      { project_id: "prj_web", team_id: "team_a" },
+      { project_id: "prj_api", team_id: "team_b" },
+      { project_id: "prj_ops", team_id: "team_b" },
+    ];
+    expect(teamSettingsPath("team_a", projects)).toBe("/t/team_a?item=projects&project=prj_web");
+    expect(teamSettingsPath("team_b", projects)).toBe("/t/team_b?item=projects");
+    expect(teamSettingsPath("team_c", projects)).toBe("/t/team_c?item=projects");
+    expect(teamSettingsPath("team_a", null)).toBe("/t/team_a?item=projects");
+  });
+
+  it("席のあるチームが無いときは、「チーム」の行を出さない（#1558）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={[]} signout={null} />);
+    click(host.querySelector("button"));
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定"]);
+    expect(teamSettingsPath(null, [{ project_id: "prj_web", team_id: "team_a" }])).toBeNull();
+  });
+
+  it("設定の要対応の件数を、人のマークと「設定」の行に出し、読み上げの名前と説明にも入れる。0 件なら出さない（#621・#2221）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
+    expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
+    const mark = host.querySelector("button")!;
+    expect([mark.querySelector(".nd-visually-hidden")!.textContent, mark.title]).toEqual(["アカウントと設定 要対応 2 件", "アカウントと設定 要対応 2 件"]);
+    const none = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} />).host.querySelector("button")!;
+    expect([none.querySelector("[data-count]"), none.textContent, none.title]).toEqual([null, "アカウントと設定", "アカウントと設定"]);
+    click(mark);
     const settings = [...host.querySelectorAll("a")].find((a) => a.getAttribute("href") === "/me")!;
     expect(settings.textContent).toBe("設定2要対応 2 件");
+  });
+
+  it("要対応があれば、行の一番上に先頭の 1 件だけを出し、直す項目へ直に移る。無ければ出さない（#1543）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
+    click(host.querySelector("button"));
+    const top = host.querySelectorAll('[data-account="attention"] a');
+    expect([...top].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["PC の動作環境に対応が必要です", "/me/machines?item=environment&machine=mch_a"]]);
+    expect(host.querySelector("a")).toBe(top[0]);
+    const none = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} />).host;
+    click(none.querySelector("button"));
+    expect(none.querySelector('[data-account="attention"]')).toBeNull();
+  });
+
+  it("設定のパネルを開いていれば、「設定」はそのタブへ移るだけで、URL を開き直さない。別のタブで開く押し方はリンクのままにする（#2221）", () => {
+    const focusSettings = vi.fn();
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} focusSettings={focusSettings} />);
+    const settings = () => host.querySelector<HTMLAnchorElement>('a[href="/me"]')!;
+    const press = (init: MouseEventInit) => {
+      click(host.querySelector("button"));
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+      act(() => void settings().dispatchEvent(event));
+      return [event.defaultPrevented, focusSettings.mock.calls.length];
+    };
+    expect(press({ ctrlKey: true })).toEqual([false, 0]);
+    expect(press({})).toEqual([true, 1]);
+    expect(host.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
   });
 });
 
 describe("下端の帯", () => {
   const texts = (host: HTMLElement) => [...host.querySelectorAll("[data-fact]")].map((e) => e.textContent);
 
-  it("つながり・マシンごとの起動中の数・使用率・本日のマージを出す", () => {
-    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }], merged: { count: 3, usd: 9.8 } };
-    const { host } = render(<StatusLine online facts={facts} />);
-    expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%", expect.stringMatching(/^本日のマージ 3 件 .*9\.80/)]);
+  it("つながり・マシンごとの起動中の数・使用率を出す", () => {
+    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }] };
+    const { host } = render(<StatusLine online facts={facts} ndf={null} />);
+    expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%"]);
   });
 
   it("取れない値は 0 と見せず、出さない", () => {
-    expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ オフライン"]);
-    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [], merged: null }} />).host)).toEqual(["● 接続中"]);
+    expect(texts(render(<StatusLine online={false} facts={null} ndf="12.4.29" />).host)).toEqual(["○ オフライン"]);
+    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [] }} ndf={null} />).host)).toEqual(["● 接続中"]);
+  });
+
+  describe("右端のバージョン（#1570）", () => {
+    beforeEach(() => vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.20-1733+0123456789ab"));
+    afterEach(() => vi.unstubAllGlobals());
+    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [] };
+
+    it("nd-factory と開いている会話の NDF のバージョンを、ほかの値の後ろに出し、コミットの番号は出さない", () => {
+      expect(texts(render(<StatusLine online facts={facts} ndf="12.4.29" />).host)).toEqual(["● 接続中", "acme-pc 起動中 2", "nd-factory 2026.12.20-1733 ・ NDF 12.4.29"]);
+    });
+
+    it("会話を開いていないか、NDF のバージョンが無い会話では、nd-factory だけを出す", () => {
+      const row = (over: Partial<ListedSession["row"]>): ListedSession => ({ row: { machine_id: "mch_a", container_id: "dev-0", session_id: "organizer-1", ndf_version: null, continues: null, ...over }, earlier: [] }) as unknown as ListedSession;
+      const place = { machine_id: "mch_a", container_id: "dev-0", session_id: "organizer-1" };
+      const rows = [row({ ndf_version: "12.4.29" }), row({ container_id: "dev-1", session_id: "organizer-2" })];
+      expect(openNdfVersion(rows, place)).toBe("12.4.29");
+      expect(openNdfVersion(rows, null)).toBeNull();
+      expect(openNdfVersion(rows, { ...place, container_id: "dev-1", session_id: "organizer-2" })).toBeNull();
+      expect(openNdfVersion(rows, { ...place, session_id: "organizer-9" })).toBeNull();
+      expect(texts(render(<StatusLine online facts={facts} ndf={openNdfVersion(rows, null)} />).host).at(-1)).toBe("nd-factory 2026.12.20-1733");
+    });
   });
 });

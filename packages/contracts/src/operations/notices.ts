@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
-import { destinationKind, destinationState, noticeKind } from "../rows/notices.ts";
+import { destinationKind, destinationState, digestHours, noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -15,7 +16,8 @@ const { read, write, human } = ownedBy("#286");
 const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
-  kind: noticeKind,
+  // 所有PC のストレージの通知（storage）は、この一覧でなくフロントの帯と所有PC に出す
+  kind: noticeKind.exclude(["storage"]),
   // 承認の依頼の ID。spr は、届いてある廃止したスプリントの通知だけが持つ（rows/notices.ts）
   target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
@@ -41,7 +43,7 @@ const NOTICES: NoticeListRow[] = [
   notice(3, { project_id: PROJECT_B, kind: "sprint_finished", target_id: `spr_${uuid(0xd001)}`, read_at: "2026-01-02T00:30:00.000Z" }),
 ];
 
-// 通知先の行。宛先の値は返さない。画面は fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
+// 通知先の行。宛先の値は返さない。フロントは fingerprint（宛先の値の SHA-256）で、この端末の購読がもう登録してあるかを見分ける
 const targetRow = z.strictObject({
   destination_id: idOf("dst"),
   kind: destinationKind,
@@ -50,6 +52,10 @@ const targetRow = z.strictObject({
   state: destinationState,
   // 詳しい内容（プロジェクトの名前と Issue の題）を文に出すか
   show_details: z.boolean(),
+  // まとめて受け取るか。偽ならすぐ送る
+  digest: z.boolean(),
+  // まとめて送る時刻（利用者の時刻帯の時。早い順）
+  digest_hours: digestHours,
   created_at: at,
 });
 type TargetRow = z.infer<typeof targetRow>;
@@ -61,6 +67,8 @@ const target = (n: number, over: Partial<TargetRow>): TargetRow => ({
   fingerprint: String(n).repeat(64),
   state: "active",
   show_details: false,
+  digest: false,
+  digest_hours: [9, 13, 17],
   created_at: "2026-01-01T00:00:00.000Z",
   ...over,
 });
@@ -115,19 +123,21 @@ export const NOTICE_OPERATIONS = [
     after: [{ read: "notification_targets.list", target: "result.item.destination_id" }],
     examples: { normal: CREATED.map(one), edge: [] },
   }),
-  // 詳しい内容を出すかを変える。外へ出る中身が増えるので、危険を読んだ本人だけが変える
+  // 詳しい内容を出すか・まとめて受け取るか・まとめて送る時刻を変える。省いた設定は今のまま。外へ出る中身が増えるので、危険を読んだ本人だけが変える
   human("notification_targets.update", ["F15"], "notification_targets.list", {}, {
-    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean() }),
+    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean().optional(), digest: z.boolean().optional(), digest_hours: digestHours.optional() }),
     sameTarget: ["destination_id"],
     result: okItem(targetRow),
     after: [{ read: "notification_targets.list", target: "item.destination_id" }],
     examples: { normal: [one({ ...TARGETS[0]!, show_details: true })], edge: [] },
   }),
-  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態
+  // 試しの知らせを外へ送る（要求の中で外へ働きかける）。届かなければ sent が偽、時間切れなどで届いたか分からなければ null で、state は送った後の通知先の状態。
+  // 本人にその種類の通知のトグルが Off なら、送らずに 404 feature_disabled で断る
   write("notification_targets.test", ["F15"], "manage", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
     item: z.strictObject({ destination_id: idOf("dst"), idempotency_key: uuidValue }),
     sameTarget: ["destination_id"],
     result: okItem(z.strictObject({ destination_id: idOf("dst"), sent: z.boolean().nullable(), state: destinationState })),
+    reasons: [FEATURE_DISABLED],
     examples: { normal: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: true, state: "active" } }], edge: [{ ok: true, item: { destination_id: TARGETS[0]!.destination_id, sent: null, state: "active" } }] },
   }),
   // 外すと宛先の値の秘密も消すため human_only（C1）。外した行は一覧から消えるが、見本は行を消す形を持たないので反映先を持たない

@@ -1,3 +1,4 @@
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { expect, type Locator, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 
@@ -10,12 +11,16 @@ for (const [width, narrow] of [
   [640, false],
   [1024, false],
 ] as const) {
-  test(`幅 ${width} px では、${narrow ? "一覧と画面を 1 つずつ出し、帯を出さない" : "左の列と画面を並べ、下端に帯を出す"}`, async ({ page }) => {
+  test(`幅 ${width} px では、${narrow ? "一覧とページを 1 つずつ出し、帯を出さない" : "左の列とページを並べ、下端に帯を出す"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["list", "home", "search", "notices"] : ["home", "search", "notices"]);
+    // ヘッダーにモードの切り替えは無い（#1596）
+    // スマートフォンの下端の帯には「セッション」「作業場所」「新しいセッション」を並べる（panel-layout.md の「幅ごとの形」）
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "waiting", "account", "list", "workspace", "new-session"] : ["home", "search", "waiting"]);
+    // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
+    await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;
     expect([header.x, header.y, header.width]).toEqual([0, 0, width]);
     const side = page.locator(".nd-side");
@@ -28,21 +33,26 @@ for (const [width, narrow] of [
       return;
     }
     const [left, main, foot] = [(await side.boundingBox())!, (await page.locator("main").boundingBox())!, (await bar.boundingBox())!];
-    expect(left.x).toBe(0);
+    // 左端はアクティビティバー（48 px）
+    expect(left.x).toBe(48);
     expect(main.x).toBeGreaterThanOrEqual(left.x + left.width);
     expect([foot.width, Math.round(foot.y + foot.height)]).toEqual([width, 800]);
     expect(Math.round(left.y + left.height)).toBeLessThanOrEqual(Math.round(foot.y));
   });
 }
 
-test("チームの切り替えとアカウント欄を開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
+test("チームの切り替えとアカウントのメニューを開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-  for (const menu of [".nd-teams", ".nd-account"]) {
+  // 読み終えた印は、チームの切り替えではチームの名前、アカウントのメニューでは「チーム」の行（#1558）
+  for (const [menu, loaded] of [
+    [".nd-teams", "acme-lab"],
+    [".nd-account", "チーム"],
+  ] as const) {
     await page.locator(`${menu} > button`).click();
     const panel = page.locator(`${menu} .nd-menu-panel`);
     await expect(panel).toBeVisible();
-    await expect(panel.getByText("acme-lab").first()).toBeVisible();
+    await expect(panel.getByText(loaded, { exact: true }).first()).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
     const box = (await panel.boundingBox())!;
     const view = page.viewportSize()!;
@@ -104,8 +114,9 @@ for (const width of [390, 1280]) {
     await page.goto(`${DUMMY}/me?item=notifications`);
     await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    if (UNSERVED_OPERATIONS.some((op) => op === "delegations.list")) return; // 選択の欄が最後のダイアログは、サーバーの側ができるまで出ない（#11）
     await page.goto(`${DUMMY}/me?item=delegations`);
-    await page.locator("main").getByRole("button", { name: "委任を発行する", exact: true }).click();
+    await page.locator("main").getByRole("button", { name: "Personal Access Token を発行", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("select").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
   });
 }

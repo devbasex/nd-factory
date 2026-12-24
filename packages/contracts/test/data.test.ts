@@ -129,24 +129,24 @@ describe("SECRET_SHAPES", () => {
 
 describe("PLANS", () => {
   it("上限なしの 1 行", () => {
-    expect(PLANS).toEqual([{ name: "unlimited", places: ["hosted", "machine"], inference: ["managed", "byok"], concurrency: null, monthly_cap: null }]);
+    expect(PLANS).toEqual([{ name: "unlimited", concurrency: null, monthly_cap: null }]);
   });
 
   it("月の上限額は通貨つきの金額", () => {
-    const row = { name: "small", places: ["hosted"], inference: ["managed"], concurrency: 2, monthly_cap: { amount_minor: 10000, currency: "USD" } };
+    const row = { name: "small", concurrency: 2, monthly_cap: { amount_minor: 10000, currency: "USD" } };
     expect(readPlans([row])).toEqual([row]);
   });
 
   it.each([
     ["空", []],
-    ["通貨の無い上限額", [{ name: "small", places: ["hosted"], inference: ["managed"], concurrency: null, monthly_cap: { amount_minor: 10000 } }]],
-    ["知らない実行の場所", [{ name: "small", places: ["cloud"], inference: ["managed"], concurrency: null, monthly_cap: null }]],
-    ["同時の数が 0", [{ name: "small", places: ["hosted"], inference: ["managed"], concurrency: 0, monthly_cap: null }]],
+    ["通貨の無い上限額", [{ name: "small", concurrency: null, monthly_cap: { amount_minor: 10000 } }]],
+    ["知らない項目", [{ name: "small", places: ["machine"], concurrency: null, monthly_cap: null }]],
+    ["同時の数が 0", [{ name: "small", concurrency: 0, monthly_cap: null }]],
     [
       "名前の重なり",
       [
-        { name: "small", places: ["hosted"], inference: ["managed"], concurrency: null, monthly_cap: null },
-        { name: "small", places: ["machine"], inference: ["byok"], concurrency: null, monthly_cap: null },
+        { name: "small", concurrency: null, monthly_cap: null },
+        { name: "small", concurrency: 2, monthly_cap: null },
       ],
     ],
   ])("%s で読み込みが投げる", (_why, raw) => {

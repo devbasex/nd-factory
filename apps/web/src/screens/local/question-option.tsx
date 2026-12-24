@@ -1,15 +1,28 @@
 import type { LocalOption } from "@nd-factory/contracts/local-question";
 import { useContext } from "react";
+import { useI18n } from "../../i18n/context.ts";
 import { DocumentBody } from "../../ui/document-body.tsx";
+import { EditorFileButton, EditorOpenerContext } from "./editor-open.tsx";
 import { linkParts, SessionRepoContext } from "./session-links.ts";
 
 // 選択肢の説明と見本（#624）。説明は Markdown として出し、`#番号`・`ファイル名:行`・URL をリンクにする。
 // 見本は Claude Code の端末と同じく、書かれた文字のまま等幅で出し、リンクにしない
 
-/** Claude の文（直前の本文・説明）を、セッションのリポジトリへのリンクを付けて出す */
+/**
+ * Claude の文（直前の本文・説明）を、セッションのリポジトリへのリンクを付けて出す。エディターを開けるときは、`ファイル名:行` の名前で
+ * パネルのその行を開き、GitHub へのリンクを横に残す
+ */
 export function LinkedText({ markdown, copyCode = false }: { markdown: string; copyCode?: boolean }) {
+  const { t } = useI18n();
   const repo = useContext(SessionRepoContext);
-  return <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode={copyCode} autolink={(text) => linkParts(text, repo)} />;
+  const editor = useContext(EditorOpenerContext);
+  const autolink = (text: string) =>
+    linkParts(text, repo).map((part) =>
+      typeof part === "string" || part.file === undefined || editor === null
+        ? part
+        : { text: part.text, url: part.url, label: t("local.editor.github"), lead: <EditorFileButton target={{ ...part.file, issue: null }}>{part.text}</EditorFileButton> },
+    );
+  return <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode={copyCode} autolink={autolink} />;
 }
 
 export function OptionDetails({ option, id }: { option: LocalOption; id?: string }) {

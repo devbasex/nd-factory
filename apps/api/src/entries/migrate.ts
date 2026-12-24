@@ -1,13 +1,19 @@
 import { readRow, RowCodecError, rowReplaceOf, sameValue, type AnyRowCodec, type RowCodecErrorCode } from "@nd-factory/contracts/row-codec";
+import { NOTICE_FLAGS, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import { destinationCodec } from "@nd-factory/contracts/rows/notices";
 import { TABLE_PURPOSES, type RowSpec, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceIfUnchanged, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, Row, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { Id } from "@nd-factory/core/ids";
 import type { Context } from "aws-lambda";
+import { grantFlagsByMigration, noticeFlagMarkWrites, noticeFlagsIntroduced } from "../modules/saas/notice-introduction.ts";
+import { assignFirstSaasOwnerByMigration, readMark } from "../modules/saas/owners.ts";
 
 // 表の移し（docs/nd-factory/detail/database.md の「行の版を上げる」、受け入れ条件 9）。保存の形が読み手の見る形と違う行を、書き手の版の行全体へ書き直す。
-// 書き手の決まりは docs/nd-factory/detail/core.md の行の書き手の決定 1〜9。資源（Lambda）と起こし方は最初に形の版を上げる子が足す
+// 書き手の決まりは docs/nd-factory/detail/core.md の行の書き手の決定 1〜9。Lambda の起点は migrate-fn.ts
 
 // 行に取りかかる前に、残り時間がこれ以下なら止めて続きの位置を返す
 export const MIGRATE_RESERVE_MS = 10_000;
@@ -151,6 +157,16 @@ export type MigrateEvent = {
   readonly refusedByReason: RefusedByReason;
 };
 
+// スケジュールの起動（infra/lib/app-stack.ts の SaasMigrateSchedule）。スケジュールは UUID を作れないので、migrate_id は起点が作る
+export type ScheduledMigrateEvent = { readonly scheduled: "saas" };
+
+// スケジュールの起動を、運用者の起動と同じ形にする。ほかの起動はそのまま返す（形は createMigrateHandler が確かめる）
+export function startEventOf(event: MigrateEvent | ScheduledMigrateEvent, newId: () => string): MigrateEvent {
+  // 空の起動（null）でも投げずに渡し、起動イベントの確かめがログに残す
+  if (event === null || !("scheduled" in event)) return event;
+  return { purpose: event.scheduled, migrate_id: newId(), cursor: null, refused: 0, refusedByReason: {} };
+}
+
 export type MigrateHandlerDeps = Omit<MigrateDeps, "remainingMs"> & {
   // 続きの起動を非同期で起こす（自分の関数を Event の呼び出しで起こす）
   readonly reinvoke: (event: MigrateEvent) => Promise<void>;
@@ -209,5 +225,82 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const fields = { purpose: event.purpose, refused, refusedByReason };
     if (refused > 0) log.error("migrate_done", fields);
     else log.info("migrate_done", fields);
+    // db-saas を移し終えたら、導入の時の移行（最初の SaaS オーナーと、通知のトグルの導入）を流す。何度流しても結果は変わらない
+    if (event.purpose === "saas") await migrateSaas({ ...deps, log, remainingMs: () => context.getRemainingTimeInMillis() }, migrateId);
   };
+}
+
+// 作った時刻の最も早い利用者（同じ時刻なら利用者の ID の小さい方）。表 users の全走査で探す。走査が時間内に終わらなければ undefined、利用者が居なければ null
+async function earliestUser(deps: Pick<MigrateDeps, "db" | "remainingMs">): Promise<Id<"usr"> | null | undefined> {
+  const found: { earliest: { readonly userId: string; readonly createdAt: string } | null } = { earliest: null };
+  const scanned = await scanTable({ purpose: "users", cursor: null }, deps, (raw) => {
+    if (raw["sk"] !== "USER") return;
+    const read = readRow(userCodec, raw);
+    if (!read.ok) return;
+    const { user_id: userId, created_at: createdAt } = read.row;
+    const { earliest } = found;
+    if (earliest === null || createdAt < earliest.createdAt || (createdAt === earliest.createdAt && userId < earliest.userId)) found.earliest = { userId, createdAt };
+  });
+  if (!scanned.done) return undefined;
+  return found.earliest === null ? null : (found.earliest.userId as Id<"usr">);
+}
+
+// 導入の時の移行。何度流しても結果は変わらない。結果の種類と件数だけをログに出し、利用者の ID は出さない
+export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise<void> {
+  await migrateFirstOwner(deps, migrateId);
+  await migrateNoticeFlags(deps, migrateId);
+}
+
+// 送れる状態の通知先を持つ利用者ごとの、その通知先の種類のフラグ。表 notices の全走査で集める。走査が時間内に終わらなければ null
+async function activeNoticeFlags(deps: Pick<MigrateDeps, "db" | "remainingMs">): Promise<ReadonlyMap<Id<"usr">, ReadonlySet<FeatureFlagName>> | null> {
+  const found = new Map<Id<"usr">, Set<FeatureFlagName>>();
+  const scanned = await scanTable({ purpose: "notices", cursor: null }, deps, (raw) => {
+    if (!String(raw["sk"]).startsWith("DEST#")) return;
+    const read = readRow(destinationCodec, raw);
+    if (!read.ok || read.row.state !== "active") return;
+    const userId = read.row.user_id as Id<"usr">;
+    found.set(userId, (found.get(userId) ?? new Set<FeatureFlagName>()).add(NOTICE_FLAGS[read.row.kind]));
+  });
+  return scanned.done ? found : null;
+}
+
+// 送れる状態の通知先を持つ利用者に、利用者の段の On を付け、終わったら印を書く（記録の主体は「移行」）。
+// 印があれば何もしない。印を書く前に止まったら、流し直すと残りの利用者から続く。印が無い間は通知が今までどおり届く
+async function migrateNoticeFlags(deps: MigrateDeps, migrateId: string): Promise<void> {
+  if (await noticeFlagsIntroduced(deps.db)) {
+    deps.log.info("notice_flags_introduced", { result: "already" });
+    return;
+  }
+  const holders = await activeNoticeFlags(deps);
+  if (holders === null) {
+    deps.log.error("notice_flags_introduced", { result: "scan_incomplete" });
+    return;
+  }
+  let granted = 0;
+  for (const [userId, names] of holders) {
+    if (deps.remainingMs() <= MIGRATE_RESERVE_MS) {
+      deps.log.error("notice_flags_introduced", { result: "grant_incomplete", granted });
+      return;
+    }
+    granted += await grantFlagsByMigration(deps.db, deps.clock, userId, [...names], migrateId);
+  }
+  // 並んだ起動が先に印を書いたら、条件で外れて何もしない
+  await writeAtomically(deps.db, [...(await noticeFlagMarkWrites(deps.db, deps.clock.iso()))]);
+  deps.log.info("notice_flags_introduced", { result: "introduced", granted });
+}
+
+// すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）。
+// 利用者の居ない環境では、後の初めてのサインインが最初の SaaS オーナーになれるよう、印の行を owners が 0 で開ける
+async function migrateFirstOwner(deps: MigrateDeps, migrateId: string): Promise<void> {
+  if ((await readMark(deps.db)) !== null) {
+    deps.log.info("saas_first_owner", { result: "already" });
+    return;
+  }
+  const userId = await earliestUser(deps);
+  if (userId === undefined) {
+    deps.log.error("saas_first_owner", { result: "scan_incomplete" });
+    return;
+  }
+  const result = await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
+  deps.log.info("saas_first_owner", { result });
 }

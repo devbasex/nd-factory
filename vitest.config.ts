@@ -1,17 +1,19 @@
 import { defineConfig } from "vitest/config";
 
-// ワークスペースごとのテストを 1 回の `vitest run` で打つ。画面だけ DOM の環境で動かす。
+// ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
 export default defineConfig({
   test: {
     // 一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す
-    globalSetup: ["tools/test/support/temp-root.ts"],
+    // 本物のホームの nd ランタイムの配布物と設定が、テストの間に変わったら落とす。後片付けは逆の順に動くので、投げても一時ファイルが残らないよう先に並べる
+    globalSetup: ["tools/test/support/real-home.ts", "tools/test/support/temp-root.ts"],
     projects: [
       { test: { name: "contracts", include: ["packages/contracts/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
-      { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], environment: "node" } },
+      { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
       { test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      { test: { name: "browser-extension", include: ["apps/browser-extension/test/**/*.test.ts"], environment: "jsdom" } },
       {
         test: {
           name: "infra",

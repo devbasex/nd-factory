@@ -13,6 +13,7 @@ import {
   type KeyStoreProbe,
 } from "./keystore.ts";
 import type { Io } from "./io.ts";
+import { RECEIVING_KEY_FILE } from "./receiving-keys.ts";
 import { readState, writeState, type RuntimeState } from "./state.ts";
 
 // `init`: 端末キーを OS の鍵の保管庫に作る。キーの作り直しは machine-security.md の決定 163 の条件に従う
@@ -24,7 +25,12 @@ export type KeysDeps = KeyDeps & {
   helperSource?: string;
 };
 
-export type InitOptions = { newKey: boolean; force: boolean };
+export type InitOptions = {
+  newKey: boolean;
+  force: boolean;
+  /** 端末キーをファイルに置く（画面ログインの無い常駐で使うとき。#1129）。省くと OS の鍵の保管庫を選ぶ */
+  keyStorage?: "file";
+};
 
 const REKEY_LOG = "rekey.log";
 
@@ -46,7 +52,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       io.err(`状態ファイルが無いか読めませんが、端末キーのファイルが残っています: ${leftovers.join("、")}`);
       io.err(
         "キーを上書きしないので止めます。state.json を戻してください。" +
-          "このキーの登録を画面で解除したうえで再作成するときは、上のファイルを別の場所へ移動してから init を実行してください",
+          "このキーの登録をフロントで解除したうえで再作成するときは、上のファイルを別の場所へ移動してから init を実行してください",
       );
       return 1;
     }
@@ -71,13 +77,13 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       const machineId = knownId ?? "（不明）";
       if (!opts.force) {
         io.err(
-          `このPC（${machineId}）は登録待ちか使用中です。先に画面で登録を解除してください。` +
+          `このPC（${machineId}）は登録待ちか使用中です。先にフロントで登録を解除してください。` +
             "それでも再作成するときは --new-key --force を実行してください",
         );
         return 1;
       }
       if (knownId === undefined) {
-        io.err("PC の ID が分からないので、確認つきの再作成ができません。先に画面で登録を解除してください");
+        io.err("PC の ID が分からないので、確認つきの再作成ができません。先にフロントで登録を解除してください");
         return 1;
       }
       io.out(`再作成する PC の ID: ${machineId}`);
@@ -90,10 +96,10 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
     }
   }
 
-  const probe =
-    deps.probe ?? createProbe({ env: io.env, dir, source: deps.helperSource ?? (await helperSource()), deps });
-  const detected = await detectKeyStore(io.platform, probe);
-  if (detected === "file" && io.platform === "darwin") {
+  const detected = opts.keyStorage ?? (await detectKeyStore(io.platform, deps.probe ?? createProbe({ env: io.env, dir, source: deps.helperSource ?? (await helperSource()), deps })));
+  if (opts.keyStorage === "file") {
+    io.out("指定により、端末キーをファイルに置きます（画面ログインの無い常駐でも署名できます）");
+  } else if (detected === "file" && io.platform === "darwin") {
     io.out("Secure Enclave を使えないので、端末キーをファイルに置きます（Xcode のコマンドラインツールと Apple Silicon が必要です）");
   } else if (detected === "file" && io.platform === "linux") {
     io.out("TPM を使えないので、端末キーをファイルに置きます");
@@ -113,9 +119,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
 
   // 作り直したときは、前のキーの登録（マシン・token・サーバーの値）をすべて外す。登録し直す
   const next: RuntimeState = {
-    extra_config_dirs: state?.extra_config_dirs ?? [],
-    // 持ち主が止めた設定を、鍵の作り直しで戻さない
-    ...(state?.session_titles === undefined ? {} : { session_titles: state.session_titles }),
+    ...(state?.extra_config_dirs === undefined ? {} : { extra_config_dirs: state.extra_config_dirs }),
     ...(state?.api === undefined ? {} : { api: state.api }),
     key_storage: store,
     key_jwk: jwk as Record<string, unknown>,
@@ -125,6 +129,8 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   for (const kind of Object.keys(KEY_FILES) as KeyStoreKind[]) {
     if (kind !== store) await rm(join(dir, KEY_FILES[kind]), { force: true });
   }
+  // 受け取りキーの公開鍵は、前の端末キーと前のマシンの ID で署名してある。次の登録で作り直す
+  await rm(join(dir, RECEIVING_KEY_FILE), { force: true });
   if (rekeyedWithForce !== null) {
     await appendFile(
       join(dir, REKEY_LOG),
@@ -136,7 +142,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   io.out(`端末キーを作成しました。保管庫: ${store}`);
   io.out(`保存先: ${join(dir, KEY_FILES[store])}`);
   io.out(`フィンガープリント: ${fingerprint}`);
-  io.out("次に、画面で PC を登録して登録トークンを取得し、register を実行してください");
+  io.out("次に、フロントで PC を登録して登録トークンを取得し、register を実行してください");
   return 0;
 }
 

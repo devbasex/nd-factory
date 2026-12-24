@@ -134,7 +134,7 @@ describe("seats: 残る持ち主の席の照らし（seatUnchanged）", () => {
   const call = (name: (typeof TEAM_OPERATION_NAMES)[number], table: FakeTable, userId: Id<"usr">, item: unknown) => (handlers[name] as Handler)(item, ctxOf(table, userId));
 
   const teamRow = () =>
-    writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT }) as Record<string, unknown>;
+    writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }) as Record<string, unknown>;
   const seatRow = (n: number, role: "owner" | "member", version: number, legacy = false): Record<string, unknown> => {
     const row = writeRow(seatCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, user_id: usr(n), role, added_at: AT }) as Record<string, unknown>;
     if (!legacy) return row;

@@ -1,28 +1,27 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { smallTargets } from "./support/measure.ts";
+import { waitingList } from "./support/panel.ts";
 
-// R16 承認待ちの一覧を、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
+// R16 承認待ち・問い合わせを、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
 // 見本の ID は packages/contracts/src/operations/decisions.ts の見本と同じ
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
-const ORG_STOPPED = "org_01935b4e-7c2a-7d10-8f3e-00000000c003";
 
-const section = (page: Page, name: string) => page.locator(`main [data-section="${name}"]`);
+const section = (page: Page, name: string) => waitingList(page).locator(`[data-section="${name}"]`);
 
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("止まったオーガナイザー・人を待つものの順に節を出し、人を待つものは待ち始めた古い順に並ぶ", async ({ page }) => {
+test("自分の答えを待つもの・ほかの人の答えを待つものの順に節を出し、待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await expect(section(page, "stopped")).toBeVisible();
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
-  expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
-    "stopped",
+  expect(await waitingList(page).locator("[data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
     "waiting",
+    "others",
   ]);
   const since = await section(page, "waiting")
     .locator("[data-row]")
@@ -32,37 +31,39 @@ test("止まったオーガナイザー・人を待つものの順に節を出�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("人を待つ行を押すと承認の詳細へ移り、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
+test("人を待つ行を押すと同じページで材料が開き、押した行の通知の既読が送る列に置かれる", async ({ page }) => {
   // connection=pending の端末は送れないままなので、置いた件が送る列に残る（確定待ちの 1 件が初めから入っている）
   await page.goto(`${DUMMY}/approvals?connection=pending`);
   await expect.poll(() => outboxCount(page)).toBe(1);
-  const row = section(page, "waiting").locator(`[data-row="${APPROVAL}"]`);
+  const row = waitingList(page).locator(`[data-row="${APPROVAL}"]`);
   await expect(row.locator("[data-unread]")).toBeVisible();
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(`${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}`);
+  await expect(page).toHaveURL(/\/approvals\?.*item=approval%3A/);
   await expect.poll(() => outboxCount(page)).toBe(2);
 });
 
-test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、承認の詳細が出る", async ({ page }) => {
+test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、材料と答えのボタンが出る", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await section(page, "waiting").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
-  await expect(page).toHaveURL(approvalUrl());
+  await waitingList(page).locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(/\/approvals\?item=approval%3A/);
   await expect(button(page, "承認")).toBeVisible();
 });
 
-test("止まったオーガナイザーの行は、会話の画面が無いので、読むだけにする", async ({ page }) => {
-  await page.goto(`${DUMMY}/approvals`);
-  const row = section(page, "stopped").locator(`[data-row="${ORG_STOPPED}"]`);
-  await expect(row).toBeVisible();
-  await expect(row.getByRole("link")).toHaveCount(0);
+test("通知を押して開く URL は、「承認待ち・問い合わせ」のその行の詳細を開き、もう待っていない行は「もう待っていない」と出す（#1329）", async ({ page }) => {
+  await page.goto(`${DUMMY}/approvals?${new URLSearchParams({ item: `approval:${APPROVAL}`, notice: "ntc_01935b4e-7c2a-7d10-8f3e-00000000f001" })}`);
+  await expect(button(page, "承認")).toBeVisible();
+  await page.goto(`${DUMMY}/approvals?${new URLSearchParams({ item: "approval:apr_01935b4e-7c2a-7d10-8f3e-00000000dfff" })}`);
+  await expect(page.locator('main [data-part="detail"]')).toContainText("もう回答や対処を待っていません");
 });
 
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;
 const button = (page: Page, name: string) => page.locator("main").getByRole("button", { name, exact: true });
 
-test("承認の詳細は、要約値の先頭 8 文字を出し、「承認」の 1 手で答え済みになる", async ({ page }) => {
+test("承認の詳細は、ハッシュ値を出さず（#1488）、「承認」の 1 手で答え済みになる", async ({ page }) => {
   await page.goto(approvalUrl());
-  await expect(page.locator("main [data-material]")).toContainText("ハッシュ値 3f9a1c7e");
+  await expect(page.locator("main [data-material]")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("3f9a1c7e");
+  await expect(page.locator("main")).not.toContainText("ハッシュ値");
   expect(await smallTargets(page)).toEqual([]);
   await button(page, "承認").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -90,7 +91,7 @@ test("資料が変わった 409 は「承認資料が変わりました」を出
 test("つながっていないときの承認は確定待ちになり、取り下げると答える前に戻る", async ({ page, context }) => {
   await page.goto(approvalUrl());
   await expect(button(page, "承認")).toBeVisible();
-  // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
+  // フロントは端末のデータを開く前に読んだ値を先に出すので、写しが置かれてから切る
   await expect.poll(() => snapshotKinds(page)).toContain("approval");
   await context.setOffline(true);
   await button(page, "承認").click();

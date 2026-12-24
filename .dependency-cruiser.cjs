@@ -4,7 +4,7 @@
 /** このリポジトリの置き場のファイル（`node_modules` の外） */
 const REPO_FILE = "^(packages|apps|infra|tools)/";
 
-/** 画面の外で使わない React の部品。解決したファイル（型の `@types/*` を含む）と、解決できない名前の両方で照らす */
+/** フロントの外で使わない React の部品。解決したファイル（型の `@types/*` を含む）と、解決できない名前の両方で照らす */
 const REACT_PACKAGES = "(react|react-dom|@vitejs/plugin-react|@types/react|@types/react-dom)";
 
 /**
@@ -48,10 +48,10 @@ module.exports = {
     },
     {
       name: "web-uses-browser-core-only",
-      comment: "画面が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code だけ",
+      comment: "フロントと拡張機能が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・browser-relay・handover-check・session-dockerfile だけ",
       severity: "error",
-      from: { path: "^apps/web/" },
-      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code)([./]|$)" },
+      from: { path: "^apps/(web|browser-extension)/" },
+      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|browser-relay|handover-check|session-dockerfile)([./]|$)" },
     },
     {
       name: "infra-depends-on-contracts-only",
@@ -69,7 +69,7 @@ module.exports = {
     },
     {
       name: "react-only-in-web",
-      comment: "React は画面（apps/web）の外で使わない（決定 140）",
+      comment: "React はフロント（apps/web）の外で使わない（決定 140）",
       severity: "error",
       from: { pathNot: "^apps/web/" },
       to: { path: [`(^|/)node_modules/${REACT_PACKAGES}/`, `^${REACT_PACKAGES}(/|$)`] },
@@ -84,7 +84,7 @@ module.exports = {
     {
       name: "screens-use-route-client-only",
       comment:
-        "画面は、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、画面一覧の表の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
+        "フロントは、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、ページ一覧の表（web-routes.md）の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
       severity: "error",
       from: { path: "^apps/web/src/screens/" },
       to: {

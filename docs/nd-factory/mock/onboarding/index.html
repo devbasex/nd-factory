@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>オンボーディングのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../ndf-home/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 13px }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+input[type=text], textarea { width: 100% }
+textarea { padding: 8px 12px; resize: vertical; field-sizing: content }
+button { cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px }
+main[data-view=phone] { max-width: 390px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mute) }
+.steps [aria-current] { color: var(--ink); font-weight: 700 }
+.msg { padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line) }
+.msg.me { background: var(--side); justify-self: end; max-width: 85% }
+.choices { display: grid; gap: 8px }
+.choices button { display: grid; text-align: left; padding: 8px 12px; min-height: 44px }
+.items { list-style: none; padding: 0; display: grid; gap: 6px }
+.items li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center }
+.items input { flex: 1 1 220px; width: auto }
+.note { padding: 10px 14px; border-radius: 12px; background: var(--warnbg) }
+.ok { color: var(--ok); font-weight: 600 }
+label.field { display: grid; gap: 4px }
+@media (max-width: 639px) { .acts button { min-height: 44px; flex: 1 1 auto } .items button { min-height: 44px } }
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>モード <select id="mode"><option value="standard">通常モード</option><option value="beginner">ビギナーモード</option></select></label>
+<label>場面 <select id="scene"><option value="start">1 シナリオを選ぶ</option><option value="repo">2 リポジトリを作る</option><option value="ask">3 聞き取り</option><option value="probe">4 掘り下げ</option><option value="review">5 要件の案</option><option value="done">6 作り始めた</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+// 問い・掘り下げの観点・要件の見出しは packages/contracts/data/scenarios/ の定義のファイルから、掘り下げの上限は
+// packages/contracts/data/onboarding-limits.json から読む。ここには書かない（リポジトリの根から配る。README の「オンボーディングのモックを見る」）
+const DATA = new URL('../../../../packages/contracts/data/', import.meta.url);
+const read = (path) => fetch(new URL(path, DATA)).then((r) => r.json());
+const scenarios = await Promise.all(['browser-game', 'phone-game', 'free'].map((id) => read(`scenarios/${id}.json`)));
+const PROBE_LIMIT = (await read('onboarding-limits.json')).probes;
+const SCENES = ['start', 'repo', 'ask', 'probe', 'review', 'done'];
+
+const query = new URLSearchParams(location.search);
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const pick = (id, fallback) => { const el = $('#' + id); el.value = query.get(id) ?? fallback; if (el.selectedIndex < 0) el.value = fallback; return el.value; };
+const S = { mode: pick('mode', 'standard'), scene: pick('scene', 'start'), scenario: scenarios.find((s) => s.id === query.get('scenario')) ?? scenarios[0], wish: '', repo: null, answers: [], draft: null };
+main.dataset.view = pick('view', 'pc');
+if (pick('color', '')) document.documentElement.dataset.theme = $('#color').value;
+for (const id of ['scene', 'view', 'color']) $('#' + id).onchange = () => { query.set('mode', S.mode); query.set(id, $('#' + id).value); location.search = query.toString(); };
+
+// モードは途中で替えられる。答えは問いの ID で持つので残る
+$('#mode').onchange = () => { S.mode = $('#mode').value; S.draft = null; if (S.scene === 'ask' || S.scene === 'probe') S.scene = nextScene(); draw(); };
+
+const beginner = () => S.mode === 'beginner';
+const say = (standard, easy) => (beginner() ? easy : standard);
+const questions = () => S.scenario.questions.filter((q) => q.text[S.mode]);
+const probes = () => S.scenario.probes.slice(0, PROBE_LIMIT[S.mode]).map((p) => ({ id: `probe-${p.id}`, topic: p.topic, ...p.example }));
+const open = (list) => list.filter((q) => !S.answers.some((a) => a.id === q.id));
+const nextScene = () => (open(questions()).length ? 'ask' : open(probes()).length ? 'probe' : 'review');
+const answer = (q, value, auto = false) => { S.answers.push({ id: q.id, text: q.text[S.mode].ja, value, auto }); S.scene = nextScene(); draw(); };
+const labelOf = (id) => S.answers.find((a) => a.id === id && !a.auto)?.value;
+
+// 場面を URL で直に開いたときは、前の場面の答えを先頭の選択肢で埋める
+const at = SCENES.indexOf(S.scene);
+if (at >= 2) S.repo = S.scenario.repository.name;
+const fill = (list) => list.forEach((q) => S.answers.push({ id: q.id, text: q.text[S.mode].ja, value: q.options[0].label.ja, auto: false }));
+if (at >= 3) fill(questions());
+if (at >= 4) fill(probes());
+
+// 見本の要件の案。実際は AI が答えから書く
+function draftOf() {
+  const all = [...questions(), ...probes()];
+  const lines = (list) => list.filter((q) => labelOf(q.id)).map((q) => `${q.topic.ja}: ${labelOf(q.id)}`);
+  const first = { 'browser-game': ['主役が動き、ぶつかると終わる', '点数が出て、もう一度遊べる', 'URL を開くと遊べる'], 'phone-game': ['タップで主役が動く', '終わったら点数が出て、もう一度遊べる', 'ホームに置いて開ける'], free: ['1 件を入れて、一覧に出る', '入れた中身を直せる', 'PC とスマートフォンで開ける'] }[S.scenario.id];
+  const later = { 'browser-game': ['ステージを増やす', '音を付ける'], 'phone-game': ['端末を替えたときの引き継ぎ', 'ストアに出す'], free: ['探す・並べ替える', 'ほかの人と一緒に使う'] }[S.scenario.id];
+  return {
+    what: [S.wish || S.scenario.summary.ja, ...lines(questions().filter((q) => q.fills === 'what'))].join('\n'),
+    usage: lines([...questions().filter((q) => q.fills !== 'what'), ...probes()]).join('\n'),
+    first, later,
+    auto: [...S.answers.filter((a) => a.auto).map((a) => { const q = all.find((x) => x.id === a.id); return q ? `${q.topic.ja}: ${q.options[0].label.ja}` : `${a.text}: AI の推す案`; }),
+      ...S.scenario.questions.filter((q) => !q.text[S.mode]).map((q) => `${q.topic.ja}: ${q.options[0].label.ja}`)],
+  };
+}
+
+const steps = () => {
+  const names = beginner() ? ['えらぶ', '置き場を作る', '話す', 'たしかめる', '作り始める'] : ['シナリオ', 'リポジトリ', '聞き取りと掘り下げ', '要件', '作り始める'];
+  const now = [0, 1, 2, 2, 3, 4][SCENES.indexOf(S.scene)];
+  return `<ol class="steps">${names.map((n, i) => `<li ${i === now ? 'aria-current="step"' : ''}>${i + 1}. ${n}</li>`).join('')}</ol>`;
+};
+const log = () => S.answers.map((a) => `<p class="msg">${esc(a.text)}</p><p class="msg me">${a.auto ? 'おまかせ' : esc(a.value)}</p>`).join('');
+const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = () => fn(el)));
+
+const VIEWS = {
+  start() {
+    main.innerHTML = `<h1>${say('ミッション 1', 'はじめよう')}</h1>
+      <section class="card" aria-label="新しく作る"><h2>${say('新しく作る', '何を作りますか')}</h2>
+      <small>${say('問いに答えると要件がまとまり、確定すると開発が始まります', 'しつもんに答えていくと、作るものが決まります。とちゅうでやめても、続きから始められます')}</small>
+      <label class="field">${say('作りたいもの（書かなくてもよい）', '作りたいものが決まっていたら書いてください（書かなくてもだいじょうぶ）')}<input type="text" id="wish" placeholder="${say('ねこが屋根を走るゲーム', '例: ねこが屋根を走るゲーム')}"></label>
+      <div class="choices">${scenarios.map((s) => `<button data-id="${s.id}"><b>${esc(s.name.ja)}</b><small>${esc(s.summary.ja)}</small></button>`).join('')}</div></section>
+      <section class="card"><h2>${say('前回の続き', 'この前の続き')}</h2><small>まだありません</small></section>`;
+    on('[data-id]', (el) => { S.wish = $('#wish').value.trim(); S.scenario = scenarios.find((s) => s.id === el.dataset.id); S.scene = 'repo'; draw(); });
+  },
+  repo() {
+    main.innerHTML = `${steps()}<section class="card" aria-label="リポジトリを作る"><h2>${say('リポジトリとプロジェクトを作る', '作品の置き場を作る')}</h2>
+      <small>${say('private で作ります。名前は後から変えられます', 'GitHub に、あなただけが見られる置き場（リポジトリ）を作ります。名前は後から変えられます')}</small>
+      <label class="field">名前<input type="text" id="name" value="${esc(S.scenario.repository.name)}"></label>
+      <label class="field">${say('持ち主', '持ち主（あなたの GitHub）')}<select><option>example-user</option>${beginner() ? '' : '<option>acme</option>'}</select></label>
+      <label class="field">${say('チーム（この中の人が見られます）', 'チーム（この中の人が見られます）')}<select><option>example-user（1 人）</option>${beginner() ? '' : '<option>acme-lab（4 人）</option>'}</select></label>
+      <div class="acts"><button class="pri" data-act="make">作る</button><button data-act="skip">あとで作る</button></div></section>`;
+    on('[data-act=make]', () => { S.repo = $('#name').value.trim() || S.scenario.repository.name; S.scene = nextScene(); draw(); });
+    on('[data-act=skip]', () => { S.scene = nextScene(); draw(); });
+  },
+  ask() {
+    const list = S.scene === 'ask' ? questions() : probes();
+    const [q] = open(list);
+    const no = list.indexOf(list.find((x) => x.id === q.id)) + 1;
+    const count = S.scene === 'ask' ? `${no} / ${list.length}` : say(`掘り下げ（あと ${open(list).length} 問まで）`, `もう少しだけ（あと ${open(list).length} 問まで）`);
+    main.innerHTML = `${steps()}${S.repo ? `<p class="ok">example-user/${esc(S.repo)} を作りました</p>` : ''}${log()}
+      <section class="card" aria-label="質問"><small>${count}</small><h2>${esc(q.text[S.mode].ja)}</h2>
+      ${q.why ? `<p class="note">${beginner() ? '気づき: ' : ''}${esc(q.why.ja)}</p>` : ''}
+      <div class="choices">${q.options.map((o, i) => `<button data-i="${i}"><b>${esc(o.label.ja)}</b>${o.example ? `<small>${beginner() ? '例: ' : ''}${esc(o.example.ja)}</small>` : ''}</button>`).join('')}</div>
+      <label class="field">${say('ほかの答え', '自分の言葉で答える')}<input type="text" id="other"></label>
+      <div class="acts"><button data-act="other">この答えで進む</button><button data-act="auto">おまかせ</button>${S.scene === 'ask' && (no - 1) % 4 ? '<button data-act="back">1 つ戻る</button>' : ''}${S.scene === 'probe' ? '<button data-act="finish">ここまででまとめる</button>' : ''}</div></section>`;
+    on('[data-i]', (el) => answer(q, q.options[el.dataset.i].label.ja));
+    on('[data-act=other]', () => { const v = $('#other').value.trim(); if (v) answer(q, v); else $('#other').focus(); });
+    on('[data-act=auto]', () => answer(q, '', true));
+    on('[data-act=back]', () => { S.answers.pop(); S.scene = nextScene(); draw(); });
+    on('[data-act=finish]', () => { S.scene = 'review'; draw(); });
+  },
+  review() {
+    S.draft ??= draftOf();
+    const d = S.draft;
+    const row = (part, heading, text, i) => `<li><input type="text" data-part="${part}" data-n="${i}" value="${esc(text)}" aria-label="${esc(heading)} ${i + 1}"><button data-move="${part === 'first' ? 'later' : 'first'}" data-n="${i}">${part === 'first' ? '後にする' : '最初に作る'}</button><button data-del="${part}" data-n="${i}" aria-label="「${esc(text)}」を消す">消す</button></li>`;
+    const many = d.first.length > 5;
+    main.innerHTML = `${steps()}<section class="card" aria-label="要件の案"><h2>${say('要件の案', 'こんなものを作ります')}</h2>
+      <small>${say('そのまま直せます。確定した文が、最初の Issue になります', 'ちがう所は、そのまま直してください。「作り始める」を押すまで、開発は始まりません')}</small>
+      ${S.scenario.requirements.map(({ id, heading }) => `<h3>${esc(heading.ja)}</h3>${typeof d[id] === 'string' ? `<textarea data-text="${id}" aria-label="${esc(heading.ja)}" rows="${d[id].split('\n').length + 1}">${esc(d[id])}</textarea>` : `<ul class="items">${d[id].map((t, i) => row(id, heading.ja, t, i)).join('')}</ul><div><button data-add="${id}">足す</button></div>`}`).join('')}
+      ${many ? '<p class="note">最初に作る範囲が 6 つ以上あります。いくつか「後にする」と、早く動くものを見られます</p>' : ''}
+      ${d.auto.length ? `<details ${beginner() ? '' : 'open'}><summary>AI が決めたこと（${d.auto.length}）</summary><ul>${d.auto.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
+      ${S.repo ? '' : `<label class="field">リポジトリの名前（まだ作っていません）<input type="text" id="lateName" value="${esc(S.scenario.repository.name)}"></label>`}
+      <div class="acts"><button class="pri" data-act="go" ${d.first.length ? '' : 'disabled'}>作り始める</button><button data-act="more">もう少し話す</button></div>
+      <small>${say('押すと、Issue を作り、このプロジェクトのセッションを始めて計画に流します', '押すと、AI が作り始めます。とちゅうで止めることもできます')}</small></section>`;
+    main.querySelectorAll('[data-part]').forEach((el) => (el.oninput = () => { d[el.dataset.part][el.dataset.n] = el.value; }));
+    main.querySelectorAll('[data-text]').forEach((el) => (el.oninput = () => { d[el.dataset.text] = el.value; }));
+    on('[data-move]', (el) => { const from = el.dataset.move === 'later' ? 'first' : 'later'; d[el.dataset.move].push(...d[from].splice(el.dataset.n, 1)); draw(); });
+    on('[data-del]', (el) => { d[el.dataset.del].splice(el.dataset.n, 1); draw(); });
+    on('[data-add]', (el) => { d[el.dataset.add].push(''); draw(); main.querySelectorAll(`[data-part=${el.dataset.add}]`)[d[el.dataset.add].length - 1].focus(); });
+    on('[data-act=go]', () => { S.repo ??= $('#lateName').value.trim() || S.scenario.repository.name; S.scene = 'done'; draw(); });
+    on('[data-act=more]', () => { S.scene = 'talk'; draw(); });
+  },
+  talk() {
+    main.innerHTML = `<section class="card" aria-label="もう少し話す"><h2>${say('直したいことを書いてください', '変えたいことを、自分の言葉で書いてください')}</h2><textarea id="talk" rows="3"></textarea><div class="acts"><button class="pri" data-act="send">送る</button><button data-act="cancel">要件の案へ戻る</button></div></section>`;
+    on('[data-act=send]', () => { const v = $('#talk').value.trim(); if (v) S.draft.usage += `\n${v}`; S.scene = 'review'; draw(); });
+    on('[data-act=cancel]', () => { S.scene = 'review'; draw(); });
+  },
+  done() {
+    S.draft ??= draftOf();
+    main.innerHTML = `${steps()}<section class="card" aria-label="作り始めました"><h2>作り始めました</h2>
+      <ul class="items"><li class="ok">example-user/${esc(S.repo)} に Issue #1 を作りました</li><li class="ok">セッション「${esc(S.repo)}」を始めました</li><li>${say('AI が Issue #1 を小さな Issue に分け、計画に入れています', 'AI が、作る順番を考えています')}</li></ul>
+      <p>${say('答えが要るときだけ「承認待ち・問い合わせ」に出します', '聞きたいことができたら、AI から声をかけます。それまでは閉じてもだいじょうぶです')}</p>
+      <div class="acts"><button class="pri">セッションを開く</button></div></section>
+      <section class="card" aria-label="Issue #1"><small>Issue #1 の中身</small><h2>${esc(S.draft.what.split('\n')[0])}</h2>${S.scenario.requirements.map(({ id, heading }) => `<h3>${esc(heading.ja)}</h3><ul>${[S.draft[id]].flat().join('\n').split('\n').filter(Boolean).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`).join('')}</section>`;
+  },
+};
+VIEWS.probe = VIEWS.ask;
+function draw() { VIEWS[S.scene](); if (SCENES.includes(S.scene)) $('#scene').value = S.scene; }
+draw();
+</script>
+</body>
+</html>

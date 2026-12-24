@@ -1,78 +1,162 @@
-import { type CSSProperties, type ReactNode, useState } from "react";
-import { Link } from "react-router";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { matchPath, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
-import { SideDivider } from "./side-divider.tsx";
+import { documentUrlOf } from "../screens/documents/document-url.ts";
+import { useMedia } from "../screens/documents/media.ts";
+import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
+import { isSessionPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { createPanelDock, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
+import { PlaceContext } from "../screens/shared/place.tsx";
+import { FrameBody } from "./frame/frame-body.tsx";
+import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
+import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
+import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
+import { FrameHosts } from "./frame/frame-hosts.tsx";
+import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
+import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
+import { FrameWaiting } from "./frame/frame-waiting.tsx";
+import { PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
+import { PageTitleContext } from "./top-bar.tsx";
 
-export type AppFrameProps = {
-  // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
+// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
+
+export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
+  // スマートフォンの幅で出すもの。list は左の列（一覧）も、main はページだけを出す
   view: "list" | "main";
-  // ヘッダーのチームの切り替え
-  teams: ReactNode;
-  // ヘッダーの検索・コマンド
-  search: ReactNode;
-  // ヘッダーのベル（自分の対応を待つものの一覧）
-  bell: ReactNode;
-  // 左ペイン（セッションの一覧とアカウント欄）
-  side: ReactNode;
-  // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
-  sidePane: { open: boolean; width: number; setWidth: (width: number) => void };
-  // ヘッダーの左端の、左ペインを開閉する操作
-  sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
   banner?: ReactNode;
+  // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描かない幅では、URL が設定を指す間だけ children の代わりに描く
+  settings?: SettingsPanel | null;
+  sessions?: FrameSessions;
+  documents?: FrameDocuments;
   children: ReactNode;
 };
 
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
-      {children}
-    </svg>
-  );
-}
-
-// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, bell, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
+// 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、広い幅（PANELS_MEDIA）では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
+export function AppFrame(props: AppFrameProps) {
+  // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
+  const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
-  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
+  const location = useLocation();
+  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
+  const paneled = useMedia(PANELS_MEDIA);
+  const form = useMedia(STACKED_MEDIA) ? "tablet" : "desktop";
+  const hosts = usePanelHosts();
+  const [dock] = useState(createPanelDock);
+  const tabbed = paneled && sessions !== undefined;
+  const panels = useDockPanels(tabbed);
+  const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
+  const shownDock = paneled ? dock : null;
+  // サイドバーを畳み、フォーカスをアクティビティバーの今の中身のアイコンへ移す
+  const closeSide = () => {
+    sidePane.toggle();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-activity-item="${sidePane.kind}"]`)?.focus());
+  };
+  // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
+  const [placed, setPlaced] = useState(false);
+  // 知らせの帯は、URL が指すパネルの本文の上に出す。同じ組の選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
+  const settingsFocused = settings?.focus === "settings";
+  // 設定のパネルが見えているか。URL が会話を指している間の設定（前に開いた URL のまま残した中身）は、見えている間だけ描く。
+  // 見えないパネルは描かず（docs/nd-factory/panel-layout.md の「見えないパネル」）、隠れた設定が自分の操作の続きで URL を移すなどの動きをしない。
+  // 会話のタブの部品は隠れている間も残り、つながらない間も戻れば同じ会話を出す
+  const [settingsShown, setSettingsShown] = useState(true);
+  const body = (
+    <FrameBody owner={!settingsFocused} banner={banner}>
+      {children}
+    </FrameBody>
+  );
+  const drawn = !paneled || placed;
+  // パネルの配置では、会話はチャットのタブが、文書は文書のパネルが、承認待ち・問い合わせは問い合わせのパネルが描くので、ページにはほかのルートだけを描く
+  const documentUrl = paneled && documents !== undefined && documents.current !== null ? documentUrlOf(documents.current) : null;
+  const waitingList = isWaitingList(location);
+  // 承認待ちの一覧の URL は、覚えた配置のままサイドバーに出す。会話も問い合わせのパネルも開いていなければ、ページに一覧から選ぶ案内を出す
+  const page = !tabbed || sessions.page || (waitingList && panels.places.talk === null && panels.places.waiting === null);
+  const talk = panels.places.talk === null ? undefined : matchPath(routePath("R17"), panels.places.talk)?.params;
+  // ページの描き先が、パネルの配置に付いているか。会話・文書・問い合わせを開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
+  // 設定のパネルにフォーカスがある間は、会話の組も文書のパネルも空なら案内のページを置くので、付いていれば描く
+  const [pagePlaced, setPagePlaced] = useState(false);
+  const pageOpen = page || settingsFocused;
+  if (!pageOpen && pagePlaced) setPagePlaced(false);
+  const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
+  const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
+  // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
+  const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
+  // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
+  const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
+  const listPlace = sideListPlace(tabbed ? (panels.places.waiting ?? location) : location);
+  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、最大化した組の後ろのサイドバーを見せられるよう、配置を結んでから替える
+  const opensList = activity !== null && waitingList && drawn;
+  useEffect(() => {
+    if (opensList) showSideKind(shownDock, sidePane, "approvals");
+  }, [opensList, location.key]);
   return (
+    <PanelDockContext value={shownDock}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
-      <header className="nd-header">
-        {sideControls}
-        <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
-          <Icon>
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </Icon>
-        </Link>
-        <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">
-          <svg viewBox="0 0 512 512" aria-hidden="true">
-            <rect width="512" height="512" rx="96" />
-            <path d="M128 384V160l64 64v-64l64 64v-64h128v224z" />
-          </svg>
-          <span>{t("app.name")}</span>
-        </Link>
-        {teams}
-        {search}
-        {bell}
-      </header>
-      <div className="nd-side" id="side">
-        {side}
-        <SideDivider width={width} onDrag={setDragging} onWidth={sidePane.setWidth} />
-      </div>
-      <div className="nd-body">
-        {banner}
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
-      </div>
+      <FrameHeader {...props} />
+      {activity}
+      {
+        // サイドバーと会話（と会話の横のパネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
+        <>
+          <FrameHosts
+            paneled={paneled}
+            form={form}
+            hosts={hosts}
+            dock={dock}
+            sidePane={sidePane}
+            sessions={sessions}
+            settings={settings}
+            onSettingsShown={setSettingsShown}
+            onCloseSide={closeSide}
+            panels={panels}
+            session={talk === undefined ? null : { machine_id: talk["machineId"]!, container_id: talk["containerId"]!, session_id: talk["sessionId"]! }}
+            page={page}
+            documentUrl={documentUrl}
+            bodies={bodies}
+            onPlaced={(kind) => {
+              setPlaced(true);
+              if (kind === "page") setPagePlaced(true);
+            }}
+          />
+          {drawn ? (
+            <>
+              {createPortal(
+                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} paneled={paneled} width={width} onDrag={setDragging} />,
+                hosts.side,
+              )}
+              {createPortal(props.side, hosts.session)}
+              {listShown
+                ? createPortal(
+                    <PlaceContext value={listPlace}>
+                      <PageTitleContext value={false}>{sessions?.waitingList()}</PageTitleContext>
+                    </PlaceContext>,
+                    hosts.approvals,
+                  )
+                : null}
+              {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
+              {waitingPlace === null
+                ? null
+                : createPortal(
+                    <FrameWaiting place={waitingPlace} owner={!pageOpen && documentUrl === null && talk === undefined} titled={panels.places.url === "waiting"} banner={banner}>
+                      {sessions?.waiting(waitingPlace)}
+                    </FrameWaiting>,
+                    hosts.waiting,
+                  )}
+              {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
+            </>
+          ) : null}
+        </>
+      }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
+    </PanelDockContext>
   );
 }

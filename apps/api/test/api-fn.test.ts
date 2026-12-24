@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
-import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
@@ -15,6 +17,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
+import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
 import { FakeStore } from "./fake-store.ts";
 
 // DynamoDB と IdP には触れない。表は偽の文書のクライアントの上の createDb、人は偽の Cognito の照らしと偽の対応の行の読み手で決める
@@ -53,7 +56,6 @@ function setup(handler: Handler = echo) {
   // Db は振り分けが自分の db を渡す
   const auth: AuthSetup = {
     cognito: async () => ({ ok: true, value: { sub: "acme-sub-1", username: "acme-user", authTime: Date.parse(BOUND_AT) / 1000, originJti: "acme-jti-1" } }),
-    signingKey: null,
     webhookSecret: null,
     clock,
     readers: {
@@ -62,7 +64,6 @@ function setup(handler: Handler = echo) {
       cognitoIdentity: async () => null,
       delegation: async () => null,
       machine: async () => null,
-      lane: async () => null,
     },
   };
   const deps: ApiDeps = {
@@ -196,21 +197,29 @@ describe("tableNamesOf", () => {
 
 const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-// #4 が処理を持つ 19 の操作（利用者とログインの 7 つと、チーム・席・招待の 12）
+// #4 が処理を持つ 21 の操作（利用者とログインの 8 つと、チーム・席・招待の 13）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402・#617・#619・#620・#625・#626 が処理を持つ、人が呼ぶ 26 の操作（手元のマシンと登録の 8 つと、使用するチームと、手元の会話の読み出しの 2 つと、ndf run の進み具合と、手元の入力の 3 つと、セッションのコンテナの 5 つと、セッションのキューと、NDF の認証の 5 つ）
-const LOCAL_USER_OPERATIONS = ["local_inputs.create", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_runs.list", "local_sessions.list", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list"];
+// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#819・#821・#865・#1597・#1598・#1763・#1983 が処理を持つ、人が呼ぶ操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、ストレージの通知の確認と、GitHub の仲立ちの依頼の 2 つと、別のセッションへ送った指示の読み出しと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、文に添える画像の送り先と、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、既存のプロジェクトへ伝える操作と、相談の差分の読み出しと、ndf設定の 5 つと、設定の案の 3 つ）
+const LOCAL_USER_OPERATIONS = ["setting_plans.list", "setting_plans.apply", "setting_plans.import", "setting_plans.revert", "dev_containers.list", "dev_containers.update", "github_requests.answer", "github_requests.dismiss", "github_requests.list", "session_messages.list", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_storage_alerts.acknowledge", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "ndf_settings.list", "secret_scans.create", "secret_scans.list", "secret_transfers.create", "secret_transfers.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.rename", "session_containers.restart", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "run_talk_messages.list", "session_editors.open", "session_editors.close", "session_editors.extend"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38")).map((op) => op.name);
-// #6 が処理を持つ 2 の操作（実行の場所）
-const EXECUTION_OPERATIONS = ["execution_settings.get", "execution_settings.update"];
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#1598" && op.owner !== "#818" && op.owner !== "#819" && op.owner !== "#821" && op.owner !== "#1597" && op.owner !== "#1983" && op.owner !== "#2120" && op.owner !== "#2165" && op.owner !== "#2140").map((op) => op.name);
 // #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
 const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
 // #286 と #606 が処理を持つ 7 の操作（通知と通知先）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
+// #2120 と #2140 が処理を持つ、設定の控えとの差分の読み出しと、止めた控えの選び方
+const SETTINGS_BACKUP_OPERATIONS = ["settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
+// #770 が処理を持つ 3 の操作（許可されたドメイン）
+const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+// #2206 が処理を持つ 4 の操作（手元の Chrome の登録）
+const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, "audit_records.list"];
+// シークレットの操作（#754）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
+// #1750 が処理を持つ、フィーチャートグルの読み出しと、#1751 が処理を持つ SaaS 管理の操作
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...SECRET_OPERATIONS, ...SETTINGS_BACKUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -227,34 +236,49 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  it("操作の表で #4 が持つ操作は 19 ある", () => {
-    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
+  it("操作の表で #4 が持つ操作は 21 ある", () => {
+    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(21);
   });
 
-  it("操作の表の F4〜F6・F8・F38 の操作は 21 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(21);
+  it("操作の表の F4〜F6・F8・F38・F43 の操作は 30 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(30);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721 の 21 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
+  // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
+  // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
+  it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
+    const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
+    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.some((op) => op === name));
+    expect(missing).toEqual(["audit_records.list"]);
+  });
+
+  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
   });
 
-  it("#4 と #5 と #6 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+  it("#4 と #5 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・フロントの表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
-    const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
+    const screens = documentOf(fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url)), "detail/web-routes");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
-    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
+    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
       const out: string[] = [];
       if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
       if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);
       const tool = op.humanOnly === "always" ? op.mcpRead : op.name;
       if (tool === null || !tools.has(tool)) out.push(`${op.name}: MCP のツールが無い`);
-      if (!screenOps.has(op.name)) out.push(`${op.name}: 画面の表に無い`);
+      if (!screenOps.has(op.name)) out.push(`${op.name}: フロントの表に無い`);
       return out;
     });
     expect(gaps).toEqual([]);
+  });
+
+  it("利用者が呼ぶ操作のうち API の処理が無いものは、UNSERVED_OPERATIONS とちょうど同じ（#829・#958）", () => {
+    const deps = defaultApiDeps(env, new FakeStore().asClient());
+    const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !(op.name in deps.handlers)).map((op) => op.name);
+    // フロントは、この一覧の操作を呼ぶ項目を隠す。処理を作ったら一覧から外す
+    expect(missing).toEqual([...UNSERVED_OPERATIONS]);
   });
 
   it("環境変数が足りなくても、ハンドラーの表の鍵は変わらない", () => {
@@ -279,6 +303,28 @@ describe("defaultApiDeps", () => {
       expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
+  });
+
+  it("起点が読む環境変数は、infra のテストがスタックと照らす表にすべてある（#943）", () => {
+    const read = new Set<string>();
+    const recorded = new Proxy<Record<string, string | undefined>>(env, {
+      get(target, name) {
+        read.add(String(name));
+        return target[String(name)];
+      },
+    });
+    defaultApiDeps(recorded, new FakeStore().asClient());
+    expect([...read].sort()).toEqual([...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional, ...MACHINE_API_ENV.userOnly].sort());
+  });
+
+  // 人の確定の段階は環境変数 ND_CONFIRMATION_STAGE だけから決め、無いか値が違えば human
+  it.each([
+    [{ ND_CONFIRMATION_STAGE: "ai" }, "ai"],
+    [{ ND_CONFIRMATION_STAGE: "human" }, "human"],
+    [{}, "human"],
+    [{ ND_CONFIRMATION_STAGE: "development" }, "human"],
+  ] as const)("環境変数 %j から段階 %s を認可へ渡す", (over, stage) => {
+    expect(defaultApiDeps({ ...env, ND_CONFIRMATION_STAGE: undefined, ...over }, new FakeStore().asClient()).confirmationStage).toBe(stage);
   });
 
   it("環境変数の量の上限が読めなければ起動で投げる", () => {
@@ -360,13 +406,14 @@ describe("defaultApiDeps", () => {
   });
 });
 
-describe("委任の token と 19 の操作（条件 36）", () => {
+describe("委任の token と 21 の操作（条件 36）", () => {
   // 委任の token で人だけの 12 の操作を呼ぶと、要求全体の 403 human_only で断ち、ハンドラーを呼ばない
   const HUMAN_ONLY = [
     "teams.create",
     "seats.update",
     "seats.delete",
     "seats.leave",
+    "teams.delete",
     "invitations.create",
     "invitations.accept",
     "invitations.delete",
@@ -375,6 +422,7 @@ describe("委任の token と 19 の操作（条件 36）", () => {
     "login_links.create",
     "logins.create",
     "logins.delete",
+    "users.delete",
   ];
   const delegation: Principal = {
     kind: "delegation",
@@ -385,9 +433,11 @@ describe("委任の token と 19 の操作（条件 36）", () => {
     clientName: "acme-agent",
   };
 
-  function wired() {
+  // stage は環境変数 ND_CONFIRMATION_STAGE の値。undefined は渡さない
+  function wired(stage?: string) {
     const store = new FakeStore();
-    const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const env = stage === undefined ? tables : { ...tables, ND_CONFIRMATION_STAGE: stage };
     const base = defaultApiDeps(env, store.asClient());
     const called: string[] = [];
     const handlers = Object.fromEntries(
@@ -421,13 +471,14 @@ describe("委任の token と 19 の操作（条件 36）", () => {
     return { called, call };
   }
 
-  it("人だけの操作は 12 で、操作の表の delegationKind が無い操作と一致する", () => {
+  it("人だけの操作は 14 で、操作の表の delegationKind が無い操作と一致する", () => {
     const humanOnly = OPERATIONS.filter((op) => op.owner === "#4" && op.delegationKind === null).map((op) => op.name);
     expect([...humanOnly].sort()).toEqual([...HUMAN_ONLY].sort());
   });
 
-  it.each(HUMAN_ONLY.map((name) => [name]))("%s は委任の token で 403 human_only になり、ハンドラーを呼ばない", async (name) => {
-    const { called, call } = wired();
+  // 委任の確定は、どの段階でも開かない（要求定義書の R3 の決定。docs/nd-factory/detail/api.md の「委任に確定を開かない扱い」）
+  it.each(HUMAN_ONLY.flatMap((name) => [undefined, "human", "ai"].map((stage): [string, string | undefined] => [name, stage])))("%s は段階 %s でも委任の token で 403 human_only になり、ハンドラーを呼ばない", async (name, stage) => {
+    const { called, call } = wired(stage);
     expect(await call(name)).toEqual({
       kind: "problem",
       status: 403,
@@ -565,6 +616,28 @@ describe("エンドポイント machine の経路", () => {
     expect(seen).toEqual(["/v1/machine/heartbeats/create"]);
     expect(res.statusCode).toBe(200);
     expect(res.headers?.["dpop-nonce"]).toBe("n-1");
+  });
+
+  it("人の API とマシンの API の応答のヘッダに、失敗のときも、サービスのバージョンとコミットの番号を載せる", async () => {
+    const serviceVersion = "2026.12.16-2230+0123456789ab";
+    const deps: ApiDeps = { ...defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()), machine: async () => ({ statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" }) };
+    const handle = createApiHandler(deps);
+    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-factory-app": "1", "nd-service-version": serviceVersion });
+    const refused = structured(await handle(event("/v1/users/get", "[{}]", { token: null }), context()));
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers?.["nd-service-version"]).toBe(serviceVersion);
+  });
+
+  it("成功・断り・失敗のどの応答にも、サービスのバージョンが無くても、nd-factory の印のヘッダーを載せる", async () => {
+    const base = defaultApiDeps(env, new FakeStore().asClient());
+    const markOf = async (path: string, machine: ApiDeps["machine"]) => {
+      const { statusCode, headers } = structured(await createApiHandler({ ...base, ...(machine && { machine }) })(event(path, "[{}]", { token: null }), context()));
+      return [statusCode, headers?.["nd-factory-app"]];
+    };
+    expect(await markOf("/v1/machine/heartbeats/create", async () => ({ statusCode: 200, headers: {}, body: "{}" }))).toEqual([200, "1"]);
+    expect(await markOf("/v1/users/get", undefined)).toEqual([401, "1"]);
+    expect(await markOf("/v1/none", undefined)).toEqual([404, "1"]);
+    expect(await markOf("/v1/machine/heartbeats/create", () => Promise.reject(new Error("boom")))).toEqual([503, "1"]);
   });
 
   it("利用者向けの経路は machine の処理へ渡らない", async () => {

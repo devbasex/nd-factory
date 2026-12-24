@@ -1,0 +1,71 @@
+{
+  "errors": {
+    "reason": {
+      "local_readonly": "Issue run conversations are read-only",
+      "local_machine_read_only": "Conversations in this container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
+      "question_closed": "This question was already answered in the terminal or has closed",
+      "images_unsupported": "The nd runtime on this machine cannot receive images. Update it to the latest version",
+      "image_mismatch": "The attached images could not be confirmed. Attach them again and send",
+      "input_closed": "This answer could not be delivered or was already withdrawn",
+      "order_unavailable": "NDF in this session does not accept a queue order. Update NDF to reorder in the progress panel",
+      "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
+      "carry_missing": "There is no copy for resuming this session on another machine, or it has expired. Resume it on the original machine",
+      "carry_not_for_machine": "The machine you chose cannot open the copy of this session. Choose another machine, or resume on the original one",
+      "image_failed": "The image could not be prepared. Check the network and free disk space on the machine, then try again",
+      "repo_not_writable": "The GitHub account on the machine cannot write to this repository. Set up an account that can, or get access, then try again",
+      "name_taken": "A container or volume with the same name already exists on the machine. Rename or remove it, then try again",
+      "container_failed": "The container could not be started. Read the output, fix Docker on the machine, then try again",
+      "container_missing": "The container is gone from the machine. Resume to rebuild it from the remaining volume",
+      "clone_failed": "The repository could not be cloned. Check the branch name and the network, then try again",
+      "issue_authors_open": "This public repository is set to develop issues from anyone. Change queue.authors in .ndf/release.json from all to auto or write, then try again",
+      "claude_failed": "Claude could not be started. Read the output, then resume",
+      "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
+      "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
+      "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
+      "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
+      "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
+      "push_refused": "GitHub refused the push. Check the branch protection settings",
+      "push_failed": "The push failed. Read the output, check the network, then try again",
+      "relaunch_limit": "ndf run kept ending unexpectedly and reached the relaunch limit. Fix the cause and then resume",
+      "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
+      "restart_cancelled": "The restart was canceled and the session stopped, so it will not start by itself. Select Resume to start it",
+      "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
+      "repository_broken": "Did not resume automatically, because the following Git repositories may have been damaged when the PC stopped. Press \"Resume\" to continue as is",
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
+    }
+  },
+  "fields": {
+    "local_inputs_create": {
+      "question_id": {
+        "label": "Question",
+        "required": "Choose a question",
+        "invalid": "This question cannot be answered"
+      },
+      "answers": {
+        "label": "Answer",
+        "required": "Answer every question",
+        "tooShort": "Answer every question",
+        "tooLong": "The answer is too long",
+        "tooMany": "There are too many answers",
+        "tooFew": "Answer every question",
+        "invalid": "Rewrite the answer"
+      },
+      "images": {
+        "label": "Images",
+        "required": "Choose an image",
+        "tooFew": "Choose an image",
+        "tooMany": "There are too many images",
+        "invalid": "These images cannot be sent"
+      }
+    },
+    "local_input_images_create": {
+      "images": {
+        "label": "Images",
+        "required": "Choose an image",
+        "tooFew": "Choose an image",
+        "tooMany": "There are too many images",
+        "invalid": "These images cannot be sent"
+      }
+    }
+  }
+}

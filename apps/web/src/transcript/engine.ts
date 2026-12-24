@@ -4,7 +4,7 @@ import { createLineStore, type LineStore } from "./line-store.ts";
 import type { ChunkIn, DisplayUnit, ImageRef, LineEntry } from "./types.ts";
 
 // 会話ログの行を持ち、解析して表示単位の並びを返す入れ物（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。
-// DOM を使わないので、Web Worker の中でも画面の側（createInlineTranscript）でも、単体テストの中でも同じコードで動く
+// DOM を使わないので、Web Worker の中でもフロントの側（createInlineTranscript）でも、単体テストの中でも同じコードで動く
 
 /** 持つ行のバイト数の合計の上限（本体の流れ） */
 const TRANSCRIPT_MAX_BYTES = 24 * 1024 * 1024;
@@ -149,72 +149,84 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
     }
   }
 
+  function append(request: Extract<WorkerRequest, { type: "append" }>): WorkerReply {
+    const stream = streamOf(request.stream);
+    noteOldest(stream, request.chunks);
+    const { reload } = stream.store.append(request.chunks);
+    const trimmed = stream.store.trim("newer");
+    if (trimmed.droppedBefore !== null) stream.trimmedBefore = trimmed.droppedBefore;
+    if (request.caughtUp === true) stream.trimmedAfter = null;
+    // 落とした新しい方を 1 ページ読み直した。足したチャンクは最後まで読み終えているので、次はその後ろのチャンクから読む
+    else if (stream.trimmedAfter !== null && request.chunks.length > 0) stream.trimmedAfter = Math.max(...request.chunks.map((c) => c.seq)) + 1;
+    return reply(stream, request.stream, reload);
+  }
+
+  function prepend(request: Extract<WorkerRequest, { type: "prepend" }>): WorkerReply {
+    const stream = streamOf(request.stream);
+    if (stream.trimmedBefore !== null) {
+      // 古い方を落とした後の読み足しは、足したページの最も古いチャンクが新しい頭になる
+      stream.oldestSeq = null;
+      stream.trimmedBefore = null;
+    }
+    noteOldest(stream, request.chunks);
+    stream.store.prepend(request.chunks);
+    const trimmed = stream.store.trim("older");
+    if (trimmed.droppedAfter !== null) stream.trimmedAfter = trimmed.droppedAfter;
+    return reply(stream, request.stream, []);
+  }
+
+  // 流れを 1 つ忘れる。名前が無ければ、すべてを忘れる
+  function forget(name: string | undefined): null {
+    if (name === undefined) {
+      streams.clear();
+      opened.length = 0;
+      return null;
+    }
+    streams.delete(name);
+    const at = opened.indexOf(name);
+    if (at >= 0) opened.splice(at, 1);
+    return null;
+  }
+
+  function image(request: Extract<WorkerRequest, { type: "image" }>): WorkerReply {
+    const bad: WorkerReply = { type: "error", code: "bad_image", id: request.id };
+    const line = streams.get(request.stream)?.store.lines().find((l) => l.line === request.ref.line);
+    if (line === undefined || !("text" in line)) return bad;
+    const data = imageData(line.text, request.ref.path);
+    if (data === null) return bad;
+    try {
+      return { type: "image", id: request.id, blob: base64Blob(data, request.ref.mediaType) };
+    } catch {
+      return bad;
+    }
+  }
+
+  function source(request: Extract<WorkerRequest, { type: "source" }>): WorkerReply {
+    const stream = streams.get(request.stream);
+    if (stream === undefined) return { type: "source", id: request.id, lines: null };
+    const held = new Map(stream.store.lines().map((l) => [l.line, l]));
+    const texts: string[] = [];
+    for (const index of request.ref.lines) {
+      const line = held.get(index);
+      if (line === undefined || !("text" in line)) return { type: "source", id: request.id, lines: null };
+      texts.push(line.text);
+    }
+    return { type: "source", id: request.id, lines: texts };
+  }
+
   function handle(request: WorkerRequest): WorkerReply | null {
     switch (request.type) {
-      case "append": {
-        const stream = streamOf(request.stream);
-        noteOldest(stream, request.chunks);
-        const { reload } = stream.store.append(request.chunks);
-        const trimmed = stream.store.trim("newer");
-        if (trimmed.droppedBefore !== null) stream.trimmedBefore = trimmed.droppedBefore;
-        if (request.caughtUp === true) stream.trimmedAfter = null;
-        // 落とした新しい方を 1 ページ読み直した。足したチャンクは最後まで読み終えているので、次はその後ろのチャンクから読む
-        else if (stream.trimmedAfter !== null && request.chunks.length > 0) stream.trimmedAfter = Math.max(...request.chunks.map((c) => c.seq)) + 1;
-        return reply(stream, request.stream, reload);
-      }
-      case "prepend": {
-        const stream = streamOf(request.stream);
-        if (stream.trimmedBefore !== null) {
-          // 古い方を落とした後の読み足しは、足したページの最も古いチャンクが新しい頭になる
-          stream.oldestSeq = null;
-          stream.trimmedBefore = null;
-        }
-        noteOldest(stream, request.chunks);
-        stream.store.prepend(request.chunks);
-        const trimmed = stream.store.trim("older");
-        if (trimmed.droppedAfter !== null) stream.trimmedAfter = trimmed.droppedAfter;
-        return reply(stream, request.stream, []);
-      }
-      case "reset": {
-        if (request.stream === undefined) {
-          streams.clear();
-          opened.length = 0;
-        } else {
-          streams.delete(request.stream);
-          const at = opened.indexOf(request.stream);
-          if (at >= 0) opened.splice(at, 1);
-        }
-        return null;
-      }
-      case "close": {
-        streams.delete(request.stream);
-        const at = opened.indexOf(request.stream);
-        if (at >= 0) opened.splice(at, 1);
-        return null;
-      }
-      case "image": {
-        const line = streams.get(request.stream)?.store.lines().find((l) => l.line === request.ref.line);
-        if (line === undefined || !("text" in line)) return { type: "error", code: "bad_image", id: request.id };
-        const data = imageData(line.text, request.ref.path);
-        if (data === null) return { type: "error", code: "bad_image", id: request.id };
-        try {
-          return { type: "image", id: request.id, blob: base64Blob(data, request.ref.mediaType) };
-        } catch {
-          return { type: "error", code: "bad_image", id: request.id };
-        }
-      }
-      case "source": {
-        const stream = streams.get(request.stream);
-        if (stream === undefined) return { type: "source", id: request.id, lines: null };
-        const held = new Map(stream.store.lines().map((l) => [l.line, l]));
-        const texts: string[] = [];
-        for (const index of request.ref.lines) {
-          const line = held.get(index);
-          if (line === undefined || !("text" in line)) return { type: "source", id: request.id, lines: null };
-          texts.push(line.text);
-        }
-        return { type: "source", id: request.id, lines: texts };
-      }
+      case "append":
+        return append(request);
+      case "prepend":
+        return prepend(request);
+      case "reset":
+      case "close":
+        return forget(request.stream);
+      case "image":
+        return image(request);
+      case "source":
+        return source(request);
     }
   }
 

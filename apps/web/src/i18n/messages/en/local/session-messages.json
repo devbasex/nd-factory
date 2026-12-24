@@ -1,0 +1,25 @@
+{
+  "local": {
+    "sessionMessage": {
+      "from": "Request from another session: {{session}} (written by the AI at the owner's request, not by a person)",
+      "fromUnknown": "Request from another session (written by the AI at the owner's request, not by a person)",
+      "named": "{{session}} \"{{name}}\"",
+      "openFrom": "Open the sending session",
+      "to": "Instruction sent to another session: {{session}}",
+      "toGone": "Instruction sent to a session you can no longer see",
+      "openTo": "Open the receiving session",
+      "settled": "Instructions sent to other sessions ({{count}})",
+      "withdraw": "Withdraw",
+      "withdrawnNote": "Instruction withdrawn",
+      "failed": "Could not withdraw it. Press the button again",
+      "states": {
+        "pending": "Not handed over yet",
+        "claimed": "Handing over",
+        "delivered": "Handed over",
+        "failed": "Not handed over",
+        "unconfirmed": "Delivery unknown",
+        "withdrawn": "Withdrawn"
+      }
+    }
+  }
+}

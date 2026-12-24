@@ -1,0 +1,17 @@
+{
+  "name": "@nd-factory/browser-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "e2e": "vite build && playwright test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/chrome": "0.3.10",
+    "fake-indexeddb": "6.2.5",
+    "idb": "8.0.4",
+    "vite": "8.3.8"
+  }
+}

@@ -1,6 +1,6 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { describe, expect, it } from "vitest";
-import type { OrganizationManager, Target } from "../setup/aws-reader.ts";
+import type { OrganizationManager, SaasMigrationStatus, Target } from "../setup/aws-reader.ts";
 import {
   MISSING_CHECKS,
   type MissingCheck,
@@ -29,6 +29,7 @@ type CtxOptions = {
   tags?: Record<string, "Active" | "Inactive" | "Missing"> | "throw";
   org?: OrganizationManager;
   azs?: number | "throw";
+  saas?: SaasMigrationStatus;
 };
 
 function ctx(o: CtxOptions = {}): MissingContext & { orgReads: number } {
@@ -47,6 +48,10 @@ function ctx(o: CtxOptions = {}): MissingContext & { orgReads: number } {
     async readGetAzsCount() {
       if (o.azs === "throw") throw Object.assign(new Error("denied"), { name: "UnauthorizedOperation" });
       return o.azs ?? 3;
+    },
+    async readSaasMigration(_target: Target, tables: { saas: string; users: string }) {
+      expect(tables).toEqual({ saas: "acme-test-db-saas", users: "acme-test-db-users" });
+      return o.saas ?? ("done" as const);
     },
   };
   return c;
@@ -210,6 +215,14 @@ describe("collectMissingSettings", () => {
     expect(text).toBe(
       "Fn::GetAZs が返す AZ が 1 つで、反映がネットワークを作れずに止まる。既定の VPC の別の AZ に既定のサブネットを作る（aws ec2 create-default-subnet --profile=acme-test --region=us-west-2 --availability-zone <AZ>）か、既定のサブネットをすべて消す",
     );
+  });
+
+  it("利用者が居るのに導入の時の移行が済んでいなければ 1 行、利用者が居ないか済んでいれば出さない（#2127）", async () => {
+    const text = only(await collect({ saas: "pending" }), "saas_migration");
+    expect(text).toContain("acme-test-saas-migrate");
+    expect(text).toContain("docs/operations/saas-owner.md");
+    expect(await collect({ saas: "none" })).toEqual([]);
+    expect(await collect({ saas: "done" })).toEqual([]);
   });
 
   it("空白や引用符を含む profile は、表示するコマンドでシェルの 1 つの引数になる", async () => {

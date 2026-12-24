@@ -1,0 +1,109 @@
+{
+  "screens": {
+    "documents": {
+      "footnotes": "Footnotes",
+      "contents": "On this page",
+      "neighbors": "Previous and next documents",
+      "previous": "Previous",
+      "next": "Next",
+      "openGithub": "Open on GitHub",
+      "openFirst": "Open the first document",
+      "empty": "No documents. Check the branch and folders under \"Document location\" in the project settings",
+      "image": {
+        "none": "Image",
+        "open": "(open image)"
+      },
+      "diagram": {
+        "alt": "Diagram",
+        "drawing": "Drawing the diagram",
+        "source": "Show source",
+        "syntax": "This diagram could not be drawn. Its source is shown instead",
+        "timeout": "This diagram took too long to draw. Its source is shown instead",
+        "unavailable": "The diagram library could not be loaded. The source is shown instead"
+      },
+      "list": {
+        "title": "Documents",
+        "back": "Back to sessions",
+        "repository": "Repository",
+        "missing": "{{title}} (not in this version)",
+        "unlisted": "Not in the table of contents",
+        "outlineError": "{{path}} is not valid, so documents are sorted by path",
+        "truncated": "There are too many documents, so only some are listed. Narrow the document folders in the project settings",
+        "untitled_one": "{{count}} document is shown by file name",
+        "untitled_other": "{{count}} documents are shown by file name",
+        "changed": "Changed",
+        "changesTruncated": "This pull request has many changes or is being updated, so some \"Changed\" marks and documents outside the document folders are missing"
+      },
+      "fromFork": "This pull request comes from a fork. The document may have been written by someone outside the team",
+      "live": {
+        "start": "Run",
+        "stop": "Stop",
+        "caution": "This document contains scripts. Run it only if you trust the person who wrote it",
+        "running": "\"{{title}}\" is running",
+        "runningHelp": "It cannot reach nd-factory operations or other documents. Links open after you stop it. If the page freezes, reopen this tab"
+      },
+      "view": {
+        "label": "HTML view",
+        "rendered": "Rendered",
+        "source": "Source"
+      },
+      "ref": {
+        "title": "Choose a version",
+        "kind": "Version by",
+        "open": "Read this version",
+        "openDefault": "Open the branch in the project settings",
+        "kinds": {
+          "default": "Latest on the configured branch",
+          "branch": "Branch",
+          "tag": "Tag",
+          "pr": "Pull request",
+          "commit": "Commit"
+        },
+        "values": {
+          "branch": "Branch name",
+          "tag": "Tag name",
+          "pr": "Pull request number",
+          "commit": "Commit SHA (40 characters)"
+        }
+      },
+      "search": {
+        "label": "Search documents in this version",
+        "submit": "Search",
+        "clear": "Clear search",
+        "count_one": "{{count}} document",
+        "count_other": "{{count}} documents",
+        "truncated": "There are too many results, so only some are shown. Add words to narrow the search",
+        "unsearched_one": "The full text of {{count}} document was not searched",
+        "unsearched_other": "The full text of {{count}} documents was not searched"
+      },
+      "sources": {
+        "shared": "Shared documents",
+        "repository": "Repository documents"
+      },
+      "shared": {
+        "choose": "Select a document from the list",
+        "empty": "There are no shared documents yet. Shared documents are stored in the repository set for this project",
+        "search": "Search shared documents",
+        "old_one": "{{count}} old document (not updated for 90 days or more)",
+        "old_other": "{{count}} old documents (not updated for 90 days or more)",
+        "truncated": "There are many documents, so only the newest ones are listed",
+        "untitled_one": "{{count}} document is shown by its ID instead of its title",
+        "untitled_other": "{{count}} documents are shown by their IDs instead of their titles",
+        "readers": "Readable by members of this project's team and anyone who can read the shared document repository on GitHub. To request changes, paste this URL into a conversation",
+        "version": "Version",
+        "latest": "{{time}} (latest)",
+        "pick": "Select a version",
+        "past": "You are reading an earlier version",
+        "openLatest": "Open the latest version",
+        "download": "Download",
+        "deletedHelp": "You can read earlier versions by selecting one below or from the history on GitHub. If the document contained secrets such as passwords, deleting it is not enough. Revoke those secrets and remove them from the history by following the GitHub procedure",
+        "history": "Open the history on GitHub",
+        "unsetHelp": "Your team will be able to read reports and comparisons created by AI. A team owner needs to set a dedicated private repository",
+        "settings": "Open the project settings",
+        "exposedTitle": "The shared document repository could not be confirmed as private",
+        "exposed": "{{repository}} may be readable by people outside the team. Check the repository visibility on GitHub and make it private again",
+        "exposedOpen": "Open the GitHub settings"
+      }
+    }
+  }
+}

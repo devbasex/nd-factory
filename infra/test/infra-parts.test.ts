@@ -1,15 +1,13 @@
-import { App, type CfnElement, Stack } from "aws-cdk-lib";
+import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { PropagatedTagSource } from "aws-cdk-lib/aws-ecs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CostWatch, type CostWatchProps } from "../lib/cost-watch.ts";
 import { appResourceNames } from "../lib/naming.ts";
 import { Network, subnetMask } from "../lib/network.ts";
 import { ProgressDb } from "../lib/progress-db.ts";
-import { RUNNER_TASK_SIZE, RUN_TASK_PROPAGATE_TAGS, TaskPlatform } from "../lib/tasks.ts";
 import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
 
-// インフラの 4 つの部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack.test.ts が照らす
+// インフラの 3 つの部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack/ のテストが照らす
 
 const NAMES = appResourceNames(BASE_SETTINGS);
 
@@ -46,29 +44,19 @@ describe("Network", () => {
     template = Template.fromStack(stack);
   });
 
-  it("2 つの AZ に公開と出口の無いサブネットを 1 つずつ置き、NAT を置かない", () => {
-    template.resourceCountIs("AWS::EC2::NatGateway", 0);
+  it("2 つの AZ に出口の無いサブネットを 1 つずつ置き、公開のサブネット・NAT・インターネットゲートウェイ・エンドポイントを置かない", () => {
+    for (const type of ["AWS::EC2::NatGateway", "AWS::EC2::InternetGateway", "AWS::EC2::VPCEndpoint"]) template.resourceCountIs(type, 0);
     const subnets = ofType(template, "AWS::EC2::Subnet").map(([, p]) => p);
-    expect(subnets).toHaveLength(4);
-    expect(subnets.map((p) => p.CidrBlock).sort()).toEqual(["10.80.0.0/18", "10.80.128.0/18", "10.80.192.0/18", "10.80.64.0/18"]);
-    expect(subnets.every((p) => p.MapPublicIpOnLaunch === false)).toBe(true);
-    expect([network.vpc.publicSubnets.length, network.vpc.isolatedSubnets.length]).toEqual([2, 2]);
-    // エンドポイントは S3 の Gateway 型だけ
-    const endpoints = ofType(template, "AWS::EC2::VPCEndpoint").map(([, p]) => p);
-    expect(endpoints.map((p) => [p.VpcEndpointType, JSON.stringify(p.ServiceName).includes(".s3")])).toEqual([["Gateway", true]]);
+    // 公開のサブネットの範囲（前半の 2 つ）は取っておき、出口の無いサブネットは前の設置と同じ範囲に置く
+    expect(subnets.map((p) => p.CidrBlock).sort()).toEqual(["10.80.128.0/18", "10.80.192.0/18"]);
+    expect([network.vpc.publicSubnets.length, network.vpc.isolatedSubnets.length]).toEqual([0, 2]);
   });
 
-  it("タスクの SG は受け入れを持たず行きは 443 の任意と Aurora の SG への 5432 だけ、Aurora の SG はタスクの SG からの 5432 だけを受ける", () => {
-    const sg = (name: string) => ofType(template, "AWS::EC2::SecurityGroup").find(([, p]) => p.GroupName === name)!;
-    const [taskId, task] = sg("acme-test-task-sg");
-    const [dbId, db] = sg("acme-test-db-sg");
-    const att = (id: string) => ({ "Fn::GetAtt": [id, "GroupId"] });
-    expect([task.SecurityGroupIngress, db.SecurityGroupIngress]).toEqual([undefined, undefined]);
-    expect(task.SecurityGroupEgress).toEqual([expect.objectContaining({ CidrIp: "0.0.0.0/0", IpProtocol: "tcp", FromPort: 443, ToPort: 443 })]);
-    const egress = ofType(template, "AWS::EC2::SecurityGroupEgress").map(([, p]) => p);
-    expect(egress).toEqual([expect.objectContaining({ FromPort: 5432, ToPort: 5432, GroupId: att(taskId), DestinationSecurityGroupId: att(dbId) })]);
-    const ingress = ofType(template, "AWS::EC2::SecurityGroupIngress").map(([, p]) => p);
-    expect(ingress).toEqual([expect.objectContaining({ FromPort: 5432, ToPort: 5432, GroupId: att(dbId), SourceSecurityGroupId: att(taskId) })]);
+  it("DB の SG は受け入れも行きの規則も持たない", () => {
+    const [, db] = ofType(template, "AWS::EC2::SecurityGroup").find(([, p]) => p.GroupName === "acme-test-db-sg")!;
+    expect(db.SecurityGroupIngress).toBeUndefined();
+    expect(ofType(template, "AWS::EC2::SecurityGroupIngress")).toEqual([]);
+    expect(ofType(template, "AWS::EC2::SecurityGroupEgress")).toEqual([]);
   });
 });
 
@@ -126,51 +114,6 @@ describe("ProgressDb", () => {
     buildDb(16).hasResourceProperties("AWS::RDS::DBCluster", {
       ServerlessV2ScalingConfiguration: { MinCapacity: 0, MaxCapacity: 16, SecondsUntilAutoPause: 300 },
     });
-  });
-});
-
-describe("TaskPlatform", () => {
-  let template: Template;
-  let tasks: TaskPlatform;
-  beforeAll(() => {
-    const stack = partsStack();
-    const network = new Network(stack, "Network", { cidr: "10.80.0.0/16", names: NAMES });
-    tasks = new TaskPlatform(stack, "Tasks", { network, names: NAMES });
-    template = Template.fromStack(stack);
-  });
-
-  it("クラスタは Container Insights を持たず、サービスとタスクセットを作らない", () => {
-    template.hasResourceProperties("AWS::ECS::Cluster", {
-      ClusterName: "acme-test-runner",
-      ClusterSettings: [{ Name: "containerInsights", Value: "disabled" }],
-    });
-    template.resourceCountIs("AWS::ECS::Service", 0);
-    template.resourceCountIs("AWS::ECS::TaskSet", 0);
-    template.resourceCountIs("AWS::EC2::VPC", 1); // クラスタが自分の VPC を作らない
-  });
-
-  it("実行の役割は自前のリポジトリからの取得とログの群への書き込みだけ", () => {
-    const id = Stack.of(tasks).getLogicalId(tasks.executionRole.node.defaultChild as CfnElement);
-    const role = resources(template)[id]!;
-    expect(role.Properties?.ManagedPolicyArns).toBeUndefined();
-    const policies = ofType(template, "AWS::IAM::Policy").filter(([, p]) => JSON.stringify(p.Roles).includes(id));
-    expect(policies).toHaveLength(1);
-    const statements = (policies[0]![1].PolicyDocument as { Statement: { Action: unknown; Resource: unknown }[] }).Statement;
-    expect(statements.map((st) => st.Action)).toEqual([
-      "ecr:GetAuthorizationToken",
-      ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"],
-      ["logs:CreateLogStream", "logs:PutLogEvents"],
-    ]);
-    expect(JSON.stringify(statements[1]!.Resource)).toContain(":repository/acme-test-*");
-    expect(JSON.stringify(statements[2]!.Resource)).toContain("Logs");
-  });
-
-  it("ログの群は 30 日で消し、#6 へ渡す値を公開する", () => {
-    template.hasResourceProperties("AWS::Logs::LogGroup", { LogGroupName: "acme-test-runner", RetentionInDays: 30 });
-    expect(tasks.publicSubnets).toHaveLength(2);
-    expect(tasks.taskSecurityGroup).toBeDefined();
-    expect(RUNNER_TASK_SIZE).toEqual({ cpu: 1024, memoryMiB: 2048 });
-    expect(RUN_TASK_PROPAGATE_TAGS).toBe(PropagatedTagSource.TASK_DEFINITION);
   });
 });
 

@@ -1,183 +1,65 @@
-import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  APPROVAL_ANSWERS_MAX,
-  approvalAnswerResultsResponse,
-  approvalAnswersResponse,
-  approvalResponse,
-  chunkRequest,
-  chunkResponse,
-  heartbeatRequest,
-  heartbeatResponse,
-  INPUT_BATCH_MAX,
-  inputResultsResponse,
-  inputsResponse,
-  sessionInstructionsResponse,
-  authLoginsResponse,
-  authReportsResponse,
-  sessionReportsResponse,
-  STATUS_BATCH_MAX,
-  type HeartbeatPlace,
-  type HeartbeatQueue,
-  type HeartbeatRequest,
-  type HeartbeatSession,
-  type InputResult,
-  type MachineInput,
-  type MessageState,
-  type QuestionState,
-  type SessionMessage,
-  type SocketMessage,
-  type WantedApproval,
-} from "@nd-factory/contracts/machine-endpoint";
-import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, HOST_CONTAINER_ID, NDF_AUTHS_MAX, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { rm } from "node:fs/promises";
+import { newId } from "@nd-factory/core/ids";
 import { createClock } from "@nd-factory/core/clock";
-import type { DpopSigner } from "@nd-factory/core/dpop";
-import {
-  OUTDATED_FILE,
-  readOutdated,
-  readSendTimes,
-  REREGISTER_FLAG_FILE,
-  SEND_WINDOW_MS,
-  sendSigned,
-  type ClientContext,
-  type SendResult,
-} from "./client.ts";
-import {
-  answerOnce,
-  collectOnce,
-  containerProcesses,
-  createCollectorContext,
-  createDockerRunner,
-  dockerContainerStates,
-  messageOnce,
-  sizeCursor,
-  splitProbes,
-  sweepOnce,
-  SWEEP_EVERY_MS,
-  titlesOnce,
-  type CollectorContext,
-  type CollectorUnavailable,
-  type Cursor,
-} from "./collect.ts";
-import { createCommandRunner, createStreamRunner, type CommandRunner, type StreamRunner } from "./command.ts";
-import {
-  applyOutcome,
-  carryOver,
-  carryOverContainers,
-  keyOf,
-  readPending,
-  scanContainers,
-  scanHost,
-  slotOf,
-  toChunkItem,
-  type ChangedStatus,
-  type ContainerScan,
-  type Conv,
-  type HostScan,
-  type PendingItem,
-} from "./conversations.ts";
+import { OUTDATED_FILE, readOutdated, readSendTimes, REREGISTER_FLAG_FILE, SEND_WINDOW_MS } from "./client.ts";
+import { type CollectorContext, createCollectorContext, createDockerRunner, messageOnce } from "./collect.ts";
+import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
+import { createFeatureFlagHolder } from "./feature-flags.ts";
 import type { Io } from "./io.ts";
-import { loadSigner, type KeyDeps } from "./keystore.ts";
-import { openLog, type RuntimeLogger } from "./logs.ts";
-import {
-  addRange,
-  closeRange,
-  listChangedLogs,
-  probeHostLog,
-  rangeKeyOf,
-  sameLog,
-  sentUpTo,
-  writtenWhilePaused,
-  type ChangedLog,
-  type LogProbe,
-  type RangeKey,
-} from "./pause-ranges.ts";
-import { createAnswerRunner } from "./approval-answers.ts";
-import { listMessages, messagesDir, planMessages, putMessage } from "./messages.ts";
-import { readNdfRuns, RUNS_POLL_MS } from "./ndf-runs.ts";
-import { processStart } from "./processes.ts";
-import { listQuestions, planAnswers, putAnswer, questionsDir, type AnswerInput } from "./questions.ts";
-import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
-import { hostProjectsRoots, type SessionNotice, subagentsDir } from "./sessions.ts";
-import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
-import { createSessionManager, sessionNames } from "./session-containers.ts";
-import { createIsolatedDockerRunner } from "./docker-config.ts";
-import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
-import { readSessionQueue } from "./session-queues.ts";
-import { createNdfAuthManager } from "./ndf-auths.ts";
-import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, isErrno, readState, updateState, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
-import {
-  isPaused,
-  LOG_DIR,
-  PAUSE_LOG_FILE,
-  PAUSED_FILE,
-  readPauseLog,
-  updatePauseLog,
-  writeRuntimeStatus,
-  type PauseRecord,
-  type RuntimeSnapshot,
-  type SnapshotContainer,
-  type SnapshotSession,
-} from "./status.ts";
+import { SigningError } from "./keystore.ts";
+import { RUNNING_NODE } from "./node-switch.ts";
+import { isMachineStopped } from "./pc-stops.ts";
+import { type RunArea, stepsOf } from "./run/area.ts";
+import { createAreas } from "./run/area-files.ts";
+import { createApprovals } from "./run/approvals.ts";
+import { createBase, exists, isRegistered, type RunBase } from "./run/base.ts";
+import { createChunks } from "./run/chunks.ts";
+import type { RunDeps } from "./run/deps.ts";
+import { createDevWatch } from "./run/dev-watch.ts";
+import { createHeartbeat } from "./run/heartbeat.ts";
+import { createInputs } from "./run/inputs.ts";
+import { createLink, EXIT_OUTDATED } from "./run/link.ts";
+import { createNotices } from "./run/notices.ts";
+import { createPauses } from "./run/pauses.ts";
+import { createPolls } from "./run/polls.ts";
+import { createQueues } from "./run/queues.ts";
+import { createReadings } from "./run/readings.ts";
+import { createSessions } from "./run/sessions.ts";
+import { createSnapshot } from "./run/snapshot.ts";
+import { createStops } from "./run/stops.ts";
+import { createStorage } from "./run/storage.ts";
+import { createUpdates } from "./run/updates.ts";
+import { createWakeSocket } from "./run/wake-socket.ts";
+import { createWaker } from "./run/waker.ts";
+import { createRuntimeContainer } from "./runtime-container.ts";
+import { compareVersions, createRuntimeUpdater } from "./runtime-update.ts";
+import { DISCONNECTED_INTERVAL_MS, type DueFlags, nextSend, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
+import { acquireLock, updateState, withoutHostRecords } from "./state.ts";
+import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
+import { type ReserveKeeper, guardDocker } from "./storage-recovery.ts";
+import { startsStopped } from "./storage-cleanup.ts";
 import { watchFiles } from "./tail.ts";
-import { isSessionContainer, scanTitle } from "./title-source.ts";
-import { createTitleManager, type TitleLog } from "./titles.ts";
 
-// `run`: 常駐して、ホストの共有ディレクトリのセッションファイルが指す会話ログを読み、変化があったときだけ、複数の会話のチャンクを
-// 1 本の要求にまとめて送る。何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
-// 開発コンテナの会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読み（collect.ts）、ホストの分と同じ要求に載せる。
-// Claude Code の問いが開いていることをハートビートで知らせ、画面の答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
-// 画面からの文は、会話の作業が終わるのを待ってから hook へ渡す（messages.ts）。
+// `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
+// 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
+// 中身は run/ の下に領域ごとに置き、ここでは組み立てと繰り返しだけを持つ。送るものを足すときは run/areas/ にファイルを置く（run/area.ts）。
+// 会話ログは、チャンクの回の頭に収集コンテナへの docker exec を 1 回打って読む（collect.ts）。フロントで選んだ開発コンテナへは、それぞれに 1 回ずつ並べて打つ（dev-container-relay.ts）。PC のシェルで始めた会話は読まない。
+// Claude Code の問いが開いていることをハートビートで知らせ、フロントの答えを受け取って hook へ渡し、通ったかを返す（questions.ts）。
+// フロントからの文は、作業中ならツールの実行の切れ目で、止まっていればすぐに、hook が会話へ渡す（messages.ts）。
 // 会話ログには書かない。共有ディレクトリに書くのは、その答えと文と、収集コンテナの後片付け（消したコンテナのディレクトリだけを消す）だけ
 
 export { nextSend, pickBatch } from "./schedule.ts";
 export type { SendView } from "./schedule.ts";
+export type { RunDeps } from "./run/deps.ts";
 
-/** 429 の待ちと再試行の待ちの上限（ミリ秒） */
-const RETRY_MAX_MS = 60_000;
 /** 1 回の待ちの上限（ミリ秒。通知を取りこぼしても、これだけたてば状態を見直す） */
 const WAIT_CAP_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
-const SESSIONS_MAX = 50;
-const LOG_REPEAT_MS = 60_000;
-/** 状態の写しに載せるセッションの数の上限 */
-const SNAPSHOT_SESSIONS_MAX = 200;
-/** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
-const STARTUP_WAIT_MS = SEND_WINDOW_MS;
+/** 1 周の間に壁時計がこれより動いたら、PC がスリープしていたか、時計が直されたとみる（ハートビートの間隔の 3 倍） */
+const CLOCK_JUMP_MS = 180_000;
 
-export type RunDeps = KeyDeps & {
-  /** 自分の版（ヘッダ `ND-Runtime-Version` の値） */
-  version: string;
-  /** 止める合図（SIGINT・SIGTERM。`main` が作る） */
-  signal?: AbortSignal;
-  /** 署名器（既定は状態の保管庫から読む） */
-  signer?: DpopSigner;
-  fetch?: typeof fetch;
-  nowMs?: () => number;
-  /** 待ち。テストは時計を進めて即座に返す。`signal` が止まったら、もう使わない待ちなので片付ける（戻り値の Promise は解かなくてよい） */
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-  /** 共有ディレクトリ（既定は状態ディレクトリの `relay/`） */
-  relayDir?: string;
-  /** WebSocket の ping の間隔（テスト用） */
-  pingMs?: number;
-  /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
-  collector?: CollectorContext;
-  /** `ndf` の実行器（既定は `ndf` のコマンドを打つ。テストは偽の実行器で差し替える） */
-  ndf?: CommandRunner;
-  /** 今の状況のタイトルを作るために、ホストで `env` を打つ実行器（`env` が `claude` を起こす。テストは差し替える） */
-  titleEnv?: CommandRunner;
-  /** プロセスの始まった時刻の印を読む（既定は processes.ts の `processStart`。テストは差し替える） */
-  processStart?: (pid: number) => Promise<string | null>;
-  /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
-  logger?: RuntimeLogger;
-  /** NDF の認証のデバイスの形のログインで、出力を読みながら `docker` を打つ実行器（テストは差し替える） */
-  dockerStream?: StreamRunner;
-  /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
-  sessionDocker?: CommandRunner;
-};
-
-/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る */
+/** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
 export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let release: () => Promise<void>;
   try {
@@ -193,1355 +75,297 @@ export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<nu
   }
 }
 
-/** `a` が `b` より新しければ正、等しければ 0、古ければ負（`1.2.3` の形の数の比べ） */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
+/**
+ * 起動のときの版の様子。登録し直しが要る印があれば、何も送らずに終わる（stop）。版が足りず、新しい版を確かめられない（updatable でない）ときも同じ
+ * （常駐サービスに起こし直させないため）。版が足りていれば、前に受けた版の不足の印を消す
+ */
+async function startupOf(dir: string, version: string, updatable: boolean): Promise<"stop" | "too_old" | "current"> {
+  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return "stop";
+  const outdated = await readOutdated(dir);
+  const tooOld = outdated !== null && compareVersions(version, outdated) < 0;
+  if (tooOld && !updatable) return "stop";
+  if (outdated !== null && !tooOld) {
+    await rm(join(dir, OUTDATED_FILE), { force: true });
   }
-  return 0;
+  return tooOld ? "too_old" : "current";
 }
 
-type Waker = { wake: () => void; wait: (ms: number) => Promise<void> };
-
-/** 待ちを、通知（ファイルの変化・`wake`・止める合図）で切り上げられるようにする */
-function createWaker(sleep: (ms: number, signal?: AbortSignal) => Promise<void>): Waker {
-  let pending = false;
-  let resolveWait: (() => void) | null = null;
-  return {
-    wake: () => {
-      pending = true;
-      resolveWait?.();
-    },
-    wait: async (ms) => {
-      if (pending) {
-        pending = false;
-        return;
-      }
-      const abandoned = new AbortController();
-      await Promise.race([
-        sleep(ms, abandoned.signal),
-        new Promise<void>((resolve) => {
-          // 切り上げた待ちを残さない（残すと、処理の途中でもまだ待っているように見え、タイマーも溜まる）
-          resolveWait = () => {
-            abandoned.abort();
-            resolve();
-          };
-        }),
-      ]);
-      resolveWait = null;
-      pending = false;
-    },
+/** 壁時計が前の周から動いた長さが大きいときだけ、その長さを返す。スリープから戻ったか、時計が直されたとみる */
+function createClockWatch(): (at: number) => number | null {
+  let lastTurnAtMs: number | null = null;
+  return (at) => {
+    const moved = lastTurnAtMs === null ? 0 : at - lastTurnAtMs;
+    lastTurnAtMs = at;
+    return Math.abs(moved) <= CLOCK_JUMP_MS ? null : moved;
   };
 }
 
 async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
-  const initial = await readState(dir);
-  if (initial?.api === undefined || initial.token === undefined || initial.key_jwk === undefined || initial.key_storage === undefined) {
+  // 書き換えるのは、状態を持つ `run` だけにする（`install` が書くと、差し替え中の token を古い値で戻しうる）
+  const initial = await updateState(dir, withoutHostRecords);
+  if (!isRegistered(initial)) {
     io.err("登録を終えていません。先に register を実行してください");
     return 1;
   }
-  const clock = createClock();
-  const now = deps.nowMs ?? clock.epochMs;
 
-  // 起動のとき: 登録し直しが要る印があれば、何も送らずに終わる。版が足りないときも同じ（常駐サービスに起こし直させないため）
-  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return 0;
-  const outdated = await readOutdated(dir);
-  if (outdated !== null) {
-    if (compareVersions(deps.version, outdated) < 0) return 0;
-    await rm(join(dir, OUTDATED_FILE), { force: true });
-  }
+  // 配布キーを固定していなければ、新しい版を確かめられない
+  const updatable = initial.response_trust !== undefined;
+  const startup = await startupOf(dir, deps.version, updatable);
+  if (startup === "stop") return 0;
 
-  const sleep =
-    deps.sleep ??
-    ((ms: number, signal?: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
-      }));
-  const signer = deps.signer ?? loadSigner(initial.key_storage, dir, deps);
-  const ctx: ClientContext = {
-    dir,
-    version: deps.version,
-    signer,
-    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-    nowMs: now,
-    sleep,
-  };
-  const relayDir = deps.relayDir ?? join(dir, "relay");
-  const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
-  // SIGTERM なら、`ndf` の起動に使う uv が子へ伝えてから終わる（SIGKILL では子が残る）
-  const ndf = deps.ndf ?? createCommandRunner("ndf", "SIGTERM");
-  const signal = deps.signal;
-  const waker = createWaker(sleep);
-  signal?.addEventListener("abort", () => waker.wake(), { once: true });
+  const run = await assemble(createBase(dir, io, deps, initial));
+  return await repeat(run, startup, updatable);
+}
 
-  const logger = deps.logger ?? openLog(dir, now);
-  const logAt = new Map<string, number>();
-  /** 同じ種類は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
-  const log = (kind: string, fields: Record<string, unknown> = {}): void => {
-    const at = now();
-    const key = `${kind}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
-    if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
-    logAt.set(key, at);
-    logger.warn(kind, fields);
-  };
+type Run = Awaited<ReturnType<typeof assemble>>;
+
+/** 領域を作り、つなぐ。前の領域は後の領域を関数で受け、呼ばれたときに引く */
+async function assemble(base: RunBase) {
+  const { ctx, deps, dir, io, log, logger, machineId, now, signal, sleep, waker } = base;
+  /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
+  const reserve: { keeper: ReserveKeeper | null } = { keeper: typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null };
+  const containersAllowed = (): boolean => reserve.keeper?.allowed() === true;
+  const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
+  const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   const startedAtIso = new Date(now()).toISOString();
   logger.info("run_started", { version: deps.version });
-
-  // ---- 送信の記録 ----
-  const records: TranscriptRecord[] = [...(initial.transcripts ?? [])];
-  let sentStatuses: StatusRecord[] = [...(initial.status_sent ?? [])];
-  let pausedRanges: PausedRange[] = [...(initial.paused_ranges ?? [])];
-  let recordsChanged = false;
-  const persist = async (): Promise<void> => {
-    recordsChanged = false;
-    await updateState(dir, (state) => ({ ...state, transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()] }));
-  };
-
-  // ---- 送る側の状態（メモリ） ----
-  const muted = initial.send_declined === true;
-  const sendTimes = await readSendTimes(dir);
-  let lastRequestAtMs: number | null = sendTimes === null || sendTimes.length === 0 ? null : (sendTimes[sendTimes.length - 1] ?? null);
-  let lastRequestKind: SendView["lastRequestKind"] = null;
-  let lastHeartbeatAtMs: number | null = null;
-  let lastRoundAtMs: number | null = null;
-  let blockedUntilMs = sendTimes === null ? now() + STARTUP_WAIT_MS : 0;
-  let chunksBlockedUntilMs = 0;
-  let intervalMs = REQUEST_SPACING_MS;
-  let wakePending = false;
-  let retryDelayMs = REQUEST_SPACING_MS;
-  /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
-  let lastOkAtMs: number | null = null;
-  let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
-  let stopReason = "signal";
-  /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
-  let paused = false;
-  /** 再開の時刻を持ち、まだ送らない範囲へ変換し終えていない一時停止の記録 */
-  let pendingResumes: PauseRecord[] = [];
-  /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
-  let lastPlaces: HeartbeatPlace[] = [];
-  /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
-  const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
-  /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
-  const aliveProcesses = new Set<string>();
-  const goneProcesses = new Set<string>();
-  /** 共有ディレクトリの問いの状態。開発コンテナの分は、最後に収集コンテナで読めた値 */
-  let hostQuestions: QuestionState[] = [];
-  let containerQuestions: (QuestionState & { container_id: string })[] = [];
-  /** 会話ごとの文の受け渡しの状態。置いたときは、置いた後の状態に替える */
-  let messageStates: (MessageState & { container_id: string })[] = [];
-  const setMessageStates = (next: typeof messageStates, replaced: (state: MessageState & { container_id: string }) => boolean): void => {
-    messageStates = [...messageStates.filter((state) => !replaced(state)), ...next];
-  };
-  /** 受け取った画面からの入力と、手元に答えを置いた入力の ID と、文の頭に添える持ち主の呼び名 */
-  let inputs: MachineInput[] = [];
-  let ownerName: string | null = null;
-  const placedInputs = new Set<string>();
-  let inputsDue = false;
-  const deferredKeys = new Set<string>();
-  const stalledSize = new Map<string, number>();
-
-  let scan: HostScan | null = null;
-  /** セッションファイルが消えたか別の会話ログを指すようになった後も、送り切るまで残す会話ログ（`carryOver`） */
-  let draining: Conv[] = [];
-  /** 最後に読めた開発コンテナの分（収集コンテナを使えない回は前の値のまま。増えた分は持たない） */
-  let containerScan: ContainerScan | null = null;
-  /** 開発コンテナの、セッションファイルが消えた後も送り切るまで残す会話ログ（`carryOverContainers`） */
-  let containerDraining: Conv[] = [];
-  /** 収集コンテナの状態（ハートビートの `collector`）と、最後の回に読めたか（読めない回は `places` を載せない） */
-  let collectorState: "running" | CollectorUnavailable = "not_used";
-  let collectedOk = false;
-  /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
-  const placeSeen = new Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>();
-  /** この回に収集コンテナで見た、開発コンテナの会話ログの大きさ（パスごと） */
-  let containerProbes = new Map<string, LogProbe>();
-  /** この回に収集コンテナが返した、一時停止の後に書かれた会話ログ（開発コンテナの ID ごと。一覧を作れなかったコンテナは入らない） */
-  let containerChanged = new Map<string, readonly ChangedLog[]>();
-  /** 会話ログの無くなった送らない範囲を最後に片付けた時刻（メモリ。起動の後の最初の回と、その後は 1 日に 1 回） */
-  let lastRangePruneAtMs: number | null = null;
-  const rangesPruneDue = (): boolean => lastRangePruneAtMs === null || now() - lastRangePruneAtMs >= SWEEP_EVERY_MS;
-  let lastSweptAtMs: number | null = initial.last_sweep_at ?? null;
-  /** 後片付けを最後に試した時刻（メモリ）。失敗した後も 24 時間は打ち直さない */
-  let lastSweepTriedAtMs: number | null = null;
-  /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`draining`）の残りを先に送る */
-  const allConvs = (): Conv[] => [...draining, ...containerDraining, ...(scan?.convs ?? []), ...(containerScan?.convs ?? [])];
-  /** 開発コンテナの status のうち、最後に送った値から変わったもの */
-  const containerStatuses = (): ChangedStatus[] =>
-    (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
-  const reportedAll = (): HostScan["reported"] => [...(scan?.reported ?? []), ...(containerScan?.reported ?? [])];
-  /** 最後に読んだ `ndf run` の進み具合（起動の後に読み終えるまでは null）と、最後に 2xx を受けたその一覧（メモリ。起動の後に 1 回は送る） */
-  let ndfRuns: Awaited<ReturnType<typeof readNdfRuns>> | null = (initial.run_repos ?? []).length === 0 ? { runs: [], repos: [] } : null;
-  let sentRuns: string | null = null;
-  const runsChanged = (): boolean => ndfRuns !== null && JSON.stringify(ndfRuns.runs) !== sentRuns;
-  /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
-  let placeApprovals: PlaceApprovals[] | null = null;
-  let wantedApprovals: readonly WantedApproval[] = [];
-  let sentWaiting: string | null = null;
-  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
-  let runsPollAtMs = 0;
-  let runsPolling = false;
-  /** 間隔が来ていれば、`ndf run --status` を打ち始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
-  const pollRuns = (at: number): void => {
-    if (at < runsPollAtMs) return;
-    runsPollAtMs = at + RUNS_POLL_MS;
-    if (runsPolling) return;
-    runsPolling = true;
-    void (async () => {
-      const read = await readNdfRuns(ndf, (await readState(dir))?.run_repos ?? [], at, signal);
-      const waiting = await readSessionApprovals(await sessionPlaces(), signal);
-      if (signal?.aborted === true) return;
-      const changed = JSON.stringify(read) !== JSON.stringify(ndfRuns) || JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
-      ndfRuns = read;
-      placeApprovals = waiting;
-      for (const { reason } of read.repos.flatMap((repo) => repo.rejected)) log("ndf_run_not_read", { reason });
-      const queuesChanged = paused ? false : await readQueues(at);
-      if (changed || queuesChanged) waker.wake();
-    })()
-      .catch(() => {
-        if (signal?.aborted !== true) log("ndf_run_not_read", { reason: "error" });
-      })
-      .finally(() => {
-        runsPolling = false;
-      });
-  };
-  /** 画面からの答えの受け渡し。終わりは待たず、会話の送信を止めない */
-  const answerRunner = createAnswerRunner({
+  /** 会話の収集を受け持つ nd ランタイムのコンテナ（runtime-container.ts）。動かない間は、収集コンテナへ `docker exec` を打つ */
+  const runtimeContainer = await createRuntimeContainer({
     dir,
-    nowMs: now,
-    sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
-    signal,
-    onDone: () => {
-      // 答えを渡した後は、次の間隔を待たずに待っている承認を読む
-      runsPollAtMs = 0;
-      waker.wake();
-    },
-    onProblem: (reason) => log("approval_answer_not_done", { reason }),
+    machineId,
+    version: deps.version,
+    image: (deps.node ?? RUNNING_NODE).dist?.image,
+    docker: sessionDocker,
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
+    removeCollector: async () => await sessions.manager.removeCollector(),
+    restoreCollector: async () => await sessions.manager.restoreCollector(),
+    now,
+    log,
   });
-  let answersDue = false;
-  const sessionContainers = createSessionManager({
+  const collector: CollectorContext = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed), part: runtimeContainer };
+  // ファイルの変化では切り上げず、止める合図だけで切り上げる待ち
+  const updateWaker = createWaker(sleep);
+  signal?.addEventListener("abort", () => updateWaker.wake(), { once: true });
+  const updater = createRuntimeUpdater({
     dir,
-    machineId: initial.machine_id ?? "",
-    docker: deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker),
+    io,
+    ctx,
+    busy: () => sessions.manager.busy() || areas.some((area) => area.busy?.() === true),
+    now,
+    sleep: updateWaker.wait,
+    signal,
+    watch: deps.updateWatch,
+    node: deps.node,
+    container: runtimeContainer,
+    log,
+  });
+  const updateDue = await updater.begin();
+
+  const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state));
+  const updates = createUpdates(link, updater, updateDue);
+  const readings = createReadings(base);
+  const dev = await createDevWatch(base, collector, readings);
+  const featureFlags = createFeatureFlagHolder();
+  const sessions = createSessions(base, {
+    docker: sessionDocker,
+    collector,
+    runtimeContainer,
+    containersAllowed,
+    featureFlags,
+    startsStopped: () => startsStopped(storage.stage()),
+    beforeSidecar: async (sessionId) => await storage.release(sessionId),
+  });
+  const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
+  const notices = createNotices(base, { collector, readings, dev, sessionContainers: sessions.manager, placeApprovals: () => approvals.waiting() });
+  const ids = createClock();
+  const storage = createStorage(base, {
+    rawDocker: rawSessionDocker,
+    docker: sessionDocker,
+    sessions,
+    reserve,
+    lastHeartbeatAtMs: () => link.lastHeartbeatAtMs,
+    // 置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
+    sendToOrganizer: async (sessionId, text) => {
+      const organizer = notices.lastOrganizerOf(sessionId);
+      if (organizer === undefined) return false;
+      const inputId = newId("inp", ids);
+      const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
+      return state !== null && (state.message === inputId || state.handed === inputId);
+    },
+    onInterrupted: (sessionIds) => stops.interruptions.add(sessionIds),
+  });
+  const stops = createStops(base, {
+    rawDocker: rawSessionDocker,
+    docker: sessionDocker,
     collectorName: collector.name,
-    bundlePath: collector.bundlePath,
-    signal,
-    now,
-    onReport: () => waker.wake(),
-    onProblem: (reason) => log("session_container_problem", { reason }),
-  });
-  let sessionInstructionsDue = false;
-  const ndfAuths = createNdfAuthManager({
-    docker: collector.docker,
-    stream: deps.dockerStream ?? createStreamRunner("docker"),
-    authArgs: (command, build, name, onImage) => sessionContainers.authArgs(command, build, name, onImage),
-    authHoldArgs: (name, seconds, onImage) => sessionContainers.authHoldArgs(name, seconds, onImage),
-    authExecArgs: (name, command) => sessionContainers.authExecArgs(name, command),
-    authHolds: () => sessionContainers.authHolds(),
-    now,
-    onReport: () => waker.wake(),
-    // 理由のコードだけを残す。URL・コード・認証コードは書かない
-    onProblem: (reason) => log("ndf_auth_problem", { reason }),
-  });
-  let authLoginsDue = false;
-  /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
-  const sessionPlaces = async (): Promise<SessionPlace[]> =>
-    ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
-  /** 最後に読んだセッションのキュー（セッションの ID ごと）と、最後に 2xx を受けたその値（メモリ。起動の後に 1 回は送る） */
-  const sessionQueues = new Map<string, SessionQueue>();
-  const sentQueues = new Map<string, string>();
-  const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
-  /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
-  let concurrencySettings: ConcurrencySettings | null = null;
-  /** 各コンテナのキューに伝えた上限と、最後に枠を渡したコンテナ（メモリ。読めなかったコンテナの数え方にだけ使う） */
-  const appliedLimits = new Map<string, number>();
-  let lastAllotted: string | null = null;
-  /** 動いているセッションのコンテナのキューを、1 つずつ読む。読めなかったコンテナは前の値のまま */
-  const readQueues = async (at: number): Promise<boolean> => {
-    const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
-    let changed = false;
-    const read = new Map<string, SessionQueue | null>();
-    for (const { session_id } of running) {
-      const queue = await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, signal);
-      read.set(session_id, queue);
-      if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
-      sessionQueues.set(session_id, queue);
-      changed = true;
-    }
-    for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
-    for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
-    await balanceQueues(read);
-    return changed;
-  };
-  /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
-  const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
-    if (concurrencySettings === null || read.size === 0) return;
-    const limits = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
-    // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
-    const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
-    const allotted = allot(loads, limits, appliedLimits, lastAllotted);
-    lastAllotted = allotted.last;
-    for (const load of loads) {
-      const limit = allotted.limits.get(load.id);
-      if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
-      const applied = await applyLimit(collector.docker, sessionNames(load.id, initial.machine_id ?? "").container, limit, signal);
-      if (applied === "applied") appliedLimits.set(load.id, limit);
-      else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
-    }
-  };
-  /** 会話のタイトル。決め方と、モデルを呼ぶ条件は titles.ts にある */
-  const titleEnv = deps.titleEnv ?? createCommandRunner("env");
-  const titles = createTitleManager({
-    records: initial.titles ?? [],
-    now,
-    scan: async (requests) => {
-      const onHost = requests.filter((r) => r.containerId === HOST_CONTAINER_ID);
-      const inContainers = requests.filter((r) => r.containerId !== HOST_CONTAINER_ID);
-      const found = inContainers.length === 0 ? new Map() : new Map(await titlesOnce(collector, inContainers));
-      for (const { containerId, path, scan: known, skip } of onHost) {
-        const next = await scanTitle(path, known, containerId, skip).catch(() => null);
-        if (next !== null) found.set(path, next);
-      }
-      return found;
-    },
-    // セッションのコンテナの会話は、その中のログインで呼ぶ。開発コンテナの会話は、ホストの既定のログインで呼ぶ
-    runnerOf: ({ containerId }) => (isSessionContainer(containerId) ? sessionContainers.runnerOf(containerId, "env") : titleEnv),
-    signal,
-    onChange: () => waker.wake(),
-    onProblem: (reason) => log("session_title_not_made", { reason }),
-  });
-  const pollTitles = async (): Promise<void> => {
-    const logs = [...(scan?.convs ?? []), ...(containerScan?.convs ?? [])].flatMap((conv): TitleLog[] => {
-      if (conv.sub !== undefined || conv.path === null) return [];
-      const ranges = pausedRanges.filter((range) => sameLog(range, rangeKeyOf(conv.containerId, conv.record.path)));
-      const skip = ranges.flatMap(({ start, end }) => (end === null ? [] : [{ start, end }]));
-      // 一時停止で送らない範囲が決まるまでは読まない
-      if (blockedPlace(conv.containerId) || skip.length < ranges.length) return [];
-      const usable = conv.containerId === HOST_CONTAINER_ID || isSessionContainer(conv.containerId);
-      return [
-        {
-          containerId: conv.containerId,
-          sessionId: conv.sessionId,
-          configDir: usable ? conv.notice.configDir : undefined,
-          path: conv.path,
-          size: conv.size,
-          working: conv.notice.working === true,
-          usage: scan?.usage.get(conv.key) ?? containerScan?.usage.get(conv.key) ?? null,
-          skip,
-        },
-      ];
-    });
-    titles.poll(logs, (await readState(dir))?.session_titles !== false);
-  };
-  /** 会話のタイトル。起き直した後、読み終えるまでは、最後に知らせたものを使う */
-  const titleOf = (notice: SessionNotice): string | null => {
-    const title = titles.titleOf(notice.containerId, notice.sessionId);
-    return title === undefined ? (reported.get(noticeKey(notice))?.session.title ?? null) : title;
-  };
-  let dirty = true;
-  let pendingStatuses: ChangedStatus[] = [];
-  /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
-  let roundTargets = new Map<string, number>();
-  let roundRemaining = false;
-
-  // ---- WebSocket ----
-  let socketUrlKnown = initial.socket_url !== undefined && initial.socket_url !== "";
-  const socket: { handle: WakeHandle | null } = { handle: null };
-  let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
-  let wsFailures = 0;
-  let wsNeedsHttp = false;
-  const onMessage = (type: SocketMessage["type"]): void => {
-    if (type === "input") inputsDue = true;
-    else if (type === "session") sessionInstructionsDue = true;
-    else if (type === "auth") authLoginsDue = true;
-    else wakePending = true;
-    waker.wake();
-  };
-  const startConnect = (): void => {
-    socket.handle?.close();
-    wsRetryAtMs = Number.POSITIVE_INFINITY; // つなぐ間は、次を選ばない
-    socket.handle = connectWake(ctx, onMessage, {
-      ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
-      onOpen: () => {
-        wsFailures = 0;
-        waker.wake();
-      },
-      onClosed: (info) => {
-        socket.handle = null;
-        const at = now();
-        if (info.status === 401) {
-          // 要求の nonce が古い。次の HTTP の応答で nonce を受けてからつなぐ
-          wsNeedsHttp = true;
-        } else if (info.status === 426) {
-          wsRetryAtMs = null; // HTTP の要求の 426 で止まる
-        } else if (info.status === 429) {
-          const wait = Math.min((info.retryAfterSeconds ?? 60) * 1000, 86_400_000);
-          blockedUntilMs = Math.max(blockedUntilMs, at + wait);
-          wsRetryAtMs = at + wait;
-        } else {
-          if (info.everOpened) wsFailures = 0;
-          wsRetryAtMs = at + wakeBackoffMs(wsFailures);
-          wsFailures += 1;
-        }
-        waker.wake();
-      },
-    });
-  };
-
-  // ---- ファイルの監視 ----
-  let watched = "";
-  const watcher: { stop: (() => void) | null } = { stop: null };
-  const rewatch = (current: HostScan): void => {
-    const paths = [join(relayDir, "sessions"), questionsDir(relayDir), messagesDir(relayDir), join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)];
-    for (const notice of current.reported) {
-      paths.push(join(relayDir, "sessions", `${notice.sessionId}.json`), join(relayDir, "sessions", `${notice.sessionId}.status.json`), notice.transcriptPath);
-    }
-    for (const conv of [...current.convs, ...draining]) {
-      if (conv.path === null) continue;
-      paths.push(conv.path);
-      // 新しいサブエージェントの会話ログに気づくため、置き場のディレクトリも見る
-      if (conv.sub === undefined) paths.push(subagentsDir(conv.path));
-    }
-    const signature = [...new Set(paths)].sort().join("\n");
-    if (signature === watched) return;
-    watched = signature;
-    watcher.stop?.();
-    watcher.stop = watchFiles([...new Set(paths)], () => {
-      dirty = true;
+    reserveReady: () => storage.keeper.allowed(),
+    onChecked: () => {
+      link.wakePending = true;
       waker.wake();
-    });
-  };
+    },
+  });
+  const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
+  const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched });
+  const inputs = createInputs(base, { link, collector, readings, dev, notices, sessionContainers: sessions.manager, onTouched: queues.touched });
+  const pauses = createPauses(base, readings, dev);
+  const chunks = createChunks(base, {
+    link,
+    collector,
+    readings,
+    dev,
+    pauses,
+    onScanned: () => inputs.scanned(readings.reportedAll()),
+    onCollected: inputs.noteHanded,
+    onDockerLost: () => heartbeat.dockerLost(),
+  });
+  const heartbeat = createHeartbeat(base, { link, collector, runtimeContainer, updater, readings, dev, sessions, notices, approvals, queues, storage, stops, areas: () => areas });
+  const socket = createWakeSocket(
+    base,
+    link,
+    (type) => {
+      if (type === "wake") link.wakePending = true;
+      for (const area of areas) area.woken?.(type);
+      waker.wake();
+    },
+    inputs.ask,
+  );
+  const saveSnapshot = createSnapshot(base, link, readings, startedAtIso);
+  const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }];
+  areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, queues, stops, featureFlags })));
+  return { base, link, socket, updater, updates, runtimeContainer, dev, notices, storage, stops, polls, inputs, pauses, chunks, heartbeat, areas, steps: stepsOf(areas), saveSnapshot, clockMoved: createClockWatch() };
+}
 
-  const refresh = async (): Promise<HostScan> => {
-    dirty = false;
-    const state = await readState(dir);
-    const previous = allConvs();
-    const current = await scanHost({
-      relayDir,
-      home: io.home,
-      extraConfigDirs: state?.extra_config_dirs ?? [],
-      records,
-      sentStatuses,
-      onRecordsChanged: () => {
-        recordsChanged = true;
-      },
-    });
-    scan = current;
-    hostQuestions = await listQuestions(relayDir);
-    setMessageStates((await listMessages(relayDir)).map((state) => ({ container_id: HOST_CONTAINER_ID, ...state })), (state) => state.container_id === HOST_CONTAINER_ID);
-    draining = await carryOver(previous, current.convs, records, current.noRelayPaths);
-    pendingStatuses = [...current.statuses, ...containerStatuses()];
-    if (recordsChanged) await persist();
-    for (const item of current.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
-    rewatch(current);
-    return current;
+/** 次に送るものを選ぶのに使う、今の様子 */
+function buildView({ areas, base, chunks, link, notices, socket, updates }: Run): SendView {
+  const { muted, status } = base;
+  const quiet = muted || status.paused;
+  const connected = socket.connected();
+  return {
+    lastRequestAtMs: link.lastRequestAtMs,
+    lastRequestKind: link.lastRequestKind,
+    lastHeartbeatAtMs: link.lastHeartbeatAtMs,
+    blockedUntilMs: link.blockedUntilMs,
+    backoffs: link.backoffs,
+    chunksBlockedUntilMs: link.chunksBlockedUntilMs,
+    paused: quiet,
+    wsConnected: connected,
+    wsRetryAtMs: quiet ? null : socket.retryAtMs(),
+    hasPending: chunks.approxPending(),
+    roundRemaining: chunks.roundRemaining(),
+    wakePending: link.wakePending,
+    unreported: notices.unreported() || areas.some((area) => area.unreported?.() === true),
+    intervalMs: connected ? link.intervalMs : Math.min(link.intervalMs, DISCONNECTED_INTERVAL_MS),
+    lastRoundAtMs: link.lastRoundAtMs,
+    ...Object.assign({}, ...(status.paused ? [] : areas.map((area) => area.due?.()))) as DueFlags,
+    runtimeUpdateDue: updates.due(),
   };
+}
 
-  /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
-  const approxPending = (): boolean => {
-    if (pendingStatuses.length > 0) return true;
-    return allConvs().some((conv) => {
-      const slot = slotOf(conv);
-      if (deferredKeys.has(slot)) return true;
-      const rec = conv.record;
-      if (conv.path === null) return rec.sent_offset > 0;
-      if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
-      return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
-    });
-  };
+/** 一時停止を読み直す。止めたら WebSocket を閉じ、再開したらつなぎ直す */
+async function checkPause({ areas, pauses, socket }: Run): Promise<void> {
+  const changed = await pauses.check();
+  if (changed === "resumed") socket.resume();
+  if (changed !== "paused") return;
+  socket.close();
+  for (const area of areas) area.pausing?.();
+}
 
-  const allQuestions = (): (QuestionState & { container_id: string })[] => [...hostQuestions.map((q) => ({ container_id: HOST_CONTAINER_ID, ...q })), ...containerQuestions];
-  const openQuestions = (containerId: string, sessionId: string): string[] =>
-    allQuestions()
-      .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
-      .map((q) => q.question_id)
-      .slice(-OPEN_QUESTIONS_MAX);
-  /** その会話が `ndf ask` で出し、回答を待っている質問があるか。要対応に数える */
-  const asksWaiting = (containerId: string, sessionId: string): boolean =>
-    placeApprovals?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker === sessionId)) === true;
-  const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
-  const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
-  const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
-  /** 終わりの hook が来ないまま、プロセスが無くなった会話か。同じプロセスは戻らないので、一度確かめたら確かめ直さない */
-  const isGone = (notice: SessionNotice): boolean =>
-    notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
-  /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
-  const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice.containerId, notice.sessionId), titleOf(notice)]);
-  const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
+/** 1 回分の選び方。待つなら待ち、送るなら送る。止めるときは終了コードを返す */
+async function turn(run: Run): Promise<number | undefined> {
+  const { areas, base, dev, inputs, link, polls, saveSnapshot, socket, steps, storage } = run;
+  const { dir, now, waker } = base;
+  await checkPause(run);
+  const turnedAt = now();
+  const moved = run.clockMoved(turnedAt);
+  if (moved !== null) {
+    base.logger.info("clock_jumped", { moved_ms: moved });
+    // コンテナには何もしない（コンテナは OS と一緒に止まって戻る）
+    socket.clockJumped(turnedAt);
+    link.clockJumped(moved);
+    if (moved < 0) for (const area of areas) area.clockBack?.();
+  }
+  storage.tick();
+  await dev.readInput();
+  for (const area of areas) area.poll?.(now());
+  await saveSnapshot();
+  await inputs.deliver();
 
-  /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
-  const checkProcesses = async (places: readonly HeartbeatPlace[]): Promise<void> => {
-    aliveProcesses.clear();
-    const startOf = deps.processStart ?? ((pid: number) => processStart(pid));
-    const notices = reportedAll().filter((notice) => !isGone(notice));
-    const readStarts = async (containerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | null> => {
-      if (containerId === HOST_CONTAINER_ID) {
-        const starts = await Promise.all(pids.map(async (pid) => [pid, await startOf(pid).catch(() => undefined)] as const));
-        return new Map(starts.flatMap(([pid, started]) => (started === undefined ? [] : [[pid, started]])));
-      }
-      const place = places.find((p) => p.container_id === containerId);
-      const dockerId = containerScan?.containers.find((c) => c.container_id === containerId)?.docker_container_id;
-      // どの Docker のコンテナか分からなければ、止まったかも確かめられない
-      if (place === undefined || dockerId === undefined) return null;
-      return place.state === "running" ? await containerProcesses(collector, dockerId, pids) : new Map(pids.map((pid) => [pid, null]));
-    };
-    await Promise.all(
-      [...new Set(notices.map((notice) => notice.containerId))].map(async (containerId) => {
-        const here = notices.flatMap((notice) => (notice.containerId === containerId && notice.process !== undefined ? [{ key: processKeyOf(notice), process: notice.process }] : []));
-        if (here.length === 0) return;
-        const starts = await readStarts(containerId, here.map((item) => item.process.pid));
-        for (const { key, process: { pid, started } } of here) {
-          const now = starts?.get(pid);
-          if (now !== undefined) (now === started ? aliveProcesses : goneProcesses).add(key);
-        }
-      }),
-    );
-  };
-  /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
-  const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
-    if (notice.process === undefined) return undefined;
-    if (isGone(notice)) return { kind: "ended", at };
-    if (!aliveProcesses.has(processKeyOf(notice))) {
-      const last = reported.get(noticeKey(notice))?.session.state;
-      return last?.kind === "ended" ? undefined : last;
-    }
-    if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice.containerId, notice.sessionId)) return { kind: "asking", at };
-    return { kind: notice.working === true ? "working" : "waiting", at };
-  };
-  /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
-  const vanished = (): ReportedSession[] => {
-    const current = new Set(reportedAll().map(noticeKey));
-    const rejected = [...(scan?.rejected ?? []), ...(containerScan?.rejected ?? [])].filter((item) => item.scope === "session");
-    return [...reported.values()].filter(({ session: { container_id, session_id } }) => {
-      if (current.has(keyOf(container_id, session_id)) || (container_id === HOST_CONTAINER_ID ? scan : containerScan) === null) return false;
-      // 開発コンテナの読めないセッションファイルは、どの会話のものか分からない
-      return !rejected.some((item) => item.containerId === container_id && (item.sessionId === session_id || (item.sessionId === "" && item.reason === "unreadable")));
-    });
-  };
-  /** 終わったことを、もう 1 度だけ知らせる会話 */
-  const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended");
-  const inputPlan = (): { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] } => {
-    const knows = (containerId: string): boolean => containerId === HOST_CONTAINER_ID || collectedOk;
-    const answers = planAnswers(inputs, allQuestions(), knows);
-    const messages = planMessages(inputs, messageStates, knows);
-    return { results: [...answers.results, ...messages.results], answers: answers.place, messages: messages.place };
-  };
-  const putAnswerAt = async (input: AnswerInput, answer: Parameters<typeof putAnswer>[3]): Promise<boolean> => {
-    if (input.container_id !== HOST_CONTAINER_ID) return await answerOnce(collector, input, answer);
-    await putAnswer(relayDir, input.session_id, input.question_id, answer);
-    return true;
-  };
-  const putMessageAt = async (input: MachineInput, message: SessionMessage | null): Promise<boolean> => {
-    const { container_id, session_id } = input;
-    const state = container_id === HOST_CONTAINER_ID ? await putMessage(relayDir, session_id, message) : await messageOnce(collector, input, message);
-    if (state === null) return false;
-    setMessageStates([{ container_id, ...state }], (known) => known.container_id === container_id && known.session_id === session_id);
-    return true;
-  };
-  /** claimed を記した答えと文を、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
-  const placeInputs = async (): Promise<void> => {
-    const plan = inputPlan();
-    for (const input of plan.messages) {
-      // この 1 行の形は、画面も会話ログから読み分ける（packages/contracts/src/hook-notice.ts の SCREEN_MARK）
-      const from = `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
-      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
-    }
-    for (const input of plan.answers) {
-      if (placedInputs.has(input.input_id)) continue;
-      if (await putAnswerAt(input, { input_id: input.input_id, answers: input.answers })) placedInputs.add(input.input_id);
-      else log("answer_not_placed", { session_id: input.session_id });
-    }
-  };
+  const at = now();
+  const times = (await readSendTimes(dir)) ?? [];
+  const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
+  const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
+  let decision = nextSend(buildView(run), at);
+  if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
+  if (decision.kind === "wait") {
+    // オーガナイザーの返しは、コンテナの中のコマンドが待っているので、その間隔でも起きて見に行く
+    await waker.wait(Math.max(Math.min(decision.atMs - at, polls.nextAtMs() - at, WAIT_CAP_MS), 0));
+    return undefined;
+  }
+  if (decision.kind === "connect") {
+    link.lastRequestAtMs = at;
+    link.lastRequestKind = "connect";
+    socket.connect();
+    return undefined;
+  }
+  return (await steps[decision.kind]?.())?.exit;
+}
 
-  /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
-  const buildView = (at: number, quiet: boolean): SendView => {
-    const connected = socket.handle?.connected() === true;
-    const unreported =
-      runsChanged() ||
-      (!paused && changedQueues().length > 0) ||
-      waitingNow() !== sentWaiting ||
-      endedSessions().length > 0 ||
-      reportedAll().some(isUnreported);
-    return {
-      lastRequestAtMs,
-      lastRequestKind,
-      lastHeartbeatAtMs,
-      blockedUntilMs,
-      chunksBlockedUntilMs,
-      paused: quiet,
-      wsConnected: connected,
-      wsRetryAtMs: socketUrlKnown && !quiet ? wsRetryAtMs : null,
-      hasPending: approxPending(),
-      roundRemaining,
-      wakePending,
-      unreported,
-      inputsDue,
-      resultsDue: inputPlan().results.length > 0,
-      // 会話を送らない設定（muted）でも、答えは渡す
-      answersDue: !paused && answersDue,
-      answerResultsDue: !paused && answerRunner.results().length > 0,
-      sessionInstructionsDue: !paused && sessionInstructionsDue,
-      sessionReportsDue: !paused && sessionContainers.reports().length > 0,
-      authLoginsDue: !paused && authLoginsDue,
-      authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
-      approvalDue: !paused && nextApproval() !== null,
-      intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
-      lastRoundAtMs,
-    };
-  };
+/** 想定の外の失敗で止まらない。種類だけを出して、少し待つ */
+async function noteError({ base: { log, now, waker }, link }: Run, error: unknown): Promise<void> {
+  if (error instanceof SigningError) {
+    // 端末キーで署名できない。ほかの想定外の失敗と分け、保管庫と理由（秘密を含まない標準エラーの先頭）を記録と状態の写しに残す（#1129）
+    link.signingFailed = { at: new Date(now()).toISOString(), key_storage: error.keyStorage, detail: error.detail };
+    log("run_error", { reason: "signing_failed", key_storage: error.keyStorage, detail: error.detail });
+  } else {
+    log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+  }
+  await waker.wait(REQUEST_SPACING_MS);
+}
 
-  /** 応答の値（間隔・WebSocket の URL）を取り込む。2xx の後 */
-  const afterOk = async (): Promise<void> => {
-    const state = await readState(dir);
-    if (state?.request_interval_seconds !== undefined) intervalMs = state.request_interval_seconds * 1000;
-    if (state?.socket_url !== undefined && state.socket_url !== "") {
-      socketUrlKnown = true;
-      if (wsRetryAtMs === null && !muted) wsRetryAtMs = now();
-    }
-    if (wsNeedsHttp) {
-      wsNeedsHttp = false;
-      wsRetryAtMs = now();
-    }
-    retryDelayMs = REQUEST_SPACING_MS;
-    lastOkAtMs = now();
-  };
-
-  type Step = { exit: number } | { exit?: undefined };
-
-  /** 送れなかった結果を扱う。止めるときは終了コードを返す */
-  const handleFailure = (result: Exclude<SendResult, { kind: "ok" }>): Step => {
-    const at = now();
-    switch (result.kind) {
-      case "outdated":
-        stopReason = "outdated";
-        log("runtime_outdated", { min_version: result.outdated });
-        io.err("nd ランタイムを更新してください");
-        return { exit: 4 };
-      case "stopped":
-        stopReason = result.reason;
-        log("stopped", { reason: result.reason, status: result.status });
-        io.err(result.reason === "clock_skew" ? "PC の時計を合わせてください" : "画面で登録し直してください");
-        return { exit: result.exitCode };
-      case "limited": {
-        const until = at + result.retryAfterSeconds * 1000;
-        if (result.limited === "request_limit") blockedUntilMs = Math.max(blockedUntilMs, until);
-        else chunksBlockedUntilMs = Math.max(chunksBlockedUntilMs, until);
-        limited = { kind: result.limited, untilMs: until };
-        log("limited", { reason: result.limited, retry_after: result.retryAfterSeconds });
-        return {};
-      }
-      case "retry":
-      case "rejected": {
-        // つながらない・5xx・拒み: 送信済みのオフセットを進めず、間隔を倍にして 60 秒まで延ばす
-        retryDelayMs = Math.min(retryDelayMs * 2, RETRY_MAX_MS);
-        blockedUntilMs = Math.max(blockedUntilMs, at + retryDelayMs);
-        log("send_failed", { reason: result.kind === "retry" ? result.reason : String(result.status) });
-        return {};
-      }
-    }
-  };
-
-  /**
-   * ハートビートの `places`（開発コンテナの置き場）。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
-   * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
-   */
-  const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
-    // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
-    if (muted || paused || !collectedOk || containerScan === null) return undefined;
-    const states = await dockerContainerStates(collector);
-    if (states === null) return undefined;
-    const at = now();
-    const places = containerScan.containers.slice(0, PLACES_MAX).map((container): HeartbeatPlace => {
-      const previous = placeSeen.get(container.container_id);
-      const docker = container.docker_container_id;
-      const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
-      const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
-      // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
-      const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;
-      placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
-      return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
-    });
-    lastPlaces = places;
-    return places;
-  };
-
-  const heartbeatBody = (current: HostScan, places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
-    const readAt = new Date(now()).toISOString();
-    const names = new Map((containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
-    // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
-    const quiet = muted || paused;
-    const ended = endedSessions().map(({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({ ...session, state: { kind: "ended", at: readAt } }));
-    // プロセスの無くなった会話はファイルが残り続けるので、終わったと知らせた後は載せない
-    const listed = reportedAll().filter((notice) => !isGone(notice) || isUnreported(notice));
-    const present = listed.map((notice): HeartbeatSession => {
-      const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
-      const containerName = names.get(noticeKey(notice));
-      const state = sessionStateOf(notice, readAt);
-      const title = titleOf(notice);
-      return {
-        container_id: notice.containerId,
-        ...(containerName === undefined ? {} : { container_name: containerName }),
-        session_id: notice.sessionId,
-        name: notice.name,
-        ...(title === null ? {} : { title }),
-        role: notice.role,
-        started_at: notice.startedAt,
-        ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
-        ...(questions.length === 0 ? {} : { open_questions: questions }),
-        ...(state === undefined ? {} : { state }),
-      };
-    });
-    const sessions = quiet ? [] : [...ended, ...present].slice(0, SESSIONS_MAX);
-    const statuses = quiet ? [] : pendingStatuses.slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
-    const rejected = [...current.rejected, ...(containerScan?.rejected ?? [])];
-    return heartbeatRequest.parse({
-      sessions,
-      ...(places === undefined ? {} : { places }),
-      ...(statuses.length > 0 ? { statuses } : {}),
-      ...(quiet || ndfRuns === null || !runsChanged() ? {} : { runs: ndfRuns.runs }),
-      // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
-      ...(paused || placeApprovals === null ? {} : { approvals_waiting: waitingPlaces(placeApprovals) }),
-      paused,
-      collector: collectorState,
-      no_organizer: current.noOrganizer && (containerScan?.noOrganizer ?? true),
-      rejected_sessions: rejected.filter((item) => item.scope === "session").length,
-      key_storage: initial.key_storage,
-      ...(unverified ? { reports: ["response_unverified"] } : {}),
-    });
-  };
-
-  /**
-   * チャンクの回の頭に 1 回だけ呼ぶ。収集コンテナへ `collect` の `docker exec` を 1 回打ち、開発コンテナの増えた分を会話ログの記録に結びつける。
-   * 使えない回は開発コンテナの分の位置を進めず（増えた分を持たない）、ホストの分だけを送る
-   */
-  const collectRound = async (): Promise<void> => {
-    const previousConvs = [...containerDraining, ...(containerScan?.convs ?? [])];
-    const cursors: Cursor[] = [...new Set(previousConvs.map((conv) => conv.record))]
-      .sort((a, b) => a.last_sent_at - b.last_sent_at)
-      .map((rec) => ({ container_id: rec.container_id, path: rec.path, device: rec.dev, inode: rec.ino, offset: rec.sent_offset }));
-    const logPaths = [
-      ...[...new Set([...records, ...previousConvs.map((conv) => conv.record)])].map((r) => ({ container_id: r.container_id, path: r.path })),
-      ...pausedRanges.flatMap((range) => (range.paths ?? []).map((path) => ({ container_id: range.container_id, path }))),
-    ];
-    const probed = new Map(
-      logPaths.filter((r) => r.container_id !== HOST_CONTAINER_ID && needsProbe(rangeKeyOf(r.container_id, r.path))).map((r) => [r.path, r.container_id]),
-    );
-    // 大きさだけを見る行は本文を返さず量の上限に当たらないので、先に並べる
-    const changedSince = pendingResumes.length === 0 ? undefined : Math.floor(Math.min(...pendingResumes.map((r) => r.paused_at)));
-    const result = await collectOnce(collector, [...[...probed].map(([path, containerId]) => sizeCursor(containerId, path)), ...cursors], undefined, changedSince);
-    containerProbes = new Map();
-    containerChanged = new Map("unavailable" in result ? [] : (result.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
-    if ("unavailable" in result) {
-      collectorState = result.unavailable;
-      collectedOk = false;
-      for (const conv of previousConvs) conv.fetched = null;
-      if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
-    } else {
-      collectorState = "running";
-      collectedOk = true;
-      containerQuestions = result.questions ?? [];
-      setMessageStates(result.messages ?? [], (state) => state.container_id !== HOST_CONTAINER_ID);
-      const { probes, reads } = splitProbes(result.reads);
-      for (const path of probed.keys()) containerProbes.set(path, probes.get(path) ?? { kind: "unreadable" });
-      containerScan = scanContainers({ ...result, reads }, {
-        records,
-        onRecordsChanged: () => {
-          recordsChanged = true;
-        },
-      });
-      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）
-      containerDraining = carryOverContainers(previousConvs, containerScan.convs, records, reads, containerScan.noRelayPaths);
-      if (recordsChanged) await persist();
-      for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
-      pendingStatuses = [...(scan?.statuses ?? []), ...containerStatuses()];
-    }
-    // 1 日に 1 回、消したコンテナのディレクトリを片付ける
-    const sweepRef = Math.max(lastSweptAtMs ?? Number.NEGATIVE_INFINITY, lastSweepTriedAtMs ?? Number.NEGATIVE_INFINITY);
-    if (collectorState === "running" && now() - sweepRef >= SWEEP_EVERY_MS) {
-      lastSweepTriedAtMs = now();
-      const removed = await sweepOnce(collector, now(), null);
-      if (removed !== null) {
-        lastSweptAtMs = now();
-        const sweptAt = lastSweptAtMs;
-        await updateState(dir, (state) => ({ ...state, last_sweep_at: sweptAt }));
-        if (removed.length > 0) log("containers_swept", { count: removed.length });
-      }
-    }
-  };
-
-  /** その置き場に、送らない範囲へ変換し終えていない再開の記録が残るか（残る間は、その置き場のチャンクと status を送らない） */
-  const blockedPlace = (containerId: string): boolean => pendingResumes.some((r) => !r.converted.includes(containerId));
-
-  /** 同じ会話ログ（置き場とファイル名の組）の記録。まだ記録に入れていない仮の記録（開発コンテナの写しの照合の間）も含める */
-  const recordsOf = (key: RangeKey): TranscriptRecord[] =>
-    [...new Set([...records, ...allConvs().map((conv) => conv.record)])].filter((r) => sameLog(rangeKeyOf(r.container_id, r.path), key));
-
-  /** 大きさを見る要のある会話ログか（再開の記録をまだ変換していない置き場・終わりの決まっていない範囲・後片付けの回の範囲） */
-  const needsProbe = (key: RangeKey): boolean =>
-    blockedPlace(key.container_id) || pausedRanges.some((range) => sameLog(range, key) && (range.end === null || rangesPruneDue()));
-
-  /** 範囲の会話ログのパスごとの今の大きさ。開発コンテナのパスのうち、この回に見ていないものがあれば null（次の回に見る） */
-  const probeLog = async (key: RangeKey & { paths?: string[] | undefined }): Promise<Map<string, LogProbe> | null> => {
-    const probes = new Map<string, LogProbe>();
-    for (const path of new Set([...recordsOf(key).map((r) => r.path), ...(key.paths ?? [])])) {
-      const probe = key.container_id === HOST_CONTAINER_ID ? await probeHostLog(path) : containerProbes.get(path);
-      if (probe === undefined) return null;
-      probes.set(path, probe);
-    }
-    return probes;
-  };
-
-  /**
-   * 終わりの決まっていない範囲の終わりを決め、後片付けの回には、会話ログの無くなった範囲を消す。開発コンテナの範囲は、collect で読めた回だけ扱う。
-   * 終わりを決められない範囲は残し、その会話ログだけを、次に決められる回まで送らない
-   */
-  const settleRanges = async (): Promise<void> => {
-    if (pausedRanges.length === 0) return;
-    const places = new Set((containerScan?.containers ?? []).map((c) => c.container_id));
-    const prune = rangesPruneDue();
-    let next: PausedRange[] = [];
-    for (const range of pausedRanges) {
-      const onHost = range.container_id === HOST_CONTAINER_ID;
-      if (!onHost && !collectedOk) {
-        next.push(range);
-        continue;
-      }
-      // コンテナのディレクトリごと片付いた
-      if (!onHost && !places.has(range.container_id)) continue;
-      const probes = range.end === null || prune ? await probeLog(range) : null;
-      if (probes === null) next.push(range);
-      else if (range.end === null) next = addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
-      else if (![...probes.values()].every((probe) => probe.kind === "missing")) next.push(range);
-    }
-    if (prune && (collectedOk || collectorState === "not_used")) lastRangePruneAtMs = now();
-    if (JSON.stringify(next) === JSON.stringify(pausedRanges)) return;
-    pausedRanges = next;
-    await persist();
-  };
-
-  /**
-   * 再開の記録を、置き場ごとに送らない範囲（`paused_ranges`）へ変換する。チャンクの回の頭（読み直しと collect の後）に呼ぶ。
-   * 再開より前に起動したセッションと、すでに終わったセッションの会話ログは、送信済みのオフセットから後ろを、終わりの決まっていない範囲として
-   * `state.json` に書き終えてから、記録の `converted` に置き場を足す。範囲の終わりは `settleRanges` が今の大きさで決める。
-   * 止めている間に始まって終わり、一度も見つけられなかった会話ログは、置き場の会話ログの一覧から、止めた後に書かれ再開の前からあるものを探し、
-   * 今の大きさまでを送らない範囲にする。
-   * ホストとすべての開発コンテナを終えた記録は消す。開発コンテナは、この回に collect で読めた置き場だけを変換する
-   */
-  const convertPauses = async (): Promise<void> => {
-    if (pendingResumes.length === 0) return;
-    const containers = collectedOk ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
-    // 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）ならホストだけ。
-    // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
-    const hostOnly = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => r.container_id === HOST_CONTAINER_ID);
-    const allPlaces = collectedOk ? [HOST_CONTAINER_ID, ...containers] : hostOnly ? [HOST_CONTAINER_ID] : null;
-    const ready = [HOST_CONTAINER_ID, ...containers.filter((place) => containerChanged.has(place))].filter((place) => blockedPlace(place));
-    if (ready.length === 0) return;
-    const startedAt = new Map(allConvs().map((conv) => [conv.record, Date.parse(conv.notice.startedAt)]));
-    /** 再開の後に起動したセッションの記録は、それだけでは送らない範囲を作らない（終わったセッションの起動の時刻は分からないので作る側に倒す） */
-    const startedLater = (rec: TranscriptRecord): boolean => {
-      const started = startedAt.get(rec);
-      return started !== undefined && pendingResumes.every((r) => r.converted.includes(rec.container_id) || started >= (r.resumed_at ?? Number.POSITIVE_INFINITY));
-    };
-    const hit = [...new Set([...records, ...startedAt.keys()])].filter((rec) => ready.includes(rec.container_id) && !startedLater(rec));
-    for (const rec of hit) {
-      const key = rangeKeyOf(rec.container_id, rec.path);
-      pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(recordsOf(key)), end: null });
-    }
-    for (const place of ready) {
-      const pauses = pendingResumes.filter((r) => !r.converted.includes(place));
-      const changed =
-        place === HOST_CONTAINER_ID
-          ? await listChangedLogs(await hostProjectsRoots(io.home, (await readState(dir))?.extra_config_dirs ?? []), Math.min(...pauses.map((r) => r.paused_at)))
-          : (containerChanged.get(place) ?? []);
-      for (const log of changed) {
-        if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
-        const key = rangeKeyOf(place, log.path);
-        const known = recordsOf(key);
-        const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
-        pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(known), end: log.size, ...paths });
-      }
-    }
-    await persist();
-    const targets = new Set(pendingResumes.map((r) => r.paused_at));
-    try {
-      const next = await updatePauseLog(dir, (records) =>
-        records.flatMap((r) => {
-          // ロックの中で読み直した並びのうち、変換したその記録だけを変え、ほかはそのまま残す
-          if (!targets.has(r.paused_at) || r.resumed_at === undefined) return [r];
-          const converted = [...new Set([...r.converted, ...ready])];
-          return allPlaces !== null && allPlaces.every((place) => converted.includes(place)) ? [] : [{ ...r, converted }];
-        }),
-      );
-      pendingResumes = next.filter((r) => r.resumed_at !== undefined);
-    } catch {
-      // 記録が残るので、その置き場は送らないまま、次の回に続きを変換する
-      log("pause_log_locked");
-    }
-  };
-
-  const markStatusesSent = (sent: readonly ChangedStatus[]): void => {
-    if (sent.length === 0) return;
-    sentStatuses = [
-      ...sentStatuses.filter((r) => !sent.some((s) => s.containerId === r.container_id && s.sessionId === r.session_id)),
-      ...sent.map((s) => ({ container_id: s.containerId, session_id: s.sessionId, sha256: s.sha256 })),
-    ];
-    pendingStatuses = pendingStatuses.filter((s) => !sent.includes(s));
-  };
-
-  const doHeartbeat = async (): Promise<Step> => {
-    const current = await refresh();
-    const places = await heartbeatPlaces();
-    if (!muted && !paused) await checkProcesses(places ?? []);
-    const containers = paused ? undefined : await sessionContainers.state();
-    if (containers?.state === "ready") {
-      ndfAuths.refresh();
-      // 登録が済んで Docker を使えると分かったら、セッションと認証が待たずに済むよう、イメージを裏で用意する（#691）
-      sessionContainers.prepareImage();
-    }
-    const queues = paused ? [] : changedQueues();
-    const body = { ...heartbeatBody(current, places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }) };
-    const sentAt = now();
-    lastRequestAtMs = sentAt;
-    lastRequestKind = "heartbeat";
-    wakePending = false;
-    const result = await sendSigned("heartbeats/create", body, ctx);
-    if (result.kind !== "ok") return handleFailure(result);
-    lastHeartbeatAtMs = sentAt;
-    if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない
-    for (const { session } of vanished()) if (session.state?.kind === "ended") reported.delete(keyOf(session.container_id, session.session_id));
-    const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
-    for (const session of body.sessions) {
-      const key = keyOf(session.container_id, session.session_id);
-      const notice = notices.get(key);
-      if (notice === undefined) reported.delete(key);
-      else reported.set(key, { session, signature: signatureOf(notice) });
-    }
-    const response = heartbeatResponse.safeParse(result.body).data;
-    if (response?.has_inputs === true) inputsDue = true;
-    if (response?.has_approval_answers === true) answersDue = true;
-    if (response?.has_session_instructions === true) sessionInstructionsDue = true;
-    if (response?.has_auth_logins === true) authLoginsDue = true;
-    if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
-    if (response !== undefined) {
-      wantedApprovals = response.approvals_wanted ?? [];
-      if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
-    }
-    markStatusesSent(pendingStatuses.slice(0, body.statuses?.length ?? 0));
-    if (body.runs !== undefined) sentRuns = JSON.stringify(body.runs);
-    for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
-    await persist();
-    await afterOk();
-    return {};
-  };
-
-  /** 画面からの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
-  const doInputs = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "inputs";
-    inputsDue = false;
-    const result = await sendSigned("local_inputs/list", { messages: true }, ctx);
-    const response = result.kind === "ok" ? inputsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
-      inputsDue = failed.kind !== "rejected";
-      return handleFailure(failed);
-    }
-    inputs = response.data.inputs;
-    ownerName = response.data.owner_name ?? null;
-    await afterOk();
-    return {};
-  };
-
-  /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、確定した入力と、もう渡せない入力は片付ける */
-  const doResults = async (): Promise<Step> => {
-    const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "results";
-    const result = await sendSigned("local_input_results/create", { results }, ctx);
-    const response = result.kind === "ok" ? inputResultsResponse.safeParse(result.body) : null;
-    if (response?.success !== true || response.data.results.length !== results.length) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      if (failed.kind === "rejected") inputs = [];
-      return handleFailure(failed);
-    }
-    const ended = new Set<string>();
-    for (const [index, { input_id, state }] of results.entries()) {
-      if ((state === "claimed" || state === "pending") && response.data.results[index] === "recorded") inputs = inputs.map((i) => (i.input_id === input_id ? { ...i, state } : i));
-      else ended.add(input_id);
-    }
-    const closed = inputs.filter((i) => ended.has(i.input_id));
-    inputs = inputs.filter((i) => !ended.has(i.input_id));
-    for (const input of closed) {
-      placedInputs.delete(input.input_id);
-      const { question_id } = input;
-      if (question_id === null) {
-        await putMessageAt(input, null);
-        // サーバーは会話の文を 1 つずつ返すので、待っている次の文を受け取りに行く
-        inputsDue = true;
-        continue;
-      }
-      // 同じ問いに、結果をまだ返していない入力が残る間は、その判断に使うファイルを消さない
-      if (!inputs.some((i) => i.container_id === input.container_id && i.session_id === input.session_id && i.question_id === question_id)) await putAnswerAt({ ...input, question_id }, null);
-    }
-    if (closed.length > 0) dirty = true;
-    await afterOk();
-    return {};
-  };
-
-  /** 求められた承認資料を 1 件送る。受けたか拒まれたら、次のハートビートの応答が求めるまで送らない */
-  const doApproval = async (): Promise<Step> => {
-    const request = nextApproval();
-    if (request === null) return {};
-    lastRequestAtMs = now();
-    lastRequestKind = "approval";
-    const result = await sendSigned("approvals/create", request, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
-  };
-
-  /** 承認への答えを受け取り、裏で渡し始める */
-  const doAnswers = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "answers";
-    answersDue = false;
-    const result = await sendSigned("approval_answers/list", {}, ctx);
-    const response = result.kind === "ok" ? approvalAnswersResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      // 読めない応答と拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
-      answersDue = result.kind !== "ok" && result.kind !== "rejected";
-      return handleFailure(failed);
-    }
-    answerRunner.accept(response.data.answers);
-    await afterOk();
-    return {};
-  };
-
-  /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
-  const doAnswerResults = async (): Promise<Step> => {
-    const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "answer_results";
-    const result = await sendSigned("approval_answer_results/create", { results }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : approvalAnswerResultsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") answerRunner.sent(results);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
-  };
-
-  /** セッションのコンテナの指示を受け取り、裏で処理を始める */
-  const doSessionInstructions = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "session_instructions";
-    sessionInstructionsDue = false;
-    const result = await sendSigned("session_instructions/list", { teams: true }, ctx);
-    const response = result.kind === "ok" ? sessionInstructionsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      // 答えと同じく、読めない応答と拒まれた要求は繰り返さない
-      sessionInstructionsDue = result.kind !== "ok" && result.kind !== "rejected";
-      return handleFailure(failed);
-    }
-    sessionContainers.accept(response.data.instructions, response.data.enabled_team_ids ?? []);
-    await afterOk();
-    return {};
-  };
-
-  /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
-  const doSessionReports = async (): Promise<Step> => {
-    const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    lastRequestAtMs = now();
-    lastRequestKind = "session_reports";
-    const result = await sendSigned("session_reports/create", { reports }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : sessionReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") sessionContainers.sent(reports);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
-  };
-
-  /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
-  const doAuthLogins = async (): Promise<Step> => {
-    lastRequestAtMs = now();
-    lastRequestKind = "auth_logins";
-    authLoginsDue = false;
-    const result = await sendSigned("auth_logins/list", { removals: true }, ctx);
-    const response = result.kind === "ok" ? authLoginsResponse.safeParse(result.body) : null;
-    if (response?.success !== true) {
-      const failed: Exclude<SendResult, { kind: "ok" }> = result.kind === "ok" ? { kind: "retry", reason: "response_invalid" } : result;
-      authLoginsDue = result.kind !== "ok" && result.kind !== "rejected";
-      return handleFailure(failed);
-    }
-    ndfAuths.accept(response.data.logins, response.data.cancelled);
-    await afterOk();
-    return {};
-  };
-
-  /** NDF の認証の知らせと状態を送る。閉じたと返った知らせ（期限切れ・取り消し）も片付ける */
-  const doAuthReports = async (): Promise<Step> => {
-    const reports = ndfAuths.reports().slice(0, NDF_AUTHS_MAX);
-    const statuses = ndfAuths.statuses();
-    lastRequestAtMs = now();
-    lastRequestKind = "auth_reports";
-    const result = await sendSigned("auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, ctx);
-    const failed: Exclude<SendResult, { kind: "ok" }> | null = result.kind !== "ok" ? result : authReportsResponse.safeParse(result.body).success ? null : { kind: "retry", reason: "response_invalid" };
-    if (failed === null || failed.kind === "rejected") ndfAuths.sent(reports, statuses);
-    if (failed !== null) return handleFailure(failed);
-    await afterOk();
-    return {};
-  };
-
-  const STEPS = {
-    heartbeat: () => doHeartbeat(),
-    chunk: () => doChunkStep(),
-    inputs: doInputs,
-    results: doResults,
-    approval: doApproval,
-    answers: doAnswers,
-    answer_results: doAnswerResults,
-    session_instructions: doSessionInstructions,
-    session_reports: doSessionReports,
-    auth_logins: doAuthLogins,
-    auth_reports: doAuthReports,
-  };
-
-  const doChunkStep = async (): Promise<Step> => {
-    const continuing = lastRequestKind === "chunk" && roundRemaining;
-    if (!continuing) {
-      // 新しい回の頭: 会話ログとセッションファイルと status を読み直し、この回で送る会話を決める
-      lastRoundAtMs = now();
-      wakePending = false;
-      await refresh();
-      await collectRound();
-      await convertPauses();
-      await settleRanges();
-      roundTargets = new Map(allConvs().map((conv) => [slotOf(conv), conv.size]));
-    }
-    if (scan === null) return {};
-    const at = now();
-    const items: PendingItem[] = [];
-    // pickBatch は手元の会話ごとに最初のチャンクを選ぶので、前の会話ログ（draining）の残りが新しい会話ログより先に送られる
-    for (const conv of allConvs()) {
-      const slot = slotOf(conv);
-      if (continuing && !roundTargets.has(slot)) continue;
-      if (blockedPlace(conv.containerId)) continue;
-      const item = await readPending(conv, deferredKeys.has(slot), at, pausedRanges);
-      if (item === null) {
-        stalledSize.set(slot, conv.size);
-        roundTargets.delete(slot);
-        // 終わった会話ログの、改行の無い末尾は待たない
-        draining = draining.filter((d) => d !== conv);
-      } else {
-        stalledSize.delete(slot);
-        items.push(item);
-      }
-    }
-    const openStatuses = pendingStatuses.filter((s) => !blockedPlace(s.containerId));
-    const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
-    // storage_limit の待ちの間はチャンクを送らない（変わった status はハートビートに載せる）
-    const chunks = at < chunksBlockedUntilMs ? [] : batch.chunks;
-    const statuses = at < chunksBlockedUntilMs ? [] : batch.statuses;
-    if (chunks.length === 0 && statuses.length === 0) {
-      roundRemaining = false;
-      return {};
-    }
-    const readAt = new Date(at).toISOString();
-    const parsed = chunkRequest.safeParse({
-      chunks: chunks.map(toChunkItem),
-      ...(statuses.length > 0 ? { statuses: statuses.map((s) => ({ ...s.item, read_at: readAt })) } : {}),
-    });
-    if (!parsed.success) {
-      log("request_invalid", { reason: "chunk_request" });
-      roundRemaining = false;
-      return {};
-    }
-    lastRequestAtMs = at;
-    lastRequestKind = "chunk";
-    wakePending = false;
-    const result = await sendSigned("local_messages/create", parsed.data, ctx);
-    if (result.kind !== "ok") {
-      roundRemaining = false;
-      return handleFailure(result);
-    }
-    const response = chunkResponse.safeParse(result.body);
-    if (!response.success || response.data.results.length !== chunks.length) {
-      log("response_invalid", { reason: "chunk_response" });
-      return handleFailure({ kind: "retry", reason: "response_invalid" });
-    }
-    deferredKeys.clear();
-    for (const [index, item] of chunks.entries()) {
-      const outcome = response.data.results[index];
-      if (outcome === undefined) continue;
-      const slot = slotOf(item.conv);
-      if (await applyOutcome(item, outcome, now())) deferredKeys.add(slot);
-      else if (outcome.result === "stored" || outcome.result === "duplicate") {
-        const head = roundTargets.get(slot) ?? 0;
-        if (item.kind === "gap" ? item.conv.size === 0 || item.conv.path === null : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
-      }
-    }
-    markStatusesSent(statuses);
-    await persist();
-    await afterOk();
-    roundRemaining = roundTargets.size > 0 || deferredKeys.size > 0 || pendingStatuses.length > 0;
-    return {};
-  };
-
-  /** 一時停止の印と記録を読み直す。止めたら WebSocket を閉じ、再開したらつなぎ直す */
-  const checkPause = async (): Promise<void> => {
-    let records: PauseRecord[] | null;
-    try {
-      records = await readPauseLog(dir);
-    } catch {
-      log("pause_log_unreadable");
-      records = null;
-    }
-    // 読めない記録は、止めている側に倒す（どの置き場も送らない）
-    const nowPaused = records === null || (await isPaused(dir, records));
-    pendingResumes = records === null ? [{ paused_at: 0, converted: [] }] : records.filter((r) => r.resumed_at !== undefined);
-    if (nowPaused && !paused) {
-      socket.handle?.close();
-      socket.handle = null;
-      logger.info("paused");
-    } else if (!nowPaused && paused) {
-      if (socketUrlKnown && !muted) wsRetryAtMs = now();
-      dirty = true;
-      logger.info("resumed");
-    }
-    paused = nowPaused;
-  };
-
-  const snapshotSessions = (): SnapshotSession[] => {
-    const names = new Map((containerScan?.containers ?? []).map((c) => [c.container_id, c.container_name ?? undefined]));
-    const nameOf = (containerId: string): { container_name?: string } => {
-      const name = names.get(containerId);
-      return name === undefined || name === null ? {} : { container_name: name };
-    };
-    const hasStatus = (containerId: string, sessionId: string): boolean =>
-      sentStatuses.some((r) => r.container_id === containerId && r.session_id === sessionId) || pendingStatuses.some((s) => s.containerId === containerId && s.sessionId === sessionId);
-    const sending = reportedAll().map((n): SnapshotSession => ({
-      container_id: n.containerId,
-      ...nameOf(n.containerId),
-      session_id: n.sessionId,
-      name: n.name,
-      role: n.role,
-      state: "sending",
-      has_status: hasStatus(n.containerId, n.sessionId),
-      transcript_path: n.transcriptPath,
-    }));
-    const quiet = [...(scan?.quiet ?? []), ...(containerScan?.quiet ?? [])].map((n): SnapshotSession => ({
-      container_id: n.containerId,
-      ...nameOf(n.containerId),
-      session_id: n.sessionId,
-      name: n.name,
-      role: n.role,
-      state: "no_relay",
-    }));
-    const rejected = [...(scan?.rejected ?? []), ...(containerScan?.rejected ?? [])]
-      .filter((item) => item.scope === "session")
-      .map((item): SnapshotSession => ({ container_id: item.containerId, ...nameOf(item.containerId), session_id: item.sessionId, state: "rejected", reason: item.reason }));
-    return [...sending, ...quiet, ...rejected].slice(0, SNAPSHOT_SESSIONS_MAX);
-  };
-
-  /** 手元の状態の写し（`runtime-status.json`）。会話の中身・token・proof・サーバーの nonce を持たない */
-  const snapshot = (stopped?: RuntimeSnapshot["stopped"]): RuntimeSnapshot => {
-    const at = now();
-    const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
-    return {
-      version: deps.version,
-      pid: process.pid,
-      started_at: startedAtIso,
-      paused,
-      limited: limited !== null && limited.untilMs > at ? { kind: limited.kind, until: new Date(limited.untilMs).toISOString() } : null,
-      last_request_at: iso(lastRequestAtMs),
-      last_ok_at: iso(lastOkAtMs),
-      sessions: snapshotSessions(),
-      collector: collectorState,
-      containers: lastPlaces.map((p): SnapshotContainer => ({
-        container_id: p.container_id,
-        ...(p.container_name === null || p.container_name === undefined ? {} : { container_name: p.container_name }),
-        state: p.state,
-        changed_at: new Date(placeSeen.get(p.container_id)?.changedAt ?? now()).toISOString(),
-      })),
-      run_repos: ndfRuns?.repos ?? [],
-      log_dir: join(dir, LOG_DIR),
-      log_error: logger.failed(),
-      ...(stopped === undefined ? {} : { stopped }),
-    };
-  };
-  const saveSnapshot = async (stopped?: RuntimeSnapshot["stopped"]): Promise<void> => {
-    try {
-      await writeRuntimeStatus(dir, snapshot(stopped));
-    } catch (error) {
-      log("status_write_failed", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
-    }
-  };
-
-  // ---- 繰り返し ----
+/** 止める合図か、止める応答を受けるまで繰り返す。終了コードを返す */
+async function repeat(run: Run, startup: "too_old" | "current", updatable: boolean): Promise<number> {
+  const { areas, base, heartbeat, link, runtimeContainer, saveSnapshot, socket, stops, storage, updater } = run;
+  const { dir, logger, signal, waker } = base;
+  const stopWatching = watchFiles([join(dir, PAUSED_FILE), join(dir, PAUSE_LOG_FILE)], () => waker.wake());
+  storage.watchPower();
   let exitCode = 0;
   try {
-    for (;;) {
-      if (signal?.aborted === true) break;
+    if (startup === "too_old") {
+      link.stopReason = "outdated";
+      exitCode = await updater.awaitUpdate(0);
+      return exitCode;
+    }
+    while (signal?.aborted !== true) {
       try {
-        await checkPause();
-        pollRuns(now());
-        if (dirty) await refresh();
-        if (!muted && !paused) await pollTitles();
-        await saveSnapshot();
-        if (!muted && !paused) await placeInputs();
-        const at = now();
-        const times = (await readSendTimes(dir)) ?? [];
-        const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
-        const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
-        let decision = nextSend(buildView(at, muted || paused), at);
-        if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
-
-        if (decision.kind === "wait") {
-          await waker.wait(Math.max(Math.min(decision.atMs - at, runsPollAtMs - at, WAIT_CAP_MS), 0));
-          continue;
-        }
-        if (decision.kind === "connect") {
-          lastRequestAtMs = at;
-          lastRequestKind = "connect";
-          startConnect();
-          continue;
-        }
-        const step = await STEPS[decision.kind]();
-        if (step.exit !== undefined) {
-          exitCode = step.exit;
+        const exit = await turn(run);
+        if (exit !== undefined) {
+          exitCode = exit;
           break;
         }
       } catch (error) {
-        // 想定の外の失敗（共有ディレクトリ・会話ログの読み取り）で止まらない。種類だけを出して、少し待つ
-        log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
-        dirty = true;
-        await waker.wait(REQUEST_SPACING_MS);
+        await noteError(run, error);
       }
     }
+    // 最小の版より古い。終わらずに、新しい版を入れるのを待つ
+    if (exitCode === EXIT_OUTDATED && updatable) {
+      socket.close();
+      exitCode = await updater.awaitUpdate(EXIT_OUTDATED);
+    }
   } finally {
-    socket.handle?.close();
-    watcher.stop?.();
-    await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
-    logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
+    socket.close();
+    for (const area of areas) area.close?.();
+    runtimeContainer.close();
+    stopWatching();
+    const saysGoodbye = storage.watchesPower() && signal?.aborted === true;
+    storage.close();
+    // OS の終了では、セッションを止める間（始めてある）に送る。止め終えてからでは、SIGKILL に間に合わないことがある
+    if (saysGoodbye) await heartbeat.sayGoodbye();
+    await stops.settled();
+    const reason = exitCode === 0 ? "signal" : link.stopReason;
+    await saveSnapshot({ reason, exit_code: exitCode });
+    logger.info("run_stopped", { reason, exit_code: exitCode });
   }
   return exitCode;
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { type RowCodec, RowCodecError, readRow, repairIdentity, rowCodec, rowReplaceOf, type Stored, writeRow } from "../src/row-codec.ts";
+import { type RowCodec, RowCodecError, readRow, repairIdentity, rowCodec, rowReplaceOf, sameValue, type Stored, writeRow } from "../src/row-codec.ts";
 import { uuid } from "../src/rows/common.ts";
 import { ROW_CODECS, TABLES } from "../src/tables.ts";
 import { id, ROW_CASES } from "./fixtures/rows.ts";
@@ -654,9 +654,12 @@ describe("repairIdentity（旧形式の補い）", () => {
 });
 
 describe("表の行の種類の RowCodec", () => {
-  it("どの行の種類も版 1 だけを読み書きする（今の行はどれも版 1）", () => {
+  // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
+  const RAISING = ["local_input", "secret_value"];
+
+  it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {
-      for (const row of spec.rows) {
+      for (const row of spec.rows.filter((r) => !RAISING.includes(r.name))) {
         expect(row.codec.latest.version).toBe(1);
         expect(row.codec.previous).toBeNull();
         expect(row.codec.writeVersion).toBe(1);
@@ -664,6 +667,44 @@ describe("表の行の種類の RowCodec", () => {
         expect(ROW_CODECS[row.name]).toBe(row.codec);
       }
     }
+  });
+
+  it("secret_value: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く。包んだ暗号文だけを版 2 の書き手が書く（#1505）", () => {
+    const codec = ROW_CODECS["secret_value"]!;
+    expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
+  });
+
+  it("local_input: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く（画像を添える #1045 の 1 回目の反映）", () => {
+    const codec = ROW_CODECS["local_input"]!;
+    expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
+  });
+
+  it("local_input: 版 2 の書き手が書いた画像つきの行を読み、画像を持たない版 1 の書き手は画像つきの行を書かない", () => {
+    const codec = ROW_CODECS["local_input"]!;
+    const sample = ROW_CASES["local_input"]!.sample as Record<string, unknown>;
+    const images = [{ image_id: id("img", 1), type: "image/png", bytes: 2_000_000, sha256: "a".repeat(64) }];
+    const stored = { ...writeRow(codec, codec.latest.schema.parse(sample)), schema_version: 2, question_id: null, images };
+    const read = readRow(codec, stored);
+    expect(read.ok && read.row["images"]).toEqual(images);
+    if (!read.ok) throw new Error("読めない");
+    expect(() => writeRow(codec, read.row)).toThrow(expect.objectContaining({ code: "value_lost" }));
+  });
+
+  it("local_input: 画像は 5 枚・1 枚 5 MB・合計 20 MB・PNG と JPEG と GIF と WebP までを受ける", () => {
+    const schema = ROW_CODECS["local_input"]!.latest.schema;
+    const sample = { ...(ROW_CASES["local_input"]!.sample as Record<string, unknown>), question_id: null };
+    const MB = 1024 * 1024;
+    const image = (n: number, over: Record<string, unknown> = {}) => ({ image_id: id("img", n), type: "image/webp", bytes: 4 * MB, sha256: "b".repeat(64), ...over });
+    const accepts = (images: unknown[]) => schema.safeParse({ ...sample, images }).success;
+    expect(accepts([1, 2, 3, 4, 5].map((n) => image(n)))).toBe(true);
+    expect(accepts([1, 2, 3, 4].map((n) => image(n, { bytes: 5 * MB })))).toBe(true);
+    expect(accepts(["image/png", "image/jpeg", "image/gif"].map((type, n) => image(n, { type })))).toBe(true);
+    expect(accepts([1, 2, 3, 4, 5, 6].map((n) => image(n, { bytes: MB })))).toBe(false);
+    expect(accepts([image(1, { bytes: 5 * MB + 1 })])).toBe(false);
+    expect(accepts([1, 2, 3, 4, 5].map((n) => image(n, { bytes: 4 * MB + 1 })))).toBe(false);
+    expect(accepts([image(1, { type: "image/heic" })])).toBe(false);
+    expect(accepts([image(1, { type: "image/svg+xml" })])).toBe(false);
+    expect(accepts([])).toBe(false);
   });
 
   const storedOfWritten = (written: Record<string, unknown>) => ({
@@ -687,9 +728,9 @@ describe("表の行の種類の RowCodec", () => {
 
   // U3b で version を新しく足した行の種類（行の書き手の設計の決定 2。委任の使った時刻の行は U3b で足した種類）
   const NEW_VERSION = ["login", "login_subject", "login_link", "idempotency", "answer", "delegation_used"];
-  // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計、手元のマシンと手元の会話は #399 の詳細設計。
+  // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計、手元のマシンと手元の会話は #399 の詳細設計、相談の差分は #819。
   // 手元のマシンの行は teams から db-local へ移した新しい形で、移行も無い）
-  const AFTER_U3B = ["login_delete", "machine", "machine_count", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states", "github_flow", "github_installation", "approval_ref", "approval_material", "open_approval"];
+  const AFTER_U3B = ["login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "session_carry", "receiving_key", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "answered_digest", "allowed_domain", "local_browser", "secret", "secret_value", "secret_name", "secret_deleted", "global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner"];
   const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit" && !AFTER_U3B.includes(name));
 
   it.each(AFTER_U3B)("%s: U3b より後に足した行の種類は旧形式の補いを持たない", (name) => {
@@ -786,5 +827,39 @@ describe("rowCodec の narrow（版を上げる子の手順の 4a・3b）", () =
     expect(() => rowCodec({ latest: { version: 2, schema: v2t }, previous, writeVersion: 2, downgradable: false, narrow: narrowTags, keyOf })).toThrow(/narrow があれば downgradable/);
     expect(() => rowCodec({ latest: { version: 1, schema: v1 }, writeVersion: 1, narrow: (r: V1) => r, keyOf })).toThrow(RowCodecError);
     expect(() => rowCodec({ latest: { version: 2, schema: v2t }, previous, writeVersion: 2, narrow: 1 as unknown as (r: V2t) => V2t, keyOf })).toThrow(RowCodecError);
+  });
+});
+
+// NOTE: 現状固定（#1350 で sameValue を種類ごとの比べに分ける前に、種類ごとの結果を固定する）
+describe("sameValue", () => {
+  it.each([
+    ["同じ数", 1, 1, true],
+    ["NaN 同士", Number.NaN, Number.NaN, true],
+    ["違う数", 1, 2, false],
+    ["null と空のオブジェクト", null, {}, false],
+    ["文字列とオブジェクト", "a", { a: 1 }, false],
+    ["要素の同じ集合", new Set(["a", "b"]), new Set(["b", "a"]), true],
+    ["中身の同じバイナリを持つ集合", new Set([new Uint8Array([1])]), new Set([new Uint8Array([1])]), true],
+    ["要素の違う集合", new Set(["a"]), new Set(["b"]), false],
+    ["大きさの違う集合", new Set(["a"]), new Set(["a", "b"]), false],
+    ["集合と配列", new Set(["a"]), ["a"], false],
+    ["配列と集合", ["a"], new Set(["a"]), false],
+    ["同じ Map", new Map([["k", { v: 1 }]]), new Map([["k", { v: 1 }]]), true],
+    ["値の違う Map", new Map([["k", 1]]), new Map([["k", 2]]), false],
+    ["キーの違う Map", new Map([["k", 1]]), new Map([["j", 1]]), false],
+    ["Map とオブジェクト", new Map([["k", 1]]), { k: 1 }, false],
+    ["中身の同じ型付きの配列と ArrayBuffer", new Uint8Array([1, 2]), new Uint8Array([1, 2]).buffer, true],
+    ["中身の違うバイナリ", new Uint8Array([1, 2]), new Uint8Array([1, 3]), false],
+    ["長さの違うバイナリ", new Uint8Array([1]), new Uint8Array([1, 2]), false],
+    ["バイナリと配列", new Uint8Array([1]), [1], false],
+    ["同じ配列", [1, { a: [2] }], [1, { a: [2] }], true],
+    ["長さの違う配列", [1], [1, 2], false],
+    ["配列とオブジェクト", [1], { 0: 1 }, false],
+    ["undefined の列を無い列と同じに見る", { a: 1, b: undefined }, { a: 1 }, true],
+    ["値の違う列", { a: 1 }, { a: 2 }, false],
+    ["列の違うオブジェクト", { a: 1 }, { b: 1 }, false],
+  ])("%s", (_, a, b, same) => {
+    expect(sameValue(a, b)).toBe(same);
+    expect(sameValue(b, a)).toBe(same);
   });
 });

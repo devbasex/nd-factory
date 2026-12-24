@@ -2,7 +2,7 @@ import { ID_KINDS, idOf, type IdKind } from "@nd-factory/contracts/ids";
 import { parse, v4, v7 } from "uuid";
 import type { Clock } from "./clock.ts";
 
-// ID は <種類の頭>_<UUIDv7>。画面でも動くよう node: の組み込みを読まず、乱数は uuid の乱数だけから取る（決定 6）
+// ID は <種類の頭>_<UUIDv7>。フロントでも動くよう node: の組み込みを読まず、乱数は uuid の乱数だけから取る（決定 6）
 
 export type Id<K extends IdKind = IdKind> = `${K}_${string}`;
 
@@ -43,19 +43,29 @@ export function newIdempotencyKey(clock: Clock): string {
   return v7({ msecs: clock.epochMs() });
 }
 
+// 設定の控えを書いたサーバーの ID。リポジトリに残るので、作った時刻の入らない UUIDv4 にする
+export function newBackupServerId(): string {
+  return v4();
+}
+
+// 表の移しの 1 回の起動の ID（migrate_id）。運用者が渡すものと同じ UUIDv4 にする
+export function newMigrateId(): string {
+  return v4();
+}
+
 // PKCE の code_verifier（RFC 7636）。32 バイトの乱数を base64url（43 字）にする。乱数は ID と同じく uuid の v4 だけから取る
 export function newCodeVerifier(): string {
   const bytes = [...parse(v4()), ...parse(v4())];
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-// 登録の token の秘密の部分（32 バイトの乱数の base64url、43 字）。画面でも動くよう node: の組み込みを読まず、Web の乱数を使う
+// 登録の token の秘密の部分（32 バイトの乱数の base64url、43 字）。フロントでも動くよう node: の組み込みを読まず、Web の乱数を使う
 export function newTokenSecret(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-// 画面に出し、人が打つ 6 桁の確認コード（コマンド 1 つの登録）。偏りが出ないよう、10^6 の倍数に収まる値だけを使う
+// フロントに出し、人が打つ 6 桁の確認コード（コマンド 1 つの登録）。偏りが出ないよう、10^6 の倍数に収まる値だけを使う
 export function newConfirmCode(): string {
   const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
   for (;;) {

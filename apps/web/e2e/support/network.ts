@@ -1,20 +1,22 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, type Request, type Route } from "@playwright/test";
 
-// 利用者プールの認可と token、API、画面の設定の値をブラウザーのネットワークの手前で差し替える。
+// 利用者プールの認可と token、API、フロントの設定の値をブラウザーのネットワークの手前で差し替える。
 // 製品のコードは本物の URL を /config.json から読むだけで、試験のための分岐を持たない
 
-const AUTH = "https://acme-test.auth.example.com";
-const API = "https://api.example.com";
+export const AUTH = "https://acme-test.auth.example.com";
+export const API = "https://api.example.com";
 export const CLIENT_ID = "example-app-client";
 const SUB = "example-user-sub";
 export const USER_ID = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 export const CREATED_AT = "2026-01-02T03:04:05.000Z";
 
-const SELF = {
+export const SELF = {
   user_id: USER_ID,
   display_name: "acme",
   locale: "ja",
+  conversation_language: "ja",
+  color_theme: "standard",
   time_zone: "Asia/Tokyo",
   created_at: CREATED_AT,
   logins: [
@@ -30,10 +32,10 @@ const SELF = {
   version: 1,
 };
 
-/** サインインの画面を開き、Google を選ぶ。戻りの完了は呼んだ側が画面の表示で待つ */
+/** サインインのページを開き、Google を選ぶ。戻りの完了は呼んだ側がフロントの表示で待つ */
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await page.locator('[data-state="signin"]').getByRole("button", { name: "Google でサインイン" }).click();
+  await page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click();
 }
 
 /** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */
@@ -73,7 +75,7 @@ function fakeJwt(claims: Record<string, unknown>): string {
   return `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url(claims)}.c2lnbmF0dXJl`;
 }
 
-type Recorder = { authorize: URL[]; token: Request[]; api: Request[]; other: string[] };
+type Recorder = { authorize: URL[]; token: Request[]; api: Request[]; logout: URL[]; other: string[] };
 
 export type StubOptions = {
   loginReady: boolean;
@@ -81,7 +83,7 @@ export type StubOptions = {
   // API が順に返す状態コード。尽きた後は 200
   apiStatus?: number[];
   configStatus?: number;
-  // 画面を独自のドメインへ移した設置の設定の値（origin_moved）にする
+  // フロントを独自のドメインへ移した設置の設定の値（origin_moved）にする
   originMoved?: boolean;
   tokenStatus?: number;
   // 起動の 2 つの操作のほかも、生成した見本（packages/contracts）で答える
@@ -109,7 +111,7 @@ async function sampleOf(op: string, request: Request): Promise<unknown[] | null>
 
 export async function stubNetwork(page: Page, opts: StubOptions): Promise<Recorder> {
   const apiStatus = [...(opts.apiStatus ?? [])];
-  const rec: Recorder = { authorize: [], token: [], api: [], other: [] };
+  const rec: Recorder = { authorize: [], token: [], api: [], logout: [], other: [] };
   const wait = () => new Promise((resolve) => setTimeout(resolve, opts.delayMs ?? 0));
 
   await page.route("**/config.json", (route) =>
@@ -136,6 +138,12 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
         contentType: "text/html",
         body: `<script>location.replace(${JSON.stringify(back.toString())})</script>`,
       });
+    }
+
+    // ブラウザーセッションを消した体で、logout_uri へ戻す
+    if (url.pathname === "/logout") {
+      rec.logout.push(url);
+      return route.fulfill({ status: 302, headers: { location: url.searchParams.get("logout_uri") ?? "/" } });
     }
 
     if (url.pathname === "/oauth2/token") {
@@ -186,4 +194,19 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
   });
 
   return rec;
+}
+
+/** サインアウトの終わり（refresh token の取り消しと、黙ったサインインが「サインインしていない」と答えること）を、利用者プールの偽物に足す */
+export async function fakeSignout(page: Page): Promise<void> {
+  await page.route(`${AUTH}/**`, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/oauth2/revoke") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": route.request().headers()["origin"] ?? "*" } });
+    if (url.pathname === "/oauth2/authorize" && url.searchParams.get("prompt") === "none") {
+      const back = new URL(url.searchParams.get("redirect_uri") ?? "/");
+      back.searchParams.set("error", "login_required");
+      back.searchParams.set("state", url.searchParams.get("state") ?? "");
+      return route.fulfill({ status: 302, headers: { location: back.toString() } });
+    }
+    return route.fallback();
+  });
 }

@@ -1,3 +1,4 @@
+import { dateVersion } from "@nd-factory/contracts/version";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, machineCodec, machineCountCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -51,7 +52,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
   for (const userId of [OWNER, OTHER]) {
     table.seed("users", { pk: `COGNITO#${subOf(userId)}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: subOf(userId), user_id: userId, bound_auth_time: BOUND_AT });
   }
-  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, apiUrl: API_URL, responseChain: null, ...over };
+  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, release: null, apiUrl: API_URL, responseChain: null, ...over };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers(machineDeps),
@@ -63,7 +64,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
       transferTargetOf: async () => null,
       isHumanOnlyItem: async () => false,
     },
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, lane: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
     db: table.db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
@@ -496,6 +497,12 @@ describe("machineView", () => {
     expect(view({ runtime_version: "0.10.0" }, NOW, { ...LIMITS, minRuntimeVersion: "0.9.9" }).runtime_outdated).toBe(false);
   });
 
+  it("nd ランタイムがクラウドの 1 時間の証明を受け取れると知らせたマシンだけを cloud_tokens にする", () => {
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["cloud_tokens"] }).cloud_tokens).toBe(true);
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["consultation"] }).cloud_tokens).toBe(false);
+    expect(view({ runtime_version: "0.13.0" }).cloud_tokens).toBe(false);
+  });
+
   it("まだ版を送っていないマシン（登録待ち）は runtime_outdated にしない", () => {
     expect(view({ state: "pending", runtime_version: undefined, last_heartbeat_at: undefined }).runtime_outdated).toBe(false);
   });
@@ -508,19 +515,36 @@ describe("machineView", () => {
       { container_id: "dev-2", container_name: "dev-2", state: "running", last_seen_at: "2026-12-11T03:00:00.000Z", removed_at: null },
     ]);
   });
+
+  // 現状固定: 行の任意の列が無いときの既定（null・false）と、列があるときにそのまま写すことを固定する（リファクタリング #1264 の前の出力）
+  it("任意の列が無い行は null と false で埋め、ある行はその値を写す", () => {
+    const noUpdate = { available_version: null, supported: false, auto: true, state: null };
+    expect(view({ state: "pending", last_heartbeat_at: undefined, suspend_reason: "owner_reported" })).toEqual({
+      machine_id: id("mch", 1), name: "acme-pc-1", state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, suspended_reason: null, runtime_version: null, clock_skew_seconds: null,
+      paused: false, runtime_outdated: false, min_runtime_version: "0.1.0", cloud_tokens: false, handoff: false, quota_state: "none", stored_bytes_30d: 0, max_stored_bytes: LIMITS.maxStoredBytes, places: [],
+      enabled_team_ids: null, containers: null, free_memory_bytes: null, storage: null, reserve_missing: false, offline_reason: null, node_switch_problem: null, storage_alert: null, storage_silence: null, storage_unmeasured: false, docker_settings_blocked: false, container_concurrency: null, machine_concurrency: null, dev_container_input: false, input_images: false, response_unverified_at: null, runtime_update: noUpdate,
+    });
+    const full = view({ state: "suspended", suspend_reason: "owner_reported", key_storage: "tpm", collector_state: "running", runtime_version: "0.2.0", clock_skew_seconds: 3, paused: true, enabled_team_ids: [id("team", 1)], containers: "ready", free_memory_bytes: 4096, storage_unmeasured: true, docker_settings_blocked: true, container_concurrency: 2, machine_concurrency: 3, dev_container_input: true, response_unverified_at: "2026-12-10T00:00:00.000Z" });
+    expect(full).toEqual({
+      machine_id: id("mch", 1), name: "acme-pc-1", state: "suspended", last_heartbeat_at: new Date(NOW - 60_000).toISOString(), key_storage: "tpm", collector_state: "running", suspended_reason: "owner_reported", runtime_version: "0.2.0", clock_skew_seconds: 3,
+      paused: true, runtime_outdated: false, min_runtime_version: "0.1.0", cloud_tokens: false, handoff: false, quota_state: "none", stored_bytes_30d: 0, max_stored_bytes: LIMITS.maxStoredBytes, places: [],
+      enabled_team_ids: [id("team", 1)], containers: "ready", free_memory_bytes: 4096, storage: null, reserve_missing: false, offline_reason: null, node_switch_problem: null, storage_alert: null, storage_silence: null, storage_unmeasured: true, docker_settings_blocked: true, container_concurrency: 2, machine_concurrency: 3, dev_container_input: true, input_images: false, response_unverified_at: "2026-12-10T00:00:00.000Z", runtime_update: noUpdate,
+    });
+    expect(view({ response_unverified_at: "2026-12-01T00:00:00.000Z" }).response_unverified_at).toBeNull();
+  });
 });
 
 describe("localLimitsOf", () => {
   it("環境変数が無ければ既定を返す", () => {
-    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.2.0" });
+    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.3.0" });
   });
 
   it("環境変数の値を読む", () => {
-    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.2.0" })).toEqual({
+    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.3.0" })).toEqual({
       maxStoredBytes: 2048,
       maxRequestsPerMinute: 60,
       maxMachinesPerUser: 3,
-      minRuntimeVersion: "0.2.0",
+      minRuntimeVersion: "0.3.0",
     });
   });
 
@@ -552,7 +576,58 @@ describe("compareVersions", () => {
     expect(compareVersions("0.1.0+build.1", "0.1.0")).toBe(0);
   });
 
+  it("日付と時刻のバージョンを、月・日・時が 1 桁でも、年をまたいでも、新しい順に比べ、0.x のすべてより新しい", () => {
+    const minute = (iso: string): number => Date.parse(iso) / 60_000;
+    const times = ["2027-01-01T00:00+09:00", "2027-01-01T00:03+09:00", "2027-01-05T09:03+09:00", "2027-01-05T10:00+09:00", "2027-01-12T09:03+09:00", "2027-10-01T00:00+09:00", "2027-12-31T23:59+09:00", "2028-01-01T00:00+09:00"];
+    const versions = ["0.13.3", "0.999.999", dateVersion(minute("2026-12-16T22:30+09:00")), ...times.map((iso) => dateVersion(minute(iso)))];
+    for (const [i, version] of versions.entries()) if (i > 0) expect(compareVersions(version, versions[i - 1]!), version).toBe(1);
+  });
+
   it("semver として読めない版は null", () => {
     for (const bad of ["1.0", "", "1.0.0.0", "01.0.0"]) expect(compareVersions(bad, "1.0.0")).toBeNull();
+  });
+});
+
+describe("machine_storage_alerts.acknowledge（#1763）", () => {
+  const ALERT = { level: "stop", notified_at: new Date(NOW - 600_000).toISOString(), acknowledged_at: null, normal_since: null } as const;
+  const acknowledge = (s: Setup, principal: Principal = human(OWNER), n = 1) => dispatch(call("machine_storage_alerts.acknowledge", [{ machine_id: id("mch", n) }], principal), s.deps);
+  const recordsOf = (table: FakeTable) => table.rows("local").filter((row) => String(row["sk"]).startsWith("STORAGE_LOG#"));
+
+  it("持ち主が確認すると、知らせに確認の時刻を書き、だれがどの入口で確認したかを追記の行に残す", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: ALERT }));
+    expect(itemsOf(await acknowledge(s))[0]).toEqual({ ok: true, item: { machine_id: id("mch", 1), acknowledged_at: new Date(NOW).toISOString() } });
+    expect(machineOf(s.table, OWNER, id("mch", 1))?.["storage_alert"]).toEqual({ ...ALERT, acknowledged_at: new Date(NOW).toISOString() });
+    expect(recordsOf(s.table)).toEqual([
+      expect.objectContaining({ pk: `MACHINE#${id("mch", 1)}`, source: "owner", lines: [{ type: "acknowledged", at: new Date(NOW).toISOString(), user_id: OWNER, via: "human", level: "stop", silence: false }] }),
+    ]);
+  });
+
+  it("範囲に自分のマシンを選んだ委任でも確認でき、入口を委任として残す", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: ALERT }));
+    const raw = await acknowledge(s, { kind: "delegation", userId: OWNER, delegationId: DELEGATION, scope: { projectIds: [id("prj", 5)], operations: "run", localMachines: true }, clientName: "acme-agent" });
+    expect(itemsOf(raw)[0], JSON.stringify(raw)).toMatchObject({ ok: true });
+    expect(recordsOf(s.table)[0]?.["lines"]).toEqual([expect.objectContaining({ via: "delegation" })]);
+  });
+
+  it("確認済みなら書かずに前の時刻を返し、知らせが無ければ state_mismatch、ほかの人のマシンは not_found", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: { ...ALERT, acknowledged_at: "2026-12-11T02:00:00.000Z" } }));
+    seedMachine(s.table, machineRowOf(OWNER, 2));
+    seedMachine(s.table, machineRowOf(OTHER, 3, { storage_alert: ALERT }));
+    expect(itemsOf(await acknowledge(s))[0]).toEqual({ ok: true, item: { machine_id: id("mch", 1), acknowledged_at: "2026-12-11T02:00:00.000Z" } });
+    expect(itemsOf(await acknowledge(s, human(OWNER), 2))[0]).toMatchObject({ ok: false, status: 409, reason: "state_mismatch" });
+    expect(itemsOf(await acknowledge(s, human(OWNER), 3))[0]).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    expect(recordsOf(s.table)).toEqual([]);
+  });
+
+  it("途絶えの知らせも、同じ操作で確認する", async () => {
+    const s = setup();
+    const silence = { since: new Date(NOW - 3_600_000).toISOString(), notified_at: new Date(NOW - 2_000_000).toISOString(), ended_at: null, cause: "unknown", acknowledged_at: null } as const;
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_silence: silence }));
+    expect(itemsOf(await acknowledge(s))[0]).toMatchObject({ ok: true });
+    expect(machineOf(s.table, OWNER, id("mch", 1))?.["storage_silence"]).toEqual({ ...silence, acknowledged_at: new Date(NOW).toISOString() });
+    expect(recordsOf(s.table)[0]?.["lines"]).toEqual([expect.objectContaining({ level: null, silence: true })]);
   });
 });

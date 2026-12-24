@@ -49,7 +49,7 @@ function fieldKey(operation: string, field: string, kind: FailureKind): MessageK
 const valueAt = (values: unknown, field: string): unknown =>
   typeof values === "object" && values !== null ? (values as Record<string, unknown>)[field] : undefined;
 
-// 操作の fields で検査する。外れた入力欄ごとに最初の外れのキーを返し、issue の path が入力欄に当たらなければ画面の誤りとして返す。
+// 操作の fields で検査する。外れた入力欄ごとに最初の外れのキーを返し、issue の path が入力欄に当たらなければフロントの誤りとして返す。
 // lookup は操作を引く関数で、既定はスキーマの正本の操作の一覧
 export function checkFields(
   operation: string,
@@ -70,7 +70,7 @@ export function checkFields(
   return { ok: false, errors };
 }
 
-// 検査の結果を、欄ごとの文言にする。外れが無ければ null。画面の誤りは空（どの欄にも文言を出さないが、null ではないので送らない）
+// 検査の結果を、欄ごとの文言にする。外れが無ければ null。フロントの誤りは空（どの欄にも文言を出さないが、null ではないので送らない）
 export function fieldErrorsOf(checked: FieldsCheck): FieldErrors | null {
   if (checked.ok) return null;
   return "errors" in checked ? checked.errors : {};

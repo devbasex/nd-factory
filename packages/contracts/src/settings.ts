@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { UUID_V7_PATTERN } from "./ids.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
+import { environmentKind } from "./values.ts";
 import { vapidPublicKey } from "./web-config.ts";
 
 // 設定のファイルの形の正本。JSON Schema と見本はここから作る（scripts/generate.ts）。
@@ -28,7 +30,7 @@ function networkTail(length: number): string {
 }
 const VPC_CIDR_SHAPE = new RegExp(`^${OCTET}\\.${OCTET}\\.(?:${VPC_PREFIX_LENGTHS.map(networkTail).join("|")})$`);
 const MAX_OPS_EMAILS = 10;
-// GitHub のサインインの仲介の署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
+// 署名の鍵の枠の名前（GitHub のサインインの仲介とクラウドの 1 時間の証明）。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
 const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
@@ -71,23 +73,34 @@ const localSettings = z.strictObject({
     .optional(),
 });
 
-// 署名の鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
+// 署名の鍵の枠（GitHub のサインインの仲介と、クラウドの 1 時間の証明で同じ規則）。
+// 鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
 // 枠の重なりと active_signing_key の所属は JSON Schema に出ず、parseSettings だけが照らす
+const signingKeySlots = {
+  signing_keys: z
+    .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
+    .min(1, "1 個以上にする")
+    .max(2, "2 個までにする")
+    .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
+  active_signing_key: z.string(),
+};
+
+function activeInSlots(g: { signing_keys: string[]; active_signing_key: string }): boolean {
+  return g.signing_keys.includes(g.active_signing_key);
+}
+const ACTIVE_IN_SLOTS = { path: ["active_signing_key"], message: "signing_keys のどれかにする" };
+
 const githubLogin = z
   .strictObject({
     // GitHub の OAuth App の client ID。人が秘密の器へ client secret を入れた後にだけ書く
     client_id: z.string().min(1, "空にできない").optional(),
-    signing_keys: z
-      .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
-      .min(1, "1 個以上にする")
-      .max(2, "2 個までにする")
-      .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
-    active_signing_key: z.string(),
+    ...signingKeySlots,
   })
-  .refine((g) => g.signing_keys.includes(g.active_signing_key), {
-    path: ["active_signing_key"],
-    message: "signing_keys のどれかにする",
-  });
+  .refine(activeInSlots, ACTIVE_IN_SLOTS);
+
+// 利用者のクラウドへ渡す 1 時間の証明（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）の署名の鍵の枠。
+// 無ければ、署名の鍵・発行者の公開の端点の関数と経路を作らない
+const cloudFederation = z.strictObject(signingKeySlots).refine(activeInSlots, ACTIVE_IN_SLOTS);
 
 // リポジトリを読み書きする GitHub App（docs/operations/idp-and-apps.md の「GitHub App」）。
 // 空の {} で秘密の器だけを作り、人が器へ秘密の値を入れた後に app を書く。app が無い間は導入を結べない
@@ -103,21 +116,42 @@ const githubApp = z.strictObject({
 });
 
 // 端末への Web Push（docs/operations/settings.md の「Web Push」）。空の {} で秘密鍵の器だけを作り、人が器へ VAPID の秘密鍵を入れた後に
-// 対の公開鍵を書く。公開鍵が無い間は、画面が端末を通知先に足せない。Slack の通知先は設定が要らない
+// 対の公開鍵を書く。公開鍵が無い間は、フロントが端末を通知先に足せない。Slack の通知先は設定が要らない
 const webPush = z.strictObject({
   public_key: vapidPublicKey.optional(),
 });
 
-// 画面の独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
+// フロントの独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
 // ホストゾーンの ID は Route 53 が付ける Z で始まる英大文字と数字
 const DOMAIN_NAME_SHAPE = /^(?=.{1,64}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const HOSTED_ZONE_ID_SHAPE = /^Z[A-Z0-9]{1,31}$/;
 
 const webDomain = z.strictObject({
-  // 画面を開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
+  // フロントを開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
   name: z.string().regex(DOMAIN_NAME_SHAPE, "小文字のドメイン名（例 nd.example.com）で 64 文字までにする"),
   // name の A と AAAA と、証明書の検証のレコードを作るホストゾーン
   hosted_zone_id: z.string().regex(HOSTED_ZONE_ID_SHAPE, "Route 53 のホストゾーンの ID（Z で始まる英大文字と数字）にする"),
+});
+
+// 確認のロール（docs/nd-factory/detail/pipeline.md の「確認のロール」）を使えるセッション。IAM の ID プロバイダの URL と、
+// 信頼の条件に完全な一致で入る。発行者はクエリと末尾の / を持たない https の URL、sub は <チームの ID>:<プロジェクトの ID>
+const ISSUER_URL_SHAPE = /^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/;
+const FEDERATION_SUBJECT_SHAPE = new RegExp(`^team_${UUID_V7_PATTERN}:prj_${UUID_V7_PATTERN}$`);
+
+// 反映のパイプラインが組み立てたセッションのイメージを置く ECR Public の置き場（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。
+// public.ecr.aws/<登録の別名>/<名前> の形で、PC はここから匿名で取る
+const ECR_PUBLIC_REPOSITORY_SHAPE = /^public\.ecr\.aws\/[a-z0-9][a-z0-9_-]{1,49}\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)*$/;
+
+const sessionImage = z.strictObject({
+  repository: z.string().regex(ECR_PUBLIC_REPOSITORY_SHAPE, "public.ecr.aws/<登録の別名>/<名前> の形にする"),
+});
+
+// Docker Hub の認証情報を入れた Secrets Manager の秘密の名前。CodeBuild の環境変数が : で区切るので、ARN は受けない
+const SECRET_NAME_SHAPE = /^[A-Za-z0-9/_+=.@-]{1,512}$/;
+
+const checkRole = z.strictObject({
+  issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
+  subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
 });
 
 export const settingsSchema = z.strictObject({
@@ -126,8 +160,12 @@ export const settingsSchema = z.strictObject({
     .regex(PREFIX_SHAPE, "小文字の英数字とハイフンで 3〜20 文字にし、ハイフンで始めも終えもしない")
     .regex(PREFIX_NOT_AWS, "aws で始められない"),
   environment: z.string().regex(ENVIRONMENT_SHAPE, "小文字の英数字で 2〜10 文字にする"),
+  // 人の確定の段階を決める 2 つのキー（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。
+  // どちらかが無ければ段階は human。変えられるのは設置を運用する人が設置のコマンドを打つときだけ
+  launch_declared: z.boolean("true か false にする").optional(),
+  environment_kind: environmentKind.optional(),
   login: z.strictObject({
-    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
+    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間はフロントが設定の待ちを示す
     google: z.strictObject({
       client_id: z.string().min(1, "空にできない").optional(),
     }),
@@ -138,13 +176,23 @@ export const settingsSchema = z.strictObject({
   github_app: githubApp.optional(),
   // 無ければ Web Push を使わない
   web_push: webPush.optional(),
-  // 無ければ画面を CloudFront の既定の名前で配る
+  // 無ければフロントを CloudFront の既定の名前で配る
   domain: webDomain.optional(),
+  // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
+  cloud_federation: cloudFederation.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),
       branch: z.string().regex(BRANCH_SHAPE, "英数字と . _ - / だけにする"),
       notify_emails: z.array(email).optional(),
+      // 無ければ確認のロールを作らない。本番の環境には書かない
+      check_role: checkRole.optional(),
+      // 無ければセッションのイメージを置かず、PC が組み立てる
+      session_image: sessionImage.optional(),
+      // 無ければ Docker Hub を認証なしで読む。秘密は username と token の 2 つの値を JSON で持つ
+      dockerhub_secret: z.string().regex(SECRET_NAME_SHAPE, "Secrets Manager の秘密の名前（英数字と / _ + = . @ - で 512 文字まで。ARN でない）にする").optional(),
+      // 配布キーの世代。無ければ 1。上げると次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える（docs/operations/pipeline-approval.md の「配布キーを替える手順と戻し方」）
+      distribution_key_generation: z.number().int("整数にする").min(1, "1 以上にする").optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）

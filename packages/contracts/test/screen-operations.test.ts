@@ -1,20 +1,23 @@
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { documentOf } from "../scripts/docs-fragments.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 
-// 受け入れ条件 26・I14: 画面の文書の画面一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
-// 画面の側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
-const SCREENS_DOC = new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url);
+// 受け入れ条件 26・I14: ルートの文書のページ一覧の表と、スキーマの正本の操作の一覧の対応を、正本の側から照らす。
+// フロントの側の型の絞り（RouteClient<R>）は apps/web/test/route-client.test.ts が見る
+// まとめの文書は次の版上げまで古いことがあるので、断片から読む
+const DOCS = fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url));
 
-// 画面が受け持つ機能（web-routes.md の画面一覧の F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
-// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア）
-// スプリントとレーンと一緒にやめた機能（#632）
-const RETIRED = ["F9", "F10", "F13"];
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F24", "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F38"];
+// フロントが受け持つ機能（web-routes.md のページ一覧の F1〜F20・F27・F28・F30・F31・F33・F34・F35・F38・F39・F40・F43・F44・F46。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
+// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア、F39 は R23 の ndf設定、F40 は R19 の開発コンテナの一覧、F43 は R14 と R24 の ndf-home のリポジトリとテーマと、R2 のミッションモードのテーマの続き、F44 は R9 と R14 のシークレット、F46 は R2 の枠が読むフィーチャートグル、F47 は R26 の SaaS 管理）
+// スプリントとレーンと一緒にやめた機能（#632）と、推論の手段と一緒に廃した F17（#1226）
+const RETIRED = ["F9", "F10", "F13", "F17"];
+// F24（オーガナイザー）は、API を作る #10 までページを持たない
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F38", "F39", "F40", "F43", "F44", "F46", "F47"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };
 
-// 画面一覧の表の行（| R1 `/signin` | 画面 | 機能 | 読む・書く API の操作 | …）を読む
+// ページ一覧の表の行（| R1 `/signin` | ページ | 機能 | 読む・書く API の操作 | …）を読む
 function screenRows(doc: string): ScreenRow[] {
   return [...doc.matchAll(/^\| (R\d+) `[^`]+` \| [^|]+ \| ([^|]+) \| ([^|]+) \|/gm)].map((m) => ({
     route: m[1] ?? "",
@@ -31,18 +34,18 @@ function uncovered(row: ScreenRow): string[] {
   return row.features.filter((f) => !covered.has(f));
 }
 
-const ROWS = screenRows(readFileSync(SCREENS_DOC, "utf8"));
+const ROWS = screenRows(documentOf(DOCS, "detail/web-routes"));
 
-describe("画面一覧の表とスキーマの正本の操作の対応", () => {
-  it("11 本のルートの行を読み、画面が呼ぶ 90 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
-    // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）。R3〜R5 はやめた（#632）。R18 はセットアップ（#630）、R20 はマシンの登録（#668）
-    expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20", "R22"]);
+describe("ページ一覧の表とスキーマの正本の操作の対応", () => {
+  it("15 本のルートの行を読み、フロントが呼ぶ 158 の操作はどれもスキーマの正本の操作の一覧にある（読み込みで落ちない）", () => {
+    // 設定を 3 区分にまとめ、R8・R10〜R13 を R9 へ移した（#621）。R3〜R5 はやめた（#632）。R18 はセットアップ（#630）、R20 はマシンの登録（#668）、R25 は過去のセッション（#991）。R17・R24 にエディターの開閉を足した（#682）。R17 に動いているセッションへシークレットを渡す操作を足した（#1440）。R14 に ndf-home の候補を読む操作を足した（#1595）。R17 に進捗パネルから AI の会話の履歴を読む操作を足した（#1458）。R24 のテーマのページから、書く前の差分と伝える・文書に書くの 3 つの操作を外した（#1596）。R2 に自分に効くフィーチャートグルを読む操作を足した。R17 に GitHub への書き込みの依頼を読む・答える 2 つの操作と、出せなかった行を閉じる操作（#2044）を足した。R17 に設定の案を読む・確定する・元に戻す操作を足した（#1934）。R17 の設定の案のカードに、R9 と同じ GitHub App の導入の 4 つの操作を足した（#1980）。R14 に設定の控えの状態を読む・上書きする 2 つの操作を足した（#2121）。R14 に控えから取り込みの案を作る・取り込みを終える 2 つの操作を足した（#2192）。R26 は SaaS 管理（#1752）
+    expect(ROWS.map((r) => r.route)).toEqual(["R1", "R2", "R6", "R9", "R14", "R16", "R17", "R18", "R19", "R20", "R22", "R23", "R24", "R25", "R26"]);
     const used = new Set(ROWS.flatMap((r) => r.operations));
-    expect(used.size).toBe(90);
+    expect(used.size).toBe(158);
     expect([...used].filter((name) => !FEATURES_BY_NAME.has(name))).toEqual([]);
   });
 
-  it("やめた機能を除く F1〜F20・F24・F27・F28・F30・F31・F33・F34・F35・F38 のそれぞれが、1 つ以上のルートに挙がる", () => {
+  it("やめた機能を除く F1〜F20・F27・F28・F30・F31・F33・F34・F35・F38・F39・F40・F43・F44・F46・F47 のそれぞれが、1 つ以上のルートに挙がる", () => {
     const listed = new Set(ROWS.flatMap((r) => r.features));
     expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
     expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);

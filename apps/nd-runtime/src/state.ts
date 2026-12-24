@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
-import { keyStorage, machineState } from "@nd-factory/contracts/rows/local";
+import { dirname, join } from "node:path";
+import { HOST_CONTAINER_ID, keyStorage, machineState, containerId } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
@@ -32,10 +32,6 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
-/** 会話のために作ったタイトルと、材料にした最後の発言の時刻・最後にモデルを呼んだ時刻（ミリ秒）。作れていなければ `title` は null（`run` が書く） */
-const titleRecordSchema = z.object({ container_id: z.string(), session_id: z.string(), title: z.string().nullable(), asked_at: z.number().nullable(), called_at: z.number() });
-export type TitleRecord = z.infer<typeof titleRecordSchema>;
-
 /** ハートビートで最後に知らせた手元の会話と、そのときの手元の様子（`run` が書く） */
 const reportedSessionSchema = z.object({ session: heartbeatSession, signature: z.string() });
 export type ReportedSession = z.infer<typeof reportedSessionSchema>;
@@ -56,21 +52,34 @@ const pausedRangeSchema = z.looseObject({
 });
 export type PausedRange = z.infer<typeof pausedRangeSchema>;
 
+/** 開発コンテナの会話の表示の選び。やめた後も残し、もう一度始めたときに同じ場所に続ける */
+const devContainerChoiceSchema = z.object({
+  /** 作り直しても同じコンテナとみなす単位（dev-containers.ts の `unitOf`） */
+  unit: z.string(),
+  /** 会話のコンテナの ID。作り直しても変えない */
+  container_id: containerId,
+  shown: z.boolean(),
+  /** 最後に設置した Docker のコンテナの ID と名前。まだなら null */
+  installed: z.object({ docker_container_id: z.string(), name: z.string() }).nullable(),
+});
+export type DevContainerChoice = z.infer<typeof devContainerChoiceSchema>;
+
 const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
   paused_ranges: z.array(pausedRangeSchema).optional(),
   /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
-  titles: z.array(titleRecordSchema).optional().catch(undefined),
-  /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
-  session_titles: z.boolean().optional(),
-  /** `install --config-dir` が足した設定のディレクトリの実パス */
-  extra_config_dirs: z.array(z.string()).default([]),
-  /** `install --run-repo` が足した、`ndf run` の進み具合を読むリポジトリの実パス */
-  run_repos: z.array(z.string()).optional(),
-  /** `install --tool` が足した道具の名前。`install` のたびに場所を探し直す */
-  tools: z.array(z.string()).optional(),
+  /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
+  dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
+  /** フロントで選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
+  dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
+  /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
+  cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
+  /** セッションごとの、最後に受けた指示の世代（`run` が書く。session-generations.ts） */
+  session_generations: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1) })).optional().catch(undefined),
+  /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
+  extra_config_dirs: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */
   api: z.string().optional(),
   machine_id: z.string().optional(),
@@ -97,6 +106,19 @@ const runtimeStateSchema = z.looseObject({
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;
 
+/** 0.2 台までが書いた、PC の会話の記録と `install` の設定と、会話のタイトルをやめる前の版が書いたタイトルとその設定を除く。`run` が起動のときに使う */
+export function withoutHostRecords(state: RuntimeState): RuntimeState {
+  const { extra_config_dirs: _dirs, run_repos: _repos, tools: _tools, transcripts, status_sent, paused_ranges, reported_sessions, titles: _titles, session_titles: _sessionTitles, ...rest } = state;
+  const inContainer = ({ container_id }: { container_id: string }): boolean => container_id !== HOST_CONTAINER_ID;
+  return {
+    ...rest,
+    ...(transcripts === undefined ? {} : { transcripts: transcripts.filter(inContainer) }),
+    ...(status_sent === undefined ? {} : { status_sent: status_sent.filter(inContainer) }),
+    ...(paused_ranges === undefined ? {} : { paused_ranges: paused_ranges.filter(inContainer) }),
+    ...(reported_sessions === undefined ? {} : { reported_sessions: reported_sessions.filter(({ session }) => inContainer(session)) }),
+  };
+}
+
 export const STATE_FILE = "state.json";
 const LOCK_RETRY_MS = 20;
 
@@ -114,13 +136,8 @@ export function stateDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home
 
 /** `state.json` を読む。無いときと、JSON か形が違うときは null を返す */
 export async function readState(dir: string): Promise<RuntimeState | null> {
-  let text: string;
-  try {
-    text = await readFile(join(dir, STATE_FILE), "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  const text = await readTextOrNull(join(dir, STATE_FILE));
+  if (text === null) return null;
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -147,6 +164,17 @@ export async function updateState(dir: string, mutate: (state: RuntimeState) => 
 }
 
 let tmpCounter = 0;
+
+/** 小さな覚え書きを置き換える。ディレクトリが無ければ作り、満杯などで書けなければ偽を返す（覚えるのはメモリだけになる） */
+export async function writeSmall(path: string, content: string): Promise<boolean> {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFileAtomic(path, content, 0o600);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 同じディレクトリの一時ファイルへ書き、名前の変更で入れ替える。読む側は書きかけを見ない */
 export async function writeFileAtomic(path: string, content: string | Uint8Array, mode: number): Promise<void> {
@@ -267,12 +295,7 @@ async function reclaim(lockPath: string, reclaimPath: string, judgedText: string
 }
 
 async function readLockText(path: string): Promise<string | null> {
-  try {
-    return (await readFile(path, "utf8")).trim();
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return (await readTextOrNull(path))?.trim() ?? null;
 }
 
 /** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
@@ -282,7 +305,7 @@ export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolea
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */
-function isProcessAlive(text: string): boolean {
+export function isProcessAlive(text: string): boolean {
   if (!/^\d+$/.test(text)) return false;
   const pid = Number(text);
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -301,4 +324,18 @@ export function sleep(ms: number): Promise<void> {
 
 export function isErrno(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+}
+
+/** ファイルが無い失敗だけを `missing` に替える。ほかの失敗は投げる */
+export async function orMissing<T, M>(work: Promise<T>, missing: M): Promise<T | M> {
+  try {
+    return await work;
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return missing;
+    throw error;
+  }
+}
+
+export async function readTextOrNull(path: string): Promise<string | null> {
+  return await orMissing(readFile(path, "utf8"), null);
 }

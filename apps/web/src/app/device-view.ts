@@ -9,10 +9,10 @@ import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
 import { tagOf } from "../offline/crypto.ts";
-import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
+import { createDirectRecords, type DirectRecordStore, withoutSending } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
-import { createHeldStore, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
+import { createHeldStore, type HeldItem, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
@@ -21,14 +21,14 @@ import { createSendWait } from "../offline/send-wait.ts";
 import { projectIdsOf, type SnapshotKind } from "../offline/snapshot-kinds.ts";
 import { createSync, type Sync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
 
-// 画面と端末のデータをつなぐ。送る列・そろえ方を組み、画面が出す確定待ち・保留の件数・操作の結果を 1 つの値にする
+// フロントと端末のデータをつなぐ。送る列・そろえ方を組み、フロントが出す確定待ち・保留の件数・操作の結果を 1 つの値にする
 
 type Quarantined = Extract<Awaited<ReturnType<typeof unreadableQuarantine>>, object>;
 
 type PendingEntry = { answerTag: string; operation: string; targetId: string; deadline: string };
 
 type ResultEntry = {
-  // 画面の並びの鍵
+  // フロントの並びの鍵
   key: number;
   kind: SendEvent["kind"] | "save-failed" | "check-missing";
   operation: string;
@@ -68,10 +68,12 @@ export type DeviceViewDeps = {
   onAuth: (owner: SessionOwner) => void;
   // このタブの利用者かセッションが替わっていた。起動の照合からやり直す
   onStale: () => void;
-  // 失効の世代。無ければ画面の localStorage
+  // 失効の世代。無ければフロントの localStorage
   generation?: GenerationStore;
   // 保留を端末のデータベースへ保存できないときの、メモリの保留と合図（SyncDeps.holdInMemory）
   holdInMemory?: SyncDeps["holdInMemory"];
+  // 直の送信の記録のロックを引く口。ほかのタブを含め、送っている最中の記録を保留の件数と一覧から除く。無ければ除かない
+  locks?: Pick<LockManager, "query">;
 };
 
 // 写しの読み出しの結果。value は判定を通った写しと、判定に使った失効の世代。held は保留中のプロジェクトの写しか、
@@ -80,14 +82,14 @@ type SnapshotRead =
   | { kind: "value"; value: unknown; receivedAt: number; generation: number }
   | { kind: "none" | "held" | "session" };
 
-// 画面の読み書きが使う端末のデータの入口（#28 の詳細設計の「そろえ方」）
+// フロントの読み書きが使う端末のデータの入口（#28 の詳細設計の「そろえ方」）
 // 会話の項目の取り下げで、端末の写しから項目の ID を引く会話
 type Conversation = { organizerId: string; projectId: string };
 
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
-// 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
-type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done";
+// フロントの状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
+type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks" | "past-sessions" | "feature-flags";
 export const STATE_TARGET = "self";
 
 type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
@@ -100,11 +102,11 @@ export type ScreenDevice = {
   // 送る列に置いた件の答えの ID を返す。保存できなければ null
   press(draft: Draft): Promise<string | null>;
   // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
-  // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、画面は "removed" のときだけ項目を消す
+  // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、フロントは "removed" のときだけ項目を消す
   // reason は利用者が取り下げに添えた理由。送信が始まっていた件では、投稿の成功の後の取り下げに載る
   withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
-  // 画面の状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
-  // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくても画面は続ける
+  // フロントの状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
+  // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくてもフロントは続ける
   remember(kind: ScreenStateKind, value: unknown): Promise<void>;
   // この会話の投稿と取り下げの件が、送る列から無くなるのを待つ。つながっていなければ、つながって送るまで終わらない
   sent(organizerId: string): Promise<void>;
@@ -119,7 +121,7 @@ export type ScreenDevice = {
   takeRejection(targetId: string): string | null;
   // 送る列を読み直すたびと、操作の結果が増えるたびに呼ぶ。pendingOf を引き直す契機
   watch(listener: () => void): () => void;
-  // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にした画面は、これを受けて読み直す
+  // 見られる対象の記録か保留の件数が変わったときだけ呼ぶ。保留の表示にしたフロントは、これを受けて読み直す
   subscribe(listener: () => void): () => void;
 };
 
@@ -152,6 +154,9 @@ export type DeviceView = {
   heldStore: HeldStore;
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
+  // 保留の件の中身。送っている最中の記録を除く。セッションが端末の持ち主に合わなければ空。
+  // 結果の分からない直の送信の確かめ直し（held-recheck.ts）が読み、中身はフロントに出さない
+  heldItems(): Promise<HeldItem[]>;
   stale(): void;
   screen: ScreenDevice;
   /** @internal 起こした回と読み直しが終わるのを待つ */
@@ -173,7 +178,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   // 送った件の対象。結果の知らせは対象の ID を持たないので、読んだ件から引く
   const targets = new Map<string, string>();
 
-  // 保留の表示の画面へ、見られる対象の記録か保留の件数が変わったことを知らせる
+  // 保留の表示のフロントへ、見られる対象の記録か保留の件数が変わったことを知らせる
   const screenListeners = new Set<() => void>();
   const publish = (next: Partial<DeviceSnapshot>) => {
     const prev = state;
@@ -188,6 +193,8 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   const wait = createSendWait({ db });
   const cache = createCacheStore({ db, wallNow, log, notify: () => d.channel.post() });
   const heldStore = createHeldStore({ db, owner });
+  // 送れなかったか結果が分からないままになった保留の件。送っている最中の直の送信の記録は数えず、一覧にも出さない
+  const settledHeld = () => withoutSending(() => heldStore.list(), d.locks);
 
   // このタブが最後に受けた API の Date と、受けた時点
   let lastDate: { ms: number; since: number } | null = null;
@@ -220,7 +227,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     const { items } = await outbox.readBatch();
     const found = await unreadableQuarantine(db, owner.userId, () => owner.fingerprint, owner.flagged);
     const quarantined = typeof found === "string" ? null : found;
-    const held = (await heldStore.count()) + (quarantined?.items.length ?? 0);
+    const held = (await settledHeld()).length + (quarantined?.items.length ?? 0);
     const iv = (await db.get("authz", "authz"))?.iv ?? null;
     // 読んでいる間に替わっていれば、読んだ件を出さない
     if (found === "stale" || !(await sessionMatches(db, owner))) return dropStale();
@@ -412,7 +419,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         if (write !== null) await commitGuarded(guard, write);
       });
     } catch (error) {
-      log.warn("画面の状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
+      log.warn("フロントの状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
     }
   }
 
@@ -436,16 +443,17 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     withdraw,
     dismiss: (key) => publish({ results: state.results.filter((result) => result.key !== key) }),
     heldStore,
-    // 画面へ反映する側は shared の錠で読む。記録はこの錠の間は書き換わらない
+    // フロントへ反映する側は shared の錠で読む。記録はこの錠の間は書き換わらない
     readHeld: () =>
       withAuthzLock("shared", async () => {
         if (!(await sessionMatches(db, owner))) return "stale";
         const keys = await readOwner(db);
         const record = keys === null ? null : await readHeldAuthz(db, keys);
-        const items = await heldStore.list();
+        const items = await settledHeld();
         if (!(await sessionMatches(db, owner))) return "stale";
         return items.map((item) => visibleFieldsOf(item, record));
       }),
+    heldItems: async () => ((await sessionMatches(db, owner)) ? settledHeld() : []),
     stale: () => d.onStale(),
     screen: {
       begin: sync.begin,

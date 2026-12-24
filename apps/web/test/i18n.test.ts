@@ -3,10 +3,9 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
-import en from "../src/i18n/en.json";
-import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo } from "../src/i18n/format.ts";
-import ja from "../src/i18n/ja.json";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
+import { en, ja } from "../src/i18n/messages.generated.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
@@ -15,7 +14,7 @@ function keys(value: unknown, prefix = ""): string[] {
 }
 
 describe("pickLocale", () => {
-  it("自分の設定が最優先", () => {
+  it("アカウントの設定が最優先", () => {
     expect(pickLocale("en", ["ja-JP"])).toBe("en");
   });
   it("ブラウザーの言語を地域を落として引く", () => {
@@ -58,29 +57,59 @@ describe("ja の文言の言葉（#690）", () => {
     expect(keys(ja).flatMap((key) => retiredWordsIn(text(key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
   });
 
+  it("所有PC のコンテナは「ndfコンテナ」と「その他のコンテナ」で出し、英語にも古い名前が残らない（#931）", () => {
+    expect([t("settings.machines.containers"), t("settings.machines.devContainers.title")]).toEqual(["ndfコンテナ", "その他のコンテナ"]);
+    expect([en.settings.machines.containers, en.settings.machines.devContainers.title]).toEqual(["ndf containers", "Other containers"]);
+    expect(JSON.stringify(en)).not.toMatch(/dev containers?\b/i);
+  });
+
+  it("表示のみのコンテナを「ndfコンテナ」と呼ぶ文を、日本語にも英語にも残さない（#956）", () => {
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(ja).filter((text) => text.includes("ndfコンテナ") && text.includes("表示のみ"))).toEqual([]);
+    expect(texts(en).filter((text) => /ndf container/i.test(text) && /view only/i.test(text))).toEqual([]);
+    expect(t("local.session.devContainerReadOnly", { machine: "acme-pc" })).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("errors.reason.local_machine_read_only")).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("settings.machines.devContainers.steps.read")).not.toContain("ndfコンテナ");
+  });
+
+  it("委任は、日本語でも英語でも Personal Access Token の名前で出し、前の名前を残さない（#958）", () => {
+    expect([t("settings.me.delegations"), t("screens.me.delegations.title"), t("screens.me.link.remaining.delegations")]).toEqual(Array(3).fill("Personal Access Token"));
+    expect([t("screens.me.delegations.issue"), t("screens.me.delegations.revokeTitle")]).toEqual(["Personal Access Token を発行", "Personal Access Token を取り消す"]);
+    expect([en.settings.me.delegations, en.screens.me.delegations.title]).toEqual(Array(2).fill("Personal access tokens"));
+    expect(t("screens.audit.items.delegation", { name: "acme", client: "acme-ci" })).toBe("acme の Personal Access Token（acme-ci）");
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(en).filter((text) => /delegat/i.test(text))).toEqual([]);
+  });
+
+  it("「捨てる」を使わず「破棄」で出す（#1066）", () => {
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(ja).filter((text) => text.includes("捨て"))).toEqual([]);
+  });
+
   it("オーナーが決めた名前で出す", () => {
     expect([t("screens.team.roles.owner"), t("settings.team.roles.owner")]).toEqual(["オーナー", "オーナー"]);
     expect([t("screens.projectNew.github.title"), t("settings.team.github"), t("screens.setup.steps.github.title")]).toEqual(["GitHub App 連携", "GitHub App 連携", "GitHub App 連携"]);
     expect([t("screens.projectNew.github.install"), t("screens.projectNew.github.connect")]).toEqual(["GitHub App インストール", "GitHub App に接続"]);
+    expect([t("routes.me.title"), t("settings.tabs.me"), en.routes.me.title, en.settings.tabs.me]).toEqual(["アカウント", "アカウント", "Account", "Account"]);
     expect([t("routes.machines.title"), t("settings.tabs.machines"), t("frame.account.machines"), t("screens.me.machines.title"), t("local.machines.title")]).toEqual(Array(5).fill("所有PC"));
   });
 
-  it("同じものは、どの画面でも同じ名前で出す", () => {
+  it("同じものは、どのページでも同じ名前で出す", () => {
     expect([t("routes.audit.title"), t("settings.team.audit")]).toEqual(["監査ログ", "監査ログ"]);
     expect([t("screens.me.logins.title"), t("settings.me.logins")]).toEqual(["サインイン方法", "サインイン方法"]);
     expect(t("screens.approvalDetail.items.issues")).toBe("Issue");
   });
 });
 
-// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 19 操作が返しうるコード（要求全体の失敗を含む）の
+// ページ R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
 // 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
-describe("#4 の 19 操作の理由のコードの文", () => {
+describe("#4 の 21 操作の理由のコードの文", () => {
   const operations = OPERATIONS.filter((op) => op.owner === "#4");
   const codes = [...new Set([...REQUEST_REASONS, ...operations.flatMap((op) => itemReasonsOf(op))].map((r) => r.code))];
 
-  it("対象は 19 操作で、操作に固有の理由のコードを含む", () => {
-    expect(operations).toHaveLength(19);
-    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended"]));
+  it("対象は 21 操作で、操作に固有の理由のコードを含む", () => {
+    expect(operations).toHaveLength(21);
+    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended", "too_many_teams", "team_has_projects"]));
   });
 
   it.each([
@@ -98,6 +127,25 @@ describe("日時・数・金額", () => {
   it("時刻帯で日付が替わる", () => {
     expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
     expect(formatDateTime(iso, { locale: "ja", timeZone: "Asia/Tokyo" })).toContain("2026/01/03");
+  });
+  it("同じ言語と時刻帯で、日時と日付だけは別の書式で出す", () => {
+    const o = { locale: "ja", timeZone: "UTC" } as const;
+    expect(formatDateTime(iso, o)).toContain("23:30");
+    expect(formatDate(iso, o)).toBe("2026/01/02");
+  });
+
+  it("表の欄の短い日時は、利用者の時刻帯で今日なら時刻だけ、ほかの日は月日と時刻にする（#1319）", () => {
+    const now = Date.parse("2026-01-02T12:00:00.000Z");
+    expect(formatShortDateTime(iso, now, { locale: "ja", timeZone: "UTC" })).toBe("23:30");
+    expect(formatShortDateTime(iso, now, { locale: "ja", timeZone: "Asia/Tokyo" })).toBe("01/03 08:30");
+  });
+
+  it("書式を作り置いても、言語と時刻帯ごとに分け、正しくない時刻帯は毎回投げる（#273）", () => {
+    const iso = "2026-01-02T20:00:00.000Z";
+    expect(formatDateTime(iso, { locale: "en", timeZone: "UTC" })).not.toBe(formatDateTime(iso, { locale: "ja", timeZone: "UTC" }));
+    expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
   });
   it("24 時間以内は相対、ちょうど 24 時間までは相対で、それより前は日時", () => {
     const at = Date.parse(iso);

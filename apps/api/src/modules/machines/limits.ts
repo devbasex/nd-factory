@@ -3,6 +3,9 @@ import { ND_RUNTIME_MIN_VERSION, type Operation } from "@nd-factory/contracts/op
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
+import { supportsFeature } from "./features.ts";
+import { runtimeUpdateView } from "./runtime-updates.ts";
+import { silenceViewOf } from "./storage-alerts.ts";
 import { compareVersions } from "./version.ts";
 
 // 手元のマシンの量の上限と、machines.list の 1 行の導き方。行を読み書きしない
@@ -45,7 +48,7 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
 // 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（machines.md の「設定の値」）
 const ONLINE_WINDOW_MS = 600_000;
 
-// 検証できない応答を受けたという報告を、画面に出し続ける長さ
+// 検証できない応答を受けたという報告を、フロントに出し続ける長さ
 const REPORT_WINDOW_MS = 7 * 86_400_000;
 
 // machines.list の 1 行の型は、契約の操作の定義から導く（手で写さない。MVV Value 13）
@@ -80,32 +83,65 @@ export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
   return against === null || against < 0;
 }
 
-// machines.list の 1 行。登録を解除していないマシンの行から導く。token・フィンガープリント・要約値は載せない
-export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number): MachineListRow {
+// ハートビートで受けた、マシンの今の様子の列のうち、まだ受けていなければ null にするもの
+const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "node_switch_problem", "container_concurrency", "machine_concurrency"] as const;
+
+type OrNull<T, K extends keyof T> = { [P in K]-?: Exclude<T[P], undefined> | null };
+
+function pickOrNull<T, K extends keyof T>(row: T, keys: readonly K[]): OrNull<T, K> {
+  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as OrNull<T, K>;
+}
+
+// 検証できない応答の報告は、報告から REPORT_WINDOW_MS の間だけ見せる
+function responseUnverifiedOf(row: MachineRow, nowMs: number): string | null {
+  return row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null;
+}
+
+// 置き場の一覧。取り除いた時刻が無ければ null
+function placesOf(row: MachineRow): MachineListRow["places"] {
+  return (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null }));
+}
+
+// machines.list の 1 行。登録を解除していないマシンの行から導く。token・フィンガープリント・要約値は載せない。release は配っている nd ランタイムの版
+export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number, release: string | null = null): MachineListRow {
   const stored = storedBytesIn30Days(row.stored_bytes_by_day, nowMs);
+  const reported = pickOrNull(row, REPORTED_OR_NULL);
   return {
     machine_id: row.machine_id,
     name: row.name,
     state: stateOf(row, nowMs),
-    last_heartbeat_at: row.last_heartbeat_at ?? null,
-    key_storage: row.key_storage ?? null,
-    collector_state: row.collector_state ?? null,
+    last_heartbeat_at: reported.last_heartbeat_at,
+    key_storage: reported.key_storage,
+    collector_state: reported.collector_state,
     suspended_reason: row.state === "suspended" ? (row.suspend_reason ?? null) : null,
-    runtime_version: row.runtime_version ?? null,
-    clock_skew_seconds: row.clock_skew_seconds ?? null,
+    runtime_version: reported.runtime_version,
+    clock_skew_seconds: reported.clock_skew_seconds,
     paused: row.paused ?? false,
     runtime_outdated: runtimeOutdated(row, limits.minRuntimeVersion),
     min_runtime_version: limits.minRuntimeVersion,
+    cloud_tokens: supportsFeature(row, "cloud_tokens"),
+    handoff: supportsFeature(row, "handoff"),
     quota_state: quotaStateOf(row, stored, limits, nowMs),
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,
-    places: (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null })),
-    enabled_team_ids: row.enabled_team_ids ?? null,
-    containers: row.containers ?? null,
-    free_memory_bytes: row.free_memory_bytes ?? null,
-    container_concurrency: row.container_concurrency ?? null,
-    machine_concurrency: row.machine_concurrency ?? null,
-    response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
+    places: placesOf(row),
+    enabled_team_ids: reported.enabled_team_ids,
+    containers: reported.containers,
+    free_memory_bytes: reported.free_memory_bytes,
+    storage: reported.storage,
+    reserve_missing: row.reserve_missing ?? false,
+    offline_reason: reported.offline_reason,
+    storage_alert: row.storage_alert == null ? null : { level: row.storage_alert.level, acknowledged_at: row.storage_alert.acknowledged_at },
+    storage_silence: silenceViewOf(row, nowMs),
+    storage_unmeasured: row.storage_unmeasured ?? false,
+    docker_settings_blocked: row.docker_settings_blocked ?? false,
+    container_concurrency: reported.container_concurrency,
+    machine_concurrency: reported.machine_concurrency,
+    dev_container_input: row.dev_container_input ?? false,
+    input_images: supportsFeature(row, "images"),
+    response_unverified_at: responseUnverifiedOf(row, nowMs),
+    runtime_update: runtimeUpdateView(row, release, nowMs),
+    node_switch_problem: reported.node_switch_problem,
   };
 }
 

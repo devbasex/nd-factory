@@ -1,0 +1,81 @@
+{
+  "operation": "github_requests.dismiss",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "request_id": "01935b4e-7c2a-7d10-8f3e-00000000f504",
+        "repository": "acme/oss-kit",
+        "visibility": "public",
+        "publication": {
+          "action": "issue",
+          "title": "README の手順が古い",
+          "body": "README の「使い方」のコマンドが、今の版では動きません。"
+        },
+        "state": "failed",
+        "url": null,
+        "problem": "failed",
+        "created_at": "2026-01-03T00:00:00.000Z",
+        "updated_at": "2026-01-03T00:00:00.000Z",
+        "dismissed": true
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "request_id": "01935b4e-7c2a-7d10-8f3e-00000000f504",
+        "repository": "acme/oss-kit",
+        "visibility": "public",
+        "publication": {
+          "action": "issue",
+          "title": "README の手順が古い",
+          "body": "README の「使い方」のコマンドが、今の版では動きません。"
+        },
+        "state": "failed",
+        "url": null,
+        "problem": "unknown",
+        "created_at": "2026-01-03T00:00:00.000Z",
+        "updated_at": "2026-01-03T00:00:00.000Z",
+        "dismissed": true
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CostExplorerClient } from "@aws-sdk/client-cost-explorer";
 import { EC2Client } from "@aws-sdk/client-ec2";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { OrganizationsClient } from "@aws-sdk/client-organizations";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { STSClient } from "@aws-sdk/client-sts";
@@ -15,6 +16,7 @@ import {
   readCostAllocationTags,
   readGetAzsCount,
   readOrganizationManager,
+  readSaasMigration,
   resolveProfile,
 } from "../setup/aws-reader.ts";
 
@@ -237,5 +239,48 @@ describe("readGetAzsCount", () => {
       .mockResolvedValueOnce({ ...subnets(["us-west-2a", "us-west-2a"]), NextToken: "next" } as never)
       .mockResolvedValueOnce(subnets(["us-west-2b"]) as never);
     expect(await readGetAzsCount(TARGET)).toBe(2);
+  });
+});
+
+describe("readSaasMigration（#2127）", () => {
+  beforeEach(() => awsFiles("[profile acme-test]\nregion = us-west-2\n"));
+
+  const TABLES = { saas: "acme-test-db-saas", users: "acme-test-db-users" };
+
+  // 印の行のある鍵（pk/sk）と、表 users のページごとの利用者の数を返す表
+  function tables(marks: string[], userPages: number[]) {
+    const pages = [...userPages];
+    return vi.spyOn(DynamoDBDocumentClient.prototype, "send").mockImplementation((async (command: Sent) => {
+      if (command.constructor.name === "GetCommand") {
+        const { pk, sk } = command.input["Key"] as { pk: string; sk: string };
+        return marks.includes(`${pk}/${sk}`) ? { Item: { pk } } : {};
+      }
+      const count = pages.shift() ?? 0;
+      return { Count: count, ...(pages.length > 0 ? { LastEvaluatedKey: { pk: "next", sk: "next" } } : {}) };
+    }) as never);
+  }
+
+  it("2 つの印があれば done で、利用者を数えない", async () => {
+    const send = tables(["OWNERS/MARK", "FLAGS/MARK#notice"], [1]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("done");
+    expect(send.mock.calls.map(sentName)).toEqual(["GetCommand", "GetCommand"]);
+  });
+
+  it.each([[[]], [["OWNERS/MARK"]], [["FLAGS/MARK#notice"]]])("印が %j だけで利用者が居れば pending（続きのページも読む）", async (marks) => {
+    tables(marks, [0, 1]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("pending");
+  });
+
+  it("印が無くても、利用者が居なければ none", async () => {
+    tables([], [0, 0]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("none");
+  });
+
+  it("表がまだ無ければ none、権限が無ければ投げる", async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, "send");
+    send.mockRejectedValueOnce(Object.assign(new Error("no table"), { name: "ResourceNotFoundException" }) as never);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("none");
+    send.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "AccessDeniedException" }) as never);
+    await expect(readSaasMigration(TARGET, TABLES)).rejects.toThrow("denied");
   });
 });

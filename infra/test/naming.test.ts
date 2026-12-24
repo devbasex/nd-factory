@@ -58,7 +58,7 @@ describe("settingsParameterName と stackName", () => {
 describe("反映に使う資源の名前", () => {
   it("パイプラインの資源の名前に、承認の方針の名前が無い", () => {
     expect(Object.keys(pipelineResourceNames(BASE_SETTINGS)).sort()).toEqual(
-      ["connection", "deployProject", "failedRule", "notifyTopic", "pipeline", "prepareProject", "settingsParameter"].sort(),
+      ["checkRole", "connection", "deployProject", "failedRule", "imageProjects", "notifyTopic", "pipeline", "prepareProject", "settingsParameter", "stalledFunction"].sort(),
     );
   });
 
@@ -97,11 +97,7 @@ describe("appResourceNames", () => {
   it("インフラの資源の名前は <prefix>-<environment>-<用途>、秘密の器は <prefix>/<environment>/<用途>", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       vpc: "acme-test-vpc",
-      taskSecurityGroup: "acme-test-task-sg",
       dbSecurityGroup: "acme-test-db-sg",
-      runnerCluster: "acme-test-runner",
-      runnerLogGroup: "acme-test-runner",
-      imageRepositories: "acme-test-*",
       progressDb: "acme-test-progress-db",
       progressDbAdminSecret: "acme/test/progress-db-admin",
       dbPrepFunction: "acme-test-db-prep",
@@ -114,23 +110,23 @@ describe("appResourceNames", () => {
   it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
     expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
     const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
-    const name = appResourceNames(longest).webRewriteFunction;
-    expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
-    expect(name.length).toBeLessThanOrEqual(64);
+    for (const name of [appResourceNames(longest).webRewriteFunction, appResourceNames(longest).webMarkFunction]) {
+      expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
+      expect(name.length).toBeLessThanOrEqual(64);
+    }
   });
 
-  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #15 が消すまで残す", () => {
-    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
-      apiFunction: "acme-test-api-fn",
-      accountsTable: "acme-test-accounts",
-      usersApiFunction: "acme-test-users-api",
-    });
-    expect(appResourceNames(BASE_SETTINGS)).not.toHaveProperty("jwtAuthorizer");
+  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #1207 の 2 回目の反映で外れている", () => {
+    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({ apiFunction: "acme-test-api-fn" });
+    for (const gone of ["accountsTable", "usersApiFunction", "jwtAuthorizer"]) {
+      expect(appResourceNames(BASE_SETTINGS)).not.toHaveProperty(gone);
+    }
   });
 
   it("GitHub の仲介の関数と秘密の入れ物の名前", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       githubIdpFunction: "acme-test-github-idp",
+      cloudOidcFunction: "acme-test-cloud-oidc",
       githubSecret: "acme/test/github-oauth",
     });
   });

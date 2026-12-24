@@ -1,3 +1,4 @@
+import { SECRET_CONTEXT } from "@nd-factory/contracts/rows/secrets";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
 import {
@@ -24,7 +25,7 @@ export type BootstrapInput = {
   partition: string;
   account: string;
   region: string;
-  // domain があれば、証明書と画面のドメイン名のレコードの権限を足す。無ければ方針は変わらない
+  // domain があれば、証明書とフロントのドメイン名のレコードの権限を足す。無ければ方針は変わらない
   settings: Pick<Settings, "prefix" | "environment" | "domain">;
   // 反映のプロジェクトのロールのほかに、反映と公開のロールを引き受けてよい主体
   directRoleArns: string[];
@@ -78,6 +79,8 @@ function arnShapes(input: BootstrapInput) {
     userPool: [arn("cognito-idp", "userpool/*")],
     // 表 local を暗号化する KMS の鍵。名前で限れないので、許可の条件でこの設置のタグと使い方を限る（署名の鍵と条件が違うので別の形にする）
     localKey: [arn("kms", "key/*")],
+    // シークレットの値を暗号化する KMS の鍵。権限の境界がタグと暗号化の文脈で限る
+    secretsKey: [arn("kms", "key/*")],
     // 定期ジョブのスケジュール（スケジュールのグループによらず、この設置の名前のもの）
     schedule: [arn("scheduler", `schedule/*/${prefix}-*`)],
     // WebSocket API の接続の管理。API の ID は CloudFormation が付けるので名前で限れず、この設置の名前のステージと経路の形で限る
@@ -143,7 +146,7 @@ function untaggedKeyTagDeny(): Statement {
   return { Effect: "Deny", Action: "kms:TagResource", Resource: "*", Condition: { Null: { [`aws:ResourceTag/${prefixKey}`]: "true" } } };
 }
 
-// 設定の domain の証明書と画面のドメイン名のレコードの権限（#708）。ホストゾーンはこの設定のものだけにし、
+// 設定の domain の証明書とフロントのドメイン名のレコードの権限（#708）。ホストゾーンはこの設定のものだけにし、
 // レコードの種類と名前を条件で限る。CloudFront の証明書は us-east-1 にしか置けない
 function domainShapes(input: BootstrapInput, domain: NonNullable<Settings["domain"]>) {
   const { partition, account } = input;
@@ -179,7 +182,7 @@ function domainBoundaryStatements(input: BootstrapInput): Statement[] {
   ];
 }
 
-// 実行のロールが画面のドメイン名の A と AAAA を作り・消し、CloudFront に証明書を付けるのに使う操作。
+// 実行のロールがフロントのドメイン名の A と AAAA を作り・消し、CloudFront に証明書を付けるのに使う操作。
 // 名前は domain.name だけにする。読み取りの 2 つは条件のキーを持たないので、書き込みと文を分ける
 function domainExecutionStatements(input: BootstrapInput): Statement[] {
   const domain = input.settings.domain;
@@ -287,7 +290,7 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::RDS::DBClusterParameterGroup": RDS,
   "AWS::RDS::DBInstance": RDS,
   "AWS::RDS::DBSubnetGroup": RDS,
-  // 画面のドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
+  // フロントのドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
   "AWS::Route53::RecordSet": [],
   "AWS::S3::Bucket": [own("bucket", "s3")],
   "AWS::S3::BucketPolicy": [own("bucket", "s3")],
@@ -475,7 +478,7 @@ const APP_BOUNDARY: readonly Grant[] = [
   ),
   // 通知を送る関数: 通知の表のストリームの読み（#286）。一覧は資源を指定できない
   grant("any", "dynamodb", "ListStreams"),
-  // 画面の配置の関数: アセットを読み、画面のバケットへ書く
+  // フロントの配置の関数: アセットを読み、フロントのバケットへ書く
   grant("assetsBucket", "s3", "GetObject* GetBucket* List*"),
   grant("assets", "s3", "GetObject* GetBucket* List*"),
   grant(
@@ -495,9 +498,11 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
   // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
   grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
+  // シークレットの値の暗号化と復号。関数が鍵を直に呼ぶ
+  grant("secretsKey", "kms", "Decrypt Encrypt GenerateDataKey"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
-  // 定期ジョブを呼ぶスケジューラーのロール
+  // 定期ジョブを呼ぶスケジューラーのロールと、自分を起こし直す表の移しと版の数えの関数（#88。各ロールは自分の関数の ARN だけを許す）
   grant("function", "lambda", "InvokeFunction"),
   // DB の用意の関数と、通知先の値の器を作り・消す api-fn（#286）
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
@@ -511,12 +516,15 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
     Version: "2012-10-17",
     Statement: [
       // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す。表 local の鍵は、
-      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る
+      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレットのときだけにする
       ...allowStatements(APP_BOUNDARY, shapes, {
         distribution: tagged,
         key: tagged,
         userPool: tagged,
         localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
+        secretsKey: {
+          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose },
+        },
       }),
       ...domainBoundaryStatements(input),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
@@ -581,11 +589,10 @@ function restrictDeployStatements(statements: Statement[], appStack: string, exe
           },
           { Sid: "DeployExistingChanges", Effect: "Allow", Action: actions.filter((a) => !conditioned.includes(a)), Resource: appStack },
         ];
+      // スタックの削除と削除保護の変更は通常の反映に要らず、利用者のデータを持つスタックを消せるので外す（#187）。
+      // 要るときは、持ち主の承認を受けて人が打つ
       case "CliPermissions":
-        return [
-          { Sid: key, Effect: "Allow", Action: actions.filter((a) => a.startsWith("cloudformation:")), Resource: appStack },
-          { Sid: "CliIdentity", Effect: "Allow", Action: "sts:GetCallerIdentity", Resource: "*" },
-        ];
+        return [{ Sid: "CliIdentity", Effect: "Allow", Action: "sts:GetCallerIdentity", Resource: "*" }];
       case "PassRole":
         if (!same(s.Resource, { "Fn::Sub": "${CloudFormationExecutionRole.Arn}" })) unexpected("iam:PassRole の対象");
         return [s];

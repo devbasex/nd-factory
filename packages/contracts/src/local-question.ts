@@ -1,7 +1,7 @@
 import { sha256 } from "./sha256.ts";
 
-// Claude Code の問い（AskUserQuestion）の入力の読み方。手元の hook と画面が同じ関数を使い、同じ問いに同じ要約値を出す。
-// hook の入力には会話ログの呼び出しの ID が無いので、問いは中身の要約値で結ぶ（docs/nd-factory/detail/machines.md の「答えの渡し方」）
+// Claude Code の問い（AskUserQuestion）の入力の読み方。手元の hook とフロントが同じ関数を使い、同じ問いに同じ要約値を出す。
+// hook の入力には会話ログの呼び出しの ID が無いので、問いは中身の要約値で結ぶ（docs/nd-factory/detail/machine-inputs.md の「答えの渡し方」）
 
 // 選択肢ごとの説明（description）と見本（preview）は、届いたときだけ持つ（#624）。要約値には選択肢の名前だけを使う
 export type LocalOption = { readonly label: string; readonly description: string | null; readonly preview: string | null };
@@ -31,3 +31,9 @@ export function localQuestionDigest(questions: readonly LocalQuestion[]): string
 
 // その問いの ID が、この中身の問いのものか
 export const isQuestionOf = (questionId: string, digest: string): boolean => questionId.startsWith(`${digest}-`);
+
+// その問いが開いた時刻（UTC）。ID の後半から読み、日時に直せなければ null
+export function questionOpenedAt(questionId: string): string | null {
+  const opened = new Date(Number(questionId.slice(questionId.lastIndexOf("-") + 1)));
+  return Number.isNaN(opened.getTime()) ? null : opened.toISOString();
+}

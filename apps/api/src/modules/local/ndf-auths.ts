@@ -1,23 +1,21 @@
 import { authReportsRequest, type AuthReport, type MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
-import { AUTH_LOGIN_TTL_SECONDS, authLoginCodec, authLoginKey, type AuthLoginRow, authStatesCodec, authStatesKey, type AuthStatesRow, type NdfAuthKind, SEALED_AUTH_KINDS, type SealedCode } from "@nd-factory/contracts/rows/local";
+import { AUTH_LOGIN_TTL_SECONDS, authLoginCodec, authLoginKey, type AuthLoginRow, authStatesCodec, authStatesKey, type AuthStatesRow, NDF_AUTHS_MAX, type NdfAuthKind, SEALED_AUTH_KINDS, type SealedCode, type UnusedAuth } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { machineWrite } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { countActiveContainers } from "./containers.ts";
-import { ownMachine } from "./inputs.ts";
+import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY, isExpired } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
-// NDF の認証（#626。machines.md の「画面からの認証」）。持ち主の 5 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
+// NDF の認証（#626。machine-auth.md の「フロントからの認証」）。持ち主の 6 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
 // 操作は行に指示を残すだけで、ログインと、認証を外すこと（removal の付いた行）はマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、
 // マシンが受け取るか、閉じるか、10 分の期限を過ぎたら渡さない（行は TTL で消える）。暗号文は応答にもログにも出さない
-
-// 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
-const WAKE_WINDOW_MS = 10_000;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
@@ -33,7 +31,10 @@ const isCancelled = (row: AuthLoginRow, nowMs: number): boolean => row.state ===
 
 const readLogins = async (db: Db, machineId: string): Promise<AuthLoginRow[]> => (await loadAll<AuthLoginRow>(db, authLoginCodec, `MACHINE#${machineId}`, "AUTH#", "local")).map((l) => l.row);
 const readLogin = async (db: Db, machineId: string, loginId: string): Promise<AuthLoginRow | null> => (await load<AuthLoginRow>(db, authLoginCodec, authLoginKey({ machine_id: machineId, login_id: loginId }), "local"))?.row ?? null;
-const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
+export const readStates = async (db: Db, machineId: string): Promise<AuthStatesRow | null> => (await load<AuthStatesRow>(db, authStatesCodec, authStatesKey({ machine_id: machineId }), "local"))?.row ?? null;
+
+/** この PC の nd ランタイムが、GitHub にログイン済みと知らせているか */
+export const githubReady = async (db: Db, machineId: string): Promise<boolean> => (await readStates(db, machineId))?.items.some((auth) => auth.kind === "github" && auth.state === "ready") ?? false;
 
 type Patch = Partial<Pick<AuthLoginRow, "state" | "url" | "user_code" | "public_key" | "sealed" | "problem" | "stopped" | "phase" | "build_steps" | "phase_reported_at" | "image_started_at" | "expire_at">>;
 
@@ -52,7 +53,7 @@ async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<Machin
   return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
 }
 
-// 画面に出すログイン。暗号文は返さない。期限を過ぎた閉じていないログインは、失敗（expired）として見せる
+// フロントに出すログイン。暗号文は返さない。期限を過ぎた閉じていないログインは、失敗（expired）として見せる
 function loginView(row: AuthLoginRow, nowMs: number) {
   const expired = !CLOSED.includes(row.state) && isExpired(row.expire_at, nowMs);
   return {
@@ -87,6 +88,7 @@ function getHandler(deps: LocalDeps): Handler {
       machine_id: machine.machine_id,
       statuses: states?.items ?? [],
       reported_at: states?.reported_at ?? null,
+      unused: machine.unused_auths ?? [],
       running_sessions: running,
       logins: logins.sort((a, b) => (a.login_id < b.login_id ? 1 : -1)).map((row) => loginView(row, nowMs)),
     };
@@ -127,6 +129,25 @@ const startHandler = (removal: boolean): Handler => async (raw, ctx) => {
   return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(authLoginCodec, row), onConflict: "fail" })]);
 };
 
+type UpdateItem = { readonly machine_id: string; readonly kind: UnusedAuth["kind"]; readonly name?: string; readonly unused: boolean };
+
+// 「この PC では使わない」の印を付けるか外す（#896）。GitHub は操作の形が受けない。印はマシンの行に持ち、登録を解除したマシンと一緒に見えなくなる
+const updateHandler: Handler = async (raw, ctx) => {
+  const item = raw as UpdateItem;
+  const machine = await ownerMachine(ctx, item.machine_id);
+  if (machine === null) return NOT_FOUND;
+  const named = SEALED_AUTH_KINDS.includes(item.kind);
+  if (named && item.name === undefined) return refuse(400, "auth_name_required");
+  const auth: UnusedAuth = { kind: item.kind, name: named ? (item.name ?? null) : null };
+  const others = (machine.unused_auths ?? []).filter((a) => a.kind !== auth.kind || a.name !== auth.name);
+  // 上限を超えたら古い印から落とす。落ちた認証は、足りない認証としてまたフロントに出る
+  const unused = (item.unused ? [...others, auth] : others).slice(-NDF_AUTHS_MAX);
+  return {
+    result: { ok: true, item: { machine_id: machine.machine_id, unused } },
+    writes: machineWrite(machine, [{ kind: "set", path: "unused_auths", value: unused }]),
+  };
+};
+
 type TargetItem = { readonly machine_id: string; readonly login_id: string; readonly sealed?: SealedCode };
 
 const targetHandler =
@@ -159,6 +180,7 @@ const cancel = (row: AuthLoginRow, ctx: HandlerContext): HandlerOutput => {
 
 export const ndfAuthHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "ndf_auths.get": getHandler(deps),
+  "ndf_auths.update": updateHandler,
   "ndf_auths.delete": startHandler(true),
   "ndf_auth_logins.create": startHandler(false),
   "ndf_auth_logins.code": targetHandler(code),
@@ -194,34 +216,53 @@ export async function authLoginsList(db: Db, machineId: Id<"mch">, nowMs: number
 // 知らせた時刻から数えた、ログインの期限（秒）
 const expireFrom = (nowMs: number): number => Math.floor(nowMs / 1000) + AUTH_LOGIN_TTL_SECONDS;
 
-// 知らせを行に当てる。今の状態と合わない知らせは null。
-// 準備の知らせと URL の知らせは、期限をその時刻から数え直す。初回の準備の時間を、ログインの 10 分に含めない（#691）
-function afterReport(row: AuthLoginRow, report: AuthReport, nowMs: number): Patch | "same" | null {
+type ReportOf<K extends AuthReport["kind"]> = Extract<AuthReport, { kind: K }>;
+type Applied = Patch | "same" | null;
+
+// 準備の知らせ。期限をその時刻から数え直す。初回の準備の時間を、ログインの 10 分に含めない（#691）
+function afterPreparing(row: AuthLoginRow, report: ReportOf<"preparing">, nowMs: number): Applied {
+  if (row.removal === true) return null;
+  // URL を出した後に遅れて届いた準備の知らせは、読み捨てる
+  if (row.state !== "requested") return row.state === "failed" || row.state === "succeeded" ? null : "same";
+  const now = new Date(nowMs).toISOString();
+  const startedAt = row.image_started_at ?? (report.phase === "image" ? now : undefined);
+  return { phase: report.phase, build_steps: report.steps, phase_reported_at: now, ...(startedAt === undefined ? {} : { image_started_at: startedAt }), expire_at: expireFrom(nowMs) };
+}
+
+// URL の知らせ。期限をその時刻から数え直す
+function afterWaiting(row: AuthLoginRow, report: ReportOf<"waiting">, nowMs: number): Applied {
+  if (row.removal === true) return null;
+  if (row.state !== "requested") return row.state === "waiting" ? "same" : null;
+  // 暗号文を戻す種類は公開鍵が要る
+  if (SEALED_AUTH_KINDS.includes(row.kind) !== (report.public_key !== null)) return null;
+  return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key, expire_at: expireFrom(nowMs) };
+}
+
+function afterSucceeded(row: AuthLoginRow): Applied {
+  if (row.state === "waiting" || row.state === "received" || (row.removal === true && row.state === "requested")) return { state: "succeeded", sealed: null };
+  return row.state === "succeeded" ? "same" : null;
+}
+
+function afterFailed(row: AuthLoginRow, report: ReportOf<"failed">): Applied {
+  // 取り消したログインの CLI を、マシンが止め終えた。次からは渡さない
+  if (report.problem === "cancelled" && row.problem === "cancelled" && row.stopped !== true) return { stopped: true };
+  return CLOSED.includes(row.state) ? (row.state === "failed" ? "same" : null) : { state: "failed", problem: report.problem, sealed: null };
+}
+
+// 知らせを行に当てる。今の状態と合わない知らせは null
+function afterReport(row: AuthLoginRow, report: AuthReport, nowMs: number): Applied {
   switch (report.kind) {
-    case "preparing": {
-      if (row.removal === true) return null;
-      // URL を出した後に遅れて届いた準備の知らせは、読み捨てる
-      if (row.state !== "requested") return row.state === "failed" || row.state === "succeeded" ? null : "same";
-      const now = new Date(nowMs).toISOString();
-      const startedAt = row.image_started_at ?? (report.phase === "image" ? now : undefined);
-      return { phase: report.phase, build_steps: report.steps, phase_reported_at: now, ...(startedAt === undefined ? {} : { image_started_at: startedAt }), expire_at: expireFrom(nowMs) };
-    }
-    case "waiting": {
-      if (row.removal === true) return null;
-      if (row.state !== "requested") return row.state === "waiting" ? "same" : null;
-      // 暗号文を戻す種類は公開鍵が要る
-      if (SEALED_AUTH_KINDS.includes(row.kind) !== (report.public_key !== null)) return null;
-      return { state: "waiting", url: report.url, user_code: report.user_code, public_key: report.public_key, expire_at: expireFrom(nowMs) };
-    }
+    case "preparing":
+      return afterPreparing(row, report, nowMs);
+    case "waiting":
+      return afterWaiting(row, report, nowMs);
     case "received":
       // 受け取ったら、すぐに暗号文を消す
       return row.state === "sent" ? { state: "received", sealed: null } : row.state === "received" ? "same" : null;
     case "succeeded":
-      return row.state === "waiting" || row.state === "received" || (row.removal === true && row.state === "requested") ? { state: "succeeded", sealed: null } : row.state === "succeeded" ? "same" : null;
+      return afterSucceeded(row);
     case "failed":
-      // 取り消したログインの CLI を、マシンが止め終えた。次からは渡さない
-      if (report.problem === "cancelled" && row.problem === "cancelled" && row.stopped !== true) return { stopped: true };
-      return CLOSED.includes(row.state) ? (row.state === "failed" ? "same" : null) : { state: "failed", problem: report.problem, sealed: null };
+      return afterFailed(row, report);
   }
 }
 
@@ -237,7 +278,7 @@ export async function authReportsCreate(db: Db, machineId: Id<"mch">, body: unkn
   if (new Set(reports.map((r) => r.login_id)).size !== reports.length) return null;
   const now = new Date(nowMs).toISOString();
   const results: ("recorded" | "closed")[] = [];
-  // 状態を先に書く。閉じたと見た画面は読み直しを止めるので、後に書くと前の状態のまま残る
+  // 状態を先に書く。閉じたと見たフロントは読み直しを止めるので、後に書くと前の状態のまま残る
   if (statuses !== undefined) {
     const item = rowToCreate(authStatesCodec, { version: 1, machine_id: machineId, items: statuses, reported_at: now });
     if (!(await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }))) throw new Error("NDF の認証の状態の行の書き込みが外れた");

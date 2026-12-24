@@ -499,7 +499,7 @@ describe("buildMcpTools", () => {
     const expected = ALL.filter((op) => op.endpoint === "user" && op.humanOnly !== "always").map((op) => op.name);
     expect(tools.map((t) => t.name)).toEqual(expected);
     expect(tools.some((t) => t.name === "projects.create")).toBe(false);
-    expect(tools.some((t) => t.name.startsWith("runner."))).toBe(false);
+    expect(tools.some((t) => t.name.startsWith("machine."))).toBe(false);
   });
 
   it("全部か無かの操作の maxItems と注記", () => {
@@ -639,8 +639,8 @@ describe("buildDummy", () => {
 
   it("封筒が items・next_cursor のほかに必須の項目を持つ list は、examples.empty を書かなければ問題になり、書けばそれを使う", () => {
     const answers = defineOperation({
-      name: "runner.fixture_answers.list",
-      endpoint: "runner",
+      name: "machine.fixture_answers.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",
@@ -658,8 +658,8 @@ describe("buildDummy", () => {
 
   it("examples.empty を求める診断は、足した必須の項目の名前を含めない", () => {
     const op = defineOperation({
-      name: "runner.fixture_contacts.list",
-      endpoint: "runner",
+      name: "machine.fixture_contacts.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",
@@ -673,8 +673,8 @@ describe("buildDummy", () => {
 
   it("省ける項目だけを足した list の封筒は、examples.empty なしで空の一覧が形を通る", () => {
     const list = defineOperation({
-      name: "runner.fixture_pages.list",
-      endpoint: "runner",
+      name: "machine.fixture_pages.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",
@@ -793,7 +793,7 @@ function rebasedItem(schemas: ReturnType<typeof buildOperationSchemas>, name: st
 }
 
 describe("checkExamples の役割別・プロジェクト別・書いた後の見本", () => {
-  it("画面のテスト用の操作は問題 0", () => {
+  it("フロントのテスト用の操作は問題 0", () => {
     expect(checkExamples(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });
 
@@ -896,7 +896,7 @@ describe("checkAfter", () => {
   const withAfter = (after: Record<string, unknown>) =>
     defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: after as never } });
 
-  it("画面のテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
+  it("フロントのテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
     expect(answers.length).toBeGreaterThan(1);
     expect(checkAfter(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });
@@ -1308,6 +1308,20 @@ describe("checkAfter", () => {
     // rowId が無く、行の形に _id の項目が 2 つあれば、rowId を書かせる
     const unset = listWith({ rowId: null });
     expect(checkAfter([unset, ...commentOthers()])).toEqual(expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("rowId") })]));
+  });
+
+  it("一覧の行自身の ID の項目の誤りは、読み出しの名前を頭に付けた全文で、書き込みの反映先ごとに 1 件だけ出す（現状固定）", () => {
+    const strings = listWith({ rowId: null, result: okList(z.strictObject({ entry_id: z.int(), body: z.string() })), examples: { normal: [], edge: [] } });
+    const unset = listWith({ rowId: null });
+    for (const [list, problem] of [
+      [strings, "fixture_comments.list の一覧の行自身の ID の項目が、行の形のどの枝でも必ずある文字列でない"],
+      [unset, "fixture_comments.list の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）"],
+    ] as const) {
+      expect(checkAfter([list, ...commentOthers()]), problem).toEqual([
+        { operation: "fixture_comments.create", scene: "after", index: 0, problem },
+        { operation: "fixture_comments.withdraw", scene: "after", index: 0, problem },
+      ]);
+    }
   });
 
   it("未登録の反映先の読み出しの名前を、診断に載せない", () => {

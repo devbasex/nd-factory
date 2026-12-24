@@ -37,6 +37,15 @@ export function certifyKey(signer: KeySigner, use: keyof typeof CERTIFICATE_TYP,
   return fingerprintOf(subject).then((key) => signJws(CERTIFICATE_TYP[use], signer.jwk, { key, exp: expiresAt }, signer.sign));
 }
 
+/**
+ * 配布キーの切り替えの宣言（古いキーが新しいキーを、新しいキーが古いキーを証明した組）を、コンマでつないで返す。
+ * nd ランタイムは宣言の期限を見ないので、期限を入れない（止まっていたマシンが、何年後でも追いつけるようにする）
+ */
+export async function declareSwitch(previous: KeySigner, next: KeySigner): Promise<string> {
+  const declare = async (signer: KeySigner, subject: KeySigner) => signJws(CERTIFICATE_TYP.declaration, signer.jwk, { key: await fingerprintOf(subject.jwk) }, signer.sign);
+  return (await Promise.all([declare(previous, next), declare(next, previous)])).join(",");
+}
+
 type Response = {
   /** 要求の URL（応答の宛先） */
   readonly url: string;
@@ -63,9 +72,14 @@ export type ResponseSigner = (response: Response) => Promise<Readonly<Record<str
 
 /**
  * 短命キーをメモリに作り、応答ごとに署名する。応答キーを使うのは、短命キーを証明するときだけ。
- * chain は、応答キーの証明と、あれば切り替えの宣言（旧・新の組）をコンマでつないだもの
+ * chain は応答キーの証明。declarations は、あれば切り替えの宣言（旧・新の組を古い順に）をコンマでつないだものを返す。空なら宣言を付けない
  */
-export function createResponseSigner(deps: { readonly chain: string; readonly responseKey: () => Promise<KeySigner>; readonly clock: Clock }): ResponseSigner {
+export function createResponseSigner(deps: {
+  readonly chain: string;
+  readonly declarations?: () => Promise<string>;
+  readonly responseKey: () => Promise<KeySigner>;
+  readonly clock: Clock;
+}): ResponseSigner {
   let held: { readonly expiresAt: number; readonly key: Promise<{ signer: KeySigner; certificate: string }> } | null = null;
   const create = async (expiresAt: number): Promise<{ signer: KeySigner; certificate: string }> => {
     const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
@@ -84,8 +98,9 @@ export function createResponseSigner(deps: { readonly chain: string; readonly re
     const using = held;
     try {
       const { signer, certificate } = await using.key;
+      const declarations = deps.declarations === undefined ? "" : await deps.declarations();
       const signature = await signJws(RESPONSE_TYP, signer.jwk, { ...(await claimsOf(response)), iat }, signer.sign);
-      return { [RESPONSE_SIGNATURE_HEADER]: signature, [RESPONSE_CHAIN_HEADER]: `${certificate},${deps.chain}` };
+      return { [RESPONSE_SIGNATURE_HEADER]: signature, [RESPONSE_CHAIN_HEADER]: [certificate, deps.chain, ...(declarations === "" ? [] : [declarations])].join(",") };
     } catch (error) {
       // 失敗した短命キーを控えず、次の応答で作り直す
       if (held === using) held = null;
@@ -105,7 +120,7 @@ export type ResponseVerdict =
 const invalid = { ok: false, reason: "invalid" } as const;
 
 // JWS の署名と用途を確かめ、署名したキーのフィンガープリントと中身を返す。合わなければ投げる
-async function open(jws: string | undefined, typ: string): Promise<{ signer: string; claims: Record<string, unknown> }> {
+export async function openJws(jws: string | undefined, typ: string): Promise<{ signer: string; claims: Record<string, unknown> }> {
   const { payload, protectedHeader } = await compactVerify(jws ?? "", EmbeddedJWK, { algorithms: ["ES256"] });
   if (protectedHeader.typ !== typ || protectedHeader.jwk === undefined) throw new Error("JWS の用途が違う");
   return { signer: await fingerprintOf(protectedHeader.jwk), claims: JSON.parse(new TextDecoder().decode(payload)) as Record<string, unknown> };
@@ -115,7 +130,7 @@ async function open(jws: string | undefined, typ: string): Promise<{ signer: str
 async function declared(declarations: readonly string[], from: string, to: string): Promise<boolean> {
   let key = from;
   for (let i = 0; i < declarations.length && key !== to; i += 2) {
-    const [byOld, byNew] = await Promise.all([open(declarations[i], CERTIFICATE_TYP.declaration), open(declarations[i + 1], CERTIFICATE_TYP.declaration)]);
+    const [byOld, byNew] = await Promise.all([openJws(declarations[i], CERTIFICATE_TYP.declaration), openJws(declarations[i + 1], CERTIFICATE_TYP.declaration)]);
     if (byOld.signer === key && byOld.claims["key"] === byNew.signer && byNew.claims["key"] === key) key = byNew.signer;
   }
   return key === to;
@@ -127,7 +142,7 @@ export async function verifyResponse(response: Response, trust: ResponseTrust | 
   if (signature === null) return { ok: false, reason: "unsigned" };
   try {
     const [shortKey, responseKey, ...declarations] = (response.header(RESPONSE_CHAIN_HEADER) ?? "").split(",");
-    const [signed, short, root] = await Promise.all([open(signature, RESPONSE_TYP), open(shortKey, CERTIFICATE_TYP.short_key), open(responseKey, CERTIFICATE_TYP.response_key)]);
+    const [signed, short, root] = await Promise.all([openJws(signature, RESPONSE_TYP), openJws(shortKey, CERTIFICATE_TYP.short_key), openJws(responseKey, CERTIFICATE_TYP.response_key)]);
     if (signed.signer !== short.claims["key"] || short.signer !== root.claims["key"]) return invalid;
     const { iat, ...claims } = signed.claims;
     if (JSON.stringify(claims) !== JSON.stringify(await claimsOf(response))) return invalid;
@@ -150,5 +165,5 @@ export async function verifyResponse(response: Response, trust: ResponseTrust | 
 
 /** chain（応答キーの証明から始まる）に署名した配布キーのフィンガープリント */
 export async function distributionKeyOf(chain: string): Promise<string> {
-  return (await open(chain.split(",")[0], CERTIFICATE_TYP.response_key)).signer;
+  return (await openJws(chain.split(",")[0], CERTIFICATE_TYP.response_key)).signer;
 }

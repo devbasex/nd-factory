@@ -1,19 +1,17 @@
 import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
-import { projectCodec, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { cond, deleteIfVersion, replaceRead } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
 import { repositoryToCreate } from "./projects.ts";
-import { load, loadAll, type Loaded, ownedProject, projectPk, projectUnchanged } from "./rows.ts";
+import { claims, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, reservedReasonOf } from "./rows.ts";
 
-// repositories.list・repositories.add・repositories.update・repositories.remove
+// repositories.list・repositories.get・repositories.add・repositories.update・repositories.remove
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
-
-const repositoriesOf = (db: Db, projectId: string): Promise<Loaded<RepositoryRow>[]> => loadAll(db, repositoryCodec, projectPk(projectId), "REPO#");
 
 export const repositoriesListHandler =
   (_deps: ProjectModuleDeps): Handler =>
@@ -32,15 +30,14 @@ export const repositoriesListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-const CLAIMS = Symbol("projects.repository-claims");
-
-// 要求の中で先に key を取った要素か。組み直しの呼び直しは同じ実行の ID で来るため、取ったままになる
-function claims(ctx: HandlerContext, key: string): boolean {
-  const taken = (ctx.requestScope.get(CLAIMS) ?? new Map()) as Map<string, string>;
-  ctx.requestScope.set(CLAIMS, taken);
-  if (!taken.has(key)) taken.set(key, ctx.attemptId);
-  return taken.get(key) === ctx.attemptId;
-}
+export const repositoriesGetHandler =
+  (deps: ProjectModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const { project_id, repository: name } = raw as { readonly project_id: string; readonly repository: string };
+    const repository = (await repositoriesOf(ctx.db, project_id)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase());
+    if (repository === undefined) return refuse(404, "not_found");
+    return { result: { ok: true, item: { project_id, repository: name, private: await deps.isPrivateRepository(repository.row) } }, writes: [] };
+  };
 
 export const repositoriesAddHandler =
   (deps: ProjectModuleDeps): Handler =>
@@ -56,13 +53,15 @@ export const repositoriesAddHandler =
     if (found === undefined) return refuse(409, "repository_not_allowed");
     const added = await repositoriesOf(ctx.db, item.project_id);
     if (added.some((r) => r.row.github_repo.toLowerCase() === name) || !claims(ctx, `${item.project_id}/${name}`)) return refuse(409, "repository_already_added");
+    const reserved = await reservedReasonOf(ctx.db, owned.person, () => deps.visibleProjects(ctx.principal), [name]);
+    if (reserved !== null) return refuse(409, reserved);
     const { repoId, write } = repositoryToCreate(item.project_id, found, false, deps);
     // プロジェクトの行の版を上げ、並んだ登録を片方ずつ通す（同じリポジトリを 2 つ登録しない）。
     // 1 つの要求で同じ行を 2 回書けないため、上げるのは同じプロジェクトの最初の要素だけで、ほかは照らすだけにする
     const projectWrite = claims(ctx, item.project_id)
       ? replaceRead({ table: "projects", codec: projectCodec, read: project, next: project.row, onConflict: "rebuild" })
       : projectUnchanged(project);
-    return { result: { ok: true, item: { repo_id: repoId, project_id: item.project_id } }, writes: [write, projectWrite, owned.seatCheck] };
+    return { result: { ok: true, item: { repo_id: repoId, project_id: item.project_id } }, writes: [write, projectWrite, prepareToCreate(deps.clock, { userId: owned.person, projectId: item.project_id, repository: found.name }), owned.seatCheck] };
   };
 
 export const repositoriesUpdateHandler: Handler = async (raw, ctx) => {

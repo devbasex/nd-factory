@@ -14,7 +14,7 @@ const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 const QUEUE = "/approvals";
 const DETAIL = `/p/${PROJECT}/approvals/${APPROVAL}`;
-const ROW = "main [data-section] [data-row]";
+const ROW = ":is(main, .nd-side-approvals) [data-section] [data-row]";
 const MATERIAL = "main [data-material]";
 // 往復 1 回と、応答を待つ間
 const DELAY_MS = NETWORK_4G.latencyMs * 2;
@@ -43,7 +43,7 @@ async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Prom
   return rec;
 }
 
-test("つながらないまま開き直すと、承認待ちの一覧・承認資料・自分の設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
+test("つながらないまま開き直すと、承認待ちの一覧・承認資料・アカウントの設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
   const rec = await signedIn(page);
   // token は暗号化した IndexedDB だけに置く
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
@@ -67,7 +67,7 @@ test("つながらないまま開き直すと、承認待ちの一覧・承認�
 });
 
 test("呼びすぎ（429）を受けた読み出しは、別のオリジンの API が公開した Retry-After の長さだけ待って送り直す", async ({ page }) => {
-  // 承認待ちの一覧と枠のベルの両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
+  // 承認待ちの一覧と枠の入口の件数の両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
   const asked: number[] = [];
   const passed: number[] = [];
   await stubNetwork(page, {
@@ -86,7 +86,7 @@ test("呼びすぎ（429）を受けた読み出しは、別のオリジンの A
   });
   await signInSaved(page, QUEUE);
   // ヘッダーを読めなければ 60 秒待つので、この時間では出ない
-  await expect(page.locator(`main a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator(`:is(main, .nd-side-approvals) a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
   expect(passed[0]! - asked[0]!).toBeGreaterThanOrEqual(1_900);
 });
 

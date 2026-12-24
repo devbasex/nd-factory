@@ -1,0 +1,99 @@
+import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import { TRIAGE_COMMANDS } from "@nd-factory/contracts/triage";
+import { redact } from "@nd-factory/core/redact";
+import { ndApprovalsTriageCommand } from "./approval-triages.ts";
+import { RELAY_ROOT } from "./collect.ts";
+import { createCommandRunner } from "./command.ts";
+import { containerPlace } from "./hook.ts";
+import type { Io } from "./io.ts";
+import { ASK_STEP } from "./session-asks.ts";
+import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
+import { isSkipped, listSessions } from "./sessions.ts";
+import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
+
+// セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-claude.md の「承認の行を確かめる」）。
+// nd ランタイムがこのコンテナからフロントへ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
+// サーバーの側の重ね合わせとフロントの描き方は、ここでは見えない
+
+/** 今のコンテナを指す場所。コンテナの ID はサーバーへ送らないので、見分けるための仮の値 */
+const THIS_CONTAINER = "this-container";
+/** 同じ判断が 2 行以上で出ているときの印 */
+export const OVERLAP_MARK = "[重なり]";
+
+const USAGE = `使い方: nd-approvals
+  nd ランタイムがこのコンテナからフロントへ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
+  同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
+  ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）。
+nd-approvals stats [--days <日数>]
+  捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
+
+/** 出した者の名前（#1385・#1445） */
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", butler: "バトラー" };
+
+/** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
+function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
+  if (source === "run") return "ndf run";
+  if (source === "plan") return "計画";
+  return step === ASK_STEP ? "質問" : "検証依頼";
+}
+
+/**
+ * 承認の行を 1 行ずつの文にする。同じリポジトリの同じ Issue か同じ digest が 2 行以上あれば、どれにも印を付ける。最後に件数の行を足す。
+ * askers は、このコンテナのオーガナイザーとバトラーの会話（出した者を見分ける）
+ */
+export function approvalLines(places: readonly PlaceApprovals[], askers: Askers = new Map()): string[] {
+  const rows = places.flatMap(({ approvals }) => approvals);
+  const keys = rows.map(({ repository, issue, digest }) => [issue === null ? null : `${repository.toLowerCase()}#${issue}`, digest] as const);
+  const count = new Map<string, number>();
+  for (const key of keys.flat()) if (key !== null) count.set(key, (count.get(key) ?? 0) + 1);
+  let overlaps = 0;
+  const lines = rows.map((row, i) => {
+    const overlap = (keys[i] ?? []).some((key) => key !== null && (count.get(key) ?? 0) > 1);
+    if (overlap) overlaps += 1;
+    // 内容は伏せ字を通す。資料（material）は出さない
+    const what = redact(row.what) as string;
+    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, askers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what];
+    return `${overlap ? `${OVERLAP_MARK} ` : ""}${fields.join("\t")}`;
+  });
+  return [...lines, `承認の行: ${rows.length} 行（重なり: ${overlaps} 行）`];
+}
+
+/** このコンテナのオーガナイザーとバトラーの会話。hook が共有の場所に書いたセッションファイルから読む。読めなければ空 */
+async function askersHere(io: Io, relayRoot: string): Promise<Askers> {
+  try {
+    const place = await containerPlace(io.home, relayRoot);
+    const sessions = place === null ? [] : await listSessions(place.dir, place.id);
+    return new Map(sessions.flatMap((one) => (!isSkipped(one) && one.role !== "conductor" ? [[one.sessionId, one.role] as const] : [])));
+  } catch {
+    // 読めなければ、質問はどれもワーカーのものとして出す
+    return new Map();
+  }
+}
+
+const isTriageCommand = (word: string | undefined): word is (typeof TRIAGE_COMMANDS)[number] => (TRIAGE_COMMANDS as readonly (string | undefined)[]).includes(word);
+
+/**
+ * `nd-approvals`。今のコンテナで承認の行を読み、出す。読めなければ 1。
+ * `nd-approvals answer|escalate|withdraw` は、オーガナイザーが依頼を捌く返し（approval-triages.ts）
+ */
+export async function ndApprovalsCommand(args: readonly string[], io: Io, run: SessionPlace["run"] = (command) => createCommandRunner(command), relayRoot: string = RELAY_ROOT): Promise<number> {
+  const [first, ...rest] = args;
+  if (isTriageCommand(first)) return await ndApprovalsTriageCommand(first, rest, io, { relayRoot });
+  if (first === "stats") return await ndApprovalsStatsCommand(rest, io, run("ndf"));
+  if (args.length > 0) {
+    io.err(USAGE);
+    return 2;
+  }
+  const { places, unread } = await readSessionApprovalsOr([{ container_id: THIS_CONTAINER, run }]);
+  if (unread.some(({ reason }) => reason === "version")) {
+    // 0 行とは言わない。承認を待っていても、この版の形を読めない（#1608）
+    io.err("承認の行を読めませんでした（0 行とは限りません）。ndf supervisor --status の形の版（metrics.status_version）を、この nd ランタイムは読めません。NDF か nd ランタイムを更新してください");
+    return 1;
+  }
+  if (places.length === 0) {
+    io.err("承認の行を読めませんでした。セッションのコンテナの中で、リポジトリのクローン（/work/<名前>）と ndf があるかを確かめてください");
+    return 1;
+  }
+  for (const line of approvalLines(places, await askersHere(io, relayRoot))) io.out(line);
+  return 0;
+}

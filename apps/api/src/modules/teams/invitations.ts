@@ -7,7 +7,7 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, pageOf } from "./rules.ts";
 import { ownerSeatUnchanged, requireOwner, seatOf } from "./seats-of.ts";
-import { humanId } from "./teams.ts";
+import { humanId, isSolo } from "./teams.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
 // 招待の 4 操作: invitations.list・invitations.create・invitations.accept・invitations.delete
@@ -84,6 +84,7 @@ export const invitationsCreateHandler =
     const item = raw as CreateItem;
     const owner = requireOwner(await seatOf(ctx.db, item.team_id, humanId(ctx)));
     if (!owner.ok) return owner.refused;
+    if (await isSolo(ctx.db, item.team_id)) return { result: failed(409, "team_solo"), writes: [] };
     const invitationId = newId("inv", deps.clock);
     const nowMs = deps.clock.epochMs();
     const write = putIfAbsent({
@@ -110,7 +111,8 @@ export const invitationsAcceptHandler =
     const item = raw as AcceptItem;
     const userId = humanId(ctx);
     const invitation = await readInvitation(ctx.db, item.team_id, item.invitation_id);
-    const matched = invitation !== null && emailMatches(invitation.row.email, await loginsOf(ctx.db, userId));
+    // 1 人だけのチームへは招けないので、招待の行があっても、無いときと同じに扱う（I37）
+    const matched = invitation !== null && !(await isSolo(ctx.db, item.team_id)) && emailMatches(invitation.row.email, await loginsOf(ctx.db, userId));
     if (invitation === null || !matched) {
       deps.log?.info("招待を受けられない", { outcome: "not_matched" });
       return { result: failed(404, "not_found"), writes: [] };

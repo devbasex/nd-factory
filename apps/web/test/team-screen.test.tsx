@@ -1,13 +1,15 @@
 import installationsDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
+import projectGetDoc from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
+import secretsDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
-import usageDoc from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Route, Routes, useLocation, useParams } from "react-router";
@@ -24,6 +26,7 @@ import { createTranslator } from "../src/i18n/translate.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import type { HeaderTeam } from "../src/screens/settings/attention.ts";
 import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
+import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { TeamScreen } from "../src/screens/team.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -45,7 +48,7 @@ const INVITATIONS = normalItems(invitationsDoc);
 const PROJECTS = normalItems(projectsDoc);
 const TRANSFERS = normalItems(transfersDoc);
 const WAITING = TRANSFERS.find((t) => t["state"] === "waiting")!;
-// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。画面は、サーバーが返す形のとおりこの失敗を受ける
+// ダミーの失敗の見本（生成物）のうち、最後の持ち主の失敗。フロントは、サーバーが返す形のとおりこの失敗を受ける
 type Failure = { ok: false; status: number; reason: string };
 const failureOf = (doc: unknown, reason: string): Failure => (doc as { failures: Failure[] }).failures.find((f) => f.reason === reason)!;
 const LAST_OWNER_DELETE = failureOf(seatsDeleteDoc, "last_owner");
@@ -101,15 +104,17 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
-const frameOf = (role: Role, reloadPlaces: () => void): FrameState => ({
+const frameOf = (role: Role, teams: FrameState["teams"] = [{ team_id: TEAM_ID, name: "acme", my_role: role }]): FrameState => ({
   projectNames: new Map(),
-  // 利用量と上限の項目が、チームのプロジェクトの費用の記録を読む
   projectTeams: new Map(),
-  teams: [{ team_id: TEAM_ID, name: "acme", my_role: role }],
+  teams,
   // R9 はルートの teamId で役割を決める
   role: () => role,
-  reloadPlaces,
 });
+
+// 枠の一覧（teams.list・projects.list）を読み直させた知らせを受ける。書いた後の読み直しの表から届く
+const placeStops: (() => void)[] = [];
+afterEach(() => placeStops.splice(0).forEach((stop) => stop()));
 
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
@@ -125,10 +130,8 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
-  // 同じ画面の項目（GitHub との接続・利用量と上限・監査ログ）が読む分
+  // 同じページの項目（GitHub との接続・監査ログ）が読む分
   "github_installations.list": () => list(normalItems(installationsDoc)),
-  "usage.get": () => ({ ok: true, item: normalItem(usageDoc) }),
-  "usage_records.list": () => list([]),
   "audit_records.list": () => list([]),
 };
 const FALLBACK_REPLY = () => ({ ok: true, item: {} });
@@ -147,22 +150,24 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"] } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
+      // 応答を待たせる見本（Promise を返す）も受ける
+      return reply([await handler(name, items[0]!)]);
     },
   };
   const reloadPlaces = vi.fn();
+  placeStops.push(onStaleReads(["teams.list", "projects.list"], reloadPlaces));
   const view = render(
     <>
       <TeamScreen
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
         role="unknown"
-        frame={frameOf(options.role ?? "owner", reloadPlaces)}
+        frame={frameOf(options.role ?? "owner", options.teams)}
         self={options.self ?? null}
         params={{ teamId: TEAM_ID }}
       />
@@ -229,6 +234,30 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountAll();
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const rowsOf = (host: HTMLElement) => ["github", "secrets"].map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const every = (answer: () => unknown) => ({ "github_installations.list": answer, "secrets.list": answer });
+  it.each<[string, Replies, unknown[]]>([
+    ["0 件", every(() => list([])), [["unset", "プロジェクトの作成に必要です"], ["unset", "API キーや接続情報を登録できます"]]],
+    ["読めない", every(() => ({ ok: false, status: 503, reason: "unavailable" })), [["unknown", null], ["unknown", null]]],
+    ["1 件以上", { "secrets.list": () => list(normalItems(secretsDoc)) }, [["done", "acme"], ["done", "2 件登録済み"]]],
+  ])("%s", async (_name, over, expected) => {
+    const { host } = screen(handlerOf(over));
+    await until(() => expect(rowsOf(host)).toEqual(expected));
+  });
+});
+
+describe("サーバーの側の無い操作（#958）", () => {
+  it.each(["owner", "member"] as const)("%s に、利用量と上限の項目を出さず、その操作も呼ばない。?item= で直に開いても出ない", async (role) => {
+    const { host, calls } = screen(handlerOf(), { role, at: `/t/${TEAM_ID}?item=usage` });
+    await rowsReady(host);
+    // チームを消す項目は持ち主にだけ出す
+    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", ...(role === "owner" ? ["delete"] : [])]);
+    const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+    expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
+  });
 });
 
 describe("チーム（R9）の招待のリンク", () => {
@@ -365,6 +394,17 @@ describe("チーム（R9）", () => {
     await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("役割を変更しました"));
   });
 
+  it("外す確認に、その人に渡したことのあるシークレットの名前と、替える案内を出す", async () => {
+    const { host, named } = screen(handlerOf({ "given_secrets.list": () => list([{ secret_id: "sec_example", name: "ACME_API_KEY", given_at: "2026-01-02T23:00:00.000Z" }]) }));
+    await rowsReady(host);
+    const member = seatWithRole("member");
+    expect(named("given_secrets.list")).toHaveLength(0);
+    click(buttonNamed(seatRow(host, member["user_id"]), "削除"));
+    await until(() => expect(dialog(host)?.querySelector('[data-part="secret-names"] li')?.textContent).toBe("ACME_API_KEY"));
+    expect(dialog(host)?.textContent).toContain("元のサービスで新しい値に替えてください");
+    expect(named("given_secrets.list")[0]!.item).toMatchObject({ team_id: TEAM_ID, user_id: member["user_id"] });
+  });
+
   it("外すは確認のダイアログを通し、理由の欄の値を送る。409 を受けると理由を出す", async () => {
     const { host, named } = screen(handlerOf({ "seats.delete": () => ({ ok: false, status: 409, reason: "state_mismatch" }) }));
     await rowsReady(host);
@@ -423,30 +463,34 @@ describe("チーム（R9）", () => {
     });
   });
 
-  it("人を招くダイアログで、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
+  // 招く欄は項目の中にあり、ダイアログを開かない（#1545）
+  const invite = (host: HTMLElement) => section(host, "invitations").querySelector<HTMLElement>('[data-part="invite"]')!;
+
+  it("人を招く欄は項目の中にあり、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
-    click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
-    type(dialog(host)?.querySelector("input"), "not-an-email");
-    click(dialogButton(host, "招待"));
-    expect(dialog(host)?.textContent).toContain("メールアドレスを入力し直してください");
+    expect(buttonNamed(section(host, "invitations"), "メンバーを招待")).toBeUndefined();
+    type(invite(host).querySelector("input"), "not-an-email");
+    click(buttonNamed(invite(host), "招待してリンクをコピー"));
+    expect(invite(host).textContent).toContain("メールアドレスを入力し直してください");
     expect(named("invitations.create")).toHaveLength(0);
-    type(dialog(host)?.querySelector("input"), "new@example.com");
-    choose(dialog(host)?.querySelector("select"), "owner");
-    click(dialogButton(host, "招待"));
+    type(invite(host).querySelector("input"), "new@example.com");
+    choose(invite(host).querySelector("select"), "owner");
+    click(buttonNamed(invite(host), "招待してリンクをコピー"));
     await until(() => expect(named("invitations.create")).toHaveLength(1));
     expect(named("invitations.create")[0]!.item).toMatchObject({ team_id: TEAM_ID, email: "new@example.com", role: "owner" });
     expect(dialog(host)).toBeNull();
   });
 
-  it("待っている招待だけに取り下げるを出し、確認の後に送る", async () => {
+  it("待っている招待だけに取り下げるを出し、確かめずにすぐ送る。もう一度招待できることを押す前に書く（#1545）", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
     const rows = [...section(host, "invitations").querySelectorAll<HTMLElement>("[data-invitation]")];
     const pending = INVITATIONS.filter((i) => i["state"] === "pending");
     expect(rows.filter((r) => buttonNamed(r, "取り下げる") !== undefined)).toHaveLength(pending.length);
+    expect(section(host, "invitations").textContent).toContain("もう一度招待できます");
     click(buttonNamed(rows.find((r) => r.dataset["invitation"] === pending[0]!["invitation_id"])!, "取り下げる"));
-    click(dialogButton(host, "取り下げる"));
+    expect(dialog(host)).toBeNull();
     await until(() => expect(named("invitations.delete")).toHaveLength(1));
     expect(named("invitations.delete")[0]!.item).toEqual({ team_id: TEAM_ID, invitation_id: pending[0]!["invitation_id"] });
   });
@@ -463,7 +507,7 @@ describe("チーム（R9）", () => {
       Reflect.deleteProperty(navigator, "clipboard");
     });
 
-    it("持ち主が招くと、その招待の行にリンクが出て、1 回押すと写せる。写したリンクを開くと受けられる", async () => {
+    it("「招待してリンクをコピー」の 1 回で招いてリンクを写し、その招待の行にもリンクが出る。写したリンクを開くと受けられる（#1545）", async () => {
       const rows = [...INVITATIONS];
       const { host } = screen(
         handlerOf({
@@ -475,15 +519,16 @@ describe("チーム（R9）", () => {
         }),
       );
       await rowsReady(host);
-      click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
-      type(dialog(host)?.querySelector("input"), "new@example.com");
-      click(dialogButton(host, "招待"));
+      type(invite(host).querySelector("input"), "new@example.com");
+      click(buttonNamed(invite(host), "招待してリンクをコピー"));
+      await until(() => expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]));
+      await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("招待しました。リンクをコピーしたので、相手に送ってください"));
       const row = () => host.querySelector<HTMLElement>(`[data-invitation="${NEW_ID}"]`)!;
       await until(() => expect(row()).not.toBeNull());
       expect(row().querySelector('[data-part="invitation-link"]')?.textContent).toBe(linkOf(NEW_ID));
       click(buttonNamed(row(), "リンクをコピー"));
       await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクをコピーしました"));
-      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]);
+      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)], [linkOf(NEW_ID)]]);
 
       const copied = new URL(writeText.mock.calls[0]![0]);
       const invited = screen(handlerOf(), { at: `${copied.pathname}${copied.search}`, role: "unknown" });
@@ -552,7 +597,7 @@ describe("チーム（R9）", () => {
 });
 
 // 設定の「チーム」の一番上のチームの切り替えと、ヘッダーで選んだチームとのそろえ方（#684）。
-// ルートの teamId を URL から読み、移った先のチームで画面を作り直す
+// ルートの teamId を URL から読み、移った先のチームでページを作り直す
 describe("チーム（R9）のチームの切り替え", () => {
   const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
   const ONE = [{ team_id: TEAM_ID, name: "acme", my_role: "owner" }];
@@ -566,7 +611,7 @@ describe("チーム（R9）のチームの切り替え", () => {
   function placed(options: { teams?: FrameState["teams"]; selected?: string | null; picked?: HeaderTeam["picked"] } = {}) {
     const client = { call: async (name: string, items: readonly Row[]) => reply([handlerOf()(name, items[0]!)]) } as unknown as RouteClient<"R9">;
     const io = ioOf(deviceOf().device);
-    const frame = { ...frameOf("owner", vi.fn()), teams: options.teams ?? TWO };
+    const frame = { ...frameOf("owner"), teams: options.teams ?? TWO };
     const select = vi.fn();
     const draw = (picked: HeaderTeam["picked"], selected: string | null) => (
       <SettingsPlaceContext value={{ attention: [], teamId: null, header: { selected, picked, select } }}>
@@ -639,37 +684,41 @@ describe("チーム（R9）のチームの切り替え", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("書きかけの入力があるときに設定で切り替えると、捨ててよいかを確かめ、やめれば留まり、捨てれば移る", async () => {
+  const kept = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="kept"]');
+  const visibleName = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-section="name"]')].find((el) => el.closest('[style*="display: none"]') === null)?.querySelector("input");
+
+  it("書きかけの入力があるときに設定で切り替えると、確かめずに移り、「入力に戻る」で元のチームの書きかけへ戻る（#1545）", async () => {
     const { host } = placed();
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     chooseTeam(host, TEAM_B);
-    expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか");
-    click(dialogButton(host, "キャンセル"));
     expect(dialog(host)).toBeNull();
-    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
-    chooseTeam(host, TEAM_B);
-    click(dialogButton(host, "捨てて切り替える"));
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await until(() => expect(kept(host)?.textContent).toContain("前のチームの書きかけの入力"));
+    click(buttonNamed(kept(host)!, "入力に戻る"));
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`));
+    await until(() => expect(visibleName(host)?.value).toBe("acme-renamed"));
+    expect(kept(host)).toBeNull();
   });
 
-  it("書きかけの入力があるときにヘッダーで選ぶと、捨ててよいかを確かめ、やめればヘッダーを開いているチームへ戻す", async () => {
-    const { host, pick, select } = placed();
+  it("書きかけの入力があるときにヘッダーで選ぶと、確かめずに移り、「入力に戻る」を出す（#1545）", async () => {
+    const { host, pick } = placed();
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     pick({ teamId: TEAM_B, count: 1 });
-    await until(() => expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか"));
-    click(dialogButton(host, "キャンセル"));
-    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
-    expect(select).toHaveBeenLastCalledWith(TEAM_ID);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    expect(dialog(host)).toBeNull();
+    await until(() => expect(kept(host)).not.toBeNull());
   });
 
-  it("書きかけの入力が無ければ、確かめずに移る", async () => {
+  it("書きかけの入力が無ければ、確かめずに移り、「入力に戻る」も出さない", async () => {
     const { host } = placed();
     await rowsReady(host);
     chooseTeam(host, TEAM_B);
     expect(dialog(host)).toBeNull();
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(kept(host)).toBeNull();
   });
 
   it("つながらないときは、名前と役割を出したまま「チームを作る」を押せない", async () => {
@@ -723,7 +772,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     return { host, calls };
   }
 
-  // 画面は遅れて読み込むので、描き終わるまで待つ
+  // ページは遅れて読み込むので、描き終わるまで待つ
   const shown = (check: () => void) => vi.waitFor(async () => {
     await act(async () => {});
     check();
@@ -745,7 +794,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     await shown(() => {
       expect(section(host, "seats")?.textContent).toContain("api-member");
       expect(section(host, "invitations").textContent).toContain("from-api@example.com");
-      expect(buttonNamed(host, "メンバーを招待") !== undefined).toBe(role === "owner");
+      expect(buttonNamed(host, "招待してリンクをコピー") !== undefined).toBe(role === "owner");
     });
     const name = section(host, "name");
     expect(name.querySelector("input")?.value ?? name.querySelector('[data-part="name"]')?.textContent).toBe("acme-from-api");
@@ -756,22 +805,24 @@ describe("アプリに組み込んだチーム（R9）", () => {
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
-  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくてもダイアログを出さずに始める（#687・#688）", async () => {
+  it("セットアップ（R18）の GitHub との接続を、R9 へ移らずにその場で始め、端末のデータを使えなくてもダイアログを出さない。戻る先は R18（#687・#688・#1542）", async () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
     const { host, calls } = await app("/setup", "owner", {
       "github_installations.list": () => list([]),
       "github_installations.start": () => ({ ok: true, item: started }),
     });
-    const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
-    await shown(() => expect(link()).toBeDefined());
-    act(() => link()!.click());
-    await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
-    click(buttonNamed(host, "GitHub App インストール"));
+    const install = () => host.querySelector('[data-setup-step="github"]')?.querySelector<HTMLButtonElement>("button") ?? undefined;
+    await shown(() => expect(install()?.textContent).toBe("GitHub App インストール"));
+    // 同じページの「PC を登録」に、通信を監視するツールをオフにする案内も出る
+    expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
+    click(install()!);
     // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る
-    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE }));
+    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE, back: "/setup" }));
+    expect(window.location.pathname).toBe("/setup");
     expect(calls.filter((c) => c === "github_installations.start")).toHaveLength(1);
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    // PC の登録のステップは、開くと登録のコードを作るので、端末のデータを使えないと送ってよいかを聞く（R20 と同じ）。GitHub の側は聞かない
+    expect(host.querySelector('[data-setup-step="github"] [role="dialog"]')).toBeNull();
     sessionStorage.clear();
   });
 
@@ -795,7 +846,6 @@ describe("アプリに組み込んだチーム（R9）", () => {
         saved = true;
         return { ok: true, item: { version: 2 } };
       },
-      "delegations.list": () => list([]),
       "seats.update": () => LAST_OWNER_UPDATE,
       "invitations.accept": () => ({ ok: false, status: 409, reason: "invitation_expired" }),
     }, (locale) => kept.push(locale));
@@ -806,7 +856,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     choose(profile()!.querySelector("select"), "en");
     click(buttonNamed(profile()!, createTranslator("ja")("screens.me.profile.save")));
     await shown(() => expect(document.documentElement.lang).toBe("en"));
-    // 起動で読んだ自分の設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
+    // 起動で読んだアカウントの設定（ja）と、R14 で保存した言語（en）を端末に残す。読み直した R1 は残した en で開く（compose.test.ts）
     expect(kept).toEqual(["ja", "en"]);
     await shown(() => expect(buttonNamed(profile()!, en("screens.me.profile.save"))?.disabled).toBe(false));
     click(buttonNamed(profile()!, en("screens.me.profile.save")));
@@ -826,5 +876,201 @@ describe("アプリに組み込んだチーム（R9）", () => {
 
     await go("/signin");
     await shown(() => expect(buttonNamed(host, en("signin.idps.google"))).toBeDefined());
+  });
+});
+
+// 埋め込んだプロジェクトの作成・設定で書いた後、再読み込みをせずに一覧と枠の一覧が今の状態になる（#970）
+describe("チーム（R9）のプロジェクトの一覧の読み直し", () => {
+  const PROJECT_GET = normalItem(projectGetDoc);
+  const NEW_PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
+  const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+  const EMPTY_TEXT = "このチームのプロジェクトはありません";
+
+  // 書き込みを受けて projects.list の行を変える、サーバーの代わり
+  function server(rows: Row[]) {
+    const find = (id: unknown) => rows.find((r) => r["project_id"] === id)!;
+    return handlerOf({
+      "projects.list": () => list(rows.map((r) => ({ ...r }))),
+      "projects.get": (item) => ({ ok: true, item: { ...PROJECT_GET, ...find(item["project_id"]) } }),
+      "repositories.list": () => list([]),
+      "projects.create": (item) => {
+        rows.push({ project_id: NEW_PROJECT, team_id: item["team_id"], name: item["name"] });
+        return { ok: true, item: { project_id: NEW_PROJECT, team_id: item["team_id"] } };
+      },
+      "projects.update": (item) => {
+        find(item["project_id"])["name"] = item["name"];
+        return { ok: true, item: { project_id: item["project_id"], version: 2 } };
+      },
+      "projects.archive": (item) => {
+        rows.splice(rows.indexOf(find(item["project_id"])), 1);
+        return { ok: true, item: { project_id: item["project_id"] } };
+      },
+      // 受け入れると、移してきたプロジェクトがこのチームの行になる
+      "project_transfers.accept": () => {
+        rows.push({ project_id: WAITING["project_id"], team_id: TEAM_ID, name: WAITING["project_name"] });
+        return { ok: true, item: { transfer_id: WAITING["transfer_id"] } };
+      },
+    });
+  }
+
+  const pane = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="projects"] .nd-settings-body')!;
+  const heading = (host: HTMLElement) => host.querySelector('[data-item="projects"] .nd-settings-name small')?.textContent;
+  const listed = (host: HTMLElement) => [...pane(host).querySelectorAll<HTMLElement>("[data-project]")].map((r) => r.textContent);
+  // リンクは取り消せる押下で押し、ルーターに移らせる（jsdom の文書の移動を起こさない）
+  const follow = (link: HTMLElement | null) => {
+    if (link === null) throw new Error("リンクが無い");
+    act(() => link.click());
+  };
+  const backToList = (host: HTMLElement) => follow(pane(host).querySelector('[data-part="back-to-list"]'));
+  const openSettings = async (host: HTMLElement, projectId: unknown) => {
+    follow(pane(host).querySelector(`[data-opens="${String(projectId)}"]`));
+    await until(() => expect(section(pane(host), "name")).not.toBeNull());
+  };
+  const listShown = (host: HTMLElement) =>
+    until(() => {
+      expect(section(pane(host), "projects")).not.toBeNull();
+      expect(pane(host).querySelector('[data-state="loading"]')).toBeNull();
+    });
+
+  it("作った後に一覧へ戻ると、再読み込みをせずに作ったプロジェクトが出て、見出しの値も名前になる。枠の一覧も読み直す", async () => {
+    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    expect(heading(host)).toBe(EMPTY_TEXT);
+    follow(pane(host).querySelector('[data-opens="new"]'));
+    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
+    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
+    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
+    click(buttonNamed(pane(host), "作成"));
+    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
+    expect(reloadPlaces).toHaveBeenCalled();
+    backToList(host);
+    await listShown(host);
+    expect(listed(host)).toEqual([expect.stringContaining("acme-new")]);
+    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
+    expect(heading(host)).toBe("acme-new");
+  });
+
+  it("名前を変えて一覧へ戻ると、一覧と見出しの値が新しい名前になる", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-old" }];
+    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    type(section(pane(host), "name").querySelector("input"), "acme-renamed");
+    click(buttonNamed(section(pane(host), "name"), "名前を変更"));
+    await until(() => expect(heading(host)).toBe("acme-renamed"));
+    expect(reloadPlaces).toHaveBeenCalled();
+    backToList(host);
+    await listShown(host);
+    expect(listed(host)).toEqual([expect.stringContaining("acme-renamed")]);
+  });
+
+  it("アーカイブすると、一覧から消え、見出しの値が「ありません」に戻り、枠の一覧も読み直す", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-gone" }];
+    const { host, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    click(buttonNamed(section(pane(host), "danger"), "永久にアーカイブ"));
+    type(dialog(host)?.querySelector("input"), "acme-gone");
+    click(dialogButton(host, "永久にアーカイブ"));
+    await until(() => expect(heading(host)).toBe(EMPTY_TEXT));
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("移管を頼むと、一覧と枠の一覧を読み直す", async () => {
+    const rows = [{ project_id: NEW_PROJECT, team_id: TEAM_ID, name: "acme-moving" }];
+    const teams = [
+      { team_id: TEAM_ID, name: "acme", my_role: "owner" as const },
+      { team_id: TEAM_B, name: "acme-lab", my_role: "owner" as const },
+    ];
+    const { host, named, reloadPlaces } = screen(server(rows), { at: `/t/${TEAM_ID}?item=projects`, teams });
+    await rowsReady(host);
+    await openSettings(host, NEW_PROJECT);
+    const read = named("projects.list").length;
+    choose(section(pane(host), "assignment").querySelector("select"), TEAM_B);
+    click(buttonNamed(section(pane(host), "assignment"), "移管"));
+    click(dialogButton(host, "移管"));
+    await until(() => expect(named("project_transfers.create")).toHaveLength(1));
+    await until(() => expect(named("projects.list").length).toBeGreaterThan(read));
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("移ってきた割り当てを受け入れると、一覧にそのプロジェクトが出て、枠の一覧も読み直す", async () => {
+    const { host, reloadPlaces } = screen(server([]), { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    const row = section(pane(host), "transfers").querySelector<HTMLElement>(`[data-transfer="${String(WAITING["transfer_id"])}"]`)!;
+    click(buttonNamed(row, "受け入れる"));
+    click(dialogButton(host, "受け入れる"));
+    await until(() => expect(listed(host)).toEqual([expect.stringContaining(WAITING["project_name"] as string)]));
+    expect(heading(host)).toBe(WAITING["project_name"]);
+    expect(reloadPlaces).toHaveBeenCalled();
+  });
+
+  it("読み直している間は「ありません」を出さず、読み込み中を出す", async () => {
+    const rows: Row[] = [];
+    let release: () => void = () => {};
+    let held = false;
+    const base = server(rows);
+    const handler: Handler = (name, item) => {
+      if (name !== "projects.list" || !held) return base(name, item);
+      // 作った後の読み直しを、release を呼ぶまで返さない
+      return new Promise((resolve) => (release = () => resolve(base(name, item))));
+    };
+    const { host } = screen(handler, { at: `/t/${TEAM_ID}?item=projects` });
+    await rowsReady(host);
+    follow(pane(host).querySelector('[data-opens="new"]'));
+    await until(() => expect(pane(host).querySelector('[data-candidate="acme/web"]')).not.toBeNull());
+    type(pane(host).querySelector<HTMLInputElement>('[data-state="rows"] input:not([type])'), "acme-new");
+    click(pane(host).querySelector('[data-candidate="acme/web"] input[type="radio"]'));
+    held = true;
+    click(buttonNamed(pane(host), "作成"));
+    await until(() => expect(where(host).dataset["search"]).toBe(`?item=projects&project=${NEW_PROJECT}`));
+    backToList(host);
+    await until(() => expect(section(pane(host), "projects")?.querySelector('[data-state="loading"]')).not.toBeNull());
+    expect(pane(host).textContent).not.toContain(EMPTY_TEXT);
+    expect(heading(host)).toBe("読み込んでいます");
+    await act(async () => release());
+    await listShown(host);
+    expect(heading(host)).toBe("acme-new");
+  });
+});
+
+describe("チームを消す（#131）", () => {
+  const section = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-section="delete-team"]');
+  const noProjects: Replies = { "projects.list": () => list([]) };
+
+  it("プロジェクトが残る間は押せず、先にアーカイブか移管するよう、残るプロジェクトの名前と一緒に出す", async () => {
+    const { host, named } = screen(handlerOf());
+    await until(() => expect(section(host)?.querySelector('[data-part="delete-blocked"]')).not.toBeNull());
+    // このチームに割り当てたプロジェクトだけを挙げる
+    const names = PROJECTS.filter((p) => p["team_id"] === TEAM_ID).map((p) => String(p["name"])).join(" ・ ");
+    expect(names).not.toBe("");
+    expect(section(host)!.querySelector('[data-part="delete-blocked"]')!.textContent).toContain(names);
+    expect(buttonNamed(section(host)!, "チームを消す")!.disabled).toBe(true);
+    expect(named("teams.delete")).toEqual([]);
+  });
+
+  it("消すもの（メンバー・招待・GitHub との接続）の一覧を出し、確認のダイアログにも同じ一覧を出す。確認の後に読んだ版で teams.delete を送り、アカウントの設定へ移る", async () => {
+    const { host, named } = screen(handlerOf({ ...noProjects, "teams.delete": () => ({ ok: true, item: { team_id: TEAM_ID } }) }));
+    await until(() => expect(buttonNamed(section(host) ?? host, "チームを消す")?.disabled).toBe(false));
+    const list = section(host)!.querySelector('[data-part="delete-list"]')!.textContent;
+    expect(list).toContain(`メンバーの登録（${SEATS.length} 人）`);
+    expect(list).toContain(`招待（${INVITATIONS.length} 件）`);
+    click(buttonNamed(section(host)!, "チームを消す")!);
+    expect(dialog(host)!.textContent).toContain("元に戻せません");
+    expect(dialog(host)!.querySelector('[data-part="delete-list"]')!.textContent).toBe(list);
+    expect(named("teams.delete")).toEqual([]);
+    click(dialogButton(host, "チームを消す")!);
+    await until(() => expect(named("teams.delete")).toHaveLength(1));
+    expect(named("teams.delete")[0]!.item).toEqual({ team_id: TEAM_ID, version: TEAM["version"] });
+    await until(() => expect(host.querySelector("output")!.getAttribute("data-path")).toBe("/me"));
+  });
+
+  it("断られたら理由の文を出し、移らない", async () => {
+    const { host } = screen(handlerOf({ ...noProjects, "teams.delete": () => ({ ok: false, status: 409, reason: "team_has_projects" }) }));
+    await until(() => expect(buttonNamed(section(host) ?? host, "チームを消す")?.disabled).toBe(false));
+    click(buttonNamed(section(host)!, "チームを消す")!);
+    click(dialogButton(host, "チームを消す")!);
+    await until(() => expect(host.textContent).toContain("チームにプロジェクトが残っています"));
+    expect(host.querySelector("output")!.getAttribute("data-path")).toBe(`/t/${TEAM_ID}`);
   });
 });

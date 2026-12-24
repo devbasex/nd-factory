@@ -8,10 +8,12 @@
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
           "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
           "queue": {
+            "command": "supervisor",
             "status_version": "1",
             "state": "running",
             "concurrency": 2,
             "running": 3,
+            "order": true,
             "items": [
               {
                 "kind": "issue",
@@ -61,6 +63,25 @@
               {
                 "kind": "issue",
                 "repo": "web",
+                "name": "#108",
+                "result": "queued",
+                "reason": null,
+                "title": "ログインの改善の確かめ",
+                "position": 2,
+                "waits": [
+                  {
+                    "kind": "slot",
+                    "issues": []
+                  }
+                ],
+                "verifies": [
+                  100,
+                  102
+                ]
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
                 "name": "#105",
                 "result": "blocked",
                 "reason": null,
@@ -82,12 +103,58 @@
             "runs": [
               {
                 "repo": "web",
+                "issue": 103,
+                "result": "running",
+                "step": "check",
+                "reason": null,
+                "pr": null,
+                "usd": 0.8,
+                "tokens": {
+                  "used": 1800000,
+                  "cache_read": 42000000
+                },
+                "started_at": "2026-01-02T23:30:00.000Z",
+                "updated_at": "2026-01-02T23:50:00.000Z",
+                "steps": [
+                  {
+                    "id": "build",
+                    "label": "コードを書く",
+                    "state": "done",
+                    "seconds": 1200,
+                    "retries": 0,
+                    "output": null
+                  },
+                  {
+                    "id": "check",
+                    "label": "検査する",
+                    "state": "running",
+                    "seconds": 540,
+                    "retries": 0,
+                    "output": null
+                  },
+                  {
+                    "id": "pr",
+                    "label": "PR を作る",
+                    "state": "pending",
+                    "seconds": null,
+                    "retries": 0,
+                    "output": null
+                  }
+                ]
+              },
+              {
+                "repo": "web",
                 "issue": 102,
                 "result": "stopped",
                 "step": "check",
                 "reason": "検査が 3 回落ちた",
                 "pr": null,
                 "usd": 1.2,
+                "tokens": {
+                  "used": 950000,
+                  "cache_read": 12500000
+                },
+                "usd_metered": 1.2,
                 "started_at": "2026-01-02T23:00:00.000Z",
                 "updated_at": "2026-01-02T23:40:00.000Z",
                 "steps": [
@@ -123,6 +190,7 @@
               {
                 "repo": "web",
                 "issue": 106,
+                "title": "ヘルプのリンクを直す",
                 "result": "done",
                 "step": "close",
                 "reason": null,
@@ -134,7 +202,20 @@
               }
             ]
           },
-          "received_at": "2026-01-02T23:59:00.000Z"
+          "received_at": "2026-01-02T23:59:00.000Z",
+          "asked": [
+            {
+              "repo": "web",
+              "name": "#102",
+              "reason": "検査が 3 回落ちた",
+              "asks": [
+                {
+                  "at": "2026-01-02T23:41:00.000Z",
+                  "by": "butler"
+                }
+              ]
+            }
+          ]
         }
       ],
       "next_cursor": null

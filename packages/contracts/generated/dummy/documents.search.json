@@ -13,7 +13,7 @@
             "path": "docs/design.md",
             "format": "markdown",
             "excerpt": {
-              "before": "nd-factory の画面で読む",
+              "before": "nd-factory のフロントで読む",
               "hit": "見本",
               "after": "の文書である。"
             }
@@ -75,6 +75,11 @@
       "ok": false,
       "status": 503,
       "reason": "github_rate_limited"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "shared_document_place_unset"
     },
     {
       "ok": false,

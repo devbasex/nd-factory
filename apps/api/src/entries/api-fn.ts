@@ -1,12 +1,18 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 証明の署名のポートへ渡す KMS のクライアントを作る（#1019。横断の部品に KMS の呼び出しは無い）
+import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App と通知先の秘密のクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場のポートへ渡す S3 のクライアントを作る（#1045。横断の部品に S3 の呼び出しは無い）
+import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
+import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import { visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
+import { confirmationStageOf, visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
 import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
@@ -14,13 +20,23 @@ import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
 import { createResponseSigner } from "@nd-factory/core/response-signature";
 import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/config.ts";
+import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
-import { approvalMachineRoutes, approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
+import { createImageStore } from "../modules/local/input-images.ts";
+import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
+import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
+import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.ts";
+import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
+import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
+import { createLocalBrowserHandlers } from "../modules/local-browsers/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
@@ -28,7 +44,12 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
+import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
+import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
+import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
+import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
@@ -36,16 +57,19 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、実行の場所の 2 操作（#6）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）
+// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 6 操作（#754）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
+const SERVICE_VERSION_HEADER = "nd-service-version";
 
 // 振り分けの依存。ログの書き手は要求ごとに文脈（要求の ID と受け口）を持って作るため、作り方を渡す
 export type ApiDeps = Omit<DispatchDeps, "log"> & {
   readonly log: (context: LogContext) => Logger;
   // エンドポイント machine（/v1/machine/…）の要求の処理。dispatch を通さず、本文のバイト列と応答のヘッダを扱う。無ければ今の振り分けへ流す
   readonly machine?: (event: HttpEvent) => Promise<HttpResponse>;
+  // どの応答のヘッダにも載せる、サービスのバージョンとコミットの番号（2026.12.16-2230+0123456789ab）。無ければ載せない
+  readonly serviceVersion?: string;
 };
 
 function unavailable(): HttpResponse {
@@ -54,8 +78,8 @@ function unavailable(): HttpResponse {
 
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
-  const { log: logOf, machine, ...rest } = deps;
-  return async (event, context) => {
+  const { log: logOf, machine, serviceVersion, ...rest } = deps;
+  const respond = async (event: APIGatewayProxyEventV2, context: Context): Promise<HttpResponse> => {
     try {
       // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
       // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
@@ -69,6 +93,11 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
       return unavailable();
     }
   };
+  return async (event, context) => {
+    const response = await respond(event, context);
+    const marks = { [ND_FACTORY_APP_HEADER]: ND_FACTORY_APP_VALUE, ...(serviceVersion === undefined ? {} : { [SERVICE_VERSION_HEADER]: serviceVersion }) };
+    return { ...response, headers: { ...response.headers, ...marks } };
+  };
 }
 
 // 表の用途ごとの環境変数の名前（USERS_TABLE・…・IDEMPOTENCY_TABLE）
@@ -80,7 +109,7 @@ export function tableNamesOf(env: Readonly<Record<string, string | undefined>>):
   return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)] ?? ""])) as TableNames;
 }
 
-// 認証の行の読み手のうち、委任・マシン・ホステッドの実行（lane）は、行の持ち主の子（#7・#11・#13・#372）が書くまで「無い」を返す（その token を通さない）。
+// 認証の行の読み手のうち、委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。
 // 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）は、設定がそろえば利用者のモジュールの読み手で置き換える
 const closedReaders: AuthReaders = {
   userOfSubject: async () => null,
@@ -89,7 +118,6 @@ const closedReaders: AuthReaders = {
   delegation: async () => null,
   touchDelegation: async () => {},
   machine: async () => null,
-  lane: async () => null,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -113,7 +141,7 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   return { kind: "none" };
 }
 
-// 認可の読み手。ホステッドの実行は、持ち主の子（#372）が書くまで何も見せない。
+// 認可の読み手。手元のマシンに割り当てた実行（laneOf）は何も見せない。
 // 移す先の持ち主が受け入れの前に読むのは、チームを指す project_transfers.list だけで、プロジェクトを指す要素は無い
 export function createApiScope(db: Db): ScopeReader {
   return {
@@ -299,21 +327,29 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 17 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
-  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects">,
-  notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
+  notices: Pick<NoticeModuleDeps, "send" | "flags" | "secrets" | "secretPrefix">,
+  secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
+  environmentKind: EnvironmentKind | null = null,
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
-    ...createUserHandlers(deps),
+    // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (db, userId) => saasAdminOf(db, userId, environmentKind) } }),
     ...createAuditHandlers(),
-    ...createProjectHandlers({ ...projects, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
-    ...createDecisionHandlers(projects),
+    ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
+    ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
+    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
+    ...createAllowedDomainHandlers(),
+    ...createLocalBrowserHandlers(notices.flags),
     ...createTeamHandlers({
       clock: deps.clock,
+      // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
+      projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length,
       ...log,
     }),
   };
@@ -326,6 +362,26 @@ export type ApiClients = {
   readonly secrets?: SecretsManagerClient;
 };
 
+// セッションのエディターの中継（チケットの表と接続の管理）。3 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
+export function editorAccessOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): { editors?: EditorAccess } {
+  const value = (name: string): string => env[name] ?? "";
+  const [table, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
+  if (table === "" || relayUrl === "" || endpoint === "") return {};
+  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl } };
+}
+
+// 再開用のコピーの置き場。バケットの環境変数が無い設置では持たず、送り先も受け取り先も渡さない。定期ジョブの関数も使う
+export function carryAccessOf(env: Readonly<Record<string, string | undefined>>, log: Logger): { carries?: CarryAccess } {
+  const bucket = env[API_ENV.sessionCarriesBucket];
+  return bucket === undefined || bucket === "" ? {} : { carries: { store: createCarryStore(awsClient(S3Client, "aws-control"), bucket), log } };
+}
+
+// 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
+function declarationsOf(env: Readonly<Record<string, string | undefined>>): { declarations?: () => Promise<string> } {
+  const bucket = env[API_ENV.responseChainBucket];
+  return bucket === undefined || bucket === "" ? {} : { declarations: s3Declarations(awsClient(S3Client, "aws-control"), bucket, RESPONSE_CHAIN_OBJECT_KEY) };
+}
+
 // エンドポイント machine の依存（HTTP の関数と WebSocket の関数が同じ形で使う）。管理 API の端点の環境変数が無ければ、接続を切らず・起こさない
 export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
   const management = env["MACHINE_SOCKET_ENDPOINT"];
@@ -333,27 +389,33 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   const responseKeyArn = env["RESPONSE_KEY_ARN"];
   const machineDeps = machineDepsOf(env);
   const { responseChain } = machineDeps;
+  const declarations = declarationsOf(env);
   const clock = createClock();
+  const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   return {
     ...machineDeps,
-    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null ? {} : { signResponse: createResponseSigner({ chain: responseChain, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
+    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null
+      ? {}
+      : { signResponse: createResponseSigner({ chain: responseChain, ...declarations, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
-    db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
+    ...editorAccessOf(env, client),
+    db,
     clock,
+    featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
+    webOrigin: httpsUrl(env[API_ENV.webOrigin], true),
   };
 }
 
 // 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 19 の操作・プロジェクトの 21 の操作・通知と通知先の 7 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
-// 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・ホステッドの実行の読み手は「無い」を返す
+// Webhook の秘密は持たず、委任・マシンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   const endpoint = machineEndpointDepsOf(env, client);
-  const localDeps = endpoint.connections === undefined ? {} : { connections: endpoint.connections };
   // 要求の外で組む部品のログ（要求ごとの行は振り分けが書く）
   const log: Logger = createLogger({
     request_id: "-",
@@ -371,7 +433,6 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
             userPoolId: settings.userPoolId,
             clientId: settings.config.appClientId,
           }),
-    signingKey: null,
     webhookSecret: null,
     readers:
       settings === null
@@ -391,7 +452,26 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const secret = secretReader(secretsClient, clock);
   const githubConfig = githubAppConfigOf(env);
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  const isPrivateRepository = createPrivateRepositoryCheck(github, log);
+  const secretsKeyId = env[API_ENV.secretsKeyId];
+  const serviceVersion = env[API_ENV.serviceVersion];
+  const cloudConfig = readCloudSigningConfig(env);
+  const cloudSigner = cloudConfig === null ? {} : { cloudSigner: { config: cloudConfig, signer: createKmsSigner(awsClient(KMSClient, "aws-control"), cloudConfig.signingKeys) } };
+  const cloudIssuer = readCloudIssuer(env);
+  const imagesBucket = env[API_ENV.inputImagesBucket];
+  const images = imagesBucket === undefined || imagesBucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), imagesBucket) };
+  const visibleProjects = (principal: Parameters<typeof visibleProjectIds>[0]) => visibleProjectIds(principal, scope);
+  const encrypt = createSecretEncryptor(secretsKeyId);
+  // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
+  const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
+  // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
+  const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
+  // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
+  const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
+  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
+  const localDeps = { flags, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
   const notices = {
+    flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
     secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
@@ -411,25 +491,33 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         log,
       }),
   };
+  const handlers: Readonly<Record<string, Handler>> = {
+    ...createApiHandlers(
+      {
+        cognito: cognitoAdmin,
+        clock,
+        config: settings?.config ?? CLOSED_CONFIG,
+        link,
+        log,
+        closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
+      },
+      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
+      notices,
+      { encrypt, isPrivateRepository },
+      // 書いていないか形が違えば null（種類が分からないことをページに出す）
+      environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
+    ),
+    ...createMachineHandlers(endpoint),
+    ...createLocalHandlers(localDeps),
+    ...createSaasHandlers(flags),
+  };
   return {
+    ...(serviceVersion === undefined ? {} : { serviceVersion }),
     operations: OPERATIONS,
-    handlers: {
-      ...createApiHandlers(
-        {
-          cognito: cognitoAdmin,
-          clock,
-          config: settings?.config ?? CLOSED_CONFIG,
-          link,
-          log,
-        },
-        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope) },
-        notices,
-      ),
-      ...createMachineHandlers(endpoint),
-      ...createLocalHandlers(localDeps),
-    },
-    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), approvalMachineRoutes),
+    handlers,
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
+    confirmationStage,
     auth,
     db,
     clock,

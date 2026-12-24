@@ -1,0 +1,145 @@
+{
+  "errors": {
+    "reason": {
+      "creator_lost_access": "作成者がプロジェクトを見られなくなったため止まりました",
+      "project_transferred": "プロジェクトが別のチームへ移管されたため止まりました",
+      "project_transfer_in_progress": "プロジェクトを別のチームへ移管している途中です",
+      "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
+      "primary_repository_exists": "メインリポジトリは既にあります",
+      "primary_repository_taken": "同じリポジトリをメインにしたプロジェクトが、このチームに既にあります",
+      "primary_repository": "メインリポジトリは削除できません",
+      "repository_not_allowed": "このリポジトリは登録できません。GitHub App に接続し直し、このリポジトリを選んでください",
+      "repository_already_added": "このリポジトリは既に登録されています",
+      "organizers_not_ended": "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください",
+      "github_app_unconfigured": "このサービスには GitHub App の設定がありません。運用担当者に依頼してください",
+      "cloud_federation_unconfigured": "このサービスには、クラウドの連携の設定がありません。運用担当者に依頼してください",
+      "github_flow_invalid": "GitHub App 連携の操作が無効になりました。始め直してください",
+      "github_code_rejected": "GitHub での確認が期限切れになりました。始め直してください",
+      "github_installation_not_visible": "あなたの GitHub アカウントで使えるインストールが見つかりません。GitHub App をインストールしてから始め直してください",
+      "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
+      "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください",
+      "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを追加してください",
+      "issues_unreadable": "GitHub App がこのリポジトリの Issue を読めません。GitHub で App の Issue の読み取り権限を承認し、対象のリポジトリにインストールしてください",
+      "issue_not_open": "開いている Issue が見つかりません。番号を確認してください",
+      "github_rate_limited": "GitHub の呼び出しの上限に達しました。時間をおいて（長くて 1 時間）読み直してください",
+      "sessions_not_stopped": "動いているセッションがあるため、アーカイブできません。先に止めてください",
+      "work_repository_exists": "ndf-home のリポジトリは既に登録されています。登録できるのは 1 人に 1 つです",
+      "work_repository_removed": "この ndf-home は、登録を解除したか別のリポジトリに変更したため、セッションを再開できません。会話は保存の期間が終わるまで読めます",
+      "repository_not_private": "GitHub で非公開（private）と確認できないリポジトリは使えません。リポジトリの公開範囲を確認してください",
+      "settings_backup_not_imported": "別のサーバーの控えに、まだ取り込んでいないものがあります。取り込むか、こちらの設定で上書きしてください",
+      "repository_in_project": "このリポジトリは、プロジェクトに登録されています。チームの人にも見えるため、ndf-home のリポジトリにも共有文書の置き場にもできません",
+      "repository_is_work": "このリポジトリは、あなたの ndf-home のリポジトリです。ほかのプロジェクトに登録すると、チームの人に見えてしまいます"
+    }
+  },
+  "operations": {
+    "project_transfers_create": "別のチームへ移管する",
+    "project_transfers_accept": "移管を受け入れる",
+    "project_transfers_delete": "移管を取り消す",
+    "projects_archive": "プロジェクトを永久にアーカイブする"
+  },
+  "fields": {
+    "projects_create": {
+      "name": {
+        "label": "名前",
+        "required": "名前を入力してください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を入力し直してください"
+      },
+      "primary_repository": {
+        "label": "メインリポジトリ",
+        "required": "メインリポジトリを 1 つ選んでください",
+        "invalid": "メインリポジトリを 1 つ選んでください"
+      },
+      "sub_repositories": {
+        "label": "サブリポジトリ",
+        "required": "サブリポジトリを選んでください",
+        "tooMany": "サブリポジトリが多すぎます",
+        "invalid": "サブリポジトリを選び直してください"
+      }
+    },
+    "projects_update": {
+      "name": {
+        "label": "名前",
+        "required": "名前を入力してください",
+        "tooLong": "名前が長すぎます",
+        "invalid": "名前を入力し直してください"
+      }
+    },
+    "repositories_add": {
+      "github_repo": {
+        "label": "追加するリポジトリ",
+        "required": "追加するリポジトリを選んでください",
+        "invalid": "追加するリポジトリを選び直してください"
+      }
+    },
+    "repositories_update": {
+      "doc_branch": {
+        "label": "読むブランチ（空なら既定のブランチ）",
+        "tooLong": "ブランチの名前が長すぎます",
+        "invalid": "ブランチの名前を入力し直してください"
+      },
+      "doc_paths": {
+        "label": "文書のフォルダー（複数はカンマで区切る。「.」はリポジトリのルート）",
+        "required": "文書のフォルダーを入力してください",
+        "tooFew": "文書のフォルダーを 1 つ以上入力してください",
+        "tooMany": "文書のフォルダーが多すぎます",
+        "invalid": "文書のフォルダーは、docs/guide のようにリポジトリのルートからのパスで入力してください"
+      }
+    },
+    "repositories_remove": {
+      "reason": {
+        "label": "削除する理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "project_transfers_create": {
+      "to_team_id": {
+        "label": "移管先のチーム",
+        "required": "移管先のチームを選んでください",
+        "invalid": "移管先のチームを選び直してください"
+      }
+    },
+    "project_transfers_delete": {
+      "reason": {
+        "label": "取り消す理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "projects_archive": {
+      "reason": {
+        "label": "アーカイブする理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
+    },
+    "cloud_federations_update": {
+      "role_arn": {
+        "label": "ロールの ARN",
+        "required": "ロールの ARN を入力してください",
+        "tooLong": "ロールの ARN が長すぎます",
+        "invalid": "arn:aws:iam:: で始まるロールの ARN を入力してください"
+      },
+      "provider": {
+        "label": "プロバイダの名前",
+        "required": "プロバイダの名前を入力してください",
+        "tooLong": "プロバイダの名前が長すぎます",
+        "invalid": "//iam.googleapis.com/projects/ で始まる名前を、プロジェクトの番号で入力してください"
+      },
+      "service_account": {
+        "label": "サービスアカウント（任意）",
+        "tooLong": "サービスアカウントが長すぎます",
+        "invalid": "サービスアカウントのメールアドレスを入力してください"
+      },
+      "delivery": {
+        "label": "渡すとき",
+        "required": "渡すときを選んでください",
+        "invalid": "渡すときを選び直してください"
+      }
+    }
+  }
+}

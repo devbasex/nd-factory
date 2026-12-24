@@ -110,8 +110,6 @@ export function readSecretShapes(raw: unknown): SecretShapes {
 
 const planRow = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9_]*$/),
-  places: z.array(z.enum(["hosted", "machine"])).min(1),
-  inference: z.array(z.enum(["managed", "byok"])).min(1),
   concurrency: z.int().min(1).nullable(),
   monthly_cap: money.nullable(),
 });

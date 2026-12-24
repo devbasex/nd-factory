@@ -1,0 +1,446 @@
+// 翻訳のファイルから scripts/build-messages.ts が作る。手で直さない
+
+import enCommonAccount from "./messages/en/common/account.json";
+import enCommonCommon from "./messages/en/common/common.json";
+import enCommonDocuments from "./messages/en/common/documents.json";
+import enCommonFrame from "./messages/en/common/frame.json";
+import enCommonMachines from "./messages/en/common/machines.json";
+import enCommonOrganizers from "./messages/en/common/organizers.json";
+import enCommonProject from "./messages/en/common/project.json";
+import enCommonRequests from "./messages/en/common/requests.json";
+import enCommonSecrets from "./messages/en/common/secrets.json";
+import enCommonSessions from "./messages/en/common/sessions.json";
+import enCommonSignin from "./messages/en/common/signin.json";
+import enCommonStorage from "./messages/en/common/storage.json";
+import enCommonSystemMessages from "./messages/en/common/system-messages.json";
+import enCommonTeam from "./messages/en/common/team.json";
+import enCommonWrite from "./messages/en/common/write.json";
+import enLocalApproval from "./messages/en/local/approval.json";
+import enLocalAsk from "./messages/en/local/ask.json";
+import enLocalControl from "./messages/en/local/control.json";
+import enLocalEditor from "./messages/en/local/editor.json";
+import enLocalGithub from "./messages/en/local/github.json";
+import enLocalList from "./messages/en/local/list.json";
+import enLocalMachines from "./messages/en/local/machines.json";
+import enLocalMessage from "./messages/en/local/message.json";
+import enLocalOutline from "./messages/en/local/outline.json";
+import enLocalPanel from "./messages/en/local/panel.json";
+import enLocalQueue from "./messages/en/local/queue.json";
+import enLocalRender from "./messages/en/local/render.json";
+import enLocalSafety from "./messages/en/local/safety.json";
+import enLocalSessionActions from "./messages/en/local/session-actions.json";
+import enLocalSessionMessages from "./messages/en/local/session-messages.json";
+import enLocalSession from "./messages/en/local/session.json";
+import enLocalSettingPlans from "./messages/en/local/setting-plans.json";
+import enLocalStart from "./messages/en/local/start.json";
+import enLocalStatus from "./messages/en/local/status.json";
+import enLocalVerify from "./messages/en/local/verify.json";
+import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json";
+import enScreensApprovals from "./messages/en/screens/approvals.json";
+import enScreensAudit from "./messages/en/screens/audit.json";
+import enScreensCloudFederation from "./messages/en/screens/cloud-federation.json";
+import enScreensDecision from "./messages/en/screens/decision.json";
+import enScreensDocumentPlaces from "./messages/en/screens/document-places.json";
+import enScreensDocuments from "./messages/en/screens/documents.json";
+import enScreensHome from "./messages/en/screens/home.json";
+import enScreensMe from "./messages/en/screens/me.json";
+import enScreensMission from "./messages/en/screens/mission.json";
+import enScreensProjectNew from "./messages/en/screens/project-new.json";
+import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
+import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json";
+import enScreensSecrets from "./messages/en/screens/secrets.json";
+import enScreensSetup from "./messages/en/screens/setup.json";
+import enScreensSharedDocuments from "./messages/en/screens/shared-documents.json";
+import enScreensTeam from "./messages/en/screens/team.json";
+import enScreensUsage from "./messages/en/screens/usage.json";
+import enScreensWork from "./messages/en/screens/work.json";
+import enSettingsAuthSetup from "./messages/en/settings/auth-setup.json";
+import enSettingsCommon from "./messages/en/settings/common.json";
+import enSettingsMachines from "./messages/en/settings/machines.json";
+import enSettingsMe from "./messages/en/settings/me.json";
+import enSettingsNdf from "./messages/en/settings/ndf.json";
+import enSettingsSaas from "./messages/en/settings/saas.json";
+import enSettingsTabs from "./messages/en/settings/tabs.json";
+import enSettingsTeam from "./messages/en/settings/team.json";
+import jaCommonAccount from "./messages/ja/common/account.json";
+import jaCommonCommon from "./messages/ja/common/common.json";
+import jaCommonDocuments from "./messages/ja/common/documents.json";
+import jaCommonFrame from "./messages/ja/common/frame.json";
+import jaCommonMachines from "./messages/ja/common/machines.json";
+import jaCommonOrganizers from "./messages/ja/common/organizers.json";
+import jaCommonProject from "./messages/ja/common/project.json";
+import jaCommonRequests from "./messages/ja/common/requests.json";
+import jaCommonSecrets from "./messages/ja/common/secrets.json";
+import jaCommonSessions from "./messages/ja/common/sessions.json";
+import jaCommonSignin from "./messages/ja/common/signin.json";
+import jaCommonStorage from "./messages/ja/common/storage.json";
+import jaCommonSystemMessages from "./messages/ja/common/system-messages.json";
+import jaCommonTeam from "./messages/ja/common/team.json";
+import jaCommonWrite from "./messages/ja/common/write.json";
+import jaLocalApproval from "./messages/ja/local/approval.json";
+import jaLocalAsk from "./messages/ja/local/ask.json";
+import jaLocalControl from "./messages/ja/local/control.json";
+import jaLocalEditor from "./messages/ja/local/editor.json";
+import jaLocalGithub from "./messages/ja/local/github.json";
+import jaLocalList from "./messages/ja/local/list.json";
+import jaLocalMachines from "./messages/ja/local/machines.json";
+import jaLocalMessage from "./messages/ja/local/message.json";
+import jaLocalOutline from "./messages/ja/local/outline.json";
+import jaLocalPanel from "./messages/ja/local/panel.json";
+import jaLocalQueue from "./messages/ja/local/queue.json";
+import jaLocalRender from "./messages/ja/local/render.json";
+import jaLocalSafety from "./messages/ja/local/safety.json";
+import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
+import jaLocalSessionMessages from "./messages/ja/local/session-messages.json";
+import jaLocalSession from "./messages/ja/local/session.json";
+import jaLocalSettingPlans from "./messages/ja/local/setting-plans.json";
+import jaLocalStart from "./messages/ja/local/start.json";
+import jaLocalStatus from "./messages/ja/local/status.json";
+import jaLocalVerify from "./messages/ja/local/verify.json";
+import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json";
+import jaScreensApprovals from "./messages/ja/screens/approvals.json";
+import jaScreensAudit from "./messages/ja/screens/audit.json";
+import jaScreensCloudFederation from "./messages/ja/screens/cloud-federation.json";
+import jaScreensDecision from "./messages/ja/screens/decision.json";
+import jaScreensDocumentPlaces from "./messages/ja/screens/document-places.json";
+import jaScreensDocuments from "./messages/ja/screens/documents.json";
+import jaScreensHome from "./messages/ja/screens/home.json";
+import jaScreensMe from "./messages/ja/screens/me.json";
+import jaScreensMission from "./messages/ja/screens/mission.json";
+import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
+import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
+import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json";
+import jaScreensSecrets from "./messages/ja/screens/secrets.json";
+import jaScreensSetup from "./messages/ja/screens/setup.json";
+import jaScreensSharedDocuments from "./messages/ja/screens/shared-documents.json";
+import jaScreensTeam from "./messages/ja/screens/team.json";
+import jaScreensUsage from "./messages/ja/screens/usage.json";
+import jaScreensWork from "./messages/ja/screens/work.json";
+import jaSettingsAuthSetup from "./messages/ja/settings/auth-setup.json";
+import jaSettingsCommon from "./messages/ja/settings/common.json";
+import jaSettingsMachines from "./messages/ja/settings/machines.json";
+import jaSettingsMe from "./messages/ja/settings/me.json";
+import jaSettingsNdf from "./messages/ja/settings/ndf.json";
+import jaSettingsSaas from "./messages/ja/settings/saas.json";
+import jaSettingsTabs from "./messages/ja/settings/tabs.json";
+import jaSettingsTeam from "./messages/ja/settings/team.json";
+
+export const en = {
+  ...enCommonAccount,
+  ...enCommonCommon,
+  ...enCommonDocuments,
+  ...enCommonFrame,
+  ...enCommonMachines,
+  ...enCommonOrganizers,
+  ...enCommonProject,
+  ...enCommonRequests,
+  ...enCommonSecrets,
+  ...enCommonSessions,
+  ...enCommonSignin,
+  ...enCommonStorage,
+  ...enCommonSystemMessages,
+  ...enCommonTeam,
+  ...enCommonWrite,
+  ...enLocalApproval,
+  ...enLocalAsk,
+  ...enLocalControl,
+  ...enLocalEditor,
+  ...enLocalGithub,
+  ...enLocalList,
+  ...enLocalMachines,
+  ...enLocalMessage,
+  ...enLocalOutline,
+  ...enLocalPanel,
+  ...enLocalQueue,
+  ...enLocalRender,
+  ...enLocalSafety,
+  ...enLocalSessionActions,
+  ...enLocalSessionMessages,
+  ...enLocalSession,
+  ...enLocalSettingPlans,
+  ...enLocalStart,
+  ...enLocalStatus,
+  ...enLocalVerify,
+  ...enScreensApprovalDetail,
+  ...enScreensApprovals,
+  ...enScreensAudit,
+  ...enScreensCloudFederation,
+  ...enScreensDecision,
+  ...enScreensDocumentPlaces,
+  ...enScreensDocuments,
+  ...enScreensHome,
+  ...enScreensMe,
+  ...enScreensMission,
+  ...enScreensProjectNew,
+  ...enScreensProjectSettings,
+  ...enScreensSecretTransfer,
+  ...enScreensSecrets,
+  ...enScreensSetup,
+  ...enScreensSharedDocuments,
+  ...enScreensTeam,
+  ...enScreensUsage,
+  ...enScreensWork,
+  ...enSettingsAuthSetup,
+  ...enSettingsCommon,
+  ...enSettingsMachines,
+  ...enSettingsMe,
+  ...enSettingsNdf,
+  ...enSettingsSaas,
+  ...enSettingsTabs,
+  ...enSettingsTeam,
+  "errors": {
+    ...enCommonAccount["errors"],
+    ...enCommonDocuments["errors"],
+    ...enCommonMachines["errors"],
+    ...enCommonOrganizers["errors"],
+    ...enCommonProject["errors"],
+    ...enCommonRequests["errors"],
+    ...enCommonSecrets["errors"],
+    ...enCommonSessions["errors"],
+    ...enCommonStorage["errors"],
+    ...enCommonTeam["errors"],
+    "reason": {
+      ...enCommonAccount["errors"]["reason"],
+      ...enCommonDocuments["errors"]["reason"],
+      ...enCommonMachines["errors"]["reason"],
+      ...enCommonOrganizers["errors"]["reason"],
+      ...enCommonProject["errors"]["reason"],
+      ...enCommonRequests["errors"]["reason"],
+      ...enCommonSecrets["errors"]["reason"],
+      ...enCommonSessions["errors"]["reason"],
+      ...enCommonStorage["errors"]["reason"],
+      ...enCommonTeam["errors"]["reason"],
+    },
+  },
+  "operations": {
+    ...enCommonAccount["operations"],
+    ...enCommonOrganizers["operations"],
+    ...enCommonProject["operations"],
+    ...enCommonRequests["operations"],
+    ...enCommonStorage["operations"],
+    ...enCommonTeam["operations"],
+  },
+  "fields": {
+    ...enCommonAccount["fields"],
+    ...enCommonDocuments["fields"],
+    ...enCommonMachines["fields"],
+    ...enCommonOrganizers["fields"],
+    ...enCommonProject["fields"],
+    ...enCommonSecrets["fields"],
+    ...enCommonSessions["fields"],
+    ...enCommonTeam["fields"],
+  },
+  "local": {
+    ...enLocalApproval["local"],
+    ...enLocalAsk["local"],
+    ...enLocalControl["local"],
+    ...enLocalEditor["local"],
+    ...enLocalGithub["local"],
+    ...enLocalList["local"],
+    ...enLocalMachines["local"],
+    ...enLocalMessage["local"],
+    ...enLocalOutline["local"],
+    ...enLocalPanel["local"],
+    ...enLocalQueue["local"],
+    ...enLocalRender["local"],
+    ...enLocalSafety["local"],
+    ...enLocalSessionActions["local"],
+    ...enLocalSessionMessages["local"],
+    ...enLocalSession["local"],
+    ...enLocalSettingPlans["local"],
+    ...enLocalStart["local"],
+    ...enLocalStatus["local"],
+    ...enLocalVerify["local"],
+  },
+  "screens": {
+    ...enScreensApprovalDetail["screens"],
+    ...enScreensApprovals["screens"],
+    ...enScreensAudit["screens"],
+    ...enScreensCloudFederation["screens"],
+    ...enScreensDecision["screens"],
+    ...enScreensDocumentPlaces["screens"],
+    ...enScreensDocuments["screens"],
+    ...enScreensHome["screens"],
+    ...enScreensMe["screens"],
+    ...enScreensMission["screens"],
+    ...enScreensProjectNew["screens"],
+    ...enScreensProjectSettings["screens"],
+    ...enScreensSecretTransfer["screens"],
+    ...enScreensSecrets["screens"],
+    ...enScreensSetup["screens"],
+    ...enScreensSharedDocuments["screens"],
+    ...enScreensTeam["screens"],
+    ...enScreensUsage["screens"],
+    ...enScreensWork["screens"],
+  },
+  "settings": {
+    ...enSettingsAuthSetup["settings"],
+    ...enSettingsCommon["settings"],
+    ...enSettingsMachines["settings"],
+    ...enSettingsMe["settings"],
+    ...enSettingsNdf["settings"],
+    ...enSettingsSaas["settings"],
+    ...enSettingsTabs["settings"],
+    ...enSettingsTeam["settings"],
+  },
+};
+
+export const ja = {
+  ...jaCommonAccount,
+  ...jaCommonCommon,
+  ...jaCommonDocuments,
+  ...jaCommonFrame,
+  ...jaCommonMachines,
+  ...jaCommonOrganizers,
+  ...jaCommonProject,
+  ...jaCommonRequests,
+  ...jaCommonSecrets,
+  ...jaCommonSessions,
+  ...jaCommonSignin,
+  ...jaCommonStorage,
+  ...jaCommonSystemMessages,
+  ...jaCommonTeam,
+  ...jaCommonWrite,
+  ...jaLocalApproval,
+  ...jaLocalAsk,
+  ...jaLocalControl,
+  ...jaLocalEditor,
+  ...jaLocalGithub,
+  ...jaLocalList,
+  ...jaLocalMachines,
+  ...jaLocalMessage,
+  ...jaLocalOutline,
+  ...jaLocalPanel,
+  ...jaLocalQueue,
+  ...jaLocalRender,
+  ...jaLocalSafety,
+  ...jaLocalSessionActions,
+  ...jaLocalSessionMessages,
+  ...jaLocalSession,
+  ...jaLocalSettingPlans,
+  ...jaLocalStart,
+  ...jaLocalStatus,
+  ...jaLocalVerify,
+  ...jaScreensApprovalDetail,
+  ...jaScreensApprovals,
+  ...jaScreensAudit,
+  ...jaScreensCloudFederation,
+  ...jaScreensDecision,
+  ...jaScreensDocumentPlaces,
+  ...jaScreensDocuments,
+  ...jaScreensHome,
+  ...jaScreensMe,
+  ...jaScreensMission,
+  ...jaScreensProjectNew,
+  ...jaScreensProjectSettings,
+  ...jaScreensSecretTransfer,
+  ...jaScreensSecrets,
+  ...jaScreensSetup,
+  ...jaScreensSharedDocuments,
+  ...jaScreensTeam,
+  ...jaScreensUsage,
+  ...jaScreensWork,
+  ...jaSettingsAuthSetup,
+  ...jaSettingsCommon,
+  ...jaSettingsMachines,
+  ...jaSettingsMe,
+  ...jaSettingsNdf,
+  ...jaSettingsSaas,
+  ...jaSettingsTabs,
+  ...jaSettingsTeam,
+  "errors": {
+    ...jaCommonAccount["errors"],
+    ...jaCommonDocuments["errors"],
+    ...jaCommonMachines["errors"],
+    ...jaCommonOrganizers["errors"],
+    ...jaCommonProject["errors"],
+    ...jaCommonRequests["errors"],
+    ...jaCommonSecrets["errors"],
+    ...jaCommonSessions["errors"],
+    ...jaCommonStorage["errors"],
+    ...jaCommonTeam["errors"],
+    "reason": {
+      ...jaCommonAccount["errors"]["reason"],
+      ...jaCommonDocuments["errors"]["reason"],
+      ...jaCommonMachines["errors"]["reason"],
+      ...jaCommonOrganizers["errors"]["reason"],
+      ...jaCommonProject["errors"]["reason"],
+      ...jaCommonRequests["errors"]["reason"],
+      ...jaCommonSecrets["errors"]["reason"],
+      ...jaCommonSessions["errors"]["reason"],
+      ...jaCommonStorage["errors"]["reason"],
+      ...jaCommonTeam["errors"]["reason"],
+    },
+  },
+  "operations": {
+    ...jaCommonAccount["operations"],
+    ...jaCommonOrganizers["operations"],
+    ...jaCommonProject["operations"],
+    ...jaCommonRequests["operations"],
+    ...jaCommonStorage["operations"],
+    ...jaCommonTeam["operations"],
+  },
+  "fields": {
+    ...jaCommonAccount["fields"],
+    ...jaCommonDocuments["fields"],
+    ...jaCommonMachines["fields"],
+    ...jaCommonOrganizers["fields"],
+    ...jaCommonProject["fields"],
+    ...jaCommonSecrets["fields"],
+    ...jaCommonSessions["fields"],
+    ...jaCommonTeam["fields"],
+  },
+  "local": {
+    ...jaLocalApproval["local"],
+    ...jaLocalAsk["local"],
+    ...jaLocalControl["local"],
+    ...jaLocalEditor["local"],
+    ...jaLocalGithub["local"],
+    ...jaLocalList["local"],
+    ...jaLocalMachines["local"],
+    ...jaLocalMessage["local"],
+    ...jaLocalOutline["local"],
+    ...jaLocalPanel["local"],
+    ...jaLocalQueue["local"],
+    ...jaLocalRender["local"],
+    ...jaLocalSafety["local"],
+    ...jaLocalSessionActions["local"],
+    ...jaLocalSessionMessages["local"],
+    ...jaLocalSession["local"],
+    ...jaLocalSettingPlans["local"],
+    ...jaLocalStart["local"],
+    ...jaLocalStatus["local"],
+    ...jaLocalVerify["local"],
+  },
+  "screens": {
+    ...jaScreensApprovalDetail["screens"],
+    ...jaScreensApprovals["screens"],
+    ...jaScreensAudit["screens"],
+    ...jaScreensCloudFederation["screens"],
+    ...jaScreensDecision["screens"],
+    ...jaScreensDocumentPlaces["screens"],
+    ...jaScreensDocuments["screens"],
+    ...jaScreensHome["screens"],
+    ...jaScreensMe["screens"],
+    ...jaScreensMission["screens"],
+    ...jaScreensProjectNew["screens"],
+    ...jaScreensProjectSettings["screens"],
+    ...jaScreensSecretTransfer["screens"],
+    ...jaScreensSecrets["screens"],
+    ...jaScreensSetup["screens"],
+    ...jaScreensSharedDocuments["screens"],
+    ...jaScreensTeam["screens"],
+    ...jaScreensUsage["screens"],
+    ...jaScreensWork["screens"],
+  },
+  "settings": {
+    ...jaSettingsAuthSetup["settings"],
+    ...jaSettingsCommon["settings"],
+    ...jaSettingsMachines["settings"],
+    ...jaSettingsMe["settings"],
+    ...jaSettingsNdf["settings"],
+    ...jaSettingsSaas["settings"],
+    ...jaSettingsTabs["settings"],
+    ...jaSettingsTeam["settings"],
+  },
+};

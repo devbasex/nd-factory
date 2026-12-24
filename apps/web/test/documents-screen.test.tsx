@@ -6,7 +6,7 @@ import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「画面」）
+// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「ページ」）
 
 type Row = Record<string, unknown>;
 const PROJECT_ID = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -73,12 +73,17 @@ async function open(search = "", over: Record<string, Handler> = {}, online = tr
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      return { kind: "response", status: 200, result: { ok: true, results: [handlers[name]!(items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
+      // 一覧の「共有文書」の節の読み出し。ここでは置き場が空
+      const result = items[0]!["repository"] === "shared_documents" ? list([]) : handlers[name]!(items[0]!);
+      return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R22">;
   const { host } = render(<Frame client={client} online={online} />, {}, `/p/${PROJECT_ID}/docs${search}`);
   await settle();
-  return { host, calls, side: host.querySelector("aside")!, body: host.querySelector(".nd-docs-body") };
+  // 一覧の「リポジトリの文書」の節
+  const side = () => host.querySelector<HTMLElement>('aside [data-section="repository"]')!;
+  const own = () => calls.filter((c) => c.item["repository"] !== "shared_documents");
+  return { host, calls: own, side, body: host.querySelector(".nd-docs-body") };
 }
 
 const settle = async () => {
@@ -94,7 +99,7 @@ describe("プロジェクトの文書", () => {
   it("何も選ばずに開くと、メインのリポジトリの最初の文書を、一覧と同じコミットで読む", async () => {
     const { host, calls, body } = await open();
     expect(body?.querySelector("h2")?.textContent).toBe("要求の題");
-    expect(calls.filter((c) => c.name === "documents.get").map((c) => c.item)).toEqual([{ project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/a.md" }]);
+    expect(calls().filter((c) => c.name === "documents.get").map((c) => c.item)).toEqual([{ project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/a.md" }]);
     const version = host.querySelector(".nd-docs-version");
     expect(version?.textContent).toContain("main");
     expect(version?.querySelector("code")?.textContent).toBe(COMMIT.slice(0, 7));
@@ -103,12 +108,12 @@ describe("プロジェクトの文書", () => {
 
   it("左の列に目次の順で並べ、無いファイルは押せず、目次に無い文書は末尾に分ける", async () => {
     const { side } = await open();
-    const links = [...side.querySelectorAll("li a")];
+    const links = [...side().querySelectorAll("li a")];
     expect(links.map((a) => a.textContent)).toEqual(["要求", "構成", "メモ"]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
-    expect(side.querySelector("[data-missing]")?.textContent).toBe("消えた章（このバージョンにはありません）");
-    expect(side.querySelector("[data-missing]")?.closest("a")).toBeNull();
-    expect(side.querySelector("h2")?.textContent).toBe("目次に無い文書");
+    expect(side().querySelector("[data-missing]")?.textContent).toBe("消えた章（このバージョンにはありません）");
+    expect(side().querySelector("[data-missing]")?.closest("a")).toBeNull();
+    expect(side().querySelector("h3")?.textContent).toBe("目次に無い文書");
   });
 
   it("本文のリンクと前後の文書で、同じリポジトリの文書へ移る", async () => {
@@ -146,16 +151,16 @@ describe("プロジェクトの文書", () => {
 
   it("選んだ版で読み直し、本文のリンクと前後の文書も同じ版で開く", async () => {
     const { side, host, calls } = await open("?repo=acme/web&path=docs/a.md");
-    const kind = [...side.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "tag"))!;
+    const kind = [...side().querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "tag"))!;
     act(() => {
       kind.value = "tag";
       kind.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    typeInto(side.querySelector(".nd-docs-ref input")!, " v1.0 ");
-    act(() => side.querySelector<HTMLFormElement>(".nd-docs-ref form")!.requestSubmit());
+    typeInto(side().querySelector(".nd-docs-ref input")!, " v1.0 ");
+    act(() => side().querySelector<HTMLFormElement>(".nd-docs-ref form")!.requestSubmit());
     await settle();
     expect(host.querySelector("output")?.textContent).toBe(`/p/${PROJECT_ID}/docs?repo=acme%2Fweb&ref=tag%3Av1.0&path=docs%2Fa.md`);
-    expect(calls.filter((c) => c.name === "documents.list").at(-1)?.item).toEqual({ project_id: PROJECT_ID, repository: "acme/web", ref: "tag:v1.0" });
+    expect(calls().filter((c) => c.name === "documents.list").at(-1)?.item).toEqual({ project_id: PROJECT_ID, repository: "acme/web", ref: "tag:v1.0" });
     expect(host.querySelector('a[rel="next"]')?.getAttribute("href")).toContain("ref=tag%3Av1.0");
     expect([...host.querySelectorAll(".nd-docs-body a")].find((a) => a.textContent === "構成へ")?.getAttribute("href")).toContain("ref=tag%3Av1.0");
   });
@@ -164,11 +169,11 @@ describe("プロジェクトの文書", () => {
     const pull = { ...SET, branch: null, pull_request: { number: 7, from_fork: true, changes_truncated: true }, documents: [doc("docs/a.md", "要求"), doc("docs/b.md", "構成", { changed: true })] };
     const { host, side, calls } = await open("?repo=acme/web&ref=pr:7", { "documents.list": () => list([pull]) });
     expect(host.querySelector("[data-document]")?.getAttribute("data-document")).toBe("docs/b.md");
-    expect(calls.at(-1)).toEqual({ name: "documents.get", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/b.md", pull_request: 7 } });
-    expect(side.querySelector('a[aria-current="page"]')?.textContent).toBe("構成変更あり");
+    expect(calls().at(-1)).toEqual({ name: "documents.get", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/b.md", pull_request: 7 } });
+    expect(side().querySelector('a[aria-current="page"]')?.textContent).toBe("構成変更あり");
     expect(host.querySelector(".nd-docs-version")?.textContent).toContain("Pull Request #7");
     expect(host.querySelector('.nd-docs [role="note"]')?.textContent).toContain("フォーク");
-    expect(side.querySelector('[role="note"]')?.textContent).toContain("一部欠けています");
+    expect(side().querySelector('[role="note"]')?.textContent).toContain("一部欠けています");
   });
 
   it("無い版なら、設定のブランチへ戻る道を出す", async () => {
@@ -179,30 +184,30 @@ describe("プロジェクトの文書", () => {
   it("開いている版を検索し、当たった文書を開ける。検索の語は URL に載せない", async () => {
     const found = { matches: [{ title: "構成", path: "docs/b.md", format: "markdown", excerpt: { before: "前の", hit: "語", after: "の後" } }], truncated: false, unsearched: 3 };
     const { side, host, calls } = await open("", { "documents.search": (item) => ({ ok: true, item: { ...item, ...found } }) });
-    typeInto(side.querySelector('input[type="search"]')!, "語");
-    act(() => side.querySelector<HTMLFormElement>('[role="search"]')!.requestSubmit());
+    typeInto(side().querySelector('input[type="search"]')!, "語");
+    act(() => side().querySelector<HTMLFormElement>('[role="search"]')!.requestSubmit());
     await settle();
-    expect(calls.at(-1)).toEqual({ name: "documents.search", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, query: "語" } });
-    expect(side.querySelector("mark")?.textContent).toBe("語");
-    expect(side.querySelector(".nd-docs-search")?.textContent).toContain("3 件は、本文の全体を検索できていません");
-    click(side.querySelector(".nd-docs-match"));
+    expect(calls().at(-1)).toEqual({ name: "documents.search", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, query: "語" } });
+    expect(side().querySelector("mark")?.textContent).toBe("語");
+    expect(side().querySelector(".nd-docs-search")?.textContent).toContain("3 件は、本文の全体を検索できていません");
+    click(side().querySelector(".nd-docs-match"));
     await settle();
     expect(host.querySelector(".nd-docs-body h2")?.textContent).toBe("構成の題");
     expect(host.querySelector("output")?.textContent).toBe(`/p/${PROJECT_ID}/docs?repo=acme%2Fweb&path=docs%2Fb.md`);
     // 文書を移っても、結果は残る
-    expect(side.querySelector("mark")).not.toBeNull();
+    expect(side().querySelector("mark")).not.toBeNull();
   });
 
   it("リポジトリを選び替えると、そのリポジトリの文書を読む", async () => {
     const { side, calls, host } = await open();
-    const select = side.querySelector("select")!;
+    const select = side().querySelector("select")!;
     expect(select.value).toBe("acme/web");
     act(() => {
       select.value = "acme/docs";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await settle();
-    expect(calls.filter((c) => c.name === "documents.list").map((c) => c.item["repository"])).toEqual(["acme/web", "acme/docs"]);
+    expect(calls().filter((c) => c.name === "documents.list").map((c) => c.item["repository"])).toEqual(["acme/web", "acme/docs"]);
     expect(host.querySelector("output")?.textContent).toContain("repo=acme%2Fdocs");
   });
 
@@ -225,7 +230,7 @@ describe("プロジェクトの文書", () => {
   it("一覧に無いパスは API に送らず、見つからないと出す", async () => {
     const { host, calls } = await open("?repo=acme/web&path=src/secret.ts");
     expect(host.querySelector('[data-reason="document_not_found"]')).not.toBeNull();
-    expect(calls.map((c) => c.name)).not.toContain("documents.get");
+    expect(calls().map((c) => c.name)).not.toContain("documents.get");
   });
 
   it("見る権限の無いプロジェクトは、見つからないと出す", async () => {
@@ -235,12 +240,12 @@ describe("プロジェクトの文書", () => {
 
   it("文書が 1 つも無ければ、置き場の変え方を出す", async () => {
     const { host } = await open("", { "documents.list": () => list([{ ...SET, documents: [] }]) });
-    expect(host.querySelector('[data-state="empty"]')?.textContent).toContain("文書の場所");
+    expect(host.querySelector(':scope > [data-state="empty"]')?.textContent).toContain("文書の場所");
   });
 
   it("目次の形の誤り・件数の上限・題の無い文書を、一覧の上に知らせる", async () => {
     const { side } = await open("", { "documents.list": () => list([{ ...SET, outline_errors: ["docs/nd-docs.json"], truncated: true, untitled: 3 }]) });
-    const notes = [...side.querySelectorAll('[role="note"]')].map((n) => n.textContent);
+    const notes = [...side().querySelectorAll('[role="note"]')].map((n) => n.textContent);
     expect(notes).toHaveLength(3);
     expect(notes[0]).toContain("docs/nd-docs.json");
     expect(notes[2]).toContain("3 件");
@@ -249,6 +254,6 @@ describe("プロジェクトの文書", () => {
   it("つながっていなければ読みに行かない", async () => {
     const { host, calls } = await open("", {}, false);
     expect(host.querySelector('[data-state="offlineNotCached"]')).not.toBeNull();
-    expect(calls).toEqual([]);
+    expect(calls()).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionResult } from "../src/ui/action-result.tsx";
 import { AppFrame } from "../src/ui/app-frame.tsx";
@@ -14,7 +14,7 @@ import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { Loading } from "../src/ui/loading.tsx";
-import { Menu } from "../src/ui/menu.tsx";
+import { Menu, MenuCopy, MenuGroup, MenuItem, MenuToggle } from "../src/ui/menu.tsx";
 import { MoneyText } from "../src/ui/money-text.tsx";
 import { OfflineBanner } from "../src/ui/offline-banner.tsx";
 import { PendingBadge } from "../src/ui/pending-badge.tsx";
@@ -37,15 +37,15 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(25);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(25);
+    expect(CATALOG).toHaveLength(29);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(29);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} bell={<p>ベル</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, kind: "session", setWidth: () => {}, toggle: () => {}, show: () => {} }} activity={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -53,13 +53,39 @@ describe("枠", () => {
   it("本文へ飛ぶリンク・ヘッダー・左の列・本文・下端の帯の順に置く", () => {
     const { host } = render(frame());
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
-    expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
+    // 左の列と本文は描き先（screens/frame/panel-hosts.tsx。並べ方に箱を足さない）の中に置く
+    expect([...host.querySelectorAll(".nd-frame :is(.nd-skip, .nd-header, .nd-side, .nd-body, .nd-bar)")].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
-      ["list", "/"],
       ["home", "/"],
+      ["list", "/"],
+      ["workspace", "/"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
+  });
+
+  it("ヘッダーの人のマークの後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
+    const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
+    const header = host.querySelector(".nd-header")!;
+    const nameOf = (e: Element) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent;
+    expect([...header.children].map((e) => (e.className === "nd-band" ? [...e.children].map(nameOf) : nameOf(e)))).toEqual(["home", "切り替え", "検索", "入口", "account", ["list", "workspace", "新しいセッション"]]);
+    const current = (path: string) => [...render(frame(), {}, path).host.querySelectorAll(".nd-band [aria-current]")].map(nameOf);
+    expect([current("/settings"), current("/")]).toEqual([[], ["list"]]);
+  });
+
+  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）
+  it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
+    const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
+    const drawn = (focus: "talk" | "settings") => {
+      const { host } = render(frame({ banner: <p>知らせ</p>, settings: settings(focus) }));
+      return {
+        side: host.querySelector("#side")?.textContent,
+        divider: host.querySelector("#side [role=separator]")?.getAttribute("aria-valuenow"),
+        bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
+      };
+    };
+    expect(drawn("talk")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
+    expect(drawn("settings")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
   });
 });
 
@@ -85,6 +111,95 @@ describe("押すと開く面", () => {
     buttonNamed(host, "選ぶ")!.focus();
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect([open(), document.activeElement === button]).toEqual(["false", true]);
+  });
+
+  describe("「⋯」の項目（#1496）", () => {
+    const press = (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    const openMenu = (items: ReactNode) => {
+      const { host } = render(<Menu label="⋯">{() => items}</Menu>);
+      const button = buttonNamed(host, "⋯")!;
+      click(button);
+      button.focus();
+      return host;
+    };
+
+    it("矢印キーと Home・End で項目を移り、端では反対の端へ回る。押せない項目と切り替えにも止まる", () => {
+      const host = openMenu(
+        <>
+          <input aria-label="欄" />
+          <MenuGroup>
+            <MenuToggle icon="detail" checked={false} onChange={() => {}}>
+              表示
+            </MenuToggle>
+          </MenuGroup>
+          <MenuGroup>
+            <MenuItem icon="stop" reason="オフライン" onSelect={() => {}}>
+              停止
+            </MenuItem>
+            <MenuItem icon="trash" danger onSelect={() => {}}>
+              削除
+            </MenuItem>
+          </MenuGroup>
+        </>,
+      );
+      const names = ["表示", "停止", "削除"];
+      const focused = () => names.find((name) => (document.activeElement!.closest(".nd-menu-item")?.textContent ?? "") === name);
+      const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map((key) => {
+        press(key);
+        return focused();
+      });
+      expect(visited).toEqual(["表示", "停止", "削除", "表示", "削除", "表示", "削除"]);
+      // 中の入力欄で押した矢印キーは、欄に任せる
+      const field = host.querySelector<HTMLInputElement>('[aria-label="欄"]')!;
+      field.focus();
+      press("ArrowDown");
+      expect(document.activeElement).toBe(field);
+    });
+
+    it("切り替えは Enter でも替わる", () => {
+      const onChange = vi.fn();
+      openMenu(
+        <MenuGroup>
+          <MenuToggle icon="detail" checked={false} onChange={onChange}>
+            表示
+          </MenuToggle>
+        </MenuGroup>,
+      );
+      press("ArrowDown");
+      press("Enter");
+      expect(onChange.mock.calls).toEqual([[true]]);
+    });
+
+    it("理由のある項目は押しても始まらず、理由が読み上げで項目に結び付く", () => {
+      const onSelect = vi.fn();
+      const host = openMenu(
+        <MenuGroup>
+          <MenuItem icon="stop" reason="オフライン" onSelect={onSelect}>
+            停止
+          </MenuItem>
+        </MenuGroup>,
+      );
+      const item = buttonNamed(host, "停止")!;
+      click(item);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(item.getAttribute("aria-describedby")!)?.textContent).toBe("オフライン");
+    });
+
+    it("コピーの項目は、写した結果を項目の文字で出す", async () => {
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      const host = openMenu(
+        <MenuGroup>
+          <MenuCopy text="S12" labelKey="local.rename.copyShortId" shownKey="local.rename.copyShortIdItem" values={{ id: "S12" }} />
+        </MenuGroup>,
+      );
+      const item = buttonNamed(host, "ID S12 をコピー")!;
+      expect(item.getAttribute("aria-label")).toBe("短いセッション ID S12 をコピー");
+      await act(async () => click(item));
+      expect(writeText.mock.calls).toEqual([["S12"]]);
+      expect(buttonNamed(host, "コピーしました")).toBeDefined();
+    });
   });
 });
 
@@ -230,6 +345,53 @@ describe("中身を出す部品", () => {
     expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("処理できませんでした");
   });
 
+  describe("秘密の値の欄", () => {
+    const eye = (host: HTMLElement) => host.querySelector<HTMLButtonElement>(".nd-field button")!;
+    const secret = (value: string, sending = false) => <TextField label="値" value={value} onChange={() => {}} secret={{ sending }} />;
+
+    it("目のボタンで見せて隠し、どちらの間も、ブラウザーに覚えさせず綴りの検査を切る", () => {
+      const { host } = render(secret("example-value"));
+      const input = host.querySelector("input")!;
+      const state = () => [input.type, eye(host).getAttribute("aria-label"), input.getAttribute("autocomplete"), input.getAttribute("spellcheck"), input.value];
+      const hidden = ["password", "入力した値を表示", "off", "false", "example-value"];
+      expect(state()).toEqual(hidden);
+      click(eye(host));
+      expect(state()).toEqual(["text", "入力した値を隠す", "off", "false", "example-value"]);
+      click(eye(host));
+      expect(state()).toEqual(hidden);
+    });
+
+    it("押してもフォームを送らず、欄のフォーカスとカーソルの位置を保つ", () => {
+      const submit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+      const { host } = render(<form onSubmit={submit}>{secret("example-value")}</form>);
+      const input = host.querySelector("input")!;
+      input.focus();
+      input.setSelectionRange(3, 5);
+      // 押し始めの既定の動き（フォーカスを移す）を止めている
+      expect(eye(host).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
+      click(eye(host));
+      expect(input.type).toBe("text");
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 5]);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("送り始めたら伏せ、送り終えて値が残っても伏せたままにする", () => {
+      const { host, rerender } = render(secret("example-value"));
+      click(eye(host));
+      rerender(secret("example-value", true));
+      expect(host.querySelector("input")!.type).toBe("password");
+      rerender(secret("example-value"));
+      expect(host.querySelector("input")!.type).toBe("password");
+    });
+
+    it("伏せる欄を TextField の外に直に書いていない", () => {
+      const src = join(import.meta.dirname, "../src");
+      const direct = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && /["'`]password["'`]/.test(readFileSync(join(src, file), "utf8")));
+      expect(direct).toEqual([join("ui", "text-field.tsx")]);
+    });
+  });
+
   it("選択の欄はラベルと選択肢を持ち、押せなくできる", () => {
     const { host } = render(
       <SelectField label="言語" value="ja" options={[{ value: "ja", label: "日本語" }]} onChange={() => {}} disabled />,
@@ -242,11 +404,21 @@ describe("中身を出す部品", () => {
 });
 
 describe("確認のダイアログ", () => {
-  const props = { title: "取り消す", body: "2 本のレーンが止まります", confirmLabel: "スプリントを取り消す" };
+  const props = { title: "取り消す", body: "2 本のレーンが止まります", confirmLabel: "スプリントを取り消す", reason: "lost" } as const;
   const key = (target: Element, name: string, shiftKey = false) =>
     act(() => {
       target.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
     });
+
+  it("元に戻せない理由の無い確認と、一覧に無い理由は、型の検査で落ちる", () => {
+    const { reason: _reason, ...rest } = props;
+    const given = { ...rest, open: true, onClose: () => {} };
+    // @ts-expect-error 理由が無い
+    const none = <ConfirmDialog {...given} />;
+    // @ts-expect-error 一覧に無い理由
+    const unknown = <ConfirmDialog {...given} reason="なんとなく" />;
+    expect([none, unknown]).toHaveLength(2);
+  });
 
   it("確定のボタンに操作の名前を出し、Esc では確定せずに閉じる", () => {
     const onConfirm = vi.fn();
@@ -342,14 +514,14 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub とルートマップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
   });
 
-  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+  it("フロントと同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
     const markdown = "[別](https://example.com/approvals)";
     expect(body(markdown).querySelector("a")).toBeNull();
     expect(body(markdown).textContent).toContain("別");

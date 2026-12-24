@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>NDF の認証を続けて許可するモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../mission/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warn: light-dark(#8a5300, #facc15);
+  --warnbg: light-dark(#fff6da, #2f2812); --bad: light-dark(#b91c1c, #ff8f8f);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px }
+small { color: var(--mute); font-size: 13px }
+button, select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+button { cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; color: var(--ink) }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 18px }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-radius: 0; background: none }
+.tabs [aria-current] { border-bottom: 2px solid var(--pri); font-weight: 700 }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line) }
+.st { font-size: 12px; font-weight: 600; color: var(--mute) }
+.st.ok { color: var(--ok) } .st.warn { color: var(--warn) } .st.bad { color: var(--bad) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.next { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 12px; background: var(--warnbg) }
+.next p { flex: 1 1 240px }
+.code { font: 700 24px/1.4 ui-monospace, monospace; letter-spacing: 2px }
+.steps { list-style: none; padding: 0; display: grid; gap: 4px }
+.steps [aria-current] { font-weight: 700 }
+.mockop { border-style: dashed }
+label { display: grid; gap: 4px }
+label.pick { display: flex; gap: 8px; align-items: baseline }
+label.pick input { min-height: 0 }
+@media (max-width: 639px) {
+  .row { grid-template-columns: 84px minmax(0, 1fr) }
+  .row .acts { grid-column: 1 / -1 }
+  .acts button, .next button { min-height: 44px; flex: 1 1 auto }
+}
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label class="pick">状態 <select id="state"></select></label>
+<label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+const STATES = { newpc: '2 台目の PC を登録した', first: '1 台目の PC を登録した', ready: 'すべて設定済み', relogin: '1 台だけ GitHub が失効した', away: 'PC がつながっていない', offline: 'オフライン' };
+const params = new URLSearchParams(location.search);
+let state = STATES[params.get('state')] ? params.get('state') : 'newpc';
+const color = params.get('color') ?? '';
+if (color) document.documentElement.dataset.theme = color;
+// 1 台目の PC には比べる PC が無いので、必須の認証だけを求め、Claude アカウントの名前を入力する
+const FIRST = state === 'first';
+const AUTHS = FIRST ? [['GitHub', 'device'], ['Claude アカウント', 'claude']] : [['GitHub', 'device'], ['Claude アカウント main', 'claude'], ['Claude アカウント sub', 'claude'], ['Codex', 'device'], ['Kiro', 'device']];
+const ALL = AUTHS.map(([name]) => name);
+const PCS = FIRST ? ['自宅の Mac'] : ['自宅の Mac', '会社のノート PC'];
+let pc = PCS.length - 1;
+const done = PCS.map((_, i) => (state === 'ready' || state === 'relogin' || (i === 0 && !FIRST) ? [...ALL] : []));
+const unused = PCS.map(() => []);
+const expired = PCS.map(() => []);
+if (state === 'relogin') { done[pc] = ALL.filter((name) => name !== 'GitHub'); expired[pc] = ['GitHub']; }
+// plan は続けて許可で順に進める認証、failed は期限が切れた認証、removing は削除を確かめている認証
+let dialog = null, plan = [], at = 0, failed = false, named = false, removing = '';
+const esc = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const row = (tone, label, name, note, acts = '') => `<div class="row"><span class="st ${tone}">${label}</span><div><b>${esc(name)}</b><br><small>${note}</small></div><div class="acts">${acts}</div></div>`;
+const btn = (act, text, cls = '', arg = '', disabled = false) => `<button class="${cls}" data-act="${act}" data-arg="${esc(String(arg))}" ${disabled ? 'disabled' : ''}>${text}</button>`;
+const away = (i) => state === 'away' && i === PCS.length - 1;
+const missing = (i) => ALL.filter((name) => !done[i].includes(name) && !unused[i].includes(name));
+const PRIVACY = '<p><small>認証情報は PC の中だけに保存し、nd-factory のサーバーには保存しません。同じログインを 2 台で使うと片方が切れることがあるので、PC ごとに許可します。</small></p>';
+
+const account = () => {
+  const i = PCS.length - 1, left = missing(i);
+  const next = !left.length ? '' : away(i) ? `<div class="next" role="status"><p><b>${PCS[i]} がつながっていません</b><br>ログインは PC の中で行います。PC を起動すると、続けて許可できます。</p></div>`
+    : `<div class="next"><p><b>${PCS[i]} の認証が、あと ${left.length} 件必要です</b><br>${state === 'relogin' ? 'GitHub がこの PC のログインを無効にしました。ほかの PC はそのまま使えます。' : '1 件ずつ順に許可します。途中で閉じても、残りから続けられます。'}</p>${btn('wizard', left.length > 1 ? `${left.length} 件を続けて許可` : '許可する', 'pri', i)}</div>`;
+  return `<h2>NDF の認証</h2>${next}<section class="card" aria-labelledby="h-pc"><h2 id="h-pc">PC ごとの認証</h2>${PRIVACY}
+${PCS.map((name, k) => {
+    const rest = missing(k), off = unused[k].length ? ` ・ 使わない ${unused[k].length} 件` : '';
+    return row(rest.length ? 'warn' : 'ok', rest.length ? `あと ${rest.length} 件` : '設定済み', name, rest.length ? `足りない認証: ${rest.map((n) => esc(n) + (expired[k].includes(n) ? '（再ログイン）' : '')).join('・')}${off}` : `${done[k].length} 件を設定済み${off}`, btn('openpc', 'この PC を見る', '', k));
+  }).join('')}</section>`;
+};
+const machine = () => `<label>PC <select id="pc">${PCS.map((name, i) => `<option value="${i}" ${i === pc ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+<section class="card"><h2>この PC の NDF の認証</h2>${PRIVACY}
+${away(pc) ? '<p role="status"><b>この PC はつながっていません。</b>最後に知らせた状態を出しています。</p>' : ''}${missing(pc).length ? `<div class="acts">${btn('wizard', `${missing(pc).length} 件を続けて許可`, 'pri', pc, away(pc))}</div>` : ''}
+${ALL.map((name) => {
+    const skip = name === 'GitHub' || FIRST ? '' : btn('unuse', 'この PC では使わない', '', name);
+    if (done[pc].includes(name)) return row('ok', '設定済み', name, name.startsWith('Claude') ? '使用率 42%（5 時間の枠）' : 'この PC だけのログイン', btn('one', 'ログインし直す', '', name, away(pc)) + btn('remove', '削除', '', name, away(pc)));
+    if (unused[pc].includes(name)) return row('', '使わない', name, '足りない認証に数えません', btn('use', '使う', '', name));
+    if (expired[pc].includes(name)) return row('bad', '再ログイン', name, 'GitHub がこの PC のログインを無効にしました', btn('one', 'ログインし直す', '', name, away(pc)));
+    return row('warn', '未設定', name, FIRST ? '必須の認証です' : 'ほかの PC では設定済みです', skip);
+  }).join('')}</section>`;
+
+const step = () => {
+  if (at >= plan.length) {
+    const left = missing(pc).length;
+    return `<h1>${left ? `あと ${left} 件残っています` : `${PCS[pc]} の認証がそろいました`}</h1><p>${left ? '飛ばした認証は、あとから続けられます。' : 'この PC でセッションを始められます。'}</p><div class="acts">${btn('close', '閉じる', 'pri')}</div>`;
+  }
+  const name = plan[at], claude = name.startsWith('Claude'), last = at + 1 === plan.length;
+  const list = plan.length < 2 ? '' : `<ol class="steps">${plan.map((n, i) => `<li ${i === at ? 'aria-current="step"' : ''}>${done[pc].includes(n) ? '✓' : i === at ? '▶' : '・'} ${esc(n)}${i < at && !done[pc].includes(n) ? `（${unused[pc].includes(n) ? '使わない' : '飛ばした'}）` : ''}</li>`).join('')}</ol>`;
+  const head = `<h1>${PCS[pc]} の認証${plan.length < 2 ? '' : `（${at + 1} / ${plan.length}）`}</h1>${list}`;
+  const skip = last ? '' : btn('skip', '飛ばす');
+  if (failed) return `${head}<section class="card" role="alert"><h2>${esc(name)}</h2><p><b>コードの期限が切れました。</b>やり直すと、新しいコードが出ます。</p><div class="acts">${btn('retry', 'やり直す', 'pri')}${skip}</div></section><div class="acts">${btn('close', 'あとで続ける')}</div>`;
+  if (FIRST && claude && !named) return `${head}<section class="card"><h2>${esc(name)}</h2><label>アカウントの名前（英小文字と数字。例: main） <input id="name" value="main"></label><div class="acts">${btn('name', '次へ', 'pri')}</div></section><div class="acts">${btn('close', 'あとで続ける')}</div>`;
+  return `${head}<section class="card"><h2>${esc(name)}</h2>${claude ? '<p>許可の画面で出たコードを貼り付けてください。</p><label>認証コード <input type="password" autocomplete="off"></label>' : '<p>次のコードを許可の画面に入力してください。</p><p class="code">ABCD-1234</p>'}
+${name === 'GitHub' ? '<p><small>求める権限: リポジトリの読み書き・CI の定義の変更（workflow）。あなたが書き込めるすべてのリポジトリに届きます。</small></p>' : ''}
+<div class="acts"><button class="pri">許可の画面を開く</button>${claude ? '<button>コードを送る</button>' : ''}${skip}${name === 'GitHub' || FIRST || plan.length < 2 ? '' : btn('unuse', 'この PC では使わない', '', name)}</div></section>
+<p><small>${last ? '許可が済むと、完了を知らせます。' : '許可が済むと、自動で次へ進みます。途中で閉じても、済んだ分は残ります。'}</small></p>
+<div class="acts">${btn('close', 'あとで続ける')}</div><div class="acts"><button class="mockop" data-act="allowed">モックの操作: 許可した</button><button class="mockop" data-act="expire">モックの操作: 期限が切れた</button></div>`;
+};
+const remove = () => `<h1>${PCS[pc]} から ${esc(removing)} を削除しますか</h1><p>この PC の認証情報だけを消します。ほかの PC はそのまま使えます。</p><div class="acts">${btn('removeDone', '削除', 'pri')}${btn('close', 'キャンセル')}</div>`;
+const OFFLINE = '<div class="next" role="status"><p><b>オフラインです</b><br>認証の状態は端末に残していません。つながると、最新の状態を読みます。</p></div>';
+const draw = () => {
+  const tab = location.hash === '#pc' ? 'pc' : 'account';
+  const tabs = `<h1>設定</h1><nav class="tabs" aria-label="設定の区分">${btn('account', 'アカウント')}${btn('pc', '所有PC')}</nav>`;
+  document.querySelector('#main').innerHTML = dialog === 'step' ? step() : dialog === 'remove' ? remove() : tabs + (state === 'offline' ? OFFLINE : tab === 'pc' ? machine() : account());
+  document.querySelector(`.tabs [data-act=${tab}]`)?.setAttribute('aria-current', 'page');
+};
+const go = (hash) => { if (location.hash !== hash) location.hash = hash; };
+const start = (i, names) => { pc = i; plan = names; at = 0; failed = false; named = false; dialog = 'step'; };
+const advance = () => { at += 1; failed = false; };
+const drop = (list, name) => { list[pc] = list[pc].filter((n) => n !== name); };
+const ACTS = {
+  account: () => go('#account'), pc: () => go('#pc'), openpc: (i) => { pc = Number(i); go('#pc'); },
+  wizard: (i) => start(Number(i), missing(Number(i))), one: (name) => start(pc, [name]), close: () => { dialog = null; },
+  allowed: () => { drop(done, plan[at]); drop(expired, plan[at]); done[pc].push(plan[at]); advance(); },
+  expire: () => { failed = true; }, retry: () => { failed = false; }, skip: advance, name: () => { named = true; },
+  unuse: (name) => { unused[pc].push(name); if (dialog === 'step') advance(); }, use: (name) => drop(unused, name),
+  remove: (name) => { removing = name; dialog = 'remove'; }, removeDone: () => { drop(done, removing); dialog = null; },
+};
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-act]');
+  if (!target) return;
+  ACTS[target.dataset.act](target.dataset.arg);
+  draw();
+});
+document.addEventListener('change', (event) => { if (event.target.id === 'pc') { pc = Number(event.target.value); draw(); } });
+const select = document.querySelector('#state');
+select.innerHTML = Object.entries(STATES).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
+select.value = state;
+document.querySelector('#color').value = color;
+const reload = () => { location.search = `state=${select.value}&color=${document.querySelector('#color').value}`; };
+select.addEventListener('change', reload);
+document.querySelector('#color').addEventListener('change', reload);
+addEventListener('hashchange', draw);
+draw();
+</script>
+</body>
+</html>

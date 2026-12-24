@@ -5,7 +5,6 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
 import { TAG_KEYS } from "../lib/naming.ts";
-import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
 
 // スタックのテストが共有する作り物の値と、テンプレートを読む小さな道具
 
@@ -37,7 +36,7 @@ export function withClientId(s: Settings): Settings {
   return { ...s, login: { google: { client_id: GOOGLE_CLIENT_ID } } };
 }
 
-// 画面のビルドの出力の代わり。index.html が 1 つだけある一時のディレクトリ
+// フロントのビルドの出力の代わり。index.html が 1 つだけある一時のディレクトリ
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
@@ -51,12 +50,19 @@ export function newApp(): App {
 }
 
 // 束ねた nd ランタイムの代わり。中身を持つ一時のファイル（名前の SHA-256 の先頭 12 字が中身で決まる）
-const ND_RUNTIME_BUNDLE_CONTENT = "export const main = () => 0;\n";
+export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
+const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
+
+export const ND_RUNTIME_CONTAINER_CONTENT = "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n";
 
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
   const file = join(dir, "nd-runtime.mjs");
   writeFileSync(file, content);
+  // 束ねるときに隣へ書く、コンテナの部分（#1765）
+  writeFileSync(join(dir, "nd-runtime-container.mjs"), ND_RUNTIME_CONTAINER_CONTENT);
+  // 束ねるときに隣へ書く、登録のスクリプト（#1718）
+  writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
   return file;
 }
 
@@ -134,13 +140,11 @@ export function hourlyCostResources(template: Template): string[] {
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 11 の決まり
+// 全体の設計の「スタックのテストに足す行」の 9 の決まり
 export type StackRule =
   | "nat"
-  | "task_ingress"
   | "lambda_in_vpc"
   | "ecs_service"
-  | "task_role_statement"
   | "aurora_min"
   | "deletable"
   | "pitr"
@@ -163,6 +167,14 @@ function refsIn(value: unknown, out: Set<string>): void {
   for (const v of Array.isArray(value) ? value : Object.values(value)) refsIn(v, out);
 }
 
+// 置き場の CORS の許すオリジン（フロントのディストリビューションの名前）は値の写しで、参照先が消えても残した置き場は読める。
+// 残す資源から辿る参照に数えない
+function withoutCors(r: Resource): unknown {
+  if (r.Type !== "AWS::S3::Bucket" || r.Properties === undefined) return r.Properties;
+  const { CorsConfiguration: _cors, ...rest } = r.Properties;
+  return rest;
+}
+
 // 残す資源と、それらが参照で辿れる資源
 function retainedIds(all: Resources): Set<string> {
   const ids = new Set<string>();
@@ -172,7 +184,7 @@ function retainedIds(all: Resources): Set<string> {
     if (ids.has(id) || !all[id]) continue;
     ids.add(id);
     const refs = new Set<string>();
-    refsIn(all[id]!.Properties, refs);
+    refsIn(withoutCors(all[id]!), refs);
     queue.push(...refs);
   }
   return ids;
@@ -190,29 +202,7 @@ function pitrEnabled(r: Resource): boolean {
   return replicas.length > 0 && replicas.every((rep) => on(rep.PointInTimeRecoverySpecification));
 }
 
-// タスクの役割: TaskPlatform が印の説明で作る役割と、タスクの定義の TaskRoleArn が指す役割
-function taskRoleIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    if (r.Type === "AWS::IAM::Role" && r.Properties?.Description === TASK_ROLE_DESCRIPTION) ids.add(id);
-    if (r.Type === "AWS::ECS::TaskDefinition") {
-      const target = refTarget(r.Properties?.TaskRoleArn);
-      if (target) ids.add(target);
-    }
-  }
-  return ids;
-}
-
-function taskSecurityGroupIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    const name = r.Properties?.GroupName;
-    if (r.Type === "AWS::EC2::SecurityGroup" && typeof name === "string" && name.endsWith("-task-sg")) ids.add(id);
-  }
-  return ids;
-}
-
-// 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
+// フロントの配信: 既定の振る舞いはフロントのルートを書き換える関数を持ち、/assets/* は関数を持たず、
 // 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
 function distributionViolations(id: string, p: Record<string, unknown>): StackRuleViolation[] {
   const out: StackRuleViolation[] = [];
@@ -233,31 +223,16 @@ function distributionViolations(id: string, p: Record<string, unknown>): StackRu
   return out;
 }
 
-// 合成の出力を 11 の決まりに照らし、破れた資源を返す
+// 合成の出力を 9 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
-  const taskRoles = taskRoleIds(all);
-  const taskSgs = taskSecurityGroupIds(all);
   const retained = retainedIds(all);
   const out: StackRuleViolation[] = [];
   for (const [id, r] of Object.entries(all)) {
     const p = r.Properties ?? {};
     if (r.Type === "AWS::EC2::NatGateway") out.push({ rule: "nat", id });
-    if (taskSgs.has(id) && nonEmpty(p.SecurityGroupIngress)) out.push({ rule: "task_ingress", id });
-    if (r.Type === "AWS::EC2::SecurityGroupIngress" && taskSgs.has(refTarget(p.GroupId) ?? "")) {
-      out.push({ rule: "task_ingress", id });
-    }
     if (r.Type === "AWS::Lambda::Function" && p.VpcConfig !== undefined) out.push({ rule: "lambda_in_vpc", id });
     if (r.Type === "AWS::ECS::Service" || r.Type === "AWS::ECS::TaskSet") out.push({ rule: "ecs_service", id });
-    if (taskRoles.has(id) && (nonEmpty(p.Policies) || nonEmpty(p.ManagedPolicyArns))) {
-      out.push({ rule: "task_role_statement", id });
-    }
-    if (
-      (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy") &&
-      ((p.Roles ?? []) as unknown[]).some((role) => taskRoles.has(refTarget(role) ?? ""))
-    ) {
-      out.push({ rule: "task_role_statement", id });
-    }
     if (r.Type === "AWS::RDS::DBCluster") {
       const scaling = p.ServerlessV2ScalingConfiguration as { MinCapacity?: unknown } | undefined;
       if (scaling?.MinCapacity !== 0) out.push({ rule: "aurora_min", id });
@@ -293,7 +268,6 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::Events::Rule": "Name",
   "AWS::Logs::LogGroup": "LogGroupName",
   "AWS::EC2::SecurityGroup": "GroupName",
-  "AWS::ECS::Cluster": "ClusterName",
   "AWS::RDS::DBCluster": "DBClusterIdentifier",
   "AWS::Budgets::Budget": "Budget.BudgetName",
 };

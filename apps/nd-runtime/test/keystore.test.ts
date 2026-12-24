@@ -12,6 +12,7 @@ import {
   detectKeyStore,
   KEY_FILES,
   loadSigner,
+  SigningError,
   type KeyStoreProbe,
   type Signer,
 } from "../src/keystore.ts";
@@ -272,6 +273,24 @@ const algorithm = { name: "ECDSA", namedCurve: "P-256" };
     await writeFile(join(dir, "se-helper"), "#!/bin/sh\nprintf short\n", { mode: 0o755 });
     await expect(loadSigner("secure_enclave", dir)(new Uint8Array([1]))).rejects.toThrow(/64 バイト/);
   });
+
+  it("ヘルパーが署名に失敗したら、保管庫と標準エラーの先頭を持つ SigningError にし、標準出力とキーのパスは入れない（#1129）", async () => {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "se-helper"), "#!/bin/sh\nprintf 'key-material'\necho 'CryptoTokenKit Code=-3 AKSError=-536362989' >&2\nexit 1\n", { mode: 0o755 });
+    const failed = await loadSigner("secure_enclave", dir)(new Uint8Array([1])).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(SigningError);
+    const signing = failed as SigningError;
+    expect(signing.keyStorage).toBe("secure_enclave");
+    expect(signing.detail).toBe("終了コード 1: CryptoTokenKit Code=-3 AKSError=-536362989");
+    expect(signing.message).not.toContain("key-material");
+    expect(signing.message).not.toContain(dir);
+  });
+
+  it("キーのファイルを読めなければ、失敗の種類だけを持つ SigningError にする（#1129）", async () => {
+    const failed = await loadSigner("file", join(dir, "missing"))(new Uint8Array([1])).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(SigningError);
+    expect((failed as SigningError).detail).toBe("ENOENT");
+  });
 });
 
 describe("main の init", () => {
@@ -280,6 +299,23 @@ describe("main の init", () => {
     const fake = fakeIo({ home: root });
     expect(await main(["init", "--force"], {}, { io: fake.io, uid: 1000 })).toBe(2);
     expect(fake.err.join("\n")).toContain("--new-key");
+  });
+
+  it.each([["init"], ["setup", "--api", "https://api.example.com", "--code", "x"]])("--key-storage は file だけを受け、ほかは終了コード 2（%s。#1129）", async (...command) => {
+    const { main } = await import("../src/main.ts");
+    const fake = fakeIo({ home: root });
+    expect(await main([...command, "--key-storage", "tpm"], {}, { io: fake.io, uid: 1000 })).toBe(2);
+    expect(fake.err.join("\n")).toContain("--key-storage に指定できるのは file だけです");
+  });
+
+  it("init --key-storage file は、保管庫を調べずに端末キーをファイルに置く（#1129）", async () => {
+    let probed = false;
+    const probe: KeyStoreProbe = { arch: "arm64", isWsl: async () => false, tpmDeviceUsable: async () => true, tpmProviderLoads: async () => true, helperAvailable: async () => ((probed = true), true) };
+    const fake = fakeIo({ home: root, platform: "darwin" });
+    expect(await initCommand(dir, { newKey: false, force: false, keyStorage: "file" }, fake.io, { probe })).toBe(0);
+    expect(probed).toBe(false);
+    expect((await readState(dir))!.key_storage).toBe("file");
+    expect(fake.out.join("\n")).toContain("指定により、端末キーをファイルに置きます");
   });
 
   it("root で動いていれば init を止める", async () => {
@@ -304,7 +340,7 @@ describe("initCommand", () => {
   /** 登録を終えたマシンの状態を `state.json` に重ねる */
   async function setRegistered(over: Record<string, unknown>): Promise<void> {
     const state = await readState(dir);
-    await writeState(dir, { ...state!, extra_config_dirs: [], api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
+    await writeState(dir, { ...state!, api: "https://api.example.test", machine_id: MACHINE_ID, token: TOKEN, ...over });
   }
 
   it("端末キーを作り、保管庫とフィンガープリントを状態に書いて表示する", async () => {
@@ -317,13 +353,6 @@ describe("initCommand", () => {
     expect(result.out.join("\n")).toContain(state.key_fingerprint!);
     expect(result.out.join("\n")).toContain(join(dir, KEY_FILES.file));
     expect((await stat(join(dir, "state.json"))).mode & 0o777).toBe(0o600);
-  });
-
-  it("--new-key で作り直しても、会話のタイトルを作らない設定は残る", async () => {
-    await init();
-    await setRegistered({ machine_state: "deleted", session_titles: false });
-    expect((await init({ newKey: true })).code).toBe(0);
-    expect((await readState(dir))?.session_titles).toBe(false);
   });
 
   it("--new-key を付けない 2 回目の init は終了コード 1 で、キーを変えない", async () => {

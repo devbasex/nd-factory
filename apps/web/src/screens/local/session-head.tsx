@@ -1,121 +1,114 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { type ReactNode, useContext, useState } from "react";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDateTime } from "../../i18n/format.ts";
+import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { Menu } from "../../ui/menu.tsx";
+import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { dataOf, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
-import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { MissionScenarioDialog } from "../mission/mission-scenarios.tsx";
+import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
+import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
+import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
+import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
-import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
-import { withoutPanel } from "./side-panel.tsx";
+import { useStatusNow } from "./session-status-view.tsx";
 
-// 会話（R17）の見出し。名前・状態・置き場・ブランチ・使用率と、「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
+// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・補助パネルの開閉を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
 
+const ENDED_BADGE = { tone: "neutral", labelKey: "local.list.ended" } as const;
 const NONE: ReadonlyMap<string, string> = new Map();
-const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
+const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE);
 
 /** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
+// フロントが作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
-/** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
+// セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
+const ATTACH = "tmux -L ndf-lanes attach -t session";
+
+// セッションのコンテナでリポジトリのクローンを置く場所。会話の作業フォルダーでもある（nd ランタイムの session.sh の clone_dir）
+const CLONE_ROOT = "/work";
+
+/**
+ * 会話とは別に、会話の作業フォルダーで bash を開くコマンド（#1518）。渡したシークレットは、コンテナのシェルが始まるときに環境変数へ入る。
+ * フロントが作ったコンテナだけで出し、ほかは null。テストが使う @internal
+ */
+export function shellCommand(containerId: string, container: Pick<ContainerRow, "repository"> | null): string | null {
+  if (!SESSION_CONTAINER.test(containerId) || container === null) return null;
+  const folder = `${CLONE_ROOT}/${container.repository.slice(container.repository.indexOf("/") + 1)}`;
+  return `docker exec -it -e TERM=xterm-256color -w ${folder} nd-${containerId} bash`;
+}
+
+/** 会話につなぐコマンド。フロントが作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
 export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
   return SESSION_CONTAINER.test(row.container_id)
-    ? { command: `docker exec -it nd-${row.container_id} tmux -L ndf-lanes attach -t session`, attach: true }
+    ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} ${ATTACH}`, attach: true }
     : { command: `claude --resume ${row.session_id}`, attach: false };
 }
 
 // 見出しの名前。届いていなければ起動の時刻
-function SessionName({ data }: { data: SessionData }) {
-  const { locale, timeZone } = useI18n();
-  return data.nameIsStartedAt ? formatDateTime(data.name, { locale, timeZone }) : data.name;
+function nameLabel(data: SessionData, format: FormatOpts): string {
+  return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
-// 同じ置き場の、ほかの終わった会話。開いたときに読む
-async function readPast(client: LocalClient, machine: MachineRow | null, current: SessionRow, container: ContainerRow | null): Promise<readonly SessionData[]> {
-  const rows: SessionRow[] = [];
-  const read = async (cursor: string | null): Promise<string | null> => {
-    const reply = await client.call("local_sessions.list", [{ machine_id: current.machine_id, ...(cursor === null ? {} : { cursor }) }]);
-    const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-    if (first?.ok !== true) throw new Error("read");
-    rows.push(...first.items);
-    return first.next_cursor;
-  };
-  for (let cursor = await read(null); cursor !== null; cursor = await read(cursor));
-  return rows
-    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && row.agent_id === null && isSessionStopped(machine, row, container))
-    .sort((a, b) => timeOf(b.last_chunk_at) - timeOf(a.last_chunk_at))
-    .map(dataOfRow);
-}
-
-type PastProps = { client: LocalClient; online: boolean; machine: MachineRow | null; session: SessionRow; container: ContainerRow | null };
-
-function PastList({ client, online, machine, session, container, onPick }: PastProps & { onPick: () => void }) {
-  const { t } = useI18n();
-  const { search } = useLocation();
-  const [found, setFound] = useState<readonly SessionData[] | "loading" | "failed">("loading");
-  // 開いている間に届いた新しい行では読み直さない
-  const [target] = useState({ machine, session, container });
-  useEffect(() => {
-    if (!online) return;
-    let alive = true;
-    readPast(client, target.machine, target.session, target.container).then(
-      (rows) => alive && setFound(rows),
-      () => alive && setFound("failed"),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [client, online, target]);
-  if (typeof found === "string") {
-    return <p className="nd-note">{t(!online ? "common.needsConnection" : found === "loading" ? "common.loading" : "local.session.pastFailed")}</p>;
-  }
-  if (found.length === 0) return <p className="nd-note">{t("local.session.pastEmpty")}</p>;
-  return (
-    <ul>
-      {found.map((data) => (
-        <li key={data.key}>
-          <Link to={`${sessionPath(data.row)}${withoutPanel(search)}`} onClick={onPick}>
-            <span>
-              <SessionName data={data} />
-            </span>
-            {data.row.last_chunk_at === null ? null : (
-              <span className="nd-note">
-                <TimeText iso={data.row.last_chunk_at} mode="relative" />
-              </span>
-            )}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Terminal({ session }: { session: SessionRow }) {
-  const { t } = useI18n();
-  const { command, attach } = connectCommand(session);
+// コマンド 1 つと、そのコピーのボタン。コマンドは長いので、枠の幅を越えず中で送る
+function CommandBlock({ command, copyKey }: { command: string; copyKey: MessageKey }) {
   return (
     <>
-      <p>{t(attach ? "local.session.terminalAttach" : "local.session.terminalResume")}</p>
       <div className="nd-scroll nd-code" tabIndex={0}>
         <pre>{command}</pre>
       </div>
-      <CopyButton text={command} labelKey="copy.command" />
+      <CopyButton text={command} labelKey={copyKey} />
     </>
+  );
+}
+
+// 「ターミナルに接続」のダイアログ。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
+function TerminalDialog({ session, container, onClose }: { session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const { command, attach } = connectCommand(session);
+  const shell = shellCommand(session.container_id, container);
+  return (
+    <FormDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
+      {shell === null ? null : (
+        <section data-part="terminal-shell">
+          <h3>{t("local.session.terminalOpenShell")}</h3>
+          <p className="nd-note">{t("local.session.terminalOpenShellNote")}</p>
+          <CommandBlock command={shell} copyKey="local.session.copyShell" />
+        </section>
+      )}
+      <section data-part="terminal-attach">
+        {shell === null ? null : (
+          <>
+            <h3>{t("local.session.terminalEnter")}</h3>
+            <p className="nd-note">{t("local.session.terminalAttach")}</p>
+          </>
+        )}
+        <CommandBlock command={command} copyKey={shell === null ? "copy.command" : "local.session.copyAttach"} />
+        {attach ? (
+          <>
+            <p className="nd-note">{t("local.session.terminalShell", { command: ATTACH })}</p>
+            <p className="nd-note">{t("local.session.terminalSelect")}</p>
+          </>
+        ) : null}
+      </section>
+    </FormDialog>
   );
 }
 
@@ -123,66 +116,157 @@ type HeadProps = {
   client: LocalClient;
   io: ScreenIo;
   machine: MachineRow | null;
-  session: SessionRow;
+  session: NamedSessionRow;
   branch: string | null;
   // 一覧と同じ決め方の状態
   state: ListState;
-  // セッションのコンテナ。画面から始めたセッションでなければ null
+  // 会話だけが終わり、同じセッションで別の会話が動いている。「停止中」と出さない
+  ended: boolean;
+  // セッションのコンテナ。フロントから始めたセッションでなければ null
   container: ContainerRow | null;
-  // コンテナのプロジェクトのチーム。分からなければ null
-  teamId: string | null;
+  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。フロントから始めたセッションでなければ null
+  control: SessionControl | null;
+  // 操作の進みと理由を、入力欄の上に出しているか（見出しには出さない）
+  noticesDocked: boolean;
   // コンテナの一覧を読み直す
   reload: () => void;
+  // 補助パネルを開閉するボタン
+  panelToggle: ReactNode;
+  // セッションのエディターのパネルを開くボタン。開けない会話と、スマートフォンの幅では null
+  editorButton?: ReactNode;
+  // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
+  detailToggle: ReactNode;
+  // 会話へ文をすぐ送る。文を渡せない会話（停止中・読むだけ）では null
+  onSend: ((text: string) => void) | null;
+  // 会話へ文を送っている途中か
+  sending: boolean;
 };
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, container, teamId, reload }: HeadProps) {
-  const { t } = useI18n();
-  const now = useStatusNow(io.clock);
-  const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
+// ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
+function workspaceOf(session: SessionRow, branch: string | null, now: number): string | undefined {
   const workspace = statusCells(session.status, now).cells.find((cell) => cell.id === "workspace");
-  // ブランチの届いていない会話では、会話ログから取ったものを添える
-  const where = session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
-  const place = session.place.kind === "host" ? t("local.session.placeHost") : (session.place.name ?? session.container_id.slice(0, 12));
-  const data = dataOfRow(session);
+  return session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
+}
+
+// 見出しの置き場の行。マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
+function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
+  const { t } = useI18n();
+  const where = workspaceOf(session, branch, now);
+  const place = placementLabel(session.container_id, session.place.name);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
+  return (
+    <p className="nd-note">
+      {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
+      {folder === null || where?.includes(folder) ? null : ` ・ ${folder}`}
+      {where ? ` ・ ${where}` : null}
+      {session.last_chunk_at === null ? null : (
+        <>
+          {" ・ "}
+          {t("local.session.lastReceived")} <TimeText iso={session.last_chunk_at} mode="relative" />
+        </>
+      )}
+      {asOf === null ? null : (
+        <>
+          {" ・ "}
+          {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
+        </>
+      )}
+    </p>
+  );
+}
+
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onSend, sending }: HeadProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const now = useStatusNow(io.clock);
+  const data = dataOfRow(session);
+  const label = nameLabel(data, i18n);
+  const narrow = useMedia(NARROW_MEDIA);
+  const [terminal, setTerminal] = useState(false);
+  const [github, setGithub] = useState(false);
+  const [scenarios, setScenarios] = useState(false);
+  const mission = container?.consultation?.mission === true;
+  // 「設定を進める」は、ミッションのセッションだけに出す。ほかのセッションには手順書を置かない
+  const sendScenario = useContext(FeatureFlagsContext).get("mission_scenarios") === true && mission ? onSend : null;
+  // GitHub への書き込みの依頼は、ミッションのセッションだけにある
+  const githubProps = mission ? { client, io, machineId: session.machine_id, sessionId: container.session_id, returnTo: sessionPath(session) } : null;
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
-        <StatusBadge {...STATE_BADGES[state]} />
-        <h1>
-          <SessionName data={data} />
-        </h1>
+        <StatusBadge {...(ended && state === "stopped" ? ENDED_BADGE : STATE_BADGES[state])} />
+        {container === null || !canRename(container) ? (
+          <h1>{label}</h1>
+        ) : (
+          <HeadName client={client} io={io} container={container} shown={data.nameIsStartedAt ? "" : data.name} label={label} returnTo={sessionPath(session)} reload={reload} />
+        )}
+        <ShortIdCopy container={container} />
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
-          <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
-          <Menu label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
-          {control === null || control.kinds.length === 0 ? null : (
-            <>
-              <Menu label={t("local.control.menu")}>{() => <ControlButtons control={control} only={["stop", "delete"]} />}</Menu>
-              <ControlButtons control={control} only={["resume"]} />
-            </>
-          )}
+          {control === null ? null : <ControlButtons control={control} only={["resume"]} />}
+          <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
+            {(close) => (
+              <>
+                {/* スマートフォンの幅では、見出しの名前の幅を残すため、短いセッション ID のコピーをここへ移す */}
+                {narrow && container?.short_id != null ? (
+                  <MenuGroup>
+                    <ShortIdCopy container={container} inMenu />
+                  </MenuGroup>
+                ) : null}
+                <MenuGroup labelKey="local.control.group.view">{detailToggle}</MenuGroup>
+                <MenuGroup labelKey="local.control.group.tools">
+                  {control === null ? null : <ControlItems control={control} only={["give"]} after={close} />}
+                  <MenuItem
+                    icon="terminal"
+                    onSelect={() => {
+                      close();
+                      setTerminal(true);
+                    }}
+                  >
+                    {t("local.session.terminal")}
+                  </MenuItem>
+                  {sendScenario === null ? null : (
+                    <MenuItem
+                      icon="move"
+                      onSelect={() => {
+                        close();
+                        setScenarios(true);
+                      }}
+                    >
+                      {t("screens.mission.setupTitle")}
+                    </MenuItem>
+                  )}
+                  {githubProps === null ? null : (
+                    <GithubMenuItem
+                      {...githubProps}
+                      onSelect={() => {
+                        close();
+                        setGithub(true);
+                      }}
+                    />
+                  )}
+                </MenuGroup>
+                {control === null ? null : (
+                  <ForceMode control={control}>
+                    {(force, toggle) => (
+                      <>
+                        <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "stop"]} after={close} force={force} tail={toggle} />
+                        <ControlGroup control={control} only={["delete"]} after={close} force={force} />
+                      </>
+                    )}
+                  </ForceMode>
+                )}
+              </>
+            )}
+          </Menu>
+          {editorButton}
+          {panelToggle}
         </div>
       </div>
-      {control === null ? null : <ControlNotices control={control} />}
-      <p className="nd-note">
-        {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
-        {data.folder === null || where?.includes(data.folder) ? null : ` ・ ${data.folder}`}
-        {where ? ` ・ ${where}` : null}
-        {session.last_chunk_at === null ? null : (
-          <>
-            {" ・ "}
-            {t("local.session.lastReceived")} <TimeText iso={session.last_chunk_at} mode="relative" />
-          </>
-        )}
-        {asOf === null ? null : (
-          <>
-            {" ・ "}
-            {t("local.session.stateAsOf")} <TimeText iso={asOf} mode="relative" />
-          </>
-        )}
-      </p>
-      <SessionStatusBar status={session.status} now={now} />
+      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
+      {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
+      {scenarios && sendScenario !== null ? <MissionScenarioDialog online={io.online()} busy={sending} onSend={sendScenario} onClose={() => setScenarios(false)} /> : null}
+      {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
+      <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>
   );
 }

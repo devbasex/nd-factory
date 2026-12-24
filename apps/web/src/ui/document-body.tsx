@@ -2,21 +2,24 @@ import type { Nodes, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
-import { createElement, Fragment, type ReactNode, useState } from "react";
+import { createElement, Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { isMapPath } from "../routes/route-table.ts";
 import { CopyButton } from "./copy-button.tsx";
-import { ExternalLinkDialog } from "./external-link-dialog.tsx";
+import { useExternalLink } from "./external-link.ts";
 
 // 資料の本文（信頼しない入力）を、Markdown の構文木の許した節だけから React の要素にする。HTML の文字列は作らない
 
-// リンクの行き先の決まり。どちらも、アプリと同じオリジンで画面マップに合うパスを画面の中の行き先にする。
+// リンクの行き先の決まり。どちらも、アプリと同じオリジンでルートマップに合うパスをフロントの中の行き先にする。
 // app-or-github は外の行き先を https://github.com の下だけにし（オーガナイザーの答えなど）、app-or-https は https: の全体を許す。
-// app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと確認のダイアログを挟んで開く
+// app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと許可されたドメインのほかは確認のダイアログを挟んで開く
 type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 
-/** 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す */
-export type AutoLinkPart = string | { text: string; url: string };
+/**
+ * 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す。
+ * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す
+ */
+export type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string };
 type AutoLink = (text: string) => readonly AutoLinkPart[];
 
 // autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする
@@ -40,8 +43,8 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string): R
   } catch {
     return null;
   }
-  // 画面の中の行き先は、解析した後のオリジンがアプリと同じで、パスが画面マップに合うものだけ（別のオリジンの同じパスは含めない）。
-  // アプリのオリジンの画面マップに無いパスは、外のリンクにもしない
+  // フロントの中の行き先は、解析した後のオリジンがアプリと同じで、パスがルートマップに合うものだけ（別のオリジンの同じパスは含めない）。
+  // アプリのオリジンのルートマップに無いパスは、外のリンクにもしない
   if (url.origin === new URL(origin).origin) return isMapPath(url.pathname) ? { kind: "app", to: `${url.pathname}${url.search}${url.hash}` } : null;
   if (url.protocol !== "https:") return null;
   if (policy === "app-or-https-confirm") return isLocalHost(url.hostname) ? null : { kind: "confirm", href: url.href };
@@ -50,11 +53,11 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string): R
 
 type Render = (node: Nodes, key: number) => ReactNode;
 
-function link(target: ResolvedLink | null, children: ReactNode, key: number, onConfirm: (href: string) => void): ReactNode {
+function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
   if (target?.kind === "confirm") {
-    // href を持たせない。ここで開くのは確認のダイアログだけで、新しいタブは確認の後にだけ開く
+    // href を持たせない。新しいタブで開くのは、確認の後か、許可されたドメインのときだけ
     return (
-      <button key={key} type="button" className="nd-inline nd-link-button" onClick={() => onConfirm(target.href)}>
+      <button key={key} type="button" className="nd-inline nd-link-button" onClick={() => onFollow(target.href)}>
         {children}
       </button>
     );
@@ -92,26 +95,38 @@ function table(node: Table, key: number, render: Render): ReactNode {
 }
 
 // 文の節を、autolink の分けたとおりに文字とリンクにする
-function linkedText(value: string, key: number, autolink: AutoLink, resolve: (href: string) => ResolvedLink | null, onConfirm: (href: string) => void): ReactNode {
+function linkedText(value: string, key: number, autolink: AutoLink, resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void): ReactNode {
   const parts = autolink(value);
   if (parts.length === 1 && typeof parts[0] === "string") return parts[0];
-  return <Fragment key={key}>{parts.map((part, i) => (typeof part === "string" ? part : link(resolve(part.url), part.text, i, onConfirm)))}</Fragment>;
+  return (
+    <Fragment key={key}>
+      {parts.map((part, i) => {
+        if (typeof part === "string") return part;
+        if (part.lead === undefined) return link(resolve(part.url), part.text, i, onFollow);
+        return (
+          <Fragment key={i}>
+            {part.lead} {link(resolve(part.url), part.label ?? part.text, 0, onFollow)}
+          </Fragment>
+        );
+      })}
+    </Fragment>
+  );
 }
 
 // 節を要素にする関数。リンクの行き先は resolve で決める
-function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (href: string) => void, copyCode: boolean, autolink: AutoLink | null = null): Render {
+function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void, copyCode: boolean, autolink: AutoLink | null = null): Render {
   // リンクの中の文は、もう一度リンクにしない
-  const plain = autolink === null ? null : renderer(resolve, onConfirm, copyCode);
+  const plain = autolink === null ? null : renderer(resolve, onFollow, copyCode);
   const render: Render = (node, key) => {
     const children = () => ("children" in node ? (node.children as Nodes[]).map(render) : null);
     const element = (tag: string) => createElement(tag, { key }, children());
     switch (node.type) {
       case "text":
-        return autolink === null ? node.value : linkedText(node.value, key, autolink, resolve, onConfirm);
+        return autolink === null ? node.value : linkedText(node.value, key, autolink, resolve, onFollow);
       case "paragraph":
         return element("p");
       case "heading":
-        // 画面の題が h1 なので 1 つ下げる
+        // ページの題が h1 なので 1 つ下げる
         return element(`h${Math.min(node.depth + 1, 6)}`);
       case "list":
         return element(node.ordered ? "ol" : "ul");
@@ -146,7 +161,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (hr
       case "table":
         return table(node, key, render);
       case "link":
-        return link(resolve(node.url), plain === null ? children() : node.children.map(plain), key, onConfirm);
+        return link(resolve(node.url), plain === null ? children() : node.children.map(plain), key, onFollow);
       case "image":
       case "imageReference":
         // 外の資源は読まず、代わりの文だけを出す
@@ -162,7 +177,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onConfirm: (hr
 
 // origin はアプリのオリジン。省けば今のページのオリジン。copyCode を渡すと、コードのブロックにコピーのボタンを置く
 export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink }: DocumentBodyProps) {
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const { follow, dialog } = useExternalLink();
   const tree = parseMarkdown(markdown);
   return (
     <div className="nd-document">
@@ -170,9 +185,9 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
         // 解析が投げたときは、文をそのまま文字で出す
         <p className="nd-plain">{markdown}</p>
       ) : (
-        tree.children.map(renderer((href) => resolveLink(href, links, origin), setConfirming, copyCode, autolink ?? null))
+        tree.children.map(renderer((href) => resolveLink(href, links, origin), follow, copyCode, autolink ?? null))
       )}
-      {confirming === null ? null : <ExternalLinkDialog href={confirming} onClose={() => setConfirming(null)} />}
+      {dialog}
     </div>
   );
 }

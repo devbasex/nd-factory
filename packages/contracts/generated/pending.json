@@ -4,46 +4,6 @@
     "owner": "#10"
   },
   {
-    "operation": "runner.exchanges.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.events.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.heartbeats.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.state_urls.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.answers.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.answer_deliveries.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.organizer_inputs.list",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_replies.create",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_receipts.create",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_transcripts.create",
-    "owner": "#10"
-  },
-  {
     "operation": "machine.heartbeats.create",
     "owner": "#7"
   },
@@ -57,6 +17,10 @@
   },
   {
     "operation": "machine.approval_answer_results.create",
+    "owner": "#8"
+  },
+  {
+    "operation": "machine.approval_triages.create",
     "owner": "#8"
   },
   {
@@ -94,6 +58,114 @@
   {
     "operation": "machine.auth_reports.create",
     "owner": "#626"
+  },
+  {
+    "operation": "machine.runtime_updates.create",
+    "owner": "#700"
+  },
+  {
+    "operation": "machine.ndf_setting_reports.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_settings.list",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_setting_results.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.session_secrets.list",
+    "owner": "#754"
+  },
+  {
+    "operation": "machine.cloud_tokens.list",
+    "owner": "#1019"
+  },
+  {
+    "operation": "machine.session_handoffs.create",
+    "owner": "#1162"
+  },
+  {
+    "operation": "machine.session_handoffs.get",
+    "owner": "#1162"
+  },
+  {
+    "operation": "machine.session_carries.claim",
+    "owner": "#2256"
+  },
+  {
+    "operation": "machine.session_carries.create",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.complete",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.get",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.settle",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.receiving_keys.create",
+    "owner": "#2248"
+  },
+  {
+    "operation": "machine.receiving_keys.list",
+    "owner": "#2248"
+  },
+  {
+    "operation": "machine.consultation_diffs.create",
+    "owner": "#819"
+  },
+  {
+    "operation": "machine.secret_scans.list",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.secret_scans.update",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.secret_transfers.list",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.secret_transfers.deliver",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.secret_transfer_plans.create",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.setting_plans.create",
+    "owner": "#1598"
+  },
+  {
+    "operation": "machine.run_talk_messages.create",
+    "owner": "#1458"
+  },
+  {
+    "operation": "machine.github_requests.update",
+    "owner": "#1597"
+  },
+  {
+    "operation": "machine.session_messages.create",
+    "owner": "#1983"
+  },
+  {
+    "operation": "machine.settings_backups.get",
+    "owner": "#2119"
+  },
+  {
+    "operation": "machine.settings_backups.update",
+    "owner": "#2119"
   },
   {
     "operation": "machine.organizer_wipes.create",

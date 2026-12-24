@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { stubNetwork } from "./support/network.ts";
 
-// Service Worker は画面の殻と設定の値だけを保存し、オフラインでも画面の URL を直に開ける
+// Service Worker はフロントの殻と設定の値だけを保存し、オフラインでもページの URL を直に開ける
 
 test.use({ serviceWorkers: "allow" });
 
@@ -32,7 +32,7 @@ test("Service Worker の保存先には API のレスポンスが無く、殻と
   expect(urls).toContain(`${baseURL}/index.html`);
 });
 
-test("オフラインで画面の URL を直に開くと、保存した殻と設定の値で起動する", async ({ page, context }) => {
+test("オフラインでページの URL を直に開くと、保存した殻と設定の値で起動する", async ({ page, context }) => {
   await stubNetwork(page, { loginReady: false, finishLogin: false });
   await page.goto("/");
   await expect(page.getByText("サインインの設定を待っています")).toBeVisible();
