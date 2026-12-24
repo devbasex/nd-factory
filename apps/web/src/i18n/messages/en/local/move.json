@@ -32,6 +32,21 @@
         "auth": "Sign in on {{name}}",
         "update": "Update the nd runtime on {{name}}",
         "team": "Set the teams {{name}} is used for"
+      },
+      "arrived": {
+        "title": "Resumed on {{name}}",
+        "left": "Items not carried over: {{count}}",
+        "receiving": "Receiving earlier conversation logs",
+        "close": "Close",
+        "reading": "Receiving the list of items not carried over from {{name}}",
+        "unreachable": "Names and reasons cannot be shown because {{name}} is offline or not responding",
+        "reason": {
+          "file_limit": "Over the limit for one file (50 MB)",
+          "part_limit": "Over the total size limit for the copy",
+          "count_limit": "Over the limit on the number of files (30,000)",
+          "ignored": "Matched by .gitignore",
+          "unsupported": "The name or link cannot be carried over"
+        }
       }
     }
   }

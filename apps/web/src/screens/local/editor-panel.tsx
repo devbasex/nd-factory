@@ -12,10 +12,9 @@ import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { digestOf } from "../shared/digest.ts";
 import { useEvery } from "../shared/poll.ts";
-import { classifyDirect } from "../shared/write.ts";
 import { codeState, goToLine, languageOf, languagePart, mergeSideExtensions, readOnlyOf, readOnlyPart } from "./editor-code.ts";
-import { connectFilesLink, type FilesLink } from "./editor-files-link.ts";
-import { blockOfRefusal, EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
+import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
+import { EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
@@ -25,9 +24,6 @@ import { blockOfRefusal, EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTER
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
-
-/** 開いたエディター。ticket は 60 秒で切れ、1 回だけ使える */
-type Opened = { readonly editor_id: string; readonly relay_url: string; readonly ticket: string };
 
 /** フロントのファイルの名前から開く求め。seq は押した回数で、同じファイルを続けて押しても届くようにする */
 export type EditorRequest = { readonly target: EditorFileTarget; readonly seq: number };
@@ -61,16 +57,6 @@ type EditorPanelProps = {
   // セッションの「再開」のボタン。止まっているときに出す
   resume: ReactNode;
 };
-
-/** 開く操作を呼び、開いたエディターか、断った理由を返す */
-async function openEditor(client: LocalClient, place: Pick<ContainerRow, "machine_id" | "session_id">): Promise<Opened | EditorBlock> {
-  const reply = await client.call("session_editors.open", [place]);
-  if (reply.kind === "aborted") return "failed";
-  const verdict = classifyDirect(reply, false);
-  // 確定したアイテムの結果は `{ ok, item }` の形
-  if (verdict.kind === "confirmed") return verdict.item["item"] as Opened;
-  return blockOfRefusal(verdict.kind === "rejected" ? verdict.reason : undefined);
-}
 
 /** 開けない理由と次の操作 */
 function EditorBlockNotice({ block, machine, resume, onForce, onRetry }: { block: EditorBlock; machine: MachineRow | null; resume: ReactNode; onForce: () => void; onRetry: () => void }) {

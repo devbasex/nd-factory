@@ -27,9 +27,10 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 /**
  * 項目の種類。ファイルの操作（files）は、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。中身と答えの形は editor-files.ts にある。
  * 手元の Chrome の操作（browser）の中身と答えの形は browser-relay.ts にある。
+ * 別の PC で再開したときに引き継がなかったものの一覧（carry）の形は、contracts の session-carry.ts にある。9 はターミナルパネルの設計（terminal-panel.md）が使う。
  * 1〜7 は code-server の形で使っていた番号で、前の版の相手と取り違えないよう使い回さない
  */
-export const RELAY_KINDS = { files: 8, browser: 10 } as const;
+export const RELAY_KINDS = { files: 8, browser: 10, carry: 11 } as const;
 
 /**
  * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。

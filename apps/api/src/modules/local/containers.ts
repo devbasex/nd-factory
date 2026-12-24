@@ -66,7 +66,7 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
-import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry, usableCarries } from "./session-carries.ts";
+import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, usableCarries } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import type { EditorAccess } from "./editors.ts";
@@ -85,7 +85,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -191,7 +191,8 @@ function listHandler(deps: LocalDeps): Handler {
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
     const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, carry: carries[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, carry, created_at, updated_at }) => ({
+    const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, carry, carried, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -224,6 +225,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(moved_to === undefined ? {} : { moved_to }),
       ...(moved_from === undefined ? {} : { moved_from }),
       ...(carry === undefined ? {} : { carry }),
+      ...(carried === undefined ? {} : { carried }),
       created_at,
       updated_at,
     }));
@@ -443,11 +445,11 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
   if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
   if (before === undefined && rows.length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
-  const uncopied = await carryRefusal(ctx.db, row, target, ctx.clock.epochMs());
-  if (uncopied !== null) return refuse(409, uncopied);
+  const carry = await carryFor(ctx.db, row, target, ctx.clock.epochMs());
+  if (typeof carry === "string") return refuse(409, carry);
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
   if ("result" in checked) return checked;
-  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds] }, ctx.clock.iso());
+  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], carried: { created_at: carry.created_at, omitted: carry.omitted } }, ctx.clock.iso());
   return accepted(moved.row, [...moved.writes, ...checked.can.checks]);
 }
 
