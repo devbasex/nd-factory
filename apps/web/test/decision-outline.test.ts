@@ -42,6 +42,13 @@ describe("5 つの並び", () => {
     ]);
   });
 
+  it("中身を持つのにリンクの無い読む資料（Redmine のチケット）は、GitHub の同じ番号の Issue へリンクしない。中身を持たない前の版の資料は ref からリンクにする（#2358）", () => {
+    const approval = of("ask", true);
+    const issue = { kind: "issue" as const, ref: "acme/api#34", title: "チケット", command: null, note: "条件", url: null, excerpt: "", clipped: false, redacted: false };
+    const { documents } = outlineOf({ ...approval, relay: { ...approval.relay!, evidence: [{ ...issue, content: { kind: "unavailable" } }, issue] } }, t);
+    expect(documents.map((d) => d.href)).toEqual([null, "https://github.com/acme/api/issues/34"]);
+  });
+
   it("前の版の取り次ぎの資料（決めることと要点が無い）は、決めることにタイトルを、要点に要約を出し、タイトルを 2 回出さない", () => {
     const approval = of("ask", true);
     const { decide: _d, points: _p, ...relay } = approval.relay!;
