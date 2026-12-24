@@ -152,11 +152,6 @@
       "ok": false,
       "status": 400,
       "reason": "not_copyable"
-    },
-    {
-      "ok": false,
-      "status": 404,
-      "reason": "feature_disabled"
     }
   ],
   "byRole": null,

@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { CurrentSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
@@ -265,18 +264,11 @@ const subjectOf = (change: SettingChange) => {
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
 };
 
-/** トグル settings_backup が Off の利用者に、取り込みの案の作成と確定を断る。On なら null */
-export async function backupDisabled(deps: LocalDeps, userId: Id<"usr">): Promise<HandlerOutput | null> {
-  return (await deps.flags?.isOn("settings_backup", userId)) === true ? null : { result: { ok: false, status: FEATURE_DISABLED.status, reason: FEATURE_DISABLED.code }, writes: [] };
-}
-
 /**
  * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
  * ほかが案と違えば断る。案の行に、書けない種類か控えに入れない値（PC に固有の値・秘密の形の文字など）が混ざっていても、ここで止める
  */
-async function importRefused(deps: LocalDeps, userId: Id<"usr">, planned: SettingChange, given: SettingChange): Promise<HandlerOutput | null> {
-  const disabled = await backupDisabled(deps, userId);
-  if (disabled !== null) return disabled;
+function importRefused(planned: SettingChange, given: SettingChange): HandlerOutput | null {
   const change = importSettingChange.safeParse(planned);
   if (!change.success || importRefusal(change.data) !== null) return failedWith("item_invalid");
   const wanted = planned.kind === "project_create" && given.kind === "project_create" ? { ...planned, team_id: given.team_id } : planned;
@@ -294,7 +286,7 @@ const applyHandler =
     const planned = read.row.changes[item.index];
     if (planned === undefined || planned.state !== "open" || read.row.direct) return failedWith("state_mismatch");
     if (read.row.session_id === undefined) {
-      const refused = await importRefused(deps, userId, planned.change, item.change);
+      const refused = importRefused(planned.change, item.change);
       if (refused !== null) return refused;
     } else if (!isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     // 同じ案で作るチームかプロジェクトを、まだ確定していない

@@ -222,9 +222,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
-  // 設定の控えを書かせるか（#2119）。トグルが Off か、一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
-  const isBackupOn = !request.paused && featureFlags?.some(({ name, on }) => name === "settings_backup" && on) === true;
-  const hasSettingsBackup = isBackupOn && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
+  // 設定の控えを書かせるか（#2119）。一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
+  const hasSettingsBackup = !request.paused && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
   // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
   const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
   // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す

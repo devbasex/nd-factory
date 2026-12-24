@@ -1921,10 +1921,6 @@
         "status": 403
       },
       {
-        "code": "feature_disabled",
-        "status": 404
-      },
-      {
         "code": "repository_not_private",
         "status": 409
       },
@@ -1958,10 +1954,6 @@
       {
         "code": "state_mismatch",
         "status": 409
-      },
-      {
-        "code": "feature_disabled",
-        "status": 404
       },
       {
         "code": "repository_not_private",
@@ -2001,10 +1993,6 @@
       {
         "code": "state_mismatch",
         "status": 409
-      },
-      {
-        "code": "feature_disabled",
-        "status": 404
       },
       {
         "code": "repository_not_private",
@@ -4488,10 +4476,6 @@
       {
         "code": "not_copyable",
         "status": 400
-      },
-      {
-        "code": "feature_disabled",
-        "status": 404
       }
     ],
 
@@ -4523,10 +4507,6 @@
       {
         "code": "in_progress",
         "status": 409
-      },
-      {
-        "code": "feature_disabled",
-        "status": 404
       },
       {
         "code": "repository_not_private",

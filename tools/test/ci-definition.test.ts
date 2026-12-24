@@ -1746,6 +1746,11 @@ describe("CI の定義", () => {
     expect((ci?.doc.jobs?.["check"]?.steps ?? []).some((step) => step.run === "npm run build -w apps/browser-extension" && step.if === undefined)).toBe(true);
   });
 
+  it("分けた e2e は、拡張機能の e2e も条件なしで打つ（#2222）", () => {
+    const step = ci?.doc.jobs?.["e2e-shard"]?.steps?.find(({ run }) => run === 'npm run e2e -w apps/browser-extension -- --shard="$SHARD_INDEX/$SHARD_TOTAL"');
+    expect([step !== undefined, step?.if, step?.env]).toEqual([true, undefined, { SHARD_INDEX: "${{ matrix.shard }}", SHARD_TOTAL: "${{ strategy.job-total }}" }]);
+  });
+
   it("synth は、Pull Request でマージ先も合成し、データを持つ資源が消えるか置き換わるかを先端と比べる（#1931）", () => {
     const steps = ci?.doc.jobs?.["synth"]?.steps ?? [];
     expect(steps.find((step) => String(step.uses).startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(2);

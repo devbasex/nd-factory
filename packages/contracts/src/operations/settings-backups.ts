@@ -5,7 +5,6 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { settingsBackupState } from "../rows/local/settings-backups.ts";
 import { SETTINGS_BACKUP_FILE_REFUSALS, SETTINGS_BACKUP_ITEMS, SETTINGS_BACKUP_PATHS, SETTINGS_BACKUP_REFUSALS, type SettingsBackupFile } from "../settings-backup.ts";
 import { commitSha } from "../values.ts";
-import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
 import { one, PROJECT_A, uuid } from "./samples.ts";
@@ -98,7 +97,6 @@ export const SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION = ["settings_backups.get"] 
 
 // 控えを読む操作の理由
 const READ_REASONS = [
-  FEATURE_DISABLED,
   // GitHub で private と確かめられない（I38）
   { code: "repository_not_private", status: 409, when: "always" },
   { code: "documents_unreadable", status: 409, when: "always" },

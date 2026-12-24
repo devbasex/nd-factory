@@ -22,8 +22,8 @@ export type GitResult = { status: number | null; stdout: string };
 export type GitRun = (args: readonly string[]) => GitResult;
 
 /**
- * e2e（`apps/web` の Playwright）が読まない置き場。`prefix` で始まり、`except` のどれでも始まらないパスを e2e の外とする。
- * ここに無い置き場は、e2e が読むか決められないので打つ側に倒す。e2e が読むのは `apps/web`・それが import する `packages/*` の src と生成物・
+ * e2e（`apps/web` と `apps/browser-extension` の Playwright）が読まない置き場。`prefix` で始まり、`except` のどれでも始まらないパスを e2e の外とする。
+ * ここに無い置き場は、e2e が読むか決められないので打つ側に倒す。e2e が読むのは `apps/web`・`apps/browser-extension`・それらが import する `packages/*` の src と生成物・
  * e2e がパスで読む `apps/api/src` と `apps/nd-runtime/src`・Playwright の設定が読む `tools/test/support`・ロックファイルと根の設定・`ci.yml` である
  */
 export const OUTSIDE_E2E: readonly { prefix: string; except?: readonly string[]; why: string }[] = [
@@ -32,6 +32,7 @@ export const OUTSIDE_E2E: readonly { prefix: string; except?: readonly string[];
   { prefix: "apps/api/test/", why: "API の単体テスト" },
   { prefix: "apps/nd-runtime/test/", why: "nd ランタイムの単体テスト" },
   { prefix: "apps/web/test/", why: "フロントの単体テスト（e2e は apps/web/e2e）" },
+  { prefix: "apps/browser-extension/test/", why: "拡張機能の単体テスト（e2e は apps/browser-extension/e2e）" },
   { prefix: "packages/contracts/test/", why: "形の単体テスト" },
   { prefix: "packages/core/test/", why: "横断の部品の単体テスト" },
   { prefix: "tools/checks/", why: "検査のスクリプト" },
