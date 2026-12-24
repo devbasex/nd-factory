@@ -1,73 +1,19 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { env } from "node:process";
-import { fileURLToPath } from "node:url";
 import { SETTINGS_BACKUP_PATHS, writeSettingsBackup } from "@nd-factory/contracts/settings-backup";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { gitConfigEnv } from "./support.ts";
+import { createBackupRepository } from "./fixtures/settings-backup-repository.ts";
 
-// 設定の控えの書き出し（session.sh の settings-backup）を、本物の git で打つ（docs/nd-factory/detail/settings-backup.md の「控えの書き出し」。#2130）。
-// GitHub の代わりに手元の bare のリポジトリと、Pull Request を prs.json に持ち、マージを本物の git で行う偽の gh を使う
+// 設定の控えの書き出し（session.sh の settings-backup）を、本物の git で打つ（docs/nd-factory/detail/settings-backup.md の「控えの書き出し」。#2130）
 
-const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 const REPO = "acme/ndf-home";
 const A = "01890a5d-ac96-474b-8cce-00000000000a";
 const B = "01890a5d-ac96-474b-8cce-00000000000b";
 const PATHS = Object.values(SETTINGS_BACKUP_PATHS);
 
-const GH = `#!/usr/bin/env node
-const { execFileSync } = require("node:child_process");
-const fs = require("node:fs");
-const root = process.env.ROOT, args = process.argv.slice(2), line = args.join(" ");
-const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const prs = JSON.parse(fs.readFileSync(root + "/prs.json", "utf8"));
-const save = () => fs.writeFileSync(root + "/prs.json", JSON.stringify(prs));
-const out = (value) => process.stdout.write(execFileSync("jq", ["-r", opt("--jq")], { input: JSON.stringify(value) }));
-const fail = (text) => { console.error(text); process.exit(1); };
-if (line.startsWith("auth token")) process.exit(process.env.NO_LOGIN ? 1 : 0);
-else if (line.startsWith("api user")) out({ id: 7, login: "acme-dev", name: null });
-else if (line.startsWith("api repos/")) out({ permissions: { push: !process.env.NO_PUSH }, visibility: process.env.VISIBILITY ?? "private" });
-else if (line.startsWith("pr list")) out(prs.filter((p) => p.state === "OPEN" && p.headRefName === opt("--head") && p.baseRefName === opt("--base")));
-else if (line.startsWith("pr create")) {
-  const number = 41 + prs.length;
-  prs.push({ number, state: "OPEN", headRefName: opt("--head"), baseRefName: opt("--base"), isCrossRepository: false, title: opt("--title"), body: opt("--body") });
-  save();
-  console.log("https://github.com/" + opt("--repo") + "/pull/" + number);
-} else if (line.startsWith("pr merge")) {
-  if (process.env.BEFORE_MERGE) execFileSync("bash", ["-euc", process.env.BEFORE_MERGE], { cwd: root });
-  if (process.env.NO_MERGE) fail("the base branch policy prohibits the merge");
-  const pr = prs.find((p) => String(p.number) === args[2]);
-  const git = (...a) => execFileSync("git", ["-C", root + "/origin.git", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const head = git("rev-parse", pr.headRefName);
-  if (head !== opt("--match-head-commit")) fail("head branch was modified");
-  let tree;
-  try { tree = git("merge-tree", "--write-tree", "main", head); } catch { fail("Pull request is not mergeable: the merge commit cannot be cleanly created."); }
-  git("update-ref", "refs/heads/main", git("-c", "user.name=x", "-c", "user.email=ops@example.com", "commit-tree", tree, "-p", "main", "-p", head, "-m", "merge"));
-  pr.state = "MERGED";
-  save();
-} else process.exit(9);
-`;
-
-let root: string;
-const run = async (file: string, args: readonly string[], more: Record<string, string> = {}, input = ""): Promise<{ code: number; out: string; err: string }> =>
-  await new Promise((resolve) => {
-    const child = execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ROOT: root, ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : Number(error.code), out, err }));
-    // 標準入力を読まずに終わるコマンドでは、書き込みが EPIPE になる。成否は終了コードで見る
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(input);
-  });
-const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
-async function sh(command: string): Promise<string> {
-  const { code, out, err } = await run("bash", ["--norc", "-euc", command], IDENT);
-  if (code !== 0) throw new Error(err);
-  return out.trim();
-}
-const git = async (args: string): Promise<string> => await sh(`git -C origin.git ${args}`);
-/** 人が GitHub の側のブランチを直す */
-const upstream = async (command: string, branch = "main"): Promise<string> => await sh(`rm -rf other && git clone -q -b ${branch} origin.git other 2> /dev/null; cd other && ${command} && git add -A && git commit -qm x && git push -q origin ${branch}`);
-const prs = async (): Promise<Record<string, unknown>[]> => JSON.parse(await readFile(join(root, "prs.json"), "utf8")) as Record<string, unknown>[];
+let repository: Awaited<ReturnType<typeof createBackupRepository>>;
+const sh = async (command: string): Promise<string> => await repository.sh(command);
+const git = async (args: string): Promise<string> => await repository.git(args);
+const upstream = async (command: string, branch?: string): Promise<string> => await repository.upstream(command, branch);
+const prs = async (): Promise<Record<string, unknown>[]> => await repository.prs();
 
 type Settings = { theme?: "quiet-light" | "monokai"; repairs?: string; at?: string };
 /** サーバー 1 つが API から受ける控えの中身 */
@@ -82,23 +28,18 @@ const filesOf = (server_id: string, { theme = "quiet-light", repairs = "3", at =
 type Answer = { state: string; commit?: string; pull_number: number | null };
 const branchOf = (server: string): string => `nd-factory/settings-backup-${server}`;
 const backup = async (server: string, commit: string | undefined, settings: Settings = {}, more: Record<string, string> = {}) => {
-  const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
-  const { code, out, err } = await run("bash", [SCRIPT, "settings-backup", REPO, branchOf(server), commit ?? ""], { ...origin, ...more }, JSON.stringify({ files: filesOf(server, settings) }));
-  return { code, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as Answer) : null };
+  const { code, stdout } = await repository.session(["settings-backup", REPO, branchOf(server), commit ?? ""], JSON.stringify({ files: filesOf(server, settings) }), more);
+  return { code, answer: code === 0 ? (JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as Answer) : null };
 };
 const itemsOn = async (ref: string, file: "ndf_user" | "account"): Promise<unknown> => (JSON.parse(await git(`show ${ref}:${SETTINGS_BACKUP_PATHS[file]}`)) as { items: unknown }).items;
 const REPAIRS = (value: string) => [{ key: "run.repairs", value }];
 const THEME = (value: string) => [{ key: "color_theme", value }];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nd-settings-backup-"));
-  for (const dir of ["bin", "home", "tmp"]) await mkdir(join(root, dir));
-  await writeFile(join(root, "bin", "gh"), GH, { mode: 0o755 });
-  await writeFile(join(root, "prs.json"), "[]");
-  await sh("git init -q --bare -b main origin.git && git init -q -b main first && cd first && echo memo > memo.md && git add -A && git commit -qm x && git push -q ../origin.git main");
+  repository = await createBackupRepository(REPO);
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await repository.remove();
 });
 
 // 1 件ごとに git と jq を何十回も起こすので、混んだ PC では既定の 5 秒に収まらない
@@ -139,7 +80,7 @@ describe("settings-backup", { timeout: 30_000 }, () => {
   it("ほかのサーバーの控えを人がマージした後は、前に書いたサーバーも、上書きせずに止める", async () => {
     const first = await backup(A, undefined);
     await backup(B, undefined, { theme: "monokai" });
-    await run(join(root, "bin", "gh"), ["pr", "merge", "42", "--match-head-commit", await git(`rev-parse ${branchOf(B)}`)]);
+    await repository.merge(42, await git(`rev-parse ${branchOf(B)}`));
     expect(await itemsOn("main", "account")).toEqual(THEME("monokai"));
     expect((await backup(A, first.answer!.commit, { repairs: "4" })).answer).toEqual({ state: "stopped", pull_number: 43 });
     expect(await itemsOn("main", "account")).toEqual(THEME("monokai"));
@@ -208,7 +149,7 @@ describe("settings-backup", { timeout: 30_000 }, () => {
   it("人が控えのブランチを直してマージした中身は、上書きせずに止める", async () => {
     await backup(A, undefined, {}, { NO_MERGE: "1" });
     await upstream(`sed -i 's/quiet-light/monokai/' ${SETTINGS_BACKUP_PATHS.account}`, branchOf(A));
-    await run(join(root, "bin", "gh"), ["pr", "merge", "41", "--match-head-commit", await git(`rev-parse ${branchOf(A)}`)]);
+    await repository.merge(41, await git(`rev-parse ${branchOf(A)}`));
     expect((await backup(A, undefined, { repairs: "4" })).answer).toEqual({ state: "stopped", pull_number: 42 });
     expect(await itemsOn("main", "account")).toEqual(THEME("monokai"));
   });

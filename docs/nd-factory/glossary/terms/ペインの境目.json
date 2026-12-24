@@ -1,0 +1,6 @@
+{
+  "term": "ペインの境目",
+  "context": "platform",
+  "meaning": "隣り合うペインの間の線。ドラッグか、フォーカスして矢印キー・Home・End で動かし、ダブルクリックで両隣を半分ずつにする",
+  "source": "docs/nd-factory/panel-layout.md"
+}

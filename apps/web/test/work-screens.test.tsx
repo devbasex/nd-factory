@@ -5,14 +5,14 @@ import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json"
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
-import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { fillOf } from "../src/screens/work/mission-start.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
 
 // ndf-home のリポジトリの登録とテーマ（docs/nd-factory/detail/work-repository.md）。読み出しの値は生成した見本
@@ -22,29 +22,7 @@ type Doc = { normal: Row[]; edge: Row[] };
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const REPOSITORY = { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/old-name", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] };
-const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
-
-// 端末のデータの口の作り物。写しは持たず、書き込みの記録だけを受ける
-const DEVICE = {
-  takeRejection: () => null,
-  begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
-  apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
-  deny: async () => "held",
-  readSnapshot: async () => ({ kind: "none" }),
-  pendingOf: async () => null,
-  watch: () => () => {},
-  records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
-  subscribe: () => () => {},
-};
-
-const io = {
-  online: () => true,
-  readTime: async () => null,
-  device: DEVICE,
-  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-  clock: { epochMs: () => NOW },
-} as unknown as ScreenIo;
 
 const frameOf = (solo: boolean): FrameState => ({
   projectNames: new Map(),
@@ -53,31 +31,14 @@ const frameOf = (solo: boolean): FrameState => ({
   role: () => "owner",
 });
 
-function clientOf(handlers: Record<string, (item: Row) => unknown>) {
-  const calls: { name: string; item: Row }[] = [];
-  const client = {
-    call: async (name: string, items: readonly Row[]) => {
-      calls.push({ name, item: items[0]! });
-      return { kind: "response", status: 200, result: { ok: true, results: [handlers[name]!(items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
-    },
-  };
-  return { client, calls };
-}
-
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-};
-
 const installation = (over: Row) => ({ ...((githubDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items[0] as Row), state: "active", repositories: ["acme/notes", "acme/web"], private_repositories: ["acme/notes"], readers: null, ...over });
 
-async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED, isBackupOn = false) {
+async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED) {
   const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), "setting_plans.list": () => list([]), "notification_targets.list": () => list([]), ...handlers });
   const { host } = render(
-    <FeatureFlagsContext value={new Map([["settings_backup", isBackupOn]])}>
-      <SessionFeedContext value={feed}>
-        <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
-      </SessionFeedContext>
-    </FeatureFlagsContext>,
+    <SessionFeedContext value={feed}>
+      <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
+    </SessionFeedContext>,
     {},
     "/me?item=work",
   );
@@ -212,23 +173,16 @@ describe("今の ndf-home と登録の解除", () => {
 describe("設定の控えの状態", () => {
   const COMMIT = "0123456789abcdef0123456789abcdef01234567";
   const backup = (state: string, written_at: string | null = "2026-01-02T03:04:00.000Z", commit = COMMIT) => ({ ok: true, item: { ...((backupDoc as unknown as { normal: { item: Row }[] }).normal[0]!.item), commit, backup: { state, written_at } } });
-  const open = (get: () => unknown, over: Record<string, (item: Row) => unknown> = {}, isOn = true) =>
-    openWork({ "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!, "settings_backups.get": get, ...over }, frameOf(true), PROJECT, () => {}, NO_FEED, isOn);
+  const open = (get: () => unknown, over: Record<string, (item: Row) => unknown> = {}) =>
+    openWork({ "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!, "settings_backups.get": get, ...over }, frameOf(true), PROJECT);
   const section = (host: HTMLElement) => host.querySelector('[data-section="work-backup"]');
   const stateOf = (host: HTMLElement) => section(host)?.querySelector("[data-backup-state]")?.getAttribute("data-backup-state");
   const dialog = () => document.querySelector("dialog");
   const sent = (calls: { name: string; item: Row }[]) => calls.filter((c) => c.name === "settings_backups.overwrite").map((c) => c.item);
   const OVERWRITE = "こちらで上書きする";
 
-  it("トグルが Off なら、欄を出さず、控えの操作を呼ばない", async () => {
-    const { host, calls } = await open(() => backup("stopped"), {}, false);
-    expect(section(host)).toBeNull();
-    expect(calls.filter((c) => /^settings_backups\.|^setting_plans\./.test(c.name))).toEqual([]);
-    expect(host.querySelector('[data-part="import"]')).toBeNull();
-  });
-
-  it("ndf-home を登録する前は、トグルが On でも読まない", async () => {
-    const { host, calls } = await openWork({}, frameOf(false), null, () => {}, NO_FEED, true);
+  it("ndf-home を登録する前は、控えを読まない", async () => {
+    const { host, calls } = await openWork({}, frameOf(false));
     expect(section(host)).toBeNull();
     expect(calls).toEqual([]);
   });
@@ -308,9 +262,6 @@ describe("控えからの取り込み", () => {
       },
       frameOf(true),
       PROJECT,
-      () => {},
-      NO_FEED,
-      true,
     );
     const sent = (name: string) => opened.calls.filter((c) => c.name === name).map((c) => c.item);
     return { ...opened, world, sent };

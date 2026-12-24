@@ -1,7 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type NdfSettingDefinition, type NdfUserSettingsRow, ndfUserSettingsCodec } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { secretCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
@@ -25,7 +24,7 @@ const definition = (key: string, scopes: NdfSettingDefinition["scopes"], type: "
   ({ key, description: "", description_en: null, unit: null, class: "normal", scopes, pending: false, settable: true, rule: { type } });
 const DEFINITIONS = [definition("run.repairs", ["user"], "integer"), definition("notify.slack_mention", ["user"], "string"), definition("notify.slack_channel", ["user"], "string"), definition("example.pc_only", ["pc"], "string")];
 
-async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isOn = true, isRead = true } = {}) {
+async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isRead = true } = {}) {
   const asked: string[] = [];
   const lines: string[] = [];
   const github = fakeBackupGithub(() => files, { visibility, asked });
@@ -33,7 +32,6 @@ async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isOn =
   w.project(HOME, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", language: "ja", time_zone: "Asia/Tokyo", created_at: AT, work_project_id: HOME }));
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
   if (isRead) await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
   const settings = (values: NdfUserSettingsRow["values"]) => w.table.seed("local", writeRow(ndfUserSettingsCodec, { ...base, user_id: OWNER, values, updated_at: AT }));
   let n = 0x700;
@@ -278,12 +276,6 @@ describe("守り", () => {
     const s = await setup({ account: [{ key: "language", value: "en" }] }, { visibility });
     expect(await s.get()).toEqual(refusal(409, "repository_not_private"));
     expect(s.asked).toEqual(["visibility"]);
-  });
-
-  it("トグルが Off なら、GitHub に聞かずに断る", async () => {
-    const s = await setup({}, { isOn: false });
-    expect(await s.get()).toEqual(refusal(404, "feature_disabled"));
-    expect(s.asked).toEqual([]);
   });
 
   it("本人の ndf-home でないプロジェクト・ほかの人・委任には、無いときと同じに断る", async () => {

@@ -16,11 +16,20 @@
       p {
         margin: 0;
       }
+      #use {
+        margin-top: 12px;
+        font: inherit;
+      }
+      #state {
+        margin-top: 8px;
+      }
     </style>
     <script type="module" src="/src/popup.ts"></script>
   </head>
   <body>
     <h1 data-message="name"></h1>
     <p data-message="description"></p>
+    <button id="use" type="button" data-message="use" disabled></button>
+    <p id="state" role="status"></p>
   </body>
 </html>

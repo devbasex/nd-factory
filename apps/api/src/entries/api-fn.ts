@@ -337,7 +337,7 @@ export function createApiHandlers(
     // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
     ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (db, userId) => saasAdminOf(db, userId, environmentKind) } }),
     ...createAuditHandlers(),
-    ...createProjectHandlers({ ...projects, flags: notices.flags, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
+    ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
@@ -460,7 +460,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
   const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
-  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate, flags };
+  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
   const notices = {
     flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),

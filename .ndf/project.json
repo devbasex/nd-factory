@@ -36,6 +36,7 @@
           "apps/api",
           "apps/web/src",
           "apps/web/test",
+          "apps/browser-extension",
           "infra",
           "tools",
           "vitest.config.ts",
@@ -142,6 +143,7 @@
         "needs": [],
         "paths": [
           "apps/web",
+          "apps/browser-extension",
           "packages/contracts"
         ],
         "ci_jobs": [

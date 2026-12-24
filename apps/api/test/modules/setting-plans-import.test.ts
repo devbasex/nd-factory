@@ -1,4 +1,3 @@
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import { type ImportSettingChange, settingPlanCodec, type SettingPlanChange, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { destinationCodec } from "@nd-factory/contracts/rows/notices";
@@ -32,10 +31,9 @@ const app = {
 
 type Planned = readonly [change: ImportSettingChange, before?: SettingPlanChange["before"]];
 
-async function setup({ isOn = true } = {}) {
+async function setup() {
   const logs: string[] = [];
   const w = world({ github: app, logSink: (line) => logs.push(line), notices: { send: async () => "sent", secrets: {} as never } });
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
   w.table.seed("projects", writeRow(githubInstallationCodec, { ...base, team_id: TEAM, user_id: OWNER, installation_id: 1001, repository_ids: [1, 2, 3], linked_at: AT }));
   w.table.seed("notices", writeRow(destinationCodec, { ...base, destination_id: DST, user_id: OWNER, kind: "slack", secret_name: "acme/notify/x", fingerprint: "a".repeat(64), last4: "abcd", state: "active", created_at: AT }));
   await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
@@ -112,14 +110,6 @@ describe("取り込みの案を確定する", () => {
     expect(await w.apply(plan, 0, { ...REPAIRS[0], value: "5" })).toEqual(MISMATCH);
     expect(await w.apply(plan, 1, { kind: "account", time_zone: "Asia/Tokyo" })).toEqual(MISMATCH);
     expect(await w.apply(plan, 2, { kind: "project_rename", project_id: PRJ, name: "ほかの名前" })).toEqual(MISMATCH);
-    expect(w.rows()).toBe(before);
-  });
-
-  it("トグルが Off の間は確定を断り、何も変えない", async () => {
-    const w = await setup({ isOn: false });
-    const plan = await w.plan(REPAIRS);
-    const before = w.rows();
-    expect(await w.apply(plan, 0, REPAIRS[0])).toEqual(refusal(404, "feature_disabled"));
     expect(w.rows()).toBe(before);
   });
 });

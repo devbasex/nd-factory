@@ -64,43 +64,34 @@ test.describe("セットアップ", () => {
     expect(await opened()).toEqual([]);
   });
 
-  for (const on of [true, false]) {
-    test(`控えのトグルが ${on ? "On なら、前の ndf-home をつないで、続けて控えとの差分を選べる" : "Off なら、つなぐ入口を出さない"}（#2192）`, async ({ page }) => {
-      const world = await firstSetupWorld(page);
-      const user = usersGetDoc.normal[0]!.item;
-      const connected = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f2";
-      const fixed = {
-        "feature_flags.get": { ok: true, item: { flags: [{ name: "settings_backup", on }] } },
-        "users.get": { ok: true, item: { ...user, user_id: USER_ID } },
-        "ndf_homes.list": listOf([{ github_repo: "example-user/ndf-home", mark: "current", empty: false, private: true }]),
-        "settings_backups.get": { ok: true, item: { ...backupDoc.normal[0]!.item, project_id: connected, backup: { state: "pending", written_at: null } } },
-        "setting_plans.list": listOf([]),
-        "themes.list": themesListDoc.normal[0],
-        "secrets.list": listOf([]),
-        "work_repositories.create": () => {
-          world.replies["users.get"] = { ok: true, item: { ...user, user_id: USER_ID, work_project_id: connected } };
-          return { ok: true, item: { project_id: connected, team_id: SOLO } };
-        },
-      };
-      // 進みに合わせて変わる答え（getter）を、今の値で固定してから差し替える
-      world.replies = { ...world.replies, ...fixed, "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]) };
-      await serveLocal(page, world);
-      await signIn(page, "/");
-      await expect(step(page)).toHaveAttribute("data-step-state", "open");
-      await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
-      const connect = step(page).getByRole("link", { name: "別のサーバーで使っていた ndf-home を接続する" });
-      if (!on) {
-        await expect(connect).toHaveCount(0);
-        return;
-      }
-      await connect.click();
-      await page.locator('[data-part="ndf-home-plan"]').getByRole("button", { name: "接続する" }).click();
-      const section = page.locator('[data-section="work-backup"]');
-      await expect(section.locator("[data-difference]")).toHaveCount(4);
-      await expect(section.getByRole("button", { name: "選んだ 4 件を取り込む" })).toBeEnabled();
-      expect(world.calls.filter((c) => c.name.startsWith("setting_plans.") && c.name !== "setting_plans.list")).toEqual([]);
-    });
-  }
+  test("前の ndf-home をつないで、続けて控えとの差分を選べる（#2192）", async ({ page }) => {
+    const world = await firstSetupWorld(page);
+    const user = usersGetDoc.normal[0]!.item;
+    const connected = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f2";
+    const fixed = {
+      "users.get": { ok: true, item: { ...user, user_id: USER_ID } },
+      "ndf_homes.list": listOf([{ github_repo: "example-user/ndf-home", mark: "current", empty: false, private: true }]),
+      "settings_backups.get": { ok: true, item: { ...backupDoc.normal[0]!.item, project_id: connected, backup: { state: "pending", written_at: null } } },
+      "setting_plans.list": listOf([]),
+      "themes.list": themesListDoc.normal[0],
+      "secrets.list": listOf([]),
+      "work_repositories.create": () => {
+        world.replies["users.get"] = { ok: true, item: { ...user, user_id: USER_ID, work_project_id: connected } };
+        return { ok: true, item: { project_id: connected, team_id: SOLO } };
+      },
+    };
+    // 進みに合わせて変わる答え（getter）を、今の値で固定してから差し替える
+    world.replies = { ...world.replies, ...fixed, "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]) };
+    await serveLocal(page, world);
+    await signIn(page, "/");
+    await expect(step(page)).toHaveAttribute("data-step-state", "open");
+    await step(page).getByRole("link", { name: "別のサーバーで使っていた ndf-home を接続する" }).click();
+    await page.locator('[data-part="ndf-home-plan"]').getByRole("button", { name: "接続する" }).click();
+    const section = page.locator('[data-section="work-backup"]');
+    await expect(section.locator("[data-difference]")).toHaveCount(4);
+    await expect(section.getByRole("button", { name: "選んだ 4 件を取り込む" })).toBeEnabled();
+    expect(world.calls.filter((c) => c.name.startsWith("setting_plans.") && c.name !== "setting_plans.list")).toEqual([]);
+  });
 });
 
 test.describe("設定の「ndf-home」", () => {
@@ -259,11 +250,10 @@ test.describe("登録した後の変更と解除", () => {
   test.describe("設定の控え（#2121）", () => {
     const COMMIT = "0123456789abcdef0123456789abcdef01234567";
     const backup = (state: string) => ({ ok: true, item: { ...backupDoc.normal[0]!.item, project_id: PROJECT, commit: COMMIT, backup: { state, written_at: "2026-01-02T03:04:00.000Z" } } });
-    const flag = (on: boolean) => ({ ok: true, item: { flags: [{ name: "settings_backup", on }] } });
     const section = (page: Page) => page.locator('[data-section="work-backup"]');
 
     test("ほかで変わった控えを知らせ、確かめてから上書きすると、まだ書いていない状態に変わる", async ({ page }) => {
-      const world = await openRegistered(page, [], { "feature_flags.get": flag(true), "settings_backups.get": backup("stopped"), "setting_plans.list": listOf([]) });
+      const world = await openRegistered(page, [], { "settings_backups.get": backup("stopped"), "setting_plans.list": listOf([]) });
       world.replies["settings_backups.overwrite"] = () => {
         world.replies["settings_backups.get"] = backup("pending");
         return { ok: true, item: { project_id: PROJECT } };
@@ -291,14 +281,6 @@ test.describe("登録した後の変更と解除", () => {
       expect(sent(world, "settings_backups.overwrite")).toEqual([expect.objectContaining({ project_id: PROJECT, commit: COMMIT })]);
     });
 
-    test("トグルが Off の間は、控えの欄を出さず、控えの操作を呼ばない", async ({ page }) => {
-      const world = await openRegistered(page, [], { "feature_flags.get": flag(false), "settings_backups.get": backup("stopped") });
-      await expect(page.locator('[data-section="work-now"]').getByRole("link", { name: "acme/notes" })).toBeVisible();
-      await expect.poll(() => sent(world, "feature_flags.get").length).toBeGreaterThan(0);
-      await expect(section(page)).toHaveCount(0);
-      expect(world.calls.filter((c) => /^settings_backups\.|^setting_plans\./.test(c.name))).toEqual([]);
-    });
-
     // 取り込みの案を作ると一覧に出て、確定すると変更の状態が変わる作り物
     const importReplies = (world: LocalWorld) => {
       const plan = plansDoc.edge.flatMap(({ items }): { plan_id: string; changes: object[] }[] => items).find((row) => !("session_id" in row))!;
@@ -314,7 +296,7 @@ test.describe("登録した後の変更と解除", () => {
     };
 
     test("止まった控えを取り込むと、選んだ項目を案にして確定し、取り込みを終える（#2192）", async ({ page }) => {
-      const world = await openRegistered(page, [], { "feature_flags.get": flag(true), "settings_backups.get": backup("stopped"), "setting_plans.list": listOf([]), "notification_targets.list": listOf([]) });
+      const world = await openRegistered(page, [], { "settings_backups.get": backup("stopped"), "setting_plans.list": listOf([]), "notification_targets.list": listOf([]) });
       importReplies(world);
       world.replies["settings_backups.complete_import"] = () => {
         world.replies["settings_backups.get"] = { ok: true, item: { ...backup("pending").item, differences: [], secrets: [] } };

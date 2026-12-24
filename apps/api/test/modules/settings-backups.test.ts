@@ -4,7 +4,6 @@ import { type NdfUserSettingsRow, ndfUserSettingsCodec } from "@nd-factory/contr
 import { settingsBackupKey, type SettingsBackupRow } from "@nd-factory/contracts/rows/local/settings-backups";
 import { destinationCodec } from "@nd-factory/contracts/rows/notices";
 import { projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { secretCodec, secretValueCodec } from "@nd-factory/contracts/rows/secrets";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { describe, expect, it } from "vitest";
@@ -156,7 +155,7 @@ describe("控えの中身の受け渡し", () => {
 
 describe("マシンの経路", () => {
   // 秘密の値・通知先・マシンの ID を DB に置いた持ち主と、照合を通るマシン
-  async function routes(isOn: boolean) {
+  async function routes() {
     const lines: string[] = [];
     const e = await newEnv({ local: { github: githubOf("PRIVATE") }, logSink: (line) => lines.push(line) });
     const { table } = e;
@@ -167,7 +166,6 @@ describe("マシンの経路", () => {
     table.seed("secrets", writeRow(secretCodec, { ...base, secret_id, holder_id: OWNER, name: "NPM_TOKEN", kind: "env", delivery: "ask", has_value: true, updated_by: OWNER, updated_at: AT }));
     table.seed("secrets", writeRow(secretValueCodec, { ...base, schema_version: 2, secret_id, holder_id: OWNER, ciphertext: new TextEncoder().encode("example-ciphertext") }));
     table.seed("notices", writeRow(destinationCodec, { ...base, destination_id: `dst_${uuid(0x72)}`, user_id: OWNER, kind: "slack", secret_name: "acme/notify/example", fingerprint: "b".repeat(64), last4: "zz9z", state: "active", created_at: AT }));
-    if (isOn) table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
     const first = await register(e);
     let nonce = first.nonce;
     const post = async (route: string, body: unknown) => {
@@ -180,8 +178,8 @@ describe("マシンの経路", () => {
     return { e, lines, first, post, state };
   }
 
-  it("トグルが On なら、指示を出して中身を渡し、結果を残す。秘密の値と、端末と PC に固有の値は渡さない", async () => {
-    const r = await routes(true);
+  it("指示を出して中身を渡し、結果を残す。秘密の値と、端末と PC に固有の値は渡さない", async () => {
+    const r = await routes();
     expect(bodyOf(r.first.response)["has_settings_backup"]).toBe(true);
     const { body, text } = await r.post("get", {});
     const { digest } = body["backup"] as { digest: string };
@@ -194,7 +192,7 @@ describe("マシンの経路", () => {
   });
 
   it("中身と要約値を、ログにも操作の記録にも出さない。外した項目は、ファイルの種類と理由だけを残す", async () => {
-    const r = await routes(true);
+    const r = await routes();
     const { body } = await r.post("get", {});
     const { digest } = body["backup"] as { digest: string };
     await r.post("update", { digest, outcome: { state: "stopped", pull_number: 7 } });
@@ -209,25 +207,10 @@ describe("マシンの経路", () => {
     }
   });
 
-  it("トグルが Off なら、指示も中身も返さず、状態の行も作らない", async () => {
-    const r = await routes(false);
-    expect(bodyOf(r.first.response)).not.toHaveProperty("has_settings_backup");
-    expect((await r.post("get", {})).body["backup"]).toBeNull();
-    expect(r.state()).toBeUndefined();
-  });
-
   it("一時停止の間は、指示を出さない", async () => {
-    const r = await routes(true);
+    const r = await routes();
     const paused = await send(r.e, { token: r.first.token, nonce: r.first.nonce, body: heartbeatBody({ paused: true }) });
     expect(paused.statusCode).toBe(200);
     expect(bodyOf(paused)).not.toHaveProperty("has_settings_backup");
-  });
-
-  it("中身を渡した後にトグルを Off にしても、書いた結果は残す", async () => {
-    const r = await routes(true);
-    const { digest } = (await r.post("get", {})).body["backup"] as { digest: string };
-    r.e.table.seed("saas", writeRow(globalFlagCodec, { ...base, version: 2, name: "settings_backup", on: false, updated_at: AT }));
-    r.e.clock.ms += MINUTE;
-    expect((await r.post("update", { digest, outcome: { state: "written", commit: COMMIT, pull_number: null } })).body["result"]).toBe("recorded");
   });
 });

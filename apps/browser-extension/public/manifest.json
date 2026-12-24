@@ -5,6 +5,12 @@
   "version": "0.1.0",
   "default_locale": "ja",
   "minimum_chrome_version": "128",
+  "permissions": ["activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "action": {
     "default_popup": "popup.html"
   }
