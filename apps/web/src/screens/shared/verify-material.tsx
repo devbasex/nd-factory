@@ -5,7 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
-import { type Decision, ReasonField } from "./decision.tsx";
+import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { useStepMarks } from "./verify-marks.ts";
 
@@ -99,9 +99,9 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
   const { t } = useI18n();
   const id = useId();
   // 開いた答え。期待どおりは欄を開かずに送る
-  const [open, setOpen] = useState<"different" | "cannot" | null>(null);
-  const [step, setStep] = useState<number | null>(null);
-  const [note, setNote] = useState("");
+  const [open, setOpen] = useAnswerDraft<"different" | "cannot" | null>("word", null);
+  const [step, setStep] = useAnswerDraft<number | null>("step", null);
+  const [note, setNote] = useAnswerDraft<string>("reason", "");
   const [errors, setErrors] = useState<FieldErrors>({});
   const check = { version: approval.version, material_digest: approval.material_digest };
 

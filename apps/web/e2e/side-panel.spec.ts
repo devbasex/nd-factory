@@ -30,10 +30,10 @@ async function dragBy(page: Page, x: number): Promise<void> {
 test.describe("会話の横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
-  // パネルの配置（panel-layout.md）では、進捗と問い合わせは配置の別のパネルで、幅は組ごとに配置の境目で変え、配置とともに覚える
+  // パネルの配置（panel-layout.md）では、進捗はサブペインのパネルで、幅はペインごとに配置の境目で変え、配置とともに覚える
   const sideSash = (page: Page) => page.getByRole("separator", { name: "パネルの境目" }).last();
 
-  test("配置の境目のドラッグとキーで幅が変わり、読み込み直しても、資料に替えても同じ幅で開く", async ({ page }) => {
+  test("配置の境目のドラッグとキーで幅が変わり、読み込み直しても同じ幅で開く", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openConversation(page);
     await expectPanel(page, 360);
@@ -41,8 +41,6 @@ test.describe("会話の横に並べる幅", () => {
     await dragBy(page, -80);
     await expectPanel(page, 440);
     await page.reload();
-    await expectPanel(page, 440);
-    await openConversation(page, "approval");
     await expectPanel(page, 440);
     await sideSash(page).focus();
     await page.keyboard.press("End");
@@ -67,11 +65,9 @@ test.describe("会話の横に並べる幅", () => {
       await page.keyboard.press("Home");
       await fits();
       await testInfo.attach(`both-max-${width}`, { body: await page.screenshot(), contentType: "image/png" });
-      // 右を最大にしたまま左を広げても、資料に替えても守る
+      // 右を最大にしたまま左を広げても守る
       await sashes.first().focus();
       await page.keyboard.press("End");
-      await fits();
-      await openConversation(page, "approval");
       await fits();
     });
   }

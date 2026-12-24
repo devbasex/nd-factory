@@ -13,9 +13,10 @@ import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
-import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
+import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
@@ -202,10 +203,10 @@ function Answered({ approval }: { approval: Approval }) {
 // 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す。restart は、会話から頼まれた再起動を送る口（送れないページでは無い）
 function Answers({ approval, decision, extra, restart, io }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo }) {
   const { t } = useI18n();
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [rejecting, setRejecting] = useAnswerDraft<boolean>("rejecting", false);
+  const [reason, setReason] = useAnswerDraft<string>("reason", "");
   // 選んだ選択肢。"" は「選ばない（文だけで答える）」、null はまだ選んでいない
-  const [option, setOption] = useState<string | null>(null);
+  const [option, setOption] = useAnswerDraft<string | null>("option", null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
   useUnsaved(option !== null);
@@ -328,9 +329,17 @@ const CANNOT_ANSWER_KEYS = {
 function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined }) {
   const { t } = useI18n();
   const { approval, decision } = open;
+  // 資料が変わったら書きかけを引き継がないよう、資料ごとに分けて置く
+  const owner = io.auth.current()?.userId ?? null;
+  const place = approval === null ? null : `${approval.approval_id}/${approval.material_digest}`;
+  const kept = useMemo(() => keptDrafts(window.sessionStorage, place === null ? null : owner, place ?? ""), [owner, place]);
+  const settled = approval !== null && approval.state !== "waiting";
+  useEffect(() => {
+    if (settled) forgetAnswerDraft(kept);
+  }, [settled, kept]);
   if (approval === null) return null;
   return (
-    <>
+    <KeptAnswerContext value={kept}>
       <Answered approval={approval} />
       <DeliveryFailed approval={approval} />
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
@@ -342,7 +351,7 @@ function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: Scre
           {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
         </p>
       )}
-    </>
+    </KeptAnswerContext>
   );
 }
 

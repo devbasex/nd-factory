@@ -8,7 +8,7 @@ import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts"
 import { progressOf, type QueueProgress } from "../mission/summary.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
@@ -62,6 +62,8 @@ export type SessionFeed = {
   facts: BarFacts | null;
   // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
+  // 承認待ちが変わると変わる値（API の approvals_mark をつないだもの）。読めていないか、値を返さない版の API なら null
+  approvalsMark: string | null;
   // 止まった置き場の会話（過去のセッション）の読み出しの状態。最初の描画と 5 秒ごとの読み直しでは読まない
   past: PastKind;
   // 止まった置き場の会話を読みたい間だけ呼び、返す関数で止める（過去のセッション・左の列の下端・一覧に無い会話）
@@ -69,9 +71,11 @@ export type SessionFeed = {
   // セッションのキューの進み（ミッションモードの「任せているもの」）。読めていないか、直近の読み出しに失敗していれば null
   queues: readonly QueueProgress[] | null;
   reload: () => void;
+  // 待っている承認だけを、ページが見えていなくても 1 回読み直す（通知が届いたとき）
+  reloadApprovals: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -184,8 +188,8 @@ const SPEC: ReadSpec<"R2", Parts> = {
 };
 
 // 待っている承認。承認の一覧はプロジェクトごとなので、見えるプロジェクトの分を読む。読めていなければ null。
-// ほかの端末で答えたものも消えるよう、ページが見えている間は読み直す
-function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null): { approvals: readonly ApprovalRow[] | null; reload: () => void } {
+// ほかの端末で答えたものも消えるよう、ページが見えている間は読み直す。mark（approvalsMark）が変わったら、間隔を待たずに読み直す
+function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: readonly ProjectRow[] | null, mark: string | null): { approvals: readonly ApprovalRow[] | null; reload: () => void } {
   const ids = projects === null ? null : projects.map((p) => p.project_id).sort().join(" ");
   const read = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
   const spec = useMemo(
@@ -202,6 +206,7 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   const { reload } = view;
   useVisibleReload(reload, io);
   useReloadOnChange(ids, reload);
+  useReloadOnMark(mark, reload);
   // 読み直すたびに中身の同じ新しい配列が来るので、中身が変わったときだけ値を替える（枠を描き直し続けないため）
   const rows = ids === null ? null : valueOf(view);
   const key = rows === null ? null : JSON.stringify(rows);
@@ -276,6 +281,12 @@ const listedOf = (parts: Parts): Listed => ({
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });
 
+// 承認待ちが変わると変わる値。どのコンテナの行にも無ければ null
+function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
+  const marks = containers.flatMap(({ session_id, approvals_mark }) => (approvals_mark === undefined ? [] : [`${session_id}:${approvals_mark}`]));
+  return marks.length === 0 ? null : marks.sort().join();
+}
+
 export function useSessionFeed({ client, io, online, teams, projects, followsMoves = false }: FeedSource): SessionFeed {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
@@ -319,6 +330,10 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
   const parts = valueOf(read);
   const past = usePastSessions(client, io.device, online);
   const activeOnly = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
+  // 読み直すたびに写しを先に出すので、今の値を読めた回だけ替える
+  const mark = useRef<string | null>(null);
+  if (read.kind === "rows" && !read.stale) mark.current = approvalsMarkOf(activeOnly?.containers ?? []);
+  const approvalsMark = mark.current;
   // 止まった置き場の会話は、読めていれば足す
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
@@ -330,7 +345,7 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
-  const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
+  const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
   const { running: queueRunning, interrupted, failures, progress } = useQueues(client, held, online, io.clock);
   // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
   // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
@@ -377,10 +392,12 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
       failedAt,
       facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
+      approvalsMark,
       past: past.kind,
       watchPast: past.watch,
       queues: value === null ? null : progress,
       reload: reloadAll,
+      reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll]);
+  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

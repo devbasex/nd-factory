@@ -7,8 +7,8 @@ import { machineNotices } from "../local/machine-notices.ts";
 // 数えるのは、枠が読んだチームとマシンから分かるものだけにする。区分の中でだけ読む値で数えると、開いた区分で件数が変わる。
 // 無くても動く項目（通知・上限額など）は「未設定」にして数えない
 
-// saas は SaaS オーナーにだけ出す区分（R26）で、要対応を数えない
-export type SettingsTab = "me" | "machines" | "team" | "ndf" | "saas";
+// saas は SaaS オーナーにだけ出す区分（R26）で、要対応を数えない。projects（R27・R28）も数えない
+export type SettingsTab = "me" | "machines" | "projects" | "team" | "ndf" | "saas";
 
 type MachineRow = ListRow<"machines.list">;
 
@@ -59,7 +59,7 @@ export function attentionOf({ teams, machines }: AttentionFacts): readonly Atten
 
 /** 区分ごとの要対応の件数 */
 export function attentionCounts(list: readonly Attention[]): Readonly<Record<SettingsTab, number>> {
-  const counts = { me: 0, machines: 0, team: 0, ndf: 0, saas: 0 };
+  const counts = { me: 0, machines: 0, projects: 0, team: 0, ndf: 0, saas: 0 };
   for (const a of list) counts[a.tab] += 1;
   return counts;
 }

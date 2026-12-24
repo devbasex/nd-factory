@@ -14,7 +14,7 @@ function serverSecrets(world: LocalWorld): Row[] {
     const { value, idempotency_key: _key, holder: _holder, project_id, team_id, ...fields } = item as Row;
     if (name === "secrets.create") {
       const holder_id = project_id ?? team_id ?? USER_ID;
-      rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id, description: null, project_ids: null, has_value: value !== undefined, updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
+      rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id, description: null, project_ids: null, has_value: value !== undefined, tool: null, value_updated_at: null, updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
     }
     if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? { ...row, ...fields, has_value: true, version: Number(row["version"]) + 1 } : row));
     if (name === "secrets.delete") rows = rows.filter((row) => row["secret_id"] !== fields["secret_id"]);

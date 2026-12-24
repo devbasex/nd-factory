@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
-import { closePanel, paneled, showChat } from "./support/panel.ts";
+import { closePanel, layoutTab, paneled, showChat } from "./support/panel.ts";
 
 // 承認資料のパネル（#623）。会話に承認の行を出さないこと（#1714）・入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
@@ -231,8 +231,9 @@ test("「質問する」は会話の入力欄へ下書きを入れて移り、�
   await expect(field).toHaveValue("「請求の API の本番へのマージ」の承認資料について質問です。");
   await expect(field).toBeFocused();
   await expect(field).toBeInViewport();
-  // 会話と資料を並べられる幅では、資料を開いたままにする
-  await expect(panel(page)).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
+  // 資料は会話の後ろに隠れ、パネルの配置で描く幅では、タブに残る
+  await expect(panel(page)).toHaveCount(0);
+  await expect(layoutTab(page, "waiting")).toHaveCount(paneled(page.viewportSize()!) ? 1 : 0);
   expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
 });
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EncryptCommand } from "@aws-sdk/client-kms";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { KMS_DIRECT_MAX_BYTES, secretNameCodec } from "@nd-factory/contracts/rows/secrets";
+import { KMS_DIRECT_MAX_BYTES, secretCodec, secretNameCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { seatKey } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
@@ -46,7 +46,7 @@ describe("シークレットの登録", () => {
   it.each(HOLDERS)("%s の置き場に作成・一覧・変更・削除ができ、値は返らない", async (_label, holder, create, holderId) => {
     const w = secretWorld();
     const { item } = await w.call(ME, "secrets.create", { ...create, description: "社内のレジストリ" });
-    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, description: "社内のレジストリ", project_ids: holder === inProject ? null : [PRJ], has_value: true, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
+    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, description: "社内のレジストリ", project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: null, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
     expect(item).toEqual(created);
     expect(w.encrypted).toEqual([{ value: VALUE, holder_id: holderId, secret_id: item["secret_id"] }]);
     expect((await w.read(ME, "secrets.list", holder)).items).toEqual([created]);
@@ -63,6 +63,35 @@ describe("シークレットの登録", () => {
     // 暗号文も名前の行も消え、名前・消した人・時刻だけが 1 年残る
     expect(w.kinds()).toEqual(["DELETED"]);
     expect(w.table.rows("secrets")[0]).toMatchObject({ name: "NPM_TOKEN", deleted_by: OWNER, deleted_at: new Date(T0).toISOString(), expire_at: Math.floor(T0 / 1000) + 365 * 86_400 });
+  });
+
+  it("tool と value_updated_at の無い前からの行も一覧に出し、ツールは決まった名前から引く。ある行はその値を出し、変更しても消さない", async () => {
+    const w = secretWorld();
+    const seed = (n: number, name: string, over: Partial<SecretRow> = {}) => {
+      const secret_id = `sec_${uuid(n)}` as const;
+      w.table.seed("secrets", writeRow(secretCodec, { schema_version: 1, version: 1, incarnation: INC, secret_id, holder_id: TEAM, name, kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: OWNER, updated_at: "2026-12-01T00:00:00.000Z", ...over }));
+      return secret_id;
+    };
+    seed(1, "ACME_OLD_KEY");
+    seed(2, "OPENAI_API_KEY");
+    // 一覧に無い ID（後の Release のツールなど）でも読める
+    const written = { tool: "acme_tool", value_updated_at: "2026-12-02T00:00:00.000Z" };
+    const secret_id = seed(3, "SLACK_BOT_TOKEN", written);
+    expect((await w.read(ME, "secrets.list", inTeam)).items).toMatchObject([
+      { name: "ACME_OLD_KEY", tool: null, value_updated_at: null },
+      { name: "OPENAI_API_KEY", tool: "openai", value_updated_at: null },
+      { name: "SLACK_BOT_TOKEN", ...written },
+    ]);
+    const changed = await w.read(ME, "secrets.update", { ...inTeam, secret_id, ...settings, delivery: "ask", project_ids: [PRJ], version: 1 });
+    expect(changed.item).toMatchObject({ delivery: "ask", ...written });
+    expect(w.table.rows("secrets").find((r) => r["secret_id"] === secret_id)).toMatchObject(written);
+  });
+
+  it("まだ tool と value_updated_at を行に書かない", async () => {
+    const w = secretWorld();
+    await w.call(ME, "secrets.create", { ...teamSecret, name: "OPENAI_API_KEY" });
+    const row = w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("SECRET#"))!;
+    for (const column of ["tool", "value_updated_at"]) expect(row).not.toHaveProperty(column);
   });
 
   it("値を省いた変更は前の値のままにする", async () => {

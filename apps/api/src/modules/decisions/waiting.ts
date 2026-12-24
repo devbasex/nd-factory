@@ -1,6 +1,7 @@
-import { approvalCodec, approvalKey, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { Db, StoredRow } from "@nd-factory/core/db";
-import { load, type Loaded } from "../projects/rows.ts";
+import { sha256Hex } from "../machines/rows.ts";
+import { load, loadAll, type Loaded } from "../projects/rows.ts";
 
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
 
@@ -25,4 +26,24 @@ export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<Ope
   if (row.origin === undefined) return null;
   const open = await load(db, openApprovalCodec, openApprovalKey({ ...row.origin, digest: row.material_digest }), "decisions");
   return open?.row.approval_id === row.approval_id ? open : null;
+}
+
+/** 待っている印の行と、その依頼 */
+export type Open = { readonly open: Loaded<OpenApprovalRow>; readonly approval: Loaded<ApprovalRow> | null };
+
+export const openRows = (db: Db, machineId: string): Promise<Loaded<OpenApprovalRow>[]> => loadAll<OpenApprovalRow>(db, openApprovalCodec, `MACHINE#${machineId}`, "OPEN#", "decisions");
+
+/** マシンのセッションが待っている依頼 */
+export async function openApprovals(db: Db, machineId: string): Promise<Open[]> {
+  const rows = await openRows(db, machineId);
+  return await Promise.all(rows.map(async (open) => ({ open, approval: await loadApproval(db, open.row.project_id, open.row.approval_id) })));
+}
+
+/**
+ * マシンのコンテナごとの、待っている依頼が変わると変わる値を引く関数。フロントが 5 秒ごとに読む一覧に添えるので、GitHub を読まない。
+ * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、通知の行を作った）ときと、捌く期限を過ぎて人へ出たときに変わる
+ */
+export async function approvalMarksOf(db: Db, machineId: string, nowMs: number): Promise<(containerId: string) => string> {
+  const waiting = (await openApprovals(db, machineId)).flatMap(({ open, approval }) => (approval !== null && stateOf(approval.row) === "waiting" ? [{ containerId: open.row.container_id, facts: [approval.row.approval_id, approval.row.version, isHeld(approval.row, nowMs)] }] : []));
+  return (containerId) => sha256Hex(JSON.stringify(waiting.filter((row) => row.containerId === containerId).map((row) => row.facts))).slice(0, 16);
 }

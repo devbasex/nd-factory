@@ -16,4 +16,6 @@ export const ROUTE_OPERATIONS = {
   R24: ["themes.get", "consultations.create"],
   R25: ["session_containers.list", "session_containers.delete"],
   R26: ["saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_users.get", "saas_audit_records.list"],
+  R27: ["projects.list", "projects.create", "github_installations.list", "project_transfers.list", "project_transfers.accept"],
+  R28: ["projects.get", "projects.update", "projects.list", "repositories.list", "repositories.add", "repositories.update", "repositories.remove", "github_installations.list", "shared_document_places.update", "cloud_federations.update", "project_transfers.create", "project_transfers.delete", "projects.archive", "secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_containers.list", "ndf_setting_changes.get", "ndf_setting_pulls.create"],
 } as const;

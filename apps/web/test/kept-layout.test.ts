@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetLayout, keepLayout, keepSide, keepSizes, keptLayout, keptSide, keptSizes, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
+import { forgetLayout, keepHomes, keepLayout, keepSide, keepSizes, keptHomes, keptLayout, keptSide, keptSizes, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -107,15 +107,7 @@ describe("1024 px 以上と 640〜1023 px の配置を分けて覚える", () =>
     expect(keptLayout(storage, "tablet")).toEqual(before);
   });
 
-  it("初めの配置に戻すと、その形の配置だけを消す", () => {
-    const { storage } = both();
-    forgetLayout(storage(), "tablet");
-    expect(keptLayout(storage, "tablet")).toBeNull();
-    expect(keptLayout(storage, "desktop")).toEqual(PAGE);
-    expect(keptSide(storage)).toEqual(SIDE);
-  });
-
-  it("サインアウト（形を渡さない）では、どちらの配置も消し、サイドバーの値だけを残す", () => {
+  it("サインアウトでは、どちらの配置も消し、サイドバーの値だけを残す", () => {
     const { storage, values } = both();
     forgetLayout(storage());
     expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toEqual({ version: PANEL_LAYOUT_VERSION, side: SIDE });
@@ -123,15 +115,34 @@ describe("1024 px 以上と 640〜1023 px の配置を分けて覚える", () =>
 });
 
 describe("ペインの大きさを覚える", () => {
-  it("配置を書いても残り、読めない欄は持たない。1024 px 以上を初めの配置に戻すと消える", () => {
+  it("配置を書いても残り、読めない欄は持たない。サインアウトで消える", () => {
     const { storage } = memoryStorage();
     keepSizes(storage, { sub: 420, terminal: 200 });
     keepLayout(storage, "desktop", LAYOUT);
-    forgetLayout(storage(), "tablet");
     expect(keptSizes(storage)).toEqual({ sub: 420, terminal: 200 });
-    forgetLayout(storage(), "desktop");
+    forgetLayout(storage());
     expect(keptSizes(storage)).toEqual({});
     expect(keptSizes(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, sizes: { sub: "wide", terminal: 200 } }) }).storage)).toEqual({ terminal: 200 });
+  });
+});
+
+describe("動かした種類の出現場所を覚える", () => {
+  const homesOf = (homes: unknown, version = PANEL_LAYOUT_VERSION) => keptHomes(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version, homes }) }).storage);
+
+  it("配置を書いても、サインアウトでも残り、会話の ID は残さない", () => {
+    const { storage, values } = memoryStorage();
+    expect(keptHomes(storage)).toEqual({});
+    keepHomes(storage, { chat: "sub", progress: "terminal" });
+    keepLayout(storage, "desktop", LAYOUT);
+    forgetLayout(storage());
+    expect(keptHomes(storage)).toEqual({ chat: "sub", progress: "terminal" });
+    expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("mch_1");
+  });
+
+  it("知らない種類・動かせない種類・行き先にならないペインは、その行だけを捨てる", () => {
+    expect(homesOf({ chat: "sub", later: "sub", session: "main", editor: "side", document: "left", settings: 1 })).toEqual({ chat: "sub" });
+    for (const broken of [null, 1, "sub", []]) expect(homesOf(broken)).toEqual({});
+    expect(homesOf({ chat: "sub" }, PANEL_LAYOUT_VERSION - 1)).toEqual({});
   });
 });
 

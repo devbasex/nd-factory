@@ -15,11 +15,15 @@ export type LayoutForm = Exclude<DeviceWidth, "phone">;
 type PanelKind = {
   // タブの題
   title: MessageKey;
+  // 種類の名前。「⋯」の今の出現場所に出す。無ければ題と同じ
+  name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // soon は中身がまだ無い種類で、「これから作ります」を出す
   draws: "side-pane" | "sessions" | "approvals" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
+  // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
+  home: PaneId;
   // 別のペインへ動かせるか。サイドバーとその中身は動かせない
   movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
@@ -41,27 +45,27 @@ export const CHAT_MIN_WIDTH = 400;
 const CHAT_ROOM = 64;
 
 /**
- * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
- * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話のペインのタブの 1 つとして置く。
+ * パネルの種類の表。種類を足すときは、ここに 1 行を足す。開く場所は home の列だけで決め、種類ごとの処理を書かない。
+ * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描く。
  * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。中身は別のペインへ動かせない。
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
-  side: { title: "frame.side.title", draws: "side-pane", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
-  session: { title: "routes.home.title", draws: "sessions", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  side: { title: "frame.side.title", draws: "side-pane", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
+  session: { title: "routes.home.title", draws: "sessions", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
   // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は問い合わせのパネル（waiting）に出す
-  approvals: { title: "nav.waitingList", draws: "approvals", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
-  workspace: { title: "frame.panels.workspace", draws: "soon", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
-  search: { title: "frame.panels.search", draws: "soon", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
-  chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
-  page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
-  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
-  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
-  progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
-  waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
-  editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
-  // 設定。初めの配置には置かず、設定のルートを開いたときに会話のペインのタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
-  settings: { title: "settings.title", draws: "settings", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
+  approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
+  workspace: { title: "frame.panels.workspace", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  chat: { title: "local.session.flow", name: "frame.panels.chat", draws: "conversation", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
+  page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
+  documents: { title: "routes.documents.title", name: "frame.panels.documents", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
+  document: { title: "routes.documents.title", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
+  progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
+  editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 /**
@@ -80,6 +84,18 @@ export const isPaneId = (id: string): id is PaneId => Object.hasOwn(PANES, id);
 
 /** 動かせるパネルを置くペイン。「⋯」に並べる順 */
 export const MOVE_PANES = ["main", "sub", "terminal"] as const satisfies readonly PaneId[];
+
+/** 人が動かした種類の出現場所。動かしていない種類は持たず、表の初期値（home）を使う */
+export type PanelHomes = Readonly<Partial<Record<PanelKindId, PaneId>>>;
+
+/** その種類のパネルを次に開くペイン */
+export const homeOf = (homes: PanelHomes, kind: PanelKindId): PaneId => homes[kind] ?? PANEL_KINDS[kind].home;
+
+/** 種類の名前の文言 */
+export const kindName = (kind: PanelKindId): MessageKey => {
+  const { title, name }: PanelKind = PANEL_KINDS[kind];
+  return name ?? title;
+};
 
 type PanelKinds = typeof PANEL_KINDS;
 
@@ -101,7 +117,7 @@ export type BandKind = (typeof BAND_KINDS)[number];
 /** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
 export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
 
-/** 会話の横に開くパネル。初めはサブペインに開く */
+/** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
@@ -120,8 +136,8 @@ export const PANELS_MEDIA = "(min-width: 640px)";
 /** 会話の横にパネルを並べない幅。パネルの配置では 2 列の形（tablet）で描き、配置で描かない幅ではパネルが会話を覆う。PANELS_MEDIA とは別の区切りで、パネルの配置で描く幅を広げても変えない */
 export const STACKED_MEDIA = "(max-width: 1023px)";
 
-/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・チーム・ndf設定・SaaS 管理 */
-export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R9", "R23", "R26"]);
+/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・プロジェクト（一覧と設定）・チーム・ndf設定・SaaS 管理 */
+export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R27", "R28", "R9", "R23", "R26"]);
 
 /** ページのタブでなく、自分のパネルに描くルート。会話・文書・問い合わせ（一覧と承認の詳細） */
 export const TAB_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R17", "R22", "R16", "R6"]);

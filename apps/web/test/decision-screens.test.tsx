@@ -188,6 +188,7 @@ beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 afterEach(unmountAll);
 
@@ -223,6 +224,23 @@ describe("承認の詳細（R6）", () => {
     click(buttonNamed(host, "却下を確定する"));
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
+  });
+
+  it("書きかけの答えは、ほかのページへ移って戻っても残り、資料が変わった依頼と、答えが決まった依頼には出さない（#2290）", async () => {
+    const reopen = async (row: Row) => {
+      unmountAll();
+      const { host } = screen({ rows: [row] });
+      await until(() => expect(host.textContent).toContain(String(row["title"])));
+      return host.querySelector("textarea")?.value;
+    };
+    const { host } = screen({ rows: [DESIGN] });
+    await ready(host);
+    click(buttonNamed(host, "却下"));
+    type(host.querySelector("textarea")!, "書きかけの指摘");
+    expect(await reopen(DESIGN)).toBe("書きかけの指摘");
+    expect(await reopen({ ...DESIGN, material_digest: "f".repeat(64) })).toBeUndefined();
+    await reopen({ ...DESIGN, state: "answered", answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" } });
+    expect(await reopen(DESIGN)).toBeUndefined();
   });
 
   it("答えは「承認」と「却下」だけ。Issue を外すのは、キューのページで行う", async () => {

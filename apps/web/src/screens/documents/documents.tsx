@@ -272,23 +272,22 @@ const readOf = ({ search }: { search: string }) => {
 };
 
 /** 1 つの文書。640 px 未満の R22 と、文書のパネルの文書のタブが使う */
-export function DocumentsScreen({ client, io, params, frame }: ScreenProps) {
+export function DocumentsScreen({ client, io, params }: ScreenProps) {
   const { t } = useI18n();
   const projectId = params["projectId"] ?? "";
   const location = useDocumentLocation();
   const { id, shared, path } = readOf(location);
-  const teamId = frame.projectTeams?.get(projectId) ?? null;
   // 共有文書を開いている間も、一覧のリポジトリの節は、最後に選んだリポジトリと版のままにする
   const list = useRef("");
   list.current = documentUrlOf(urlTextOf(location))?.list ?? list.current;
   const choice = choiceOf(list.current);
   const reading = { client, io, projectId };
-  if (shared) return <SharedDocuments {...reading} teamId={teamId} id={id} repositorySection={<OwnRepositorySection {...reading} choice={choice} asked={null} />} />;
+  if (shared) return <SharedDocuments {...reading} id={id} repositorySection={<OwnRepositorySection {...reading} choice={choice} asked={null} />} />;
   return (
     <>
       <TopBar title={t("routes.documents.title")} />
       <ReadRepository {...reading} choice={choice}>
-        {(source) => <RepositoryBody {...reading} source={source} asked={path} sharedSection={<SharedSection {...reading} teamId={teamId} current={null} />} />}
+        {(source) => <RepositoryBody {...reading} source={source} asked={path} sharedSection={<SharedSection {...reading} current={null} />} />}
       </ReadRepository>
     </>
   );
@@ -298,7 +297,7 @@ export function DocumentsScreen({ client, io, params, frame }: ScreenProps) {
  * 文書のパネルの先頭のタブに出す一覧。list は、リポジトリの節に出すリポジトリと版の URL。
  * 文書を決めていない URL（リポジトリか文書を省いた URL）で開いたら、読めた後に開く文書へ移る
  */
-export function DocumentListScreen({ client, io, params, frame, list, onGone }: ScreenProps & { list: string; onGone: () => void }) {
+export function DocumentListScreen({ client, io, params, list, onGone }: ScreenProps & { list: string; onGone: () => void }) {
   const { t } = useI18n();
   const projectId = params["projectId"] ?? "";
   const location = useLocation();
@@ -311,7 +310,7 @@ export function DocumentListScreen({ client, io, params, frame, list, onGone }: 
     <>
       <TopBar title={t("routes.documents.title")} />
       <DocumentIndex
-        shared={<SharedSection {...reading} teamId={frame.projectTeams?.get(projectId) ?? null} current={id} />}
+        shared={<SharedSection {...reading} current={id} />}
         repository={<OwnRepositorySection {...reading} choice={choiceOf(list)} asked={path} opening={here && url.id === null && !shared && !chosen} onGone={onGone} />}
       />
     </>
