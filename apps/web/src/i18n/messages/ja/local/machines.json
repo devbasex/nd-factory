@@ -28,6 +28,13 @@
       "unsupported": "今のバージョンはフロントから更新できません。次の手順で 1 回だけ PC で更新すると、以後はフロントから更新でき、自動でも更新されます",
       "offline": "PC に接続すると、更新を始めます",
       "done": "nd ランタイムを {{version}} に更新しました",
+      "group": {
+        "underway_one": "PC {{count}} 台を更新しています",
+        "underway_other": "PC {{count}} 台を更新しています",
+        "done_one": "PC {{count}} 台を更新しました",
+        "done_other": "PC {{count}} 台を更新しました",
+        "row": "{{name}}: {{stage}}"
+      },
       "phase": {
         "requested": "{{version}} への更新を PC に伝えています",
         "fetching": "{{version}} を取得しています",

@@ -48,6 +48,8 @@ const PROBLEMS: Record<NonNullable<State["problem"]>, { key: MessageKey; manual:
 // 終わってから DONE_SHOWN_MS を過ぎていない更新
 const isJustDone = (state: State | null, now: number): state is State => state?.phase === "succeeded" && now - Date.parse(state.at) < DONE_SHOWN_MS;
 const problemOf = (state: State | null) => (state?.phase === "failed" && state.problem !== null ? PROBLEMS[state.problem] : null);
+// 求めたが、PC がつながらず始まっていない更新
+const isWaiting = (machine: Machine, state: State): boolean => state.phase === "requested" && machine.state === "offline";
 const stageOf = (state: State | null) => (state === null || state.phase === "succeeded" || state.phase === "failed" ? null : STAGES[state.phase]);
 
 type Props<R extends RouteId> = {
@@ -82,7 +84,7 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
     return (
       <div data-part="runtime-update" data-phase={state.phase}>
         <WorkingNote label={t(stage.key, { version: displayVersion(state.version) })} steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />
-        {state.phase === "requested" && machine.state === "offline" ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
+        {isWaiting(machine, state) ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
       </div>
     );
   }
@@ -153,7 +155,7 @@ export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, 
   const state = update?.state ?? null;
   const stage = stageOf(state);
   if (state !== null && stage !== null) {
-    const waiting = state.phase === "requested" && machine.state === "offline" ? t("local.runtimeUpdate.offline") : null;
+    const waiting = isWaiting(machine, state) ? t("local.runtimeUpdate.offline") : null;
     return {
       kind: "update",
       // 段階が変わっても、同じ更新のトーストのままにする
@@ -184,6 +186,52 @@ export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, 
       </>
     ),
   };
+}
+
+/** 更新のまとめの出どころ。PC の ID と重ならない */
+export const UPDATE_GROUP_SCOPE = "runtime-update";
+
+type Calm = { machine: Machine; state: State };
+// 対処が要らない更新（進んでいるか、終わったばかり）。失敗と、手での更新が要る PC は入らない
+const calmOf = (machine: Machine, now: number): Calm[] => {
+  const state = machine.runtime_update?.state ?? null;
+  return state !== null && (stageOf(state) !== null || (!machine.runtime_outdated && isJustDone(state, now))) ? [{ machine, state }] : [];
+};
+
+/** 同じバージョンへ更新している PC と、そのまとめのメッセージ */
+type UpdateGroup = { machineIds: ReadonlySet<string>; message: SystemMessage };
+
+/**
+ * 対処が要らない更新を、入れるバージョンごとに 1 つにまとめる。まとめに並べるのは shows の PC だけで、2 台に満たなければ quiet にする。
+ * machines には全部の PC を渡す。どれかの更新が続く間はまとめがあるので、閉じたことを忘れない
+ */
+export function updateGroups(machines: readonly Machine[], shows: (machineId: string) => boolean, { t, now }: I18n): readonly UpdateGroup[] {
+  const calm = machines.flatMap((machine) => calmOf(machine, now()));
+  return [...new Set(calm.map(({ state }) => state.version))].map((version) => {
+    const all = calm.filter(({ state }) => state.version === version);
+    const rows = all.filter(({ machine }) => shows(machine.machine_id));
+    const underway = rows.filter(({ state }) => stageOf(state) !== null);
+    const since = underway.map(({ state }) => state.started_at).toSorted()[0];
+    const message: SystemMessage = {
+      scope: UPDATE_GROUP_SCOPE,
+      kind: `update:${version}`,
+      // 段階が進んでも PC が加わっても、同じ出来事のままにする
+      mark: version,
+      style: since === undefined ? UPDATE_STYLES.succeeded : "progress",
+      title: t(since === undefined ? "local.runtimeUpdate.group.done" : "local.runtimeUpdate.group.underway", { count: rows.length }),
+      text: linesOf(...rows.map(({ machine, state }) => t("local.runtimeUpdate.group.row", { name: machine.name, stage: stageText(machine, state, t) }))),
+      ...(since === undefined ? {} : { detail: <WorkingNote since={since} /> }),
+      quiet: rows.length < 2,
+    };
+    return { machineIds: new Set(all.map(({ machine }) => machine.machine_id)), message };
+  });
+}
+
+// まとめの 1 行に出す今の段階。まだつながらない PC は、始まる条件だけを言う
+function stageText(machine: Machine, state: State, t: I18n["t"]): string {
+  const stage = stageOf(state);
+  if (stage === null) return t("local.runtimeUpdate.done", { version: displayVersion(machine.runtime_version ?? state.version) });
+  return isWaiting(machine, state) ? t("local.runtimeUpdate.offline") : t(stage.key, { version: displayVersion(state.version) });
 }
 
 const linesOf = (...lines: readonly (string | null)[]): string => lines.filter((line) => line !== null).join("\n");
