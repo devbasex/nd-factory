@@ -64,17 +64,10 @@ export function useTicker(intervalMs: number, active = true): number {
 }
 
 /**
- * active の間、見えているかによらず間隔ごとに run を呼ぶ（読み直しではなく、開いている間の生存の知らせ。セッションのエディターの期限の延長など）。
+ * 返す関数で止めるまで、見えているかによらず間隔ごとに run を呼ぶ（読み直しではなく、開いている間の生存の知らせ。セッションのエディターの期限の延長など）。
  * 裏のタブでも開いている間は続け、止めた後に最後の 1 回は呼ばない
  */
-export function useEvery(run: () => void, active: boolean, intervalMs: number): void {
-  const runRef = useRef(run);
-  useEffect(() => {
-    runRef.current = run;
-  }, [run]);
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => runRef.current(), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [active, intervalMs]);
+export function startEvery(run: () => void, intervalMs: number): () => void {
+  const timer = window.setInterval(run, intervalMs);
+  return () => window.clearInterval(timer);
 }

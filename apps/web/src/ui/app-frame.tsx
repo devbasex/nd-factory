@@ -1,13 +1,13 @@
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { matchPath, useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../i18n/context.ts";
-import { routePath } from "../routes/route-table.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { isSessionPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
-import { createPanelDock, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
+import { dockPlace, idsOfPath, isSessionPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
+import { withPanel } from "../screens/local/side-panel.tsx";
 import { PlaceContext } from "../screens/shared/place.tsx";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
@@ -17,7 +17,7 @@ import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
+import { editorPanelId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
 // 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
@@ -77,7 +77,7 @@ export function AppFrame(props: AppFrameProps) {
   const waitingList = isWaitingList(location);
   // 承認待ちの一覧の URL は、覚えた配置のままサイドバーに出す。会話も問い合わせのパネルも開いていなければ、ページに一覧から選ぶ案内を出す
   const page = !tabbed || sessions.page || (waitingList && panels.places.talk === null && panels.places.waiting === null);
-  const talk = panels.places.talk === null ? undefined : matchPath(routePath("R17"), panels.places.talk)?.params;
+  const talk = panels.places.talk === null ? null : idsOfPath(panels.places.talk);
   // ページの描き先が、パネルの配置に付いているか。会話・文書・問い合わせを開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
   // 設定のパネルにフォーカスがある間は、会話のペインも文書のパネルも空なら案内のページを置くので、付いていれば描く
   const [pagePlaced, setPagePlaced] = useState(false);
@@ -95,8 +95,38 @@ export function AppFrame(props: AppFrameProps) {
   useEffect(() => {
     if (opensList) showSideKind(shownDock, sidePane, "approvals");
   }, [opensList, location.key]);
+  // 今見ている会話のセッションのエディターのパネルを出す。開いていれば、開いた場所のまま前へ出す
+  const navigate = useNavigate();
+  const openEditor = () => {
+    if (talk === null) return;
+    const { pathname, search } = dockPlace(panels.places, editorPanelId(talk)) ?? { pathname: panels.places.talk!, search: withPanel("", { panel: "editor" }) };
+    if (pathname !== location.pathname || search !== location.search) void navigate({ pathname, search }, { state: { stay: true } });
+  };
+  // 作業場所のツリーと検索も、サイドバーに出している間だけ描いて、セッションの接続を使う
+  const files = activity !== null && sidePane.open && (sidePane.kind === "workspace" || sidePane.kind === "search") ? (sessions?.files({ kind: sidePane.kind, talk, openEditor }) ?? null) : null;
+  // サイドバーの検索の名前の欄を開く口。開くたびに作り直し、出したままの検索の部品にも、フォーカスの求めを届ける
+  const showSearch = useRef(() => {});
+  showSearch.current = () => showSideKind(shownDock, sidePane, "search");
+  const [fileSearch, setFileSearch] = useState<FileSearchEntry>(() => {
+    const entryOf = (asked: boolean): FileSearchEntry => {
+      let isAsked = asked;
+      return {
+        open() {
+          showSearch.current();
+          setFileSearch(entryOf(true));
+        },
+        take() {
+          const taken = isAsked;
+          isAsked = false;
+          return taken;
+        },
+      };
+    };
+    return entryOf(false);
+  });
   return (
     <PanelDockContext value={shownDock}>
+    <FileSearchContext value={activity === null ? null : fileSearch}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
@@ -117,7 +147,7 @@ export function AppFrame(props: AppFrameProps) {
             onSettingsShown={setSettingsShown}
             onCloseSide={closeSide}
             panels={panels}
-            session={talk === undefined ? null : { machine_id: talk["machineId"]!, container_id: talk["containerId"]!, session_id: talk["sessionId"]! }}
+            session={talk}
             page={page}
             documentUrl={documentUrl}
             bodies={bodies}
@@ -129,7 +159,7 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} files={files} paneled={paneled} width={width} onDrag={setDragging} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}
@@ -145,7 +175,7 @@ export function AppFrame(props: AppFrameProps) {
               {waitingPlace === null
                 ? null
                 : createPortal(
-                    <FrameWaiting place={waitingPlace} owner={!pageOpen && documentUrl === null && talk === undefined} titled={panels.places.url === "waiting"} banner={banner}>
+                    <FrameWaiting place={waitingPlace} owner={!pageOpen && documentUrl === null && talk === null} titled={panels.places.url === "waiting"} banner={banner}>
                       {sessions?.waiting(waitingPlace)}
                     </FrameWaiting>,
                     hosts.waiting,
@@ -157,6 +187,7 @@ export function AppFrame(props: AppFrameProps) {
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
+    </FileSearchContext>
     </PanelDockContext>
   );
 }
