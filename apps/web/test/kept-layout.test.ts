@@ -40,7 +40,7 @@ describe("パネルの配置を覚える", () => {
     expect(of("{")).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, terminal: { id: "terminal", contentComponent: "terminal" } } } }))).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { progress: LAYOUT.panels.progress } } }))).toBeNull();
-    // サイドバーから動かした中身は読む
+    // サイドバーの中身を動かした前の配置も読む（そのタブは、配置を開くときに外す）
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).not.toBeNull();
     expect(keptLayout(memoryStorage().storage, "desktop")).toBeNull();
   });
