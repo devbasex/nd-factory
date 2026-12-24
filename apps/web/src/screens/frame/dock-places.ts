@@ -92,12 +92,11 @@ function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): Doc
   return { ...places, editors: place === null ? others : { ...places.editors, [id]: place } };
 }
 
-/** 行 item の承認待ちの詳細の場所（R16 の ?item=）。R6 と会話の資料の URL もこの形にそろえ、資料のタブと根拠・通知は引き継ぐ */
+/** 行 item の承認待ちの詳細の場所（R16 の ?item=）。R6 と会話の資料の URL もこの形にそろえ、行の指し方（会話の資料の panel・id）だけを替え、資料のタブ・根拠・通知とほかの後ろの値は引き継ぐ */
 function detailPlace(at: Place, item: string): Place {
   if (matchPath(routePath("R16"), at.pathname) !== null) return at;
-  const from = new URLSearchParams(at.search);
   const params = new URLSearchParams({ item });
-  for (const name of ["tab", "ev", "notice"]) if (from.has(name)) params.set(name, from.get(name)!);
+  for (const [name, value] of new URLSearchParams(at.search)) if (!["item", "panel", "id"].includes(name)) params.set(name, value);
   return { ...at, pathname: routePath("R16"), search: `?${params}` };
 }
 

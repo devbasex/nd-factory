@@ -153,6 +153,11 @@ describe("会話を閉じた後の場所", () => {
     expect([places.talk, places.pinned, shown(places, "progress")]).toEqual([B, false, `${B}?panel=queue`]);
   });
 
+  it("URL を承認待ちの詳細にそろえても、行の指し方のほかの後ろの値を落とさない", () => {
+    expect(shown(visit("/p/prj_1/approvals/a1?connection=offline"), "waiting:approval:a1")).toBe("/approvals?item=approval%3Aa1&connection=offline");
+    expect(shown(visit(`${A}?panel=approval&id=a1&connection=offline&tab=diff`), "waiting:approval:a1")).toBe("/approvals?item=approval%3Aa1&connection=offline&tab=diff");
+  });
+
   it("会話の資料の URL で開いた詳細は、その会話を閉じても、資料のタブと根拠と通知のまま残る", () => {
     const opened = visit(`${A}?panel=question&id=acme-app%2F1&tab=evidence&ev=0&notice=ntc_1`);
     expect(shown(opened, "waiting:approval:acme-app/1")).toBe("/approvals?item=approval%3Aacme-app%2F1&tab=evidence&ev=0&notice=ntc_1");

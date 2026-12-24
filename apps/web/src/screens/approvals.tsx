@@ -124,7 +124,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
         frame={frame}
         approvalId={unlistedId}
         onSettled={read.reload}
-        missing={<p>{t("screens.approvals.detail.gone")}</p>}
+        missing={<p data-state="notFound">{t("screens.approvals.detail.gone")}</p>}
         onRead={({ title, missing }) => {
           setReadTitle(title);
           setUnfound(missing);
