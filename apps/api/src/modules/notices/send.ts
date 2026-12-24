@@ -50,7 +50,7 @@ export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
-    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language, to), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
+    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
       TTL: NOTICE_TTL_MS / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },
@@ -66,7 +66,7 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
-    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language, to))}\n`;
+    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language))}\n`;
     const answer = await callHttp(
       { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",

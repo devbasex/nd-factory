@@ -28,7 +28,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { answerableNow, notWaitedOf, pullRequestOf, registeredOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
@@ -137,10 +137,13 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
   );
 };
 
-/** 作ったときに答えられなかった依頼と、答えを渡せずに待ちへ戻った依頼が、答えられるようになったら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る */
-async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, now: string, log: Logger): Promise<void> {
+/**
+ * 知らせる印の付いた依頼（作ったばかりの依頼と、答えを渡せずに待ちへ戻った依頼）を、人が今答えられるなら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る。
+ * 判定は一覧（approvals.list）と同じ answerableNow に、同じプロジェクトの待っている依頼を渡す。waitingOf は、印のある依頼があるときだけ呼ぶ
+ */
+async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, waitingOf: (projectId: string) => Promise<readonly ApprovalRow[]>, now: string, log: Logger): Promise<void> {
   const { origin, notice_pending: pending, ...rest } = approval.row;
-  if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row, [], Date.parse(now)))) return;
+  if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row, await waitingOf(approval.row.project_id), Date.parse(now)))) return;
   const next: ApprovalRow = { ...rest, origin };
   // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
   const material = await readMaterial(db, next.approval_id);
@@ -167,10 +170,17 @@ async function approvalsHeartbeat(
   }
   // 知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる）
   const failures: { approval_id: string; error: string }[] = [];
+  // 待っている依頼は、1 回のハートビートでプロジェクトごとに 1 回だけ読む
+  const waitingRows = new Map<string, Promise<ApprovalRow[]>>();
+  const waitingOf = (projectId: string): Promise<ApprovalRow[]> => {
+    const rows = waitingRows.get(projectId) ?? waitingApprovals(db, projectId);
+    waitingRows.set(projectId, rows);
+    return rows;
+  };
   for (const { approval } of kept) {
     if (approval === null) continue;
     try {
-      await noticeWhenAnswerable(db, github, approval, now, log);
+      await noticeWhenAnswerable(db, github, approval, waitingOf, now, log);
     } catch (error) {
       failures.push({ approval_id: approval.row.approval_id, error: error instanceof Error ? error.name : "unknown" });
     }
@@ -222,9 +232,19 @@ function resentAnswer(previous: AnswerRow, answerId: string, ownerId: string, no
   return { ...kept, version: 1, answer_id: answerId, answered_by: { kind: "system", user_id: ownerId }, answered_at: now };
 }
 
+/** 作ったばかりの依頼を、行を読み直して一覧と同じ判定で知らせる。知らせられなくても依頼は作れているので止めない（印が残り、次のハートビートが続ける） */
+async function noticeCreated(github: Github, db: Db, { project_id, approval_id }: Pick<ApprovalRow, "project_id" | "approval_id">, now: string, log: Logger): Promise<void> {
+  try {
+    const approval = await loadApproval(db, project_id, approval_id);
+    if (approval !== null) await noticeWhenAnswerable(db, github, approval, (projectId) => waitingApprovals(db, projectId), now, log);
+  } catch (error) {
+    log.error("作った承認を知らせられない", { approval_id, error: error instanceof Error ? error.name : "unknown" });
+  }
+}
+
 /**
  * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す。
- * 人が今答えられる依頼だけをすぐ知らせ、ほかは印を付けて、答えられるようになったときにハートビートが知らせる。
+ * どの依頼も知らせる印を付けて作り、人が今答えられる依頼はすぐ知らせて印を消す。ほかは、答えられるようになったときにハートビートが知らせる。
  * 同じ出所と要約値の問いに 24 時間以内の答え（人・バトラー・オーガナイザー）があれば、人に限るものを除き、その答えを主体 system で 1 回だけ送り直す。
  * 送り直した後にまた来たら、経緯の印（repeated）を付けて、ふつうの依頼と同じく捌く者へ回す
  */
@@ -240,7 +260,6 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const now = clock.iso();
   const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
-  const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
   const material = cleanMaterial(request.material);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
@@ -260,13 +279,11 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   } else {
     // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときにハートビートが知らせる。#1385・#1445）
     const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
-    const answerable = triage.triage !== "organizer" && triage.triage !== "butler" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
     // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
     const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
     writes = [
       openItem,
-      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), ...(answerable ? {} : { notice_pending: true as const }), ...triage, ...repeated }, request, now),
-      ...(answerable ? await noticeOf(db, { ...about, ...(request.pr === null ? {} : { pr: request.pr }) }, material, owner_id, now) : []),
+      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), notice_pending: true, ...triage, ...repeated }, request, now),
     ];
   }
   const written = await writeAtomically(db, writes, log);
@@ -274,6 +291,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
   // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
   if (written.ok) await cancelUnwaited(db, project_id, log);
+  if (written.ok) await noticeCreated(github, db, about, now, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
   if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");

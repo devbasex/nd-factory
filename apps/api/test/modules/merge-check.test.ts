@@ -44,7 +44,7 @@ async function waitingMerge(options: { refused?: boolean } = {}, over: Partial<A
   w.session();
   expect(await w.requestApproval(requestOf(over))).toBe("recorded");
   const [row] = (await w.read(human(OWNER), "approvals.list", { state: "waiting" })).items;
-  const answer = (principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id: row?.["approval_id"], version: 1, material_digest: DIGEST, answer: "approved" });
+  const answer = (principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id: row?.["approval_id"], version: row?.["version"], material_digest: DIGEST, answer: "approved" });
   return { ...fake, w, answer };
 }
 
@@ -81,7 +81,7 @@ describe("承認の要る PR は、人がフロントで承認するまでチェ
   it("却下では、チェックを成功にしない", async () => {
     const { w, checkOn } = await waitingMerge();
     const [row] = (await w.read(human(OWNER), "approvals.list", { state: "waiting" })).items;
-    expect(await w.call(human(OWNER), "approvals.answer", { approval_id: row?.["approval_id"], version: 1, material_digest: DIGEST, answer: "request_changes", reason: "直して" })).toMatchObject({ ok: true });
+    expect(await w.call(human(OWNER), "approvals.answer", { approval_id: row?.["approval_id"], version: row?.["version"], material_digest: DIGEST, answer: "request_changes", reason: "直して" })).toMatchObject({ ok: true });
     await w.answers();
     expect(checkOn(HEAD)).toBe("pending");
   });
