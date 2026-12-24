@@ -43,7 +43,8 @@ export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, pro
 
 /** フォーカスの移動で URL を合わせたときの、履歴の状態。中身を開き直したのではないので、会話もフォーカスも動かさない */
 export const BY_FOCUS = { stay: true, byFocus: true } as const;
-const isByFocus = ({ state }: Pick<Place, "state">): boolean => (state as { byFocus?: unknown } | null)?.byFocus === true;
+/** フォーカスの移動で合わせた URL か */
+export const isByFocus = ({ state }: Pick<Place, "state">): boolean => (state as { byFocus?: unknown } | null)?.byFocus === true;
 
 /** 会話の進捗の場所。利用者が開いたのではないので、フォーカスを移さない */
 const queueAt = (pathname: string): Place => ({ pathname, search: withPanel("", { panel: "queue" }), state: { stay: true }, key: "" });
@@ -135,6 +136,8 @@ export type DockPanels = {
   places: DockPlaces;
   // 実行が動いている会話の進捗を、利用者が閉じていなければ開く
   offer: (pathname: string) => void;
+  // 利用者が閉じていても、最後にフォーカスのあった会話の進捗を開く
+  reopen: () => void;
   // パネルを閉じる。URL がそのパネルを指していれば、会話（無ければ一覧）へ移る
   close: (kind: DockKind) => void;
   // 進捗を今のセッションに固定するか、固定を外して今の会話に合わせる
@@ -169,6 +172,10 @@ export function useDockPanels(enabled: boolean): DockPanels {
   }, [opened, location, setClosed]);
 
   const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed, setPlaces]);
+  const reopen = useCallback(() => {
+    setClosed(false);
+    setPlaces((p) => (p.progress === null ? { ...p, progress: following(p.talk) } : p));
+  }, [setClosed, setPlaces]);
   const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
   const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
   const { talk, url, progress } = now;
@@ -191,5 +198,5 @@ export function useDockPanels(enabled: boolean): DockPanels {
   useEffect(() => {
     if (moved !== null) void navigate({ pathname: moved.pathname, search: moved.search }, { replace: true, state: BY_FOCUS });
   }, [moved, navigate]);
-  return useMemo(() => ({ places: now, offer, close, togglePin, leave, restore }), [now, offer, close, togglePin, leave, restore]);
+  return useMemo(() => ({ places: now, offer, reopen, close, togglePin, leave, restore }), [now, offer, reopen, close, togglePin, leave, restore]);
 }

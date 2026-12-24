@@ -125,8 +125,8 @@ test("会話の横のパネルを開いても閉じても、会話の読んで�
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/panel=/);
-  // 会話の横にパネルが並ぶ幅では、「戻る」はフォーカスを会話へ戻すだけで、開いたパネルは見えたまま（panel-layout.md の「URL と戻る」）
-  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(page.viewportSize()!.width >= 1024 ? 1 : 0);
+  // 承認資料は会話と同じペインに開くので、「戻る」で会話が選ばれ、資料は後ろに隠れる（panel-layout.md の「URL と戻る」）
+  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);
 });

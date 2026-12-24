@@ -1,5 +1,5 @@
 import type { AddGroupOptions, DockviewApi, DockviewGroupPanel, IDockviewPanel, Position, PositionResolverArgs } from "dockview-react";
-import { type LayoutForm, type PaneId, paneLimits, PANES } from "../../ui/panels.ts";
+import { type LayoutForm, type PaneId, paneLimits, type PanelKindId, PANES } from "../../ui/panels.ts";
 import { clampWidth } from "../../ui/side-width.ts";
 
 // 4 つのペイン（docs/nd-factory/panel-layout.md の「ペインとパネル」）を、名前（id）を固定した Dockview の組で作る。
@@ -8,7 +8,7 @@ import { clampWidth } from "../../ui/side-width.ts";
 /** ターミナルペインの初めの高さの、中央の高さに対する割合 */
 const TERMINAL_SHARE = 0.35;
 
-/** 出ているペイン */
+/** 出ているペイン。@internal テストが使う */
 export const paneOf = (api: DockviewApi, id: PaneId): DockviewGroupPanel | undefined => api.groups.find((group) => group.id === id);
 
 /** 出ていないペインを作る位置。サイドバーは左端、サブペインは右端に上から下まで、メインペインとターミナルペインはその間の上と下に置く */
@@ -28,6 +28,9 @@ export function openPane(api: DockviewApi, wanted: PaneId, form: LayoutForm): Do
   if (!open.api.isVisible) api.exitMaximizedGroup();
   return open;
 }
+
+/** その種類の出現場所のペインを出して返す口。パネルを足す所は、どの種類もこれだけで決める */
+export type OpenHome = (kind: PanelKindId) => DockviewGroupPanel;
 
 /** パネルを別のペインのタブにする。空いたペインは消える */
 export function moveToPane(api: DockviewApi, panels: readonly IDockviewPanel[], id: PaneId): void {

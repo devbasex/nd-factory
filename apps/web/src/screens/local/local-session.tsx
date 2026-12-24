@@ -923,8 +923,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
     if (covering) closePanel();
-    // 会話のタブがほかの会話の後ろに隠れているか、2 列の形で資料のタブの後ろに隠れていれば、入力欄を見せる
-    else if (!owner || stacked) void navigate(location.pathname);
+    // 会話のタブがほかの会話か、同じペインの資料のタブの後ろに隠れていれば、入力欄を見せる
+    else if (!owner || !shownTab) void navigate(location.pathname);
   };
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} ndf={session?.ndf_version ?? null} />;
   // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする

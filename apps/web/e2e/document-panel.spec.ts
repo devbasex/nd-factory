@@ -1,14 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { showDocumentList } from "./support/document-panel.ts";
-import { panelToggle } from "./support/panel.ts";
+import { layoutTab, panelToggle } from "./support/panel.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」、#1646）。1024 px 以上で、会話の共有文書の URL を会話の横で開く・
+// 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」、#1646）。1024 px 以上で、会話の共有文書の URL を会話と同じペインのタブで開く・
 // R22 の URL を直に開く・HTML の文書を別のオリジンの枠で動かす・2 つの文書をタブで並べる
 
-test.skip(({ viewport }) => viewport!.width < 1024, "会話の横に文書が並ぶ幅だけで見る");
+test.skip(({ viewport }) => viewport!.width < 1024, "文書を別のペインへ動かせる幅だけで見る");
 
 type Row = Record<string, unknown>;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -62,7 +62,7 @@ const boxOf = async (page: Page, selector: string) => (await page.locator(select
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 for (const width of [1024, 1280]) {
-  test(`${width} px で、会話の共有文書の URL を押すと、会話が見えたまま、右のサブペインで開く。入力欄へ戻ると URL は会話に戻り、文書は開いたまま`, async ({ page, baseURL }) => {
+  test(`${width} px で、会話の共有文書の URL を押すと、メインペインの会話の隣のタブで広く開く。会話のタブへ戻ると URL は会話に戻り、文書は開いたまま`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 800 });
     await serveLocal(page, worldOf(baseURL));
     await signIn(page, `${urlOf()}?panel=queue`);
@@ -71,18 +71,20 @@ for (const width of [1024, 1280]) {
     await expect(page).toHaveURL(new RegExp(`/docs\\?doc=${REPORT}$`));
     await expect(page.frameLocator("iframe.nd-docs-html").getByRole("heading", { name: "2 案の比較" })).toBeVisible();
     await expect(tabOf(page, "2 案の比較")).toBeVisible();
-    await expect(flow(page)).toContainText("発言 1");
-    const [chat, frame] = await Promise.all([boxOf(page, "main:has(.nd-chat-flow)"), boxOf(page, "iframe.nd-docs-html")]);
-    expect(frame.x).toBeGreaterThanOrEqual(chat.x + chat.width - 1);
-    expect(frame.x + frame.width).toBeLessThanOrEqual(width);
-    expect(chat.width).toBeGreaterThanOrEqual(400);
+    const pane = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="document"])');
+    await expect(pane.locator("[data-layout-tab]")).toHaveText([/./, "文書", "2 案の比較"]);
+    await expect(pane.locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    const [frame, progress] = await Promise.all([boxOf(page, "iframe.nd-docs-html"), boxOf(page, ".nd-panel")]);
+    expect(frame.width).toBeGreaterThanOrEqual(400);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(progress.x + 1);
     // 新しいタブや別のページへは移らない
     expect(page.context().pages()).toHaveLength(1);
 
     const before = await page.evaluate(() => history.length);
-    await page.locator(".nd-composer textarea").click();
+    await layoutTab(page, "chat").click();
     await expect(page).toHaveURL(new RegExp(`${urlOf()}$`));
-    await expect(page.locator("iframe.nd-docs-html")).toBeVisible();
+    await expect(flow(page)).toContainText("発言 1");
+    await expect(tabOf(page, "2 案の比較")).toBeVisible();
     // フォーカスの移動は履歴に積まない
     expect(await page.evaluate(() => history.length)).toBe(before);
     // 会話から進捗を開いても、どのパネルも窓の外へはみ出さない
@@ -128,7 +130,7 @@ test("文書を省いた R22 の URL は最初の文書を開き、一覧のタ�
   await expect(tabs(page)).toHaveCount(1);
 });
 
-test("一覧から選んだ 2 つの文書をタブで並べ、片方をメインペインへ動かして同時に読める。読んでいた位置は、タブを移っても残る", async ({ page, baseURL }) => {
+test("一覧から選んだ 2 つの文書をタブで並べ、片方をサブペインへ動かして同時に読める。読んでいた位置は、タブを移っても残る", async ({ page, baseURL }) => {
   await serveLocal(page, worldOf(baseURL));
   await signIn(page, DESIGN);
   await expect(shownBody(page)).toContainText("設計の題");
@@ -143,10 +145,10 @@ test("一覧から選んだ 2 つの文書をタブで並べ、片方をメイ�
   await expect(page).toHaveURL(new RegExp(`${DESIGN.replace("?", "\\?")}$`));
   await expect(shownBody(page)).toContainText("設計の題");
   await expect.poll(scrolled).toBe(500);
-  // 「⋯」の「メインペインへ移す」で、2 つを並べる
+  // 「⋯」の「サブペインへ移す」で、2 つを並べる
   const group = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="documents"])');
   await group.locator(".nd-layout-menu > .nd-menu-button").click();
-  await group.locator('[data-control="move-to-main"]').click();
+  await group.locator('[data-control="move-to-sub"]').click();
   // 動かした後も、一覧のあるペインでは残った文書を選べる
   await tabOf(page, "計画").click();
   await expect(shownBody(page)).toHaveCount(2);
@@ -159,9 +161,11 @@ test("一覧から選んだ 2 つの文書をタブで並べ、片方をメイ�
   await expect(tabs(page)).toHaveCount(2);
   await page.goBack();
   await expect(page).toHaveURL(/path=docs%2Fplan\.md$/);
-  // 閉じると残った文書へ移り、最後の文書を閉じると一覧へ移る
+  // 閉じると残った文書へ移り、最後の文書を閉じると最初のページへ移る。文書の一覧のタブは残る
   for (const title of ["計画", "設計"]) await tabOf(page, title).locator(".dv-default-tab-action").click();
   await expect(tabs(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  await showDocumentList(page);
   await expect(page.getByRole("navigation", { name: "文書の一覧" })).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
 });
@@ -191,7 +195,7 @@ test("覚えた配置の文書が見られなくなっていたら、読み直�
   await signIn(page, urlOf());
   await flow(page).getByRole("link", { name: REPORT }).click();
   await expect(tabOf(page, "2 案の比較")).toBeVisible();
-  await page.locator(".nd-composer textarea").click();
+  await layoutTab(page, "chat").click();
   await expect(page).toHaveURL(new RegExp(`${urlOf()}$`));
   const missing = { ok: false, status: 404, reason: "not_found" };
   for (const name of ["repositories.list", "documents.list", "documents.get", "documents.history"]) world.replies[name] = missing;

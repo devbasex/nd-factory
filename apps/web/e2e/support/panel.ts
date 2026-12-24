@@ -15,10 +15,11 @@ export const panelToggle = (page: Page) => page.getByRole("button", { name: pane
 /** パネルの配置の、種類ごとのタブ */
 export const layoutTab = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"])`);
 
-/** 2 列の形で、横のパネルの後ろに隠れた会話のタブを選ぶ。会話が見えているほかの幅では何もしない */
+/** 同じペインのほかのタブの後ろに隠れた会話のタブを選ぶ。会話が見えていれば何もしない */
 export async function showChat(page: Page): Promise<void> {
-  const size = page.viewportSize()!;
-  if (paneled(size) && size.width < 1024) await layoutTab(page, "chat").click();
+  if (!paneled(page.viewportSize()!)) return;
+  const chat = layoutTab(page, "chat");
+  if (!(await chat.evaluate((tab) => tab.classList.contains("dv-active-tab")))) await chat.click();
 }
 
 /** 会話の横に開いたパネルを閉じる。パネルの配置で描く幅では選んでいるタブの「×」、ほかの幅ではパネルの「閉じる」を押す */

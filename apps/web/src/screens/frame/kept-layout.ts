@@ -1,12 +1,13 @@
 import type { SerializedDockview } from "dockview-react";
-import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, type SideKindId } from "../../ui/panels.ts";
+import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
 import type { PaneSizes } from "./panes.ts";
 import { movedLayouts, PREVIOUS_VERSION } from "./previous-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
-// サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトと「初めの配置に戻す」でも残し、版が違っても読む。
+// サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトでも残し、版が違っても読む。
+// 動かした種類の出現場所も、ID を含まない見え方だけの値なので、サインアウトで残す。
 // 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -18,8 +19,9 @@ export const PANEL_LAYOUT_KEY = "nd-panel-layout";
 export const PANEL_LAYOUT_VERSION = 5;
 
 // 配置は形ごとに分けて覚える（「幅ごとの形」）。desktop は 1024 px 以上、tablet は 640〜1023 px の 2 列の形。サイドバーの値はどちらの形でも同じものを使う。
-// sizes は、消えているペインを同じ大きさで戻すための、人が決めたサブペインの幅とターミナルペインの高さ。4 つのペインを並べる desktop だけのもの
-type KeptParts = Partial<Record<LayoutForm, unknown>> & { side?: KeptSide | undefined; sizes?: unknown };
+// sizes は、消えているペインを同じ大きさで戻すための、人が決めたサブペインの幅とターミナルペインの高さ。4 つのペインを並べる desktop だけのもの。
+// homes は、人が動かした種類の出現場所。動かしていない種類は持たない。これも desktop だけのもの
+type KeptParts = Partial<Record<LayoutForm, unknown>> & { side?: KeptSide | undefined; sizes?: unknown; homes?: unknown };
 
 /** サイドバーの開閉・幅（px）・選んだ中身 */
 export type KeptSide = { open: boolean; width: number; kind: SideKindId };
@@ -64,10 +66,10 @@ function readObject(storage: () => LayoutStorage, key: string): Record<string, u
   }
 }
 
-/** 形ごとの配置とペインの大きさ。1 つ前の版の値は近いペインへ移し、ほかの版なら空 */
+/** 形ごとの配置と、ペインの大きさと、出現場所。1 つ前の版の値は近いペインへ移し、ほかの版なら空 */
 function layoutsOf(kept: Record<string, unknown>): Omit<KeptParts, "side"> {
   if (kept["version"] === PREVIOUS_VERSION) return movedLayouts(kept);
-  return kept["version"] === PANEL_LAYOUT_VERSION ? { desktop: kept["desktop"], tablet: kept["tablet"], sizes: kept["sizes"] } : {};
+  return kept["version"] === PANEL_LAYOUT_VERSION ? { desktop: kept["desktop"], tablet: kept["tablet"], sizes: kept["sizes"], homes: kept["homes"] } : {};
 }
 
 /** サイドバーの開閉・幅・選んだ中身。新しい所に無ければ前のキーの値を引き継ぐ。壊れた欄は既定にし、どちらにも無ければ undefined */
@@ -114,16 +116,25 @@ export function keptSizes(storage: () => LayoutStorage): PaneSizes {
 /** ペインの大きさを覚える */
 export const keepSizes = (storage: () => LayoutStorage, sizes: PaneSizes): void => write(storage, { sizes });
 
+/** 動かした種類の、覚えた出現場所。知らない種類・動かせない種類・行き先にならないペインの行は捨てる */
+export function keptHomes(storage: () => LayoutStorage): PanelHomes {
+  const rows = Object.entries(layoutsOf(readObject(storage, PANEL_LAYOUT_KEY)).homes ?? {});
+  return Object.fromEntries(rows.filter(([kind, pane]) => isPanelKind(kind) && PANEL_KINDS[kind].movable && MOVE_PANES.some((id) => id === pane)));
+}
+
+/** 動かした種類の出現場所を覚える */
+export const keepHomes = (storage: () => LayoutStorage, homes: PanelHomes): void => write(storage, { homes });
+
 /** 覚えたサイドバーの開閉・幅・選んだ中身。無い・読めない・壊れた値は、開いた既定の幅のセッションにする */
 export const keptSide = (storage: () => LayoutStorage): KeptSide => sideOf(storage, readObject(storage, PANEL_LAYOUT_KEY)) ?? SIDE_INITIAL;
 
 /** サイドバーの開閉・幅・選んだ中身を覚える */
 export const keepSide = (storage: () => LayoutStorage, side: KeptSide): void => write(storage, { side });
 
-/** 覚えた配置を消し、サイドバーの開閉・幅・選んだ中身を残す。「初めの配置に戻す」は今の形（form）の配置だけ（desktop ならペインの大きさも）を消し、サインアウトは form を渡さずにすべての形の配置を消す */
-export function forgetLayout(storage: LayoutStorage, form?: LayoutForm): void {
+/** サインアウトで、すべての形の配置とペインの大きさを消す。ID を含まない、サイドバーの開閉・幅・選んだ中身と、出現場所を残す */
+export function forgetLayout(storage: LayoutStorage): void {
   const now = readObject(() => storage, PANEL_LAYOUT_KEY);
-  const left: KeptParts = { ...(form === undefined ? {} : { ...layoutsOf(now), [form]: undefined, ...(form === "desktop" ? { sizes: undefined } : {}) }), side: sideOf(() => storage, now) };
+  const left: KeptParts = { homes: layoutsOf(now).homes, side: sideOf(() => storage, now) };
   try {
     // 書き直しに失敗しても前の人の ID を残さないよう、先に消す
     storage.removeItem(PANEL_LAYOUT_KEY);

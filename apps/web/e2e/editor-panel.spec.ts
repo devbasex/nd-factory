@@ -4,9 +4,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
-// 会話の横と広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
+// メインペインと広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
 // モックの 6 つの場面（開いて編集する・ファイルの中を探す・AI が同じファイルを変えた・差分を見て選ぶ・AI が作業中・停止中）が
 // どの幅（phone・tablet・desktop の project）でもライトとダークで動き、はみ出さないこと・AI が変えたファイルを黙って上書きしないこと・
 // 配色のトークンで色が変わること・開くファイルと行と接続チケットがページの URL に入らないことを見る。
@@ -75,6 +76,8 @@ async function open(page: Page, { sessionState = "waiting", containerState = "ru
   await serveLocal(page, world);
   const files = await serveEditorRelay(page, RELAY_URL, FILES);
   await signIn(page, path);
+  // 資料の URL では、会話は同じペインの資料のタブの後ろに隠れている
+  if (path !== SESSION) return { world, files };
   await expect(page.locator(".nd-question-card")).toContainText("src/invoice/list.ts:42");
   // セッションのコンテナを読んで、エディターを開けると決まるまで待つ（見出しのボタンはスマートフォンの幅では出さない）
   if (page.viewportSize()!.width >= 640) await expect(editorButton(page)).toBeVisible();
@@ -159,16 +162,16 @@ const editorColors = (page: Page) =>
     return { ground: getComputedStyle(editor).backgroundColor, keyword: getComputedStyle(keyword).color };
   });
 
-test.describe("会話の横に並べる幅", () => {
+test.describe("4 つのペインを並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
-  test("見出しのボタンで会話の横に開き、「広げる」で画面の幅いっぱいに出し、「戻す」とブラウザーの「戻る」で並べた形へ戻る。開き直さない", async ({ page }) => {
+  test("見出しのボタンでメインペインに開き、「広げる」で画面の幅いっぱいに出し、「戻す」とブラウザーの「戻る」で並べた形へ戻る。開き直さない", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { world } = await open(page);
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-local-main")).toBeVisible();
+    await expect(page.locator(".nd-sessions")).toBeInViewport();
     await expect(panel(page).locator('[data-part="editor-empty"]')).toHaveText("会話や資料のファイルの名前を押すと、ここでその行を開きます");
     const besideWidth = (await panel(page).boundingBox())!.width;
     // エディターのオリジンの枠は開かない
@@ -176,37 +179,43 @@ test.describe("会話の横に並べる幅", () => {
 
     await panel(page).getByRole("button", { name: "広げる" }).click();
     await expect(page).toHaveURL(/panel=editor&wide=1/);
-    await expect(page.locator(".nd-local-main")).toBeHidden();
+    await expect(page.locator(".nd-sessions")).not.toBeInViewport();
     // 広げた形は、パネルの配置でエディターの組を最大化し、画面の右端まで広げる。並べた形より広い
     const wideBox = (await panel(page).boundingBox())!;
     expect(Math.abs(wideBox.x + wideBox.width - page.viewportSize()!.width)).toBeLessThanOrEqual(1);
     expect(wideBox.width).toBeGreaterThan(besideWidth);
     await page.goBack();
     await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-local-main")).toBeVisible();
+    await expect(page.locator(".nd-sessions")).toBeInViewport();
     await panel(page).getByRole("button", { name: "広げる" }).click();
     await panel(page).getByRole("button", { name: "戻す" }).click();
     await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-local-main")).toBeVisible();
+    await expect(page.locator(".nd-sessions")).toBeInViewport();
     expect(opens(world)).toBe(1);
     expectNothingInUrls(page, []);
   });
 
-  test("エディターは、サブペイン（右に上から下まで）に開き、「⋯」でメインペインへ動かしても書きかけを失わない", async ({ page }) => {
+  test("エディターは、会話と同じメインペインに開き、サブペインへ動かしても書きかけを失わず、閉じて開き直すとサブペインに開く", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { world } = await open(page);
     await openList(page);
     const pane = (kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
+    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    await typeAtEnd(page, "// 書きかけ");
+    await pane("editor").locator(".nd-layout-menu > .nd-menu-button").click();
+    await pane("editor").locator('[data-control="move-to-sub"]').click();
+    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
     const [side, sub] = [(await pane("session").boundingBox())!, (await pane("editor").boundingBox())!];
     expect([sub.y, sub.height]).toEqual([side.y, side.height]);
     expect(Math.round(sub.x + sub.width)).toBe(1440);
-    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
-    await typeAtEnd(page, "// 書きかけ");
-    await pane("editor").locator(".nd-layout-menu > .nd-menu-button").click();
-    await pane("editor").locator('[data-control="move-to-main"]').click();
-    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(1);
     await expect(code(page)).toContainText("// 書きかけ");
     expect(opens(world)).toBe(1);
+    await pane("editor").locator('.dv-tab:has([data-layout-tab="editor"]) .dv-default-tab-action').click();
+    await expect(pane("editor")).toHaveCount(0);
+    await editorButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    expect(Math.round((await pane("editor").boundingBox())!.x)).toBe(Math.round(sub.x));
   });
 
   test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない。セッションの一覧を読み直しても、中継へつなぎ直さない", async ({ page }) => {
@@ -227,7 +236,7 @@ test.describe("会話の横に並べる幅", () => {
     expect(files.connections()).toBe(1);
   });
 
-  test("会話のファイル名:行からパネルでその行を開き、開いていれば開き直さずに移る。GitHub へのリンクは横に残す", async ({ page }) => {
+  test("会話のファイル名:行からパネルでその行を開き、開いていれば開き直さずに移る。GitHub へのリンクは会話に残す", async ({ page }) => {
     const { world, files } = await open(page);
     const card = page.locator(".nd-question-card");
     await expect(card.getByRole("button", { name: "GitHub" })).toBeVisible();
@@ -237,6 +246,7 @@ test.describe("会話の横に並べる幅", () => {
     await expect(panel(page).locator(".cm-activeLine")).toHaveText(LINE_42);
     await expect(panel(page).getByRole("button", { name: "list.ts" })).toHaveAttribute("aria-current", "page");
     expect(reads(files)).toEqual(["src/invoice/list.ts"]);
+    await showChat(page);
     await listButton(page).click();
     await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("42:1");
     // 開いているファイルは読み直さない
@@ -245,6 +255,7 @@ test.describe("会話の横に並べる幅", () => {
     expect(opens(world)).toBe(1);
     expectNothingInUrls(page, ["invoice", "list.ts"]);
     // GitHub へのリンクは、今までどおり確かめてから開く
+    await showChat(page);
     await card.getByRole("button", { name: "GitHub" }).click();
     await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
   });

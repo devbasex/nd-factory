@@ -478,14 +478,11 @@ test.describe("パネルを動かす", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
-  test("問い合わせの材料は、サブペインに開く", async ({ page }) => {
+  test("問い合わせの材料は、メインペインの会話の隣のタブに開く", async ({ page }) => {
     await openConversationAt(page, "");
     await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true }).click();
     await page.locator('.nd-side-approvals [data-section="waiting"] [data-row] a').first().click();
-    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["waiting"]]);
-    const [side, sub] = [await boxOf(page, "approvals"), await boxOf(page, "waiting")];
-    expect([sub.y, sub.height]).toEqual([side.y, side.height]);
-    expect(Math.round(sub.x + sub.width)).toBe(1280);
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "waiting"]]);
   });
 
   test("境目をドラッグと矢印キー・Home で動かす", async ({ page }) => {
@@ -525,8 +522,8 @@ test.describe("パネルを動かす", () => {
     await page.keyboard.press("Escape");
 
     // 広げた分はメインペインに付かずターミナルペインが伸びるので、面が窓の下端までに入り、状態の行に重なる高さになる
-    await page.setViewportSize({ width: 1280, height: 480 });
-    await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeGreaterThan(400);
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeGreaterThan(440);
     await menuOf(page, "progress").click();
     const menu = (await panel.boundingBox())!;
     const bar = (await page.locator(".nd-bar").boundingBox())!;

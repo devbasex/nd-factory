@@ -21,6 +21,10 @@
     "panels": {
       "menuOf": "Panel actions for {{name}}",
       "moveTo": "Move to {{pane}}",
+      "opensIn": "{{name}} opens in {{pane}}",
+      "chat": "Conversation",
+      "page": "Page",
+      "documents": "Document list",
       "panes": {
         "main": "Main pane",
         "sub": "Sub pane",

@@ -21,6 +21,10 @@
     "panels": {
       "menuOf": "{{name}} のパネルの操作",
       "moveTo": "{{pane}}へ移す",
+      "opensIn": "{{name}}は{{pane}}に開きます",
+      "chat": "会話",
+      "page": "ページ",
+      "documents": "文書の一覧",
       "panes": {
         "main": "メインペイン",
         "sub": "サブペイン",

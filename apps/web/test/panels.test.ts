@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, homeOf, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -23,6 +23,14 @@ describe("ペインの下限", () => {
 });
 
 describe("パネルの種類", () => {
+  it("出現場所の初期値は、サイドバーの中身がサイドバー、進捗がサブペイン、ほかはメインペイン。動かした種類だけが動かした先になる", () => {
+    const at = (pane: string) => (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => homeOf({}, kind) === pane);
+    expect(at("side")).toEqual(["side", ...SIDE_KINDS]);
+    expect(at("sub")).toEqual(["progress"]);
+    expect(at("main")).toEqual(["chat", "page", "documents", "document", "waiting", "editor", "settings"]);
+    expect([homeOf({ chat: "sub" }, "chat"), homeOf({ chat: "sub" }, "document")]).toEqual(["sub", "main"]);
+  });
+
   it("サイドバーとその中身だけを、動かせない種類にする", () => {
     const fixed = (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => !PANEL_KINDS[kind].movable);
     expect(fixed).toEqual(["side", ...SIDE_KINDS]);
