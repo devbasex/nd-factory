@@ -56,9 +56,10 @@ const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; exec ndf --outpu
 
 /**
  * サブリポジトリ（同じセッションの `ndf supervisor` が流すほかのリポジトリ。#1147）の作業場所（$1）で `ndf` を打つ。
- * 主リポジトリと同じ場所なら打たず、主リポジトリだという印を返す。主リポジトリの分は IN_REPO で読むので重ねない
+ * 主リポジトリと同じ場所なら打たず、主リポジトリだという印を返す。主リポジトリの分は IN_REPO で読むので重ねない。
+ * 計画にある場所だけを読むので、計画に入ったことのある印を clone の隣の .nd に置く。session.sh の join_plan が、人が外したものを見分けるのに使う（#2191）
  */
-const IN_SUB_REPO = 'cd "$1" || exit 1; if [ "$1" -ef "/work/$ND_RELAY_CONTAINER_NAME" ]; then echo \'{"items":[],"main":true}\'; exit 0; fi; shift; exec ndf --output-format=json "$@"';
+export const IN_SUB_REPO = 'cd "$1" || exit 1; if [ "$1" -ef "/work/$ND_RELAY_CONTAINER_NAME" ]; then echo \'{"items":[],"main":true}\'; exit 0; fi; touch "${1%/*}/.nd/planned-${1##*/}" 2> /dev/null; shift; exec ndf --output-format=json "$@"';
 /** クローン（$1）の中で、実行の状態を読む。主リポジトリも同じ形で読む */
 const RUNS_IN_CLONE = 'cd "$1" || exit 1; exec ndf --output-format=json run --status';
 /** `metrics.repos` のうち、実行を読むリポジトリの数の上限（主リポジトリを含む）。1 つごとに `ndf` を 1 回打つため */

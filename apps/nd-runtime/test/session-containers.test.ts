@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
@@ -18,6 +18,7 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
 import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { IN_SUB_REPO } from "../src/session-queues.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
@@ -3334,6 +3335,61 @@ describe("session.sh", () => {
 
     it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
       expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } })).toEqual([marked("plugins"), marked("docs")]);
+    });
+
+    describe("人が計画から外したサブリポジトリ（#2191）", () => {
+      /** `plan` の行を計画のリポジトリとして持ち、`--detach` で打った場所を足し、`--leave` で外す ndf を置く。`fail` があれば `--detach` を断る */
+      const planning = async (...names: string[]): Promise<void> => {
+        await written(["acme/plugins"]);
+        for (const dir of [join(root, "web", ".git"), join(root, "plugins", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
+        await writeFile(join(root, "plan"), names.map((name) => `${join(root, name)}\n`).join(""));
+        await writeFile(
+          join(root, "bin", "ndf"),
+          `#!/bin/bash
+case "$*" in
+"supervisor --status") jq -Rn '{metrics: {state: "running", runner: {pid: 7}, repos: [inputs | {repo: .}]}}' < "${root}/plan" ;;
+"supervisor --detach"*) [ ! -e "${root}/fail" ] || exit 1; grep -Fqx "$PWD" "${root}/plan" || echo "$PWD" >> "${root}/plan" ;;
+"supervisor --leave") grep -Fvx "$PWD" "${root}/plan" > "${root}/plan.new"; mv "${root}/plan.new" "${root}/plan" ;;
+"--output-format=json run --status") echo '{"items":[]}' ;;
+esac
+`,
+          { mode: 0o755 },
+        );
+      };
+      const inPlugins = (...args: string[]) => execFileSync(join(root, "bin", "ndf"), args, { cwd: join(root, "plugins") });
+      /** 開始・再開・設定の変更で共通の、計画へ加える手順を打った後の計画のリポジトリ */
+      const synced = async (): Promise<string[]> => {
+        expect(await run(["project"], "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
+        return (await readFile(join(root, "plan"), "utf8")).split("\n").filter((line) => line !== "").map((path) => path.slice(root.length + 1));
+      };
+
+      it("加え直さず、clone は残す。もう一度加えると計画に残り、また外せば加え直さない", async () => {
+        await planning("web");
+        expect(await synced()).toEqual(["web", "plugins"]);
+        for (let round = 0; round < 2; round += 1) {
+          inPlugins("supervisor", "--leave");
+          expect(await synced()).toEqual(["web"]);
+          expect(await synced()).toEqual(["web"]);
+          expect(await readdir(join(root, "plugins"))).toContain(".git");
+          inPlugins("supervisor", "--detach");
+          expect(await synced()).toEqual(["web", "plugins"]);
+        }
+      });
+
+      it("AI が加えたものは、キューの読み取りが計画にあることを覚え、外した後に加え直さない", async () => {
+        await planning("web", "plugins");
+        execFileSync("sh", ["-c", IN_SUB_REPO, "sh", join(root, "plugins"), "run", "--status"], { env: { ...env, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, ND_RELAY_CONTAINER_NAME: "web" } });
+        inPlugins("supervisor", "--leave");
+        expect(await synced()).toEqual(["web"]);
+      });
+
+      it("加えるのに失敗したものは、外したとみなさず、次に加える", async () => {
+        await planning("web");
+        await writeFile(join(root, "fail"), "");
+        expect(await synced()).toEqual(["web"]);
+        await rm(join(root, "fail"));
+        expect(await synced()).toEqual(["web", "plugins"]);
+      });
     });
 
     it("project: 計画に無い主リポジトリは、範囲を付けずに計画へ加える", async () => {
