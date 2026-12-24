@@ -104,6 +104,7 @@
   "feature_flag": {
     "notice_web_push": "Web Push の通知を送る",
     "notice_slack": "Slack の通知を送る",
+    "mission_scenarios": "ミッションのセッションで、設定の手順書（ミッションシナリオ）を使う",
     "local_browser": "PC の Chrome を AI から操作する"
   }
 }

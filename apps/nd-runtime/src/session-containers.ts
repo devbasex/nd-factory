@@ -7,6 +7,7 @@ import { branchName, CONSULTATION_DIFF_BYTES_MAX, type ProjectImageProblem, CONS
 import { createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
+import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import type { GateSession } from "./github-gate.ts";
@@ -198,6 +199,8 @@ export type SessionManagerDeps = {
   onProjectDockerfile?: (facts: { readonly repository: string; readonly commit: string; readonly digest: string }) => void;
   /** 通常のコンテナを動かしてよいか（storage-recovery.ts の判定）。偽の間は、始める・再開する指示をイメージの用意の前に断る。省くといつも動かす */
   containersAllowed?: () => boolean;
+  /** ミッションのセッションにミッションシナリオを置くか（フィーチャートグル mission_scenarios）。始めるたびに引く。省くと置かない */
+  usesMissionScenarios?: () => boolean;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -1606,6 +1609,17 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (noted?.code !== 0) deps.onProblem("consultation_materials_not_noted");
   };
 
+  /**
+   * ミッションシナリオ（設定の手順書）のプラグインを root で置く。`wanted` が偽なら、前に置いたものを消す（mission-scenarios.md の「配り方」）。
+   * 置けなければ記録に残し、ミッションシナリオの無いまま始める
+   */
+  const placeMissionScenarios = async (container: string, wanted: boolean): Promise<void> => {
+    const input = JSON.stringify(wanted ? missionScenarioFiles : {});
+    const placed = await docker(["exec", "--interactive", "--user", "0", container, ...SCRIPT, "mission-scenarios"], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (signal?.aborted === true) throw new Superseded();
+    if (placed?.code !== 0) deps.onProblem("mission_scenarios_not_placed");
+  };
+
   /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身と、人が選んだ材料の写しだけで、サイドカーもシークレットも付けない */
   const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
     const unread = await withExchange(i, tag, async ({ github, workplace }) => {
@@ -1621,6 +1635,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const mission = missionBranchOf(i);
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
+    await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
     await refreshHook(i.session_id);
