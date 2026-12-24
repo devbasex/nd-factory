@@ -62,7 +62,7 @@ flowchart LR
 | 正本 | `packages/contracts/data/mission-scenarios/`。プラグインの定義 `plugin.json`（`.claude-plugin/` の中）と、Skill ごとの `SKILL.md`（`skills/` の下の、ID を名前にしたフォルダの中） |
 | 生成物 | `npm run generate` が、一覧 `generated/mission-scenarios.json`（ID と、言語ごとの名前と説明。並びが順）と、ファイルの中身 `generated/mission-scenario-files.json` を作る。フロントに手順書の本文を束ねないよう、2 つに分ける。頭の値が足りない・日本語か英語の文が無い・ID がフォルダの名前と違う・順が重なるときは、生成を止める |
 | コンテナの中の置き場 | nd ランタイムが、始めるたびに Claude Code を起こす前に、`session.sh` の `mission-scenarios` を root で打って置く。フォルダもファイルも、だれにも書けない許可にする。ミッションのセッションでないかトグルが Off なら、前に置いたものを消す。プロジェクトのセッションでは何もしない |
-| `claude` の入口 | ミッションのセッションの会話で、置き場があるときだけ `--plugin-dir` を付ける。裏の実行と `claude plugin list` などのコマンドには付けない |
+| `claude` の入口 | nd ランタイムが入れ替える [入口](detail/session-claude.md#セッションの-claude-への案内) が、ミッションのセッションの会話で、置き場があるときだけ `--plugin-dir` を付ける。起動の引数に直に書くと、中継が古い引数を使い回す。裏の実行と `claude plugin list` などのコマンドには付けない |
 
 プラグインの名前を `nd-factory` にするので、Skill は `/nd-factory:<ID>` で呼べる。
 
@@ -86,7 +86,6 @@ metadata:
 ```
 
 - `description` は、頼みの中身から AI が Skill を選ぶための文である。フロントには出さず、`metadata` の名前と説明を出す。利用者の言語の文が無ければ日本語にする。`metadata` は [Agent Skills の仕様](https://agentskills.io/specification) が自由な値の置き場と定め、[Claude Code](https://code.claude.com/docs/en/skills) は中身に従って動くことをしない
-- `--plugin-dir` は、nd ランタイムが入れ替える `claude` の入口（[セッションの Claude への案内](detail/session-claude.md#セッションの-claude-への案内)）が、ミッションのセッションのときだけ付ける。起動の引数に直に書くと、中継が古い引数を使い回す
 - 置けなければ、記録に `mission_scenarios_not_placed` を残し、ミッションシナリオの無いまま会話を始める。[オンボーディング](onboarding.md#ndf-との分担) の定義と同じ扱いにする
 - `disable-model-invocation` は付けない。付けると、フロントから送った文でも、AI の判断でも起動できない
 
