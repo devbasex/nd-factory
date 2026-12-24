@@ -121,6 +121,9 @@
     "approvalDetail": {
       "title": "Approval"
     },
+    "projects": {
+      "title": "Projects"
+    },
     "projectSettings": {
       "title": "Project settings"
     },

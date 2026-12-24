@@ -38,6 +38,7 @@ export function countItem(count: number | null, none: string, some: (count: numb
 const STATE_KEYS: Record<ItemState, MessageKey> = { done: "settings.states.done", unset: "settings.states.unset", action: "settings.states.action" };
 const STATE_MARKS: Record<ItemState, string> = { done: "✓", unset: "○", action: "!" };
 
+// 「プロジェクト」（R27・R28）は、入口をまとめて移すまで並べず、URL からだけ開く（docs/nd-factory/project-settings.md の「作りの分け方」）
 const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "me", key: "settings.tabs.me" },
   { tab: "machines", key: "settings.tabs.machines" },
@@ -46,8 +47,8 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "saas", key: "settings.tabs.saas" },
 ];
 
-// 開いていない区分の項目。項目の行を持たない区分（ndf設定・SaaS 管理）は、区分の名前だけで探す
-const ITEMS_OF: Readonly<Record<SettingsTab, readonly { id: string; title: MessageKey }[]>> = { me: ME_ITEMS, machines: MACHINE_ITEMS, team: TEAM_ITEMS, ndf: [], saas: [] };
+// 開いていない区分の項目。項目の行を持たない区分（プロジェクト・ndf設定・SaaS 管理）は、区分の名前だけで探す
+const ITEMS_OF: Readonly<Record<SettingsTab, readonly { id: string; title: MessageKey }[]>> = { me: ME_ITEMS, machines: MACHINE_ITEMS, projects: [], team: TEAM_ITEMS, ndf: [], saas: [] };
 
 /** 要対応の項目を開く URL。アカウントのメニューの一番上の 1 件も使う */
 export function attentionPath(a: Attention, teamId: string | null): string {
@@ -67,7 +68,7 @@ export type SettingsFrameProps = {
   // 項目より上に出す知らせ（メンバーへの「変えられるのはオーナーだけ」など）
   notice?: ReactNode;
   items: readonly SettingsItem[];
-  // 項目の行にしない中身（ndf設定）
+  // 項目の行にしない中身（ndf設定・プロジェクト）
   children?: ReactNode;
 };
 
@@ -104,7 +105,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
     );
   };
   // チームの区分は、開くチームが無ければ null
-  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
+  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
 
   const tabs = TABS.filter(({ tab: target }) => target !== "saas" || saasOwner);
   // 探した文に当たる区分と項目。開いている区分は、出している項目の名前と、行に出す文から探す

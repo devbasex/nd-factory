@@ -215,6 +215,16 @@ describe("取りやめと失敗", () => {
     expect(await at.change("resume", MCH)).toMatchObject({ ok: true, item: { state: "resuming" } });
   });
 
+  it("失敗の後にもう一度移すと、元の行から前の失敗の理由を消す。取りやめても戻さない", async () => {
+    const at = setup();
+    await at.move();
+    await at.report(MCH2, { kind: "failed", step: "access", problem: { code: "repo_not_writable", text: "" } });
+    expect(await at.move()).toMatchObject({ ok: true });
+    expect(at.rowOf(MCH)).toMatchObject({ moving_to: MCH2, problem: null });
+    await at.change("stop", MCH);
+    expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", problem: null });
+  });
+
   it("移す準備の間に元の PC でコンテナが動いたら、取りやめる", async () => {
     const at = setup();
     await at.move();

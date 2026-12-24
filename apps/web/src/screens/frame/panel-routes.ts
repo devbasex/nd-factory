@@ -6,7 +6,7 @@ import { sessionPath } from "../local/session-nav.tsx";
 import { isWaitingList } from "./dock-places.ts";
 
 // 会話のペインと設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
-// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを開き、
+// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R27・R28・R9・R23・R26）を開くと、設定のパネルを開き、
 // 会話のペインと文書のパネルと横のパネルは前に開いていた中身のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
 
 /** パネルに描く中身。開いたルートと URL と、URL から引いたルートの値 */

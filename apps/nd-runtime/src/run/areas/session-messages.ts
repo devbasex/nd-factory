@@ -1,5 +1,5 @@
 import { type SessionMessageRequest, sessionMessageResponse } from "@nd-factory/contracts/machine-endpoint";
-import { createWithdrawableQueue, outcomeOf, readSessionMessages, type SessionMessageOutcome, writeSessionMessageOutcome } from "../../session-messages.ts";
+import { createWithdrawableQueue, outcomeOf, sessionMessagesOf, type SessionMessageOutcome, writeSessionMessageOutcome } from "../../session-messages.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -26,6 +26,6 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   return {
     steps: { session_messages: doSessionMessages },
     due: () => ({ sessionMessagesDue: messages.next() !== null }),
-    readRequests: async (place) => messages.replace(place.container_id, await readSessionMessages(place, signal)),
+    readRequests: async (reading) => messages.replace(reading.container_id, sessionMessagesOf(reading)),
   };
 }

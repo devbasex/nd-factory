@@ -3,8 +3,10 @@ import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { BROWSER_CONNECTION_PREFIX } from "@nd-factory/contracts/rows/local/browser-connections";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
+import { loginCodec, loginSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
@@ -15,9 +17,9 @@ import { createEditorRelayHandler } from "../../src/entries/editor-relay-fn.ts";
 import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
 import { BROWSER_CONNECTION_MAX_MS, browserConnectionsCreate, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import type { EditorAccess } from "../../src/modules/local/editors.ts";
-import { closeLinks, closeLoginLinks } from "../../src/modules/local/relay-links.ts";
-import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
+import { type EditorAccess, editorInstructions } from "../../src/modules/local/editors.ts";
+import { closeLinks } from "../../src/modules/local/relay-links.ts";
+import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import * as machineSide from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
@@ -42,11 +44,19 @@ async function extension() {
   return { publicKey, sign };
 }
 
-async function setup({ isOn = true, hasRelay = true } = {}) {
+async function setup({ isOn = true, hasRelay = true, canReadConnections = true } = {}) {
   const store = fakeEditorStore();
   const relay = machineSide.fakeConnections();
   const access: EditorAccess = { store, relay, relayUrl: RELAY_URL };
   const w = world(hasRelay ? { editors: access } : {});
+  if (!canReadConnections) {
+    const { query } = w.db;
+    const refusing: typeof query = async (table, key, opts) => {
+      if (key.sort?.op === "begins_with" && key.sort.value === BROWSER_CONNECTION_PREFIX) throw new Error("接続の行を読めない");
+      return query(table, key, opts);
+    };
+    Object.assign(w.db, { query: refusing });
+  }
   if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, FLAG_ON));
   w.machine(MCH, OWNER, { containers: "ready" });
   w.session();
@@ -99,6 +109,47 @@ async function setup({ isOn = true, hasRelay = true } = {}) {
   const events = () => records().map((row) => row["browser"]);
   return { ...w, store, relay, access, chrome, register, local_browser_id, ask, asked, list, shown, openItem, send, open, close, extend, deliver, settle, link, drop, linked, records, events };
 }
+
+type At = Awaited<ReturnType<typeof setup>>;
+const OTHER_SIGN_IN = { ...human(OWNER), sessionId: "session-2" } as Who;
+
+/** つないだサインインのログインの連携を、同じログインの別のサインインから解除する */
+async function unlinkLogin(at: At) {
+  const boundAt = "2026-12-01T00:00:00.000Z";
+  const login = { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, idp: "google", subject: OWNER, cognito_sub: `sub-${OWNER}`, bound_auth_time: boundAt } as const;
+  at.table.seed("users", writeRow(loginCodec, { ...login, linked_at: boundAt, email_verified: true }));
+  at.table.seed("users", writeRow(loginSubjectCodec, login));
+  at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" })!, login_count: 2 });
+  return at.call(OTHER_SIGN_IN, "logins.delete", { idp: login.idp, subject: login.subject, bound_auth_time: login.bound_auth_time });
+}
+
+// エディターと同じ、切る条件: 名前・切れた理由・起こす操作
+const SHARED_CUTS: [string, string, (at: At) => Promise<unknown>][] = [
+  ["サインアウト", "sign_out", (at) => at.read(human(OWNER), "sessions.delete", {})],
+  ["ログインの連携の解除", "sign_out", unlinkLogin],
+  ["セッションの停止", "session", (at) => at.read(human(OWNER), "session_containers.stop", TARGET)],
+  ["セッションの削除", "session", (at) => at.read(human(OWNER), "session_containers.delete", TARGET)],
+  ["使用するチームから外す", "team", (at) => at.read(human(OWNER), "machine_teams.update", { machine_id: MCH, team_id: TEAM, use: "off_keep" })],
+  ["マシンの登録の解除", "machine", (at) => at.call(human(OWNER), "machines.delete", { machine_id: MCH, removal_kind: "no_longer_used" })],
+  [
+    "nd ランタイムが知らせた停止",
+    "session",
+    (at) => {
+      at.session({ instruction: "stop", state: "stopping", step: "stop" });
+      return sessionReportsCreate(at.db, MCH, [{ session_id: SES as Id<"ses">, generation: 1, kind: "stopped" } as SessionReport], at.now.ms, at.access);
+    },
+  ],
+  [
+    "席を外れる",
+    "team",
+    async (at) => {
+      await at.unseat(TEAM, OWNER);
+      return containersHeartbeat(at.db, { machineId: MCH, userId: OWNER }, [{ session_id: SES as Id<"ses">, state: "running" }], at.now.ms, at.access);
+    },
+  ],
+];
+const deleteChrome = (at: At) => at.read(human(OWNER), "local_browsers.delete", { local_browser_id: at.local_browser_id });
+const CUTS = [...SHARED_CUTS, ["Chrome の登録の削除", "browser", deleteChrome] as (typeof SHARED_CUTS)[number]];
 
 beforeEach(() => forgetLinkedForTest());
 
@@ -224,6 +275,41 @@ describe("フィーチャートグル local_browser が Off の間", () => {
     expect(await at.ask([ORIGIN], false)).toEqual({ ok: false, status: 404, reason: "feature_disabled" });
     expect(await at.list()).toEqual([]);
   });
+
+  // 結果は、手元の Chrome の行を読めない（切る処理が何もできない）ときと比べる
+  it.each(SHARED_CUTS)("%s の結果と操作の記録は変わらず、エディターも切れる", async (_name, _reason, cut) => {
+    const run = async (canRead: boolean) => {
+      forgetLinkedForTest();
+      const at = await setup({ isOn: false, canReadConnections: canRead });
+      at.machine(MCH, OWNER, { containers: "ready", runtime_features: ["editor"] });
+      const opened = await at.read(human(OWNER), "session_editors.open", TARGET);
+      const [handed] = await editorInstructions(at.access, at.db, at.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow, at.now.ms);
+      expect(await at.link(String(opened.item["ticket"]), handed!.ticket)).toEqual([200, 200]);
+      const result = await cut(at);
+      expect([...at.relay.deleted].sort()).toEqual(BOTH);
+      expect(at.records()).toEqual([]);
+      return { result, audits: at.table.rows("audit").map((row) => [row["operation"], row["outcome"]]) };
+    };
+    const off = await run(true);
+    expect(off).toEqual(await run(false));
+    expect(off.result).not.toMatchObject({ ok: false });
+  });
+
+  it("Chrome の登録の削除は断り、何も切らない", async () => {
+    const at = await setup({ isOn: false });
+    expect(await deleteChrome(at)).toEqual(refusal(404, "feature_disabled"));
+    expect(at.relay.deleted).toEqual([]);
+  });
+
+  it("つないだ後に Off にしても、サインアウトで切れる", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, on: false }));
+    at.now.ms += FLAG_CACHE_MS;
+    expect(await at.extend(connection_id)).toEqual(refusal(404, "feature_disabled"));
+    await at.read(human(OWNER), "sessions.delete", {});
+    expect([...at.relay.deleted].sort()).toEqual(BOTH);
+  });
 });
 
 describe("AI の頼み", () => {
@@ -282,34 +368,7 @@ describe("切る", () => {
     expect(at.events()).toEqual([]);
   });
 
-  const machineDelete = async (at: Awaited<ReturnType<typeof setup>>) => {
-    const handler = machinesDeleteHandler({ editors: at.access });
-    await handler({ machine_id: MCH, removal_kind: "uninstalled" }, { principal: human(OWNER), db: at.db, clock: at.clock } as unknown as Parameters<typeof handler>[1]);
-  };
-  it.each<[string, string, (at: Awaited<ReturnType<typeof setup>>) => Promise<unknown>]>([
-    ["セッションの停止", "session", (at) => at.read(human(OWNER), "session_containers.stop", TARGET)],
-    ["セッションの削除", "session", (at) => at.read(human(OWNER), "session_containers.delete", TARGET)],
-    [
-      "nd ランタイムが知らせた停止",
-      "session",
-      (at) => {
-        at.session({ instruction: "stop", state: "stopping", step: "stop" });
-        return sessionReportsCreate(at.db, MCH, [{ session_id: SES as Id<"ses">, generation: 1, kind: "stopped" } as SessionReport], at.now.ms, at.access);
-      },
-    ],
-    [
-      "席を外れる",
-      "team",
-      async (at) => {
-        await at.unseat(TEAM, OWNER);
-        await containersHeartbeat(at.db, { machineId: MCH, userId: OWNER }, [{ session_id: SES as Id<"ses">, state: "running" }], at.now.ms, at.access);
-      },
-    ],
-    ["使用するチームから外す", "team", (at) => at.read(human(OWNER), "machine_teams.update", { machine_id: MCH, team_id: TEAM, use: "off_keep" })],
-    ["サインアウト", "sign_out", (at) => closeLoginLinks({ access: at.access, db: at.db, nowMs: at.now.ms }, OWNER, { cognitoSub: `sub-${OWNER}`, sessionId: "session-1" })],
-    ["マシンの登録の解除", "machine", machineDelete],
-    ["Chrome の登録の削除", "browser", (at) => at.read(human(OWNER), "local_browsers.delete", { local_browser_id: at.local_browser_id })],
-  ])("%s で両方の接続を切り、本人の操作の記録に理由を残す", async (_name, reason, cut) => {
+  it.each(CUTS)("%s で両方の接続を切り、本人の操作の記録に理由を残す", async (_name, reason, cut) => {
     const at = await setup();
     const connection_id = await at.linked();
     await cut(at);
@@ -337,7 +396,7 @@ describe("切る", () => {
     const at = await setup();
     await at.linked();
     const other = await at.register((await extension()).publicKey);
-    await closeLoginLinks({ access: at.access, db: at.db, nowMs: at.now.ms }, OWNER, { cognitoSub: `sub-${OWNER}`, sessionId: "session-2" });
+    expect(await at.read(OTHER_SIGN_IN, "sessions.delete", {})).toMatchObject({ ok: true });
     await at.read(human(OWNER), "local_browsers.delete", { local_browser_id: other });
     expect(at.relay.deleted).toEqual([]);
   });

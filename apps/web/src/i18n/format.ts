@@ -92,6 +92,14 @@ export function formatNumber(n: number, locale: Locale): string {
   return numberFormat(locale, {}).format(n);
 }
 
+const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
+
+/** ファイルの大きさ（「180 MB」）。1,024 ごとに単位を上げる */
+export function formatBytes(bytes: number, locale: Locale): string {
+  const power = bytes < 1 ? 0 : Math.min(BYTE_UNITS.length - 1, Math.floor(Math.log2(bytes) / 10));
+  return numberFormat(locale, { style: "unit", unit: BYTE_UNITS[power], unitDisplay: power === 0 ? "long" : "short", maximumFractionDigits: 1 }).format(bytes / 1024 ** power);
+}
+
 // 通貨の無い金額は描かない（I15）。呼ぶ側が null をエラーの表示にする
 export function formatMoney(amount: number, currency: string | null, locale: Locale): string | null {
   if (currency === null || !/^[A-Z]{3}$/.test(currency)) return null;

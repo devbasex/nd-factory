@@ -23,6 +23,7 @@ import enLocalGithub from "./messages/en/local/github.json";
 import enLocalList from "./messages/en/local/list.json";
 import enLocalMachines from "./messages/en/local/machines.json";
 import enLocalMessage from "./messages/en/local/message.json";
+import enLocalMove from "./messages/en/local/move.json";
 import enLocalOutline from "./messages/en/local/outline.json";
 import enLocalPanel from "./messages/en/local/panel.json";
 import enLocalQueue from "./messages/en/local/queue.json";
@@ -47,6 +48,7 @@ import enScreensMe from "./messages/en/screens/me.json";
 import enScreensMission from "./messages/en/screens/mission.json";
 import enScreensProjectNew from "./messages/en/screens/project-new.json";
 import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
+import enScreensProjects from "./messages/en/screens/projects.json";
 import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json";
 import enScreensSecrets from "./messages/en/screens/secrets.json";
 import enScreensSetup from "./messages/en/screens/setup.json";
@@ -85,6 +87,7 @@ import jaLocalGithub from "./messages/ja/local/github.json";
 import jaLocalList from "./messages/ja/local/list.json";
 import jaLocalMachines from "./messages/ja/local/machines.json";
 import jaLocalMessage from "./messages/ja/local/message.json";
+import jaLocalMove from "./messages/ja/local/move.json";
 import jaLocalOutline from "./messages/ja/local/outline.json";
 import jaLocalPanel from "./messages/ja/local/panel.json";
 import jaLocalQueue from "./messages/ja/local/queue.json";
@@ -109,6 +112,7 @@ import jaScreensMe from "./messages/ja/screens/me.json";
 import jaScreensMission from "./messages/ja/screens/mission.json";
 import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
 import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
+import jaScreensProjects from "./messages/ja/screens/projects.json";
 import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json";
 import jaScreensSecrets from "./messages/ja/screens/secrets.json";
 import jaScreensSetup from "./messages/ja/screens/setup.json";
@@ -149,6 +153,7 @@ export const en = {
   ...enLocalList,
   ...enLocalMachines,
   ...enLocalMessage,
+  ...enLocalMove,
   ...enLocalOutline,
   ...enLocalPanel,
   ...enLocalQueue,
@@ -173,6 +178,7 @@ export const en = {
   ...enScreensMission,
   ...enScreensProjectNew,
   ...enScreensProjectSettings,
+  ...enScreensProjects,
   ...enScreensSecretTransfer,
   ...enScreensSecrets,
   ...enScreensSetup,
@@ -239,6 +245,7 @@ export const en = {
     ...enLocalList["local"],
     ...enLocalMachines["local"],
     ...enLocalMessage["local"],
+    ...enLocalMove["local"],
     ...enLocalOutline["local"],
     ...enLocalPanel["local"],
     ...enLocalQueue["local"],
@@ -265,6 +272,7 @@ export const en = {
     ...enScreensMission["screens"],
     ...enScreensProjectNew["screens"],
     ...enScreensProjectSettings["screens"],
+    ...enScreensProjects["screens"],
     ...enScreensSecretTransfer["screens"],
     ...enScreensSecrets["screens"],
     ...enScreensSetup["screens"],
@@ -309,6 +317,7 @@ export const ja = {
   ...jaLocalList,
   ...jaLocalMachines,
   ...jaLocalMessage,
+  ...jaLocalMove,
   ...jaLocalOutline,
   ...jaLocalPanel,
   ...jaLocalQueue,
@@ -333,6 +342,7 @@ export const ja = {
   ...jaScreensMission,
   ...jaScreensProjectNew,
   ...jaScreensProjectSettings,
+  ...jaScreensProjects,
   ...jaScreensSecretTransfer,
   ...jaScreensSecrets,
   ...jaScreensSetup,
@@ -399,6 +409,7 @@ export const ja = {
     ...jaLocalList["local"],
     ...jaLocalMachines["local"],
     ...jaLocalMessage["local"],
+    ...jaLocalMove["local"],
     ...jaLocalOutline["local"],
     ...jaLocalPanel["local"],
     ...jaLocalQueue["local"],
@@ -425,6 +436,7 @@ export const ja = {
     ...jaScreensMission["screens"],
     ...jaScreensProjectNew["screens"],
     ...jaScreensProjectSettings["screens"],
+    ...jaScreensProjects["screens"],
     ...jaScreensSecretTransfer["screens"],
     ...jaScreensSecrets["screens"],
     ...jaScreensSetup["screens"],

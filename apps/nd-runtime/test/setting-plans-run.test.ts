@@ -123,7 +123,7 @@ describe("runCommand: 設定の案", () => {
     h.server.fixed.set("setting_plans/create", { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } });
     h.start({ sessionDocker: docker });
     expect(await command("show")).toMatchObject({ code: 1, err: expect.stringContaining("400") });
-    await h.runFor(120_000);
+    await h.runFor(120_000, 10_000);
     expect(h.server.paths.filter((path) => path.endsWith("/setting_plans/create"))).toHaveLength(1);
   });
 

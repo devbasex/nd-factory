@@ -27,7 +27,7 @@ describe("要対応の数え方", () => {
     const updateOf = (available: string | null) => machine({ runtime_update: { available_version: available, supported: true, auto: true, state: failed } as Machine["runtime_update"] });
     expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf("0.5.0")] }).map((a) => a.item)).toEqual(["environment"]);
     expect(attentionOf({ teams: [{ team_id: "team_a" }], machines: [updateOf(null)] })).toEqual([]);
-    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, team: 1, ndf: 0, saas: 0 });
+    expect(attentionCounts([...list, ...machines])).toEqual({ me: 0, machines: 3, projects: 0, team: 1, ndf: 0, saas: 0 });
   });
 });
 

@@ -9,7 +9,7 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { createRelayQueue, NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { createRelayQueue, NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
@@ -198,9 +198,9 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、まだ結果の無い依頼。読めなければ空 */
-export async function readSecretPlanRequests(place: SessionPlace, signal?: AbortSignal): Promise<PlacedSecretPlan[]> {
-  return (await readRelayRequests(place, PLANS_DIR, requestFile, signal)).map((item) => ({ ...item, container_id: place.container_id }));
+/** 読んだもののうち、まだ結果の無い依頼 */
+export function secretPlanRequestsOf(reading: RelayReading): PlacedSecretPlan[] {
+  return relayRequestsOf(reading, PLANS_DIR, requestFile).map((item) => ({ ...item, container_id: reading.container_id }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */

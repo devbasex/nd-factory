@@ -1,0 +1,53 @@
+{
+  "local": {
+    "move": {
+      "pick": "再開する PC",
+      "source": "{{name}}（元の PC）",
+      "ready": "使えます",
+      "copied": "別の PC（{{names}}）でも再開できます。コピーは {{until}} まで残ります",
+      "carries": "会話・コミットしていない変更・途中の実行を引き継ぎます。依存パッケージはインストールし直します。",
+      "omitted": "引き継がないものが {{count}} 件あります",
+      "sent": "別の PC での再開を指示しました",
+      "cancelled": "別の PC での再開をキャンセルしました。元の PC で再開できます",
+      "moving": "{{name}} で再開しています",
+      "stage": {
+        "receive": "コピーを受け取っています",
+        "restore": "作業場所を戻しています",
+        "wake": "会話を起動しています"
+      },
+      "cancel": "キャンセル",
+      "failed": "{{name}} で再開できませんでした",
+      "kept": "元の PC の作業はそのまま残っています",
+      "retry": "もう一度試す",
+      "resumeSource": "元の PC で再開する",
+      "moved": "このセッションは {{name}} に移りました",
+      "open": "再開した PC の会話を開く",
+      "block": {
+        "moveUnsupported": "nd ランタイムが古く、別の PC のセッションを受け取れません",
+        "sessionsFull": "セッションの数が上限（64 個）に達しています",
+        "carryMissing": "再開用のコピーがまだ無いか、期限が切れています",
+        "carryNotForMachine": "再開用のコピーを開けません（停止した後に追加した PC など）"
+      },
+      "fix": {
+        "auth": "{{name}} を認証する",
+        "update": "{{name}} の nd ランタイムを更新する",
+        "team": "{{name}} の使用するチームを設定する"
+      },
+      "arrived": {
+        "title": "{{name}} で再開しました",
+        "left": "引き継がなかったもの {{count}} 件",
+        "receiving": "前の会話ログを受け取っています",
+        "close": "閉じる",
+        "reading": "引き継がなかったものを {{name}} から受け取っています",
+        "unreachable": "{{name}} がオフラインか応答しないため、名前と理由を表示できません",
+        "reason": {
+          "file_limit": "1 ファイルの上限（50 MB）を超えています",
+          "part_limit": "コピー全体の大きさの上限を超えています",
+          "count_limit": "ファイルの数の上限（30,000 個）を超えています",
+          "ignored": ".gitignore の対象です",
+          "unsupported": "引き継げない名前かリンクです"
+        }
+      }
+    }
+  }
+}

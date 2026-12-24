@@ -1,12 +1,12 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
-import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
+import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
 import { parseId, type Id } from "../ids.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
 import {
   isJwtShape,
   parseDelegationToken,
@@ -136,8 +136,11 @@ export type DelegationRecord = {
   readonly stored: StoredVersion;
 };
 
+// 秘密の部分の要約・期限・取り消しを持つ資格の行（委任とマシン）
+type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+
 // 手元のマシンの行の読んだ値（#7）
-export type MachineRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+export type MachineRecord = CredentialRecord;
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
 // Cognito の主体の対応の行の読んだ値（docs/nd-factory/detail/signin.md の「ログインの行」）。行は状態を持たず、行があることが結んでいることである。
@@ -230,6 +233,14 @@ function isExpired(iso: string, nowMs: number): boolean {
   return !Number.isFinite(at) || at <= nowMs;
 }
 
+// 読んだ資格の行の照らし。署名 → 取り消し → 期限の順に見て、外れればその内訳、通れば null（行が無いのは呼び手が signature にする）
+function credentialFault(secret: string, row: CredentialRecord, clock: Clock): Outcome | null {
+  if (!secretMatches(secret, row.secretSha256)) return unauthorized("signature");
+  if (row.revokedAt !== null) return unauthorized("revoked");
+  if (isExpired(row.expiresAt, clock.epochMs())) return unauthorized("expired");
+  return null;
+}
+
 // 結ぶための照らし: 新しいサインインであることと、IdP の主体のサーバーの側での取得（検証した username で利用者プールを引き、
 // 利用者があり sub が token と同じこと）。外れは unauthorized（利用者が無いか別の sub が返るのは、外したログインの古い token に当たる）。
 // 表示の名前（accountLabel）は属性 email を前後の空白を除いて小文字へそろえた値で、無いか空なら null（ここでは断らない。sessions.create は結べる）。
@@ -315,10 +326,9 @@ async function delegation(token: string, deps: AuthDeps): Promise<Outcome> {
   if (parsed === null || userId === null || delegationId === null) return unauthorized("shape");
   // 委任の行と委任の使った時刻の行を強い整合で並べて読む
   const [row, used] = await Promise.all([deps.readers.delegation(userId, delegationId), deps.db.get("users", usedKeyOf(userId, delegationId), true)]);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  const now = deps.clock.epochMs();
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, now)) return unauthorized("expired");
+  if (row === null) return unauthorized("signature");
+  const fault = credentialFault(parsed.secret, row, deps.clock);
+  if (fault !== null) return fault;
   // 秘密・取り消し・期限を通した後、委任した人の今の席の照らしを通したときだけ使った時刻の行を書く（外れた要求では作らず書き換えない）
   await touch(userId, delegationId, row, used, deps);
   return ok({ kind: "delegation", userId, delegationId, scope: row.scope, clientName: row.clientName });
@@ -376,7 +386,7 @@ async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: Delegation
     const outcome = await writeAtomically(deps.db, [delegationUnchanged(userId, delegationId, row.stored), write], deps.log);
     if (!outcome.ok) warn({ result: "conflict" });
   } catch (error) {
-    warn({ error: error instanceof Error ? error.name : "unknown" });
+    warn({ error: errorNameOf(error) });
   }
 }
 
@@ -387,10 +397,8 @@ async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   const machineId = parsed === null ? null : parseId("mch", parsed.second);
   if (parsed === null || userId === null || machineId === null) return unauthorized("shape");
   const row = await deps.readers.machine(userId, machineId);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, deps.clock.epochMs())) return unauthorized("expired");
-  return ok({ kind: "machine", userId, machineId });
+  if (row === null) return unauthorized("signature");
+  return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "machine", userId, machineId });
 }
 
 function github(req: InboundRequest, deps: AuthDeps): Outcome {
@@ -405,13 +413,13 @@ async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
   if (token === null || token.length === 0) return unauthorized("shape");
   switch (req.endpoint) {
     case "user":
-      if (token.startsWith("ndfd_")) return delegation(token, deps);
+      if (token.startsWith(DELEGATION_TOKEN_PREFIX)) return delegation(token, deps);
       return isJwtShape(token) ? human(token, req.operation, deps) : unauthorized("shape");
     case "mcp":
       // MCP は委任の token だけ。人の JWT は断る
-      return token.startsWith("ndfd_") ? delegation(token, deps) : unauthorized("endpoint");
+      return token.startsWith(DELEGATION_TOKEN_PREFIX) ? delegation(token, deps) : unauthorized("endpoint");
     case "machine":
-      return token.startsWith("ndfm_") ? machine(token, deps) : unauthorized("endpoint");
+      return token.startsWith(MACHINE_TOKEN_PREFIX) ? machine(token, deps) : unauthorized("endpoint");
   }
 }
 
@@ -421,7 +429,7 @@ export async function authenticate(req: InboundRequest, deps: AuthDeps): Promise
     outcome = await decide(req, deps);
   } catch (error) {
     // 読み手が表に届かない
-    outcome = { ok: false, reason: "unavailable", cause: error instanceof Error ? error.name : "unknown" };
+    outcome = { ok: false, reason: "unavailable", cause: errorNameOf(error) };
   }
   // token・要約値・秘密の部分・JWT の項目は出さない。unauthorized の内訳はログにだけ出す
   // 受け口はログの文脈の必須の endpoint が持つ（項目に重ねて書くと field.endpoint に避けられる）

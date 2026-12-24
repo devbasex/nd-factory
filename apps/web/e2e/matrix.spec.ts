@@ -24,7 +24,7 @@ type Expectation = {
 };
 
 // 設計の「オンラインの空と見つからないの出し方」の表のルートの種類
-// feed は、枠のセッションの一覧を使う R2・R18・R23・R25。一覧に「見つからない」は無いので、読めなかったときの表示になる
+// feed は、枠のセッションの一覧を使う R2・R18・R23・R25 と、枠のプロジェクトとチームの一覧を使う R27。一覧に「見つからない」は無いので、読めなかったときの表示になる
 type ReadKind = "none" | "list" | "target" | "setting" | "feed";
 
 const READ_KIND: Record<RouteId, ReadKind> = {
@@ -48,6 +48,9 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R25: "feed",
   // 開いて最初に出す項目（フィーチャートグル）の一覧
   R26: "list",
+  // 枠が読んだプロジェクトとチームを並べる
+  R27: "feed",
+  R28: "target",
 };
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };

@@ -2316,7 +2316,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
     const sent = () => server.heartbeats.filter((beat) => beat.queues !== undefined).length;
     await h.runUntil(() => sent() === 1);
-    await h.runFor(180_000);
+    await h.runFor(180_000, 10_000);
     expect(sent()).toBe(1);
     server.sessionInstructions = [instruction({ generation: 2 })];
     await h.runUntil(() => sent() === 2);
@@ -2461,7 +2461,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.sessionInstructions = [instruction({ generation: 2, kind: "stop" })];
     const before = server.paths.length;
     // 間隔が上限の 60 秒に達した後も、何度も送り直すだけの長さ
-    await h.runFor(600_000);
+    await h.runFor(600_000, 10_000);
     expect(server.paths.length).toBeGreaterThan(before);
     expect(server.paths.slice(before)).not.toContain("/v1/machine/session_instructions/list");
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);

@@ -6,7 +6,7 @@ import { githubSettingsPath } from "../app/github-flow.ts";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
-import { documentsPath } from "../routes/route-table.ts";
+import { documentsPath, type ProjectPaths } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -33,7 +33,7 @@ import { PrivateRepositoryChoice } from "./shared/private-repository.tsx";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトの設定。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・クラウドの連携・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
+// プロジェクトの設定（R28 と、設定の「チーム」（R9）のプロジェクトの項目）。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・クラウドの連携・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
@@ -100,7 +100,7 @@ type RepositoriesProps = {
   repositories: readonly Repository[];
   owner: boolean;
   action: SettingsAction;
-  client: RouteClient<"R9">;
+  client: RouteClient<"R28">;
   io: ScreenIo;
   returnTo: string;
 };
@@ -188,7 +188,7 @@ function AddRepository({
 }: Omit<RepositoriesProps, "repositories" | "owner"> & { registered: readonly Repository[] }) {
   const { t } = useI18n();
   const online = io.online();
-  const spec = useMemo(() => installationsSpec(project.team_id, returnTo), [project.team_id, returnTo]);
+  const spec = useMemo(() => installationsSpec<"R28">(project.team_id, returnTo), [project.team_id, returnTo]);
   const installations = useScreenRead(spec, client, io);
   const places = useDocumentPlaces(client, io, returnTo, action);
   const isPlace = (repository: string) => places.projectsOf(repository).length > 0;
@@ -307,7 +307,7 @@ function SharedDocumentsSection({ project, repositories, owner, action, client, 
 }
 
 // 移すかアーカイブすると失われる、このプロジェクトのシークレット
-type LostSecrets = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string };
+type LostSecrets = { client: RouteClient<"R28">; io: ScreenIo; returnTo: string };
 const lostSecrets = (project: Project, read: LostSecrets) => <SecretNames {...read} target={{ op: "secrets.list", item: { holder: "project", project_id: project.project_id } }} lead="screens.projectSettings.lostSecrets" />;
 
 type AssignmentProps = {
@@ -484,17 +484,17 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
   );
 }
 
-export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreenProps<"R9">) {
+export function ProjectSettingsScreen({ client, io, frame, params, paths }: RouteScreenProps<"R28"> & { paths: ProjectPaths }) {
   const { t } = useI18n();
   const location = useLocation();
   const projectId = params["projectId"] ?? "";
-  // 開いた項目を指す戻り先。ほかの項目を開いても読み直さないよう、検索の値はこのプロジェクトの項目のものだけにする
-  const returnTo = `${location.pathname}?${new URLSearchParams({ item: "projects", project: projectId })}`;
+  // 戻り先。ほかの項目を開いても読み直さないよう、今の URL の検索の値は入れない
+  const returnTo = paths.settings(projectId);
   // プロジェクトを作るから確定して移ったときは「作りました」を出す
   const created = (location.state as { created?: unknown } | null)?.created === true;
 
   const spec = useMemo(
-    (): ReadSpec<"R9", Detail> => ({
+    (): ReadSpec<"R28", Detail> => ({
       reads: [
         { op: "projects.get", item: { project_id: projectId } },
         { op: "repositories.list", item: { project_id: projectId }, pages: "all" },
@@ -563,7 +563,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
 
   return (
     <>
-      <PaneHeading item="projects" list={t("settings.team.projects")}>
+      <PaneHeading to={paths.list} list={t("settings.team.projects")}>
         {project?.name ?? projectNameOf(frame, projectId)}
       </PaneHeading>
       {body}

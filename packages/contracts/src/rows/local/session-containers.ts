@@ -139,6 +139,9 @@ export const sessionContainerRow = overwriteRow(1, {
   moved_to: idOf("mch").optional(),
   // moved_from は、移した先の行が持つ、元の PC。会話の前の分は、この PC の行から読む
   moved_from: idOf("mch").optional(),
+  // carried は、移した先の行が持つ、受け取ったコピーの作った時刻と外した数。コピーの行は受け取り終えると消えるので、後から数を出すために写す。
+  // 後の分を足した数は、受け取り終えたときに書き直す
+  carried: z.strictObject({ created_at: utcDateTime, omitted: z.int().min(0) }).optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),

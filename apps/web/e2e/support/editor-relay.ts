@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
 import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
 import type { Page, WebSocketRoute } from "@playwright/test";
@@ -42,8 +43,8 @@ function answer(files: Map<string, string>, request: EditorFileRequest): EditorF
   }
 }
 
-/** relayUrl へ開く WebSocket を偽の中継で受ける */
-export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>): Promise<FakeWorkspace> {
+/** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え */
+export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" })): Promise<FakeWorkspace> {
   const workspace = new Map(Object.entries(files));
   const requests: EditorFileRequest[] = [];
   const watched = new Set<string>();
@@ -61,6 +62,9 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
     });
     void createRelayEndpoint("runtime", { send: (text) => socket.send(text) }, (items) => {
       for (const item of items) {
+        if (item.kind === RELAY_KINDS.carry && carryListRequest.safeParse(JSON.parse(new TextDecoder().decode(item.data))).success) {
+          endpoint?.send({ channel: item.channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(carry())) });
+        }
         if (item.kind !== RELAY_KINDS.files) continue;
         const request = editorFileRequest(JSON.parse(new TextDecoder().decode(item.data)));
         if (request === null) continue;

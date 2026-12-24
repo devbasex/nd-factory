@@ -1,6 +1,6 @@
 import { secretTransferPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { scanSecretCandidates } from "../../secret-scan.ts";
-import { createSecretPlanQueue, readSecretPlanRequests, writeSecretPlanOutcome } from "../../secret-transfer-plans.ts";
+import { createSecretPlanQueue, secretPlanRequestsOf, writeSecretPlanOutcome } from "../../secret-transfer-plans.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -36,6 +36,6 @@ export function createArea({ base: { io, log, signal }, link: { exchange, finish
   return {
     steps: { secret_plans: doSecretPlans },
     due: () => ({ secretPlansDue: secretPlans.next() !== null }),
-    readRequests: async (place) => secretPlans.add(await readSecretPlanRequests(place, signal)),
+    readRequests: async (reading) => secretPlans.add(secretPlanRequestsOf(reading)),
   };
 }
