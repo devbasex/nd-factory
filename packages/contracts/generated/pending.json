@@ -92,6 +92,26 @@
     "owner": "#1162"
   },
   {
+    "operation": "machine.session_carries.claim",
+    "owner": "#2256"
+  },
+  {
+    "operation": "machine.session_carries.create",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.complete",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.get",
+    "owner": "#2257"
+  },
+  {
+    "operation": "machine.session_carries.settle",
+    "owner": "#2257"
+  },
+  {
     "operation": "machine.consultation_diffs.create",
     "owner": "#819"
   },

@@ -3045,6 +3045,22 @@
       {
         "code": "runtime_outdated",
         "status": 409
+      },
+      {
+        "code": "session_containers_full",
+        "status": 409
+      },
+      {
+        "code": "carry_missing",
+        "status": 409
+      },
+      {
+        "code": "carry_not_for_machine",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
       }
     ],
 
@@ -5540,6 +5556,121 @@
     ],
 
     "machine.session_handoffs.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_carries.claim": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_carries.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_carries.complete": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_carries.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_carries.settle": [
       {
         "code": "item_invalid",
         "status": 400

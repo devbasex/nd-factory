@@ -280,7 +280,8 @@ test.describe("2 列の形", () => {
     await page.locator('.nd-side-approvals [data-section="waiting"] [data-row] a').first().click();
     await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "progress", "waiting"]]);
     await expect(tab(page, "waiting")).toHaveClass(/dv-active-tab/);
-    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "設定", exact: true }).click();
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
     await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "progress", "waiting", "settings"]]);
 
     // どちらの組の「⋯」にも、別のペインへ移す項目が無い
@@ -386,7 +387,8 @@ test.describe("パネルを動かす", () => {
     expect(Math.round(above.x + above.width)).toBe(1280);
 
     // 設定をサブペインへ動かすと、右に上から下まで出て、ターミナルペインはメインペインの下のまま
-    await page.locator('[data-activity-item="settings"]').click();
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"], ["progress"]]);
     await moveTo(page, "settings", "sub");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"], ["settings"]]);
@@ -463,7 +465,8 @@ test.describe("パネルを動かす", () => {
     await page.locator('.nd-panels .dv-sash[role="separator"]').first().focus();
     await page.keyboard.press("End");
     await expect.poll(async () => [(await boxOf(page, "chat")).width, (await boxOf(page, "progress")).width]).toEqual([464, 280]);
-    await page.locator('[data-activity-item="settings"]').click();
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
     await moveTo(page, "settings", "terminal");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["settings"], ["progress"]]);
     const boxes = [await boxOf(page, "session"), await boxOf(page, "chat"), await boxOf(page, "progress")];
@@ -503,6 +506,22 @@ test.describe("パネルを動かす", () => {
     // Home で、左の組をいちばん狭く（サイドバーの下限）する
     await page.keyboard.press("Home");
     await expect.poll(() => widthOf(page, "session")).toBe(200);
+  });
+
+  test("低い窓でターミナルペインの「⋯」を開くと、メニューは下端の状態の行の手前に出る（#2221）", async ({ page }) => {
+    await openConversation(page);
+    const content = group(page, "chat").locator(".dv-content-container");
+    const box = (await content.boundingBox())!;
+    await tab(page, "progress").dragTo(content, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+    await expect.poll(async () => (await group(page, "progress").boundingBox())!.y).toBeGreaterThan(box.y + 100);
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeLessThan(400);
+    await menuOf(page, "progress").click();
+    const menu = (await group(page, "progress").locator(".nd-layout-menu > .nd-menu-panel").boundingBox())!;
+    const bar = (await page.locator(".nd-bar").boundingBox())!;
+    expect(menu.y + menu.height).toBeGreaterThan(bar.y + 8);
+    const front = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest(".nd-layout-menu, .nd-bar")?.className, [menu.x + 16, bar.y + 4]);
+    expect(front).toContain("nd-layout-menu");
   });
 
   test("最大化して戻す・閉じる・初めの配置に戻す", async ({ page }) => {

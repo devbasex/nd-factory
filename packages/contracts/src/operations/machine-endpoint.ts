@@ -98,6 +98,7 @@ import {
   githubRepositoryId,
   githubRequestRow,
   githubSendProblem,
+  SESSION_CARRY_RECIPIENTS_MAX,
   secretTransferResult,
   machineStopMark,
   machineStopOrder,
@@ -108,10 +109,12 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { SETTINGS_BACKUP_PATHS } from "../settings-backup.ts";
+import { CARRY_LIMITS, CARRY_PARTS, type CarryPart } from "../session-carry.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { colorTheme, commitSha, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../values.ts";
@@ -140,6 +143,8 @@ const { self: selfTalk } = ownedBy("#1458");
 const { self: selfGithub } = ownedBy("#1597");
 const { self: selfMessage } = ownedBy("#1983");
 const { self: selfBackup } = ownedBy("#2119");
+const { self: selfCarry } = ownedBy("#2256");
+const { self: selfCopy } = ownedBy("#2257");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -168,6 +173,13 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
+  // 起こす直前に、このマシンで動かしてよいかを確かめる。別の PC から移す準備の途中なら、同じトランザクションで元の PC の行を移動済みにする
+  selfCarry("machine", "machine.session_carries.claim", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // 再開用のコピーの送り先を渡す・置き終えたことを受ける・受け取り先を渡す・受け取り終えたら消す。どのセッションの分かだけを残し、署名した URL は残さない
+  selfCopy("machine", "machine.session_carries.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  selfCopy("machine", "machine.session_carries.complete", "write", { auditKeys: ["machine_id", "session_id"] }),
+  selfCopy("machine", "machine.session_carries.get", "write", { auditKeys: ["machine_id", "session_id"] }),
+  selfCopy("machine", "machine.session_carries.settle", "write", { auditKeys: ["machine_id", "session_id"] }),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
@@ -566,10 +578,11 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // handoffs は、引継ぎ文書を受け取って置ける nd ランタイムだけが付ける。付けない前の版には handoff を載せない
 // languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
+// browsers は、手元の Chrome への接続の中継へつなげる nd ランタイムだけが付ける。付けない前の版には browsers を載せない
 // materials は、相談の材料の写しを作れる nd ランタイムだけが付ける。付けない前の版には materials を載せない
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
 // forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
-export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), handovers: z.literal(true).optional() });
+export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
@@ -593,8 +606,21 @@ export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses")
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
-// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors は、要求に editors を付けた nd ランタイムにだけ載せる
-export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
+// ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----
+
+// セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジンだけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
+// つないだ後にオリジンを足すときも、同じ操作で足す分だけを頼む
+export const BROWSER_PURPOSE_MAX = 200;
+export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: z.string().trim().min(1).max(BROWSER_PURPOSE_MAX), origins: localBrowserOrigins.min(1) });
+export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
+export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
+// 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
+export const browserConnectionInstruction = z.strictObject({ session_id: idOf("ses"), connection_id: idOf("bcn"), relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
+export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;
+// 1 回の応答で渡す接続の数の上限
+export const BROWSER_CONNECTIONS_MAX = 16;
+// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
+export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
@@ -618,6 +644,53 @@ export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
 // closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
 export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// Claude Code を起こす直前の確かめ（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。closed は、今の世代の始める指示でないか、移すのを取りやめたもの。
+// closed か、答えが届かなければ起こさない。このマシンに無いセッションは 404 not_found
+export const sessionCarryClaimRequest = z.strictObject(containerIdent);
+export const sessionCarryClaimResponse = z.strictObject({ result: z.enum(["granted", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
+// ---- 再開用のコピーの受け渡し（#2257。docs/nd-factory/session-move.md の「コピーの受け渡し」） ----
+// 送り先と受け取り先は、期限のある署名した URL で渡す。URL はログと操作の記録に書かない
+
+// 暗号文は、圧縮した中身より宛先と区切りごとの印の分だけ大きい。その分を上限に足す
+const CARRY_SEAL_BYTES = 1_000_000;
+const carryPart = <const P extends CarryPart>(part: P) => ({
+  ...containerIdent,
+  part: z.literal(part),
+  // 一覧の created_at と同じ値。世代と合わせて、コピー 1 つを見分ける
+  created_at: utcDateTime,
+  // 暗号文の大きさ。送り先は、ちょうどこの大きさだけを受ける
+  bytes: z.int().min(1).max(CARRY_LIMITS.partBytes[part] + CARRY_SEAL_BYTES),
+  // この分の一覧の omitted の数
+  omitted: z.int().min(0),
+});
+// create（送り先を受け取る）と complete（置き終えた）は同じ中身を送る。最初の分を置き終えてから、後の分を送る。
+// recipients はコピーを開ける、持ち主のほかの所有PC。ほかの人の PC か、無い PC があれば 404 not_found
+export const sessionCarryPartRequest = z.discriminatedUnion("part", [
+  z.strictObject({ ...carryPart("first"), recipients: z.array(idOf("mch")).min(1).max(SESSION_CARRY_RECIPIENTS_MAX) }),
+  z.strictObject(carryPart("rest")),
+]);
+export type SessionCarryPartRequest = z.infer<typeof sessionCarryPartRequest>;
+// closed は、停止中でなくなったか、古いか、もう置き終えたコピー。送らない
+export const sessionCarryCreateResponse = z.discriminatedUnion("result", [
+  // url へ、fields をこの順に載せた multipart/form-data の POST で送る。最後の欄 file に暗号文を入れる
+  z.strictObject({ result: z.literal("ready"), url: z.url({ protocol: /^https$/ }), fields: z.array(z.strictObject({ name: z.string().min(1), value: z.string() })), expires_at: utcDateTime, request_interval_seconds: requestIntervalSeconds }),
+  z.strictObject({ result: z.literal("closed"), request_interval_seconds: requestIntervalSeconds }),
+]);
+// closed は、送る間に停止中でなくなったなど、受けないコピー。置いた暗号文はサーバーが消す
+export const sessionCarryCompleteResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+// 移す先の PC が、自分の行の世代で求める
+export const sessionCarryGetRequest = z.strictObject({ ...containerIdent, part: z.enum(CARRY_PARTS) });
+export const sessionCarryGetResponse = z.discriminatedUnion("result", [
+  // machine_id（元の PC）・generation・created_at は、一覧の同じ名前の項目と照らす
+  z.strictObject({ result: z.literal("ready"), url: z.url({ protocol: /^https$/ }), bytes: z.int().min(1), machine_id: idOf("mch"), generation: z.int().min(1), created_at: utcDateTime, expires_at: utcDateTime, request_interval_seconds: requestIntervalSeconds }),
+  // waiting は、元の PC が後の分をまだ置き終えていない
+  z.strictObject({ result: z.enum(["waiting", "closed"]), request_interval_seconds: requestIntervalSeconds }),
+]);
+// 移す先の PC が、後の分まで受け取り終えた。サーバーはコピーの行と置き場の中身を消す。closed は、移す先でないか、後の分がまだ届いていない
+export const sessionCarrySettleRequest = z.strictObject(containerIdent);
+export const sessionCarrySettleResponse = z.strictObject({ result: z.enum(["settled", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 // 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
 export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });

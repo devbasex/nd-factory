@@ -146,6 +146,9 @@ const sessionImage = z.strictObject({
   repository: z.string().regex(ECR_PUBLIC_REPOSITORY_SHAPE, "public.ecr.aws/<登録の別名>/<名前> の形にする"),
 });
 
+// Docker Hub の認証情報を入れた Secrets Manager の秘密の名前。CodeBuild の環境変数が : で区切るので、ARN は受けない
+const SECRET_NAME_SHAPE = /^[A-Za-z0-9/_+=.@-]{1,512}$/;
+
 const checkRole = z.strictObject({
   issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
   subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
@@ -186,6 +189,8 @@ export const settingsSchema = z.strictObject({
       check_role: checkRole.optional(),
       // 無ければセッションのイメージを置かず、PC が組み立てる
       session_image: sessionImage.optional(),
+      // 無ければ Docker Hub を認証なしで読む。秘密は username と token の 2 つの値を JSON で持つ
+      dockerhub_secret: z.string().regex(SECRET_NAME_SHAPE, "Secrets Manager の秘密の名前（英数字と / _ + = . @ - で 512 文字まで。ARN でない）にする").optional(),
       // 配布キーの世代。無ければ 1。上げると次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える（docs/operations/pipeline-approval.md の「配布キーを替える手順と戻し方」）
       distribution_key_generation: z.number().int("整数にする").min(1, "1 以上にする").optional(),
     })

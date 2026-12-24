@@ -1,3 +1,4 @@
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { ORIGIN_MOVED_QUERY } from "@nd-factory/contracts/web-config";
 
 // 最後の / より後ろに . が無い path を、フロントの入口に替えて返す文。2 つの関数のコードで同じにする
@@ -48,3 +49,11 @@ function handler(event) {
 ${TO_INDEX}}
 `;
 }
+
+// フロントの配信の既定の振る舞いに viewer response で結ぶ CloudFront Function のコード。応答に nd-factory の印のヘッダーを足す
+export const WEB_MARK_CODE = `function handler(event) {
+  var response = event.response;
+  response.headers[${JSON.stringify(ND_FACTORY_APP_HEADER)}] = { value: ${JSON.stringify(ND_FACTORY_APP_VALUE)} };
+  return response;
+}
+`;

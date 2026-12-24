@@ -130,7 +130,7 @@ export const queueTalk = z.strictObject({
 });
 export type QueueTalk = z.infer<typeof queueTalk>;
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
-// title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
+// title は、nd ランタイムが計画にあった間に覚えたか、GitHub から読んだ題で、読めなければ null。前の nd ランタイムは送らない。API は、題の無い値を受けたら前に届いた題を引き継ぐ
 export const queueRun = z.strictObject({
   repo: queueRepo,
   // リポジトリの GitHub の owner/name（queueItem の github と同じ）

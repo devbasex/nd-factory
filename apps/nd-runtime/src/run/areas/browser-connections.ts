@@ -1,0 +1,44 @@
+import { browserConnectionsCreateResponse } from "@nd-factory/contracts/machine-endpoint";
+import { type BrowserConnectionAsk, type BrowserConnectionOutcome, readBrowserConnectionAsks, writeBrowserConnectionOutcome } from "../../nd-browser.ts";
+import { createWithdrawableQueue } from "../../session-messages.ts";
+import type { RunArea } from "../area.ts";
+import type { RunContext } from "../context.ts";
+import type { SendFailure, Step } from "../link.ts";
+
+/** API がこの操作をまだ持たないか、フィーチャートグルが Off（`feature_disabled`）。どちらも 404 で返る */
+const NOT_OFFERED = 404;
+
+/** セッションの中の `nd-browser connect` の頼み（detail/nd-browser.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
+export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
+  const asks = createWithdrawableQueue<BrowserConnectionAsk>();
+
+  /** 結果をコンテナへ書き戻す。目的とオリジンは記録に書かない */
+  const settle = async (item: BrowserConnectionAsk, outcome: BrowserConnectionOutcome): Promise<void> => {
+    const place = (await sessions.places()).find((p) => p.container_id === item.session_id);
+    if (place !== undefined) await writeBrowserConnectionOutcome(place, item.request_id, outcome, signal);
+    asks.settle(item);
+    log("browser_connection_asked", { session_id: item.session_id, result: outcome.result });
+  };
+  const refusalOf = (failed: SendFailure): BrowserConnectionOutcome | null =>
+    failed.kind !== "rejected" ? null : failed.status === NOT_OFFERED ? { result: "unavailable" } : { result: "failed", status: failed.status };
+
+  const doBrowserConnections = async (): Promise<Step> => {
+    const item = asks.next();
+    if (item === null) return {};
+    const generation = sessions.generations.of(item.session_id);
+    if (generation === null) {
+      await settle(item, { result: "restart" });
+      return {};
+    }
+    const { data, failed } = await exchange("browser_connections", "browser_connections/create", { session_id: item.session_id, generation, purpose: item.purpose, origins: item.origins }, browserConnectionsCreateResponse);
+    const outcome = data !== null ? ({ result: "asked", connection_id: data.connection_id } as const) : refusalOf(failed);
+    if (outcome !== null) await settle(item, outcome);
+    // 使えないと分かった答えは失敗に数えず、次の頼みを待たせない
+    return await finish(outcome?.result === "unavailable" ? null : failed);
+  };
+  return {
+    steps: { browser_connections: doBrowserConnections },
+    due: () => ({ browserConnectionsDue: asks.next() !== null }),
+    readRequests: async (place) => asks.replace(place.container_id, await readBrowserConnectionAsks(place, signal)),
+  };
+}

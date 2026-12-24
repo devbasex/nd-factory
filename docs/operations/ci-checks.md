@@ -180,8 +180,9 @@ ref: refs/heads/main
 | `ref-check`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行（main への push では動かない） | `REF_CHECK_TERMS`（Actions の秘密。Dependabot の Pull Request では Dependabot の秘密） | 誰でも（公開の記録） |
 | `leak-check`（`ci.yml`） | Pull Request だけ | 受けない。既定の規則と `.gitleaks.toml` だけで、今の木と分岐点から head までを探す | 誰でも（公開の記録。必須のチェック） |
 | `leak-check-push`（`leak-check-push.yml`） | main への push ごと（push では全体の `ci` が動かないので、`ci.yml` と別のワークフローにしてある） | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
+| `synth`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行 | `DOCKERHUB_USERNAME` と `DOCKERHUB_TOKEN`（Actions の秘密。`npm run build:web` を打つ 2 つの手順だけが受ける）。渡らない実行では認証なしで読む | 誰でも（公開の記録）。名前と token は出さない |
 
-- Pull Request を誰が作ったか（fork・同じリポジトリのブランチ・Dependabot）で、どの検査の振る舞いも変わらない。起動した人で分ける条件は置かない（CI の定義のテストが落とす）
+- Pull Request を誰が作ったか（fork・同じリポジトリのブランチ・Dependabot）で、検査の中身は変わらない（`synth` が Docker Hub を読むときの認証の有無だけは、秘密が渡るかで変わる）。起動した人で分ける条件は置かない（CI の定義のテストが落とす）
 - 実際の値の探しは、`main` へのマージの条件にしない。マージの後の `leak-check-push` が成功していないコミットは、リリースしない（[リリースの承認と作り方](pipeline-approval.md#リリースの承認と作り方)）
 
 ### 残る経路と持ち主が見張る点
@@ -211,12 +212,37 @@ ref: refs/heads/main
 | 公開のリポジトリの環境 `leak-scan` か公開のリポジトリ | `LEAK_CHECK_REQUIRE_PATTERN` | 変数 | `1` にすると、秘密が空の `leak-check-push` が落ちる。`1` にする時機は「導入の順序」の手順 4 |
 | 公開のリポジトリ | `REF_CHECK_TERMS` | Actions の秘密と Dependabot の秘密の 2 か所 | 照合の語（今のまま） |
 | 公開のリポジトリ | `REF_CHECK_REQUIRE_TERMS` | Actions の変数 | 今のまま |
+| 公開のリポジトリ | `DOCKERHUB_USERNAME`・`DOCKERHUB_TOKEN` | Actions の秘密 | Docker Hub の利用者の名前と、Personal access token（下の「[Docker Hub の認証情報](#docker-hub-の認証情報)」） |
 
 検査用の GitHub App は、持ち主が作る。権限は公開のリポジトリの Commit statuses の書き込みと、Pull requests・Contents の読み取りだけにし、入れる先は公開のリポジトリだけにする。Webhook は使わない。
 
 - 公開のリポジトリの Actions の秘密には `LEAK_CHECK_PATTERN` を置かない。登録していれば消す（`pull_request` の実行の Pull Request のコードから読めるため）
 - **Dependabot の Pull Request で要る操作は無い。** Pull Request の側の `leak-check` は秘密を受けないので、Dependabot の Pull Request でも秘密の欠けで落ちない。**Dependabot の秘密には `LEAK_CHECK_PATTERN` を登録しない**（Dependabot が起動した実行で、Pull Request のコードと更新した依存から読めるため）
 - 環境 `leak-scan` を使えるのは main への push の `leak-check-push` だけである。Pull Request の側の実行はマージの参照（`refs/pull/<番号>/merge`）で動くので、ワークフローを書き換えて環境を指しても秘密を受けられない
+
+## Docker Hub の認証情報
+
+`synth` は、nd ランタイムを束ねるときに、公式の Node.js のイメージの要約値を Docker Hub から読む。認証なしの読み取りは IP ごとに数えられ、GitHub Actions の実行機の IP はほかの利用者も使うので、変更と関わりなく 429 で断られることがある。秘密を登録すると、登録した利用者の回数で数えられる。登録しなくても、CI は認証なしで読んで動く。
+
+### 作り方
+
+1. [Docker Hub](https://app.docker.com/) にサインインし、Account settings → Personal access tokens → Generate new token を開く
+2. 権限（Access permissions）を「Public Repo Read-only」だけにし、期限（Expiration date）を決めて作る。パスワードは使わない。token は作ったときに 1 度だけ出る
+3. このリポジトリの Settings → Secrets and variables → Actions → New repository secret で、`DOCKERHUB_USERNAME` に Docker Hub の利用者の名前を、`DOCKERHUB_TOKEN` に token を登録する。片方だけでは使われず、認証なしで読む
+
+Dependabot の秘密には登録しない。フォークと Dependabot の Pull Request には渡らず、認証なしで読む。
+
+同じリポジトリの枝からの Pull Request では、そのコードと依存がこの token を読める。漏れても公開のイメージを読む回数を使われるだけで済むよう、権限を広げない。
+
+### 替え方
+
+期限が切れるか取り消された token では、`synth` が 401 と秘密の名前を出して止まる（読み直さない）。次の順で替える。
+
+1. 上の手順で新しい token を作り、`DOCKERHUB_TOKEN` を更新する（Settings → Secrets and variables → Actions の鉛筆の印）
+2. Actions の `ci` を手で起動し（Run workflow）、`synth` が通ることを見る
+3. Docker Hub の Personal access tokens で、古い token を消す
+
+漏れたときは、先に古い token を消す。急いで CI を通すときは、秘密を 2 つとも消せば認証なしで読む。
 
 ## 文書を公開する GitHub Pages の設定
 

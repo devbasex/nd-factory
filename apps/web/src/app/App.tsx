@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
+import { matchPath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -40,7 +40,7 @@ import { showTheme } from "../ui/color-theme.ts";
 import { urlTextOf } from "../screens/documents/document-url.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
-import { ActivityBar } from "../screens/frame/activity-bar.tsx";
+import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
@@ -48,6 +48,7 @@ import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
+import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { type Place, usePlace } from "../screens/shared/place.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
@@ -68,6 +69,8 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
+import { createSystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
+import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
@@ -462,6 +465,9 @@ function AdminRoute(p: ScreenProps) {
 }
 const AdminRouted = routed("R26", AdminScreen);
 
+// 会話を開いた PC。ページを移っても、その PC のシステムメッセージを出したままにする
+const WatchedContext = createContext<WatchedMachines>(new Map());
+
 // SaaS オーナーから自分を外したか。外した直後の移り先を決める
 const SaasLeftContext = createContext<{ left: boolean }>({ left: false });
 
@@ -656,13 +662,13 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const { search, state: visit } = useLocation();
-  const navigate = useNavigate();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED_MEDIA);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
+  const watched = useContext(WatchedContext);
   const deviceOpening = useContext(DeviceOpeningContext);
   const io = useScreenIo(deps, state);
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
@@ -670,7 +676,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   // 保留の件の確かめ直しが、記録の操作のルートのクライアントを作る送信の口
   const [bannerSend] = useState(() => deps.sender(state.api));
-  // ストレージの通知の帯は、所有PC と同じ確認の操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
+  // ストレージの通知の帯と PC のシステムメッセージは、所有PC と同じ操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
   const [storageClient] = useState(() => routeClientOf("R19", deps.sender(state.api)));
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
@@ -724,13 +730,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     choice.setTeam(next);
     setPicked((before) => ({ teamId: next, count: (before?.count ?? 0) + 1 }));
   };
-  // 設定のパネルを開いていれば、開いていた項目のままそのタブへ移る
-  const openSettings = () => {
-    if (paneled && panels.settings !== null) panels.onFocus("settings");
-    else void navigate(routePath("R14"));
-  };
   const header: HeaderTeam = { selected: teamId, picked, select: choice.setTeam };
-  const account = (
+  const account = (stop?: BarStop) => (
     <AccountMenu
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
@@ -738,7 +739,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       projects={source.projects}
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
-      place={paned ? "side" : "header"}
+      focusSettings={paneled && panels.settings !== null ? () => panels.onFocus("settings") : null}
+      stop={stop}
     />
   );
   return (
@@ -749,7 +751,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
       sidePane={choice.side}
-      activity={paned ? <ActivityBar side={choice.side} onSettings={openSettings} feed={feed} teamId={teamId} owned={owned} /> : null}
+      activity={paned ? <ActivityBar side={choice.side} account={account} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
         <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
@@ -769,8 +771,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       waiting={<WaitingLink items={feed.bell} side={paned ? choice.side : null} />}
-      // 同じメニューの入口は 1 か所だけに出す。サイドバーを並べない幅では、一覧の末尾でなくヘッダーに置く
-      account={paned ? null : account}
+      // 同じメニューの入口は 1 か所だけに出す。アクティビティバーを出さない幅では、ヘッダーに置く
+      account={paned ? null : account()}
       side={
         // パネルの配置では、文書の一覧は文書のパネルに出すので、左の列はセッションの一覧のまま
         route.id === "R22" && !paneled ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
@@ -781,7 +783,6 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           onMode={choice.setMode}
           owned={owned}
           setup={<SetupEntry />}
-          account={paned ? account : null}
         />
       }
       bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />}
@@ -820,6 +821,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     >
       {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
+    <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
+    <ToastStack />
     </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
@@ -889,6 +892,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
   const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
   const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
+  const [systemMessages] = useState(() => createSystemMessages());
+  const [watched, setWatched] = useState<WatchedMachines>(new Map());
+  const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
@@ -947,7 +953,13 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                             <FeatureFlagsContext value={flags}>
                               <SaasAdminContext value={saasAdmin}>
                                 <SaasLeftContext value={saasLeft}>
-                                  <RouterProvider router={router} />
+                                  <SystemMessagesContext value={systemMessages}>
+                                    <WatchMachineContext value={watch}>
+                                      <WatchedContext value={watched}>
+                                        <RouterProvider router={router} />
+                                      </WatchedContext>
+                                    </WatchMachineContext>
+                                  </SystemMessagesContext>
                                 </SaasLeftContext>
                               </SaasAdminContext>
                             </FeatureFlagsContext>

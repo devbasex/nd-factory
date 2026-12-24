@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { commitVersions } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
+import pRetry from "p-retry";
 import { NODE_DIST_ORIGIN, NODE_PLATFORMS, type NodeDist, nodeArchiveName } from "../src/bundled-node.ts";
 import { readAreaNames } from "../src/run/area-files.ts";
 import { contentTag, parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
@@ -30,7 +31,7 @@ const nodeVersionAt = async (repo: string): Promise<string> => (await readFile(j
  * 同梱する Node.js の版と、OS と CPU ごとの配布物の SHA-256 を、公式の SHASUMS256.txt から読む。
  * 足りない組があれば、配れない配布物を作らないよう止める
  */
-export async function nodeDistOf(version: string, doFetch: typeof fetch = fetch): Promise<NodeDist> {
+export async function nodeDistOf(version: string, doFetch: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env): Promise<NodeDist> {
   const url = `${NODE_DIST_ORIGIN}/v${version}/SHASUMS256.txt`;
   const response = await doFetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Node.js の SHASUMS256.txt を読めない（${response.status}）: ${url}`);
@@ -43,22 +44,45 @@ export async function nodeDistOf(version: string, doFetch: typeof fetch = fetch)
     if (sum === undefined) throw new Error(`Node.js ${version} の ${platform} の SHA-256 が SHASUMS256.txt に無い`);
     return [platform, sum];
   })) as NodeDist["sha256"];
-  return { version, sha256, image: await nodeImageOf(version, doFetch) };
+  return { version, sha256, image: await nodeImageOf(version, doFetch, env) };
 }
 
-/** 同じ版の公式のイメージ（nd ランタイムのコンテナ）を、Docker Hub が返す要約値で固定した名前。読めなければ、配れない配布物を作らないよう止める */
-async function nodeImageOf(version: string, doFetch: typeof fetch): Promise<string> {
+/** Docker Hub が読み取りを断った。`status` は応答の HTTP の状態 */
+class DockerHubError extends Error {
+  readonly status: number;
+  constructor(what: string, status: number, signedIn: boolean) {
+    super(`${what}（${status}）${signedIn && status === 401 ? "。秘密 DOCKERHUB_USERNAME と DOCKERHUB_TOKEN の値と期限を確かめる" : ""}`);
+    this.status = status;
+  }
+}
+
+/** 名前と token が両方あるときだけ、Docker Hub の読み取りの token を受ける要求に付ける認証。無ければ認証なしで読む */
+function dockerHubLogin(env: NodeJS.ProcessEnv): { authorization?: string } {
+  const { DOCKERHUB_USERNAME: username, DOCKERHUB_TOKEN: token } = env;
+  return username && token ? { authorization: `Basic ${Buffer.from(`${username}:${token}`).toString("base64")}` } : {};
+}
+
+/**
+ * 同じ版の公式のイメージ（nd ランタイムのコンテナ）を、Docker Hub が返す要約値で固定した名前。読めなければ、配れない配布物を作らないよう止める。
+ * 回数制限（429）と相手の障害（5xx）だけは、2・4・8 秒を空けて読み直す
+ */
+async function nodeImageOf(version: string, doFetch: typeof fetch, env: NodeJS.ProcessEnv): Promise<string> {
   const tag = `${version}-alpine`;
-  const signal = AbortSignal.timeout(60_000);
-  const granted = await doFetch("https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull", { signal });
-  if (!granted.ok) throw new Error(`Docker Hub の読み取りの token を受けられない（${granted.status}）`);
-  const { token } = (await granted.json()) as { token: string };
-  // OS と CPU ごとのイメージをまとめた一覧の要約値を読む
-  const accept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
-  const found = await doFetch(`https://registry-1.docker.io/v2/library/node/manifests/${tag}`, { method: "HEAD", headers: { authorization: `Bearer ${token}`, accept }, signal });
-  const digest = found.headers.get("docker-content-digest") ?? "";
-  if (!found.ok || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error(`node:${tag} の要約値を読めない（${found.status}）`);
-  return `node:${tag}@${digest}`;
+  const login = dockerHubLogin(env);
+  const signedIn = login.authorization !== undefined;
+  const read = async (): Promise<string> => {
+    const signal = AbortSignal.timeout(60_000);
+    const granted = await doFetch("https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull", { headers: { ...login }, signal });
+    if (!granted.ok) throw new DockerHubError("Docker Hub の読み取りの token を受けられない", granted.status, signedIn);
+    const { token } = (await granted.json()) as { token: string };
+    // OS と CPU ごとのイメージをまとめた一覧の要約値を読む
+    const accept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
+    const found = await doFetch(`https://registry-1.docker.io/v2/library/node/manifests/${tag}`, { method: "HEAD", headers: { authorization: `Bearer ${token}`, accept }, signal });
+    const digest = found.headers.get("docker-content-digest") ?? "";
+    if (!found.ok || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new DockerHubError(`node:${tag} の要約値を読めない`, found.status, signedIn);
+    return `node:${tag}@${digest}`;
+  };
+  return pRetry(read, { retries: 3, minTimeout: 2_000, factor: 2, shouldRetry: ({ error }) => error instanceof DockerHubError && (error.status === 429 || error.status >= 500) });
 }
 
 /** 登録のコマンドが取るスクリプト。ひな形に、同梱の Node.js の版と SHA-256 と、nd-runtime.mjs の SHA-256 を入れる */

@@ -5,6 +5,7 @@ import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場のポートへ渡す S3 のクライアントを作る（#1045。横断の部品に S3 の呼び出しは無い）
 import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
@@ -24,6 +25,7 @@ import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
 import { createImageStore } from "../modules/local/input-images.ts";
+import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
@@ -93,7 +95,8 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
   };
   return async (event, context) => {
     const response = await respond(event, context);
-    return serviceVersion === undefined ? response : { ...response, headers: { ...response.headers, [SERVICE_VERSION_HEADER]: serviceVersion } };
+    const marks = { [ND_FACTORY_APP_HEADER]: ND_FACTORY_APP_VALUE, ...(serviceVersion === undefined ? {} : { [SERVICE_VERSION_HEADER]: serviceVersion }) };
+    return { ...response, headers: { ...response.headers, ...marks } };
   };
 }
 
@@ -367,6 +370,12 @@ export function editorAccessOf(env: Readonly<Record<string, string | undefined>>
   return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl } };
 }
 
+// 再開用のコピーの置き場。バケットの環境変数が無い設置では持たず、送り先も受け取り先も渡さない。定期ジョブの関数も使う
+export function carryAccessOf(env: Readonly<Record<string, string | undefined>>, log: Logger): { carries?: CarryAccess } {
+  const bucket = env[API_ENV.sessionCarriesBucket];
+  return bucket === undefined || bucket === "" ? {} : { carries: { store: createCarryStore(awsClient(S3Client, "aws-control"), bucket), log } };
+}
+
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
 function declarationsOf(env: Readonly<Record<string, string | undefined>>): { declarations?: () => Promise<string> } {
   const bucket = env[API_ENV.responseChainBucket];
@@ -460,7 +469,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
   const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
-  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
+  const localDeps = { flags, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
   const notices = {
     flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),

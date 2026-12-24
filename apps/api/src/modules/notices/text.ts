@@ -16,7 +16,7 @@ export type Message = {
   readonly issues?: readonly number[] | undefined;
   // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
   readonly approval?: NoticeRow["approval"];
-  // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、詳しい内容を出す通知先でだけ載せる
+  // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、どの通知先でも載せる。仕事のリポジトリの依頼では持たない
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined };
   // 所有PC のストレージの通知の、文の材料（storage だけが持つ）
   readonly storage?: NoticeRow["storage"];
@@ -131,16 +131,16 @@ const SUBJECT_HEAD: Record<Language, { readonly approval: string; readonly quest
 };
 
 /**
- * Web Push の通知の題。依頼の通知は「承認: 依頼の題」の形にし、依頼の題は詳しい内容を出す通知先だけに載せる（ほかは何を承認するか）。
+ * Web Push の通知の題。依頼の通知は「承認: 依頼の題」の形にする。依頼の題を持たない通知（仕事のリポジトリの依頼など）は、何を承認するかを載せる。
  * ストレージの通知の題は PC の名前で、Slack にも付ける。依頼でない通知（試し・まとめた 1 通）はサービスの名前にする
  */
-export function pushTitle(message: Message, language: Language, to: Pick<DestinationRow, "show_details">): string {
+export function pushTitle(message: Message, language: Language): string {
   const { kind, approval } = message;
   if (message.storage !== undefined) return storageNoticeText(message.storage, language).title;
   if (kind !== "approval" && kind !== "question" && kind !== "verification") return "nd-factory";
   const heads = SUBJECT_HEAD[language];
   const head = kind === "approval" && approval !== undefined && APPROVAL_CATEGORIES[approval.gate] === null ? heads.question : heads[kind];
-  const subject = to.show_details === true ? oneLine(message.details?.subject ?? "", TITLE_MAX) : "";
+  const subject = oneLine(message.details?.subject ?? "", TITLE_MAX);
   const fallback = approval === undefined ? "nd-factory" : GATE[language][approval.gate](oneLine(approval.version ?? "", VERSION_MAX));
   return `${head}: ${subject === "" ? fallback : subject}`;
 }

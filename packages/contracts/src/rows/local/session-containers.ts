@@ -19,7 +19,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 
 // セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。フロントから始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
 // failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる。
-// moved は、別の PC で再開した後の元の PC の行（移動済み。docs/nd-factory/session-move.md）で、再開できない。まだどの処理も書かない（#2256 が書く）
+// moved は、別の PC で再開した後の元の PC の行（移動済み。docs/nd-factory/session-move.md）で、再開できない。移すのを取りやめた移す先の行も、この状態にする
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed", "moved"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
@@ -135,7 +135,7 @@ export const sessionContainerRow = overwriteRow(1, {
   // 別の PC で再開する（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。移していなければ、どれも無い。
   // moving_to は、停止中の元の行に付ける移す準備中の印で、移す先の PC を持つ。取りやめるか、準備に失敗するか、moved になったら消す
   moving_to: idOf("mch").optional(),
-  // moved_to は、移動済みの元の行が持つ、移した先の PC
+  // moved_to は、移動済みの行が持つ、今そのセッションの行がある PC（移した先か、取りやめた移す先なら元の PC）
   moved_to: idOf("mch").optional(),
   // moved_from は、移した先の行が持つ、元の PC。会話の前の分は、この PC の行から読む
   moved_from: idOf("mch").optional(),

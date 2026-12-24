@@ -56,13 +56,11 @@ export type SessionNavProps = {
   onMode: (mode: ListMode) => void;
   // 持ち主のチーム（新しいセッションのダイアログからプロジェクトを作成できる）
   owned: readonly { team_id: string }[];
-  // 左下のアカウント欄
-  account: ReactNode;
   // 一覧の上に出す「セットアップ」の残り。途中でなければ何も描かない
   setup?: ReactNode;
 };
 
-export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account, setup }: SessionNavProps) {
+export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, setup }: SessionNavProps) {
   const { t, now } = useI18n();
   const { isListed } = useContext(SessionMarksContext);
   const everything = sortSessions([...feed.rows, ...feed.withoutSession]);
@@ -73,43 +71,40 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
   const otherAttention = others.filter((row) => row.state === "attention").length;
   const unassigned = others.filter((row) => row.teamId === null).length;
   return (
-    <>
-      <nav className="nd-sessions" aria-label={t("local.list.title")}>
-        {setup}
-        <NewSession feed={feed} teamId={teamId} owned={owned} />
-        <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
-          {(["state", "machine"] as const).map((value) => (
-            <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>
-              {t(`local.list.mode.${value}`)}
-            </button>
-          ))}
+    <nav className="nd-sessions" aria-label={t("local.list.title")}>
+      {setup}
+      <NewSession feed={feed} teamId={teamId} owned={owned} />
+      <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
+        {(["state", "machine"] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>
+            {t(`local.list.mode.${value}`)}
+          </button>
+        ))}
+      </div>
+      {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
+      {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
+      {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
+      {mode === "state"
+        ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
+        : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
+      {pastTotal === 0 ? null : (
+        <Link className="nd-link-block" data-part="past-sessions" to={routePath("R25")}>
+          {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
+        </Link>
+      )}
+      {feed.kind === "ready" ? <PastEdge watch={feed.watchPast} /> : null}
+      {otherAttention === 0 && unassigned === 0 ? null : (
+        <div className="nd-sessions-others">
+          {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
+          {unassigned === 0 ? null : (
+            <p className="nd-note" data-part="unassigned">
+              {t("local.list.unassigned", { count: unassigned })}
+            </p>
+          )}
+          <Button onClick={onAllTeams}>{t("local.list.showAll")}</Button>
         </div>
-        {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
-        {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
-        {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
-        {mode === "state"
-          ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
-          : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
-        {pastTotal === 0 ? null : (
-          <Link className="nd-link-block" data-part="past-sessions" to={routePath("R25")}>
-            {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
-          </Link>
-        )}
-        {feed.kind === "ready" ? <PastEdge watch={feed.watchPast} /> : null}
-        {otherAttention === 0 && unassigned === 0 ? null : (
-          <div className="nd-sessions-others">
-            {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
-            {unassigned === 0 ? null : (
-              <p className="nd-note" data-part="unassigned">
-                {t("local.list.unassigned", { count: unassigned })}
-              </p>
-            )}
-            <Button onClick={onAllTeams}>{t("local.list.showAll")}</Button>
-          </div>
-        )}
-      </nav>
-      {account}
-    </>
+      )}
+    </nav>
   );
 }
 

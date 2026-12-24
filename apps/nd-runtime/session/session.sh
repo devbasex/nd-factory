@@ -1278,8 +1278,9 @@ EOF
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
   # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）と `nd-settings`（docs/nd-factory/detail/api.md の「設定の案」）と
-  # `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）も、同じ場所に同じ形で置く
-  for name in nd-approvals nd-secret-transfer nd-settings nd-storage nd-session-message; do
+  # `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）と
+  # `nd-browser`（docs/nd-factory/local-browser.md）も、同じ場所に同じ形で置く
+  for name in nd-approvals nd-secret-transfer nd-settings nd-storage nd-session-message nd-browser; do
     entry=${approvals%/*}/$name
     printf '#!/bin/sh\nexec bash "%s" runtime %s "$@"\n' "$0" "$name" > "$entry.new"
     chmod 755 "$entry.new" && mv -f "$entry.new" "$entry" || exit 1
@@ -1719,6 +1720,11 @@ editor-files)
 github-gate)
   mkdir -p "$work/.nd/run"
   run_runtime github-gate
+  ;;
+
+# 手元の Chrome へつなぐ CDP の口（docs/nd-factory/detail/nd-browser.md の「コンテナの中の口」）。nd ランタイムがつないだ接続 $2 ごとに docker exec -i で 1 本打つ。
+browser-port)
+  run_runtime browser-port "${2:?}"
   ;;
 
 # 一時のコンテナで、マシンの GitHub のログインを標準出力へ書く。nd ランタイムだけがパイプで受け、セッションのコンテナでは打たない

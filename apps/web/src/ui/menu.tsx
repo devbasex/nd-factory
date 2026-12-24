@@ -1,4 +1,4 @@
-import { type ComponentProps, type FocusEvent, type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ComponentProps, type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Icon } from "./button.tsx";
@@ -15,6 +15,10 @@ export type MenuProps = {
   description?: string | undefined;
   // ボタンの data-nav（ヘッダーの場所の印）
   nav?: string;
+  // ボタンに足す属性（ツールチップと、アクティビティバーの中での止まり方）
+  button?: Pick<ComponentProps<"button">, "title" | "tabIndex" | "onFocus"> & { "data-activity-item"?: string };
+  // 外側を押したら閉じるか。操作できる所を押したときのほかは、ボタンへフォーカスを戻す
+  closeOutside?: boolean;
   // 開いて描き始めるか（URL で開くよう指したとき）
   defaultOpen?: boolean;
   // 開いた中身。close は、選んだ後に閉じてボタンへフォーカスを戻す
@@ -23,6 +27,9 @@ export type MenuProps = {
 
 // 矢印キーで移れる項目（MenuItem・MenuCopy・MenuToggle）の印
 const ITEM = "[data-menu-item]";
+
+// 押すと自分でフォーカスか操作を受ける所。本文（main の tabindex="-1"）は含めない
+const OPERABLE = 'a[href], button, input, select, textarea, label, summary, [contenteditable], [draggable="true"], [tabindex]:not([tabindex="-1"])';
 
 // キーで移る先の項目の番号。at は今の項目で、項目の上になければ -1。移るキーでなければ null
 function nextItem(key: string, at: number, count: number): number | null {
@@ -34,9 +41,10 @@ function nextItem(key: string, at: number, count: number): number | null {
 }
 
 // 押すと開く小さな面。Escape か、フォーカスが外へ出たときに閉じる。中の項目は、矢印キー・Home・End で移れる
-export function Menu({ label, name, description, className, nav, defaultOpen = false, children }: MenuProps) {
+export function Menu({ label, name, description, className, nav, button: buttonProps, closeOutside = false, defaultOpen = false, children }: MenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   useUnsaved(open);
+  const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
   const described = useId();
@@ -44,6 +52,19 @@ export function Menu({ label, name, description, className, nav, defaultOpen = f
     setOpen(false);
     button.current?.focus();
   };
+  useEffect(() => {
+    if (!open || !closeOutside) return;
+    const onPress = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || root.current?.contains(event.target)) return;
+      setOpen(false);
+      if (event.target.closest(OPERABLE) !== null) return;
+      // 押した所の本文へフォーカスが移るのを止めて、ボタンへ戻す
+      event.preventDefault();
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", onPress);
+    return () => document.removeEventListener("mousedown", onPress);
+  }, [open, closeOutside]);
   const onKeyDown = (event: KeyboardEvent) => {
     // 中のダイアログが受けた Escape では閉じない
     if (!open || event.defaultPrevented) return;
@@ -72,8 +93,9 @@ export function Menu({ label, name, description, className, nav, defaultOpen = f
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   };
   return (
-    <div className={className === undefined ? "nd-menu" : `nd-menu ${className}`} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div ref={root} className={className === undefined ? "nd-menu" : `nd-menu ${className}`} onKeyDown={onKeyDown} onBlur={onBlur}>
       <button
+        {...buttonProps}
         ref={button}
         type="button"
         className="nd-menu-button"

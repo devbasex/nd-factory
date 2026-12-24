@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
@@ -20,7 +21,7 @@ function Pane({ feed = NO_FEED }: { feed?: SessionFeed }) {
   const pane = useSidePane();
   return (
     <>
-      <ActivityBar side={pane} onSettings={() => {}} feed={feed} teamId={null} owned={[]} />
+      <ActivityBar side={pane} account={(stop) => <AccountMenu name="acme" teams={[]} attention={[]} signout={<button type="button">サインアウト</button>} stop={stop} />} feed={feed} teamId={null} owned={[]} />
       <div className="nd-side" id="side">
         <button type="button" data-inside="" onClick={() => pane.setWidth(320)} />
       </div>
@@ -63,8 +64,17 @@ describe("アクティビティバー", () => {
     expect(stops()).toEqual(["session"]);
     act(() => icon(host, "session").focus());
     const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
-    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["new"], ["settings"], ["session"], ["settings"], ["session"]]);
+    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["new"], ["account"], ["session"], ["account"], ["session"]]);
     expect(document.activeElement).toBe(icon(host, "session"));
+  });
+
+  it("人のマークから開いたメニューの中で押した矢印では、列のアイコンへ移らない", () => {
+    const { host } = render(<Pane />);
+    click(icon(host, "account"));
+    const signout = [...host.querySelectorAll("button")].find((e) => e.textContent === "サインアウト")!;
+    act(() => signout.focus());
+    act(() => void signout.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.activeElement).toBe(signout);
   });
 
   it("承認待ちのアイコンに待つ件数を出し、読み上げでも伝える。0 件と、読めていない間は出さない", () => {

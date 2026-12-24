@@ -43,7 +43,8 @@ async function handable(db: Db, userId: string, row: SessionContainerRow): Promi
 async function findOwnSession(db: Db, userId: string, sessionId: string): Promise<SessionContainerRow | null> {
   for (const machine of (await readOwnerMachines(db, userId as Id<"usr">)).filter((m) => m.state !== "deleted")) {
     const row = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row;
-    if (row !== undefined) return row;
+    // 別の PC へ移した後の行は、続きの元にしない
+    if (row !== undefined && row.state !== "moved") return row;
   }
   return null;
 }
@@ -72,7 +73,7 @@ export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
   const nowMs = ctx.clock.epochMs();
   const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted");
   const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
-  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && !hidden.has(row.session_id));
+  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && row.state !== "moved" && !hidden.has(row.session_id));
   const usable = await Promise.all(sessions.map((row) => handable(ctx.db, principal.userId, row)));
   const found = await Promise.all(sessions.filter((_, k) => usable[k]).map(async (session) => (await readHandoffs(ctx.db, session.machine_id, session.session_id, nowMs)).filter((h) => sameRepository(h.repository, item.repository)).map((handoff) => ({ session, handoff }))));
   const lastOf = ({ handoff }: { handoff: SessionHandoffRow }): string => handoff.written_at ?? handoff.received_at;

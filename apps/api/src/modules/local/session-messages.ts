@@ -32,7 +32,7 @@ type Target = { readonly machine: MachineRow; readonly container: SessionContain
 async function targetOf(db: Db, userId: Id<"usr">, shortId: number): Promise<Target | null> {
   const machines = await readOwnerMachines(db, userId);
   const owned = await Promise.all(machines.map(async (machine) => (await readContainers(db, machine.machine_id)).map((container) => ({ machine, container }))));
-  const target = owned.flat().find(({ container }) => container.short_id === shortId);
+  const target = owned.flat().find(({ container }) => container.short_id === shortId && container.state !== "moved" && container.moving_to === undefined);
   return target === undefined || (await seatOf(db, target.container.team_id as Id<"team">, userId)) === null ? null : target;
 }
 

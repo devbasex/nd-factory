@@ -344,6 +344,90 @@ textarea {
   z-index: 1;
   align-items: center;
 }
+/* システムメッセージのトースト（web-ui.md の「システムメッセージとトースト」）。本文の外に固定し、出ても消えても本文を動かさない。
+   640 px 以上は右下で下端の帯のすぐ上、640 px 未満はヘッダーのすぐ下。入力欄とフォーカスした要素からは、toast-place.ts が測った幅だけ離す */
+.nd-toasts {
+  position: fixed;
+  z-index: 4;
+  inset-inline-end: var(--space-3);
+  inset-block-end: calc(var(--nd-bar-height) + var(--space-3) + var(--nd-toast-shift, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  inline-size: min(24rem, 100vw - 2 * var(--space-3));
+  max-block-size: calc(100dvh - var(--nd-column-top) - var(--nd-bar-height) - var(--nd-toast-shift, 0px) - 2 * var(--space-3));
+  overflow-y: auto;
+}
+.nd-toasts > ul {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-toasts > .nd-button-box .nd-button {
+  background: var(--color-surface);
+}
+.nd-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-start: var(--space-1) solid var(--color-tone-neutral-text);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.nd-toast[data-style="action"] {
+  border-inline-start-color: var(--color-tone-failed-text);
+}
+.nd-toast[data-style="progress"] {
+  border-inline-start-color: var(--color-tone-running-text);
+}
+.nd-toast-body {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-toast-body p {
+  margin: 0;
+  white-space: pre-line;
+}
+.nd-toast-body > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-toast [data-part="toast-close"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nd-toast {
+    animation: nd-toast-in 0.2s ease-out;
+  }
+}
+@keyframes nd-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+@media (max-width: 639px) {
+  .nd-toasts {
+    inset-block: calc(var(--nd-column-top) + var(--space-2) + var(--nd-toast-shift, 0px)) auto;
+    /* キーボードが出ていても、入力欄まで届かない高さ */
+    max-block-size: calc(var(--nd-visible-height) * 0.4);
+  }
+}
 .nd-spinner {
   display: inline-block;
   inline-size: var(--space-6);
@@ -956,7 +1040,7 @@ textarea {
   outline-offset: -2px;
 }
 
-/* 押すと開く面（チームの切り替えとアカウント欄） */
+/* 押すと開く面（チームの切り替えとアカウントのメニュー） */
 .nd-menu {
   position: relative;
   min-inline-size: 0;
@@ -1006,7 +1090,7 @@ textarea {
   text-align: start;
   text-decoration: none;
 }
-/* アカウント欄の「設定」の下に並べる項目（account-menu.tsx）。設定の中の項目だと分かるよう、字下げする */
+/* アカウントのメニューの「設定」の下に並べる項目（account-menu.tsx）。設定の中の項目だと分かるよう、字下げする */
 .nd-menu-panel li.nd-menu-sub > a {
   padding-inline-start: calc(var(--space-3) + var(--space-4));
 }
@@ -1300,26 +1384,24 @@ textarea {
   margin-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
 }
-.nd-account {
-  margin-block-start: var(--space-3);
-  border-block-start: 1px solid var(--color-border);
-  padding-block-start: var(--space-2);
+/* アカウントのメニュー。人のマークに要対応の件数を重ね、開いた面の一番上に名前と所属チームの数を出す */
+.nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
 }
-.nd-account > .nd-menu-panel {
-  inset-block-end: 100%;
-  inset-inline-start: 0;
+.nd-account [data-account="who"] {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border-block-end: 1px solid var(--color-border);
 }
-/* 要対応の先頭の 1 件。ほかの行き先と区切って一番上に置く */
+/* 要対応の先頭の 1 件。ほかの行き先と区切って、名前の下に置く */
 .nd-account [data-account="attention"] {
   font-weight: 700;
   border-block-end: 1px solid var(--color-border);
 }
-/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
+/* スマートフォンの幅では、ヘッダーに人のマークを置く。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
   flex: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
 }
 .nd-header > .nd-account > .nd-menu-button {
   position: relative;
@@ -1330,10 +1412,6 @@ textarea {
   background: none;
   border: 0;
   color: inherit;
-}
-.nd-header > .nd-account > .nd-menu-button > .nd-count {
-  position: absolute;
-  margin: 0;
 }
 .nd-header > .nd-account > .nd-menu-panel {
   position: fixed;
@@ -1711,7 +1789,7 @@ a.nd-settings-head {
     overflow-y: auto;
     scrollbar-width: none;
   }
-  .nd-activity-bar > [role="toolbar"] > button {
+  .nd-activity-bar [data-activity-item] {
     flex: none;
     display: flex;
     align-items: center;
@@ -1728,7 +1806,7 @@ a.nd-settings-head {
     outline-offset: -2px;
   }
   /* 要対応のセッションがあることを示す点と、待つものの件数。絵の右上に重ねる */
-  .nd-activity-bar > [role="toolbar"] > button:has(> :is(.nd-activity-dot, .nd-count)) {
+  .nd-activity-bar [data-activity-item]:has(> :is(.nd-activity-dot, .nd-count)) {
     position: relative;
   }
   .nd-activity-bar .nd-count {
@@ -1743,17 +1821,28 @@ a.nd-settings-head {
     border-radius: 50%;
     background: var(--color-danger-ink);
   }
-  .nd-activity-bar > [role="toolbar"] > button:hover {
+  .nd-activity-bar [data-activity-item]:hover {
     background: var(--color-hover);
   }
-  .nd-activity-bar > [role="toolbar"] > button[aria-pressed="true"] {
+  .nd-activity-bar [data-activity-item][aria-pressed="true"] {
     border-inline-start-color: var(--color-focus);
   }
-  .nd-activity-bar > [role="toolbar"] > [data-activity-item="new"] {
+  .nd-activity-bar [data-activity-item="new"] {
     border-block-start: 1px solid var(--color-border);
   }
-  .nd-activity-bar > [role="toolbar"] > [data-activity-item="settings"] {
+  .nd-activity-bar .nd-account {
+    flex: none;
     margin-block-start: auto;
+  }
+  /* 人のマークの横から上へ開く。列は中身を切るので、画面に固定して出す */
+  .nd-activity-bar .nd-account > .nd-menu-panel {
+    position: fixed;
+    inset-block-end: calc(var(--nd-bar-height) + var(--space-1));
+    inset-inline-start: calc(var(--size-activity) + var(--space-1));
+  }
+  /* 開いている間だけ、列をサイドバーと本文の上に重ねる */
+  .nd-activity-bar:has(.nd-account > .nd-menu-panel:not([hidden])) {
+    z-index: 3;
   }
   .nd-header,
   .nd-bar {
@@ -1844,9 +1933,6 @@ a.nd-settings-head {
     /* スクロールバーが出ても消えても、行の幅を変えない */
     scrollbar-gutter: stable;
     padding: var(--space-1);
-  }
-  .nd-account {
-    margin-block-start: 0;
   }
   .nd-body > main {
     padding: var(--space-4) var(--space-6) var(--space-8);
@@ -4286,7 +4372,12 @@ li[data-step-state="done"] .nd-setup-no {
   .nd-frame:has(> .nd-panels-root) > .nd-header {
     position: static;
   }
+  .nd-frame:has(> .nd-panels-root) > .nd-bar {
+    z-index: 0;
+  }
   .nd-panels-root {
+    /* Dockview の境目の線などの重なりの順を配置の中に閉じ、アクティビティバーから開くメニューの手前に出さない。組の「⋯」のメニューは、下端の状態の行の手前に出す */
+    z-index: 1;
     grid-column: -2;
     min-block-size: 0;
     block-size: 100%;

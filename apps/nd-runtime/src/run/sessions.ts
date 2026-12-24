@@ -8,6 +8,7 @@ import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
 import { createSessionManager, sessionNames } from "../session-containers.ts";
+import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
 import type { RunBase } from "./base.ts";
@@ -47,9 +48,10 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
+  const generations = createSessionGenerations(initial.session_generations ?? []);
   keep(() => {
     cloudTokensChanged = false;
-    return { cloud_tokens: cloudTokenKeeper.records() };
+    return { cloud_tokens: cloudTokenKeeper.records(), session_generations: generations.records() };
   });
   const sessionContainers = createSessionManager({
     dir,
@@ -87,6 +89,7 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
     places: sessionPlaces,
     /** セッションのコンテナの名前 */
     containerOf: (sessionId: string): string => sessionNames(sessionId, machineId).container,
+    generations,
     secretReceiver,
     handoffReceiver,
     cloudTokenKeeper,

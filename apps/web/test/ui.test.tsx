@@ -37,8 +37,8 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(28);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(28);
+    expect(CATALOG).toHaveLength(29);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(29);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
@@ -64,7 +64,7 @@ describe("枠", () => {
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });
 
-  it("ヘッダーのアカウント欄の後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
+  it("ヘッダーの人のマークの後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
     const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
     const header = host.querySelector(".nd-header")!;
     const nameOf = (e: Element) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent;

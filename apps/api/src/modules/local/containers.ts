@@ -65,6 +65,9 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
+import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry } from "./session-carries.ts";
+import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
+import { whenFlagOn } from "../saas/index.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
 
 // セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 5 つの部品。
@@ -80,10 +83,10 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
-const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
+export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: sessionContainerKey(row),
@@ -103,8 +106,9 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
   const next = { ...interrupted, ...run, ...cut, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない。強制の印は、強制でない指示で消す
   // 前に止めたときの支度の残りは、次の指示で消す
+  // 別の PC へ移す準備の印は、次の指示で消す（移す先は、もう動かしてよい行に替われない）
   // 待機モードの印は、次の指示で消す（再開の手順がコンテナの中の印を消し、nd ランタイムが知らせ直す）
-  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const]), ...(row.standby_at === undefined ? [] : ["standby_at" as const]), ...(row.fell_at === undefined ? [] : ["fell_at" as const])];
+  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const]), ...(row.standby_at === undefined ? [] : ["standby_at" as const]), ...(row.fell_at === undefined ? [] : ["fell_at" as const]), ...(row.moving_to === undefined ? [] : ["moving_to" as const])];
   const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !(removes as string[]).includes(key))) as SessionContainerRow;
   return accepted({ ...kept, ...next }, [patched(row, next, now, removes)]);
 }
@@ -318,7 +322,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
 }
 
 // name は、名前の変更では新しい名前、キューの項目の操作では項目の名前
-type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly force?: true; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null; readonly names?: readonly string[] };
+type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly force?: true; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null; readonly names?: readonly string[]; readonly to_machine_id?: string };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -337,6 +341,7 @@ const forced = (force: true | undefined): Pick<Patch, "force"> => (force === tru
 
 const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutput => {
   if (row.state === "deleting") return STATE_MISMATCH;
+  if (row.state === "moved") return accepted(row);
   // 再起動の途中に停止を押したら、止めるだけにして再開しない。取りやめたことは、止まった後も理由として残す
   const cancelled = isRestarting(row) || isRestartCancelled(row) ? { problem: RESTART_CANCELLED } : {};
   // 支度の途中に強制停止を押したら、強制に切り替える（session-restarts.md の「支度の進みと切り替え」）。再起動の途中なら、再開もしない
@@ -390,13 +395,50 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
 }
 
 const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
+  if (item.to_machine_id !== undefined && item.to_machine_id !== row.machine_id) return await startMove(deps, row, ctx, item, item.to_machine_id);
   if (row.state === "stopping") return await cancelStop(deps, row, ctx, machine);
-  if (row.state === "deleting") return STATE_MISMATCH;
+  if (row.state === "deleting" || row.state === "moved") return STATE_MISMATCH;
   if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
   return await startAgain(deps, row, ctx, machine, item);
 };
 
-// 止まっているセッションを、照らしを通して始める指示に替える
+// 停止中のセッションを、自分の別の PC で再開する（docs/nd-factory/session-move.md）。移す先の PC で再開と同じ照らしを通し、渡す組は選ばなければ今の組を写す。
+// 元の行は、移す先が起こしてよいかを確かめるまで停止中のままで、元の PC で再開すると取りやめになる
+async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: HandlerContext, item: ChangeItem, to: string): Promise<HandlerOutput> {
+  const target = await ownMachine(ctx, to);
+  if (target === null) return NOT_FOUND;
+  const rows = await readContainers(ctx.db, target.machine_id);
+  const before = rows.find((r) => r.session_id === row.session_id);
+  // 同じ指示の 2 回目
+  if (row.moving_to === target.machine_id && before !== undefined) return accepted(before);
+  if (row.state !== "stopped" || row.instruction !== null || row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null) return STATE_MISMATCH;
+  // 移す先に行が残っていてよいのは、前に移してきて、もう動いていないものだけ
+  if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
+  if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
+  if (before === undefined && rows.length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const uncopied = await carryRefusal(ctx.db, row, target, ctx.clock.epochMs());
+  if (uncopied !== null) return refuse(409, uncopied);
+  const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
+  if ("result" in checked) return checked;
+  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds] }, ctx.clock.iso());
+  return accepted(moved.row, [...moved.writes, ...checked.can.checks]);
+}
+
+// 確定する指示なら、再開用のコピーの行を一緒に消し、確定した後に置き場の中身を消す（session-move.md の「置き場と消える時」）
+async function discardingCarry(deps: LocalDeps, db: Db, out: HandlerOutput, machineIds: readonly string[], sessionId: string): Promise<HandlerOutput> {
+  if (!out.result.ok || out.writes.length === 0) return out;
+  const { writes, remove } = await discardCarry(deps.carries, db, machineIds, sessionId);
+  return {
+    ...out,
+    writes: [...out.writes, ...writes],
+    afterCommit: async () => {
+      await remove();
+      await out.afterCommit?.();
+    },
+  };
+}
+
+// 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる。前に作ったコピーは消し、古い中身で続けさせない
 async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckContext, machine: MachineRow, item: ChangeItem): Promise<HandlerOutput> {
   const checked = await resumable(deps, ctx, machine, row, item);
   if ("result" in checked) return checked;
@@ -406,7 +448,7 @@ async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckC
   // 相談を再開するときに選び直した材料
   const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
   const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation }, now);
-  return { ...out, writes: [...out.writes, ...can.checks] };
+  return await discardingCarry(deps, ctx.db, { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] }, [row.machine_id], row.session_id);
 }
 
 // 止める途中（支度の間）の取りやめ（session-restarts.md の「支度の進みと切り替え」）。再起動と同じく、再開の照らしを今渡している組のまま通し、
@@ -472,7 +514,7 @@ const consultHandler =
     const themeId = item.theme_id;
     if (themeId !== undefined) {
       for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
-        const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id);
+        const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id && r.state !== "moved" && r.moving_to === undefined);
         if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
       }
     } else if (!supportsFeature(machine, "mission")) return refuse(409, "runtime_outdated");
@@ -623,16 +665,34 @@ const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContain
       }
     : out;
 
+// 別の PC へ移す準備の途中なら、停止は取りやめになる。元の PC の行は停止中に戻る
+const stopOrCancelMove = (deps: LocalDeps): Change => async (row, ctx, _machine, item) => {
+  const now = ctx.clock.iso();
+  const cancelled = await cancelMove(ctx.db, row, now);
+  return cancelled === null ? closingEditors(deps, stop(row, now, item.force), row, ctx) : accepted(row.moving_to === undefined ? { ...row, state: "moved" } : row, cancelled);
+};
+
+// 別の PC へ移す準備の途中は、先に取りやめるまで消さない
+const removeUnlessMoving = (deps: LocalDeps): Change => async (row, ctx, machine, item) =>
+  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingEditors(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
+
+// 移す先を選んだ再開だけを、フィーチャートグル session_move で隠す
+const resumeHandler = (deps: LocalDeps): Handler => {
+  const handler = changeHandler(resume(deps));
+  const moving = whenFlagOn(deps.flags ?? { isOn: async () => false }, "session_move", handler);
+  return (raw, ctx) => ((raw as ChangeItem).to_machine_id === undefined ? handler : moving)(raw, ctx);
+};
+
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler(deps),
   "session_containers.create": createHandler(deps),
-  "session_containers.stop": changeHandler((row, ctx, _machine, item) => closingEditors(deps, stop(row, ctx.clock.iso(), item.force), row, ctx)),
-  "session_containers.resume": changeHandler(resume(deps)),
+  "session_containers.stop": changeHandler(stopOrCancelMove(deps)),
+  "session_containers.resume": resumeHandler(deps),
   "session_containers.restart": changeHandler(async (row, ctx, machine, item) => closingEditors(deps, await restart(deps)(row, ctx, machine, item), row, ctx)),
   "session_containers.rename": changeHandler(rename),
   "session_secrets.give": changeHandler(give(deps)),
-  "session_containers.delete": changeHandler((row, ctx, machine, item) => closingEditors(deps, remove(row, ctx, machine, item) as HandlerOutput, row, ctx)),
+  "session_containers.delete": changeHandler(removeUnlessMoving(deps)),
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),
   "session_queue_items.dismiss": changeHandler(dismissItem),
@@ -661,7 +721,7 @@ async function seatlessOf(db: Db, userId: Id<"usr">, rows: readonly SessionConta
 // 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
 // 名前の無い行（始めたときの名前を付ける前に作ったもの）には、前の版の会話のタイトルか始めたときの名前を一度だけ付ける。
 // sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess): Promise<boolean> {
+export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess, carries?: CarryAccess): Promise<boolean> {
   const unnumbered = await readContainers(db, machineId);
   const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
   if (backfill.length > 0) await writeAtomically(db, backfill);
@@ -677,15 +737,26 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   // 席を失ったチームのエディターも閉じる
   if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
   let conversations: readonly ListedSessionRow[] | undefined;
+  let stopsMoved = false;
   for (const row of sessions === undefined ? [] : rows) {
     if (seatless.has(row.session_id) || row.instruction !== null) continue;
     const reported = sessions?.find((s) => s.session_id === row.session_id);
     const actual = reported?.state;
+    // 別の PC へ移したセッションが、切れていた PC で動いていた。区切りを待たずに止める
+    if (row.state === "moved") {
+      if (actual === "running") stopsMoved = (await writeAtomically(db, instruct(row, { state: "moved", step: "stop", instruction: "stop", force: true }, now).writes)).ok || stopsMoved;
+      continue;
+    }
     if (row.state === "failed" && actual === "running") conversations ??= await readSessions(db, machineId);
     const patch = { ...actualPatch(row, actual, conversations ?? [], nowMs), ...standbyPatch(row, reported?.standby_at) };
-    if (Object.keys(patch).length > 0) await write(db, patched(row, patch, now, patch.state === "running" && row.fell_at !== undefined ? ["fell_at"] : []));
+    if (Object.keys(patch).length === 0) continue;
+    // 移す準備の間に元の PC で動いたら、まとめた中身と変わるので取りやめる。コピーも、続きに使えないので消す
+    const ran = patch.state === "running";
+    const discarded = ran ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
+    const { ok } = await writeAtomically(db, [patched(row, patch, now, ran ? (["fell_at", "moving_to"] as const).filter((key) => row[key] !== undefined) : []), ...(ran ? await retireTargetOf(db, row, now) : []), ...(discarded?.writes ?? [])]);
+    if (ok) await discarded?.remove();
   }
-  return seatless.size > 0 || rows.some((row) => row.instruction !== null);
+  return stopsMoved || seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
 
 /**
@@ -706,11 +777,12 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
       settled.push(sessionId);
       continue;
     }
-    const { result, writes } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
+    const { result, writes, afterCommit } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
     // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
     if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) continue;
     const items = result.ok ? writes : [patched(row, { problem: { code: "resume_refused", text: String(result.reason) } }, ctx.clock.iso(), ["fell_at"])];
     if (!(await writeAtomically(ctx.db, items)).ok) continue;
+    if (result.ok) await afterCommit?.();
     settled.push(sessionId);
     started ||= result.ok;
   }
@@ -723,11 +795,11 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
  * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。壊れたリポジトリのあるもの（broken）は起こさず、
  * 停止中のまま理由（repository_broken）を残す。指示を書いたら真
  */
-export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number): Promise<boolean> {
+export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number, carries?: CarryAccess): Promise<boolean> {
   const now = new Date(nowMs).toISOString();
   const waiting = async (sessionId: string): Promise<SessionContainerRow | null> => {
     const row = await readContainer(db, machine.machine_id, sessionId);
-    return row?.state === "stopped" && row.instruction === null && row.restart_at === undefined ? row : null;
+    return row?.state === "stopped" && row.instruction === null && row.restart_at === undefined && row.moving_to === undefined ? row : null;
   };
   for (const { session_id, repositories } of mark.broken ?? []) {
     const row = await waiting(session_id);
@@ -739,8 +811,11 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
     if (row === null) continue;
     const allowed = await allowedRepository(db, machine, row.project_id, row.repository);
     const patch = afterRestartStop(row, { state: "stopped" }, allowed, now) as Patch;
-    await write(db, patched(row, patch, now));
-    instructed ||= patch.instruction === "start";
+    const starts = patch.instruction === "start";
+    const discarded = starts ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
+    const { ok } = await writeAtomically(db, [patched(row, patch, now), ...(discarded?.writes ?? [])]);
+    if (ok) await discarded?.remove();
+    instructed ||= starts;
   }
   return instructed;
 }
@@ -831,7 +906,7 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
   const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
   const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
     .flat()
-    .flatMap((row) => (row.short_id === undefined || row.state === "deleting" ? [] : [{ row, shortId: row.short_id }]))
+    .flatMap((row) => (row.short_id === undefined || row.state === "deleting" || row.state === "moved" || row.moving_to !== undefined ? [] : [{ row, shortId: row.short_id }]))
     .sort((a, b) => b.shortId - a.shortId);
   const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
   const isMissionRow = (row: SessionContainerRow): boolean => row.consultation?.mission === true;
@@ -867,6 +942,17 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
   return { ...queue, items, runs };
 }
 
+/** 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277） */
+function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQueue {
+  if (before === null) return queue;
+  const known = new Map([...before.runs.map((run) => [`${run.repo}/#${run.issue}`, run.title ?? null] as const), ...before.items.map((item) => [`${item.repo}/${item.name}`, item.title] as const)].filter(([, title]) => title !== null));
+  const runs = queue.runs.map((run) => {
+    const title = run.title ?? known.get(`${run.repo}/#${run.issue}`);
+    return title == null ? run : { ...run, title };
+  });
+  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(`${item.repo}/${item.name}`) ?? null })), runs };
+}
+
 /**
  * セッションを始めるときに添えた最初の文を、始めた会話へ送る（api.md の「最初の文」）。会話の行を書いた後に、ハートビートのたびに呼ぶ。
  * 入力の行を作る書き込みと、文を行から消す書き込みを 1 つのトランザクションにし、読んだ版を条件にするので、2 回は送らない。
@@ -899,9 +985,9 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
   for (const { session_id, queue: sent } of queues) {
     const container = containers.find((row) => row.session_id === session_id);
     if (container === undefined) continue;
-    // 項目も止まった実行も無ければ、前のキューを読まない
-    const before = sent.items.length === 0 && strayStops(sent).length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
-    const queue = stampSince(sent, before?.queue ?? null, received_at);
+    // 項目も、止まった実行も、題の無い実行も無ければ、前のキューを読まない
+    const before = sent.items.length === 0 && strayStops(sent).length === 0 && sent.runs.every((run) => run.title != null) ? null : await readQueue(db, machineId, session_id, nowMs);
+    const queue = keepTitles(stampSince(sent, before?.queue ?? null, received_at), before?.queue ?? null);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
     triaged.push({ container, queue });
@@ -967,9 +1053,10 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withHandovers なら、まだ渡していない hand を、渡す文を添えて 1 回だけ返す。返す前に行の texts を消し、二度と返さない。消せなければ返さない（次の要求で返す）。
 // 渡した後の hand と、withHandovers でない前の版への hand は返さない
 // withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
+// withMoves でない版には、別の PC から移す準備の start を渡さない（起こしてよいかを確かめずに起こす）
 // withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
-type Supports = { readonly withForces?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withForces = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+type Supports = { readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -978,7 +1065,8 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
     const deliver = handoverToDeliver(row);
     if (deliver !== null && (await write(db, patched(row, { handover: deliver.after }, new Date(nowMs).toISOString())))) hands.set(row.session_id, deliver.instruction);
   }
-  const handed = all.filter((row) => !unable.includes(row) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
+  const moving = withMoves ? [] : (await Promise.all(all.map(async (row) => (row.instruction === "start" && (await openSourceOf(db, row)) !== null ? [row] : [])))).flat();
+  const handed = all.filter((row) => !unable.includes(row) && !moving.includes(row) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
   const clis = new Map(
     await Promise.all(
       handed
@@ -1096,8 +1184,12 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
       continue;
     }
     const reported = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report, now);
-    const after = row === null || reported === null || reported === "deleted" || row.restart_at === undefined ? reported : await restartChecked(db, row, reported, notice?.userId, now);
-    if (row === null || after === null) {
+    const checked = row === null || reported === null || reported === "deleted" || row.restart_at === undefined ? reported : await restartChecked(db, row, reported, notice?.userId, now);
+    // 移動済みの行は、止めても消しそこねても移動済みのままにする
+    const after = row?.moved_to === undefined || checked === null || checked === "deleted" || checked.state === undefined ? checked : { ...checked, state: "moved" as const };
+    const source = row === null || (report.kind !== "running" && report.kind !== "failed") ? null : await openSourceOf(db, row);
+    // 起こしてよいかを確かめていない移す先の、動いた知らせは受けない
+    if (row === null || after === null || (source !== null && report.kind === "running")) {
       results.push("closed");
       continue;
     }
@@ -1116,6 +1208,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
             ...(await handoffDeletes(db, row.machine_id, row.session_id)),
             ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
           ]
+        : source !== null
+          ? [...failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now)]
         : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at !== undefined && after.state !== undefined ? ["restart_at" as const] : [])])];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = after === "deleted" ? null : restartEnd(row, after);

@@ -1,11 +1,12 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import type { CarryAnswer } from "../local/session-carries.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
 import type { Id } from "@nd-factory/core/ids";
 import { heartbeatsCreate } from "./heartbeats.ts";
@@ -19,6 +20,7 @@ import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
+import type { z } from "zod";
 
 // エンドポイント machine の HTTP の要求の処理。利用者向けの振り分け（dispatch）を通さない（本文のバイト列と要求の nonce のヘッダと応答のヘッダが要るため）。
 // 順は 経路 → 版 → token と proof → 要求の数 → 本文の形 → 経路ごとの処理。拒んだ要求はマシンの行を書かない（持ち主へ結べる拒みは照合が持ち主の操作の記録へ残す）
@@ -43,6 +45,11 @@ const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
 const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
 const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
 const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
+const SESSION_CARRY_CLAIM_OPERATION = "machine.session_carries.claim";
+const SESSION_CARRY_CREATE_OPERATION = "machine.session_carries.create";
+const SESSION_CARRY_COMPLETE_OPERATION = "machine.session_carries.complete";
+const SESSION_CARRY_GET_OPERATION = "machine.session_carries.get";
+const SESSION_CARRY_SETTLE_OPERATION = "machine.session_carries.settle";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
@@ -320,12 +327,12 @@ async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> 
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
 async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
   const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, nowMs });
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
   });
@@ -400,6 +407,42 @@ async function sessionHandoffGet(exchange: Exchange): Promise<HttpResponse> {
     return { handoff: handed?.handoff ?? null };
   });
 }
+
+// Claude Code を起こす直前の確かめ（session-move.md の「2 台で動かさない守り」）。元の行を移動済みにする書き込みを、要求の照合と 1 回のトランザクションで確定させてから返す。
+// 並んだ書き込みに外れたら 409 で、nd ランタイムが送り直す
+async function sessionCarryClaim(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = sessionCarryClaimRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const claim = await local.claimSession(deps.db, auth.machineId, request.data, new Date(nowMs).toISOString());
+  if (claim === null) return problem(404, "not_found");
+  const { result, writes } = claim;
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id }, reasons: result === "closed" ? ["claim_closed"] : [] })], async () => {
+    if (result === "closed") log.warn("セッションを起こさせない", { machine_id: auth.machineId, session_id });
+    return { result };
+  });
+}
+
+// 再開用のコピーの受け渡し（session-move.md の「コピーの受け渡し」）。行の書き込みを要求の照合と 1 回のトランザクションで確定させてから、置き場の中身を消す。
+// 署名した URL は応答にだけ載せ、ログにも操作の記録にも出さない
+const sessionCarryExchange =
+  <S extends z.ZodType<{ readonly session_id: string }>>(schema: S, answer: (exchange: Exchange, request: z.infer<S>) => Promise<CarryAnswer>) =>
+  async (exchange: Exchange): Promise<HttpResponse> => {
+    const { auth, json, auditOf, log, operation } = exchange;
+    const request = schema.safeParse(json);
+    if (!request.success) return problem(400, "body_invalid");
+    const answered = await answer(exchange, request.data);
+    if ("refused" in answered) return problem(404, answered.refused);
+    const { session_id } = request.data;
+    const { body, writes, afterCommit } = answered;
+    const closed = body.result === "closed";
+    return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id }, reasons: closed ? ["carry_closed"] : [] })], async () => {
+      log.info("再開用のコピーの受け渡しを受けた", { machine_id: auth.machineId, session_id, operation, result: body.result });
+      await afterCommit?.();
+      return body;
+    });
+  };
 
 // NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
 // 応答の暗号文はマシンだけが開ける。本文はログに出さない
@@ -602,6 +645,11 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
   [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
   [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],
+  [SESSION_CARRY_CLAIM_OPERATION, sessionCarryClaim],
+  [SESSION_CARRY_CREATE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.createCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_COMPLETE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.completeCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_GET_OPERATION, sessionCarryExchange(sessionCarryGetRequest, ({ local, deps, auth, nowMs }, request) => local.getCarry(deps.db, auth.row, request, nowMs))],
+  [SESSION_CARRY_SETTLE_OPERATION, sessionCarryExchange(sessionCarrySettleRequest, ({ local, deps, auth }, request) => local.settleCarry(deps.db, auth.row, request))],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, authReportsCreate],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],

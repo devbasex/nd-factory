@@ -70,7 +70,7 @@
       }
     },
     "account": {
-      "title": "Account",
+      "title": "Account and settings",
       "settings": "Settings",
       "secrets": "Secrets",
       "notifications": "Notifications",

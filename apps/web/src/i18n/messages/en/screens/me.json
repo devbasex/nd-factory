@@ -118,7 +118,7 @@
         "fixPush": "The subscription has expired. Remove it, then add it again on that device",
         "fixSlack": "Slack rejected the destination. To change the URL, remove it and add it again",
         "addDevice": "Add this device",
-        "addDeviceBody": "Add only a device that nobody else uses. Notifications can appear on the lock screen. To prevent that, turn off lock screen notifications in the device settings. Even though the text contains no names, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
+        "addDeviceBody": "Add only a device that nobody else uses. Notifications include the request title and can appear on the lock screen. To prevent that, turn off lock screen notifications in the device settings. Even when the text does not name the project, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
         "addSlack": "Add Slack",
         "addSlackBody": "Create an Incoming Webhook in Slack and paste its URL. Choose a direct message to yourself as the destination. If you choose a channel, every member sees the notifications. Even in a direct message, and even though the text contains no names, the arrival of a notification can itself reveal project activity to anyone who sees the screen",
         "add": "Add",
@@ -131,7 +131,7 @@
         "withoutDetails": "Details hidden",
         "showDetails": "Show details",
         "hideDetails": "Hide details",
-        "detailsRisk": "With details on, notifications include the project name, the issue title, the request title (as the notification title), and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, the text only says what to decide, the issue number, and whether you can approve now. Either way, the title of a device notification is the request title (except for requests from your ndf-home repository)",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
@@ -151,7 +151,7 @@
         "hour": "{{hour}}:00",
         "digestShown": "Notifications will be batched",
         "digestHidden": "Notifications will be sent right away from the next one",
-        "detailsNote": "With details on, anyone who sees the lock screen or a Slack preview can read the project name and the issue title. Notifications delivered while details are on cannot be taken back by turning details off",
+        "detailsNote": "With details on, anyone who sees the lock screen or a Slack preview can read the project name and the issue title. Notifications delivered while details are on cannot be taken back by turning details off. Either way, the title of a device notification is the request title (except for requests from your ndf-home repository)",
         "removeNote": "Removing a destination stops sending to it. Notifications stay in the approvals list. You can add it again with \"Add this device\", or for Slack by entering the URL again"
       },
       "domains": {

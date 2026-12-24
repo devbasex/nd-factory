@@ -23,6 +23,7 @@ import { SideDivider } from "./side-divider.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
+import { ToastStack } from "./toast-stack.tsx";
 import { TopBar } from "./top-bar.tsx";
 import { UpdateNotice } from "./update-notice.tsx";
 import { WorkingNote } from "./working-note.tsx";
@@ -57,5 +58,6 @@ export const CATALOG = [
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
   { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
+  { name: "ToastStack", file: "toast-stack.tsx", component: ToastStack },
   { name: "WorkingNote", file: "working-note.tsx", component: WorkingNote },
 ] as const;
