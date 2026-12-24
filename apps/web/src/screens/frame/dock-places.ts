@@ -145,23 +145,29 @@ export function useDockPanels(enabled: boolean): DockPanels {
   const location = useLocation();
   const navigate = useNavigate();
   const traveled = useNavigationType() === "POP";
-  const [places, setPlaces] = useState(NO_PLACES);
-  const [seen, setSeen] = useState<Place | null>(null);
+  // 場所と、それを求めた URL の場所は 1 つの state に置く。別に置くと、offer などの更新が残っている間に URL が移ったとき、
+  // React が残りの更新を当て直して場所だけを前の値へ戻し、移った先を開かないままになる
+  const [kept, setKept] = useState<{ places: DockPlaces; seen: Place | null }>({ places: NO_PLACES, seen: null });
+  const setPlaces = useCallback((change: (places: DockPlaces) => DockPlaces) => {
+    setKept((k) => {
+      const places = change(k.places);
+      return places === k.places ? k : { ...k, places };
+    });
+  }, []);
   const [closed, setClosed] = useRememberedFlag(PROGRESS_CLOSED_KEY);
-  let now = places;
-  if (enabled && seen !== location) {
-    now = placeAt(places, location, traveled);
-    setSeen(location);
-    setPlaces(now);
+  let now = kept.places;
+  if (enabled && kept.seen !== location) {
+    now = placeAt(kept.places, location, traveled);
+    setKept({ places: now, seen: location });
   }
   const opened = enabled && now.url === "progress";
   useEffect(() => {
     if (opened) setClosed(false);
   }, [opened, location, setClosed]);
 
-  const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed]);
-  const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), []);
-  const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), []);
+  const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed, setPlaces]);
+  const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
+  const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
   const { talk, url, progress } = now;
   const close = useCallback(
     (kind: DockKind) => {
@@ -171,11 +177,11 @@ export function useDockPanels(enabled: boolean): DockPanels {
       if (talk === null) void navigate(routePath("R2"), { replace: true, state: { showList: true } });
       else void navigate(talk, { replace: true });
     },
-    [navigate, setClosed, talk, url],
+    [navigate, setClosed, setPlaces, talk, url],
   );
   const togglePin = useCallback(
     () => setPlaces((p) => (p.pinned ? { ...p, pinned: false, progress: p.progress?.pathname === p.talk ? p.progress : following(p.talk) } : { ...p, pinned: true })),
-    [],
+    [setPlaces],
   );
   // 進捗を見ている間に出すセッションが替わったら（固定を外したときなど）、URL も合わせる
   const moved = enabled && url === "progress" && progress !== null && progress.pathname !== location.pathname ? progress : null;
