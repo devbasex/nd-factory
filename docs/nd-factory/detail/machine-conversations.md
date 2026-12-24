@@ -248,7 +248,7 @@ hook とコンテナの中のコマンドは、ホームに置いた nd ラン�
 | 決まり | 中身と理由 |
 | --- | --- |
 | nd ランタイムが置き直す | [写しを入れ替えた](#動いているセッションへの反映) 後も、ハートビートごとに写しの SHA-256 を見る。自分が置いた版ともイメージの版（`/opt/nd-session/nd-runtime.mjs`）とも違えば、ログに `session_container_problem`（`reason` は `session_hook_broken`）を残し、写しと設定を置き直す。置き直せなければ `session_hook_not_refreshed` も残り、次のハートビートで試し直す。写しが無いときは、会話をまだ起動していないコンテナと見分けられないので置かない |
-| 入口のコマンドがイメージの版へ切り替える | `nd-doc`・`nd-approvals`・`nd-storage`・`nd-secret-transfer`・`nd-settings`・`nd-session-message` と、エディターのファイルの操作と GitHub の仲立ちの受け口は、`session.sh` の `run_runtime` を通る。写しが版（`--version`）を答えなければイメージの版を使い、どちらも答えなければ理由を出して 1 で終わる。終了コードでは壊れた写しを見分けられないので、版の答えで見る。そのために Node.js を 1 回余分に起動する（0.4 秒ほど） |
+| 入口のコマンドがイメージの版へ切り替える | `nd-doc`・`nd-approvals`・`nd-storage`・`nd-secret-transfer`・`nd-settings`・`nd-session-message`・`nd-browser` と、エディターのファイルの操作・GitHub の仲立ち・手元の Chrome の CDP の口は、`session.sh` の `run_runtime` を通る。写しが版（`--version`）を答えなければイメージの版を使い、どちらも答えなければ理由を出して 1 で終わる。終了コードでは壊れた写しを見分けられないので、版の答えで見る。そのために Node.js を 1 回余分に起動する（0.4 秒ほど） |
 
 ### セッションの状態
 

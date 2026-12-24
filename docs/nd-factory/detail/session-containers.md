@@ -3,6 +3,7 @@ covers:
   - "apps/nd-runtime/src/session-containers.ts"
   - "apps/nd-runtime/src/session-secrets.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
+  - "apps/nd-runtime/src/session-generations.ts"
   - "apps/api/src/modules/local/containers.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
   - "apps/api/src/modules/local/session-carries.ts"
@@ -96,6 +97,8 @@ sequenceDiagram
 - 持ち主が席を失ったチームの、動いているか準備しているセッションには、ハートビートを受けたときに停止の指示を出す（[席を外したとき](secrets.md#消す移す外れる)）
 - 一時停止の間は、nd ランタイムが指示を受け取らず、知らせも送らない。API も始める・再開を断る。[PC を休ませている](../pc-stop.md#作った所) 間も `machine_stopped` で断る。Docker を使えるかは、ハートビートの値で見る
 - 1 台のマシンに作れるのは 64 個まで
+
+世代は指示にだけ載って届く。nd ランタイムは、最後に受けた指示の世代を状態ディレクトリ（`session_generations`）に残し、指示の無い間に API へ送る [手元の Chrome への接続の頼み](../local-browser.md#nd-ランタイムとの間の形) に添える。
 
 始める・再開するときは、次の段階を順に進む。どの段階も、済んでいれば飛ばす。
 
