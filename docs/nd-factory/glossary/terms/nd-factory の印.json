@@ -1,6 +1,6 @@
 {
   "term": "nd-factory の印",
   "context": "local",
-  "meaning": "フロントの配信と API の応答に付けるヘッダー `nd-factory-app`。手元の Chrome の拡張機能が、足していない別の環境の nd-factory のページを見分けて開かないために使う（付ける所だけを作った）",
+  "meaning": "フロントの配信と API の応答に付けるヘッダー `nd-factory-app`。手元の Chrome の拡張機能が、足していない別の環境の nd-factory のページを見分けて開かないために使う",
   "source": "docs/nd-factory/local-browser.md"
 }

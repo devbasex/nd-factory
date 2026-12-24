@@ -4,7 +4,7 @@ import { idOf } from "./ids.ts";
 import { authPublicKey } from "./rows/local/ndf-auths.ts";
 import { localBrowserOrigins } from "./rows/users.ts";
 
-// フロントのページと、手元の Chrome の拡張機能のやり取りの形（docs/nd-factory/local-browser.md の「公開鍵のやり取り」と「つなぐときのやり取り」）。
+// フロントのページと、手元の Chrome の拡張機能のやり取りの形（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」と docs/nd-factory/local-browser.md の「つなぐときのやり取り」）。
 // どちらも window.postMessage で、ページが自分の窓へ送る。答えるのは、利用者が拡張機能に足したオリジンのページにだけである
 
 /** ページから拡張機能へ: 公開鍵を求める */

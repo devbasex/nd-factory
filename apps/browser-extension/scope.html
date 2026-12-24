@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title data-message="name"></title>
+    <style>
+      body {
+        margin: 16px;
+        font: 14px/1.6 system-ui, sans-serif;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+      h2 {
+        margin: 12px 0 0;
+        font-size: 14px;
+      }
+      p {
+        margin: 0;
+      }
+      ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+      #page,
+      li {
+        overflow-wrap: anywhere;
+      }
+      button {
+        margin: 16px 8px 0 0;
+        min-height: 32px;
+        font: inherit;
+      }
+    </style>
+    <script type="module" src="/src/scope.ts"></script>
+  </head>
+  <body>
+    <h1 data-message="scopeTitle"></h1>
+    <p data-message="scopeWarning"></p>
+    <h2 data-message="scopePage"></h2>
+    <p id="page"></p>
+    <h2 data-message="scopeSites"></h2>
+    <ul id="origins"></ul>
+    <p data-message="scopeTabs"></p>
+    <div id="locked-part" hidden>
+      <h2 data-message="scopeLocked"></h2>
+      <ul id="locked"></ul>
+    </div>
+    <button id="allow" type="button" disabled></button>
+    <button id="refuse" type="button" disabled></button>
+  </body>
+</html>
