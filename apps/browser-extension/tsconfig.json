@@ -6,5 +6,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node", "chrome"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vite.config.ts", "public/**/*.json"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts", "vite.config.ts", "playwright.config.ts", "public/**/*.json"]
 }

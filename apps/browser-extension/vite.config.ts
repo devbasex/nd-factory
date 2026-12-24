@@ -11,6 +11,14 @@ export default defineConfig({
     target: `chrome${manifest.minimum_chrome_version}`,
     // 束ねたファイルは手元から読むので、先読みの補いは要らない
     modulePreload: false,
-    rolldownOptions: { input: `${import.meta.dirname}/${manifest.action.default_popup}` },
+    rolldownOptions: {
+      input: {
+        popup: `${import.meta.dirname}/${manifest.action.default_popup}`,
+        background: `${import.meta.dirname}/src/background.ts`,
+        page: `${import.meta.dirname}/src/page.ts`,
+      },
+      // マニフェストと background.ts が、束ねたファイルを名前で指す
+      output: { entryFileNames: "[name].js" },
+    },
   },
 });
