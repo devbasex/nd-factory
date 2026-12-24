@@ -35551,6 +35551,64 @@
                 },
                 "status": {
                   "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "carry_missing"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "carry_not_for_machine"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
                   "const": 404
                 },
                 "reason": {
@@ -61371,6 +61429,38 @@
     },
 
     "machine.session_carries.claim.result": {
+      "not": {}
+    },
+
+    "machine.session_carries.create.item": {
+      "not": {}
+    },
+
+    "machine.session_carries.create.result": {
+      "not": {}
+    },
+
+    "machine.session_carries.complete.item": {
+      "not": {}
+    },
+
+    "machine.session_carries.complete.result": {
+      "not": {}
+    },
+
+    "machine.session_carries.get.item": {
+      "not": {}
+    },
+
+    "machine.session_carries.get.result": {
+      "not": {}
+    },
+
+    "machine.session_carries.settle.item": {
+      "not": {}
+    },
+
+    "machine.session_carries.settle.result": {
       "not": {}
     },
 

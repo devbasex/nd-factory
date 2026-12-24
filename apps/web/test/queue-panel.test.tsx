@@ -774,9 +774,12 @@ describe("失敗と中断（#865）", () => {
     expect(isInterrupted(queueOf(over))).toBe(false);
   });
 
-  it("Issue が閉じたか PR がマージされた中断に、済んだ印を付ける（「承認待ち・問い合わせ」は出さない。bell.test.tsx の #1107）", () => {
-    const list = failuresOf(rowOf(queueOf({ runs: [run(1, "lost", { settled: true }), run(3, "lost")] })), false, NOW);
-    expect(Object.fromEntries(list.map((f) => [f.name, f.settled]))).toEqual({ "#1": true, "#3": false });
+  it("Issue が閉じたか PR がマージされた中断（消えた実行・停止で止めた実行・人が止めた実行）は、中断に残さず完了に出す（#2277）", () => {
+    const queue = queueOf({ runs: [run(1, "lost", { settled: true }), run(2, "stopped_by_user", { settled: true }), run(4, "stopped_by_user", { settled: true, interrupted: true }), run(3, "lost", { settled: false }), run(5, "stopped_by_user")] });
+    const { groups } = queueView(queue);
+    expect(groups.paused.map((e) => e.name)).toEqual(["#3", "#5"]);
+    expect(groups.done.map((e) => [e.name, e.state])).toEqual(["#1", "#2", "#4"].map((name) => [name, { key: "local.queue.result.closed" }]));
+    expect(failuresOf(rowOf(queue), false, NOW).map((f) => f.name)).toEqual(["#3"]);
   });
 
   it("キューの失敗した Issue も、続きの実行が始まれば実行中にする", () => {

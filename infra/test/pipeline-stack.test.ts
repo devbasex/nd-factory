@@ -622,3 +622,75 @@ describe("セッションのイメージの段（#1263）", () => {
     expect(hourlyCostResources(built.template)).toEqual([]);
   });
 });
+
+describe("Docker Hub の認証情報（#2217）", () => {
+  const SECRET = "example/dockerhub";
+  const PROJECTS = ["prepare", "image-arm64", "image-amd64", "image-publish", "deploy"].map((name) => `acme-test-${name}`);
+  const READERS = ["acme-test-prepare", "acme-test-image-arm64", "acme-test-image-amd64"];
+  const withSecret = (dockerhub_secret?: string) =>
+    build({ ...PIPELINE_SETTINGS, pipeline: { ...PIPELINE_SETTINGS.pipeline!, session_image: { repository: "public.ecr.aws/example/nd-session" }, ...(dockerhub_secret === undefined ? {} : { dockerhub_secret }) } }).template;
+  const commands = (template: Template, name: string) => (JSON.parse(projectBuildSpec(template, name)) as { phases: { build: { commands: string[] } } }).phases.build.commands;
+  let plain: Template;
+  let signedIn: Template;
+  beforeAll(() => {
+    plain = withSecret();
+    signedIn = withSecret(SECRET);
+  });
+
+  it("キーが無い設定では、秘密を読む権限も、環境変数も、ログインの手順も足さない", () => {
+    expect(JSON.stringify(plain.toJSON())).not.toMatch(/dockerhub|secretsmanager|SECRETS_MANAGER/i);
+    expect(commands(plain, "acme-test-image-arm64")).toHaveLength(2);
+  });
+
+  it("準備と CPU ごとの組み立てだけが、その秘密 1 つだけを読める。まとめと反映は読めない", () => {
+    for (const name of PROJECTS) {
+      const statements = (JSON.parse(rolePolicyFor(signedIn, name)) as { Statement: { Action: string | string[]; Resource: unknown }[] }[]).flatMap((d) => d.Statement);
+      const reads = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("secretsmanager:") || a === "*"));
+      expect(reads, name).toEqual(
+        READERS.includes(name)
+          ? [{ Action: "secretsmanager:GetSecretValue", Effect: "Allow", Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, `:secretsmanager:us-west-2:123456789012:secret:${SECRET}-??????`]] } }]
+          : [],
+      );
+    }
+  });
+
+  it("名前と token は、CodeBuild が実行のときに秘密から読む環境変数で、同じ所にだけ渡す", () => {
+    for (const name of PROJECTS) {
+      const project = Object.values(resources(signedIn)).find((r) => r.Type === "AWS::CodeBuild::Project" && r.Properties?.Name === name);
+      const variables = ((project?.Properties?.Environment as { EnvironmentVariables?: { Name: string }[] }).EnvironmentVariables ?? []).filter((v) => v.Name.startsWith("DOCKERHUB_"));
+      expect(variables, name).toEqual(
+        READERS.includes(name)
+          ? [
+              { Name: "DOCKERHUB_USERNAME", Type: "SECRETS_MANAGER", Value: `${SECRET}:username` },
+              { Name: "DOCKERHUB_TOKEN", Type: "SECRETS_MANAGER", Value: `${SECRET}:token` },
+            ]
+          : [],
+      );
+    }
+  });
+
+  it("組み立ての前に docker login し、token は標準入力だけで渡して、引数にも記録にも出さない", () => {
+    for (const arch of ["arm64", "amd64"]) {
+      const all = commands(signedIn, `acme-test-image-${arch}`);
+      const at = all.findIndex((c) => c.includes("DOCKERHUB_TOKEN"));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(all.findIndex((c) => c.includes("session-image.ts build")));
+      // 作り物の docker で手順をそのまま打ち、受けた引数と標準入力を見る
+      const dir = mkdtempSync(join(tmpdir(), "nd-dockerhub-login-"));
+      writeFileSync(join(dir, "docker"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$OUT/args"\ncat > "$OUT/stdin"\n', { mode: 0o755 });
+      const run = spawnSync("bash", ["-c", all[at]!], {
+        encoding: "utf8",
+        env: { PATH: `${dir}:${process.env["PATH"]}`, OUT: dir, DOCKERHUB_USERNAME: "example-user", DOCKERHUB_TOKEN: "example-token" },
+      });
+      expect(run).toMatchObject({ status: 0, stdout: "", stderr: "" });
+      expect(readFileSync(join(dir, "stdin"), "utf8")).toBe("example-token");
+      expect(readFileSync(join(dir, "args"), "utf8").trim().split("\n")).toEqual(["login", "--username", "example-user", "--password-stdin"]);
+    }
+    for (const name of PROJECTS) if (!name.includes("image-a")) expect(projectBuildSpec(signedIn, name), name).not.toContain("DOCKERHUB");
+    for (const name of PROJECTS) expect(projectBuildSpec(signedIn, name), name).not.toContain(SECRET);
+  });
+
+  it("反映の段が読める、この設置の秘密の頭の下の名前では、理由を示して合成を止める", () => {
+    expect(() => withSecret("acme/test/dockerhub")).toThrow(/pipeline\.dockerhub_secret は <prefix>\/<environment>\/ の外の名前にする/);
+  });
+});

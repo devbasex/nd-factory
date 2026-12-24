@@ -65,28 +65,20 @@ const RUNS_IN_CLONE = 'cd "$1" || exit 1; exec ndf --output-format=json run --st
 /** `metrics.repos` のうち、実行を読むリポジトリの数の上限（主リポジトリを含む）。1 つごとに `ndf` を 1 回打つため */
 const REPOS_MAX = 4;
 
-/** Issue の題を読む。`ndf run --status` が題を返さないので、中の `gh` で読む */
-const ISSUE_TITLE = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && exec gh issue view "$1" --json title';
-/** サブリポジトリ（$1）の Issue の題を、そのリポジトリの中の `gh` で読む。主リポジトリの同じ番号と取り違えない */
-const SUB_ISSUE_TITLE = 'cd "$1" && exec gh issue view "$2" --json title';
-/** 1 回に題を読む Issue の数の上限（リポジトリをまたいで数える）。読めた題は覚えるので、残りは次の回に読む */
-const TITLES_MAX = 5;
+/** リポジトリの Issue と PR を 1 回でまとめて読む。`{owner}` と `{repo}` は、`gh` が作業場所のリポジトリに置き換える */
+const READ_ISSUES = `gh api graphql -F owner='{owner}' -F name='{repo}' -f`;
+const ISSUES = `cd "/work/$ND_RELAY_CONTAINER_NAME" && exec ${READ_ISSUES} query="$1"`;
+/** サブリポジトリ（$1）の Issue を、そのリポジトリの中の `gh` で読む。主リポジトリの同じ番号と取り違えない */
+const SUB_ISSUES = `cd "$1" && exec ${READ_ISSUES} query="$2"`;
+/** 覚える題の数の上限（リポジトリごと）。超えたら古いものから忘れる */
+const TITLES_MAX = 256;
 
 /**
  * 計画が待たせている Issue のラベル（#1864）。`ndf: waiting` は着手の条件待ち（ai-plugins の `run/start_conditions.py` の `LABEL`）、
  * `ndf: watch` は検証困難から切り出して見張る Issue（`queue/verify_results.py` の `WATCH_LABEL`）。NDF のラベルの名前が変わったらここを直す
  */
 const PLAN_WAIT_LABELS = ["ndf: waiting", "ndf: watch"];
-/** 待たせている Issue の状態の行の後ろに付ける印 */
-const HELD_MARK = "held";
-/** Issue の状態と、計画が待たせているラベルがあれば後ろに印を、1 行で出す jq の式 */
-const ISSUE_STATE = `.state + (if ([.labels[].name] - ${JSON.stringify(PLAN_WAIT_LABELS)} | length) < (.labels | length) then " ${HELD_MARK}" else "" end)`;
-/** 止まった実行の Issue と PR の状態を 1 行ずつ出す。PR が無ければ Issue だけ */
-const RUN_STATES = `cd "/work/$ND_RELAY_CONTAINER_NAME" && gh issue view "$1" --json state,labels --jq '${ISSUE_STATE}' && { [ -z "$2" ] || gh pr view "$2" --json state --jq .state; }`;
-/** サブリポジトリ（$1）の実行の Issue と PR の状態 */
-const SUB_RUN_STATES = `cd "$1" && gh issue view "$2" --json state,labels --jq '${ISSUE_STATE}' && { [ -z "$3" ] || gh pr view "$3" --json state --jq .state; }`;
-/** 1 回に状態を読む実行の数の上限（リポジトリをまたいで数える）と、読み直すまでの長さ（ミリ秒）。GitHub の呼び出しの上限を使い切らないため */
-const STATES_MAX = 5;
+/** 止まった実行の Issue の状態と、見つからなかった Issue を読み直すまでの長さ（ミリ秒） */
 const STATES_EVERY_MS = 5 * 60_000;
 /**
  * セッションの停止で止めている途中の実行と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
@@ -105,20 +97,33 @@ const GITHUB_ORIGIN = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com
 export const githubOfOrigin = (url: string): string | null => GITHUB_ORIGIN.exec(url.trim())?.[1] ?? null;
 
 /**
- * 1 つのリポジトリで GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたかで、まだ 1 度も読めていなければ null。
- * held は、計画が待たせている Issue（PLAN_WAIT_LABELS のラベルがある）か
+ * 1 つのリポジトリの Issue の題（計画か GitHub から読めたもの）と、GitHub から読めた状態。settled は、Issue が閉じたか PR がマージされたかで、
+ * まだ 1 度も読めていなければ null。held は、計画が待たせている Issue（PLAN_WAIT_LABELS のラベルがある）か。found は、最後に読んだときに Issue があったか
  */
-type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean | null; readonly held: boolean }> };
+type IssueState = { readonly at: number; readonly settled: boolean | null; readonly held: boolean; readonly found: boolean };
+type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, IssueState> };
 /**
- * セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
- * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない
- */
-/**
+ * セッションごとに覚えておく、Issue の値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
+ * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない。
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
 export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
-export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map(), subs: new Map(), origins: new Map(), unread: [], talkPaths: new Map(), talksOutside: new Set() });
+
+/** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null */
+const savedTitles = z.array(z.object({ path: z.string().nullable(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
+export type SavedTitles = z.infer<typeof savedTitles>;
+/** 残しておく題のファイルの形（セッションの ID ごと） */
+export const savedTitlesFile = z.record(z.string(), savedTitles);
+/** nd ランタイムを起動し直しても出せるよう残す題。題は伏せてある */
+export const titlesToSave = (facts: IssueFacts): SavedTitles =>
+  [[null, facts] as const, ...facts.subs].flatMap(([path, { titles }]) => (titles.size === 0 ? [] : [{ path, titles: [...titles] }]));
+/** 覚えている値の初め。残しておいた題があれば、それから始める */
+export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
+  const titlesOf = (path: string | null): Map<number, string> => new Map(saved.find((one) => one.path === path)?.titles);
+  const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, { titles: titlesOf(path), states: new Map<number, IssueState>() }] as const])));
+  return { titles: titlesOf(null), states: new Map(), subs, origins: new Map(), unread: [], talkPaths: new Map(), talksOutside: new Set() };
+}
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
 
@@ -295,13 +300,13 @@ export function talkPathOf(transcript: string): string | null {
   return found === null ? null : `${found[1]}/${found[2]}`;
 }
 
-/** 会話ログのパスを覚える。上限を超えたら古いものから忘れる */
-function rememberPath(paths: Map<string, string>, talk: string, path: string): void {
-  paths.delete(talk);
-  paths.set(talk, path);
-  for (const old of paths.keys()) {
-    if (paths.size <= TALK_PATHS_MAX) break;
-    paths.delete(old);
+/** 値を新しいものとして覚える。上限を超えたら古いものから忘れる */
+function remember<K, V>(known: Map<K, V>, key: K, value: V, max: number): void {
+  known.delete(key);
+  known.set(key, value);
+  for (const old of known.keys()) {
+    if (known.size <= max) break;
+    known.delete(old);
   }
 }
 
@@ -328,7 +333,7 @@ function queueTalkOf(raw: unknown, keep: (key: string) => boolean, { talkPaths: 
     ...(transcript != null && transcript !== "" && (path === null || (session != null && talksOutside.has(session))) ? { outside: true as const } : {}),
   });
   if (!talk.success) return null;
-  if (path !== null && talk.data.session !== null && talkId.safeParse(talk.data.session).success) rememberPath(paths, talk.data.session, path);
+  if (path !== null && talk.data.session !== null && talkId.safeParse(talk.data.session).success) remember(paths, talk.data.session, path, TALK_PATHS_MAX);
   return talk.data;
 }
 
@@ -542,7 +547,7 @@ const detailOf = (read: Detail | null | undefined): Pick<QueueRun, "steps" | "st
     ? { steps: null, steps_missing: "not_read" }
     : { ...(Array.isArray(read.steps) ? { steps: read.steps } : { steps: null, steps_missing: "unsupported" as const }), talks: read.talks };
 
-/** リポジトリの GitHub から読めた値。サブリポジトリの分は、初めて読むときに作る */
+/** リポジトリの Issue の値。サブリポジトリの分は、初めて読むときに作る */
 function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
   if (repo.path === null) return facts;
   const known = facts.subs.get(repo.path);
@@ -552,31 +557,87 @@ function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
   return made;
 }
 
-/** まだ読んでいない題を並べて読み、リポジトリごとの `titles` に覚える。題は実行のリポジトリの中の `gh` で読む。読めなかった分は次の回に読み直す */
-async function readTitles(exec: Exec, runs: readonly RepoRun[], facts: IssueFacts): Promise<void> {
-  const unread = runs.filter(({ repo, run }) => !factsOf(facts, repo).titles.has(run.issue)).slice(0, TITLES_MAX);
-  await Promise.all(
-    unread.map(async ({ repo, run: { issue } }) => {
-      const read = await readJson(exec, shIn(repo, ISSUE_TITLE, SUB_ISSUE_TITLE, String(issue)));
-      const title = read.ok ? z.looseObject({ title: z.string() }).safeParse(read.json).data?.title : undefined;
-      if (title !== undefined) factsOf(facts, repo).titles.set(issue, safeText(title, QUEUE_TITLE_MAX));
-    }),
-  );
+/** GitHub に尋ねる Issue。pr は実行の PR、stopped は止まった実行のもので、片付いたかを読み直すか */
+type WantedIssue = { readonly repo: Repo; readonly issue: number; readonly pr: number | null; readonly stopped: boolean };
+
+/** 題を覚えていない Issue と、片付いたかを読み直す Issue か。見つからなかった Issue は、間を空けて読み直す */
+function isDue({ issue, stopped }: WantedIssue, { titles, states }: RepoFacts, nowMs: number): boolean {
+  const state = states.get(issue);
+  const fresh = state !== undefined && nowMs - state.at < STATES_EVERY_MS;
+  return (stopped && !fresh) || (!titles.has(issue) && !(fresh && !state.found));
 }
 
-/** 止まった実行の Issue が閉じたか PR がマージされたかを、実行のリポジトリの中で間を空けて読み、リポジトリごとの `states` に覚える。読めなければ前の値（1 度も読めていなければ null）のまま */
-async function readStates(exec: Exec, runs: readonly RepoRun[], facts: IssueFacts, nowMs: number): Promise<void> {
-  const due = runs.filter(({ repo, run }) => nowMs - (factsOf(facts, repo).states.get(run.issue)?.at ?? Number.NEGATIVE_INFINITY) >= STATES_EVERY_MS).slice(0, STATES_MAX);
-  await Promise.all(
-    due.map(async ({ repo, run: { issue, pr } }) => {
-      const result = await exec.run(shIn(repo, RUN_STATES, SUB_RUN_STATES, String(issue), pr === null ? "" : String(pr)));
-      const [issueLine, prState] = result?.code === 0 ? result.stdout.trim().split("\n") : [];
-      const [issueState, mark] = issueLine === undefined ? [] : issueLine.split(" ");
-      const { states } = factsOf(facts, repo);
-      const known = states.get(issue);
-      states.set(issue, issueState === undefined ? { at: nowMs, settled: known?.settled ?? null, held: known?.held ?? false } : { at: nowMs, settled: issueState === "CLOSED" || prState === "MERGED", held: mark === HELD_MARK });
+/** Issue と PR をまとめて読む GraphQL の文。Issue の番号が PR を指すこともある。状態は型が違うので、別の名前で受ける */
+function issuesQuery(wanted: readonly WantedIssue[]): string {
+  const issues = [...new Set(wanted.map(({ issue }) => issue))].map((n) => `i${n}:issueOrPullRequest(number:${n}){...f}`);
+  const pulls = [...new Set(wanted.flatMap(({ pr }) => pr ?? []))].map((n) => `p${n}:pullRequest(number:${n}){state}`);
+  const labels = "labels(first:100){nodes{name}}";
+  return `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${[...issues, ...pulls].join(" ")}}} fragment f on IssueOrPullRequest{... on Issue{title issueState:state ${labels}} ... on PullRequest{title pullState:state ${labels}}}`;
+}
+
+const issuesOutput = z.looseObject({
+  data: z.looseObject({ repository: z.record(z.string(), z.unknown()).nullish() }).nullish().catch(null),
+  errors: z.array(z.looseObject({ type: z.string().regex(/^[A-Z_]{1,32}$/).optional().catch(undefined), path: z.array(z.unknown()).optional().catch(undefined) })).optional().catch(undefined),
+});
+const issueNode = z.looseObject({ title: z.string(), issueState: looseText, pullState: looseText, labels: z.looseObject({ nodes: z.array(z.looseObject({ name: z.string() })) }).nullish().catch(null) });
+const pullNode = z.looseObject({ state: z.string() });
+
+/** 1 つのリポジトリの Issue の題と状態を 1 回の問い合わせで読んで覚える。読めなければ前の値のままにし、理由の種類を返す（`gh` の文は載せない） */
+async function askIssues(exec: Exec, repo: Repo, wanted: readonly WantedIssue[], { titles, states }: RepoFacts, nowMs: number): Promise<string | null> {
+  const result = await exec.run(shIn(repo, ISSUES, SUB_ISSUES, issuesQuery(wanted)));
+  if (result === null) return "no_reply";
+  let output: z.infer<typeof issuesOutput> | undefined;
+  try {
+    output = issuesOutput.safeParse(lastJson(result.stdout, exec.mask)).data;
+  } catch {
+    // JSON でない。下で終了コードと HTTP の番号から理由を決める
+  }
+  const errors = output?.errors ?? [];
+  // 無い番号が混ざると、`gh` は読めた分を出したうえで 1 で終わる
+  const nodes = output?.data?.repository;
+  const kind = errors.find(({ type }) => type !== undefined && type !== "NOT_FOUND")?.type?.toLowerCase();
+  if (nodes == null) {
+    const http = /\bHTTP (\d{3})\b/.exec(result.stderr)?.[1];
+    return kind ?? errors[0]?.type?.toLowerCase() ?? (http === undefined ? (result.code === 0 ? "shape" : `exit_${result.code}`) : `http_${http}`);
+  }
+  const missing = new Set(errors.flatMap(({ type, path }) => (type === "NOT_FOUND" ? [path?.[1]] : [])));
+  let unread = false;
+  for (const { issue, pr, stopped } of wanted) {
+    const known = states.get(issue);
+    const node = issueNode.safeParse(nodes[`i${issue}`]).data;
+    if (node === undefined) {
+      if (missing.has(`i${issue}`)) states.set(issue, { at: nowMs, settled: known?.settled ?? null, held: known?.held ?? false, found: false });
+      else unread = true;
+      continue;
+    }
+    remember(titles, issue, safeText(node.title, QUEUE_TITLE_MAX), TITLES_MAX);
+    // 止まる前に読んだ状態を、止まった後の片付いた印に使わない
+    if (!stopped) continue;
+    const state = node.issueState ?? node.pullState;
+    const pull = pr === null ? null : pullNode.safeParse(nodes[`p${pr}`]).data?.state;
+    const closed = state === "CLOSED" || state === "MERGED" || pull === "MERGED";
+    // PR だけを読めなければ、片付いていないとは言えない
+    const settled = closed || (state != null && pull !== undefined ? false : (known?.settled ?? null));
+    states.set(issue, { at: nowMs, settled, held: node.labels?.nodes.some(({ name }) => PLAN_WAIT_LABELS.includes(name)) === true, found: true });
+  }
+  return unread ? (kind ?? "shape") : null;
+}
+
+/** 題と状態を、リポジトリごとに 1 回の問い合わせで読んで覚える。読めなかった理由（`issue:<理由>`。サブリポジトリはディレクトリの名前を挟む）を返す */
+async function readIssues(exec: Exec, wanted: readonly WantedIssue[], facts: IssueFacts, nowMs: number): Promise<string[]> {
+  const repos = new Map(wanted.map(({ repo }) => [repo.path, repo] as const));
+  const reasons = await Promise.all(
+    [...repos.values()].map(async (repo) => {
+      const known = factsOf(facts, repo);
+      const own = wanted.filter((one) => one.repo.path === repo.path);
+      const due = own.filter((one) => isDue(one, known, nowMs));
+      const failed = due.length === 0 ? null : await askIssues(exec, repo, due, known, nowMs);
+      // 見つからない Issue は、読み直さない回も理由に数える。同じ理由を読み直すたびにログに書かない
+      const reason = failed ?? (own.some(({ issue }) => known.states.get(issue)?.found === false) ? "not_found" : null);
+      return reason === null ? [] : [repo.path === null ? `issue:${reason}` : `issue:${repo.name}:${reason}`];
     }),
   );
+  return reasons.flat();
 }
 
 /** 実行に付ける settled と held。読めていなければ付けず、held は計画が待たせているときだけ付ける */
@@ -615,8 +676,8 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
 }
 
 /**
- * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
- * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
+ * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで覚えた Issue の値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
+ * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor・run・issue。サブリポジトリの run と issue はディレクトリの名前も）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
  * `viewed` は、持ち主がフロントで詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
  */
 export async function readSessionQueue(
@@ -657,10 +718,15 @@ export async function readSessionQueue(
   // 印は主リポジトリとキューの分だけで付ける。サブリポジトリの分は、読めなかったことをログに残すだけにする
   const unread = [...("unread" in planRead ? [`supervisor:${planRead.unread}`] : []), ...("unread" in runsRead ? [`run:${runsRead.unread}`] : [])];
   const logged = [...unread, ...subs.flatMap(({ repo, read }) => ("unread" in read ? [`run:${repo.name}:${read.unread}`] : []))];
-  for (const reason of logged) if (!facts.unread.includes(reason)) onUnread(reason);
-  facts.unread = logged;
+  const noteUnread = (reasons: readonly string[]): void => {
+    for (const reason of reasons) if (!facts.unread.includes(reason)) onUnread(reason);
+    facts.unread = reasons;
+  };
   const mainRuns = "value" in runsRead ? runsRead.value.runs : null;
-  if (plan === null && mainRuns === null) return null;
+  if (plan === null && mainRuns === null) {
+    noteUnread(logged);
+    return null;
+  }
   // 主リポジトリの実行の名前は、作業場所から分かればそれに、分からなければキューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初の主リポジトリの名前
   const mainItems = (plan?.items ?? []).filter((item) => !subNames.has(item.repo));
   const repoOf = (issue: number): string => mainName ?? mainItems.find((item) => item.name === `#${issue}`)?.repo ?? mainItems[0]?.repo ?? "-";
@@ -673,10 +739,20 @@ export async function readSessionQueue(
     const github = facts.origins.get(pathOf(name)) ?? null;
     return github === null ? {} : { github };
   };
-  const titled = new Set((plan?.items ?? []).flatMap((item) => (item.title === null ? [] : [`${item.repo}/${item.name}`])));
-  await readTitles(exec, found.filter(({ run }) => !titled.has(`${run.repo}/#${run.issue}`)), facts);
+  // 計画の Issue のリポジトリ。主リポジトリの名前が分かっていて、読んだどのリポジトリでもなければ、番号を取り違えないよう題を覚えない
+  const planRepoOf = (name: string): Repo | null => subs.find(({ repo }) => repo.name === name)?.repo ?? (mainName === null || name === mainName ? MAIN : null);
+  const planned = (plan?.items ?? []).flatMap((item) => {
+    const repo = item.kind === "issue" && /^#\d+$/.test(item.name) ? planRepoOf(item.repo) : null;
+    return repo === null ? [] : [{ item, repo, issue: Number(item.name.slice(1)) }];
+  });
+  // 計画にある間に題を覚え、計画から消えた後も読み直さずに使う
+  for (const { item, repo, issue } of planned) if (item.title !== null) remember(factsOf(facts, repo).titles, issue, item.title, TITLES_MAX);
   const unfinished = found.filter(({ run }) => NDF_UNFINISHED_RESULTS.has(run.result));
-  await readStates(exec, unfinished, facts, nowMs);
+  const wanted: WantedIssue[] = [
+    ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: unfinished.includes(one) })),
+    ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
+  ];
+  noteUnread([...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
   // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
   const isViewed = ({ run }: RepoRun): boolean => viewed !== null && run.repo === viewed.repo && run.issue === viewed.issue;
   const detailed = [
@@ -705,6 +781,9 @@ export async function readSessionQueue(
       ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
     };
   });
-  const items = (plan ?? NO_PLAN).items.map((item) => ({ ...item, ...githubOf(item.repo) }));
+  const items = (plan ?? NO_PLAN).items.map((item) => {
+    const at = planned.find((one) => one.item === item);
+    return { ...item, title: item.title ?? (at === undefined ? null : (factsOf(facts, at.repo).titles.get(at.issue) ?? null)), ...githubOf(item.repo) };
+  });
   return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs });
 }

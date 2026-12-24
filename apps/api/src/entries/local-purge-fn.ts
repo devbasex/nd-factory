@@ -9,8 +9,9 @@ import { settleTransfers } from "../modules/projects/index.ts";
 import { purgeMovedProjectSecrets } from "../modules/secrets/purge.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
-import { editorAccessOf, tableNamesOf } from "./api-fn.ts";
+import { carryAccessOf, editorAccessOf, tableNamesOf } from "./api-fn.ts";
 import { closeLinks } from "../modules/local/relay-links.ts";
+import { purgeExpiredCarries, removeMachineCarries } from "../modules/local/session-carries.ts";
 
 // 定期ジョブの Lambda の起点（EventBridge Scheduler が 10 分ごとに呼ぶ）。仕事の中身は scheduled-fn.ts にあり、ここは実際の依存（表・時計・ログ・
 // WebSocket の接続を切る管理 API）を環境変数から組んで渡すだけである。管理 API の端点の環境変数が無ければ、接続を切らない
@@ -27,6 +28,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
   const db = createDb(client ?? dynamoDocumentClient(), names);
   const clock = createClock();
   const log = createLogger({ request_id: "scheduled", fn: FN, endpoint: "scheduled" });
+  const { carries } = carryAccessOf(env, log);
   return {
     db,
     clock,
@@ -37,6 +39,12 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
       await closeLinks({ access: editorAccessOf(env, client).editors, db, nowMs: clock.epochMs(), log }, machineId, () => true, "machine");
     },
     noticeSilentMachines: (watched, outOfTime) => noticeSilentMachines({ db, clock, log }, watched, outOfTime),
+    removeCarries: async (machineId) => {
+      if (carries !== undefined) await removeMachineCarries(carries.store, db, machineId);
+    },
+    purgeExpiredCarries: async (pending, outOfTime) => {
+      if (carries !== undefined) await purgeExpiredCarries(carries, db, pending, clock.epochMs(), outOfTime);
+    },
     settleTransfers: (outOfTime) => settleTransfers({ db, clock, log }, outOfTime),
     purgeMovedSecrets: (outOfTime) => purgeMovedProjectSecrets({ db, log }, outOfTime),
     closeConnection: async (connectionId) => {

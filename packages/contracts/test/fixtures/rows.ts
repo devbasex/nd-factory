@@ -587,6 +587,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       omitted: 3,
       recipients: [id("mch", 8)],
       created_at: AT,
+      purge_pending: "1",
       expire_at: 1_900_000_000,
     },
   },

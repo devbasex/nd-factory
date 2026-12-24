@@ -3,7 +3,7 @@ import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { handedToHuman } from "./support/handed.ts";
 import { closePanel } from "./support/panel.ts";
 import { stubUpdateWaiting } from "./support/update-waiting.ts";
@@ -270,6 +270,28 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   expect(await fits()).toBe(true);
   await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
 });
+
+for (const [locale, name, unread, closed] of [["ja", "進捗", "タイトルを読めませんでした", "Issue はクローズ済み"], ["en", "Progress", "Could not read the title", "The issue is closed"]] as const) {
+  test(`題を読めない行は番号だけにせず、その旨を出す。閉じた Issue の実行は中断に残らない（#2277。${locale}）`, async ({ page }) => {
+    const world = await open(page, 2);
+    const base = runOnly(3);
+    const runOf = (issue: number, result: string, over = {}) => ({ ...base.queue.runs[0]!, repo: "acme-app", issue, result, title: null, ...over });
+    world.replies["session_queues.list"] = listOf([{ ...base, queue: { ...base.queue, runs: [runOf(1, "stopped_by_user", { settled: false }), runOf(2, "stopped_by_user", { settled: true, title: TITLE }), runOf(3, "done")] } }]);
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale } };
+    await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+    const queue = page.getByRole("complementary", { name, exact: true });
+    const card = (group: string) => queue.locator(`section[data-card="${group}"]`);
+    for (const group of ["paused", "done"]) await card(group).locator(":scope > details > summary").click();
+    await expect(card("paused").locator("[data-entry]")).toHaveCount(1);
+    await expect(card("paused").locator('[data-entry="acme-app/#1"] [data-line="title"]')).toHaveText(unread);
+    await expect(card("done").locator('[data-entry="acme-app/#3"] [data-line="title"]')).toHaveText(unread);
+    await expect(card("done").locator('[data-entry="acme-app/#2"]')).toContainText(TITLE);
+    await expect(card("done").locator('[data-entry="acme-app/#2"]')).toContainText(closed);
+    // 実行の詳細の見出しも、番号だけにしない
+    await card("paused").locator('[data-entry="acme-app/#1"] .nd-run-line').click();
+    await expect(page.locator('[data-part="run-detail"] h3')).toContainText(unread);
+  });
+}
 
 test("幅 390 px で、リリース・開発・着手前のカードが 1 画面に収まる（#1103・#1432・#2035）", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });

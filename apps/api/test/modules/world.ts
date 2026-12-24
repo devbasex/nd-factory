@@ -24,6 +24,7 @@ import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/n
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
 import { closeChromeLinks } from "../../src/modules/local/relay-links.ts";
+import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
@@ -69,7 +70,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -124,7 +125,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createSaasHandlers(flags),
-    ...createLocalHandlers({ flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
+    ...createLocalHandlers({ flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   };

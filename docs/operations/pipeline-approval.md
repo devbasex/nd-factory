@@ -536,6 +536,54 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 
 **戻し方**。設定のファイルから `pipeline.session_image` を消し、3 と同じ手順でパイプラインのスタックを反映し直す。次に配られる nd ランタイムは名前を持たず、PC は前のとおり組み立てる。置き場そのものを消すときは、持ち主の承認を受けてから `aws ecr-public delete-repository --repository-name <名前> --force --region us-east-1 --profile <profile>` を打つ。消した後も前の nd ランタイムの PC は名前を持つが、取れなければ組み立てに戻る（`session_image_pull_failed`）。
 
+## Docker Hub の認証情報を使う
+
+反映のパイプラインは、準備の段で公式の Node.js のイメージの要約値を、セッションのイメージの段で土台のイメージを、Docker Hub から読む。認証なしの読み取りは IP ごとに数えられるので、変更と関わりなく 429 で断られ、反映が止まることがある。認証情報を Secrets Manager の秘密に入れ、その名前を設定のファイルに書くと、認証を付けて読む。書かなければ、認証なしで読む。CI の側の認証情報は別に持つ（[ci-checks.md の「Docker Hub の認証情報」](ci-checks.md#docker-hub-の認証情報)）。
+
+秘密を作る・消す操作は、反映のパイプラインと設置のコマンドの外で AWS の資源を変えるので、持ち主の承認を受けてから行う（[MVV の P1](../../.ndf/mvv.md#必ず人の承認が要る操作)）。秘密の値・ARN・実際の名前は、リポジトリ・課題・Pull Request に書かない。
+
+### 秘密の作り方
+
+1. [Docker Hub](https://app.docker.com/) の Account settings → Personal access tokens → Generate new token で、権限（Access permissions）を「Public Repo Read-only」だけにし、期限（Expiration date）を決めて token を作る。準備の段は起点のブランチのコードと依存を動かし、それらから token を読めるので、権限を広げない
+2. パイプラインのスタックと同じアカウントとリージョンに、秘密を作る。名前は `<prefix>/<environment>/` の外にする。この下の秘密は反映の段が引き受けるロールから読めるので、合成が止める。暗号化の鍵は指定しない（既定の `aws/secretsmanager` を使う。別の鍵にすると、段のロールが復号できない）
+
+   ```bash
+   (
+     set -eu
+     umask 077
+     file="$(mktemp)"
+     trap 'rm -f "$file"' EXIT
+     read -rp 'Docker Hub の利用者の名前: ' username
+     read -rsp 'token: ' token
+     echo
+     [ -n "$username" ] && [ -n "$token" ] || { echo '入力が空のため中止した' >&2; exit 1; }
+     printf '{"username":"%s","token":"%s"}' "$username" "$token" > "$file"
+     aws secretsmanager create-secret --profile <profile> --name <秘密の名前> \
+       --secret-string "file://$file" --query Name --output text
+   )
+   ```
+
+3. 設定のファイル（リポジトリの外）の `pipeline` に `"dockerhub_secret": "<秘密の名前>"` を足す（[settings.md](settings.md) の `pipeline.dockerhub_secret`）
+4. 「[設定を書き換える手順](#設定を書き換える手順)」で、パイプラインのスタックを反映する（`--stack pipeline`）。差分に、準備と `Build-arm64`・`Build-amd64`（セッションのイメージの段があるとき）の環境変数 `DOCKERHUB_USERNAME`・`DOCKERHUB_TOKEN` と、その秘密 1 つの `secretsmanager:GetSecretValue` だけが足され、反映のロールに足されないことを読む
+5. 次の実行で、準備の段とセッションのイメージの段が成功することを見る
+
+秘密が無いか `username`・`token` のどちらかが欠けると、CodeBuild が手順を始める前に止まる。token の期限が切れると、準備は 401 で、セッションのイメージの段は `docker login` で止まる。
+
+### 替え方
+
+1. 上の 1 と同じ権限で新しい token を作る
+2. 上の 2 のコマンドの `create-secret` の行を `aws secretsmanager put-secret-value --profile <profile> --secret-id <秘密の名前> \` に替えて打つ。設定のファイルとスタックは変えない。次の実行から新しい値を読む
+3. 失敗した段をやり直すか、次の実行を待ち、2 つの段が成功することを見る
+4. Docker Hub で古い token を消す
+
+漏れたときは、先に古い token を消す。
+
+### 外し方
+
+1. 設定のファイルから `pipeline.dockerhub_secret` を消し、作り方の 4 と同じ手順でパイプラインのスタックを反映する。環境変数と読み取りの権限が消え、認証なしの読み取りに戻る
+2. 秘密を消す（`aws secretsmanager delete-secret --profile <profile> --secret-id <秘密の名前>`。30 日の間は `restore-secret` で戻せる）。1 より先に消すと、2 つの段が止まる
+3. Docker Hub で token を消す
+
 ## 接続を有効にする
 
 パイプラインのスタックが作る GitHub との接続 `<prefix>-<environment>-github` は、作った直後は `PENDING` で使えないので、有効にする。手順は [idp-and-apps.md](idp-and-apps.md) の「GitHub との接続（反映のパイプライン）」にある。

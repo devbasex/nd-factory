@@ -560,7 +560,7 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     // 再開用のコピーの置き場: マシンの API の関数は送り先の署名（PutObject）・受け取り先の署名（GetObject）・受け取り終えたか置き直したときに消す（DeleteObject）。
-    // api-fn（元の PC での再開・セッションの削除・PC の登録の解除）と定期ジョブ（72 時間の後）は消すだけ。どれもバケットの一覧は読めない。まだどの処理も使わない（#2255）
+    // api-fn（元の PC での再開・セッションの削除）と定期ジョブ（PC の登録の解除・72 時間の後）は消すだけ。どれもバケットの一覧は読めない
     for (const fn of [apiFunction, userFunction, purgeFunction]) {
       fn.addEnvironment(API_ENV_NAMES.sessionCarriesBucket, sessionCarries.bucketName);
       const actions = fn === apiFunction ? ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"] : ["s3:DeleteObject"];

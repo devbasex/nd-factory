@@ -322,20 +322,20 @@ function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Held {
 }
 
 /**
- * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかは待てば進むので着手の条件待ちと同じ組に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいるか、人へ回した印の無い失敗は、
+ * 止まった行に、人が手を打てるかを付ける。Issue が閉じた失敗と中断は、完了に置く（#1103・#2277）。ほかの手を打てない失敗（他のマシンの受け持ち・待てば進む）は、
+ * 待てば進むので着手の条件待ちと同じ組に置く。受け持つ者（計画・レフェリー・会話）がいるか、人へ回した印の無い失敗は、
  * 失敗の組に残したまま、手を打てないものにする（#1656）
  */
 function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: boolean): QueueEntry {
+  // 人が止めた実行（isStop でない中断）も、Issue が閉じれば中断に残さない（#2277）
+  if ((entry.group === "failed" || entry.group === "paused") && entry.run?.settled === true) return { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } };
   if (!isStop(entry)) return entry;
-  const settled = entry.run?.settled === true;
-  if (isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled })) {
+  if (isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled: false })) {
     if (triage === null) return { ...entry, actionable: true };
     const held = heldBy(entry, triage, live);
     return { ...entry, ...held, actionable: entry.owner === null || held.escalated !== null };
   }
-  if (entry.group !== "failed") return { ...entry, actionable: false };
-  return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "waiting_on" };
+  return { ...entry, actionable: false, ...(entry.group === "failed" ? { group: "waiting_on" as const } : {}) };
 }
 
 /** スロットの空きを待つ行（回答の送信待ちを含む） */

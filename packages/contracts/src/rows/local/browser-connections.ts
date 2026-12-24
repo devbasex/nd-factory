@@ -9,7 +9,8 @@ import { localBrowserOrigins } from "../users.ts";
 // 手元の Chrome への接続の行（docs/nd-factory/detail/browser-connections.md）
 
 /** セッションの AI がカードに出す目的 */
-export const browserPurpose = z.string().trim().min(1).max(200);
+export const BROWSER_PURPOSE_MAX = 200;
+export const browserPurpose = z.string().trim().min(1).max(BROWSER_PURPOSE_MAX);
 
 /** requested は AI が頼んだ、open は本人がつないだ、closed は切れたか断った */
 const browserConnectionState = z.enum(["requested", "open", "closed"]);

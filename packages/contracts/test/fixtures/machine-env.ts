@@ -20,6 +20,7 @@ const required: readonly string[] = [
   "ND_SETUP_URL",
   "ND_SETUP_SHA256",
   API_ENV_NAMES.inputImagesBucket,
+  API_ENV_NAMES.sessionCarriesBucket,
   API_ENV_NAMES.secretsKeyId,
   API_ENV_NAMES.webOrigin,
   // セッションのエディターの中継（#681）。nd ランタイムへチケットを渡し、切る
@@ -34,7 +35,7 @@ const required: readonly string[] = [
 const optional: readonly string[] = ["ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion];
 
 /** スタックは渡すが、起点がまだ読まない。読むコードを足すときに required へ移す（移さないと apps/api のテストが落ちる） */
-const unread: readonly string[] = [API_ENV_NAMES.sessionCarriesBucket];
+const unread: readonly string[] = [];
 
 /** 同じ起点を使う api-fn の操作だけが使う。マシンの API の関数には渡さない。AWS_REGION は Lambda が入れる */
 const userOnly: readonly string[] = [
