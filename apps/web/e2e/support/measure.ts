@@ -155,6 +155,27 @@ export async function menuShape(panel: Locator): Promise<{ items: number; height
   });
 }
 
+/** 開いたメニューの面（ui/menu.tsx）と中の項目のうち、窓の外に出ているものと、ほかの部品に覆われているもの。項目は、面の中で見える所へ送ってから測る（#2274） */
+export async function menuOutside(panel: Locator): Promise<string[]> {
+  await panel.waitFor();
+  return panel.evaluate((el) => {
+    const inWindow = (r: DOMRect) => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    const show = (name: string, r: DOMRect) => `${name} ${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`;
+    const items = [...el.querySelectorAll<HTMLElement>("a[href], button, .nd-menu-item")];
+    if (items.length === 0) return ["項目が無い"];
+    const face = el.getBoundingClientRect();
+    return [
+      ...(inWindow(face) ? [] : [show("面", face)]),
+      ...items.flatMap((item) => {
+        item.scrollIntoView({ block: "nearest" });
+        const r = item.getBoundingClientRect();
+        const seen = [r.left + 8, r.right - 8].every((x) => item.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+        return inWindow(r) && seen ? [] : [show(item.textContent ?? "", r)];
+      }),
+    ];
+  });
+}
+
 // 見える印が 20 px でないか、名前の文字と縦の中央がずれたチェックボックスとラジオボタン（#928）。1 つも無ければ、それも返す
 export async function oddChoices(page: Page): Promise<string[]> {
   return page.evaluate(() => {
