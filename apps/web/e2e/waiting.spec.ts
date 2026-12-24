@@ -502,7 +502,7 @@ test("どのページからも 1 回で一覧を開け、件数が見える", as
   }
 });
 
-test("一覧で答えると、会話を開かずに答えが渡って次の行へ進み、会話と入口の件数からも消える", async ({ page }) => {
+test("一覧で答えると、会話を開かずに答えが渡り、640 px 以上では結果が詳細に残り、640 px 未満では次の行へ進む。会話と入口の件数からも消える", async ({ page }) => {
   const world = worldOf([MERGE_ID, ASK_ID]);
   await open(page, world, "/approvals");
   await row(page, "請求の API の本番へのマージ").getByRole("link").click();
@@ -510,9 +510,23 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   expect(await smallTargets(page)).toEqual([]);
   await detail(page).getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
-  // 次の行（`ndf ask` の質問）の材料と選択肢が開く
-  await expect(page).toHaveURL(new RegExp(`item=approval%3A${ASK_ID}`));
-  await expect(detail(page).getByRole("radio", { name: /足さない/ })).toBeVisible();
+  if (page.viewportSize()!.width >= 640) {
+    // 答えた行は一覧から消え、残りの行だけになる
+    await expect(waitingRows(page)).toHaveCount(1);
+    await expect(row(page, "請求の API の本番へのマージ")).toHaveCount(0);
+    // 詳細は次の行に替わらず、答え・答えた人を出したまま残る
+    await expect(page).toHaveURL(new RegExp(`item=approval%3A${MERGE_ID}`));
+    await expect(detail(page).locator('[data-part="detail-head"]')).toContainText("請求の API の本番へのマージ");
+    await expect(detail(page).locator("[data-answered]")).toContainText("acme");
+    await expect(detail(page).getByRole("radio", { name: /足さない/ })).toHaveCount(0);
+    await expect(detail(page).getByRole("button", { name: "承認", exact: true })).toHaveCount(0);
+    // フォーカスは一覧へ移らず、詳細に留まる
+    await expect(detail(page)).toBeFocused();
+  } else {
+    // 次の行（`ndf ask` の質問）の材料と選択肢が開く
+    await expect(page).toHaveURL(new RegExp(`item=approval%3A${ASK_ID}`));
+    await expect(detail(page).getByRole("radio", { name: /足さない/ })).toBeVisible();
+  }
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
 
@@ -529,6 +543,11 @@ test("標準の質問にも一覧の中で答えられ、答えは質問の会�
   await open(page, world, "/approvals");
   await row(page, "請求書の一覧の並び順は").getByRole("link").click();
   await detail(page).getByRole("radio", { name: /古い順/ }).check();
+  // 送った答えは、PC の会話へ渡ったものとして返る
+  Object.defineProperty(world.replies, "local_inputs.list", {
+    enumerable: true,
+    get: () => listOf(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => ({ input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e763", question_id: c.item["question_id"], answers: c.item["answers"], state: "delivered", created_at: at }))),
+  });
   await detail(page).getByRole("button", { name: "回答を送信" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
     expect.objectContaining({ machine_id: MACHINE, container_id: "dev-2", session_id: "second-1", question_id: QUESTION, answers: ["古い順"] }),
@@ -537,6 +556,12 @@ test("標準の質問にも一覧の中で答えられ、答えは質問の会�
   world.others = [second({ state: { kind: "working", at } })];
   await expect(waitingRows(page)).toHaveCount(0, { timeout: 15_000 });
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
+  // 640 px 以上では、質問が閉じても、質問と送った答えを詳細に残し、もう一度は答えさせない
+  if (page.viewportSize()!.width >= 640) {
+    await expect(detail(page)).toContainText("請求書の一覧の並び順は");
+    await expect(detail(page).locator('[data-part="answer"]')).toContainText("古い順");
+    await expect(detail(page).getByRole("button", { name: "回答を送信" })).toHaveCount(0);
+  }
 });
 
 test("`ndf ask` の質問に答えていない間も、会話に送った文が渡り、返事が出る", async ({ page }) => {
