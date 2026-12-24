@@ -1,11 +1,13 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import type { IssueTracker } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, readRunApprovals, readSupervisorAskings, UNKNOWN_VERSION } from "./ndf-runs.ts";
 import { type AskApproval, readAsks } from "./session-asks.ts";
+import { trackerOfProject } from "./session-queues.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
 // （docs/nd-factory/detail/decisions.md の「セッションの承認」「質問を会話の中で受ける」）
@@ -14,8 +16,8 @@ import { type AskApproval, readAsks } from "./session-asks.ts";
 export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
 /** 承認の行の元。`ndf run` の承認・計画（スーパーバイザー）の行・`ndf ask` の質問か検証依頼。手元だけで使い、サーバーへは送らない */
 type ApprovalSource = "run" | "plan" | "ask";
-/** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name） */
-type PlaceApproval = Approval & { pr: number | null; repository: string; source: ApprovalSource; asker?: string | null };
+/** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name）と、GitHub でないときのチケットの管理先 */
+type PlaceApproval = Approval & { pr: number | null; repository: string; tracker?: IssueTracker; source: ApprovalSource; asker?: string | null };
 /** コンテナ 1 つの、今待っている承認。repository は主リポジトリ */
 export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly PlaceApproval[] };
 
@@ -45,6 +47,18 @@ export async function cloneFor(place: SessionPlace, repository: string, signal?:
   if (!CLONE_PATH.test(path)) return null;
   const found = await githubRepoOf(place.run("git"), path, signal);
   return found !== null && found.toLowerCase() === repository.toLowerCase() ? { path, repository: found } : null;
+}
+
+/** クローン（$1）の `.ndf/project.json`。無ければ何も出さない。コンテナの中で打てれば 0 で終わる */
+const PROJECT = 'cat "$1/.ndf/project.json" 2> /dev/null || true';
+
+/** クローンのチケットの管理先を、承認に付ける形にする（GitHub なら空）。コンテナの中で打てなければ、GitHub と取り違えないよう null */
+async function trackerAt(place: SessionPlace, path: string, signal?: AbortSignal): Promise<Pick<PlaceApproval, "tracker"> | null> {
+  const result = await place.run("sh")(["-c", PROJECT, "sh", path], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  signal?.throwIfAborted();
+  if (result?.code !== 0) return null;
+  const tracker = trackerOfProject(result.stdout);
+  return tracker === null ? {} : { tracker };
 }
 
 /** 閉じた Issue の質問を取り下げるときの理由 */
@@ -129,27 +143,33 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
     const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
     const others = own(asked).filter(({ issue }) => issue === null || !waiting.has(issue));
+    const main = [...runs.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)];
+    const tracker = main.length === 0 ? {} : await trackerAt(place, clone.path, signal);
+    if (tracker === null) {
+      unread.push({ container_id: place.container_id, reason: "failed" });
+      continue;
+    }
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
     const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
     for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
     const { repository } = clone;
-    const main = [...runs.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)].map((approval) => ({ ...approval, repository }));
-    out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
+    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...mine] });
   }
   return { places: out, unread };
 }
 
 /**
  * 計画の項目と質問のうち、コンテナの中のサブリポジトリのクローンのもの。クローンの `origin` のリポジトリで登録する。
- * クローンでない場所と `origin` を読めない場所の項目は、主リポジトリで補わずに載せない（違うリポジトリの Issue を指すリンクにしない）
+ * クローンでない場所と `origin` か管理先を読めない場所の項目は、主リポジトリで補わずに載せない（違うリポジトリの Issue を指すリンクにしない）
  */
 async function subApprovals(place: SessionPlace, mainPath: string, items: readonly { repo: string | null; approval: Omit<PlaceApproval, "repository"> }[], signal?: AbortSignal): Promise<PlaceApproval[]> {
   const paths = [...new Set(items.flatMap(({ repo }) => (repo !== null && repo !== mainPath && CLONE_PATH.test(repo) ? [repo] : [])))];
   const out: PlaceApproval[] = [];
   for (const path of paths) {
     const repository = await githubRepoOf(place.run("git"), path, signal);
-    if (repository === null) continue;
-    for (const { repo, approval } of items) if (repo === path) out.push({ ...approval, repository });
+    const tracker = repository === null ? null : await trackerAt(place, path, signal);
+    if (repository === null || tracker === null) continue;
+    for (const { repo, approval } of items) if (repo === path) out.push({ ...approval, repository, ...tracker });
   }
   return out;
 }

@@ -10,7 +10,6 @@ import {
   QUEUE_TITLE_MAX,
   QUEUE_VERIFIES_MAX,
   talkId,
-  type IssueTracker,
   type QueueItem,
   queueItem,
   type QueueRun,
@@ -20,11 +19,11 @@ import {
   queueStep,
   type QueueTalk,
   queueTalk,
-  redmineUrl,
   type SessionQueue,
   sessionQueue,
 } from "@nd-factory/contracts/rows/local";
 import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { type IssueTracker, redmineUrl } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut, inScreenWords } from "./approvals.ts";

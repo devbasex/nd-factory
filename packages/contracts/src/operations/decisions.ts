@@ -4,7 +4,7 @@ import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
-import { githubIssueRef, githubRepo } from "../values.ts";
+import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
@@ -73,6 +73,8 @@ const approvalDetail = z.strictObject({
   approval_id: idOf("apr"),
   gate: approvalGate,
   ...waitingRow,
+  // 依頼のリポジトリのチケットの管理先。GitHub なら無い。フロントが、文の中の番号の行き先を決めるのに使う（#2359）
+  tracker: issueTracker.optional(),
   delivery: deliveryState.nullable(),
   // 答えを渡せなかった理由。文（delivery_text）は、マシンの持ち主本人にだけ返す
   delivery_reason: deliveryReason.nullable(),

@@ -8,13 +8,22 @@ import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
-import { GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
+import {
+  issueRefText,
+  issueUrl,
+  type Redmine,
+  type RefRepo,
+  refParts,
+  RefRepoContext,
+  RefText,
+  refUrl,
+} from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import {
   type Approval,
   issueOf,
   pullDocumentsPath,
-  repositoryOf,
+  refRepoOf,
 } from "./approval-material.tsx";
 import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
 import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
@@ -63,12 +72,20 @@ export function plainText(text: string): string {
     .trim();
 }
 
-/** 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す @internal */
+/**
+ * 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す。
+ * 管理先が Redmine なら、Issue の ref の行き先は文の中の参照と同じ決まりにする（裸の `#番号` は PR かチケットかが決まらないので null） @internal
+ */
 export function refHref(
   kind: string,
   ref: string,
   repo: string | null,
+  redmine: Redmine | null = null,
 ): string | null {
+  if (kind === "issue" && redmine !== null) {
+    const [part] = refParts(ref, repo, redmine);
+    return part === undefined || typeof part === "string" ? null : refUrl(part);
+  }
   const target = documentTargetOf(kind, ref);
   const owner = target?.repo ?? repo;
   return target === null || owner === null ? null : documentUrl(target, owner);
@@ -174,14 +191,14 @@ function pullMocks(approval: Approval, t: Translator): OutlineDocument[] {
 function relayDocuments(
   relay: NonNullable<Approval["relay"]>,
   t: Translator,
-  repo: string | null,
+  { repo, redmine }: RefRepo,
 ): OutlineDocument[] {
   const documents = relay.evidence.map((e) => {
     const mock = e.kind === "mock" ? mockTargetOf(e.ref) : null;
     return {
       title: e.title ?? e.ref,
       note: e.note,
-      href: e.url ?? refHref(e.kind, e.ref, repo),
+      href: e.url ?? refHref(e.kind, e.ref, repo, redmine),
       to:
         mock === null ? null : documentsPath(mock.project_id, { doc: mock.doc }),
       content: e,
@@ -203,6 +220,7 @@ function relayDocuments(
 /** 承認の読む資料。設計のモック・Pull Request・その版の文書・Issue の順 */
 function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
   const pr = approval.pull_request;
+  const redmine = approval.tracker ?? null;
   const [, number] = /\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
   const title = approval.pull_titles.find(
     (p) => String(p.number) === number,
@@ -230,12 +248,18 @@ function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
             to: documents,
           },
         ]),
-    ...approval.issues.map((ref) => ({
-      title: t("local.outline.documents.issue", { ref }),
-      note: null,
-      href: issueOf(ref).href,
-      to: null,
-    })),
+    // 依頼の Issue は番号の種類が決まっているので、管理先のリンクにする
+    ...approval.issues.map((ref) => {
+      const { repository, number } = issueOf(ref);
+      return {
+        title: t("local.outline.documents.issue", {
+          ref: redmine === null ? ref : issueRefText(number, redmine),
+        }),
+        note: null,
+        href: issueUrl(repository, number, redmine),
+        to: null,
+      };
+    }),
   ];
 }
 
@@ -277,7 +301,7 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
 function originalOutline(
   approval: Approval,
   t: Translator,
-  repo: string | null,
+  { repo, redmine }: RefRepo,
 ): Omit<Outline, "heading"> {
   const { material } = approval;
   const ask = material?.ask;
@@ -293,7 +317,7 @@ function originalOutline(
       documents: ask.evidence.map((e, index) => ({
         title: e.ref,
         note: e.note,
-        href: e.url ?? refHref(e.kind, e.ref, repo),
+        href: e.url ?? refHref(e.kind, e.ref, repo, redmine),
         to: null,
         ...(e.excerpt === "" ? {} : { excerptAt: index }),
       })),
@@ -301,6 +325,8 @@ function originalOutline(
   }
   const verify = material?.verify;
   if (verify !== undefined) {
+    // 対象は Issue と決まっているので、裸の番号でも管理先のリンクにする
+    const target = Number(verify.target.ref.slice(1));
     return {
       decide: t(DECIDE_KEYS.verify),
       recommendation: null,
@@ -313,9 +339,9 @@ function originalOutline(
       ),
       documents: [
         {
-          title: `${verify.target.ref} ${verify.target.title}`,
+          title: `${issueRefText(target, redmine)} ${verify.target.title}`,
           note: verify.target.version,
-          href: refHref("issue", verify.target.ref, repo),
+          href: issueUrl(repo, target, redmine),
           to: null,
         },
       ],
@@ -342,7 +368,7 @@ export function outlineOf(
   t: Translator,
   titled = false,
 ): Outline {
-  const repo = repositoryOf(approval);
+  const repo = refRepoOf(approval);
   const { relay } = approval;
   const body: Omit<Outline, "heading"> =
     relay === null
@@ -437,9 +463,7 @@ export function DecisionOutline({
   const recommended = outline.recommendation?.option ?? null;
   const ask = relay === null ? (approval.material?.ask ?? null) : null;
   return (
-    <GithubRepoContext
-      value={repositoryOf(approval)}
-    >
+    <RefRepoContext value={refRepoOf(approval)}>
       <section
         data-part="outline"
         {...(relay === null ? {} : { "data-relay": "", lang: relay.language })}
@@ -512,6 +536,6 @@ export function DecisionOutline({
           </section>
         )}
       </section>
-    </GithubRepoContext>
+    </RefRepoContext>
   );
 }

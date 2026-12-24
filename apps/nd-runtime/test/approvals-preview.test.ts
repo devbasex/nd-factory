@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { approvalLines, ndApprovalsCommand, OVERLAP_MARK } from "../src/approvals-preview.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
-import { readSessionApprovals, readSessionApprovalsOr, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
+import { readSessionApprovals, readSessionApprovalsOr, sessionApprovalDue, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
 
 // コンテナの中の `nd-approvals`（#1372）。nd ランタイムがフロントへ送る承認の行と同じ件数・中身を、1 行ずつ出す
 
@@ -166,5 +166,36 @@ describe("閉じた Issue の質問（#1447）", () => {
     expect(ghCalls).toHaveLength(1);
     await readSessionApprovals([{ container_id: SESSION, run: place }], undefined, open, at + 5 * 60_000);
     expect(ghCalls).toHaveLength(2);
+  });
+});
+
+describe("承認に付けるチケットの管理先（#2359）", () => {
+  const REDMINE = JSON.stringify({ issues: { primary: "redmine", redmine: { url: "https://redmine.example.com/r" } } });
+  const TRACKER = { kind: "redmine", url: "https://redmine.example.com/r" };
+  const TOOLS = "/work/tools";
+  /** 主リポジトリと、サブリポジトリ（TOOLS）のクローンがあるコンテナ。projects はクローンごとの `.ndf/project.json` で、null なら打てない */
+  const withProjects = (projects: Record<string, string | null>): SessionPlace["run"] => {
+    const inner = inContainer({ runs: [RUN], asks: [{ ...ASK, repo: TOOLS }] });
+    const sh: CommandRunner = async (args) => {
+      const project = args.length > 2 ? projects[args.at(-1)!] : "web";
+      return project == null ? { code: 1, stdout: "", stderr: "" } : { code: 0, stdout: project, stderr: "" };
+    };
+    const git: CommandRunner = async (_args, options) => ({ code: 0, stdout: `git@github.com:acme/${options?.cwd === TOOLS ? "tools" : "web"}.git\n`, stderr: "" });
+    return (command) => (command === "sh" ? sh : command === "git" ? git : inner(command));
+  };
+  const read = (projects: Record<string, string | null>) => readSessionApprovalsOr([{ container_id: SESSION, run: withProjects(projects) }]);
+
+  it("依頼のリポジトリごとに読んで送る。GitHub のリポジトリの依頼には付けない", async () => {
+    const { places } = await read({ [CLONE]: REDMINE, [TOOLS]: "" });
+    expect(places[0]?.approvals.map(({ repository, tracker }) => [repository, tracker])).toEqual([["acme/web", TRACKER], ["acme/tools", undefined]]);
+    const requests = places[0]!.approvals.map(({ digest }) => sessionApprovalDue([{ container_id: SESSION, digest }], places));
+    expect(requests.map((request) => request?.tracker)).toEqual([TRACKER, undefined]);
+    expect(requests[1]).not.toHaveProperty("tracker");
+    const swapped = await read({ [CLONE]: "", [TOOLS]: REDMINE });
+    expect(swapped.places[0]?.approvals.map(({ tracker }) => tracker)).toEqual([undefined, TRACKER]);
+  });
+
+  it("主リポジトリの設定を読むコマンドを打てなければ、GitHub と取り違えず、そのコンテナを読めなかったものにする", async () => {
+    expect(await read({ [CLONE]: null, [TOOLS]: "" })).toEqual({ places: [], unread: [{ container_id: SESSION, reason: "failed" }] });
   });
 });

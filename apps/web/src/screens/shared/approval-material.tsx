@@ -7,7 +7,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
-import { GithubRef, GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
+import { GithubRef, type RefRepo, RefRepoContext, RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { VerifyMaterial } from "./verify-material.tsx";
@@ -53,10 +53,10 @@ const TOLD_CI_KEYS = {
   running: "screens.approvalDetail.ci.pending",
 } as const;
 
-// owner/name#N を、課題の番号と GitHub の行き先に分ける
+// owner/name#N を、リポジトリと課題の番号に分ける
 export const issueOf = (ref: string) => {
   const [repository = "", number = ""] = ref.split("#");
-  return { ref, repository, number: Number(number), href: `https://github.com/${repository}/issues/${number}` };
+  return { repository, number: Number(number) };
 };
 
 const isRelease = (gate: Approval["gate"]): boolean => gate === "release" || gate === "release_pull";
@@ -292,10 +292,13 @@ export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approv
 const branchOf = (into: string): string | null => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? null;
 
 // 承認のリポジトリ（owner/name）。Pull Request の URL、最初の課題、承認の置き場の順に取る
-export function repositoryOf({ pull_request: pr, issues, place }: Approval): string | null {
+function repositoryOf({ pull_request: pr, issues, place }: Approval): string | null {
   const [, repo] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(pr?.url ?? "") ?? [];
   return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null) ?? place?.repository ?? null;
 }
+
+/** 承認の文の中の番号が指すリポジトリと管理先。管理先の届かない承認（前の nd ランタイムのもの）は GitHub とみなす */
+export const refRepoOf = (approval: Approval): RefRepo => ({ repo: repositoryOf(approval), redmine: approval.tracker ?? null });
 
 // マージ先と先頭のコミットを 1 行に出す。SHA は 7 字に縮め、全体は title で読める
 function MergeLine({ approval }: { approval: Approval }) {
@@ -419,7 +422,7 @@ function Diff({ approval }: { approval: Approval }) {
 
 /** 含む PR。番号と題の全体を、その PR へのリンクにする（#1148・#1153） */
 function IncludedPulls({ approval }: { approval: Approval }) {
-  const repository = useContext(GithubRepoContext);
+  const { repo } = useContext(RefRepoContext);
   const { material } = approval;
   const pulls = material?.merge?.pulls ?? [];
   // リリースの PR の承認は、含まれる PR を URL の並びで知らせる
@@ -430,7 +433,7 @@ function IncludedPulls({ approval }: { approval: Approval }) {
         <ul>
           {pulls.items.map((pull) => (
             <li key={pull.number}>
-              <GithubRef repo={repository} number={pull.number}>
+              <GithubRef repo={repo} number={pull.number}>
                 #{pull.number} {pull.title}
               </GithubRef>
             </li>
@@ -614,7 +617,7 @@ export function Material({ approval }: { approval: Approval }) {
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
       {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリになる */}
-      <GithubRepoContext value={repositoryOf(approval)}>
+      <RefRepoContext value={refRepoOf(approval)}>
       {approval.material?.verify !== undefined ? (
         <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
       ) : approval.material?.ask !== undefined ? (
@@ -636,7 +639,7 @@ export function Material({ approval }: { approval: Approval }) {
           <DocumentBody markdown={request.body} links="app-or-https" />
         </>
       )}
-      </GithubRepoContext>
+      </RefRepoContext>
     </section>
   );
 }
