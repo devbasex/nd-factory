@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cloudName } from "../cloud-federation.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -251,7 +252,9 @@ const CREATE_FIELDS = z.strictObject({
 });
 // 名前は外せない（空の名前と、自動で変わる名前を持たない）
 const RENAME_FIELDS = z.strictObject({ name: sessionName });
-const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional(), clouds: clouds.optional() });
+// to_machine_id は、停止中のセッションを移して再開する、自分の別の PC（docs/nd-factory/session-move.md）。省くと、今ある PC で再開する。移すときに secret_ids と clouds を省くと、今の組を写す。
+// 今ある PC を指す machine_id とは別の欄にする。フィーチャートグル session_move が Off の間は、指定すると 404 feature_disabled で断る
+const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional(), clouds: clouds.optional(), to_machine_id: idOf("mch").optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 // 強制（強制再起動・強制停止・強制削除）。止める前の区切りを待たず、会話の ID と止めた実行の番号だけを残して止める（session-restarts.md の「止める前の支度と強制」）
 const force = z.literal(true).optional();
@@ -283,6 +286,9 @@ const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" 
 
 // 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
 const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;
+
+// 1 台のマシンに作れる数の上限に達している
+const CONTAINERS_FULL = { code: "session_containers_full", status: 409, when: "always" } as const;
 
 const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
@@ -347,7 +353,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: "item",
     result,
     // handoff_not_found: 選んだ引継ぎ文書の写しが無いか、持ち主・プロジェクト・リポジトリが違う。runtime_outdated: 続きから始めるマシンの nd ランタイムが引継ぎ文書を扱えない
-    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, CONTAINERS_FULL, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD],
     after: [{ read: "session_containers.list", target: "result.item.session_id" }],
     examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
@@ -363,7 +369,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(RESUME_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    // session_containers_full・feature_disabled: 移す先の PC を選んだときだけ
+    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD, CONTAINERS_FULL, FEATURE_DISABLED],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す

@@ -92,6 +92,10 @@
     "owner": "#1162"
   },
   {
+    "operation": "machine.session_carries.claim",
+    "owner": "#2256"
+  },
+  {
     "operation": "machine.consultation_diffs.create",
     "owner": "#819"
   },

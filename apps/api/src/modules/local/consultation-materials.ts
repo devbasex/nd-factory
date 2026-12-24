@@ -31,7 +31,7 @@ const byUpdated = <T extends { readonly updated_at: string }>(a: T, b: T): numbe
 /** 持ち主のマシンにある、そのプロジェクトのセッションのキューを合わせたもの。実行は更新の新しい順に上限まで、工程の細目は載せない */
 async function progressOf(db: Db, userId: string, projectId: string, nowMs: number): Promise<ConsultationMaterial["progress"]> {
   const machines = (await readOwnerMachines(db, userId as Id<"usr">)).filter((m) => m.state !== "deleted");
-  const sessions = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id)))).flat().filter((row) => row.project_id === projectId && row.consultation === undefined);
+  const sessions = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id)))).flat().filter((row) => row.project_id === projectId && row.consultation === undefined && row.state !== "moved");
   const queues = await Promise.all(sessions.map((row) => load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: row.machine_id, session_id: row.session_id }), "local")));
   const live = queues.flatMap((q) => (q === null || q.row.expire_at * 1000 <= nowMs ? [] : [q.row.queue]));
   const items: QueueItem[] = live.flatMap((q) => q.items).slice(0, QUEUE_ITEMS_MAX);

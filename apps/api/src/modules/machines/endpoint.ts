@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -43,6 +43,7 @@ const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
 const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
 const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
 const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
+const SESSION_CARRY_CLAIM_OPERATION = "machine.session_carries.claim";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
@@ -320,12 +321,12 @@ async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> 
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
 async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
   const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, nowMs });
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
   });
@@ -398,6 +399,22 @@ async function sessionHandoffGet(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [audit], async () => {
     if (handed === null) log.warn("引継ぎ文書を渡さない", { machine_id: auth.machineId, session_id });
     return { handoff: handed?.handoff ?? null };
+  });
+}
+
+// Claude Code を起こす直前の確かめ（session-move.md の「2 台で動かさない守り」）。元の行を移動済みにする書き込みを、要求の照合と 1 回のトランザクションで確定させてから返す。
+// 並んだ書き込みに外れたら 409 で、nd ランタイムが送り直す
+async function sessionCarryClaim(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = sessionCarryClaimRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const claim = await local.claimSession(deps.db, auth.machineId, request.data, new Date(nowMs).toISOString());
+  if (claim === null) return problem(404, "not_found");
+  const { result, writes } = claim;
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id }, reasons: result === "closed" ? ["claim_closed"] : [] })], async () => {
+    if (result === "closed") log.warn("セッションを起こさせない", { machine_id: auth.machineId, session_id });
+    return { result };
   });
 }
 
@@ -602,6 +619,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
   [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
   [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],
+  [SESSION_CARRY_CLAIM_OPERATION, sessionCarryClaim],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, authReportsCreate],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],

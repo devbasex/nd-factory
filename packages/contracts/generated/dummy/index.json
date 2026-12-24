@@ -191,6 +191,7 @@
   "machine.cloud_tokens.list": null,
   "machine.session_handoffs.create": null,
   "machine.session_handoffs.get": null,
+  "machine.session_carries.claim": null,
   "machine.consultation_diffs.create": null,
   "machine.secret_scans.list": null,
   "machine.secret_scans.update": null,
