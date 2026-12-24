@@ -33,6 +33,7 @@
       "issueRow": "{{repository}} へ出す Issue「{{title}}」",
       "commentRow": "{{repository}} の #{{number}} へ出すコメント",
       "check": "GitHub で確認する",
+      "unsentBody": "送る予定だった本文",
       "posted": "出ていた",
       "postedLabel": "出ていた: {{name}}",
       "notPosted": "出ていなかった",
@@ -54,9 +55,9 @@
         "unknown": "出せたか不明"
       },
       "problems": {
-        "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。もう一度 AI に頼んでください",
-        "failed": "GitHub が受け付けませんでした。PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
-        "unknown": "出せたかを確認できませんでした。下のリンクで GitHub を見て、出ていたかどうかを選んでください。選ぶまで、もう一度は出しません"
+        "repository_changed": "リポジトリか公開の範囲が、読んだときと変わったため、出しませんでした。宛先を確認してから、もう一度 AI に頼んでください",
+        "failed": "GitHub が受け付けませんでした。宛先と、PC の GitHub アカウントの権限を確認してから、もう一度 AI に頼んでください",
+        "unknown": "出せたかを確認できませんでした。GitHub を見て、出ていたかどうかを選んでください。選ぶまで、もう一度は出しません"
       }
     }
   }
