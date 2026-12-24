@@ -124,6 +124,8 @@ function scheduledDeps(table: FakeTable): ScheduledDeps {
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},
     closeEditors: async () => {},
+    removeCarries: async () => {},
+    purgeExpiredCarries: async () => {},
   };
 }
 

@@ -9,6 +9,8 @@
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "order_unavailable": "NDF in this session does not accept a queue order. Update NDF to reorder in the progress panel",
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
+      "carry_missing": "There is no copy for resuming this session on another machine, or it has expired. Resume it on the original machine",
+      "carry_not_for_machine": "The machine you chose cannot open the copy of this session. Choose another machine, or resume on the original one",
       "image_failed": "The image could not be prepared. Check the network and free disk space on the machine, then try again",
       "repo_not_writable": "The GitHub account on the machine cannot write to this repository. Set up an account that can, or get access, then try again",
       "name_taken": "A container or volume with the same name already exists on the machine. Rename or remove it, then try again",

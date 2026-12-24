@@ -65,6 +65,7 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
+import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -415,13 +416,29 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
   if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
   if (before === undefined && rows.length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const uncopied = await carryRefusal(ctx.db, row, target, ctx.clock.epochMs());
+  if (uncopied !== null) return refuse(409, uncopied);
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
   if ("result" in checked) return checked;
   const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds] }, ctx.clock.iso());
   return accepted(moved.row, [...moved.writes, ...checked.can.checks]);
 }
 
-// 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる
+// 確定する指示なら、再開用のコピーの行を一緒に消し、確定した後に置き場の中身を消す（session-move.md の「置き場と消える時」）
+async function discardingCarry(deps: LocalDeps, db: Db, out: HandlerOutput, machineIds: readonly string[], sessionId: string): Promise<HandlerOutput> {
+  if (!out.result.ok || out.writes.length === 0) return out;
+  const { writes, remove } = await discardCarry(deps.carries, db, machineIds, sessionId);
+  return {
+    ...out,
+    writes: [...out.writes, ...writes],
+    afterCommit: async () => {
+      await remove();
+      await out.afterCommit?.();
+    },
+  };
+}
+
+// 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる。前に作ったコピーは消し、古い中身で続けさせない
 async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckContext, machine: MachineRow, item: ChangeItem): Promise<HandlerOutput> {
   const checked = await resumable(deps, ctx, machine, row, item);
   if ("result" in checked) return checked;
@@ -431,7 +448,7 @@ async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckC
   // 相談を再開するときに選び直した材料
   const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
   const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation }, now);
-  return { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] };
+  return await discardingCarry(deps, ctx.db, { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] }, [row.machine_id], row.session_id);
 }
 
 // 止める途中（支度の間）の取りやめ（session-restarts.md の「支度の進みと切り替え」）。再起動と同じく、再開の照らしを今渡している組のまま通し、
@@ -657,7 +674,7 @@ const stopOrCancelMove = (deps: LocalDeps): Change => async (row, ctx, _machine,
 
 // 別の PC へ移す準備の途中は、先に取りやめるまで消さない
 const removeUnlessMoving = (deps: LocalDeps): Change => async (row, ctx, machine, item) =>
-  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : closingEditors(deps, await remove(row, ctx, machine, item), row, ctx);
+  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingEditors(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
 
 // 移す先を選んだ再開だけを、フィーチャートグル session_move で隠す
 const resumeHandler = (deps: LocalDeps): Handler => {
@@ -704,7 +721,7 @@ async function seatlessOf(db: Db, userId: Id<"usr">, rows: readonly SessionConta
 // 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
 // 名前の無い行（始めたときの名前を付ける前に作ったもの）には、前の版の会話のタイトルか始めたときの名前を一度だけ付ける。
 // sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess): Promise<boolean> {
+export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess, carries?: CarryAccess): Promise<boolean> {
   const unnumbered = await readContainers(db, machineId);
   const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
   if (backfill.length > 0) await writeAtomically(db, backfill);
@@ -733,9 +750,11 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
     if (row.state === "failed" && actual === "running") conversations ??= await readSessions(db, machineId);
     const patch = { ...actualPatch(row, actual, conversations ?? [], nowMs), ...standbyPatch(row, reported?.standby_at) };
     if (Object.keys(patch).length === 0) continue;
-    // 移す準備の間に元の PC で動いたら、まとめた中身と変わるので取りやめる
+    // 移す準備の間に元の PC で動いたら、まとめた中身と変わるので取りやめる。コピーも、続きに使えないので消す
     const ran = patch.state === "running";
-    await writeAtomically(db, [patched(row, patch, now, ran ? (["fell_at", "moving_to"] as const).filter((key) => row[key] !== undefined) : []), ...(ran ? await retireTargetOf(db, row, now) : [])]);
+    const discarded = ran ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
+    const { ok } = await writeAtomically(db, [patched(row, patch, now, ran ? (["fell_at", "moving_to"] as const).filter((key) => row[key] !== undefined) : []), ...(ran ? await retireTargetOf(db, row, now) : []), ...(discarded?.writes ?? [])]);
+    if (ok) await discarded?.remove();
   }
   return stopsMoved || seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
@@ -758,11 +777,12 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
       settled.push(sessionId);
       continue;
     }
-    const { result, writes } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
+    const { result, writes, afterCommit } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
     // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
     if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) continue;
     const items = result.ok ? writes : [patched(row, { problem: { code: "resume_refused", text: String(result.reason) } }, ctx.clock.iso(), ["fell_at"])];
     if (!(await writeAtomically(ctx.db, items)).ok) continue;
+    if (result.ok) await afterCommit?.();
     settled.push(sessionId);
     started ||= result.ok;
   }
@@ -775,7 +795,7 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
  * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。壊れたリポジトリのあるもの（broken）は起こさず、
  * 停止中のまま理由（repository_broken）を残す。指示を書いたら真
  */
-export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number): Promise<boolean> {
+export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number, carries?: CarryAccess): Promise<boolean> {
   const now = new Date(nowMs).toISOString();
   const waiting = async (sessionId: string): Promise<SessionContainerRow | null> => {
     const row = await readContainer(db, machine.machine_id, sessionId);
@@ -791,8 +811,11 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
     if (row === null) continue;
     const allowed = await allowedRepository(db, machine, row.project_id, row.repository);
     const patch = afterRestartStop(row, { state: "stopped" }, allowed, now) as Patch;
-    await write(db, patched(row, patch, now));
-    instructed ||= patch.instruction === "start";
+    const starts = patch.instruction === "start";
+    const discarded = starts ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
+    const { ok } = await writeAtomically(db, [patched(row, patch, now), ...(discarded?.writes ?? [])]);
+    if (ok) await discarded?.remove();
+    instructed ||= starts;
   }
   return instructed;
 }
