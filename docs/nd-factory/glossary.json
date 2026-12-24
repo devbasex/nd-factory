@@ -1357,12 +1357,6 @@
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
-      "term": "ペインの境目",
-      "context": "platform",
-      "meaning": "隣り合うペインの間の線。ドラッグか、フォーカスして矢印キー・Home・End で動かし、ダブルクリックで両隣を半分ずつにする",
-      "source": "docs/nd-factory/panel-layout.md"
-    },
-    {
       "term": "初めの配置",
       "context": "platform",
       "meaning": "何も動かしていない人のパネルの配置。サイドバーにセッションの一覧、メインペインに会話、サブペインに進捗を置き、ターミナルペインは出さない。「初めの配置に戻す」は、出現場所の記憶とペインの大きさを初期値に戻し、開いているパネルを閉じずに初期値のペインへ移す",
