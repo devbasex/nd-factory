@@ -83,7 +83,9 @@ export const STALE_READS = {
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   // 確定した変更の種類ごとに、同じ操作をふだんのページで書いた後と同じ読み出し
-  "setting_plans.apply": ["setting_plans.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
+  "setting_plans.apply": ["setting_plans.list", "settings_backups.get", "notification_targets.list", "ndf_setting_changes.get", "ndf_settings.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
+  // 控えが進んでいて断られたときも、差分とコミットを読み直す
+  "setting_plans.import": ["setting_plans.list", "settings_backups.get"],
   "setting_plans.revert": ["setting_plans.list", "users.get"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
@@ -108,6 +110,7 @@ export const STALE_READS = {
   // サインアウト。読み直すページは残らない
   "sessions.delete": [],
   // 控えを書ける状態に戻す。断られたときも、控えの今の状態とコミットを読み直す
+  "settings_backups.complete_import": ["settings_backups.get"],
   "settings_backups.overwrite": ["settings_backups.get"],
   "shared_document_places.update": ["projects.get"],
   "spend_caps.update": ["usage.get"],

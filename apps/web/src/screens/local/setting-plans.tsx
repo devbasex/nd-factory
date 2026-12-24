@@ -15,7 +15,7 @@ import type { DisplaySettings } from "../me.tsx";
 import { usePlace } from "../shared/place.tsx";
 import { usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useSettingsAction } from "../shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
@@ -72,6 +72,13 @@ type Props = {
   onSettings?: ((settings: DisplaySettings) => void) | undefined;
 };
 
+/** 選んだ変更を 1 件ずつ、前の確定の後に送る。断られたらそこで止まり、残りは案のまま残る。すべて確定したら onAll を呼ぶ */
+export function applyInOrder(action: SettingsAction, planId: string, chosen: readonly Pick<PlanChange & { index: number }, "index" | "change">[], onAll?: () => void): void {
+  const [first, ...rest] = chosen;
+  if (first === undefined) return;
+  action.run("setting_plans.apply", { index: first.index, change: first.change }, { ids: { plan_id: planId } }, "local.settingPlans.confirmed", () => (rest.length === 0 ? onAll?.() : applyInOrder(action, planId, rest, onAll)));
+}
+
 /** 会話の末尾の、設定の案のカード */
 export function SettingPlans({ client, io, machineId, sessionId, ready, kept, onShown, onSettings }: Props) {
   const i18n = useI18n();
@@ -111,12 +118,6 @@ export function SettingPlans({ client, io, machineId, sessionId, ready, kept, on
   useEffect(() => onShown(shownKey), [shownKey, onShown]);
   if (shown.length === 0 && action.note === null) return null;
 
-  // 選んだ変更を 1 件ずつ、前の確定の後に送る。断られたらそこで止まり、残りは案のまま残る
-  const confirm = (plan: Plan, chosen: readonly Pick<Entry, "index" | "change">[]) => {
-    const [first, ...rest] = chosen;
-    if (first === undefined) return;
-    action.run("setting_plans.apply", { index: first.index, change: first.change }, { ids: { plan_id: plan.plan_id } }, "local.settingPlans.confirmed", () => confirm(plan, rest));
-  };
   return (
     <section className="nd-setting-plans" data-part="setting-plans" aria-labelledby="setting-plans-title">
       <h2 id="setting-plans-title">{t("local.settingPlans.title")}</h2>
@@ -142,7 +143,7 @@ export function SettingPlans({ client, io, machineId, sessionId, ready, kept, on
             linked={linked}
             kept={kept}
             connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
-            onConfirm={(chosen) => confirm(plan, chosen)}
+            onConfirm={(chosen) => applyInOrder(action, plan.plan_id, chosen)}
           />
         ),
       )}
@@ -151,7 +152,7 @@ export function SettingPlans({ client, io, machineId, sessionId, ready, kept, on
 }
 
 /** 開いてからアカウントの設定が変わったら（確定・元に戻す・確定なしの変更）、フロントの言語・時刻帯・配色にすぐ当てる */
-function useAccountChanges(plans: readonly Plan[] | null, onSettings: Props["onSettings"]): void {
+export function useAccountChanges(plans: readonly Plan[] | null, onSettings: Props["onSettings"]): void {
   const { locale, timeZone } = useI18n();
   // 初めて読んだときの案の値は、もうフロントに当たっている
   const seen = useRef<ReadonlySet<string> | null>(null);
@@ -313,7 +314,7 @@ function NameField({ change, saved, onChange }: { change: Change; saved: PlanCha
   return <TextField label={t(`local.settingPlans.${NAME_LABELS[change.kind]}`)} value={change.name} maxLength={change.kind === "session_create" ? SESSION_NAME_MAX : 100} {...("name" in saved ? { saved: saved.name } : {})} onChange={onChange} />;
 }
 
-function titleOf(t: I18n["t"], change: Change, names: PlanChange["names"]): string {
+export function titleOf(t: I18n["t"], change: Change, names: PlanChange["names"]): string {
   const unknown = t("local.settingPlans.unknown");
   const [team, project, machine] = [names.team ?? unknown, names.project ?? unknown, names.machine ?? unknown];
   switch (change.kind) {
@@ -342,23 +343,22 @@ function titleOf(t: I18n["t"], change: Change, names: PlanChange["names"]): stri
   }
 }
 
+/** アカウントの設定 1 つの値を、フロントに出す文にする */
+export function accountValueText({ t, locale }: Pick<I18n, "t" | "locale">, key: "display_name" | "locale" | "conversation_language" | "time_zone" | "color_theme", value: unknown): string {
+  if (key === "color_theme") return t(`screens.me.theme.names.${value as ColorTheme}`);
+  if (key === "locale" || key === "conversation_language") return new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(String(value)) ?? String(value);
+  return String(value);
+}
+
 type ValueLine = { readonly label: string; readonly before: string; readonly after: string };
 
 /** 変える前の値と変えた後の値。名前の変更と作るものは、見出しの文で分かる */
-function valueLinesOf({ t, locale }: I18n, { change, before }: Entry): ValueLine[] {
+function valueLinesOf(i18n: I18n, { change, before }: Entry): ValueLine[] {
+  const { t } = i18n;
   if (change.kind === "account") {
-    const languages = new Intl.DisplayNames([locale], { type: "language", fallback: "code" });
-    const language = (value: unknown): string => languages.of(String(value)) ?? String(value);
-    const theme = (value: unknown): string => t(`screens.me.theme.names.${value as ColorTheme}`);
-    const line = <K extends keyof typeof change & keyof typeof before>(key: K, label: string, show: (value: unknown) => string): ValueLine[] =>
-      change[key] === undefined ? [] : [{ label, before: show(before[key]), after: show(change[key]) }];
-    return [
-      ...line("display_name", t("fields.users_update.display_name.label"), String),
-      ...line("locale", t("fields.users_update.locale.label"), language),
-      ...line("conversation_language", t("fields.users_update.conversation_language.label"), language),
-      ...line("time_zone", t("fields.users_update.time_zone.label"), String),
-      ...line("color_theme", t("fields.users_update.color_theme.label"), theme),
-    ];
+    return (["display_name", "locale", "conversation_language", "time_zone", "color_theme"] as const).flatMap((key) =>
+      change[key] === undefined ? [] : [{ label: t(`fields.users_update.${key}.label`), before: accountValueText(i18n, key, before[key]), after: accountValueText(i18n, key, change[key]) }],
+    );
   }
   if (change.kind === "machine_concurrency") {
     const show = (value: unknown): string => (value == null ? t("local.settingPlans.auto") : String(value));
@@ -369,7 +369,7 @@ function valueLinesOf({ t, locale }: I18n, { change, before }: Entry): ValueLine
   return [];
 }
 
-function ChangedValues({ entry }: { entry: Entry }) {
+export function ChangedValues({ entry }: { entry: Entry }) {
   const i18n = useI18n();
   const lines = valueLinesOf(i18n, entry);
   return lines.length === 0 ? null : (

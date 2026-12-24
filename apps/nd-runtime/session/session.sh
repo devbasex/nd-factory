@@ -471,6 +471,11 @@ clone_subs() {
 # サブリポジトリを計画へ加えるときの、流してよい Issue の範囲（ndf supervisor --scope）。新しい clone には個人設定の queue.scope が無く、
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
+# サブリポジトリの clone $1 を、NDF にサブリポジトリとして扱わせ、課題発見などを自動で始めさせない（#2194）。
+# この設定の無い版（12.8.0 より前）は断るので、記録に残して範囲だけで続ける
+mark_sub() {
+  (cd "$1" && ndf settings set queue.sub_repository true --scope local --by nd-factory) >> "$work/.nd/join.log" 2>&1 < /dev/null || true
+}
 # 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-claude.md の「プロジェクトの設定の写し」）。
 # 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ
 join_plan() {
@@ -488,14 +493,18 @@ join_plan() {
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo")
     [ -d "$dir/.git" ] || continue
+    scope=()
+    if grep -Fqx -- "$repo" <<< "$subs"; then
+      scope=(--scope "$sub_scope")
+      # 計画に既にあるもの（前の版で加えたか、AI が加えたもの）にも伝える
+      mark_sub "$dir"
+    fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
     jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && continue
     if open_to_all "$repo"; then
       echo "$repo は .ndf/release.json の queue.authors が all の公開リポジトリなので、計画へ加えません" >&2
       continue
     fi
-    scope=()
-    grep -Fqx -- "$repo" <<< "$subs" && scope=(--scope "$sub_scope")
     (cd "$dir" && with_secrets ndf "$supervisor" --detach "${scope[@]}") >> "$work/.nd/join.log" 2>&1 < /dev/null || echo "$repo を計画へ加えられませんでした" >&2
   done < <(project_repos)
 }

@@ -115,6 +115,7 @@ const VIOLATIONS: Violation[] = [
     { file: "apps/web/src/bad-store-relative.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "相対のパスの import" },
     { file: "apps/web/src/bad-store-type.ts", code: 'import type { Store } from "@nd-factory/core/store";\nexport type S = Store;\n', note: "型だけの import" },
     { file: "apps/web/src/bad-outbound.ts", code: 'import { outbound } from "@nd-factory/core/outbound";\nexport const o = outbound;\n', note: "外部の呼び出しの部品（outbound）の import" },
+    { file: "apps/browser-extension/src/bad-store.ts", code: 'import { store } from "../../../packages/core/src/store.ts";\nexport const s = store;\n', note: "拡張機能からの import" },
   ]),
   ...forRule("infra-depends-on-contracts-only", [
     { file: "infra/lib/bad-api-name.ts", code: 'import { handler } from "@nd-factory/api/handler";\nexport const h = handler;\n', note: "名前の import" },

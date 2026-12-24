@@ -5,6 +5,7 @@ import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import type { DisplaySettings } from "../me.tsx";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { MATERIAL_OFF_KEY } from "../mission/material.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
@@ -21,9 +22,9 @@ import { ThemeList } from "./theme-list.tsx";
 
 type Client = RouteClient<"R14">;
 
-export type MyWorkProps = { client: Client; io: ScreenIo; frame: FrameState; projectId: string | null; reload: () => void };
+export type MyWorkProps = { client: Client; io: ScreenIo; frame: FrameState; projectId: string | null; reload: () => void; onSettings?: ((settings: DisplaySettings) => void) | undefined };
 
-function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">) {
+function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId" | "onSettings">) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed" });
@@ -79,13 +80,13 @@ function MaterialSetting() {
 type Left = NdfHomeLeft & { projectId: string };
 
 // 登録した後の表示。リポジトリの今の名前は、テーマの一覧と一緒に GitHub から読む
-function Registered({ client, io, frame, projectId, onLeft }: Omit<MyWorkProps, "projectId" | "reload"> & { projectId: string; onLeft: (left: Left) => void }) {
+function Registered({ client, io, frame, projectId, onSettings, onLeft }: Omit<MyWorkProps, "projectId" | "reload"> & { projectId: string; onLeft: (left: Left) => void }) {
   const [currentName, setCurrentName] = useState<string | null>(null);
   const isBackupOn = useContext(FeatureFlagsContext).get("settings_backup") === true;
   return (
     <>
       <NdfHomeNow {...{ client, io, projectId, currentName }} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
-      {isBackupOn ? <NdfHomeBackup {...{ client, io, projectId }} /> : null}
+      {isBackupOn ? <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} /> : null}
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>
   );
