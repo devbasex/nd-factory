@@ -375,7 +375,7 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
-  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていないか、答えを渡せずに待ちへ戻った。答えられるようになったら 1 回だけ知らせて消す。
+  // 作ったばかりか捌く者を待っていてまだ知らせていないか、答えを渡せずに待ちへ戻った。人を待つようになったら 1 回だけ通知の行を作って消す（PR の先頭と CI は、送る関数が確かめる）。
   // この印の無い行（前の版が作った行を含む）は、もう知らせてある
   notice_pending: z.literal(true).optional(),
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
