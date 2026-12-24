@@ -231,7 +231,7 @@ Docker が使えるメモリは `docker info` の `MemTotal` で見て、GB は�
 | 求める口 | 出るまでの姿 |
 | --- | --- |
 | `ndf supervisor --concurrency` に 0（止めずに、新しく始めない）を渡せるようにする | 実行中が 0 のスーパーバイザーにも 1 を渡す（[同時実行の上限](#同時実行の上限) の受け入れた限界） |
-| `ndf run --status` の `items[]` に題（`title`）を足す | nd ランタイムがコンテナの中の `gh issue view` で読む（[セッションのキュー](session-queues.md#セッションのキュー)） |
+| `ndf run --status` の `items[]` に題（`title`）を足す | nd ランタイムが、計画にあった間の題を覚えて使い、無ければコンテナの中の `gh` で読む（[セッションのキュー](session-queues.md#セッションのキュー)） |
 | `ndf supervisor --status` の版の確認の Issue（ラベル `ndf: release-checks`）の `items[]` にも、まとめた元の Issue のうち確認が残るものの番号の一覧（`verifies`）を足す | 版の確認の Issue を確認の Issue と見分けられず、進捗に行として出さない（[確認の Issue](local-conversation.md#確認の-issue)） |
 | スーパーバイザーを起動せずに、上限だけを変える口 | `metrics.runner` を読み、スーパーバイザーが動いているときだけ `--concurrency` を打つ |
 
