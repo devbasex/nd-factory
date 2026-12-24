@@ -65,7 +65,7 @@ for (const width of [800, 1280]) {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(button.y + button.height);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
-      // 左ペイン・本文・パネルの境目の線の下に隠れず、面の全体が手前に出る
+      // サイドバー・本文・パネルの境目の線の下に隠れず、面の全体が手前に出る
       const covered = await panel(page).evaluate((e) => {
         const r = e.getBoundingClientRect();
         const hidden: string[] = [];

@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { MissionStartPanel } from "../src/screens/mission/mission-start.tsx";
+import { SetupContext } from "../src/screens/setup/setup-feed.ts";
+import { SetupScreen } from "../src/screens/setup/setup.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 「設定を進める」（#2200。docs/nd-factory/mission-scenarios.md）。開始のページと「⋯」に出す条件と、押すまで何も送らないこと。値はすべて作り物
@@ -129,5 +132,45 @@ describe("会話の見出しの「⋯」", () => {
     ["文を渡せない（停止中など）ミッションのセッション", { sendable: false }],
   ])("%sには出さない", (_, options) => {
     expect(openMenu(options).item()).toBeUndefined();
+  });
+});
+
+type SetupOptions = { flags?: ReadonlyMap<string, boolean>; remaining?: number; i18n?: typeof EN };
+function openSetup({ flags = ON, remaining = 0, i18n }: SetupOptions = {}) {
+  const calls: string[] = [];
+  const client = clientOf(calls);
+  const progress = { path: "first" as const, steps: [{ id: "session" as const, state: remaining === 0 ? ("done" as const) : ("blocked" as const) }], remaining, joined: [] };
+  const setup = { progress, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {} };
+  const { host } = render(
+    <FeatureFlagsContext value={flags}>
+      <SessionFeedContext value={{ ...NO_FEED, kind: "ready" }}>
+        <SetupContext value={setup}>
+          <SetupScreen client={client} clients={{ team: client, machine: client, session: client }} io={IO} frame={{ teams: [] } as never} online />
+        </SetupContext>
+      </SessionFeedContext>
+    </FeatureFlagsContext>,
+    i18n,
+  );
+  // セットアップのページそのものは出ている
+  expect(host.querySelector(".nd-setup")).not.toBeNull();
+  return { calls, section: () => host.querySelector('[data-part="setup-continue"]') };
+}
+
+// 押してからの動きは e2e/setup.spec.ts が確かめる
+describe("セットアップの終わりのページの「残りの設定を続ける」", () => {
+  it.each([["日本語", undefined, "残りの設定を続ける"], ["英語", EN, "Continue the remaining setup"]])("トグルが On なら%sで出し、書く操作を呼ばない", (_, i18n, name) => {
+    const { section, calls } = openSetup(i18n === undefined ? {} : { i18n });
+    expect(section()?.getAttribute("aria-label")).toBe(name);
+    expect(calls.filter((name) => !/\.(get|list)$/.test(name))).toEqual([]);
+  });
+
+  it.each<[string, SetupOptions]>([
+    ["トグルが Off", { flags: OFF }],
+    ["トグルをまだ読めていない", { flags: new Map() }],
+    ["ステップが残っている", { remaining: 1 }],
+  ])("%sなら出さない", (_, options) => {
+    const { section, calls } = openSetup(options);
+    expect(section()).toBeNull();
+    expect(calls).toEqual([]);
   });
 });

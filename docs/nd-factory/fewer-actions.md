@@ -55,7 +55,7 @@ nd-factory のフロントで、よくする作業に要るアクションを減
 | M1 | PC を登録する | 6 | 6 | 3・2・0/0 | 待って戻るのが 2 回 | 直さない。確認コードは、登録する PC を取り違えないための照合である。待つのは PC の側のインストールの時間で、フロントでは減らせない。終わったことはフロントが自分で出す | [PC](mock/fewer-actions/now/M1-pc.webp)・[スマートフォン](mock/fewer-actions/now/M1-phone.webp) |
 | M2 | 登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する | 11 | 7 | 3・2・0/1 | 「次へ」の後に同じ意味の「続けて許可」を押す。名前が入っているのに「ログインを始める」を押す。決まった行き先でも外のリンクの確認が 2 回出る。GitHub のコードに「コピー」が無い | 「次へ」で続けて許可を始める。Claude は入っている名前で始める。決まった行き先は確認を省く。「コードをコピーして許可の画面を開く」の 1 つのボタンにする | [PC](mock/fewer-actions/now/M2-auth-pc.webp)・[スマートフォン](mock/fewer-actions/now/M2-auth-phone.webp) |
 | M3 | 使用するチームを 1 つオフにする | 6 | 4 | 0・0・0/0 | 戻せる操作に、選ぶ欄のある確認が出る | チェックを外したら「終わるまで続ける」でオフにする。動いているセッションがあるときだけ、結果の知らせに「今すぐ停止」を添える | [PC](mock/fewer-actions/now/M3-pc.webp)・[スマートフォン](mock/fewer-actions/now/M3-phone.webp) |
-| M4 | nd ランタイムを更新する（自動の更新がオフ） | 4 | 3 | 0・0・0/0 | 設定を開いてから「対応する」を押す | 要対応があるとき、アカウントのメニューの一番上にその 1 件を出し、直す所へ直に移る | [PC](mock/fewer-actions/now/M4-pc.webp)・[スマートフォン](mock/fewer-actions/now/M4-phone.webp) |
+| M4 | nd ランタイムを更新する（自動の更新がオフ） | 4 | 3 | 0・0・0/0 | 設定を開いてから「対応する」を押す | 要対応があるとき、アカウントのメニューの行の一番上にその 1 件を出し、直す所へ直に移る | [PC](mock/fewer-actions/now/M4-pc.webp)・[スマートフォン](mock/fewer-actions/now/M4-phone.webp) |
 | M5 | PC の登録を解除する | 6 | 5 | 0・0・1/1 | 理由の種類を毎回選ぶ | 「使わなくなった」を選んでおく。紛失・盗難は選び直す。会話が読めなくなり戻せないので、確認は残す | [PC](mock/fewer-actions/now/M5-pc.webp)・[スマートフォン](mock/fewer-actions/now/M5-phone.webp) |
 
 ### アカウント

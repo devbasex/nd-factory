@@ -217,7 +217,7 @@ test.describe("進捗の帯と見出しが一緒に上に留まるページ（#1
     const edges = () =>
       page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-        // パネルの配置（1024 px 以上）では、会話のパネルのタブの列のすぐ下に留める
+        // パネルの配置（640 px 以上）では、会話のパネルのタブの列のすぐ下に留める
         const above = document.querySelector(".nd-panels .dv-groupview:has(.nd-local-top) > .dv-tabs-and-actions-container")?.getBoundingClientRect().bottom ?? box(".nd-header").bottom;
         return [box(".nd-local-top").top - above, box(".nd-queue-band").top - box(".nd-local-head").bottom, box(".nd-queue-band").bottom - box(".nd-local-top").bottom].map(Math.round);
       });
@@ -323,7 +323,8 @@ test("書きかけの文は、承認待ち・問い合わせへ移って戻っ�
     await expect(page.locator('.nd-side-approvals [data-section="waiting"]')).toBeVisible();
     await expect(field(page)).toHaveValue("書きかけの文");
     // 一覧の行と同じくページを移る操作で会話を離れても、戻ると残る
-    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "設定", exact: true }).click();
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
     await expect(page).toHaveURL("/me");
   } else {
     await expect(page).toHaveURL(/\/approvals/);

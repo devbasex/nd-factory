@@ -178,7 +178,7 @@ test("古い版の知らせが留まっている間も、会話の末尾で、�
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-      // パネルの配置（1024 px 以上）では、知らせは会話のパネルのタブの列のすぐ下に留まる
+      // パネルの配置（640 px 以上）では、知らせは会話のパネルのタブの列のすぐ下に留まる
       const above = document.querySelector(".nd-panels .dv-groupview:has(.nd-update) > .dv-tabs-and-actions-container")?.getBoundingClientRect().bottom ?? box(".nd-header").bottom;
       return [box(".nd-header").top, box(".nd-update").top - above, box(".nd-queue-band").top - box(".nd-update").bottom].map(Math.round);
     });

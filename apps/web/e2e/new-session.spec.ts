@@ -231,6 +231,18 @@ test("Docker のサイドカーを起こせなければ、リポジトリのク�
   await expect(page.locator('[data-part="prep-problem"]')).toContainText("docker-daemon.json");
 });
 
+// 別の PC で再開した後の、元の PC の行（#2247）。まだどの処理も作らないが、状態が増えても表示が壊れない
+test("移動済みのセッションは、準備の途中と見せず、再開を出さない", async ({ page }) => {
+  const world = projectWorld();
+  world.replies["session_containers.list"] = listOf([container({ state: "moved", step: null, name: "移したセッション" })]);
+  await serveLocal(page, world);
+  await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/${SES}`);
+  const view = page.locator('[data-container-state="moved"]');
+  await expect(view.getByRole("heading", { name: "このセッションは停止しています" })).toBeVisible();
+  await expect(view).not.toContainText("初回はイメージの取得に数分かかります");
+  await expect(view.getByRole("button", { name: "再開" })).toHaveCount(0);
+});
+
 // 元のセッションがあるのに作った、空のセッション（#868）
 const EMPTY = "ses_01935b4e-7c2a-7d10-8f3e-00000000e411";
 const empty = (over: Record<string, unknown> = {}) => container({ session_id: EMPTY, state: "running", step: null, ...over });

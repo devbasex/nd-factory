@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
-import { waitingList } from "./support/panel.ts";
+import { paneled, waitingList } from "./support/panel.ts";
 
 // 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能のページから通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
 // 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts の見本と同じ。
@@ -72,8 +72,8 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(banner(page)).not.toContainText("確定待ち");
 
   // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる。
-  // 理由は 1 度だけ出す。1024 px 以上では最後に開いた依頼の材料が残るので、開き直さなくてもそこに出る
-  const kept = page.viewportSize()!.width >= 1024;
+  // 理由は 1 度だけ出す。パネルの配置（640 px 以上）では最後に開いた依頼の材料が残るので、開き直さなくてもそこに出る
+  const kept = paneled(page.viewportSize()!);
   const changed = async () => {
     await expect(main(page)).toContainText("承認資料が変わりました");
     await expect(button(page, "承認")).toBeEnabled();

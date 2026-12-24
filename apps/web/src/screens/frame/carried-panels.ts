@@ -72,9 +72,10 @@ export function selectCarried(api: DockviewApi, carried: CarriedPanels, key: str
 /** フォーカスのあった横のパネル。中身は会話の部品が描き、作り直すと開いたときと同じにフォーカスを受ける（dock-places.ts の carriedPlaces） */
 export const focusedDock = ({ active, focused }: CarriedPanels): DockKind | null => (focused !== null && active !== null && isDockKind(active) ? active : null);
 
-/** 前の形の中にあったフォーカスを、同じ要素へ戻す。作り直した中身（会話と文書）では、そのパネルの本文へ移す */
+/** 前の形の中にあったフォーカスを、同じ要素へ戻す。作り直した中身（会話と文書）では、そのパネルの本文へ移す。本文の欄の無い横のパネルでは、タブへ移す（中身は、描いた後に自分でフォーカスを受ける） */
 export function focusCarried(panel: IDockviewPanel, focused: Element | null): void {
   if (focused === null || (document.activeElement !== null && document.activeElement !== document.body)) return;
-  const to = focused.isConnected ? focused : panel.group.element.querySelector("main");
+  const { element } = panel.group;
+  const to = focused.isConnected ? focused : (element.querySelector("main") ?? element.querySelector(".dv-tab.dv-active-tab"));
   if (to instanceof HTMLElement) to.focus({ preventScroll: true });
 }

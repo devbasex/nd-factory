@@ -8,7 +8,7 @@ import { layoutTab, paneled, waitingRows } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、進捗がフォーカスした会話に合わせ、固定すると変わらない。
-// 1024 px 未満は、今の 1 つずつの形のまま。承認待ちの一覧は、640 px 以上のサイドバーにも出し（#2107）、ベルからも開く（#2169）
+// 640〜1023 px は会話と同じ組のタブになり（panel-layout.spec.ts）、640 px 未満は 1 つずつ出す。承認待ちの一覧は、640 px 以上のサイドバーにも出し（#2107）、ベルからも開く（#2169）
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -422,8 +422,8 @@ test("スマートフォンの幅では、承認待ちの一覧を選んだ値�
   await expect(page.locator(".nd-side-approvals [data-row]")).toHaveCount(0);
 });
 
-test("1024 px 未満では、進捗も資料も会話の中に 1 つずつ開き、「承認待ち・問い合わせ」は、640 px 以上ではサイドバーに、640 px 未満ではページで開く", async ({ page }) => {
-  test.skip(paneled(page.viewportSize()!), "スマートフォンとタブレットの幅だけで見る");
+test("640 px 未満では、進捗も資料も会話の中に 1 つずつ開き、「承認待ち・問い合わせ」はページで開く", async ({ page }) => {
+  test.skip(paneled(page.viewportSize()!), "スマートフォンの幅だけで見る");
   await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`);
   const tabs = page.locator("main .nd-panel-head").getByRole("tab");
   await expect(page.locator("main .nd-panel")).toHaveCount(1);

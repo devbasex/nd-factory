@@ -1,7 +1,8 @@
 import type { MessageKey } from "../../i18n/translate.ts";
 import { itemServed } from "./served-items.ts";
 
-// 設定の項目の一覧。検索・コマンドと、設定のパネルの探す欄が、開いていない区分の項目を見つけるのに使う
+// 設定の項目の一覧。検索・コマンドと、設定のパネルの探す欄が、開いていない区分の項目を見つけるのに使う。
+// フィーチャートグルで隠す項目も並べ、使う側が itemOn で絞る
 
 const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => items.filter(({ id }) => itemServed(id));
 
@@ -12,6 +13,7 @@ export const ME_ITEMS = servedOnly([
   { id: "auth", title: "settings.machines.auth.title" },
   { id: "notifications", title: "settings.me.notifications" },
   { id: "domains", title: "settings.me.domains" },
+  { id: "browsers", title: "settings.me.browsers" },
   { id: "secrets", title: "settings.secrets.title" },
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },

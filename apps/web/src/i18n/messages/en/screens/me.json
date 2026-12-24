@@ -164,6 +164,34 @@
         "removeOf": "Delete {{domain}}",
         "removed": "Deleted the allowed domain. You'll be asked again from now on"
       },
+      "browsers": {
+        "help": "Chrome browsers that the AI in your sessions can operate. Cookies and page contents are not saved",
+        "empty": "No Chrome browsers registered yet",
+        "this": "This Chrome",
+        "unused": "Not used yet",
+        "lastUsed": "Last used:",
+        "origins": "Allowed sites: {{origins}}",
+        "register": "Register this Chrome",
+        "registered": "Registered this Chrome",
+        "defaultName": "Chrome on {{os}}",
+        "noAnswer": "The extension did not respond. Click its icon, choose \"Use this nd-factory\", then reload the page",
+        "rename": "Rename",
+        "renameOf": "Rename {{name}}",
+        "renameHint": "This name helps you tell your browsers apart. It cannot be empty",
+        "name": "Chrome name",
+        "save": "Save name",
+        "renamed": "Renamed",
+        "remove": "Delete",
+        "removeOf": "Delete {{name}}",
+        "removed": "Deleted the registration. Register it again to use it again",
+        "guide": {
+          "title": "To register Chrome on the PC you are using:",
+          "install": "Install the \"nd-factory Chrome Connector\" extension",
+          "open": "Open the installation steps",
+          "use": "On this page, click the extension's icon and choose \"Use this nd-factory\"",
+          "register": "Click \"Register this Chrome\" when it appears here"
+        }
+      },
       "machines": {
         "title": "Local machines",
         "register": "Register a machine",

@@ -177,7 +177,7 @@ test.describe("会話の横に並べる幅", () => {
     await panel(page).getByRole("button", { name: "広げる" }).click();
     await expect(page).toHaveURL(/panel=editor&wide=1/);
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    // 広げた形は、パネルの配置で補助パネルの組を最大化し、画面の右端まで広げる。並べた形より広い
+    // 広げた形は、パネルの配置でエディターの組を最大化し、画面の右端まで広げる。並べた形より広い
     const wideBox = (await panel(page).boundingBox())!;
     expect(Math.abs(wideBox.x + wideBox.width - page.viewportSize()!.width)).toBeLessThanOrEqual(1);
     expect(wideBox.width).toBeGreaterThan(besideWidth);
@@ -254,15 +254,15 @@ test.describe("会話の横に並べる幅", () => {
   });
 });
 
-test.describe("会話を覆う幅", () => {
+test.describe("会話と同じ組のタブで開く幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640 || viewport!.width >= 1024, "640 px 以上 1024 px 未満で見る");
 
-  test("広げた形だけで開き、「広げる」は出さない", async ({ page }) => {
+  test("会話と同じ組のタブで開いて会話を隠し、「広げる」は出さない", async ({ page }) => {
     await open(page);
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    await expect(panel(page).getByRole("button", { name: "広げる" })).toBeHidden();
+    await expect(panel(page).getByRole("button", { name: "広げる" })).toHaveCount(0);
   });
 });
 

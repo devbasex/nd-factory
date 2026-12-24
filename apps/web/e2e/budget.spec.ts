@@ -191,7 +191,7 @@ for (const scene of BUDGET_SCENES) {
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
   // 640 px 以上のベルは URL を変えずにサイドバーへ一覧を出すので、その行から開く材料を終わりにする。640 px 未満は、ベルで開く一覧のページを終わりにする。
-  // 1024 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
+  // 640 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
   const paned = page.viewportSize()!.width >= 640;
   const end = page.locator("#main").locator(paned ? "[data-material]" : '[data-section="others"]');
   const counter = countActions(page, end);

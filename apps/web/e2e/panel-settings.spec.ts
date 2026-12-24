@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { paneled } from "./support/panel.ts";
 
-// 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。1024 px 以上では、設定（R14・R19・R9・R23・R26）を
+// 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。640 px 以上では、設定（R14・R19・R9・R23・R26）を
 // 会話の組のタブで開き、会話のタブを残す。URL はフォーカスのあるパネルの中身を指し、今の設定の URL も直に開ける
 
 const DUMMY = "http://localhost:4174";
@@ -138,7 +138,7 @@ test("つながらない間は、チームの項目を設定のパネルの中�
   await expect(page.locator('.nd-panels [data-panel-host="chat"] [data-state="offlineNotCached"]')).toHaveCount(0);
 });
 
-test("幅が 1024 px を跨いでも、設定の入力の途中の値とフォーカスを保ち、会話のタブは前の会話のまま残る", async ({ page }) => {
+test("幅が 640 px と 1024 px を跨いでも、設定の入力の途中の値とフォーカスを保ち、会話のタブは前の会話のまま残る", async ({ page }) => {
   const chatPath = await openConversation(page);
   await openFromAccount(page, 'a[href="/me"]');
   await expect(settings(page).locator('.nd-settings[data-settings="me"]')).toBeVisible();

@@ -40,7 +40,7 @@ covers:
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub の仲立ち | `apps/nd-runtime/src/github-rules.ts`・`github-gate.ts`・`github-links.ts`・`modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | [GitHub の仲立ち](#github-の仲立ち) の規則・送り出し・コンテナとのつなぎと、本人への依頼・答え・カード |
-| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`、[控えからの取り込み](settings-backup.md#取り込みの表示) は `ndf-home-import.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`、[控えからの取り込み](settings-backup.md#取り込みの表示) は `ndf-home-import.tsx`。テーマ・フォルダ・セットアップの終わりのページからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [プロジェクトの登録と割り当て](projects.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
 
@@ -305,8 +305,10 @@ sequenceDiagram
 | --- | --- |
 | 送るもの | `consultations.create` に `theme_id` を付けずに、マシン・`web: false`・名前を送る。名前は、テーマの名前・フォルダのパス・書いた短い名前（64 字まで）。「テーマにする」だけは `folder` を添え、AI はそのフォルダに `theme.md` の案を書く（`consult_guide` の案内） |
 | 数 | 押すたびに新しく始める。ミッションのセッションは 1 つで複数のテーマに触れうるので、テーマとセッションを結ぶ値を持たない。前に始めたセッションは、セッションの一覧から開く |
-| マシン | 選べるマシンが 1 台だけなら欄を出さずにそれを使い、2 台以上なら選ぶ欄を出す。NDF の認証は読まずに選ばせ、足りなければ準備の段階が失敗として出す |
+| マシン | 選べるマシンが 1 台だけなら欄を出さずにそれを使い、2 台以上なら選ぶ欄を出し、空いているメモリの最も多いものを選んでおく。NDF の認証は読まずに選ばせ、足りなければ準備の段階が失敗として出す |
 | 頼む文 | 準備の場所（R17）へ、頼む文を履歴の値（`state.fill`）で渡す。準備が終わって会話へ移るときも持っていき、開始のページが 1 回だけ入力欄に入れて、履歴の値を消す。送らない。文には、テーマの名前と `theme.md` のパスかフォルダのパスだけを入れる |
+
+セットアップの終わりのページの [「残りの設定を続ける」](../mission-scenarios.md#セットアップからのつなぎ) も、同じ部品と決まりで始める。違うのは、名前を「設定を進める」に決めておくことと、頼む文を渡さず、入力欄を空のままにすることである。
 
 確かめ方は、`apps/web/e2e/mission-pages.spec.ts`（「このテーマで続ける」で `theme_id` の無い `consultations.create` を送り、会話の入力欄に続きを頼む文が入る）と `apps/web/test/work-screens.test.tsx`（渡した文の読み分け）である。
 

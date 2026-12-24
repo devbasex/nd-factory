@@ -42,7 +42,7 @@ test("下端の帯の右端に nd-factory と開いている会話の NDF のバ
   await expect(version(page)).toHaveText(/^nd-factory \S+ ・ NDF 12\.4\.28$/);
 
   await page.goto("/approvals");
-  // 1024 px 以上では、覚えた配置の会話のタブも残るので、ページの題でなく一覧で見る
+  // 640 px 以上では、覚えた配置の会話のタブも残るので、ページの題でなく一覧で見る
   await expect(waitingList(page).locator("[data-state]").first()).toBeVisible();
   await expect(version(page)).toHaveText(/^nd-factory \S+$/);
 });

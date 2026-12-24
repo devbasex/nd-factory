@@ -232,8 +232,8 @@ export async function signedHeaders(
   };
 }
 
-/** サービスへ知らせる、この版が扱える機能 */
-const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES;
+/** サービスへ知らせる、この版が扱える機能。session_move は、コピーを作って受け取る処理ができるまで知らせない（#2247） */
+const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES.filter((feature) => feature !== "session_move");
 
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
 async function commitSuccess(dir: string, before: RuntimeState, { headers, json }: Received): Promise<void> {

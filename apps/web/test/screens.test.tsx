@@ -288,23 +288,33 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("アカウントのメニューは 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅ではアクティビティバーに置く（#995・#2221）", async () => {
+  it("アカウントのメニューは 1 か所だけに出す。サイドバーを並べない幅ではヘッダーに、並べる幅ではアクティビティバーに置く（#995・#2221）", async () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-activity-bar") === null ? "other" : "activity") : "header"));
     const narrow = await draw(ready);
     expect(placesOf(narrow.host)).toEqual(["header"]);
     narrow.done();
 
-    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    // jsdom は matchMedia と ResizeObserver を持たないので、横に並べる幅に当たるものと、何もしないものを置く
     const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
     Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
     try {
       const wide = await draw(ready);
-      expect(placesOf(wide.host)).toEqual(["activity"]);
+      // パネルの配置は遅れて読み込むので、アクティビティバーが描かれるまで待つ
+      await vi.waitFor(async () => {
+        await settle();
+        expect(placesOf(wide.host)).toEqual(["activity"]);
+      }, { timeout: 10_000 });
       expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
       wide.done();
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
+      vi.unstubAllGlobals();
     }
   });
 

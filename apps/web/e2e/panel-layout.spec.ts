@@ -2,8 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { paneled } from "./support/panel.ts";
 
-// パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、左ペイン・会話・進捗を
-// Dockview の 3 つのパネルに描き、パネルの間の線を今のトークンの色にする。1024 px 未満は今の並びのまま
+// パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、サイドバー・会話・進捗を
+// Dockview の 3 つのパネルに描き、パネルの間の線を今のトークンの色にする。640〜1023 px は 2 列の形、640 px 未満は 1 つずつの形で描く
 
 const DUMMY = "http://localhost:4174";
 // スクリプトと CSS を自分のオリジンだけに限る CSP。パネルの配置が、これを緩めずに動くかを見る
@@ -14,11 +14,28 @@ const BORDER = { light: "rgb(226, 223, 212)", dark: "rgb(63, 62, 58)" } as const
 // Dockview のパネルの組のうち、中に置いた描き先の種類（screens/frame/panel-hosts.tsx の data-panel-host）
 const groupKinds = (page: Page) => page.locator(".nd-panels .dv-groupview [data-panel-host]").evaluateAll((hosts) => hosts.map((host) => host.getAttribute("data-panel-host")));
 
-async function openConversation(page: Page): Promise<void> {
+// 見えている組ごとの、タブの種類の並び。左から、上から順
+const groups = (page: Page) =>
+  page.locator(".nd-panels .dv-groupview").evaluateAll((views) =>
+    views
+      .filter((view) => view.getBoundingClientRect().width > 0)
+      .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x || a.getBoundingClientRect().y - b.getBoundingClientRect().y)
+      .map((view) => [...view.querySelectorAll("[data-layout-tab]")].map((tab) => tab.getAttribute("data-layout-tab"))),
+  );
+const tab = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"])`);
+const group = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
+const menuOf = (page: Page, kind: string) => group(page, kind).locator(".nd-layout-menu > .nd-menu-button");
+
+async function openConversationAt(page: Page, search: string): Promise<void> {
   await page.goto(`${DUMMY}/`);
   const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
-  await page.goto(`${DUMMY}${href}?panel=queue`);
-  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+  await page.goto(`${DUMMY}${href}${search}`);
+}
+
+/** 会話と進捗を開く。2 列の形では、進捗が会話と同じ組のタブになり、会話は隠れる */
+async function openConversation(page: Page): Promise<void> {
+  await openConversationAt(page, "?panel=queue");
+  if (page.viewportSize()!.width >= 1024) await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
   await expect(page.locator(".nd-panel")).toBeVisible();
 }
 
@@ -35,7 +52,7 @@ test.describe("パネルの配置で描く幅", () => {
         await expect(page.locator(`.nd-panels [data-panel-host="${kind}"] ${selector}`)).toBeVisible();
       }
       const [side, chat, panel] = await Promise.all(["#side", "main", ".nd-panel"].map(async (selector) => (await page.locator(selector).boundingBox())!));
-      // 左から、左ペイン・会話・進捗の順に並び、進捗は右端まで
+      // 左から、サイドバー・会話・進捗の順に並び、進捗は右端まで
       expect(side!.x).toBe(48);
       expect(chat!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 1);
       expect(panel!.x).toBeGreaterThan(chat!.x);
@@ -114,7 +131,6 @@ test.describe("タブの形とフォーカスのある組の線", () => {
     };
   }
 
-  const group = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
   const row = (page: Page, kind: string) => group(page, kind).locator(".dv-tabs-and-actions-container");
   // タブの形を描く要素（ui/ui.css の「タブの形」）
   const shape = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab [data-layout-tab="${kind}"]`);
@@ -170,7 +186,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
       for (const around of [chat.at(chat.tab.x + chat.tab.width / 2, chat.tab.y - 2), chat.at(chat.tab.x + 4, chat.tab.y + 3)]) {
         expect(contrast(line, around)).toBeGreaterThanOrEqual(3);
       }
-      // 左ペインの組のタブを押してフォーカスを移すと、線もその組の選ばれているタブへ移る
+      // サイドバーの組のタブを押してフォーカスを移すと、線もその組の選ばれているタブへ移る
       await shape(page, "session").click();
       await expect(group(page, "session")).toHaveClass(/dv-active-group/);
       expect((await lineIn(page, "session", FOCUS[colorScheme])).broken).toBe(0);
@@ -228,34 +244,109 @@ test.describe("タブの形とフォーカスのある組の線", () => {
   }
 });
 
-test("1024 px 未満では、パネルの配置を描かず今の並びのまま", async ({ page }) => {
-  test.skip(paneled(page.viewportSize()!), "スマートフォンとタブレットの幅だけで見る");
+test("640 px 未満では、パネルの配置を描かず 1 つずつ出す", async ({ page }) => {
+  test.skip(paneled(page.viewportSize()!), "スマートフォンの幅だけで見る");
   await page.goto(`${DUMMY}/`);
   const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
   await page.goto(`${DUMMY}${href}`);
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
   await expect(page.locator(".dv-dockview, .nd-panels")).toHaveCount(0);
-  // 補助パネルは今のとおり会話の中に描く
+  // 進捗は会話の中に描く
   await page.goto(`${page.url()}?panel=queue`);
   await expect(page.locator("main .nd-panel")).toBeVisible();
+});
+
+// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」、#2177）
+test.describe("2 列の形", () => {
+  test.skip(({ viewport }) => viewport!.width !== 768, "タブレットの幅だけで見る");
+
+  const flow = (page: Page) => page.locator('.nd-panels [data-panel-host="chat"] .nd-chat-flow');
+
+  test("800 px では組はサイドバーと右の組の 2 つだけで、分ける項目を出さず、開いたパネルは右の組のタブになる", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 });
+    await openConversation(page);
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+    await expect(tab(page, "progress")).toHaveClass(/dv-active-tab/);
+    const [side, panel] = [(await group(page, "session").boundingBox())!, (await page.locator(".nd-panel").boundingBox())!];
+    expect(panel.x).toBeGreaterThanOrEqual(side.x + side.width - 1);
+    expect(Math.round(panel.x + panel.width)).toBe(800);
+
+    // 会話のタブへ戻り、承認待ちの行と設定を開いても、右の組のタブが増えるだけ
+    await tab(page, "chat").click();
+    await expect(flow(page)).toBeVisible();
+    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true }).click();
+    await page.locator('.nd-side-approvals [data-section="waiting"] [data-row] a').first().click();
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "progress", "waiting"]]);
+    await expect(tab(page, "waiting")).toHaveClass(/dv-active-tab/);
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "progress", "waiting", "settings"]]);
+
+    // どちらの組の「⋯」にも、分ける・別の組へ移す項目が無い
+    for (const kind of ["approvals", "settings"]) {
+      await menuOf(page, kind).click();
+      const menu = group(page, kind).locator(".nd-menu-panel");
+      await expect(menu.locator('[data-control="close"]')).toBeVisible();
+      await expect(menu.locator('[data-control^="split-"], [data-control="detach"], [data-control="move-to"]')).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+    // 組の端へ落としても、組は増えない
+    const content = group(page, "chat").locator(".dv-content-container");
+    const box = (await content.boundingBox())!;
+    await tab(page, "chat").dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
+    expect(await groups(page)).toHaveLength(2);
+    const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+
+  test("進捗の URL を直に開いて会話が隠れていても進捗を読み、会話のタブを選ぶと最新の発言から見える", async ({ page }) => {
+    await openConversationAt(page, "?panel=queue");
+    await expect(page.locator('.nd-panels [data-panel-host="progress"] .nd-panel').getByRole("heading", { name: "承認待ち" })).toBeVisible();
+    await tab(page, "chat").click();
+    await expect(flow(page).locator(":scope > li").last()).toBeInViewport();
+  });
+
+  test("幅が 640 px と 1024 px を跨いでも、開いているパネルと、会話にあるフォーカスを保つ", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 });
+    await openConversation(page);
+    await tab(page, "chat").click();
+    await expect(flow(page)).toBeVisible();
+    await expect(page).not.toHaveURL(/panel=/);
+    const { href } = new URL(page.url());
+    await page.locator(".nd-composer textarea").focus();
+    for (const width of [1280, 800, 600, 800, 600, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const at = `${width} px`;
+      await expect(page.locator(".nd-panels"), at).toHaveCount(paneled({ width }) ? 1 : 0);
+      await expect(page, at).toHaveURL(href);
+      await expect(page.locator("main .nd-chat-flow > li").first(), at).toBeVisible();
+      if (paneled({ width })) await expect.poll(() => groups(page), at).toEqual(width < 1024 ? [["session"], ["chat", "progress"]] : [["session"], ["chat"], ["progress"]]);
+      // 会話は作り直すので、同じ会話の本文へ移す
+      await expect(page.locator("main:has(.nd-chat-flow)"), at).toBeFocused();
+    }
+  });
+
+  test("幅が 640 px と 1024 px を跨いでも、進捗を開いたまま、フォーカスを進捗に保つ", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 });
+    await openConversation(page);
+    await page.locator(".nd-panel").focus();
+    for (const width of [1280, 800, 600, 800, 600, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const at = `${width} px`;
+      await expect(page.locator(".nd-panels"), at).toHaveCount(paneled({ width }) ? 1 : 0);
+      await expect(page.locator(".nd-panel"), at).toBeVisible();
+      if (paneled({ width })) await expect.poll(() => groups(page), at).toEqual(width < 1024 ? [["session"], ["chat", "progress"]] : [["session"], ["chat"], ["progress"]]);
+      await expect(page.locator(".nd-panel"), at).toBeFocused();
+      expect(new URL(page.url()).searchParams.get("panel"), at).toBe("queue");
+    }
+  });
 });
 
 // パネルを動かす・配置を覚える（docs/nd-factory/panel-layout.md の「動かし方」「配置を覚える所」、#1643）
 test.describe("パネルを動かす", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
-  // 見えている組ごとの、タブの種類の並び。左から、上から順
-  const groups = (page: Page) =>
-    page.locator(".nd-panels .dv-groupview").evaluateAll((views) =>
-      views
-        .filter((view) => view.getBoundingClientRect().width > 0)
-        .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x || a.getBoundingClientRect().y - b.getBoundingClientRect().y)
-        .map((view) => [...view.querySelectorAll("[data-layout-tab]")].map((tab) => tab.getAttribute("data-layout-tab"))),
-    );
-  const tab = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"])`);
-  const group = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
   const widthOf = async (page: Page, kind: string) => Math.round((await group(page, kind).boundingBox())!.width);
-  const menuOf = (page: Page, kind: string) => group(page, kind).locator(".nd-layout-menu > .nd-menu-button");
 
   test("タブを別の組のタブの列へ落とすとその組のタブになり、組の右端へ落とすと組が増える。読み直しても配置が残る", async ({ page }) => {
     await openConversation(page);
@@ -288,7 +379,7 @@ test.describe("パネルを動かす", () => {
     await expect(sash).toHaveAttribute("aria-valuenow", String(before + 76));
     await page.keyboard.press("ArrowLeft");
     await expect.poll(() => widthOf(page, "session")).toBe(before + 60);
-    // Home で、左の組をいちばん狭く（左ペインの下限）する
+    // Home で、左の組をいちばん狭く（サイドバーの下限）する
     await page.keyboard.press("Home");
     await expect.poll(() => widthOf(page, "session")).toBe(200);
   });
@@ -326,7 +417,7 @@ test.describe("パネルを動かす", () => {
     await page.locator('.nd-layout-menu [data-control="close"]').click();
     await expect.poll(() => groups(page)).toEqual([["chat"]]);
     await expect(page.locator('[data-activity-item="session"]')).toBeFocused();
-    // 検索・コマンドの「初めの配置に戻す」は、動かした配置を戻す。閉じた左ペインの開閉はそのまま
+    // 検索・コマンドの「初めの配置に戻す」は、動かした配置を戻す。閉じたサイドバーの開閉はそのまま
     await page.locator('[data-activity-item="session"]').click();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
     await tab(page, "session").dragTo(group(page, "chat").locator(".dv-void-container"));
