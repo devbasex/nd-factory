@@ -141,6 +141,10 @@ import githubRequestsDismiss from "@nd-factory/contracts/generated/dummy/github_
 import githubRequestsList from "@nd-factory/contracts/generated/dummy/github_requests.list.json";
 import sessionMessagesList from "@nd-factory/contracts/generated/dummy/session_messages.list.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
+import browserConnectionsList from "@nd-factory/contracts/generated/dummy/browser_connections.list.json";
+import browserConnectionsOpen from "@nd-factory/contracts/generated/dummy/browser_connections.open.json";
+import browserConnectionsExtend from "@nd-factory/contracts/generated/dummy/browser_connections.extend.json";
+import browserConnectionsClose from "@nd-factory/contracts/generated/dummy/browser_connections.close.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
@@ -314,6 +318,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "consultations.push": consultationsPush as DummyDoc,
   "consultations.hand": consultationsHand as DummyDoc,
   "consultation_diffs.list": consultationDiffsList as DummyDoc,
+  "browser_connections.list": browserConnectionsList as DummyDoc,
+  "browser_connections.open": browserConnectionsOpen as DummyDoc,
+  "browser_connections.extend": browserConnectionsExtend as DummyDoc,
+  "browser_connections.close": browserConnectionsClose as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,

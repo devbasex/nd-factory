@@ -23,6 +23,7 @@ import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/m
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
+import { closeChromeLinks } from "../../src/modules/local/relay-links.ts";
 import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
@@ -122,9 +123,9 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
     ...createAllowedDomainHandlers(),
-    ...createLocalBrowserHandlers(flags),
+    ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createSaasHandlers(flags),
-    ...createLocalHandlers({ flags, operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
+    ...createLocalHandlers({ flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   };

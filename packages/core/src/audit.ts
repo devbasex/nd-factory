@@ -3,7 +3,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditGithub, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditBrowser, type AuditGithub, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -62,6 +62,8 @@ export type AuditEntry = {
   readonly settings?: readonly AuditSetting[];
   // GitHub の仲立ちの記録の要素だけが持つ
   readonly github?: AuditGithub;
+  // 手元の Chrome への接続を頼んだ・つないだ・切った記録だけが持つ
+  readonly browser?: AuditBrowser;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
 };
@@ -154,6 +156,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),
     ...(entry.github === undefined ? {} : { github: entry.github }),
+    ...(entry.browser === undefined ? {} : { browser: entry.browser }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {
       outcome: entry.result.outcome,

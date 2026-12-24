@@ -174,7 +174,10 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 ## だれが値を書くか
 
-行を書くのは、その集約の持ち主のモジュールだけである。ほかのモジュールは、持ち主の関数を呼んで頼む。例外は、ndf-home の登録である。`modules/projects/` が、利用者の行の、登録したプロジェクトを指す列を書く。プロジェクトの作成と同じトランザクションで書かないと、1 人に 2 つ登録できるためである。
+行を書くのは、その集約の持ち主のモジュールだけである。ほかのモジュールは、持ち主の関数を呼んで頼む。例外は 2 つある。
+
+- **ndf-home の登録**: `modules/projects/` が、利用者の行の、登録したプロジェクトを指す列を書く。プロジェクトの作成と同じトランザクションで書かないと、1 人に 2 つ登録できるためである
+- **手元の Chrome を最後に使った日時**: `modules/local/` が、[つなぐとき](browser-connections.md) に登録の行へ書く。接続の行と同じトランザクションで書かないと、並んで削除された Chrome へつながるためである
 
 | 集約 | 持ち主 | 一緒に書く行 |
 | --- | --- | --- |
@@ -185,7 +188,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
 | マシン・手元の会話 | `modules/machines/`・`modules/local/` | [手元のマシン](machines.md) |
 
-`modules/teams/` と `modules/users/` は互いを読まず、`api-fn` だけが組み合わせる。退会で席を外す件はチームのモジュールの関数が、SaaS オーナーと利用者の段の値の件は [SaaS 管理](saas-admin.md#saas-オーナー) のモジュールの関数が組み、`api-fn` が利用者のモジュールへ渡す。チームの削除がプロジェクトを数える関数も、`api-fn` が渡す。`modules/users/` は、登録済みの ndf-home のリポジトリを出すのに `modules/projects/` の読み出しを使う。`modules/projects/` は、持ち主かどうかの判定とチームの名前の読みを `modules/teams/` の関数で行い、チームの行を書かない。リポジトリが非公開かの判定は `modules/secrets/` が持ち、`api-fn` が関数として渡す。移すときにセッションを止める処理は `modules/local/project-sessions.ts` が持つ。認可が使う席は、読み手の関数として渡す。
+`modules/teams/` と `modules/users/` は互いを読まず、`api-fn` だけが組み合わせる。退会で席を外す件はチームのモジュールの関数が、SaaS オーナーと利用者の段の値の件は [SaaS 管理](saas-admin.md#saas-オーナー) のモジュールの関数が組み、`api-fn` が利用者のモジュールへ渡す。チームの削除がプロジェクトを数える関数も、`api-fn` が渡す。`modules/users/` は、登録済みの ndf-home のリポジトリを出すのに `modules/projects/` の読み出しを使う。`modules/projects/` は、持ち主かどうかの判定とチームの名前の読みを `modules/teams/` の関数で行い、チームの行を書かない。リポジトリが非公開かの判定は `modules/secrets/` が持ち、`api-fn` が関数として渡す。手元の Chrome の登録を削除したときに [開いている接続を切る](browser-connections.md#期限と切れた理由) 関数は `modules/local/` が持ち、これも `api-fn` が渡す。移すときにセッションを止める処理は `modules/local/project-sessions.ts` が持つ。認可が使う席は、読み手の関数として渡す。
 
 ## フロントに渡すサインインの選択肢
 
