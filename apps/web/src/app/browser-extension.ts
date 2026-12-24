@@ -1,7 +1,7 @@
 import { extensionAnswer, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
 import { useSyncExternalStore } from "react";
 
-// 手元の Chrome の拡張機能とのやり取り（docs/nd-factory/local-browser.md の「公開鍵のやり取り」）。
+// 手元の Chrome の拡張機能とのやり取り（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」）。
 // 話せるのは、利用者がこのオリジンを足した拡張機能だけで、足すと page.js がページの印を付ける
 
 const MARK = "data-nd-browser-extension";

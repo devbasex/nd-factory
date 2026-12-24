@@ -8,7 +8,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../public/manifest.json" with { type: "json" };
 import { showOperating } from "../src/badge.ts";
+import type { ConnectionView } from "../src/connection.ts";
 import { originPattern } from "../src/origin.ts";
+import type { ScopeQuestion } from "../src/scope-window.ts";
+import { fakeChrome, fakeEvent } from "./fake-chrome.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const LOCALES = join(ROOT, "public", "_locales");
@@ -26,8 +29,8 @@ describe("マニフェスト", () => {
     for (const key of ["host_permissions", "content_scripts", "externally_connectable"]) expect(manifest).not.toHaveProperty(key);
   });
 
-  it("求める権限は、開いているタブを読むことと差し込むことだけで、オリジンは後から足す", () => {
-    expect(manifest.permissions).toEqual(["activeTab", "scripting"]);
+  it("求める権限は、差し込むこととタブを操作して守ることだけで、オリジンは後から足す", () => {
+    expect(manifest.permissions).toEqual(["activeTab", "scripting", "debugger", "declarativeNetRequest", "tabGroups", "webNavigation"]);
     expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://localhost/*"]);
   });
 
@@ -67,15 +70,24 @@ describe("アイコンの窓", () => {
     vi.resetModules();
   });
 
+  /** 窓から background への口。`fromBackground` で届け、`sent` に送った通を集める */
+  function stubPort() {
+    const sent: unknown[] = [];
+    const message = fakeEvent();
+    return { sent, fromBackground: (body: unknown) => void message.fire(body), port: { onMessage: message, onDisconnect: fakeEvent(), postMessage: (body: unknown) => void sent.push(body) } };
+  }
+  const draw = (file: string) => (document.documentElement.innerHTML = new DOMParser().parseFromString(read(file), "text/html").documentElement.innerHTML);
+
   /** `url` のタブでアイコンを押したときの窓を描く。`added` は足してあるオリジンの pattern */
-  async function openPopup(locale: string, url: string, added: string[] = []): Promise<HTMLButtonElement> {
+  async function openPopup(locale: string, url: string, added: string[] = [], { port } = stubPort()): Promise<HTMLButtonElement> {
     const messages = messagesOf(locale);
     vi.stubGlobal("chrome", {
       i18n: { getMessage: (key: string) => messages[key]?.message ?? "" },
+      runtime: { connect: () => port },
       tabs: { query: () => Promise.resolve([{ url }]) },
       permissions: { contains: ({ origins }: { origins: string[] }) => Promise.resolve(origins.every((origin) => added.includes(origin))) },
     });
-    document.documentElement.innerHTML = new DOMParser().parseFromString(read(manifest.action.default_popup), "text/html").documentElement.innerHTML;
+    draw(manifest.action.default_popup);
     await import("../src/popup.ts");
     return document.querySelector("button")!;
   }
@@ -97,6 +109,38 @@ describe("アイコンの窓", () => {
     vi.resetModules();
     expect((await openPopup(locale, "http://nd.example.com/")).disabled).toBe(true);
     expect(state()).toBe(messages.unusable?.message);
+  });
+
+  it.each(["ja", "en"])("%s で、つないでいる間だけ、操作できるサイトと「切断」を出す", async (locale) => {
+    const messages = messagesOf(locale);
+    const background = stubPort();
+    await openPopup(locale, "https://nd.example.com/", [], background);
+    const connection = document.querySelector<HTMLElement>("#connection")!;
+    background.fromBackground(null satisfies ConnectionView);
+    expect(connection.hidden).toBe(true);
+    background.fromBackground({ origins: ["https://staging.example.com"], tabs: 1 } satisfies ConnectionView);
+    expect([connection.hidden, document.querySelector("#sites")?.textContent]).toEqual([false, "https://staging.example.com"]);
+    const disconnect = document.querySelector<HTMLButtonElement>("#disconnect")!;
+    expect(disconnect.textContent).toBe(messages.disconnect?.message);
+    disconnect.click();
+    expect(background.sent).toHaveLength(1);
+  });
+
+  it.each(["ja", "en"])("%s の範囲を許す窓は、求めている nd-factory とサイトを出し、答えだけを返す", async (locale) => {
+    const messages = messagesOf(locale);
+    const { port, sent, fromBackground } = stubPort();
+    vi.stubGlobal("chrome", { i18n: { getMessage: (key: string) => messages[key]?.message ?? "" }, runtime: { connect: () => port } });
+    draw("scope.html");
+    await import("../src/scope.ts");
+    const [allow, refuse] = ["#allow", "#refuse"].map((id) => document.querySelector<HTMLButtonElement>(id)!) as [HTMLButtonElement, HTMLButtonElement];
+    expect(allow.disabled).toBe(true);
+    fromBackground({ page: "https://nd.example.com", origins: ["https://staging.example.com"], locked: ["https://github.com"], adding: false } satisfies ScopeQuestion);
+    const shown = document.body.textContent;
+    for (const part of ["https://nd.example.com", "https://staging.example.com", "https://github.com", messages.scopeWarning!.message]) expect(shown).toContain(part);
+    expect([allow.textContent, refuse.textContent]).toEqual([messages.allow?.message, messages.refuse?.message]);
+    refuse.click();
+    allow.click();
+    expect(sent).toEqual([false, true]);
   });
 });
 
@@ -124,23 +168,13 @@ describe("background", () => {
     vi.resetModules();
   });
 
-  type Listener = (request: unknown, sender: { origin?: string }, answer: (value?: unknown) => void) => boolean;
-
   /** `origins` を許可に持つ Chrome で background.ts を動かす */
   async function start(origins: string[]) {
-    const registered: { matches?: string[] }[] = [];
-    let installed: () => Promise<unknown> = () => Promise.reject(new Error("onInstalled を聞いていない"));
-    let listener: Listener = () => false;
-    const ignored = { addListener: () => undefined };
-    vi.stubGlobal("chrome", {
-      runtime: { onInstalled: { addListener: (added: typeof installed) => (installed = added) }, onMessage: { addListener: (added: Listener) => (listener = added) } },
-      permissions: { onAdded: ignored, onRemoved: ignored, getAll: () => Promise.resolve({ origins }) },
-      scripting: { unregisterContentScripts: () => Promise.resolve(), registerContentScripts: (scripts: { matches?: string[] }[]) => Promise.resolve(registered.push(...scripts)) },
-    });
+    const { state, events } = fakeChrome({ patterns: origins });
     vi.resetModules();
     await import("../src/background.ts");
-    const ask = (origin?: string) => new Promise<unknown>((resolve) => listener({}, origin === undefined ? {} : { origin }, resolve));
-    return { registered, install: () => installed(), ask };
+    const ask = (origin?: string) => new Promise<unknown>((resolve) => void events.message.fire({}, origin === undefined ? {} : { origin }, resolve));
+    return { registered: state.registered, install: () => Promise.all(events.installed.fire()), ask };
   }
   /** 拡張機能の IndexedDB に置いた鍵の組 */
   const kept = async () => {
@@ -202,6 +236,25 @@ describe("差し込むスクリプト", () => {
     request(window);
     await vi.waitFor(() => expect(answered.mock.calls).toEqual([[answer, location.origin]]));
     expect(asked).toBe(1);
+  });
+
+  it("2 回差し込まれても、つなぐ通を 1 回だけ運ぶ", async () => {
+    const sent: unknown[] = [];
+    const port = { onMessage: fakeEvent(), onDisconnect: fakeEvent(), postMessage: (body: unknown) => void sent.push(body), disconnect: () => undefined };
+    vi.stubGlobal("chrome", { runtime: { getManifest: () => manifest, connect: () => port } });
+    for (const _ of [1, 2]) {
+      vi.resetModules();
+      await import("../src/page.ts");
+    }
+    const post = (type: string) => window.dispatchEvent(new MessageEvent("message", { source: window, data: { type, connection_id: "bcn_1" } }));
+    post("nd-extension:connect");
+    // 拡張機能の答えは、求めとして運ばない
+    post("nd-extension:scope");
+    expect(sent).toEqual([{ type: "nd-extension:connect", connection_id: "bcn_1" }]);
+
+    const answered = vi.spyOn(window, "postMessage");
+    port.onDisconnect.fire();
+    expect(answered.mock.calls).toEqual([[{ type: "nd-extension:disconnected", connection_id: "bcn_1", reason: "failed" }, location.origin]]);
   });
 });
 

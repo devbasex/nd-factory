@@ -5,5 +5,17 @@
   "use": { "message": "Use this nd-factory" },
   "added": { "message": "This nd-factory has been added." },
   "unusable": { "message": "Open a page of your nd-factory (https:// or localhost), then click the icon again." },
-  "operating": { "message": "The AI can operate this tab" }
+  "operating": { "message": "The AI can operate this tab" },
+  "connected": { "message": "The AI can operate this Chrome, on these sites:" },
+  "disconnect": { "message": "Disconnect" },
+  "scopeTitle": { "message": "What the AI can operate" },
+  "scopeWarning": { "message": "On the sites you allow, the AI can do anything you can do, signed in as you." },
+  "scopePage": { "message": "Requested by this nd-factory" },
+  "scopeSites": { "message": "Sites to operate" },
+  "scopeTabs": { "message": "The AI only operates new tabs that it opens in the \"nd-factory\" tab group." },
+  "scopeLocked": { "message": "These sites cannot be operated (nd-factory and GitHub pages)" },
+  "allow": { "message": "Allow and connect" },
+  "refuse": { "message": "Do not connect" },
+  "allowAdd": { "message": "Allow and add" },
+  "refuseAdd": { "message": "Do not add" }
 }

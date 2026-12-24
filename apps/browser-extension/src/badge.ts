@@ -1,6 +1,6 @@
 /**
- * AI が操作できるタブで、アイコンに印（「AI」の文字と、重ねたときの説明）を出すか消す。つなぐ処理がまだ無いので、どこからも呼ばない。
- * Chrome は、タブが別のページへ移ると印を消す。つなぐ処理は、移った後にもう一度呼ぶ。
+ * AI が操作できるタブで、アイコンに印（「AI」の文字と、重ねたときの説明）を出すか消す。
+ * Chrome は、タブが別のページへ移ると印を消す。つなぐ処理（connection.ts）は、移った後にもう一度呼ぶ。
  * e2e がこの関数だけを Chromium の中で動かすので、外の名前を使わない
  */
 export async function showOperating(tabId: number, operating: boolean): Promise<void> {
