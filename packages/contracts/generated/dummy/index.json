@@ -196,6 +196,8 @@
   "machine.session_carries.complete": null,
   "machine.session_carries.get": null,
   "machine.session_carries.settle": null,
+  "machine.receiving_keys.create": null,
+  "machine.receiving_keys.list": null,
   "machine.consultation_diffs.create": null,
   "machine.secret_scans.list": null,
   "machine.secret_scans.update": null,
