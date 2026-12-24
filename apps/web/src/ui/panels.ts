@@ -44,7 +44,7 @@ const CHAT_ROOM = 64;
 /**
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
  * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話の組のタブの 1 つとして置く。
- * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。その中身を別の組へ動かすと、種類ごとのパネルになる。
+ * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。中身は別の組へ動かせない。
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
@@ -84,9 +84,6 @@ export type BandKind = (typeof BAND_KINDS)[number];
 
 /** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
 export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
-
-/** サイドバーに出す中身。選んだ中身を別の組へ動かしていれば、残りの初めの 1 つ。すべて動かしていれば null */
-export const shownSideKind = (kind: SideKindId, moved: readonly SideKindId[]): SideKindId | null => [kind, ...SIDE_KINDS].find((id) => !moved.includes(id)) ?? null;
 
 /** 会話の横に開くパネル。足すときは同じ組のタブに並べる */
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];

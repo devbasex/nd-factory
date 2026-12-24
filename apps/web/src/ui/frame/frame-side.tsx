@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { HostSlot } from "../../screens/frame/panel-hosts.tsx";
-import { Button } from "../button.tsx";
 import { PANEL_KINDS, type SideKindId } from "../panels.ts";
 import { SideDivider } from "../side-divider.tsx";
 import { SIDE_WIDTH } from "../side-width.ts";
@@ -16,21 +15,17 @@ export type FrameSideProps = {
 };
 
 type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
-  // 今出す中身。別の組へすべて動かしていれば null
-  shown: SideKindId | null;
-  // セッションの一覧の描き先。別の組へ動かしていれば null
-  sessions: HTMLElement | null;
+  // セッションの一覧の描き先
+  sessions: HTMLElement;
   // 承認待ちの一覧の描き先
   approvals: HTMLElement;
-  // 動かした中身を、すべてサイドバーへ戻す
-  onReturn: () => void;
   paneled: boolean;
   width: number;
   onDrag: (width: number | null) => void;
 };
 
 /** まだ作っていない中身。題は、パネルの配置ではタブが出すので渡さない */
-export function SideSoon({ title }: { title?: string }) {
+function SideSoon({ title }: { title?: string }) {
   const { t } = useI18n();
   return (
     <section className="nd-side-soon">
@@ -41,7 +36,7 @@ export function SideSoon({ title }: { title?: string }) {
 }
 
 /** 承認待ちの一覧。中身は枠が host へ描く。題は、パネルの配置ではタブが出すので渡さない */
-export function SideApprovals({ title, host }: { title?: string; host: HTMLElement }) {
+function SideApprovals({ title, host }: { title?: string; host: HTMLElement }) {
   return (
     <section className="nd-side-approvals">
       {title === undefined ? null : <h2>{title}</h2>}
@@ -51,19 +46,15 @@ export function SideApprovals({ title, host }: { title?: string; host: HTMLEleme
 }
 
 // サイドバー（左ペイン）。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
-export function FrameSide({ sidePane, shown, sessions, approvals, onReturn, paneled, width, onDrag }: FrameSidePanelProps) {
+export function FrameSide({ sidePane, sessions, approvals, paneled, width, onDrag }: FrameSidePanelProps) {
   const { t } = useI18n();
-  const titled = paneled || shown === null ? {} : { title: t(PANEL_KINDS[shown].title) };
+  const { kind } = sidePane;
+  const titled = paneled ? {} : { title: t(PANEL_KINDS[kind].title) };
   return (
-    <div className="nd-side" id="side" data-kind={shown ?? "empty"}>
+    <div className="nd-side" id="side" data-kind={kind}>
       {/* ほかの中身を出している間も、一覧の絞り込みと読んでいた位置を保つよう、CSS で隠すだけにする */}
-      {sessions === null ? null : <HostSlot host={sessions} />}
-      {shown === null ? (
-        <section className="nd-side-soon">
-          <p>{t("frame.side.empty")}</p>
-          <Button onClick={onReturn}>{t("frame.side.return")}</Button>
-        </section>
-      ) : shown === "session" ? null : shown === "approvals" ? (
+      <HostSlot host={sessions} />
+      {kind === "session" ? null : kind === "approvals" ? (
         <SideApprovals {...titled} host={approvals} />
       ) : (
         <SideSoon {...titled} />

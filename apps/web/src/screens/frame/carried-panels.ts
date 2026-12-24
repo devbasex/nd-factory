@@ -1,5 +1,5 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
-import { DOCK_KINDS, type DockKind, isPanelKind, isSideKind, type LayoutForm, minWidthOf, type PanelKindId } from "../../ui/panels.ts";
+import { DOCK_KINDS, type DockKind, isPanelKind, type LayoutForm, minWidthOf, type PanelKindId } from "../../ui/panels.ts";
 import type { DockPlaces } from "./dock-places.ts";
 import { hasRoom } from "./document-tabs.ts";
 import { holdsTalk, isPreview, pinTab, restGroup } from "./session-tabs.ts";
@@ -20,9 +20,9 @@ export const holdsSide = (group: DockviewGroupPanel): boolean => group.panels.so
 export const dockGroup = (api: DockviewApi): DockviewGroupPanel | undefined =>
   DOCK_KINDS.map((kind) => api.getPanel(kind)?.group).find((group) => group?.panels.every((panel) => isDockKind(panel.api.component)) === true);
 
-/** 開いているパネルとフォーカスを残す。サイドバーとその中身は、どちらの形でも枠が決めるので残さない */
+/** 開いているパネルとフォーカスを残す。サイドバーは、どちらの形でも枠が決めるので残さない */
 export function carriedFrom(api: DockviewApi, form: LayoutForm, key: string, root: HTMLElement | null): CarriedPanels {
-  const panels = api.panels.flatMap(({ id, title, params, api: { component: kind } }) => (isPanelKind(kind) && kind !== "side" && !isSideKind(kind) ? [{ id, kind, title, params: params ?? {} }] : []));
+  const panels = api.panels.flatMap(({ id, title, params, api: { component: kind } }) => (isPanelKind(kind) && kind !== "side" ? [{ id, kind, title, params: params ?? {} }] : []));
   const focused = document.activeElement;
   return { form, key, panels, active: api.activePanel?.id ?? null, focused: root?.contains(focused) === true ? focused : null };
 }

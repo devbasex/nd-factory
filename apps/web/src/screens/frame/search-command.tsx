@@ -46,8 +46,6 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
       if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-activity-item="${kind}"]`)?.focus();
     });
   const showSide = (kind: SideKindId) => {
-    // 別の組へ動かした中身は、その組のタブへ移る。閉じたダイアログがフォーカスを元の所へ戻した後に移す
-    if (dock?.moved.includes(kind) === true) return void requestAnimationFrame(() => dock.focusMoved(kind));
     if (side !== null) showSideKind(dock, side, kind);
     keepFocus(kind);
   };

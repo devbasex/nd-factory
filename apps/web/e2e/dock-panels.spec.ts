@@ -71,7 +71,7 @@ const flow = (page: Page) => page.locator("main .nd-chat-flow");
 const progressOf = (page: Page) => page.locator('[data-part="progress-of"]');
 const pin = (page: Page) => page.locator('[data-part="progress-pin"]');
 const listed = (page: Page, id: Id) => page.locator(`.nd-sessions [data-local-session="${id}"]`).getByRole("link");
-// アクティビティバーのアイコンと、サイドバー（か、動かした先のパネル）の承認待ちの一覧
+// アクティビティバーのアイコンと、サイドバーの承認待ちの一覧
 const waitingIcon = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true });
 const bell = (page: Page) => page.locator('.nd-header [data-nav="waiting"]');
 const groupOf = (page: Page, kind: string) => page.locator(`.dv-groupview:has([data-layout-panel^="${kind}"])`);
@@ -136,24 +136,6 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(listed(page, "organizer-2")).toBeVisible();
   });
 
-  test("一覧を別の組へ動かしていれば、一覧の URL を直に開くとその組のタブへ移り、サイドバーは畳んだまま", async ({ page }) => {
-    await open(page, FIRST);
-    await bell(page).click();
-    await expect(waitingRows(page)).toHaveCount(OPEN.length);
-    await choose(page, "side", "detach");
-    await expect(groupOf(page, "approvals").locator("[data-row]")).toHaveCount(OPEN.length);
-    await groupOf(page, "approvals").locator(".nd-layout-menu > .nd-menu-button").click();
-    await groupOf(page, "approvals").locator('[data-control="move-to"]').filter({ hasText: NAMES["organizer-1"] }).click();
-    await layoutTab(page, "chat").click();
-    await expect(waitingRows(page)).toHaveCount(0);
-    await page.keyboard.press("Control+b");
-    await expect(page.locator("#side")).toHaveCount(0);
-    await page.goto("/approvals");
-    await expect(waitingRows(page)).toHaveCount(OPEN.length);
-    await expect(page.locator('.dv-tab:has([data-layout-panel="approvals"])')).toHaveClass(/dv-active-tab/);
-    await expect(page.locator("#side")).toHaveCount(0);
-  });
-
   test("会話も材料も開いていなければ、一覧の URL では一覧から選ぶ案内を出し、材料を閉じるとまた出す", async ({ page }) => {
     await open(page, "/approvals");
     const guide = host(page, "page").locator('[data-guide="choose"]');
@@ -201,24 +183,6 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL(FIRST);
     await expect(layoutTab(page, "waiting")).toHaveCount(0);
     await expect(flow(page)).toContainText("発言 1");
-  });
-
-  test("一覧を別の組へ動かしても、アイコンとベルでその組へ移り、行を押すと材料を問い合わせのパネルに出す", async ({ page }) => {
-    await open(page, FIRST);
-    await waitingIcon(page).click();
-    await expect(waitingRows(page)).toHaveCount(OPEN.length);
-    await choose(page, "side", "detach");
-    await expect(groupOf(page, "approvals").locator(".nd-side-approvals [data-row]")).toHaveCount(OPEN.length);
-    await expect(page.locator("#side .nd-side-approvals")).toHaveCount(0);
-    for (const from of [waitingIcon, bell]) {
-      await layoutTab(page, "chat").click();
-      await from(page).click();
-      await expect(page.locator('.dv-tab:has([data-layout-panel="approvals"])')).toBeFocused();
-      await expect(page).toHaveURL(FIRST);
-    }
-    await waitingRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
-    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
-    await expect(waitingRows(page)).toHaveCount(OPEN.length);
   });
 
   test("ほかの組を最大化していても、ベルでサイドバーの一覧を見せる。畳んでいても同じ", async ({ page }) => {

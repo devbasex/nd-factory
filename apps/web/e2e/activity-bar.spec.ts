@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { openChat } from "./support/mobile-screens.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -220,188 +220,131 @@ test.describe("左ペインを横に並べる幅", () => {
   });
 });
 
-test.describe("パネルを別の組へ動かせる幅", () => {
+test.describe("パネルを別の組へ動かせる幅では、サイドバーを固定する", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
-  const NAMES = { session: "セッション", approvals: "承認待ち・問い合わせ", workspace: "作業場所", search: "検索" } as const;
-  type Kind = keyof typeof NAMES;
-  const KINDS = Object.keys(NAMES) as Kind[];
+  const NAMES = ["セッション", "承認待ち・問い合わせ", "作業場所", "検索"];
   // サイドバーの組は、いつも 1 つだけのタブ（data-layout-panel="side"）を持つ
   const sideGroup = (page: Page) => page.locator('.dv-groupview:has([data-layout-panel="side"])');
-  const movedTab = (page: Page, kind: string) => page.locator(`.dv-tab:has([data-layout-panel="${kind}"])`);
-  const groupOf = (page: Page, kind: string) => page.locator(`.dv-groupview:has([data-layout-panel="${kind}"])`);
-  const body = (page: Page, kind: Kind) => page.locator(`.dv-groupview .nd-side[data-kind="${kind}"]:not(#side)`);
-  const empty = (page: Page) => side(page).getByText("中身がありません");
+  const chatTab = (page: Page) => page.locator('.dv-tab:has([data-layout-tab="chat"])');
+  const chatGroup = (page: Page) => page.locator('.dv-groupview:has([data-layout-tab="chat"])');
+  const settingsTab = (page: Page) => page.locator('.dv-tab:has([data-layout-panel="settings"])');
+  const zone = (page: Page) => page.locator(".dv-drop-target-dropzone");
+  // 左から右への組と、中のタブのパネル
+  const shape = (page: Page) =>
+    page.locator(".dv-groupview").evaluateAll((groups) =>
+      groups
+        .filter((group) => group.getBoundingClientRect().width > 0)
+        .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x)
+        .map((group) => [...group.querySelectorAll("[data-layout-panel]")].map((e) => e.getAttribute("data-layout-panel"))),
+    );
+  const controls = (group: Locator) => group.locator("[data-control]").evaluateAll((items) => items.map((item) => item.getAttribute("data-control")));
+  const menu = (group: Locator) => group.locator(".nd-layout-menu > .nd-menu-button");
 
-  async function choose(page: Page, group: ReturnType<typeof sideGroup>, control: string): Promise<void> {
-    await group.locator(".nd-layout-menu > .nd-menu-button").click();
-    await group.locator(`[data-control="${control}"]`).click();
-  }
-  // サイドバーの中身を、「⋯」の「独立したパネルにする」で順にすべて動かす
-  async function detachAll(page: Page): Promise<void> {
-    for (const kind of KINDS) {
-      await expect(tab(page)).toHaveText(NAMES[kind]);
-      await choose(page, sideGroup(page), "detach");
-      await expect(movedTab(page, kind)).toHaveCount(1);
-    }
-    await expect(empty(page)).toBeVisible();
-  }
-  // どの中身も別の組に無く、アイコンでサイドバーに出せる
-  async function expectAllInSide(page: Page): Promise<void> {
-    for (const kind of KINDS) await expect(movedTab(page, kind)).toHaveCount(0);
-    for (const kind of [...KINDS].reverse()) {
-      if ((await icon(page, NAMES[kind]).getAttribute("aria-pressed")) !== "true") await icon(page, NAMES[kind]).click();
-      await expect(tab(page)).toHaveText(NAMES[kind]);
-      await expect(side(page)).toHaveAttribute("data-kind", kind);
-    }
-    await expect(sessions(page)).toBeVisible();
-  }
-
-  test("「独立したパネルにする」で中身を右へ動かすとサイドバーは残りを出し、アイコンでそのタブへ移り、「サイドバーへ戻す」で戻る", async ({ page }) => {
-    await open(page);
-    await choose(page, sideGroup(page), "detach");
-    // 会話の組の右に分かれ、サイドバーには残りの中身が出る
-    await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
-    expect((await groupOf(page, "session").boundingBox())!.x).toBeGreaterThan((await groupOf(page, "page").boundingBox())!.x);
-    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
-    await expect(side(page).locator('[data-section="waiting"]')).toBeVisible();
-    await expect(icon(page, "承認待ち・問い合わせ")).toHaveAttribute("aria-pressed", "true");
-    await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "false");
-    // 動かした中身のアイコンは、サイドバーを替えずにそのタブへフォーカスを移す。検索・コマンドでも同じ
-    await icon(page, "セッション").click();
-    await expect(movedTab(page, "session")).toBeFocused();
-    await icon(page, "検索").click();
-    await expect(tab(page)).toHaveText("検索");
-    await command(page, "サイドバー: セッション");
-    await expect(movedTab(page, "session")).toBeFocused();
-    await expect(tab(page)).toHaveText("検索");
-    // 残りの中身のアイコンは、もう一度押すと畳む
-    await icon(page, "検索").click();
-    await expect(side(page)).toBeHidden();
-    // 畳んでいても、戻すと開いて出す
-    await choose(page, groupOf(page, "session"), "return-side");
-    await expect(movedTab(page, "session")).toHaveCount(0);
-    await expect(tab(page)).toHaveText("セッション");
-    await expect(side(page).locator(".nd-sessions")).toBeVisible();
-    await expect(icon(page, "セッション")).toBeFocused();
-  });
-
-  test("動かした中身がほかのタブか最大化した組の後ろにあっても、アイコンで見せる", async ({ page }) => {
-    await open(page);
-    const before = (await groupOf(page, "page").boundingBox())!.width;
-    await tab(page).dragTo(groupOf(page, "page").locator(".dv-void-container"));
-    await expect(groupOf(page, "page").locator('[data-layout-panel="session"]')).toHaveCount(1);
-    // タブとして足しても、行き先の組の幅は変わらない
-    expect((await groupOf(page, "page").boundingBox())!.width).toBe(before);
-    await movedTab(page, "page").click();
-    await expect(sessions(page)).toBeHidden();
-    await icon(page, "セッション").click();
-    await expect(sessions(page)).toBeVisible();
-    await choose(page, sideGroup(page), "maximize");
-    // 最大化の間、ほかの組は幅が 0 になる
-    const width = async () => (await groupOf(page, "session").boundingBox())?.width ?? 0;
-    await expect.poll(width).toBe(0);
-    await icon(page, "セッション").click();
-    await expect.poll(width).toBeGreaterThan(0);
-    // 動かしたタブを閉じると、サイドバーで選べるようになる
-    await choose(page, groupOf(page, "session"), "close");
-    await expectAllInSide(page);
-  });
-
-  test("題をドラッグして動かし、サイドバーへ落とすと戻る。読み直しても、動かした形が残る", async ({ page }) => {
-    await open(page);
-    await icon(page, "検索").click();
-    const content = groupOf(page, "page").locator(".dv-content-container");
-    const box = (await content.boundingBox())!;
-    await tab(page).dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
-    await expect(body(page, "search")).toBeVisible();
-    await expect(tab(page)).toHaveText("セッション");
-    const shape = () => page.locator(".dv-groupview").evaluateAll((groups) => groups.map((group) => [...group.querySelectorAll("[data-layout-panel]")].map((e) => e.getAttribute("data-layout-panel"))).sort());
-    const before = await shape();
-    expect(before).toContainEqual(["search"]);
-    await page.reload();
-    await expect(body(page, "search")).toBeVisible();
-    await expect(sessions(page)).toBeVisible();
-    expect(await shape()).toEqual(before);
-    await icon(page, "検索").click();
-    await expect(movedTab(page, "search")).toBeFocused();
-    await movedTab(page, "search").dragTo(side(page));
-    await expect(movedTab(page, "search")).toHaveCount(0);
-    await expect(tab(page)).toHaveText("検索");
-    await expectAllInSide(page);
-  });
-
-  test("窓を 1024 px より狭めると、動かした中身もサイドバーに出し、広げると動かした所へ戻る", async ({ page }, testInfo) => {
-    await open(page);
-    await choose(page, sideGroup(page), "detach");
-    await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
-    await testInfo.attach("moved-1280", { body: await page.screenshot(), contentType: "image/png" });
-    await page.setViewportSize({ width: 800, height: 800 });
-    await expect(side(page).locator(".nd-sessions")).toBeVisible();
-    await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(body(page, "session").locator(".nd-sessions")).toBeVisible();
-    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
-  });
-
-  test("すべて動かすと「中身がありません」を出し、「サイドバーへ戻す」と「初めの配置に戻す」のどちらでもすべて戻る", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await open(page);
-    await detachAll(page);
-    await expect(bar(page).locator('[aria-pressed="true"]')).toHaveCount(0);
-    await axe(page, "すべて動かした後");
-    await page.reload();
-    await expect(empty(page)).toBeVisible();
-    await side(page).getByRole("button", { name: "サイドバーへ戻す" }).click();
-    await expect(empty(page)).toHaveCount(0);
-    await expectAllInSide(page);
-    await detachAll(page);
-    await choose(page, sideGroup(page), "reset");
-    await expect(empty(page)).toHaveCount(0);
-    await expectAllInSide(page);
-  });
-
-  test("サイドバーの中身でない種類は、サイドバーへ落とせず、落とす所の枠も出さない", async ({ page }) => {
+  async function openTalk(page: Page, search = ""): Promise<void> {
     await open(page);
     const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
-    await page.goto(`${DUMMY}${href}`);
+    await page.goto(`${DUMMY}${href}${search}`);
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await icon(page, "設定").click();
-    await icon(page, "検索").click();
-    await choose(page, sideGroup(page), "detach");
-    await expect(movedTab(page, "search")).toHaveCount(1);
-    const zone = sideGroup(page).locator(".dv-drop-target-dropzone");
-    // タブを、サイドバーの中身とタブの列の上まで運ぶ。離す前に落とす所の枠を見る
-    const carry = async (from: ReturnType<typeof movedTab>, to: ReturnType<typeof side>) => {
-      await from.hover();
-      await page.mouse.down();
-      const box = (await to.boundingBox())!;
-      for (const dx of [-4, 0, 4]) await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2);
-    };
-    const others = [page.locator('.dv-tab:has([data-layout-tab="chat"])'), movedTab(page, "settings")];
-    for (const other of others) {
-      for (const target of [side(page), sideGroup(page).locator(".dv-void-container")]) {
-        await carry(other, target);
-        await expect(zone).toHaveCount(0);
+  }
+  // from を to の上（at は左端からの割合）まで運ぶ。離す前に落とす所の枠を見る
+  async function carry(page: Page, from: Locator, to: Locator, at = 0.5): Promise<void> {
+    await from.hover();
+    await page.mouse.down();
+    const box = (await to.boundingBox())!;
+    for (const dx of [-4, 0, 4]) await page.mouse.move(box.x + box.width * at + dx, box.y + box.height / 2);
+  }
+
+  test("どの中身でも、サイドバーの「⋯」に動かす項目が無い", async ({ page }) => {
+    await openTalk(page);
+    for (const name of NAMES) {
+      if (name !== "セッション") await icon(page, name).click();
+      await expect(tab(page)).toHaveText(name);
+      await menu(sideGroup(page)).click();
+      await expect(sideGroup(page).locator('[data-control="close"]')).toBeVisible();
+      expect(await controls(sideGroup(page))).toEqual(["maximize", "close", "reset"]);
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("題をドラッグしても、落とす所の枠が出ず、動かない", async ({ page }) => {
+    await openTalk(page);
+    const before = await shape(page);
+    const content = chatGroup(page).locator(".dv-content-container");
+    // 題（タブ）と、タブの列の空き（組ごとのドラッグ）のどちらからでも同じ
+    for (const from of [tab(page), sideGroup(page).locator(".dv-void-container")]) {
+      for (const [to, at] of [[content, 0.95], [content, 0.5], [chatGroup(page).locator(".dv-void-container"), 0.5]] as const) {
+        await carry(page, from, to, at);
+        await expect(zone(page)).toHaveCount(0);
         await page.mouse.up();
-        await expect(sideGroup(page).locator(".dv-tab")).toHaveCount(1);
-        await expect(sideGroup(page).locator('[data-layout-panel="side"]')).toHaveCount(1);
-        await expect(other).toHaveCount(1);
+        expect(await shape(page)).toEqual(before);
       }
     }
-    // ほかの組の「⋯」にも、サイドバーへの移動を出さない
-    const settings = groupOf(page, "settings");
-    await settings.locator(".nd-layout-menu > .nd-menu-button").click();
-    await expect(settings.locator('[data-control="maximize"]')).toBeVisible();
-    await expect(settings.locator('[data-control="move-to"]', { hasText: "セッション へ移動" })).toHaveCount(0);
-    await expect(settings.locator('[data-control="return-side"]')).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    // 動かした中身なら、同じ運び方で枠が出て、落とすと戻る
-    await carry(movedTab(page, "search"), side(page));
-    await expect(zone).toHaveCount(1);
+    // 同じ運び方で、会話のタブなら枠が出る
+    await carry(page, chatTab(page), content, 0.95);
+    await expect(zone(page)).toHaveCount(1);
     await page.mouse.up();
-    await expect(movedTab(page, "search")).toHaveCount(0);
-    await expect(tab(page)).toHaveText("検索");
+  });
+
+  test("ほかの種類は、サイドバーへ落とせず、落とす所の枠も行き先の項目も出さない", async ({ page }) => {
+    await openTalk(page);
+    await icon(page, "設定").click();
+    await expect(settingsTab(page)).toBeVisible();
+    const before = await shape(page);
+    for (const other of [chatTab(page), settingsTab(page)]) {
+      for (const target of [side(page), sideGroup(page).locator(".dv-void-container")]) {
+        await carry(page, other, target);
+        await expect(zone(page)).toHaveCount(0);
+        await page.mouse.up();
+        expect(await shape(page)).toEqual(before);
+      }
+    }
+    await menu(chatGroup(page)).click();
+    await expect(chatGroup(page).locator('[data-control="maximize"]')).toBeVisible();
+    await expect(chatGroup(page).locator('[data-control="move-to"]', { hasText: "セッション へ移動" })).toHaveCount(0);
+  });
+
+  for (const [label, search] of [["進捗を閉じて", ""], ["進捗を開いて", "?panel=queue"]] as const) test(`${label}中身を動かした前の配置を覚えていても、読み直すとその中身がサイドバーに出て、会話のタブと組の幅が残る`, async ({ page }) => {
+    await openTalk(page, search);
+    const before = await shape(page);
+    const widths = () => page.locator(".dv-groupview").evaluateAll((groups) => groups.map((group) => group.getBoundingClientRect().width).filter((width) => width > 0).sort());
+    const width = await widths();
+    const url = page.url();
+    // セッションの一覧を会話の組の選んでいるタブに、承認待ちの一覧を会話の右の組に動かした、同じ版の配置
+    await page.evaluate(() => {
+      type Leaf = { type: string; size: number; data: { id: string; views: string[]; activeView: string } };
+      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { desktop: { grid: { root: { data: Leaf[] } }; panels: Record<string, object> } };
+      const { grid, panels } = kept.desktop;
+      const at = grid.root.data.findIndex((leaf) => leaf.data.views.some((id) => id.startsWith("chat:")));
+      const talk = grid.root.data[at]!;
+      talk.data.views.push("session");
+      talk.data.activeView = "session";
+      talk.size -= 200;
+      grid.root.data.splice(at + 1, 0, { type: "leaf", size: 200, data: { id: "moved", views: ["approvals"], activeView: "approvals" } });
+      for (const id of ["session", "approvals"]) panels[id] = { id, contentComponent: id, minimumWidth: 200 };
+      localStorage.setItem("nd-panel-layout", JSON.stringify(kept));
+    });
+    await page.reload();
+    await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+    await expect(side(page).locator(".nd-sessions")).toBeVisible();
+    await expect(tab(page)).toHaveText("セッション");
+    expect(await shape(page)).toEqual(before);
+    expect(await widths()).toEqual(width);
+    await expect(page).toHaveURL(url);
+    await icon(page, "承認待ち・問い合わせ").click();
+    await expect(side(page).locator('[data-section="waiting"]')).toBeVisible();
+    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
+  });
+
+  test("ほかの組を最大化していても、アイコンは畳まずにサイドバーを見せ、もう一度押すと畳む", async ({ page }) => {
+    await openTalk(page);
+    await menu(chatGroup(page)).click();
+    await chatGroup(page).locator('[data-control="maximize"]').click();
+    await expect(sessions(page)).not.toBeInViewport();
+    await icon(page, "セッション").click();
+    await expect(sessions(page)).toBeInViewport();
+    await icon(page, "セッション").click();
+    await expect(side(page)).toBeHidden();
   });
 });
 

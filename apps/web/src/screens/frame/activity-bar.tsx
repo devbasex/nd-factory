@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useContext, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
-import { PANEL_KINDS, shownSideKind, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
+import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
 import { badgeCount } from "./bell-items.ts";
 import { PanelDockContext } from "./panel-dock.ts";
@@ -21,13 +21,11 @@ const nextIndex = (key: string, now: number, count: number): number | undefined 
 
 /**
  * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。左ペインを横に並べる幅だけで、左端に固定して出す。
- * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。別の組へ動かした中身は、その組のタブへ移る。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
+ * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
  */
 export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProps) {
   const { t } = useI18n();
   const dock = useContext(PanelDockContext);
-  // サイドバーに出している中身。すべて別の組へ動かしていれば null
-  const shown = shownSideKind(side.kind, dock?.moved ?? []);
   const bar = useRef<HTMLDivElement>(null);
   const noteId = useId();
   // 一覧と同じく、選んでいないチームのセッションも知らせる
@@ -44,14 +42,13 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
   const [stop, setStop] = useState<Item>(side.kind);
   const shortcut = useShortcut("b", () => {
     // 畳むと消える中身にフォーカスを残さない
-    if (document.activeElement?.closest("#side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${shown ?? side.kind}"]`)?.focus();
+    if (document.activeElement?.closest("#side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${side.kind}"]`)?.focus();
     side.toggle();
   });
   const pick = (kind: SideKindId) => {
-    if (dock?.focusMoved(kind) === true) return;
     // 最大化した組の後ろに隠れていれば、畳まずに見せる
     const revealed = dock?.revealSide() ?? false;
-    if (kind !== shown) side.show(kind);
+    if (kind !== side.kind) side.show(kind);
     else if (!revealed) side.toggle();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -68,7 +65,7 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
       <div ref={bar} role="toolbar" aria-orientation="vertical" aria-label={t("frame.activity.label")} onKeyDown={onKeyDown}>
         {SIDE_KINDS.map((kind) => {
           const name = t(PANEL_KINDS[kind].title);
-          const current = kind === shown;
+          const current = kind === side.kind;
           const title = current ? t("frame.activity.toggle", { name, key: shortcut }) : name;
           const note = noteOf(kind);
           const counted = kind === "approvals" && note !== null;

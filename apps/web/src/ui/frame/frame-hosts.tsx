@@ -16,7 +16,7 @@ const loadPanelLayout = () => (panelLayoutModule ??= import("../../screens/frame
 if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
 const PanelLayout = lazy(loadPanelLayout);
 
-type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSide" | "onReturnSide" | "onMovedSide" | "sideKind" | "panels" | "session" | "page" | "documentUrl" | "bodies" | "onPlaced" | "form"> & Pick<FrameSideProps, "sidePane"> & {
+type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSide" | "panels" | "session" | "page" | "documentUrl" | "bodies" | "onPlaced" | "form"> & Pick<FrameSideProps, "sidePane"> & {
   paneled: boolean;
   sessions: FrameSessions | undefined;
   settings: SettingsPanel | null;
@@ -24,7 +24,7 @@ type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSide" |
 };
 
 // サイドバーと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
-export function FrameHosts({ paneled, form, hosts, dock, sidePane, sideKind, sessions, settings, onSettingsShown, onCloseSide, onReturnSide, onMovedSide, panels, session, page, documentUrl, bodies, onPlaced }: FrameHostsProps) {
+export function FrameHosts({ paneled, form, hosts, dock, sidePane, sessions, settings, onSettingsShown, onCloseSide, panels, session, page, documentUrl, bodies, onPlaced }: FrameHostsProps) {
   const { t } = useI18n();
   if (!paneled) {
     return (
@@ -45,11 +45,9 @@ export function FrameHosts({ paneled, form, hosts, dock, sidePane, sideKind, ses
         hosts={hosts}
         dock={dock}
         sideOpen={sidePane.open}
-        sideKind={sideKind}
+        sideKind={sidePane.kind}
         widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
         onCloseSide={onCloseSide}
-        onReturnSide={onReturnSide}
-        onMovedSide={onMovedSide}
         panels={panels}
         session={session}
         page={page}
