@@ -93,4 +93,13 @@ describe("移している様子", () => {
     expect(movePhase(container({ problem: { code: "restart_cancelled", text: "" } }), rows)).toBeNull();
     expect(movePhase(container(), rows)).toBeNull();
   });
+  it("移ってきた会話は、動いてから止めた後まで、受け取ったコピーを出す。まだ起こしていない間は出さない", () => {
+    const carried = { created_at: "2026-01-02T00:00:00.000Z", omitted: 3, receiving: true };
+    const arrived = (over: Record<string, unknown>) => movePhase(target({ moved_from: "a", carried, ...over }), [container({ state: "moved", moved_to: "b" })]);
+    for (const state of ["running", "stopping", "stopped"]) expect(arrived({ state })).toEqual({ kind: "arrived", machineId: "b", carried });
+    expect(arrived({ state: "resuming" })).toBeNull();
+    expect(arrived({ state: "running", carried: undefined })).toBeNull();
+    // さらに別の PC へ移すときは、その段階を出す
+    expect(arrived({ state: "stopped", moving_to: "c" })).toMatchObject({ kind: "moving", machineId: "c" });
+  });
 });

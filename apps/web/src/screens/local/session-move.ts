@@ -87,7 +87,9 @@ const STAGE_OF: Partial<Record<SessionStep, MoveStage>> = { image: "receive", ac
 export type MovePhase =
   | { readonly kind: "moving"; readonly machineId: string; readonly stage: MoveStage; readonly cancellable: boolean }
   | { readonly kind: "failed"; readonly machineId: string; readonly code: string }
-  | { readonly kind: "moved"; readonly machineId: string; readonly target: ContainerRow | null };
+  | { readonly kind: "moved"; readonly machineId: string; readonly target: ContainerRow | null }
+  /** 別の PC から移ってきて、動いた後。machineId は今の PC、carried は受け取ったコピー */
+  | { readonly kind: "arrived"; readonly machineId: string; readonly carried: NonNullable<ContainerRow["carried"]> };
 
 export function movePhase(container: ContainerRow, containers: readonly ContainerRow[]): MovePhase | null {
   const rows = containers.filter((c) => c.session_id === container.session_id && c.machine_id !== container.machine_id);
@@ -101,8 +103,9 @@ export function movePhase(container: ContainerRow, containers: readonly Containe
     return { kind: "moved", machineId: container.moved_to, target };
   }
   const code = container.state === "stopped" ? container.problem?.code : undefined;
-  if (code === undefined) return null;
   // 準備に失敗すると、API が元の行と移す先の行に同じ理由を残す。前に別の PC で失敗した行も残るので、最後のものにする
-  const failed = rows.filter((c) => c.state === "moved" && c.moved_to === container.machine_id && c.problem?.code === code).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0];
-  return failed === undefined ? null : { kind: "failed", machineId: failed.machine_id, code };
+  const failed = code === undefined ? undefined : rows.filter((c) => c.state === "moved" && c.moved_to === container.machine_id && c.problem?.code === code).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0];
+  if (code !== undefined && failed !== undefined) return { kind: "failed", machineId: failed.machine_id, code };
+  // 会話を起こすまでは、元の PC の会話に段階を出す
+  return container.carried === undefined || container.state === "resuming" ? null : { kind: "arrived", machineId: container.machine_id, carried: container.carried };
 }

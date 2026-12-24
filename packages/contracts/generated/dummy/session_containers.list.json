@@ -242,7 +242,12 @@
           "unsaved": null,
           "created_at": "2026-01-02T23:00:00.000Z",
           "updated_at": "2026-01-02T23:59:00.000Z",
-          "moved_from": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201"
+          "moved_from": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "carried": {
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "omitted": 3,
+            "receiving": true
+          }
         }
       ],
       "next_cursor": null

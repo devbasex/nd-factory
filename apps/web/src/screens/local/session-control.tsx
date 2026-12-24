@@ -155,7 +155,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   const online = io.online();
   // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
   const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
-  const move = useSessionMove(feed ?? null, container, teamId, online);
+  const move = useSessionMove(client, feed ?? null, container, teamId, online);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
   // 準備の段階と失敗の直し方は準備のページが出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
@@ -441,7 +441,7 @@ function PrepNotes({ control }: { control: SessionControl }) {
   );
 }
 
-/** 再起動の途中か、再起動を取りやめた後か、別の PC で再開する途中・失敗・移した後か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
+/** 再起動の途中か、再起動を取りやめた後か、別の PC で再開する途中・失敗・移した後（知らせを閉じるまで）か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
 export const isProgressDocked = ({ container, move }: SessionControl): boolean => (move !== null && move.phase !== null) || isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
 
 /** 途中であること・待っている理由・支度の操作・失敗の直し方 */
