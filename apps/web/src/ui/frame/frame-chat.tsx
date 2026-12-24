@@ -4,7 +4,7 @@ import type { Place } from "../../screens/shared/place.tsx";
 import type { SessionIds } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
 
-/** 会話の組と問い合わせのパネルの中身と題（パネルの配置で描く幅だけで使う） */
+/** 会話のペインと問い合わせのパネルの中身と題（パネルの配置で描く幅だけで使う） */
 export type FrameSessions = {
   // ページのタブに中身を描くルートか。設定のパネルにフォーカスがある間は、前に見ていた中身で決める
   page: boolean;

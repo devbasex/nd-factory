@@ -9,10 +9,11 @@ import { keepLayout, keptLayout } from "../src/screens/frame/kept-layout.ts";
 import { createPanelDock } from "../src/screens/frame/panel-dock.ts";
 import { usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
 import { PanelLayout } from "../src/screens/frame/panel-layout.tsx";
+import { moveToPane } from "../src/screens/frame/panes.ts";
 import type { LayoutForm, SessionIds } from "../src/ui/panels.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。自由に分けられる形の動かし方は e2e/panel-layout.spec.ts が見る
+// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。4 つのペインの形の動かし方は e2e/panel-layout.spec.ts が見る
 
 const SESSION = { machine_id: "mch_1", container_id: "dev-0", session_id: "organizer-1" };
 const TALK = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -109,7 +110,7 @@ describe("2 列の形", () => {
     expect(api.getPanel(CHAT)!.api.isVisible).toBe(true);
   });
 
-  it("問い合わせ・設定・文書を開くと、右の組のタブに足し、組を増やさない", () => {
+  it("問い合わせ・設定・文書を開くと、右のペインのタブに足し、ペインを増やさない", () => {
     const { groups, show, go } = open("tablet");
     show({ waiting: true, settings: true });
     expect(groups()).toEqual([["side"], [CHAT, "progress", "settings", "waiting"]]);
@@ -125,41 +126,25 @@ describe("2 列の形", () => {
     expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "document:prj_1?doc=doc_1"]));
   });
 
-  it("「⋯」に、分ける項目と別の組へ移す項目を出さず、閉じる項目は出す", () => {
+  it("「⋯」に、別のペインへ移す項目を出さず、閉じる項目は出す", () => {
     const items = menuOf(open("tablet").host);
     expect(items).toContain("close");
-    expect(items.filter((item) => item?.startsWith("split-") || item === "move-to")).toEqual([]);
+    expect(items.filter((item) => item?.startsWith("split-") || item?.startsWith("move-to"))).toEqual([]);
   });
 
   it.each(["tablet", "desktop"] as const)("サイドバーの「⋯」に、中身を別の組へ動かす項目を出さない（%s）", (form) => {
     expect(menuOf(open(form).host, "side")).toEqual(["maximize", "close", "reset"]);
   });
 
-  it("サイドバーの中身を動かした前の配置は、そのタブだけを外して開き直す", () => {
-    const before = open("desktop");
-    act(() => {
-      const group = before.api.getPanel(CHAT)!.group;
-      before.api.addPanel({ id: "session", component: "session", position: { referenceGroup: group } });
-      before.api.addPanel({ id: "search", component: "search", position: { referenceGroup: group, direction: "right" } });
-    });
-    expect(before.groups()).toEqual([["side"], [CHAT, "session"], ["search"], ["progress"]]);
-    const kept = before.api.toJSON();
-    unmountAll();
-    keepLayout(() => window.localStorage, "desktop", kept);
-    const { groups, api } = open("desktop");
-    expect(groups()).toEqual([["side"], [CHAT], ["progress"]]);
-    expect(api.getPanel(CHAT)!.api.isVisible).toBe(true);
-  });
-
-  it("自由に分けられる形では、進捗を別の組に置き、分ける項目を出す", () => {
+  it("4 つのペインの形では、進捗をサブペインに置き、出ていないペインも行き先に出す。分ける項目は出さない", () => {
     const { groups, host, show, api } = open("desktop");
     expect(groups()).toEqual([["side"], [CHAT], ["progress"]]);
     show({ settings: true });
     act(() => api.getPanel(CHAT)!.api.setActive());
-    expect(menuOf(host)).toEqual(expect.arrayContaining(["split-right", "split-bottom", "move-to"]));
+    expect(menuOf(host)).toEqual(["move-to-sub", "move-to-terminal", "maximize", "close", "reset"]);
   });
 
-  it("初めの配置に戻しても、2 つの組のまま、開いていた会話を残す", () => {
+  it("初めの配置に戻しても、2 つのペインのまま、開いていた会話を残す", () => {
     const { groups, dock } = open("tablet");
     act(() => dock.reset());
     expect(groups()).toEqual([["side"], [CHAT, "progress"]]);
@@ -189,7 +174,7 @@ describe("2 列の形のドロップ", () => {
   const contentOf = (host: HTMLElement, id: string) => host.querySelector(`[data-layout-panel="${id}"]`)!.closest(".dv-groupview")!.querySelector(".dv-content-container")!;
   const tabOf = (host: HTMLElement, id: string) => host.querySelector(`[data-layout-panel="${id}"]`)!.closest(".dv-tab")!;
 
-  it("組の端へ落としても分けない。自由に分けられる形では、同じ操作で分ける", () => {
+  it("ペインの端へ落としても動かさない。4 つのペインの形では、同じ操作で出ていないペインを出す", () => {
     const two = open("tablet");
     dropProgress(two.host, contentOf(two.host, CHAT));
     expect(two.groups()).toEqual([["side"], [CHAT, "progress"]]);
@@ -198,7 +183,10 @@ describe("2 列の形のドロップ", () => {
     act(() => free.api.getPanel("progress")!.api.moveTo({ group: free.api.getPanel(CHAT)!.group, position: "center" }));
     expect(free.groups()).toHaveLength(2);
     dropProgress(free.host, contentOf(free.host, CHAT));
-    expect(free.groups()).toHaveLength(3);
+    expect(free.groups()).toEqual([["side"], [CHAT], ["progress"]]);
+    // 出ているペインの側の端は、そのペインのタブになる
+    dropProgress(free.host, contentOf(free.host, CHAT));
+    expect(free.groups()).toEqual([["side"], [CHAT, "progress"]]);
   });
 
   it("サイドバーのタブの列へ落としても移さない", () => {
@@ -430,19 +418,19 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
   });
   /** 覚えた配置の組の木。大きさとタブの順を含む */
   const tree = () => keptLayout(() => window.localStorage, "desktop")?.grid.root;
-  /** 会話を 2 つの組に並べ、進捗を会話の下に置く。初めの配置とは違う組の木 */
+  /** 会話を 2 つのペインに並べ、進捗を会話の下のターミナルペインに置く。初めの配置とは違う並び */
   async function arranged() {
     const shown = open("desktop");
     act(() => shown.api.getPanel(CHAT)!.api.updateParameters({ preview: false }));
     shown.go(OTHER);
-    act(() => shown.api.getPanel(OTHER_CHAT)!.api.moveTo({ group: shown.api.getPanel(CHAT)!.group, position: "right" }));
-    act(() => shown.api.getPanel("progress")!.api.moveTo({ group: shown.api.getPanel(CHAT)!.group, position: "bottom" }));
+    act(() => moveToPane(shown.api, [shown.api.getPanel("progress")!], "terminal"));
+    act(() => moveToPane(shown.api, [shown.api.getPanel(OTHER_CHAT)!], "sub"));
     // Dockview は、配置の変化をまとめて後で知らせる
     await act(async () => {});
     return shown;
   }
 
-  it("2 列の形へ替えると、開いているパネルをすべて右の組のタブにする", async () => {
+  it("2 列の形へ替えると、開いているパネルをすべて右のペインのタブにする", async () => {
     const shown = await arranged();
     shown.show({ form: "tablet", waiting: true });
     expect(shown.groups()).toHaveLength(2);
@@ -451,7 +439,7 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     expect(shown.api.activePanel?.id).toBe(OTHER_CHAT);
   });
 
-  it("2 列の形で何も開かずに戻すと、覚えた組の木を変えない", async () => {
+  it("2 列の形で何も開かずに戻すと、覚えたペインの並びを変えない", async () => {
     const shown = await arranged();
     const before = tree();
     expect(before).toBeDefined();
@@ -463,7 +451,7 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     expect(tree()).toEqual(before);
   });
 
-  it("2 列の形で開いたパネルは、戻したときに右の組のタブに足し、組を増やさない", async () => {
+  it("2 列の形で開いたパネルは、戻したときに右のペインのタブに足し、ペインを増やさない", async () => {
     const shown = open("desktop");
     await act(async () => {});
     shown.show({ form: "tablet" });

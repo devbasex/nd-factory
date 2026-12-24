@@ -98,9 +98,9 @@ test("2 つの会話を並べると、それぞれの入力欄に送る先の名
   await tabOf(page, "organizer-1").dblclick();
   await listed(page, "organizer-2").click();
   await expect(chatTabs(page)).toHaveCount(2);
-  // 同じ組の「⋯」の「右に分ける」で、選んでいる会話を右の組へ移す
+  // 「⋯」の「サブペインへ移す」で、選んでいる会話を右へ移す
   await groupOf(page, "organizer-2").locator(".nd-layout-menu > .nd-menu-button").click();
-  await page.locator('.nd-layout-menu [data-control="split-right"]').click();
+  await page.locator('.nd-layout-menu [data-control="move-to-sub"]').click();
   await expect(shownFlows(page)).toHaveCount(2);
   const [left, right] = await Promise.all([groupOf(page, "organizer-1").boundingBox(), groupOf(page, "organizer-2").boundingBox()]);
   expect(right!.x).toBeGreaterThan(left!.x);

@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { paneled } from "./support/panel.ts";
 
 // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」、#1647）。640 px 以上では、設定（R14・R19・R9・R23・R26）を
-// 会話の組のタブで開き、会話のタブを残す。URL はフォーカスのあるパネルの中身を指し、今の設定の URL も直に開ける
+// 会話のペインのタブで開き、会話のタブを残す。URL はフォーカスのあるパネルの中身を指し、今の設定の URL も直に開ける
 
 const DUMMY = "http://localhost:4174";
 const TEAM_PATH = "/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -46,14 +46,14 @@ test("アカウント欄の「設定」「シークレット」「通知」で�
   const chatPath = await openConversation(page);
   expect(await groups(page)).toEqual([["session"], ["chat"]]);
 
-  // 「設定」は、会話の組のタブに設定のパネルを開く。会話のタブは閉じない
+  // 「設定」は、会話のペインのタブに設定のパネルを開く。会話のタブは閉じない
   await openFromAccount(page, 'a[href="/me"]');
   await expect.poll(() => pathOf(page)).toBe("/me");
   await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"]]);
   await expect(settings(page).locator('.nd-settings[data-settings="me"]')).toBeVisible();
   await expect(tab(page, "settings")).toHaveText("設定");
 
-  // 会話と並べて見るよう、設定のタブを会話の組の右の端へ分ける
+  // 会話と並べて見るよう、設定のタブを会話のペインの右の端へ落として、サブペインへ動かす
   const content = group(page, "chat").locator(".dv-content-container");
   const box = (await content.boundingBox())!;
   await tab(page, "settings").dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
@@ -93,7 +93,7 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
     await page.goto(`${DUMMY}${path}`);
     await expect(settings(page).locator(`.nd-settings[data-settings="${tabOf}"]`)).toBeVisible();
     if (item !== null) await expect(itemBody(page, item)).toBeVisible();
-    // 設定のパネルは会話の組のタブに開き、URL は開いたまま変えない。開いた会話が無いので、会話の組には案内のページを置く
+    // 設定のパネルは会話のペインのタブに開き、URL は開いたまま変えない。開いた会話が無いので、会話のペインには案内のページを置く
     await expect.poll(() => groups(page)).toEqual([["session"], ["page", "settings"]]);
     expect(pathOf(page)).toBe(path);
   }

@@ -678,7 +678,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const answered = useState<ReadonlyMap<string, string>>(new Map());
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
-  // パネルの配置で描く幅では、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  // パネルの配置で描く幅では、設定を会話のペインのタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
   const paneled = useMedia(PANELS_MEDIA);
   const panels = usePanelRoutes(route, params, paneled);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
@@ -702,10 +702,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       </PanelLocation>
     );
   };
-  // 会話の組で見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
+  // 会話のペインで見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
   const currentOf = (ids: SessionIds) => currentPlaceOf(feed.rows, ids);
-  // 会話の組で見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
+  // 会話のペインで見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
   // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない。
   // 承認待ちの一覧の URL では、サイドバーの一覧から選ぶ案内を描く
@@ -848,7 +848,7 @@ function PhoneWorkspace() {
   );
 }
 
-// 設定のパネルを URL から直に開き、会話の組に開いているチャットのタブも前に開いた中身も無いときのページのタブ。そのタブを選ぶと、最初のページ（最後に開いた会話）へ移る
+// 設定のパネルを URL から直に開き、会話のペインに開いているチャットのタブも前に開いた中身も無いときのページのタブ。そのタブを選ぶと、最初のページ（最後に開いた会話）へ移る
 function NoConversation() {
   const { t } = useI18n();
   return (

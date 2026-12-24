@@ -4396,6 +4396,15 @@ li[data-step-state="done"] .nd-setup-no {
     inline-size: 0.875rem;
     block-size: 0.875rem;
   }
+  /* 落とす先を示す枠に、落ちるペインの名前を書く（screens/frame/panel-layout.tsx が値を入れる） */
+  .nd-panels .dv-content-container > .dv-drop-target-dropzone > .dv-drop-target-selection::after {
+    content: var(--nd-drop-pane);
+    display: grid;
+    block-size: 100%;
+    place-items: center;
+    color: var(--color-text);
+    font-weight: 600;
+  }
   .nd-panels .dv-sash:focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: -1px;

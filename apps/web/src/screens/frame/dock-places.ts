@@ -102,7 +102,7 @@ export function withoutSession(places: DockPlaces, pathname: string, next: strin
   };
 }
 
-/** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話の組で選んでいた会話のパス */
+/** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話のペインで選んでいた会話のパス */
 type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null };
 
 /** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */

@@ -20,9 +20,12 @@
     },
     "panels": {
       "menuOf": "Panel actions for {{name}}",
-      "splitRight": "Split right",
-      "splitDown": "Split down",
-      "moveTo": "Move to {{name}}",
+      "moveTo": "Move to {{pane}}",
+      "panes": {
+        "main": "Main pane",
+        "sub": "Sub pane",
+        "terminal": "Terminal pane"
+      },
       "maximize": "Maximize",
       "restore": "Restore size",
       "close": "Close this panel",

@@ -180,7 +180,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     }
   });
 
-  test("歯車で設定を開く。会話の組のタブに、上の探す欄と、広ければ左に、狭ければ上に分類を出す", async ({ page }) => {
+  test("歯車で設定を開く。会話のペインのタブに、上の探す欄と、広ければ左に、狭ければ上に分類を出す", async ({ page }) => {
     await open(page);
     const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
     await page.goto(`${DUMMY}${href}`);
@@ -302,7 +302,7 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     }
     await menu(chatGroup(page)).click();
     await expect(chatGroup(page).locator('[data-control="maximize"]')).toBeVisible();
-    await expect(chatGroup(page).locator('[data-control="move-to"]', { hasText: "セッション へ移動" })).toHaveCount(0);
+    await expect(chatGroup(page).locator('[data-control^="move-to-"]')).toHaveText(["サブペインへ移す", "ターミナルペインへ移す"]);
   });
 
   for (const [label, search] of [["進捗を閉じて", ""], ["進捗を開いて", "?panel=queue"]] as const) test(`${label}中身を動かした前の配置を覚えていても、読み直すとその中身がサイドバーに出て、会話のタブと組の幅が残る`, async ({ page }) => {
@@ -311,10 +311,10 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     const widths = () => page.locator(".dv-groupview").evaluateAll((groups) => groups.map((group) => group.getBoundingClientRect().width).filter((width) => width > 0).sort());
     const width = await widths();
     const url = page.url();
-    // セッションの一覧を会話の組の選んでいるタブに、承認待ちの一覧を会話の右の組に動かした、同じ版の配置
+    // セッションの一覧を会話のペインの選んでいるタブに、承認待ちの一覧を会話の右の組に動かした、前の版（4）の配置
     await page.evaluate(() => {
       type Leaf = { type: string; size: number; data: { id: string; views: string[]; activeView: string } };
-      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { desktop: { grid: { root: { data: Leaf[] } }; panels: Record<string, object> } };
+      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { version: number; desktop: { grid: { root: { data: Leaf[] } }; panels: Record<string, object> } };
       const { grid, panels } = kept.desktop;
       const at = grid.root.data.findIndex((leaf) => leaf.data.views.some((id) => id.startsWith("chat:")));
       const talk = grid.root.data[at]!;
@@ -323,6 +323,7 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
       talk.size -= 200;
       grid.root.data.splice(at + 1, 0, { type: "leaf", size: 200, data: { id: "moved", views: ["approvals"], activeView: "approvals" } });
       for (const id of ["session", "approvals"]) panels[id] = { id, contentComponent: id, minimumWidth: 200 };
+      kept.version = 4;
       localStorage.setItem("nd-panel-layout", JSON.stringify(kept));
     });
     await page.reload();

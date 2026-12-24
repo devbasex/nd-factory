@@ -7,7 +7,7 @@ import { FrameBody } from "./frame-body.tsx";
 export type SettingsPanel = {
   // 中身。閉じていれば null
   body: ReactNode;
-  // 今の URL が指すパネル。talk は会話の組か文書のパネル
+  // 今の URL が指すパネル。talk は会話のペインか文書のパネル
   focus: "talk" | "settings";
   // 人がタブを選んだ。target は選んだタブ
   onFocus: (target: TalkTarget | "settings") => void;

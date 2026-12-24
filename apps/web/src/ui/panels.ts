@@ -1,15 +1,14 @@
-import type { AddPanelOptions } from "dockview-react";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { RouteId } from "../routes/route-table.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
 
-// パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
+// パネルの配置の土台（docs/nd-factory/panel-layout.md の「ペインとパネル」「パネルの種類」）。
 // パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
 
-/** パネルの配置の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）。desktop は自由に分けられる形、tablet はサイドバーと、ほかのすべてをまとめた 1 つの組の 2 列の形 */
+/** パネルの配置の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）。desktop は 4 つのペインの形、tablet はサイドバーと、ほかのすべてをまとめた 1 つのペインの 2 列の形 */
 export type LayoutForm = Exclude<DeviceWidth, "phone">;
 
 /** パネルの種類の行。id は、開ける種類では Dockview の部品の名前（addPanel の component）にも使い、描く部品はその名前で引く */
@@ -21,13 +20,13 @@ type PanelKind = {
   draws: "side-pane" | "sessions" | "approvals" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
-  // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、サイドバーとその中身は今の分割線の下限、ほかは size.panel-min
-  minWidth: number;
+  // 別のペインへ動かせるか。サイドバーとその中身は動かせない
+  movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
   closable: boolean;
   // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ
   one: "panel" | "session" | "document";
-  // 会話の組か文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
+  // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
   // icon はアクティビティバーの絵（24 x 24 の線の path）
@@ -43,27 +42,44 @@ const CHAT_ROOM = 64;
 
 /**
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。
- * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話の組のタブの 1 つとして置く。
- * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。中身は別の組へ動かせない。
+ * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描き、会話のペインのタブの 1 つとして置く。
+ * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。中身は別のペインへ動かせない。
  * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
-  side: { title: "frame.side.title", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false },
-  session: { title: "routes.home.title", draws: "sessions", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  side: { title: "frame.side.title", draws: "side-pane", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
+  session: { title: "routes.home.title", draws: "sessions", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
   // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は問い合わせのパネル（waiting）に出す
-  approvals: { title: "nav.waitingList", draws: "approvals", widths: ["tablet", "desktop"], minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
-  workspace: { title: "frame.panels.workspace", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
-  search: { title: "frame.panels.search", draws: "soon", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
-  chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: true, one: "session", content: true },
-  page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false, one: "panel", content: true },
-  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
-  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "document", content: true },
-  progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
-  waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: true },
-  editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
-  // 設定。初めの配置には置かず、設定のルートを開いたときに会話の組のタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
-  settings: { title: "settings.title", draws: "settings", widths: ["tablet", "desktop"], minWidth: PANEL_WIDTH.min, closable: true, one: "panel", content: false },
+  approvals: { title: "nav.waitingList", draws: "approvals", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
+  workspace: { title: "frame.panels.workspace", draws: "soon", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: "soon", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
+  page: { title: "local.session.flow", draws: "page", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
+  documents: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
+  document: { title: "routes.documents.title", draws: "documents", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
+  progress: { title: "local.panel.queue", draws: "progress", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  waiting: { title: "frame.panels.waiting", draws: "waiting", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
+  editor: { title: "local.panel.editor", draws: "editor", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  // 設定。初めの配置には置かず、設定のルートを開いたときに会話のペインのタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  settings: { title: "settings.title", draws: "settings", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
+
+/**
+ * 4 つのペイン（docs/nd-factory/panel-layout.md の「ペインとパネル」）。名前は Dockview の組の id にも使う。
+ * 下限（px）は、パネルの種類でなくペインに付ける（「大きさ」）。ターミナルペインはメインペインと同じ列に置くので、幅の下限も同じにする
+ */
+export const PANES = {
+  side: { title: "frame.side.title", minWidth: SIDE_WIDTH.min, minHeight: 0 },
+  main: { title: "frame.panels.panes.main", minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, minHeight: 120 },
+  sub: { title: "frame.panels.panes.sub", minWidth: PANEL_WIDTH.min, minHeight: 0 },
+  terminal: { title: "frame.panels.panes.terminal", minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, minHeight: 120 },
+} as const satisfies Record<string, { title: MessageKey; minWidth: number; minHeight: number }>;
+export type PaneId = keyof typeof PANES;
+
+export const isPaneId = (id: string): id is PaneId => Object.hasOwn(PANES, id);
+
+/** 動かせるパネルを置くペイン。「⋯」に並べる順 */
+export const MOVE_PANES = ["main", "sub", "terminal"] as const satisfies readonly PaneId[];
 
 type PanelKinds = typeof PANEL_KINDS;
 
@@ -85,12 +101,15 @@ export type BandKind = (typeof BAND_KINDS)[number];
 /** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
 export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
 
-/** 会話の横に開くパネル。足すときは同じ組のタブに並べる */
+/** 会話の横に開くパネル。初めはサブペインに開く */
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
-/** パネルをこれより狭くしない幅（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話とページもほかのパネルの下限にする */
-export const minWidthOf = (kind: PanelKindId, form: LayoutForm): number => (form === "tablet" ? Math.min(PANEL_KINDS[kind].minWidth, PANEL_WIDTH.min) : PANEL_KINDS[kind].minWidth);
+/** ペインをこれより小さくしない大きさ（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話を置くペインもほかのパネルの下限にする */
+export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number; minimumHeight: number } {
+  const { minWidth, minHeight } = PANES[id];
+  return { minimumWidth: form === "tablet" ? Math.min(minWidth, PANEL_WIDTH.min) : minWidth, minimumHeight: minHeight };
+}
 
 /** サイドバーを横に並べる幅（ui.css の 640 px の区切りと同じ） */
 export const PANED_MEDIA = "(min-width: 640px)";
@@ -124,7 +143,7 @@ export function sessionOfPanel(id: string): SessionIds | null {
   return match === null ? null : { machine_id: match[1]!, container_id: match[2]!, session_id: match[3]! };
 }
 
-/** 会話の組か文書のパネルとして、URL が指す中身を描くパネルの種類か */
+/** 会話のペインか文書のパネルとして、URL が指す中身を描くパネルの種類か */
 export const isContentKind = (kind: string): boolean => isPanelKind(kind) && PANEL_KINDS[kind].content;
 
 /** パネルの id が、その種類の id として正しいか。セッションごとの種類は会話を、文書ごとの種類は文書を指す id、ほかは種類の id と同じ */
@@ -139,35 +158,8 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
   }
 }
 
-/** 初めの配置に置く種類。チャットのタブと文書のパネルは、URL に合わせて後から足す */
-type PlacedKindId = "side" | "page" | "progress";
+/** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類 */
+export type HostedKindId = "side" | "page" | DockKind | "session" | "approvals" | "settings";
 
-/** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類。会話の横のパネルと設定は、開いたときに後から足す */
-export type HostedKindId = PlacedKindId | DockKind | "session" | "approvals" | "settings";
-
-/** 初めの配置の 1 つのパネル。題は描くときに PANEL_KINDS の title を訳して付ける。チャットのタブと文書のパネルは URL に合わせて後から足すので、初めの配置には置かない */
-// AddPanelOptions は floating と position の組み合わせの union で、Omit を掛けると崩れて addPanel へ渡せなくなる。使う項目だけを Pick で取る
-type InitialPanel = Pick<AddPanelOptions, "initialWidth" | "minimumWidth" | "inactive"> & {
-  id: PlacedKindId;
-  component: PlacedKindId;
-  position?: { referencePanel: PanelKindId; direction: "left" | "right" | "within" };
-};
-
-/** 初めの配置の大きさ。今のサイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗）を引き継ぐ */
+/** 初めの大きさ。サイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗。サブペインの幅にする） */
 export type InitialWidths = { session: number; dock: number };
-
-/**
- * 初めの配置。今の並びと同じく、左にサイドバー、真ん中に会話の組、右に進捗を置く。
- * 2 列の形では、進捗を会話の組の選んでいないタブにし、組をサイドバーと合わせて 2 つにする。
- * 並べた順に Dockview の addPanel へ渡す。真ん中のページを先に置き、ほかはその左右へ足す。URL が会話を指すときは、ページをチャットのタブに替える
- */
-export function initialLayout(widths: InitialWidths = { session: SIDE_WIDTH.default, dock: PANEL_WIDTH.default }, form: LayoutForm = "desktop"): readonly InitialPanel[] {
-  const panel = (id: InitialPanel["id"]): InitialPanel => ({ id, component: id, minimumWidth: minWidthOf(id, form) });
-  return [
-    panel("page"),
-    { ...panel("side"), position: { referencePanel: "page", direction: "left" }, initialWidth: widths.session },
-    form === "tablet"
-      ? { ...panel("progress"), position: { referencePanel: "page", direction: "within" }, inactive: true }
-      : { ...panel("progress"), position: { referencePanel: "page", direction: "right" }, initialWidth: widths.dock },
-  ];
-}

@@ -20,9 +20,12 @@
     },
     "panels": {
       "menuOf": "{{name}} のパネルの操作",
-      "splitRight": "右に分ける",
-      "splitDown": "下に分ける",
-      "moveTo": "{{name}} へ移動",
+      "moveTo": "{{pane}}へ移す",
+      "panes": {
+        "main": "メインペイン",
+        "sub": "サブペイン",
+        "terminal": "ターミナルペイン"
+      },
       "maximize": "最大化する",
       "restore": "元の大きさに戻す",
       "close": "このパネルを閉じる",
