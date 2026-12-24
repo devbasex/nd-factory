@@ -78,6 +78,34 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_browsers/list",
+    "operation": "local_browsers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_browsers/create",
+    "operation": "local_browsers.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_browsers/update",
+    "operation": "local_browsers.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_browsers/delete",
+    "operation": "local_browsers.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/teams/list",
     "operation": "teams.list",
     "endpoint": "user"

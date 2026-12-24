@@ -102,7 +102,7 @@ sequenceDiagram
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-conversations.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
 
-相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
+相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。`claude` では、ミッションのセッションにだけ、[オンボーディングの定義とミッションシナリオの手順書](work-repository.md#ミッションのセッション) を、Claude Code を起こす前に置く。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
 使用するチームの写しに無い指示は、段階に進まず `team_not_enabled` の失敗にする。
 

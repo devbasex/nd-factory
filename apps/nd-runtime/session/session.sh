@@ -285,6 +285,9 @@ EOF
 }
 # オンボーディングのシナリオの定義と上限（docs/nd-factory/onboarding.md の「NDF との分担」）。nd ランタイムがミッションのセッションにだけ root で置き、中の利用者は読むだけ
 onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
+# ミッションシナリオ（設定の手順書）のプラグイン（docs/nd-factory/mission-scenarios.md の「配り方」）。下の mission-scenarios の手順がミッションのセッションにだけ
+# root で置き、`claude` の手順が --plugin-dir で渡す。中の利用者は読むだけ
+scenarios=${ND_MISSION_SCENARIOS:-/opt/nd-session/mission-scenarios}
 # オンボーディングの進め方の案内。NDF の Skill theme に、決まった問いの並びと掘り下げの上限を受ける形ができるまで、ここに書く
 onboarding_guide() {
   cat << EOF
@@ -468,6 +471,11 @@ clone_subs() {
 # サブリポジトリを計画へ加えるときの、流してよい Issue の範囲（ndf supervisor --scope）。新しい clone には個人設定の queue.scope が無く、
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
+# サブリポジトリの clone $1 を、NDF にサブリポジトリとして扱わせ、課題発見などを自動で始めさせない（#2194）。
+# この設定の無い版（12.8.0 より前）は断るので、記録に残して範囲だけで続ける
+mark_sub() {
+  (cd "$1" && ndf settings set queue.sub_repository true --scope local --by nd-factory) >> "$work/.nd/join.log" 2>&1 < /dev/null || true
+}
 # 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-claude.md の「プロジェクトの設定の写し」）。
 # 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ
 join_plan() {
@@ -485,14 +493,18 @@ join_plan() {
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo")
     [ -d "$dir/.git" ] || continue
+    scope=()
+    if grep -Fqx -- "$repo" <<< "$subs"; then
+      scope=(--scope "$sub_scope")
+      # 計画に既にあるもの（前の版で加えたか、AI が加えたもの）にも伝える
+      mark_sub "$dir"
+    fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
     jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && continue
     if open_to_all "$repo"; then
       echo "$repo は .ndf/release.json の queue.authors が all の公開リポジトリなので、計画へ加えません" >&2
       continue
     fi
-    scope=()
-    grep -Fqx -- "$repo" <<< "$subs" && scope=(--scope "$sub_scope")
     (cd "$dir" && with_secrets ndf "$supervisor" --detach "${scope[@]}") >> "$work/.nd/join.log" 2>&1 < /dev/null || echo "$repo を計画へ加えられませんでした" >&2
   done < <(project_repos)
 }
@@ -1194,6 +1206,26 @@ consult-settings)
   chmod 644 "$managed/managed-settings.json.new" && mv -f "$managed/managed-settings.json.new" "$managed/managed-settings.json"
   ;;
 
+# root で打つ。標準入力の {パス: 中身} をミッションシナリオのプラグインとして置き直す。空の {} なら消すだけ。先に前のものを消すので、置けなければ
+# ミッションシナリオの無いまま始まる。root も権限の制限（--cap-drop ALL）を受けるので、消す前に、書けなくしたフォルダを書けるように戻す。
+# docker exec の umask は 0 のことがあるので、書いている途中のフォルダにも中の利用者を書かせないよう、先に絞る
+mission-scenarios)
+  umask 022
+  for old in "$scenarios" "$scenarios.new"; do
+    [ ! -e "$old" ] || { chmod -R u+w "$old" && rm -rf "$old"; }
+  done
+  python3 -c '
+import json, os, sys
+root, files = sys.argv[1], json.load(sys.stdin)
+for path, text in files.items():
+    target = os.path.join(root, path)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", newline="") as out:
+        out.write(text)' "$scenarios.new" || fail 1 "ミッションシナリオを置けません"
+  [ -e "$scenarios.new" ] || exit 0
+  chmod -R a+rX,a-w "$scenarios.new" && mv "$scenarios.new" "$scenarios"
+  ;;
+
 # root の一時のコンテナで、削除したセッションの会話の受け渡し場所を消す。消した後に、残りの会話を送らない
 forget) rm -rf -- "${relay:?}/${2:?}" ;;
 
@@ -1330,6 +1362,8 @@ claude)
     fi
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
+  # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
+  if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
   exec -a "$entry" "$claude_real" "${args[@]}"

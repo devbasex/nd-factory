@@ -295,16 +295,26 @@ describe("App", () => {
     expect(placesOf(narrow.host)).toEqual(["header"]);
     narrow.done();
 
-    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    // jsdom は matchMedia と ResizeObserver を持たないので、横に並べる幅に当たるものと、何もしないものを置く
     const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
     Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
     try {
       const wide = await draw(ready);
-      expect(placesOf(wide.host)).toEqual(["side"]);
+      // パネルの配置は遅れて読み込むので、サイドバーが描かれるまで待つ
+      await vi.waitFor(async () => {
+        await settle();
+        expect(placesOf(wide.host)).toEqual(["side"]);
+      }, { timeout: 10_000 });
       expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
       wide.done();
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
+      vi.unstubAllGlobals();
     }
   });
 

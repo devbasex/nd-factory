@@ -48,9 +48,9 @@ module.exports = {
     },
     {
       name: "web-uses-browser-core-only",
-      comment: "フロントが使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・handover-check・session-dockerfile だけ",
+      comment: "フロントと拡張機能が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・handover-check・session-dockerfile だけ",
       severity: "error",
-      from: { path: "^apps/web/" },
+      from: { path: "^apps/(web|browser-extension)/" },
       to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|handover-check|session-dockerfile)([./]|$)" },
     },
     {

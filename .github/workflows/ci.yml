@@ -103,6 +103,8 @@ jobs:
         run: npm run deps-check
       - name: 使っていないファイル・書き出し・依存
         run: npm run knip
+      - name: 拡張機能を束ねる
+        run: npm run build -w apps/browser-extension
       - name: まとめの文書を Git に足していないか
         if: ${{ github.event_name == 'pull_request' }}
         env:

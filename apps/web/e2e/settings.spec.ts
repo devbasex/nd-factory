@@ -236,6 +236,7 @@ test("プロジェクトの設定のリポジトリは、GitHub に残ること�
   const remove = repositories.getByRole("button", { name: "プロジェクトから削除", exact: true }).first();
   await expect(remove).toBeVisible();
   await expect(repositories).toContainText("プロジェクトから削除しても、GitHub のリポジトリは残ります");
+  await expect(repositories).toContainText("サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです");
   expect(await overflowingLabels(page)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await remove.click();

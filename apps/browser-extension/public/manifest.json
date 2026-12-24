@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "description": "__MSG_description__",
+  "version": "0.1.0",
+  "default_locale": "ja",
+  "minimum_chrome_version": "128",
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

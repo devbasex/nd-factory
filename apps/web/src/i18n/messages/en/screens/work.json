@@ -121,7 +121,7 @@
         "note": {
           "pending": "While a PC is connected, the current settings are backed up to ndf-home",
           "written": "ndf-home has a backup of the current settings. The backup is updated when you change settings",
-          "stopped": "Another server or a person changed the backup, so writing is paused. Until you overwrite it, neither side changes"
+          "stopped": "Another server or a person changed the backup, so writing is paused. Until you import or overwrite it, neither side changes"
         },
         "overwrite": {
           "action": "Overwrite with the settings here",
@@ -131,6 +131,80 @@
         "overwritten": "Overwrite accepted. The backup is written while a PC is connected",
         "changed": "The backup changed, so it was not overwritten. Check the current state, then choose again",
         "failed": "Could not overwrite the backup. Wait a while and try again"
+      },
+      "import": {
+        "action": "Import",
+        "title": "Import from the backup",
+        "lead": "These items differ from the current settings of this server. Choose items to create a plan of changes. Nothing changes until you confirm the plan",
+        "submit": "Import {{count}} selected",
+        "planned": "Created an import plan",
+        "nothingPlanned": "There was nothing to import. Check the reasons",
+        "changed": "The backup changed, so nothing was done. Check the current contents, then choose again",
+        "failed": "Could not finish. Wait a while and try again",
+        "none": "None",
+        "withheld": "(value cannot be shown)",
+        "items": {
+          "team": "Team",
+          "project": "Project",
+          "notification": "Notifications ({{kind}})",
+          "solo": "{{name}} (just you)",
+          "documents": "{{text}}, shared documents {{repository}}",
+          "backupTeam": "In the backup, this project belongs to the team \"{{team}}\". The team is not imported. You choose it",
+          "backupTeamUnknown": "The team name in the backup is unknown. The team is not imported. You choose it"
+        },
+        "files": {
+          "ndf_user": "NDF settings",
+          "account": "Account",
+          "teams": "Teams",
+          "projects": "Projects",
+          "secrets": "Secrets",
+          "nth": "{{file}}, item {{number}}"
+        },
+        "secrets": {
+          "title": "Secrets to register again",
+          "lead": "The backup has only the names, not the values",
+          "open": "Register secrets"
+        },
+        "refused": {
+          "title": "Items that cannot be imported",
+          "row": "{{title}}: {{reason}}"
+        },
+        "left": "Items not included in the plan",
+        "reason": {
+          "not_json": "The file format is not valid",
+          "too_large": "The file is too large",
+          "unknown_key": "This server does not know this item",
+          "shape_invalid": "The value format is not valid",
+          "secret_like": "It contains text that looks like a secret",
+          "machine_value": "It contains a value specific to a PC",
+          "email": "It contains an email address",
+          "server_value": "It contains a value specific to a server",
+          "duplicated": "The same item appears more than once",
+          "nothing_to_change": "There is nothing to change",
+          "current_withheld": "The current value contains text that cannot be shown, so it cannot be imported. Change it on its settings page",
+          "not_importable": "Importing cannot change this item",
+          "team_to_confirm": "The team of a project is not imported. To change it, transfer the project",
+          "destination_missing": "No notification destination of the same kind is registered",
+          "project_not_created": "Choose the shared documents location again after the project is created",
+          "too_many_changes": "This is over the limit for one import. Confirm this plan, then choose again"
+        },
+        "plan": {
+          "title": "Import plan",
+          "lead": "Choose the changes to confirm. Nothing changes until you confirm",
+          "notification": "Notification settings for {{target}}: {{receiving}}",
+          "targetUnknown": "unknown destination",
+          "solo": "Create the team \"{{name}}\" just for you",
+          "project": "Create the project \"{{name}}\" (repositories {{repositories}})",
+          "repository": "Add the repository {{repository}} to the project \"{{project}}\"",
+          "documents": "Shared documents location of the project \"{{project}}\"",
+          "team": "Team for the project \"{{name}}\"",
+          "chooseTeam": "Choose a team",
+          "needsTeam": "This project is not created until you choose a team",
+          "reselect": "Choose items again",
+          "changed": "The settings changed after the plan was created, so nothing was changed. Choose the items again"
+        },
+        "completed": "Import finished. The current settings are backed up while a PC is connected",
+        "remaining": "The backup still has items you have not imported, so writing stays paused. Import the rest, or overwrite with the settings here"
       }
     }
   }

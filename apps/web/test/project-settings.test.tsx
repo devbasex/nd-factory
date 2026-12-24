@@ -412,6 +412,7 @@ describe("プロジェクトの設定（R8）", () => {
     expect(buttonNamed(rows[1]!, "プロジェクトから削除")).toBeDefined();
     // GitHub のリポジトリが消えないことは、押す前に分かる
     expect(section(host, "repositories").textContent).toContain("GitHub のリポジトリは残ります");
+    expect(section(host, "repositories").textContent).toContain("サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです");
     await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
     const options = [...repos.querySelectorAll<HTMLOptionElement>('[data-part="add"] option')].map((o) => o.value);
     expect(options).toEqual(["", "acme/docs", "acme/api"]);

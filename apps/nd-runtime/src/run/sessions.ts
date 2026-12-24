@@ -1,5 +1,6 @@
 import type { CommandRunner } from "../command.ts";
 import type { CollectorContext } from "../collect.ts";
+import type { FeatureFlagHolder } from "../feature-flags.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
 import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
@@ -20,12 +21,13 @@ export type SessionsDeps = {
   readonly collector: CollectorContext;
   readonly runtimeContainer: RuntimeContainer;
   readonly containersAllowed: () => boolean;
+  readonly featureFlags: FeatureFlagHolder;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか */
   readonly startsStopped: () => boolean;
   readonly beforeSidecar: (sessionId: string) => Promise<void>;
 };
 
-export function createSessions({ dir, io, initial, keep, log, logger, machineId, now, signal, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, startsStopped, beforeSidecar }: SessionsDeps) {
+export function createSessions({ dir, io, initial, keep, log, logger, machineId, now, signal, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar }: SessionsDeps) {
   /** 入れ替えるクラウドの証明の相手か期限が変わり、まだ状態ディレクトリへ書いていない */
   let cloudTokensChanged = false;
   const secretReceiver = createSecretReceiver(() => waker.wake());
@@ -59,6 +61,7 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
     signal,
     now,
     containersAllowed,
+    usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
     receiveSecrets: async (session) => (await secretReceiver.receive(session)).secrets,
     receiveGivenSecrets: secretReceiver.receive,
     receiveCloudTokens: cloudTokenKeeper.receive,

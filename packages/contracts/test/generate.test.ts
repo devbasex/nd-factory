@@ -14,6 +14,8 @@ import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/scr
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md"];
 // 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
 const GENERATED = [
+  `${GENERATED_DIR}/mission-scenarios.json`,
+  `${GENERATED_DIR}/mission-scenario-files.json`,
   `${GENERATED_DIR}/operations.schema.json`,
   `${GENERATED_DIR}/openapi.json`,
   `${GENERATED_DIR}/mcp-tools.json`,
@@ -33,6 +35,10 @@ const GENERATED = [
   `${DUMMY_DIR}/allowed_domains.list.json`,
   `${DUMMY_DIR}/allowed_domains.create.json`,
   `${DUMMY_DIR}/allowed_domains.delete.json`,
+  `${DUMMY_DIR}/local_browsers.list.json`,
+  `${DUMMY_DIR}/local_browsers.create.json`,
+  `${DUMMY_DIR}/local_browsers.update.json`,
+  `${DUMMY_DIR}/local_browsers.delete.json`,
   `${DUMMY_DIR}/teams.list.json`,
   `${DUMMY_DIR}/teams.get.json`,
   `${DUMMY_DIR}/teams.create.json`,

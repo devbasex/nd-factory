@@ -1,0 +1,6 @@
+{
+  "term": "メインペイン",
+  "context": "platform",
+  "meaning": "4 つのペインの 1 つで、中央の上に置く。広さか入力の要るパネル（会話・エディター・文書・承認待ちの詳細・設定）の出現場所の初期値（#2205）",
+  "source": "docs/nd-factory/panel-layout.md"
+}

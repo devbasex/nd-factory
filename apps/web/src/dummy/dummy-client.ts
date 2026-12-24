@@ -81,6 +81,10 @@ import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json
 import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
 import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
 import allowedDomainsList from "@nd-factory/contracts/generated/dummy/allowed_domains.list.json";
+import localBrowsersCreate from "@nd-factory/contracts/generated/dummy/local_browsers.create.json";
+import localBrowsersDelete from "@nd-factory/contracts/generated/dummy/local_browsers.delete.json";
+import localBrowsersList from "@nd-factory/contracts/generated/dummy/local_browsers.list.json";
+import localBrowsersUpdate from "@nd-factory/contracts/generated/dummy/local_browsers.update.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
 import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
@@ -277,6 +281,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
   "allowed_domains.delete": allowedDomainsDelete as DummyDoc,
+  "local_browsers.create": localBrowsersCreate as DummyDoc,
+  "local_browsers.delete": localBrowsersDelete as DummyDoc,
+  "local_browsers.list": localBrowsersList as DummyDoc,
+  "local_browsers.update": localBrowsersUpdate as DummyDoc,
   "secrets.list": secretsList as DummyDoc,
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,

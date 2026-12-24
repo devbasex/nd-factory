@@ -1,17 +1,20 @@
 ---
 covers:
   - "apps/api/src/modules/allowed-domains/**"
+  - "apps/api/src/modules/local-browsers/**"
   - "apps/api/src/modules/teams/**"
   - "apps/api/src/modules/users/delete.ts"
   - "apps/api/src/modules/users/index.ts"
   - "apps/api/src/modules/users/load.ts"
   - "apps/api/src/modules/users/profile.ts"
+  - "apps/browser-extension/**"
   - "apps/web/src/app/allowed-domains.ts"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "packages/contracts/src/operations/allowed-domains.ts"
+  - "packages/contracts/src/operations/local-browsers.ts"
 ---
 # 利用者とチーム
 
@@ -25,6 +28,7 @@ covers:
 | 席の規則 | `modules/teams/rules.ts` | 最後の持ち主を残すなどの判定 |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える・[退会する](#退会とチームの削除)（`users/delete.ts`） |
 | 許可されたドメイン | `modules/allowed-domains/`・`app/allowed-domains.ts`・`screens/me-allowed-domains.tsx` | 登録の一覧・追加・削除と、ログインの間の読み出し。照合は contracts の `allowed-domain.ts`、開き方は `ui/external-link.ts` が持つ |
+| 手元の Chrome | `modules/local-browsers/`・`apps/browser-extension/` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[拡張機能の骨組み](../local-browser.md#拡張機能の骨組み)。まだどのページからも呼ばない |
 | フロント | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
@@ -126,7 +130,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | --- | --- | --- |
 | 消す | 利用者の行（呼び名・メールアドレス・言語・タイムゾーン）・ログインの組・一意の行・Cognito との対応の行・すべての席・[SaaS オーナーの行とフィーチャートグルの利用者の段の値](saas-admin.md#db-saas-の行) | 確定の書き込み |
 | 消す | Cognito の利用者（IdP の subject を持つ） | 確定の前（外したログインと同じく `AdminDeleteUser`） |
-| 消す | 委任・許可されたドメイン・つなぐ流れ（表 users）、通知と通知先（表 notices）、利用者のシークレット（表 secrets の `HOLDER#<利用者>`）、マシンとその会話（表 local の `USER#<利用者>`。マシンは [登録を解除](machines.md) してから消す） | 削除待ちの行（`USER#<利用者>` / `PURGE_USER`）を読んだ定期ジョブ |
+| 消す | 委任・許可されたドメイン・[手元の Chrome](../local-browser.md#登録の-api) の登録・つなぐ流れ（表 users）、通知と通知先（表 notices）、利用者のシークレット（表 secrets の `HOLDER#<利用者>`）、マシンとその会話（表 local の `USER#<利用者>`。マシンは [登録を解除](machines.md) してから消す） | 削除待ちの行（`USER#<利用者>` / `PURGE_USER`）を読んだ定期ジョブ |
 | 残す | 監査ログ | 追記だけの記録で、主体は利用者の ID だけを持つ。利用者の行を消すと、名前もメールアドレスも引けなくなる |
 | 残す | チームとそのプロジェクト・割り当ての履歴・自分が作った招待・作成者の ID | チームのものである。ほかのメンバーが続けて使う |
 
@@ -171,6 +175,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | --- | --- | --- |
 | 利用者 | `modules/users/` | 利用者・ログインの組・一意の行・対応の行・外す予約・取り消しの行 |
 | 許可されたドメイン | `modules/allowed-domains/` | 許可されたドメイン |
+| 手元の Chrome | `modules/local-browsers/` | 手元の Chrome の登録 |
 | チーム | `modules/teams/` | チーム・席・招待 |
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
 | マシン・手元の会話 | `modules/machines/`・`modules/local/` | [手元のマシン](machines.md) |

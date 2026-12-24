@@ -1,0 +1,13 @@
+{
+  "name": "@nd-factory/browser-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "vite": "8.3.8"
+  }
+}

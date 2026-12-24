@@ -26,7 +26,7 @@ async function change(file: string, edit: (text: string) => string): Promise<voi
 beforeEach(async () => {
   hour = 9;
   repo = await mkdtemp(join(tmpdir(), "nd-runtime-version-"));
-  for (const path of ["apps/nd-runtime", "packages/contracts", "packages/core"]) await cp(join(REPO, path), join(repo, path), { recursive: true, filter: (source) => !/\/(node_modules|dist|test|generated)$/.test(source) });
+  for (const path of ["apps/nd-runtime", "packages/contracts", "packages/core"]) await cp(join(REPO, path), join(repo, path), { recursive: true, filter: (source) => !/\/(node_modules|dist|test)$/.test(source) });
   for (const file of ["package-lock.json", "tsconfig.base.json", ".node-version"]) await cp(join(REPO, file), join(repo, file));
   await symlink(join(REPO, "node_modules"), join(repo, "node_modules"));
   await writeFile(join(repo, ".gitignore"), "node_modules\n");

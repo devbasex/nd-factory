@@ -1,0 +1,13 @@
+[
+  {
+    "id": "setup",
+    "name": {
+      "ja": "初期設定",
+      "en": "Initial setup"
+    },
+    "summary": {
+      "ja": "残っている設定を 1 つずつ案内します",
+      "en": "Walks you through the settings that are still missing, one at a time"
+    }
+  }
+]

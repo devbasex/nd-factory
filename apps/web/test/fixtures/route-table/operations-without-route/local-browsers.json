@@ -1,0 +1,4 @@
+{
+  "reason": "手元の Chrome の登録の操作は、設定の「手元の Chrome」を作るまで（#2214・#2215）、どのページからも呼ばない",
+  "operations": ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.delete"]
+}

@@ -30,7 +30,7 @@ covers:
 
 | 検査 | 場所 | 見つけるもの |
 | --- | --- | --- |
-| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・この文書の一式とファイルのずれ |
+| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・この文書の一式とファイルのずれ |
 | `synth` | `.github/workflows/ci.yml` | 資格情報なしで合成できること。Pull Request では、マージ先の合成と比べ、[データを持つ資源が消えるか置き換わること](pipeline.md#データを持つ資源の置き換えと削除) |
 | `e2e` | 同上 | フロントの操作と、大きな会話を開く速さと、スマートフォンの画面の崩れ。14 に分けて動かし、まとめのジョブが判定する |
 | `e2e-screens` | 同上・`apps/web/playwright.screens.config.ts` | 主なページのスマートフォンでの見た目の、前のスクリーンショットからの変化 |
@@ -231,7 +231,7 @@ flowchart LR
 
 | 項目 | 決まり | 縛るもの |
 | --- | --- | --- |
-| 言語 | TypeScript だけで書く。漏れの検査の道具だけが Python とシェルである。フロントの外は、Node が型を消して直に動かす。変換の手順を持たない | `tsconfig.base.json` |
+| 言語 | TypeScript だけで書く。漏れの検査の道具だけが Python とシェルである。フロントと [拡張機能](../local-browser.md#拡張機能の骨組み) の外は、Node が型を消して直に動かす。変換の手順を持たない | `tsconfig.base.json` |
 | 構文 | 型を消すだけで JavaScript に戻る構文だけを使う。enum・namespace・引数のプロパティを使わない。閉じた語は zod の列挙で持つ | `erasableSyntaxOnly` |
 | 型 | `strict` と `noUncheckedIndexedAccess` を外さない | `tsconfig.base.json` |
 | import | 型だけなら `import type`。相対の import は `.ts`・`.tsx` まで書く | 型の検査と ESLint |
@@ -305,7 +305,7 @@ flowchart LR
 - **CI の定義と e2e の範囲と定期の回のテスト（`ci-definition.test.ts`・`e2e-scope.test.ts`・`ci-schedule.test.ts`）と、文言の決まりのテスト（`apps/nd-runtime/test/wording.test.ts`・`apps/web/test/i18n.test.ts`）も、`kind: lint` の検査（`ci-rules`・`wording-rules`）に入れる**。どれも、手元で打たずに CI で初めて落ちたことのあるテストで、1 秒ほどで終わる
 - **文書と文言の検査（`nd-factory-docs.test.ts`・`screen-word.test.ts`）と `npm run knip` を、`.ndf/project.json` の `kind: lint` の検査に入れる**。`ndf run` の検査の工程は `kind: lint` だけを手元で打つ。入れないと CI の `check` で初めて落ち、待ちと直しの往復が増える（`check` の失敗の多くは文書の検査だった）。どちらも数秒で終わる
 - **単体と結合のテストを分ける**。外の道具を起動する遅いテストを混ぜると、手元で流さなくなる
-- **[エディターのファイルの操作](session-editor-files.md) の通しの結合テスト（`apps/nd-runtime/test/` の `*.integration.test.ts`）は、どの CI にも載せない**。nd ランタイムの配布物を束ね、本物のコンテナを起こして確かめるので Docker が要る。単体の実行からは外し、`npm run test:integration` で手で打つ。CI の定義のテストが CI に載ることを求めるのは、`tools/test/` の結合テストだけである
+- **nd ランタイムの結合テスト（`apps/nd-runtime/test/` の `*.integration.test.ts`）は、どの CI にも載せない**。[エディターのファイルの操作](session-editor-files.md) の通しや、[ミッションシナリオの手順書](../mission-scenarios.md#守り) を中の利用者が書き換えられないことを、本物のコンテナを起こして確かめるので Docker が要る。単体の実行からは外し、`npm run test:integration` で手で打つ。CI の定義のテストが CI に載ることを求めるのは、`tools/test/` の結合テストだけである
 - **テストの一時ファイルは、1 回の実行ごとに 1 つの置き場へ集め、途中で止められた実行の残りを次の実行が消す**。SIGKILL で止まると後始末が動かないので、終わりに消すだけでは溜まり続ける。置き場の名前に持ち主の PID と起動の時刻を入れ、持ち主が動いていない置き場だけを消すので、並行するほかの実行の物は消さない。vitest と e2e の共通の準備（`tools/test/support/temp-root.ts`）が行い、メモリの上（`/dev/shm`）の置き場も同じに扱う
 - **単体・結合・e2e（表示の速さとスクリーンショットの比べを含む）の間に、本物のホームの `~/.local/state/nd-runtime/` か `~/.claude/settings.json` が変わったら、実行を落とす**。セッションのコンテナの中でテストを流すと、偽の Docker が本物のシェルを打つなどして、動いているセッションの配布物を壊し得る。共通の準備 `tools/test/support/real-home.ts` が、始めと終わりの中身を比べる。登録した PC では、常駐の nd ランタイムが状態を書き続けるので、置き場の中は配布物だけを見る。テストの間に nd ランタイムの更新か設定の変更が重なっても落ちるので、そのときは流し直す
 - **`infra/` のテストの一時ファイルは、さらにテストのファイルごとに 1 つの置き場へ集めて消す**。CDK は、出力先を渡さない合成の結果を OS の一時ディレクトリに残す。大きいので、実行の終わりまで待たない。テストごとの後片付けは書き忘れるので、共通の準備（`infra/test/temp-dir.setup.ts`）が消す。合成のたびに約 22 MB を使うアセットの写しは、その中身を見るテストだけが作る
