@@ -47,6 +47,7 @@ import enScreensMe from "./messages/en/screens/me.json";
 import enScreensMission from "./messages/en/screens/mission.json";
 import enScreensProjectNew from "./messages/en/screens/project-new.json";
 import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
+import enScreensProjects from "./messages/en/screens/projects.json";
 import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json";
 import enScreensSecrets from "./messages/en/screens/secrets.json";
 import enScreensSetup from "./messages/en/screens/setup.json";
@@ -109,6 +110,7 @@ import jaScreensMe from "./messages/ja/screens/me.json";
 import jaScreensMission from "./messages/ja/screens/mission.json";
 import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
 import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
+import jaScreensProjects from "./messages/ja/screens/projects.json";
 import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json";
 import jaScreensSecrets from "./messages/ja/screens/secrets.json";
 import jaScreensSetup from "./messages/ja/screens/setup.json";
@@ -173,6 +175,7 @@ export const en = {
   ...enScreensMission,
   ...enScreensProjectNew,
   ...enScreensProjectSettings,
+  ...enScreensProjects,
   ...enScreensSecretTransfer,
   ...enScreensSecrets,
   ...enScreensSetup,
@@ -265,6 +268,7 @@ export const en = {
     ...enScreensMission["screens"],
     ...enScreensProjectNew["screens"],
     ...enScreensProjectSettings["screens"],
+    ...enScreensProjects["screens"],
     ...enScreensSecretTransfer["screens"],
     ...enScreensSecrets["screens"],
     ...enScreensSetup["screens"],
@@ -333,6 +337,7 @@ export const ja = {
   ...jaScreensMission,
   ...jaScreensProjectNew,
   ...jaScreensProjectSettings,
+  ...jaScreensProjects,
   ...jaScreensSecretTransfer,
   ...jaScreensSecrets,
   ...jaScreensSetup,
@@ -425,6 +430,7 @@ export const ja = {
     ...jaScreensMission["screens"],
     ...jaScreensProjectNew["screens"],
     ...jaScreensProjectSettings["screens"],
+    ...jaScreensProjects["screens"],
     ...jaScreensSecretTransfer["screens"],
     ...jaScreensSecrets["screens"],
     ...jaScreensSetup["screens"],

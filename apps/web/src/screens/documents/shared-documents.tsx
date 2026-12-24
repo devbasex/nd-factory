@@ -195,17 +195,17 @@ function useSharedSet({ client, io, projectId }: Reading, id: string | null): Sh
   };
 }
 
-type StateProps = { shared: SharedSet; projectId: string; teamId: string | null };
+type StateProps = { shared: SharedSet; projectId: string };
 
 // 並べる共有文書が無いときの表示。あれば null
-function SharedState({ shared: { read, unset, empty }, projectId, teamId }: StateProps) {
+function SharedState({ shared: { read, unset, empty }, projectId }: StateProps) {
   const { t } = useI18n();
   if (unset) {
     return (
       <div className="nd-docs-note" data-state="unset">
         <strong>{t("errors.reason.shared_document_place_unset")}</strong>
         <p>{t("screens.documents.shared.unsetHelp")}</p>
-        {teamId === null ? null : <Link to={projectSettingsPath(teamId, projectId)}>{t("screens.documents.shared.settings")}</Link>}
+        <Link to={projectSettingsPath(projectId)}>{t("screens.documents.shared.settings")}</Link>
       </div>
     );
   }
@@ -238,23 +238,23 @@ function SharedList({ client, io, projectId, shared: { set }, current }: ListPro
   );
 }
 
-type SectionProps = Reading & { teamId: string | null; current: string | null };
+type SectionProps = Reading & { current: string | null };
 
 /** 一覧の「共有文書」の節。共有文書の本文を開いていない所で、一覧を自分で読む */
-export function SharedSection({ teamId, current, ...reading }: SectionProps) {
+export function SharedSection({ current, ...reading }: SectionProps) {
   const shared = useSharedSet(reading, current);
   return (
     <>
-      <SharedState shared={shared} projectId={reading.projectId} teamId={teamId} />
+      <SharedState shared={shared} projectId={reading.projectId} />
       <SharedList {...reading} shared={shared} current={current} />
     </>
   );
 }
 
-type Props = Reading & { teamId: string | null; id: string | null; repositorySection: ReactNode };
+type Props = Reading & { id: string | null; repositorySection: ReactNode };
 
 /** 共有文書の本文。枠の左の列があれば（640 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
-export function SharedDocuments({ client, io, projectId, teamId, id, repositorySection }: Props) {
+export function SharedDocuments({ client, io, projectId, id, repositorySection }: Props) {
   const { t } = useI18n();
   const params = new URLSearchParams(useDocumentLocation().search);
   const side = useContext(DocumentSideContext);
@@ -263,7 +263,7 @@ export function SharedDocuments({ client, io, projectId, teamId, id, repositoryS
   const shared = useSharedSet({ client, io, projectId }, id);
   const { set, unset } = shared;
   const paths = useMemo(() => new Set(set === null ? [] : documentsOf(set).map(({ path }) => path)), [set]);
-  const state = <SharedState shared={shared} projectId={projectId} teamId={teamId} />;
+  const state = <SharedState shared={shared} projectId={projectId} />;
   // 本文の側に同じ理由を出しているときは、一覧に重ねて出さない
   const section = (
     <>

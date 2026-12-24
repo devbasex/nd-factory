@@ -212,7 +212,7 @@ describe("共有文書のページ", () => {
     const unset = () => refused(409, "shared_document_place_unset");
     for (const query of ["repo=shared_documents", `doc=${REPORT}`]) {
       const { host } = await open(query, { "documents.list": unset, "documents.get": unset, "documents.history": unset });
-      expect(host.querySelector('[data-state="unset"] a')?.getAttribute("href")).toBe(`/t/${TEAM_ID}?item=projects&project=${PROJECT_ID}`);
+      expect(host.querySelector('[data-state="unset"] a')?.getAttribute("href")).toBe(`/p/${PROJECT_ID}/settings`);
       unmountAll();
     }
   });

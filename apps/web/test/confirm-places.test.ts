@@ -27,7 +27,7 @@ const KEPT = [
   "screens/shared/decision.tsx write.resume.title",
   "screens/shared/settings-parts.tsx title",
   "screens/shared/settings-parts.tsx write.resume.title",
-  "screens/team.tsx screens.team.accept.title",
+  "screens/project-transfer-row.tsx screens.team.accept.title",
   "screens/team.tsx screens.team.remove.title",
   "screens/team.tsx settings.team.deleteTitle",
   "screens/work/ndf-home-backup.tsx screens.work.backup.overwrite.title",
@@ -105,7 +105,7 @@ describe("確認の部品を使う所", () => {
       "screens/team.tsx settings.team.deleteTitle": "lost",
       "screens/team.tsx screens.team.remove.title": "needs_others",
       "screens/project-settings.tsx screens.projectSettings.transfer.title": "needs_others",
-      "screens/team.tsx screens.team.accept.title": "needs_others",
+      "screens/project-transfer-row.tsx screens.team.accept.title": "needs_others",
       "screens/project-settings.tsx screens.projectSettings.archive.title": "lost",
     };
     const found = Object.fromEntries(uses.filter((use) => use.tag === "ConfirmDialog" && use.place in kept).map((use) => [use.place, use.reason]));

@@ -22,10 +22,11 @@ export type DocumentPlaces = {
 export const isPlaceRefusal = ({ note }: SettingsAction): boolean => note?.key === reasonKey("repository_is_document_place");
 
 // 読めなければ、置き場が無いものとして出す。登録できるかはサーバーが決める
-export function useDocumentPlaces(client: RouteClient<"R9">, io: ScreenIo, returnTo: string, action: SettingsAction): DocumentPlaces {
+export function useDocumentPlaces<R extends "R27" | "R28">(client: RouteClient<R>, io: ScreenIo, returnTo: string, action: SettingsAction): DocumentPlaces {
   const spec = useMemo(
-    (): ReadSpec<"R9", Project[]> => ({
-      reads: [{ op: "projects.list", item: {}, pages: "all" }],
+    (): ReadSpec<R, Project[]> => ({
+      // どちらのルートもこの操作を持つが、型の引数のままでは絞れない
+      reads: [{ op: "projects.list" as Parameters<RouteClient<R>["call"]>[0], item: {}, pages: "all" }],
       offline: "unreadable",
       returnTo,
       select: (parts) => (parts["projects.list"] ?? []) as Project[],
