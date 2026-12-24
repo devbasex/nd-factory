@@ -46,6 +46,8 @@ describe("停止・再開・削除のボタン", () => {
   it("動いているものには停止と削除、止まったものと失敗したものには再開と削除を出し、途中のものには進みだけを出す", () => {
     expect(buttons(show(container()))).toEqual([["restart", false], ["stop", false], ["delete", false]]);
     for (const state of ["stopped", "failed"]) expect(buttons(show(container({ state })))).toEqual([["resume", false], ["delete", false]]);
+    // 移動済みの行には操作を出さない（#2247）
+    expect(buttons(show(container({ state: "moved" })))).toEqual([]);
     const stopping = show(container({ state: "stopping" }));
     expect(buttons(stopping)).toEqual([]);
     expect(stopping.querySelector('[data-part="control-progress"]')!.textContent).toContain("最長 120 秒");

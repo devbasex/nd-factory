@@ -76,14 +76,15 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     );
   }
   const failed = row.state === "failed";
+  const stopped = row.state === "stopped" || row.state === "moved";
   const named = <TopBar title={row.name ?? t("local.start.title")} />;
   const at = row.step === null ? -1 : START_STEPS.indexOf(row.step as (typeof START_STEPS)[number]);
   return (
     <div className="nd-local-session" data-state="preparing" data-container-state={row.state}>
       {named}
       <section className="nd-wl" aria-live="polite">
-        <h2>{t(failed ? "local.start.prep.failed" : row.state === "stopped" ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
-        {failed || row.state === "stopped" ? null : <WorkingNote label={t("local.start.prep.lead")} />}
+        <h2>{t(failed ? "local.start.prep.failed" : stopped ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
+        {failed || stopped ? null : <WorkingNote label={t("local.start.prep.lead")} />}
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             if (step === "handoff" && row.continue_from === undefined) return null;

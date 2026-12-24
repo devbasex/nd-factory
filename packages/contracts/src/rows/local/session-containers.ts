@@ -18,13 +18,14 @@ import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalate
 export const SESSION_CONTAINERS_MAX = 64;
 
 // セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。フロントから始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
-// failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる
-export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
+// failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる。
+// moved は、別の PC で再開した後の元の PC の行（移動済み。docs/nd-factory/session-move.md）で、再開できない。まだどの処理も書かない（#2256 が書く）
+export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed", "moved"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
-export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
+export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting", "moved"];
 /** まだ動いているかもしれないセッションか。準備中と止めている途中のほか、止めるか消すのに失敗したものを含む。プロジェクトのアーカイブと ndf-home の登録の解除を断る */
-export const isContainerActive = ({ state, step }: { readonly state: SessionContainerState; readonly step: string | null }): boolean => (state === "failed" ? step === "stop" || step === "delete" : state !== "stopped");
+export const isContainerActive = ({ state, step }: { readonly state: SessionContainerState; readonly step: string | null }): boolean => (state === "failed" ? step === "stop" || step === "delete" : state !== "stopped" && state !== "moved");
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（project-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
 // sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
 // 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
@@ -131,6 +132,13 @@ export const sessionContainerRow = overwriteRow(1, {
   continue_from: continueFrom.optional(),
   // 始めるときに添えた最初の文。会話ができたら手元の入力の行に移し、同じトランザクションでこの欄を消す（1 回だけ送る）。添えなかったか、送った後は無い
   first_message: firstMessage.optional(),
+  // 別の PC で再開する（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。移していなければ、どれも無い。
+  // moving_to は、停止中の元の行に付ける移す準備中の印で、移す先の PC を持つ。取りやめるか、準備に失敗するか、moved になったら消す
+  moving_to: idOf("mch").optional(),
+  // moved_to は、移動済みの元の行が持つ、移した先の PC
+  moved_to: idOf("mch").optional(),
+  // moved_from は、移した先の行が持つ、元の PC。会話の前の分は、この PC の行から読む
+  moved_from: idOf("mch").optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),

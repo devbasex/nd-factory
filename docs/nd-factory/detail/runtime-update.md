@@ -99,6 +99,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `repository_prepare` | プロジェクトに足したリポジトリの [`.ndf/` の用意](ndf-settings.md#ndf-の用意) の受け取り。知らせないマシンには渡さず、受け取れる PC を待つ | なし |
 | `current_settings` | `nd-settings show` の [今の設定](api.md#今の設定) に足した値の読み取り。知らせない nd ランタイムへの応答には、足した値を載せない | なし |
 | `github_check` | 結果の届かない公開の文を [GitHub で探す](work-repository.md#github-の仲立ち) 依頼の受け取り。知らせないマシンには渡さず、10 分たったら本人に確かめてもらう | なし |
+| `session_move` | [別の PC で再開する](../session-move.md) ときの、再開用のコピーの受け渡し。名前だけを先に決めた。今の nd ランタイムは扱えないので、知らせない | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす
