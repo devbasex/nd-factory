@@ -500,6 +500,7 @@ describe("シークレットの削除と、読むだけの人", () => {
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
     click(exact(secretOf(host, "ACME_API_KEY")!, "削除"));
     expect(dialog(host)!.textContent).toContain("発行元のサービスでも無効にしてください");
+    expect(dialog(host)!.textContent).toContain("すでに始まったシェルとプロセスにも残ります");
     expect(sent("secrets.delete")).toEqual([]);
     click(exact(dialog(host)!, "削除"));
     await until(() => expect(secretOf(host, "ACME_API_KEY")).toBeNull());
@@ -510,8 +511,8 @@ describe("シークレットの削除と、読むだけの人", () => {
     const { host } = screen(TEAM, [[secretRow()]], { editable: false });
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
     expect(host.querySelectorAll("button")).toHaveLength(0);
-    // 変えた値は、動いているセッションに届かない
-    expect(host.textContent).toContain("動いているセッションの値は変わりません");
+    // 変えた値は、動いているセッションの次のシェルから届く
+    expect(host.textContent).toContain("値の変更と削除は、動いているセッションにも届き、次に始まるシェルから反映されます");
   });
 
   it("オフラインでは一覧を読まずにそう書き、登録を押せない", async () => {

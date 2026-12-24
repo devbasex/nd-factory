@@ -1428,9 +1428,12 @@ for s in given:
     names.append(s["name"])
     # 読み取りだけの名前（UID など）は bash では代入できないので、飛ばす
     lines.append("export " + s["name"] + "=" + shlex.quote(value) + " 2> /dev/null || true")
-    if s["name"] == "GOOGLE_APPLICATION_CREDENTIALS":
-        # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
-        lines.append("export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\"${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-$GOOGLE_APPLICATION_CREDENTIALS}\"")
+# gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す。前の組のファイルを指していれば、今の組へ替えるか消す。利用者が決めた値は変えない
+sdk, ours = "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", shlex.quote(root + "/files.") + "*/GOOGLE_APPLICATION_CREDENTIALS"
+if "GOOGLE_APPLICATION_CREDENTIALS" in names:
+    lines.append("case \"${" + sdk + "-}\" in \"\" | " + ours + ") export " + sdk + "=\"$GOOGLE_APPLICATION_CREDENTIALS\" ;; esac")
+else:
+    lines.append("case \"${" + sdk + "-}\" in " + ours + ") unset " + sdk + " ;; esac")
 lines += ["export ND_SECRETS_REVISION", "export ND_SECRET_NAMES=" + shlex.quote(" ".join(names))]
 put("secrets.json", json.dumps(given))
 put("env.sh", "\n".join(lines) + "\n")
