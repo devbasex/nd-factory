@@ -1329,7 +1329,7 @@
     {
       "term": "左ペイン",
       "context": "platform",
-      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（1024 px 未満の文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
+      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧を出し、閉じることと幅を変えることができる",
       "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
@@ -1353,7 +1353,7 @@
     {
       "term": "パネルの配置",
       "context": "platform",
-      "meaning": "パネルの組の並び・大きさ・タブの順。1024 px 以上で利用者が VS Code のように動かせ、端末ごとに版つきで覚える",
+      "meaning": "パネルの組の並び・大きさ・タブの順。640 px 以上で描き、1024 px 以上では利用者が VS Code のように動かせる。端末ごとに版つきで覚える",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {

@@ -1654,7 +1654,7 @@ a.nd-settings-head {
   .nd-band > .nd-header-item > span {
     display: inline;
   }
-  /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る。
+  /* 会話の横のパネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る。
      帯の中の「新しいセッション」のダイアログまで消さないよう、帯は箱だけを外す */
   .nd-frame:has(.nd-panel) .nd-band {
     display: contents;
@@ -1679,7 +1679,7 @@ a.nd-settings-head {
   }
   .nd-frame {
     display: grid;
-    /* 左ペインの幅。覚えた幅が広くても、狭い画面では本文を残す。補助パネルが横にある間は、会話とパネルの下限も残す */
+    /* サイドバーの幅。覚えた幅が広くても、狭い画面では本文を残す。会話の横のパネルが横にある間は、会話とパネルの下限も残す */
     --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw), var(--nd-side-room, 100vw));
     /* 本文の左端。アクティビティバーとサイドバーの分 */
     --nd-left: calc(var(--size-activity) + var(--nd-side));
@@ -1805,7 +1805,7 @@ a.nd-settings-head {
   :is(.nd-side-soon, .nd-side-approvals) h2 {
     font-size: var(--font-size-body);
   }
-  /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
+  /* つかめる範囲は、サイドバーと本文の余白にまたがらせる。見える線はサイドバーの縁と同じ所に出す */
   .nd-side-divider {
     position: absolute;
     inset-block: 0;
@@ -1986,13 +1986,13 @@ a.nd-settings-head {
 .nd-waiting[data-selected="true"] > .nd-waiting-list {
   display: none;
 }
-/* 入れ物 nd-panel-body は、パネルの配置（1024 px 以上）の本文の欄だけが持つ */
+/* 入れ物 nd-panel-body は、パネルの配置（640 px 以上）の本文の欄だけが持つ */
 @container nd-panel-body (min-width: 40rem) {
   .nd-waiting[data-selected="true"] > .nd-waiting-list {
     display: block;
   }
   /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
-     一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
+     一覧とパネルのどちらにも、会話の横のパネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
     --nd-waiting-gap: var(--space-6);
     container-type: inline-size;
@@ -3220,7 +3220,7 @@ input.nd-head-name {
   min-inline-size: var(--size-target-min);
   text-align: center;
 }
-/* 補助パネルを開閉するボタン。開いている間は、右の欄を塗る */
+/* 会話の横のパネルを開閉するボタン。開いている間は、右の欄を塗る */
 .nd-panel-toggle {
   display: inline-flex;
   align-items: center;
@@ -3236,7 +3236,7 @@ input.nd-head-name {
 .nd-panel-toggle[aria-expanded="true"] path {
   fill: currentColor;
 }
-/* 補助パネル。1024 px 未満では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
+/* 会話の横のパネル。パネルの配置で描かない幅（640 px 未満）では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
 .nd-panel {
   position: fixed;
   inset-block: var(--nd-top-space) var(--nd-bar-height);
@@ -3298,7 +3298,7 @@ input.nd-head-name {
     display: none;
   }
 }
-/* スマートフォンの幅では、見出しの名前・「再開」・「⋯」・補助パネルの開閉の 1 行だけを上に留める。名前は 1 行で省略する。
+/* スマートフォンの幅では、見出しの名前・「再開」・「⋯」・会話の横のパネルの開閉の 1 行だけを上に留める。名前は 1 行で省略する。
    置き場の行と操作の知らせは本文と流す。実行のある帯は、留めた行の下に留める。
    古い版の知らせが留まる間は、本文の高さを残すため、見出しは留めず、実行のある帯だけを知らせの下に留める */
 @media (max-width: 639px) {
@@ -3354,7 +3354,7 @@ input.nd-head-name {
   }
 }
 /* スマートフォンの幅の会話の見出しと進捗の帯（#1270）。名前に 10 字より広い幅を残す。
-   状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と補助パネルの開閉は、同じ大きさの枠の無い正方形にする。
+   状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と会話の横のパネルの開閉は、同じ大きさの枠の無い正方形にする。
    見出しの行の中身は押せる高さに収め、行を押せる高さちょうどにして、すぐ下に留めた帯との間に、本文の透ける隙間を作らない */
 @media (max-width: 639px) {
   .nd-chat-head {
@@ -3446,12 +3446,12 @@ input.nd-head-name {
   }
 }
 @media (min-width: 1024px) {
-  /* 補助パネルの場所の幅。閉じている間は、開閉のボタンだけの列を残す。会話を送っても、ボタンが本文に重ならない */
+  /* 会話の横のパネルの場所の幅。閉じている間は、開閉のボタンだけの列を残す。会話を送っても、ボタンが本文に重ならない */
   .nd-frame {
     --nd-panel-space: calc(var(--size-target-min) + var(--space-2) + var(--space-4));
   }
   .nd-frame:has(.nd-panel) {
-    /* 会話の欄の下限と、左右の余白と、スクロールバーの分。残りを左ペインとパネルで分け、足りなければ左ペインを先に縮める */
+    /* 会話の欄の下限と、左右の余白と、スクロールバーの分。残りをサイドバーとパネルで分け、足りなければサイドバーを先に縮める */
     --nd-chat-room: calc(var(--size-chat-min) + var(--space-8) + 2 * var(--space-4));
     --nd-side-room: calc(100vw - var(--size-activity) - var(--nd-chat-room) - var(--size-panel-min));
     --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-left));
@@ -3463,7 +3463,7 @@ input.nd-head-name {
   .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
     --nd-panel-default: calc((100vw - var(--nd-left)) * 0.6);
   }
-  /* エディターを広げた形（&wide=1）。会話を隠し、左ペインの右から画面の幅いっぱいに出す */
+  /* エディターを広げた形（&wide=1）。会話を隠し、サイドバーの右から画面の幅いっぱいに出す */
   .nd-panel[data-wide="true"] {
     inset-inline-start: var(--nd-left);
     inline-size: auto;
@@ -3512,7 +3512,7 @@ input.nd-head-name {
     z-index: 1;
     display: block;
   }
-  /* 本文の上の知らせを、補助パネルと開閉のボタンの下に隠さない */
+  /* 本文の上の知らせを、会話の横のパネルと開閉のボタンの下に隠さない */
   .nd-body:has(.nd-panel-toggle) > :not(main) {
     margin-inline-end: var(--nd-panel-space);
   }
@@ -4244,7 +4244,7 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-panel-head[hidden] {
   display: none;
 }
-/* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
+/* 会話の横のパネルの見出しのタブ。進捗と、いま開いている中身 */
 .nd-panel-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -4268,7 +4268,7 @@ li[data-step-state="done"] .nd-setup-no {
 /* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
    明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
 .nd-panels {
-  /* 組の背景は、1024 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色（--nd-tab-ground）とつながる */
+  /* 組の背景は、640 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色（--nd-tab-ground）とつながる */
   --dv-group-view-background-color: var(--color-ground);
   /* タブの列は中身の背景（--color-ground・--color-side）のどちらとも違う色にし、選ばれているタブを中身とつなげて浮かせる */
   --dv-tabs-and-actions-container-background-color: var(--color-selected);
@@ -4297,15 +4297,15 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-slot {
   display: contents;
 }
-/* パネルの配置（1024 px 以上。screens/frame/panel-layout.tsx）。ヘッダーと下端の帯の間を Dockview が並べ、ページはスクロールしない。
+/* パネルの配置（640 px 以上。screens/frame/panel-layout.tsx）。ヘッダーと下端の帯の間を Dockview が並べ、ページはスクロールしない。
    中身はパネルの中でスクロールする。配置の左にアクティビティバーを固定する */
-/* 幅が 1024 px を下回ってから配置を外すまでの間も、Dockview が前の幅で描いた箱でページを横に広げない */
+/* 幅が 640 px を下回ってから配置を外すまでの間も、Dockview が前の幅で描いた箱でページを横に広げない */
 .nd-panels-root {
   /* hidden と違い、スクロールする箱にしない。フォーカスで配置の全体が送られない */
   overflow: clip;
   min-inline-size: 0;
 }
-@media (min-width: 1024px) {
+@media (min-width: 640px) {
   .nd-frame:has(> .nd-panels-root) {
     grid-template-columns: var(--size-activity) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;

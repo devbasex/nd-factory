@@ -52,7 +52,7 @@ async function open(page: Page): Promise<void> {
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
 }
 
-test.describe("左ペインを横に並べる幅", () => {
+test.describe("サイドバーを横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
 
   test("アイコンで中身が替わり、今の中身のアイコンで畳み、もう一度で同じ幅で開く", async ({ page }) => {
@@ -179,7 +179,7 @@ test.describe("左ペインを横に並べる幅", () => {
     }
   });
 
-  test("歯車で設定を開く。パネルの配置では会話の組のタブに、上の探す欄と左の分類を出す", async ({ page }) => {
+  test("歯車で設定を開く。会話の組のタブに、上の探す欄と、広ければ左に、狭ければ上に分類を出す", async ({ page }) => {
     await open(page);
     const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
     await page.goto(`${DUMMY}${href}`);
@@ -190,11 +190,12 @@ test.describe("左ペインを横に並べる幅", () => {
     const sections = page.locator(".nd-settings-tabs");
     await expect(search).toBeVisible();
     await expect(sections).toBeVisible();
-    if (!paneled(page.viewportSize()!)) return;
     await expect(page.locator('.dv-groupview:has([data-layout-tab="chat"]) [data-layout-tab="settings"]')).toBeVisible();
     const [top, left, rows] = [(await search.boundingBox())!, (await sections.boundingBox())!, (await page.locator('[data-panel-main="settings"] .nd-settings-items').first().boundingBox())!];
     expect(top.y + top.height).toBeLessThanOrEqual(left.y);
-    expect(left.x + left.width).toBeLessThanOrEqual(rows.x);
+    // 2 列の形の組は狭いので、分類を項目の上に並べる
+    if (page.viewportSize()!.width >= 1024) expect(left.x + left.width).toBeLessThanOrEqual(rows.x);
+    else expect(left.y + left.height).toBeLessThanOrEqual(rows.y);
     // 会話のタブへ移った後に押すと、開いていた項目のまま設定のタブへ戻る
     await sections.getByRole("link", { name: /^所有PC/ }).click();
     await expect(page).toHaveURL(/\/me\/machines/);
@@ -465,7 +466,7 @@ test.describe("390 px の下端の帯", () => {
     await expect(band(page, "作業場所")).not.toHaveAttribute("aria-current");
   });
 
-  test("会話では、帯が入力欄に重ならず、横にはみ出さない。補助パネルを開いている間は隠す", async ({ page }) => {
+  test("会話では、帯が入力欄に重ならず、横にはみ出さない。会話の横のパネルを開いている間は隠す", async ({ page }) => {
     await openChat(page);
     const composer = page.locator(".nd-composer-box");
     await expect(composer).toBeVisible();

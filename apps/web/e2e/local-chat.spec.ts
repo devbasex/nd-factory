@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, paneled } from "./support/panel.ts";
 
 // 会話のページの読み方と入力（#618）。Enter での送信・変換中の Enter・会話の横のパネルの開閉と読んでいた位置・下へ戻るボタン
 
@@ -70,7 +70,7 @@ test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の�
   await expect.poll(() => sent(world)).toEqual([["one\ntwo\n\n日本語"]]);
 });
 
-test("補助パネルを開いても閉じても、会話の読んでいた位置が変わらない。1 つずつ開く幅では、ブラウザーの「戻る」でも閉じる", async ({ page }) => {
+test("会話の横のパネルを開いても閉じても、会話の読んでいた位置が変わらない。1 つずつ開く幅では、ブラウザーの「戻る」でも閉じる", async ({ page }) => {
   await openChat(page, 20);
   // 途中まで戻って読む。長い応答の 2 つ目の段落を、読んでいる所にする
   const reading = flow(page).locator("article", { hasText: "応答 10 の段落です" }).locator(".nd-document > p").nth(1);
@@ -87,21 +87,26 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   const width = () => flow(page).evaluate((el) => el.getBoundingClientRect().width);
   const wide = await width();
 
-  // 開くボタンは中身の Issue が置くので、フロントの中の移動と同じ形で URL の値を変える
+  // 開くボタンは中身の Issue が置くので、フロントの中の移動と同じ形（移動ごとの key つき）で URL の値を変える
   await page.evaluate(() => {
-    history.pushState({}, "", `${location.pathname}?panel=queue`);
+    history.pushState({ key: "queue" }, "", `${location.pathname}?panel=queue`);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
   });
   const panel = page.getByRole("complementary", { name: "進捗" });
   await expect(panel).toBeVisible();
   await expect(panel).toBeFocused();
-  await page.waitForTimeout(400);
-  expect(Math.abs((await top()) - before)).toBeLessThan(2);
-  if (page.viewportSize()!.width >= 1024) {
-    expect(await width()).toBeLessThan(wide);
-    await expect(reading).toBeVisible();
-  } else {
-    await expect(reading).toBeHidden();
+  // 2 列の形では、進捗は会話と同じ組のタブで、会話は文書から外れる。戻ったときの位置は、閉じた後に見る
+  const tabbed = paneled(page.viewportSize()!) && page.viewportSize()!.width < 1024;
+  if (tabbed) await expect(reading).toHaveCount(0);
+  else {
+    await page.waitForTimeout(400);
+    expect(Math.abs((await top()) - before)).toBeLessThan(2);
+    if (page.viewportSize()!.width >= 1024) {
+      expect(await width()).toBeLessThan(wide);
+      await expect(reading).toBeVisible();
+    } else {
+      await expect(reading).toBeHidden();
+    }
   }
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -114,7 +119,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   expect(Math.abs((await top()) - before)).toBeLessThan(2);
 
   await page.evaluate(() => {
-    history.pushState({}, "", `${location.pathname}?panel=approval&id=apr_1`);
+    history.pushState({ key: "approval" }, "", `${location.pathname}?panel=approval&id=apr_1`);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
   });
   await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();

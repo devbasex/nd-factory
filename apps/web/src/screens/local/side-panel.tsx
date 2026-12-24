@@ -9,7 +9,7 @@ import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
+// 会話の横のパネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
 const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;
@@ -77,7 +77,7 @@ const PanelIcon = () => (
   </Icon>
 );
 
-/** 補助パネルを開閉するボタン。絵は左ペインのボタンを左右に返したもので、開いている間は右の欄を塗る */
+/** 会話の横のパネルを開閉するボタン。絵はサイドバーのボタンを左右に返したもので、開いている間は右の欄を塗る */
 export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => void }) {
   const { t } = useI18n();
   return (
@@ -203,7 +203,7 @@ function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement 
 }
 
 /**
- * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。dock を渡すと、パネルの配置（1024 px 以上）のそのパネルの描き先へ描く。
+ * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。dock を渡すと、パネルの配置（640 px 以上）のそのパネルの描き先へ描く。
  * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
  */
 export function SidePanel({

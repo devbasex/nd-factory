@@ -33,7 +33,7 @@ export type PanelRoutes = {
 
 /**
  * 会話の組と設定のパネルに描く中身を決める。paneled はパネルの配置で描く幅か。描かない幅では、今のルートの中身だけを 1 つ描く。
- * 残す中身は幅に依らず同じに決め、幅が 1024 px を跨いでも、会話の組と設定のパネルの中身を取り違えない
+ * 残す中身は幅に依らず同じに決め、幅が 640 px と 1024 px を跨いでも、会話の組と設定のパネルの中身を取り違えない
  */
 export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean): PanelRoutes {
   const here = useLocation();

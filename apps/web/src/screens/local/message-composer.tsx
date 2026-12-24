@@ -88,7 +88,7 @@ export type MessageComposerProps = {
   stop: (() => void) | null;
   // 応答を止めている途中か、止めた結果。どちらも無ければ null
   stopState: "stopping" | MessageKey | null;
-  // 狭い幅の補助パネルが、欄を覆っている。覆っている間は欄へ移れないので、閉じた後に移る
+  // 狭い幅で会話の横のパネルが欄を覆っているか、会話のタブが隠れている。その間は欄へ移れないので、見えた後に移る
   covered?: boolean;
   // 欄のすぐ下に出す、セッションの状態の 1 行
   statusLine?: ReactNode;

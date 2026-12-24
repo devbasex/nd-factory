@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
-import { closePanel, paneled } from "./support/panel.ts";
+import { closePanel, paneled, showChat } from "./support/panel.ts";
 
 // 承認資料のパネル（#623）。会話に承認の行を出さないこと（#1714）・入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
@@ -318,13 +318,15 @@ for (const { detail, badge, category } of CATEGORY_CASES) {
     await expect(page.locator("[data-material]")).toBeVisible();
     await expect(page.locator("[data-panel] .nd-badge").first()).toContainText(badge);
     await expect(page.locator(`[data-approval="${String(detail["approval_id"])}"]`)).toHaveCount(0);
-    await expect(band(page)).toHaveText("回答待ち 1");
     if (category === null) {
       await expect(page.locator("[data-category]")).toHaveCount(0);
       await expect(page.getByText("承認の区分")).toHaveCount(0);
     } else {
       await expect(page.locator("[data-category]")).toHaveText(category);
     }
+    await showChat(page);
+    await expect(band(page)).toHaveText("回答待ち 1");
+    await expect(page.locator(`[data-approval="${String(detail["approval_id"])}"]`)).toHaveCount(0);
   });
 }
 
