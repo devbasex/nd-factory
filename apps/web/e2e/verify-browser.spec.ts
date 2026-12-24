@@ -1,13 +1,14 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { expect, type Page, type Request, test } from "@playwright/test";
 import { API, AUTH, CREATED_AT, SELF, stubNetwork } from "./support/network.ts";
 import { totp, type VerifyLogin } from "./verify/login.ts";
+import { checkProjectList } from "./verify/project-list.ts";
 import { DEFAULT_DEPS, type SessionDeps, VerifyStop, withVerifySession } from "./verify/session.ts";
 
 // 検証環境のフロントを確かめる部品（e2e/verify/）を、偽のサーバーで確かめる（#1003）。
 // フロントは本番の mode の配信物で、利用者プール・API・GitHub のサインインはブラウザーのネットワークの手前で差し替える。
-// 見るのは、つなぐ先の絞り込み・アカウントの照合・失敗したときの後片付け・値を出さないこと。
+// 見るのは、つなぐ先の絞り込み・アカウントの照合・失敗したときの後片付け・値を出さないことと、プロジェクトの一覧の確かめ（#970）が使うチームの決め方。
 // 部品が自らブラウザーを起こすので、幅ごとには打たず、PC の幅の組だけで打つ
 
 const GITHUB = "https://github.com";
@@ -22,6 +23,8 @@ type Fake = {
   // GitHub の偽の画面の振る舞い
   github?: { noPasswordField?: boolean; extraCheck?: boolean };
   logins?: unknown[];
+  // 操作ごとの、1 件の入力への答え。無い操作は見本で答える
+  answers?: Record<string, (item: Record<string, unknown>) => unknown>;
 };
 
 type Seen = { sessionPosts: number; api: Request[]; logout: number };
@@ -98,7 +101,11 @@ function setup(fake: Fake = {}) {
         loginReady: true,
         finishLogin: true,
         samples: true,
-        answer: (op) => (op === "users.get" ? { status: 200, json: [{ ok: true, item: { ...SELF, logins } }] } : undefined),
+        answer: (op, request) => {
+          if (op === "users.get") return { status: 200, json: [{ ok: true, item: { ...SELF, logins } }] };
+          const reply = fake.answers?.[op];
+          return reply === undefined ? undefined : { status: 200, json: (request.postDataJSON() as Record<string, unknown>[]).map(reply) };
+        },
       });
       seen.api = rec.api;
       await fakeSignout(target, seen);
@@ -196,3 +203,79 @@ test("GitHub が追加の確認を求めたら、回避せずに止め、フロ�
   expect(ops()).not.toContain("/v1/sessions/create");
   expect(await profiles()).toEqual([]);
 });
+
+// プロジェクトの一覧の確かめ（#970）が使うチームの決め方（#2337）。作る・アーカイブすると一覧が変わる偽の API で、確かめの手順をそのまま動かす
+const [TEAM_A, TEAM_B] = ["team_01935b4e-7c2a-7d10-8f3e-000000000001", "team_01935b4e-7c2a-7d10-8f3e-000000000002"];
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-000000000001";
+type FakeTeam = { team_id: string; name: string; my_role: "owner" | "member"; solo?: true };
+const ownerOf = (team_id: string, name: string): FakeTeam => ({ team_id, name, my_role: "owner" });
+
+// linked は、GitHub App をつないだチーム
+function projectWorld(teams: FakeTeam[], linked: string[]) {
+  const projects: { project_id: string; team_id: string; name: string; github_repo: string }[] = [];
+  const created: unknown[] = [];
+  const archived: unknown[] = [];
+  const listOf = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
+  const answers: Fake["answers"] = {
+    "teams.list": () => listOf(teams),
+    "github_installations.list": ({ team_id }) =>
+      listOf(linked.filter((id) => id === team_id).map((id) => ({ installation_id: 1001, team_id: id, account: "acme", state: "active", repositories: [`acme/${id.slice(-1)}`], private_repositories: [], readers: null }))),
+    "projects.list": () => listOf(projects.map(({ project_id, team_id, name }) => ({ project_id, team_id, name, shared_document_repository: null }))),
+    "projects.get": ({ project_id }) => {
+      const found = projects.find((p) => p.project_id === project_id);
+      if (found === undefined) return { ok: false, status: 404, reason: "not_found" };
+      return { ok: true, item: { project_id, team_id: found.team_id, name: found.name, version: 1, transfer: null, running_sessions: 0, shared_document_repository: null, cloud_federation: null } };
+    },
+    "repositories.list": ({ project_id }) =>
+      listOf(projects.filter((p) => p.project_id === project_id).map(({ github_repo }) => ({ repo_id: PROJECT.replace("prj", "repo"), project_id, github_repo, primary: true, added_at: CREATED_AT, doc_branch: null, doc_paths: ["docs"] }))),
+    "project_transfers.list": () => listOf([]),
+    "projects.create": (item) => {
+      created.push(item["team_id"]);
+      projects.push({ project_id: PROJECT, team_id: String(item["team_id"]), name: String(item["name"]), github_repo: String(item["primary_repository"]) });
+      return { ok: true, item: { project_id: PROJECT, team_id: item["team_id"] } };
+    },
+    "projects.archive": ({ project_id }) => {
+      archived.push(project_id);
+      projects.length = 0;
+      return { ok: true, item: { project_id } };
+    },
+  };
+  return { answers, created, archived };
+}
+
+for (const [name, other, linked] of [
+  ["GitHub App をつないでいない", ownerOf(TEAM_A, "acme-other"), [TEAM_B]],
+  ["1 人だけ（ndf-home）の", { ...ownerOf(TEAM_A, "acme-home"), solo: true }, [TEAM_A, TEAM_B]],
+] as const) {
+  test(`オーナーのチームが 2 つあり、片方が${name}チームなら、もう片方だけでプロジェクトを作り、一覧に出ることを見てアーカイブする（#2337）`, async () => {
+    const world = projectWorld([other, ownerOf(TEAM_B, "acme")], [...linked]);
+    const { deps } = setup({ answers: world.answers });
+    const evidence = await withVerifySession(
+      LOGIN,
+      async (session) => {
+        const kept = await checkProjectList(session);
+        return JSON.parse(await readFile(kept.api, "utf8")) as { op: string; status: number }[];
+      },
+      deps,
+    );
+    expect(world.created).toEqual([TEAM_B]);
+    expect(world.archived).toEqual([PROJECT]);
+    expect(evidence).toContainEqual({ op: "projects.archive", status: 200 });
+  });
+}
+
+for (const [name, teams, linked, message] of [
+  ["オーナーでないチームが 1 つでも見える", [ownerOf(TEAM_A, "acme"), { ...ownerOf(TEAM_B, "acme-lab"), my_role: "member" }], [TEAM_A], "オーナーでないチーム"],
+  ["プロジェクトを作れるチームが 2 つある", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [TEAM_A, TEAM_B], "1 つに決められない"],
+  ["プロジェクトを作れるチームが無い", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [], "1 つに決められない"],
+] as const) {
+  test(`${name}なら、プロジェクトの作成を送る前に止める（#2337）`, async () => {
+    const world = projectWorld([...teams], [...linked]);
+    const { deps, ops } = setup({ answers: world.answers });
+    const error = await withVerifySession(LOGIN, (session) => checkProjectList(session), deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VerifyStop);
+    expect((error as Error).message).toContain(message);
+    expect(ops()).not.toContain("/v1/projects/create");
+    expect(ops()).not.toContain("/v1/projects/archive");
+  });
+}
