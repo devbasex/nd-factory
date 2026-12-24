@@ -5,6 +5,7 @@ import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
+import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -63,31 +64,37 @@ const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind:
 // eslint-disable-next-line no-control-regex
 const value = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
 
-const common = { kind: secretKind, delivery: secretDelivery, description: secretDescription.optional() };
+// tool が無ければ description が要る（操作が description_required で断る）
+const create = { name: secretName, kind: secretKind, delivery: secretDelivery, description: secretDescription.optional(), tool: registeredToolId.optional() };
 const projects = { project_ids: z.array(idOf("prj")).max(100) };
 
 // 値を省けるのは置き場がプロジェクトのときだけ。要る名前を知らせるための、値の無いシークレットになる
 const CREATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, name: secretName, ...common, ...projects, value }),
-  z.strictObject({ ...PROJECT, name: secretName, ...common, value: value.optional() }),
-  z.strictObject({ ...TEAM, name: secretName, ...common, ...projects, value }),
+  z.strictObject({ ...USER, ...create, ...projects, value }),
+  z.strictObject({ ...PROJECT, ...create, value: value.optional() }),
+  z.strictObject({ ...TEAM, ...create, ...projects, value }),
 ]);
 
-// 値のほかは送った内容で置き換える。値を省くと前の値のまま。名前は変えられない
+// 送った項目だけを変える。description は null で消す。値があるものの kind は、値と一緒に変える。名前は変えられない。
+// project_ids は今選べるプロジェクトの分だけを置き換え、選べないものは行に残す
+const update = { kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional(), value: value.optional() };
+const updateProjects = { project_ids: projects.project_ids.optional() };
 const UPDATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, ...common, ...projects, value: value.optional() }),
-  z.strictObject({ ...PROJECT, ...common, value: value.optional() }),
-  z.strictObject({ ...TEAM, ...common, ...projects, value: value.optional() }),
+  z.strictObject({ ...USER, ...update, ...updateProjects }),
+  z.strictObject({ ...PROJECT, ...update }),
+  z.strictObject({ ...TEAM, ...update, ...updateProjects }),
 ]);
 
 const TARGET_FIELDS = z.discriminatedUnion("holder", [z.strictObject(USER), z.strictObject(PROJECT), z.strictObject(TEAM)]);
 
 const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id"] };
 
-const VALUE_REASONS = [
+const WRITE_REASONS = [
   { code: "value_too_long", status: 400, when: "always" },
   // 長く使えるクラウドのキー
   { code: "cloud_key_not_allowed", status: 400, when: "always" },
+  // 用途の欄に、秘密の値の形の文字がある
+  { code: "description_looks_secret", status: 400, when: "always" },
 ] as const;
 
 // 始めるセッションに証明を渡せるクラウドの行。渡し方の決め方はシークレットと同じ
@@ -138,7 +145,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["value"],
     result: okItem(secretItem),
-    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, ...VALUE_REASONS],
+    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, { code: "description_required", status: 400, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
   human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
@@ -146,7 +153,7 @@ export const SECRET_OPERATIONS = [
     item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
     result: okItem(secretItem),
-    reasons: VALUE_REASONS,
+    reasons: [{ code: "value_required", status: 400, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {

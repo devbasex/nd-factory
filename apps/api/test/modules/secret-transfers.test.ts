@@ -156,7 +156,7 @@ describe("登録できないものには理由を返す（T6）", () => {
       ["AWS_CONFIG_FILE", serviceAccount, "cloud_key_not_allowed"],
       ["AWS_ACCESS_KEY_ID", VALUE, "cloud_key_not_allowed"],
     ] as const) {
-      expect(await at.call(human(OWNER), "secrets.create", { holder: "user", name, kind: "env", delivery: "ask", project_ids: [], value })).toMatchObject({ ok: false, reason });
+      expect(await at.call(human(OWNER), "secrets.create", { holder: "user", name, kind: "env", delivery: "ask", description: "見本", project_ids: [], value })).toMatchObject({ ok: false, reason });
     }
     expect(at.encrypted).toEqual([]);
   });
@@ -179,8 +179,8 @@ describe("登録できないものには理由を返す（T6）", () => {
     const replace = (await at.confirm([target(0, { replace: true })])).item["transfer_id"] as string;
     expect(await at.deliver(replace, [{ index: 0, value: VALUE }])).toMatchObject({ entries: [{ status: "replaced", reason: null, secret_id: existing.item["secret_id"] }] });
     expect(at.encrypted).toEqual(["example-old-value", VALUE]);
-    // 説明は置き換えても残す
-    expect(await at.userSecrets()).toEqual([expect.objectContaining({ name: "ACME_API_TOKEN", description: "社内の API", version: 2 })]);
+    // 用途は置き換えても残し、値を入れ替えた日時を進める
+    expect(await at.userSecrets()).toEqual([expect.objectContaining({ name: "ACME_API_TOKEN", description: "社内の API", value_updated_at: at.clock.iso(), version: 2 })]);
   });
 
   it("チームの置き場は持ち主だけが登録でき、置き場と team_id が食い違う行は not_found", async () => {

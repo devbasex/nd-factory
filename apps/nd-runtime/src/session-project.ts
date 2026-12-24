@@ -30,7 +30,12 @@ export const clonePathOf = (githubRepo: string): string => `${WORK}/${githubRepo
 
 const repositoryLine = ({ github_repo, primary }: SessionProject["repositories"][number]): string => `- ${github_repo}（${primary ? "主リポジトリ" : "サブリポジトリ"}。clone の場所は ${clonePathOf(github_repo)}）`;
 
-const secretLine = ({ name, kind, description }: SessionProject["secrets"][number]): string => `- ${name}（${kind === "env" ? "環境変数に値" : "環境変数にファイルのパス"}）: ${description ?? "用途の説明は無い"}`;
+// 用途の説明が無くても、label（ツールの名前と何の値か）があれば何に使うかが分かる
+function secretLine({ name, kind, description, label }: SessionProject["secrets"][number]): string {
+  const how = kind === "env" ? "環境変数に値" : "環境変数にファイルのパス";
+  if (label === undefined) return `- ${name}（${how}）: ${description ?? "用途の説明は無い"}`;
+  return `- ${name}（${label}。${how}）${description === null ? "" : `: ${description}`}`;
+}
 
 /** 写しの要約。会話の始まりと、圧縮の後に渡す */
 export function projectContext(project: SessionProject): string {

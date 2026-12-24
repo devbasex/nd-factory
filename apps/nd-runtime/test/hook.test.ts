@@ -596,6 +596,8 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     secrets: [
       { name: "ACME_TOKEN", kind: "env", description: "社内のレジストリへの push" },
       { name: "ACME_CONFIG", kind: "file", description: null },
+      { name: "SLACK_BOT_TOKEN", kind: "env", description: "Slack への投稿", label: "Slack の Bot User OAuth Token" },
+      { name: "KUBECONFIG", kind: "file", description: null, label: "Kubernetes の kubeconfig" },
     ],
     clouds: ["aws"],
   };
@@ -629,6 +631,8 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
         "人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない",
         "- ACME_TOKEN（環境変数に値）: 社内のレジストリへの push",
         "- ACME_CONFIG（環境変数にファイルのパス）: 用途の説明は無い",
+        "- SLACK_BOT_TOKEN（Slack の Bot User OAuth Token。環境変数に値）: Slack への投稿",
+        "- KUBECONFIG（Kubernetes の kubeconfig。環境変数にファイルのパス）\n",
         "クラウドの連携: AWS",
       ])
         expect(given?.text).toContain(part);

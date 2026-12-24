@@ -35,7 +35,7 @@ function setup(options: { isPrivate?: () => boolean } = {}) {
   w.machine(MCH, OWNER, { containers: "ready" });
   const secret = async (holder: Holder, name: string, value: string | undefined, over: object = {}, who: Principal = ME): Promise<string> => {
     const place = { user: { holder, project_ids: [PRJ] }, project: { holder, project_id: PRJ }, team: { holder, team_id: TEAM, project_ids: [PRJ] } }[holder];
-    const made = await w.call(who, "secrets.create", { ...place, name, kind: "env", delivery: "always", ...(value === undefined ? {} : { value }), ...over });
+    const made = await w.call(who, "secrets.create", { ...place, name, kind: "env", delivery: "always", description: "見本の用途", ...(value === undefined ? {} : { value }), ...over });
     expect(made).toMatchObject({ ok: true });
     return made.item["secret_id"] as string;
   };
@@ -343,16 +343,30 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     expect(await notices(w)).toHaveLength(2);
   });
 
+  it("知らせに、ツールの名前と何の値かと用途を書き、値は書かない。人に見せる名前も読める（#2313）", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const slack = await w.secret("project", "SLACK_BOT_TOKEN", "slack-value-1", { tool: "slack", description: "Slack への投稿" });
+    live(w, first);
+    conversation(w, "organizer");
+    await give(w, [slack]);
+    expect(await placed(w, 1)).toEqual(["recorded"]);
+    const [sent] = await notices(w);
+    expect(sent?.text).toContain("- SLACK_BOT_TOKEN（Slack の Bot User OAuth Token。環境変数）: Slack への投稿");
+    expect(sent?.text).not.toContain("slack-value-1");
+    expect(readSecretsNotice(sent!.text)).toEqual({ names: ["SLACK_BOT_TOKEN"], missing: [] });
+  });
+
   it("入れられなかったクラウドの CLI があれば、知らせにその名前と次の再開で入れ直すことを添える。入ったときは書かない（#1440）", async () => {
     const w = setup();
     const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
-    const added = await w.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file" });
+    const added = await w.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file", tool: "aws_sso", description: undefined });
     live(w, first);
     conversation(w, "organizer");
     await give(w, [added]);
     expect(await placed(w, 1, 1, ["aws"])).toEqual(["recorded"]);
     const [sent] = await notices(w);
-    expect(sent?.text).toContain("AWS_CONFIG_FILE（ファイル（環境変数がパスを持つ））");
+    expect(sent?.text).toContain("- AWS_CONFIG_FILE（AWS の SSO の設定ファイル。ファイル（環境変数がパスを持つ））\n");
     expect(sent?.text).toContain("`aws` を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。");
     expect(sent?.text).not.toContain("[profile acme]");
 

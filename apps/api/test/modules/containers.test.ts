@@ -1004,10 +1004,11 @@ describe("ハートビート", () => {
 
   it("動いているセッションに、値を含まないプロジェクトの設定の写しを返す。シークレットとクラウドは、そのセッションに渡すものだけ（#1143）", async () => {
     const at = setup({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
-    const secret = async (name: string, value: string) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, description: "社内のレジストリ" })).item["secret_id"] as never;
+    const secret = async (name: string, value: string, over: object = { description: "社内のレジストリ" }) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, ...over })).item["secret_id"] as never;
     const given = await secret("ACME_TOKEN", "acme-secret-value-1");
+    const slack = await secret("SLACK_BOT_TOKEN", "acme-secret-value-3", { tool: "slack" });
     await secret("ACME_OTHER", "acme-secret-value-2");
-    at.session({ secret_ids: [given], clouds: ["aws"] });
+    at.session({ secret_ids: [given, slack], clouds: ["aws"] });
     const projects = await sessionProjects(at.db, OWNED);
     expect(projects).toEqual([
       {
@@ -1020,7 +1021,10 @@ describe("ハートビート", () => {
             { github_repo: "acme/api", primary: false },
             { github_repo: "acme/docs", primary: false },
           ],
-          secrets: [{ name: "ACME_TOKEN", kind: "env", description: "社内のレジストリ" }],
+          secrets: [
+            { name: "ACME_TOKEN", kind: "env", description: "社内のレジストリ" },
+            { name: "SLACK_BOT_TOKEN", kind: "env", description: null, label: "Slack の Bot User OAuth Token" },
+          ],
           clouds: ["aws"],
         },
       },

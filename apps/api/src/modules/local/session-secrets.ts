@@ -4,6 +4,7 @@ import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -117,11 +118,11 @@ const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: s
 
 /**
  * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
- * 名前・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
+ * 名前・ツールと何の値か・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
  * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）
  */
 export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], noticed: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
   if (added.length === 0) return null;
   const rows = (await readSessionSecrets(db, owner)).filter(({ row }) => added.includes(row.secret_id));
-  return rows.length === 0 ? null : secretsNoticeText(rows.map(({ row }) => ({ name: row.name, kind: row.kind, description: row.description, again: noticed.includes(row.secret_id) })), missing);
+  return rows.length === 0 ? null : secretsNoticeText(rows.map(({ row }) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing);
 }

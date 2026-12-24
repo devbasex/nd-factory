@@ -395,22 +395,31 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
   // まだ登録していない値。済んだものと登録済みの名前は送らない
   const left = entries.flatMap((entry, index) => (entry.done || !entry.include || takenBy(entry) !== undefined ? [] : [{ entry, index }]));
 
+  const only = entries.length === 1 ? entries[0] : undefined;
+  // ツールを選ばずに決まったツールの名前を入れたら、そのツールとして登録し、案内を名前の下に出す
+  const named = secret === null && tool === null && only !== undefined ? toolNamed(only.name) : null;
+  const toolId = (tool ?? named)?.id;
+  // ツールの分からないものは、セッションの AI が使うものを選べるよう、何に使うかを書かせる
+  const needsPurpose = secret === null && toolId === undefined;
+
   const change = (index: number, next: Partial<Entry>) => setEntries((before) => before.map((entry, i) => (i === index ? { ...entry, ...next } : entry)));
   const save = () => {
     const invalid = new Map<number, FieldErrors>();
     const noProject: FieldErrors = mustChoose && chosen.length === 0 ? { project_ids: "screens.secrets.chooseProjects" } : {};
+    const noPurpose: FieldErrors = needsPurpose && description.trim() === "" ? { description: "fields.secrets_create.description.required" } : {};
     const items = left.map(({ entry, index }): Sending => {
       const checked = errorsOf(secret === null ? "secrets.create" : "secrets.update", {
         ...holder,
-        ...(secret === null ? { name: entry.name.trim() } : {}),
+        ...(secret === null ? { name: entry.name.trim(), tool: toolId } : {}),
         kind,
         delivery,
-        description: description.trim(),
+        // 変更で空にしたら、null を送って消す
+        description: secret !== null && description.trim() === "" ? null : description.trim(),
         value: entry.value,
         ...(holder.holder === "project" ? {} : { project_ids: [...chosen] }),
       });
       const tooBig: FieldErrors = bytesOf(entry.value) > SECRET_VALUE_MAX_BYTES ? { value: "fields.secrets_create.value.tooLong" } : {};
-      const found = { ...checked.errors, ...tooBig, ...noProject };
+      const found = { ...checked.errors, ...tooBig, ...noProject, ...noPurpose };
       if (Object.keys(found).length > 0) invalid.set(index, found);
       return { index, values: checked.values };
     });
@@ -466,9 +475,6 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
       </>
     );
   };
-  const only = entries.length === 1 ? entries[0] : undefined;
-  // ツールを選ばずに決まったツールの名前を入れたら、そのツールの案内を名前の下に出す
-  const named = secret === null && tool === null && only !== undefined ? toolNamed(only.name) : null;
   let title = t("screens.secrets.add");
   if (secret !== null) title = t("screens.secrets.editOf", { name: secret.name });
   else if (tool !== null) title = t("screens.secrets.tools.addOf", { name: t(secretToolKey(tool.id, "name")) });
@@ -481,6 +487,9 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
       <FieldError id={`${groupId}-error`} errorKey={shared["project_ids"]} />
     </fieldset>
   );
+  const descriptionField = (
+    <TextField label={t(needsPurpose ? "screens.secrets.purpose" : "fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={shared["description"]} saved={secret?.description ?? ""} />
+  );
   // 既定のまま登録するときに、何がどこへ渡るかを 1 行で見せる
   const summary = [
     t(KIND_KEYS[kind]),
@@ -488,7 +497,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
     ...(holder.holder === "project" ? [] : [chosen.length === 0 ? t("screens.secrets.noProjects") : t("screens.secrets.projects", { names: chosen.map((id) => projectNameOf(frame, id)).join("・") })]),
   ].join("・");
   // 下に畳んだ欄に理由が出たら、開いて見せる
-  const opened = more || ["kind", "delivery", "description", ...(mustChoose ? [] : ["project_ids"])].some((key) => shared[key] !== undefined);
+  const opened = more || ["kind", "delivery", ...(needsPurpose ? [] : ["description"]), ...(mustChoose ? [] : ["project_ids"])].some((key) => shared[key] !== undefined);
 
   return (
     <div ref={cancel.box} data-part="secret-form">
@@ -500,6 +509,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
         <>
           {secret === null ? nameField(only, 0) : null}
           {named === null ? null : <ToolGuide tool={named} />}
+          {needsPurpose ? descriptionField : null}
           {valueField(only, 0)}
         </>
       ) : (
@@ -555,7 +565,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
         />
         <p className="nd-note">{t("screens.secrets.deliveryNote")}</p>
         {holder.holder === "project" || mustChoose ? null : projectsField}
-        <TextField label={t("fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={shared["description"]} saved={secret?.description ?? ""} />
+        {needsPurpose ? null : descriptionField}
         {onPickTool === undefined ? null : (
           <p>
             <Button disabled={busy} onClick={() => onPickTool(draft())}>

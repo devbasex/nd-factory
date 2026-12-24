@@ -45,3 +45,21 @@ export const SECRET_TOOLS: readonly SecretTool[] = secretTools.parse(data);
 
 /** 名前がツールの決まった名前なら、そのツールの ID */
 export const toolOfName = (name: string): string | null => SECRET_TOOLS.find((tool) => "names" in tool && tool.names.includes(name))?.id ?? null;
+
+/** 登録で指せるツールの ID。シークレットに登録しないツール（ログインと断るもの）は含めない */
+export const registeredToolId = z.enum(SECRET_TOOLS.flatMap((tool) => ("names" in tool ? [tool.id] : [])));
+
+type ToolOwner = { readonly name: string; readonly tool?: string | undefined };
+
+/** シークレットのツールの ID。前からの行は tool を持たないので、名前がツールの決まった名前なら、そのツールとする */
+export const toolIdOf = ({ name, tool }: ToolOwner): string | null => tool ?? toolOfName(name);
+
+/** AI に渡す文に添える「ツールの名前 の 何の値か」。名前を変えて登録し、どの値かが決まらなければツールの名前だけ。ツールが分からなければ null */
+export function toolLabelOf(secret: ToolOwner): string | null {
+  const id = toolIdOf(secret);
+  const tool = SECRET_TOOLS.find((one) => one.id === id);
+  if (tool === undefined) return null;
+  if (!("names" in tool)) return tool.name.ja;
+  const label = tool.names.length === 1 ? tool.labels[0] : tool.labels[tool.names.indexOf(secret.name)];
+  return label === undefined ? tool.name.ja : `${tool.name.ja} の ${label.ja}`;
+}

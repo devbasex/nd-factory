@@ -19,6 +19,13 @@ describe("シークレットを渡した知らせの文", () => {
     expect(secretsNoticeText([token], [])).toBe(text);
   });
 
+  it("ツールの名前と何の値かを種類の前に書き、名前も読める。文の中に「（」があっても取り違えない", () => {
+    const text = secretsNoticeText([{ ...token, label: "Slack の Bot User OAuth Token" }, { ...config, label: "Google Cloud の ログインの設定ファイル（ADC）" }], []);
+    expect(text).toContain("- ACME_TOKEN（Slack の Bot User OAuth Token。環境変数）: 見本の用途\n");
+    expect(text).toContain("- AWS_CONFIG_FILE（Google Cloud の ログインの設定ファイル（ADC）。ファイル（環境変数がパスを持つ））\n");
+    expect(readSecretsNotice(text)?.names).toEqual(["ACME_TOKEN", "AWS_CONFIG_FILE"]);
+  });
+
   it("渡し直したものは、AI への文には名前・種類・用途を書き、人に見せる名前には入れない", () => {
     const text = secretsNoticeText([{ ...token, again: true }, config], []);
     expect(text).toContain("- ACME_TOKEN（環境変数）: 見本の用途");

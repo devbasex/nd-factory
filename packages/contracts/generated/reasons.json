@@ -4250,11 +4250,19 @@
         "status": 400
       },
       {
+        "code": "description_required",
+        "status": 400
+      },
+      {
         "code": "value_too_long",
         "status": 400
       },
       {
         "code": "cloud_key_not_allowed",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
         "status": 400
       }
     ],
@@ -4281,11 +4289,19 @@
         "status": 409
       },
       {
+        "code": "value_required",
+        "status": 400
+      },
+      {
         "code": "value_too_long",
         "status": 400
       },
       {
         "code": "cloud_key_not_allowed",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
         "status": 400
       }
     ],
