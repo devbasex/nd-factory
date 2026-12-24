@@ -1,9 +1,10 @@
 import { carryListReply, type CarryListRequest, type CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEvent, type EditorFileReply, type EditorFileRequest } from "@nd-factory/core/editor-files";
-import { createRelayEndpoint, EDITOR_PROTOCOL, EDITOR_TICKET_PROTOCOL_PREFIX, RELAY_KINDS, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
+import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { classifyDirect } from "../shared/write.ts";
 import { blockOfRefusal, type EditorBlock } from "./editor-state.ts";
+import { connectRelay, type RelaySocketOptions } from "./relay-socket.ts";
 
 // エディターのパネルが中継へ直につなぐ 1 本（docs/nd-factory/detail/session-editor.md の「軽いエディターに替える」の「決めたこと」）。
 // フロントのオリジンから、チケットを Sec-WebSocket-Protocol に載せてつなぎ、nd ランタイムと鍵を交わし、ファイルの操作を項目の種類 files で運ぶ。
@@ -35,14 +36,7 @@ export type FilesLink = {
   close(): void;
 };
 
-export type FilesLinkOptions = {
-  readonly relayUrl: string;
-  readonly ticket: string;
-  readonly connect: (url: string, protocols: string[]) => WebSocket;
-  /** 中継へつながった */
-  readonly onLinked: () => void;
-  /** 中継が切れた（自分で閉じたときは呼ばない） */
-  readonly onClosed: () => void;
+export type FilesLinkOptions = Omit<RelaySocketOptions, "onItems"> & {
   /** 見張るファイルが変わった */
   readonly onEvent: (event: EditorFileEvent) => void;
 };
@@ -66,9 +60,6 @@ function eventOf(value: unknown): EditorFileEvent | null {
 export function connectFilesLink(options: FilesLinkOptions): FilesLink {
   const pending = new Map<number, { readonly kind: number; readonly resolve: (reply: unknown) => void }>();
   let nextChannel = 1;
-  let closed = false;
-  const socket = options.connect(options.relayUrl, [EDITOR_PROTOCOL, `${EDITOR_TICKET_PROTOCOL_PREFIX}${options.ticket}`]);
-
   const finish = (): void => {
     const waiting = [...pending.values()];
     pending.clear();
@@ -90,41 +81,22 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
     }
   };
 
-  // 鍵を作り、中継へつながったら最初の通（公開鍵）を送る。つながる前の要求は、つながってから送る。
-  // 出来事は鍵を作り終える前に届きうるので、受け取りは先に付け、鍵ができてから順に渡す
-  const made = createRelayEndpoint("browser", { send: (text) => (socket.readyState === WebSocket.OPEN ? socket.send(text) : undefined) }, onItems);
-  const opened = new Promise<void>((resolve) => {
-    if (socket.readyState !== WebSocket.CONNECTING) resolve();
-    else {
-      socket.addEventListener("open", () => resolve());
-      socket.addEventListener("close", () => resolve());
-    }
-  });
-  socket.addEventListener("message", (event: MessageEvent) => {
-    // 鍵の食い違いと改ざんは接続の誤りにする。中身はどこにも書かない
-    if (typeof event.data === "string") void made.then((endpoint) => endpoint.receive(event.data as string)).catch(() => socket.close());
-  });
-  const ended = (endpoint: RelayEndpoint): void => {
-    endpoint.close();
-    finish();
-    if (closed) return;
-    closed = true;
-    options.onClosed();
-  };
-  const ready = Promise.all([made, opened]).then(([endpoint]) => {
-    if (socket.readyState === WebSocket.OPEN && !closed) {
-      endpoint.start();
-      options.onLinked();
-    }
-    socket.addEventListener("close", () => ended(endpoint));
-    if (socket.readyState === WebSocket.CLOSED) ended(endpoint);
-    return endpoint;
+  const relay = connectRelay({
+    relayUrl: options.relayUrl,
+    ticket: options.ticket,
+    connect: options.connect,
+    onItems,
+    onLinked: options.onLinked,
+    onClosed: () => {
+      finish();
+      options.onClosed();
+    },
   });
 
   /** 要求を 1 つ送り、同じ番号の答えを待つ。切れたか、答えが来なければ null */
   const ask = async (kind: number, body: EditorFileRequest | CarryListRequest): Promise<unknown> => {
-    const endpoint = await ready;
-    if (closed) return null;
+    const endpoint = await relay.ready;
+    if (relay.closed()) return null;
     const channel = nextChannel;
     nextChannel = nextChannel >= 0xffff_ffff ? 1 : nextChannel + 1;
     return await new Promise<unknown>((resolve) => {
@@ -153,9 +125,8 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
       return reply.success && reply.data.ok ? reply.data.omitted : null;
     },
     close() {
-      closed = true;
       finish();
-      socket.close();
+      relay.close();
     },
   };
 }

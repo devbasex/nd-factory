@@ -87,8 +87,10 @@ export const sessionContainerRow = overwriteRow(1, {
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
-  // 動いているセッションへ後から足した回数（渡す組の版）。足していなければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
+  // 渡す組の版。動いているセッションへ後から足すか、渡した値の変更か削除を見つけるたびに 1 上げる。どちらも無ければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
   secrets_revision: z.int().min(1).optional(),
+  // 渡す組の版を最後に上げた時刻。始めた時刻と再開した時刻も合わせた最も新しいものより後に変わった値を、届け直す。版を上げていなければ無い
+  secrets_revised_at: utcDateTime.optional(),
   // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
   // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
   secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),

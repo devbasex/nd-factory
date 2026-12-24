@@ -14,7 +14,7 @@ import { MissionScenarioDialog } from "../mission/mission-scenarios.tsx";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
-import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
+import { isContainerStopped, isStarting, type ListState, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
@@ -35,9 +35,6 @@ const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE)
 /** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
-
-// フロントが作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
-const SESSION_CONTAINER = /^ses_/;
 
 // セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
 const ATTACH = "tmux -L ndf-lanes attach -t session";

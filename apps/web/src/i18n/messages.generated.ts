@@ -17,8 +17,10 @@ import enCommonTeam from "./messages/en/common/team.json";
 import enCommonWrite from "./messages/en/common/write.json";
 import enLocalApproval from "./messages/en/local/approval.json";
 import enLocalAsk from "./messages/en/local/ask.json";
+import enLocalBrowser from "./messages/en/local/browser.json";
 import enLocalControl from "./messages/en/local/control.json";
 import enLocalEditor from "./messages/en/local/editor.json";
+import enLocalFiles from "./messages/en/local/files.json";
 import enLocalGithub from "./messages/en/local/github.json";
 import enLocalList from "./messages/en/local/list.json";
 import enLocalMachines from "./messages/en/local/machines.json";
@@ -81,8 +83,10 @@ import jaCommonTeam from "./messages/ja/common/team.json";
 import jaCommonWrite from "./messages/ja/common/write.json";
 import jaLocalApproval from "./messages/ja/local/approval.json";
 import jaLocalAsk from "./messages/ja/local/ask.json";
+import jaLocalBrowser from "./messages/ja/local/browser.json";
 import jaLocalControl from "./messages/ja/local/control.json";
 import jaLocalEditor from "./messages/ja/local/editor.json";
+import jaLocalFiles from "./messages/ja/local/files.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
 import jaLocalList from "./messages/ja/local/list.json";
 import jaLocalMachines from "./messages/ja/local/machines.json";
@@ -147,8 +151,10 @@ export const en = {
   ...enCommonWrite,
   ...enLocalApproval,
   ...enLocalAsk,
+  ...enLocalBrowser,
   ...enLocalControl,
   ...enLocalEditor,
+  ...enLocalFiles,
   ...enLocalGithub,
   ...enLocalList,
   ...enLocalMachines,
@@ -239,8 +245,10 @@ export const en = {
   "local": {
     ...enLocalApproval["local"],
     ...enLocalAsk["local"],
+    ...enLocalBrowser["local"],
     ...enLocalControl["local"],
     ...enLocalEditor["local"],
+    ...enLocalFiles["local"],
     ...enLocalGithub["local"],
     ...enLocalList["local"],
     ...enLocalMachines["local"],
@@ -311,8 +319,10 @@ export const ja = {
   ...jaCommonWrite,
   ...jaLocalApproval,
   ...jaLocalAsk,
+  ...jaLocalBrowser,
   ...jaLocalControl,
   ...jaLocalEditor,
+  ...jaLocalFiles,
   ...jaLocalGithub,
   ...jaLocalList,
   ...jaLocalMachines,
@@ -403,8 +413,10 @@ export const ja = {
   "local": {
     ...jaLocalApproval["local"],
     ...jaLocalAsk["local"],
+    ...jaLocalBrowser["local"],
     ...jaLocalControl["local"],
     ...jaLocalEditor["local"],
+    ...jaLocalFiles["local"],
     ...jaLocalGithub["local"],
     ...jaLocalList["local"],
     ...jaLocalMachines["local"],

@@ -29,6 +29,8 @@
       "diffTheirs": "AI's change (file)",
       "diffMine": "Your change (unsaved)",
       "blocks": {
+        "others": "This session is not on one of your PCs, so its workspace can't be opened",
+        "outside": "This session was started outside nd-factory, so its workspace can't be opened",
         "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
         "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
         "outdated": "The nd runtime on this machine cannot open the editor. Update the nd runtime",

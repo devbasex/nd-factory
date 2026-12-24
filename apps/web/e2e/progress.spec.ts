@@ -531,3 +531,39 @@ test("カードがリリースに近い工程から順に並び、行の無い�
   // 開いた条件の行は、読み直しても閉じない
   await expect(before.locator("[data-entry]:visible")).toHaveCount(4);
 });
+
+test("管理先が Redmine のリポジトリの行は、番号を #R番号 と出して Redmine のチケットを開き、PR は GitHub を開く。GitHub で管理するリポジトリの行は変わらない（#2357）", async ({ page, context }) => {
+  const world = await open(page, 2);
+  const base = linked();
+  const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+  const redmineOf = <T extends { repo: string; title?: string | null }>(row: T): T => (row.repo === "acme-app" ? { ...row, title: "見積の丸めを直す", tracker } : row);
+  world.replies["session_queues.list"] = listOf([{ ...base, queue: { ...base.queue, items: base.queue.items.map(redmineOf), runs: base.queue.runs.map(redmineOf) } }]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  await body.locator('[data-part="before-held"] > summary').click();
+  const row = body.locator('[data-entry="acme-app/#1023"]');
+  await expect(row).toContainText("見積の丸めを直す");
+  const ticket = row.locator("a[data-redmine-ref]");
+  await expect(ticket).toHaveText("#R1023");
+  await expect(row.locator("a[data-github-ref]")).toHaveCount(0);
+  await expect(body.locator('[data-entry="plugins/#6"] a[data-github-ref]')).toHaveText("#6");
+  expect(await smallTargets(page)).toEqual([]);
+
+  // 押すと新しいタブで開き、行の押し先（実行の詳細）へは移らない
+  for (const host of ["https://redmine.example.com/**", "https://github.com/**"]) await context.route(host, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>opened</title>" }));
+  const opens = async (link: typeof ticket): Promise<string> => {
+    const opened = context.waitForEvent("page");
+    await link.click();
+    const tab = await opened;
+    const url = tab.url();
+    await tab.close();
+    return url;
+  };
+  expect(await opens(ticket)).toBe("https://redmine.example.com/issues/1023");
+  await expect(page).toHaveURL(/panel=queue/);
+
+  await row.locator(".nd-run-line").click();
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  await expect(detail.locator("h3")).toHaveText("#R1023 見積の丸めを直す");
+  expect(await opens(detail.locator('[data-part="run-pr"] a'))).toBe("https://github.com/acme/acme-app/issues/1029");
+});

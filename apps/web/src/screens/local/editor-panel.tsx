@@ -2,19 +2,18 @@ import { MergeView } from "@codemirror/merge";
 import { type EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorFileEvent, EditorFileReply } from "@nd-factory/core/editor-files";
-import type { EditorFilePlace, EditorFileTarget } from "@nd-factory/core/editor-relay";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import type { EditorFilePlace } from "@nd-factory/core/editor-relay";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { isShortcut } from "../frame/shortcut.ts";
 import { digestOf } from "../shared/digest.ts";
-import { useEvery } from "../shared/poll.ts";
 import { codeState, goToLine, languageOf, languagePart, mergeSideExtensions, readOnlyOf, readOnlyPart } from "./editor-code.ts";
-import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
-import { EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
+import { EditorBlockNotice } from "./editor-block.tsx";
+import { placeNoteOf } from "./editor-state.ts";
+import { type FileOpen, useSessionFiles } from "./editor-connection.ts";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
@@ -24,9 +23,6 @@ import { EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type Edi
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
-
-/** フロントのファイルの名前から開く求め。seq は押した回数で、同じファイルを続けて押しても届くようにする */
-export type EditorRequest = { readonly target: EditorFileTarget; readonly seq: number };
 
 /** 開いているファイル 1 つ。path は作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から） */
 type FileTab = {
@@ -38,6 +34,8 @@ type FileTab = {
   /** 書く要求を送って、書けたと確かめていない中身（要約値から引く）。答えが届かなくても書けていることがあり、AI の変更と見分ける */
   readonly unconfirmed: Map<string, Text>;
   dirty: boolean;
+  /** 次にプレビューで開くファイルと入れ替わるタブ。編集するかダブルクリックすると、偽にして残す */
+  preview: boolean;
   /** AI が先に変えた。sha は今の中身の要約値（消えたら null） */
   conflict: { readonly sha: string | null } | null;
   /** 差分を見ている間の、今のファイルの中身 */
@@ -53,28 +51,11 @@ type EditorPanelProps = {
   container: ContainerRow;
   // 会話が作業中。エディターは読むだけになる
   working: boolean;
-  request: EditorRequest | null;
   // セッションの「再開」のボタン。止まっているときに出す
   resume: ReactNode;
+  // サイドバーの検索の、名前の欄へ移る。サイドバーを出さない幅では null
+  onFind: (() => void) | null;
 };
-
-/** 開けない理由と次の操作 */
-function EditorBlockNotice({ block, machine, resume, onForce, onRetry }: { block: EditorBlock; machine: MachineRow | null; resume: ReactNode; onForce: () => void; onRetry: () => void }) {
-  const { t } = useI18n();
-  const { message, next } = EDITOR_BLOCKS[block];
-  const settings = machineSettingsPath(machine?.machine_id);
-  return (
-    <div className="nd-editor-block" role="status" data-editor-block={block}>
-      <p>{t(message)}</p>
-      {next === "resume" ? resume : null}
-      {next === "machine" ? <Link to={settings}>{t("local.editor.machineSettings")}</Link> : null}
-      {next === "steps" ? <Link to={settings}>{t("local.notices.updateSteps")}</Link> : null}
-      {next === "force" ? <Button onClick={onForce}>{t("local.editor.openAnyway")}</Button> : null}
-      {next === "reconnect" ? <Button onClick={onRetry}>{t("local.editor.reconnect")}</Button> : null}
-      {next === "retry" ? <Button onClick={onRetry}>{t("common.retry")}</Button> : null}
-    </div>
-  );
-}
 
 /** パネルの上の知らせ。会話が作業中で読むだけのことと、開く・保存するの結果 */
 function EditorNotes({ working, note }: { working: boolean; note: MessageKey | null }) {
@@ -130,16 +111,18 @@ function EditorCode({ empty, linked, diffing, host, diffHost }: EditorCodeProps)
   );
 }
 
-/** 開いているファイルのタブ。押すとそのファイルを本文に出す */
-function EditorTabs({ order, current, dirtyOf, onShow }: { order: readonly string[]; current: string | null; dirtyOf: (path: string) => boolean; onShow: (path: string) => void }) {
+type EditorTabsProps = { tabs: readonly FileTab[]; current: string | null; onShow: (path: string) => void; onPin: (tab: FileTab) => void };
+
+/** 開いているファイルのタブ。押すとそのファイルを本文に出し、プレビューのタブはダブルクリックで残す */
+function EditorTabs({ tabs, current, onShow, onPin }: EditorTabsProps) {
   const { t } = useI18n();
-  if (order.length === 0) return null;
+  if (tabs.length === 0) return null;
   return (
     <div className="nd-editor-tabs" role="group" aria-label={t("local.editor.files")}>
-      {order.map((path) => (
-        <button key={path} type="button" className="nd-editor-tab" title={path} aria-current={path === current ? "page" : undefined} onClick={() => onShow(path)}>
-          {baseName(path)}
-          {dirtyOf(path) ? " ●" : ""}
+      {tabs.map((tab) => (
+        <button key={tab.path} type="button" className="nd-editor-tab" title={tab.path} aria-current={tab.path === current ? "page" : undefined} data-preview={tab.preview} onClick={() => onShow(tab.path)} onDoubleClick={() => onPin(tab)}>
+          {baseName(tab.path)}
+          {tab.dirty ? " ●" : ""}
         </button>
       ))}
     </div>
@@ -205,6 +188,11 @@ function EditorStatus({ tab, cursor, working, onSave }: { tab: FileTab; cursor: 
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/** カーソルの行と桁 */
+function cursorOf({ doc, selection }: EditorState): { line: number; column: number } {
+  const line = doc.lineAt(selection.main.head);
+  return { line: line.number, column: selection.main.head - line.from + 1 };
+}
 const readOk = (reply: EditorFileReply): reply is { ok: true; content: string; sha256: string } => reply.ok && "content" in reply;
 
 /** 書けていた自分の中身を、読んだときの中身にする。今の中身がそれでなければ（AI が変えた）何もせず false を返す */
@@ -221,19 +209,16 @@ function adoptOwnWrite(tab: FileTab, sha: string | null): boolean {
 const shaOf = (reply: EditorFileReply): string | null => (reply.ok && "sha256" in reply ? reply.sha256 : null);
 
 /** 開くファイルの候補。実行の Issue があれば、その作業場所を先に探す */
-const candidatesOf = (target: EditorFileTarget): readonly { readonly path: string; readonly place: EditorFilePlace }[] => [
+const candidatesOf = (target: FileOpen["target"]): readonly { readonly path: string; readonly place: EditorFilePlace }[] => [
   ...(target.issue === null ? [] : [{ path: `.worktrees/run/${target.issue}/${target.path}`, place: "worktree" as const }]),
   { path: target.path, place: "main" },
 ];
 
-export function EditorPanel({ client, machine, container, working, request, resume }: EditorPanelProps) {
+export function EditorPanel({ client, machine, container, working, resume, onFind }: EditorPanelProps) {
   const { t } = useI18n();
-  const [memoryConfirmed, setMemoryConfirmed] = useState(false);
-  const [refused, setRefused] = useState<EditorBlock | null>(null);
-  const [opened, setOpened] = useState<Opened | null>(null);
-  // 開き直した回数。「接続し直す」で、新しいチケットを受ける
-  const [round, setRound] = useState(0);
-  const [linked, setLinked] = useState(false);
+  // 接続は、サイドバーの作業場所と検索と分け合う
+  const { files, state: connection, block } = useSessionFiles(client, machine, container);
+  const { opened, linked, waiting } = connection;
   const [note, setNote] = useState<MessageKey | null>(null);
   // 開いているファイルの並びと、今のファイル。中身は tabs に置き、描き直すときは version を進める
   const [order, setOrder] = useState<readonly string[]>([]);
@@ -245,83 +230,24 @@ export function EditorPanel({ client, machine, container, working, request, resu
   const diffHost = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const merge = useRef<MergeView | null>(null);
-  const link = useRef<FilesLink | null>(null);
-  const opening = useRef(false);
-  const waiting = useRef<EditorRequest | null>(null);
-  const sentSeq = useRef(0);
-  const dropTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const editorId = useRef<string | null>(null);
+  // 最後に受けた、開く求め。読むのを待つ間に次の求めが来たプレビューは出さない
+  const asked = useRef<FileOpen | null>(null);
   const workingRef = useRef(working);
   workingRef.current = working;
   const currentRef = useRef(current);
   currentRef.current = current;
-  // 空きのメモリは開く前だけ見る。開いた後に減っても閉じない
-  const before = editorBlockOf(container, machine, memoryConfirmed || opened !== null);
-  const block = before ?? refused;
   const redraw = () => setVersion((n) => n + 1);
+  const ask = files.request;
 
-  // 一覧を読み直すたびに container は別のオブジェクトになる。接続を切らないよう、開く・閉じる・延ばすは ID の値だけに依存させる
-  const { machine_id, session_id } = container;
-  const close = useCallback(() => {
-    const id = editorId.current;
-    editorId.current = null;
-    if (id !== null) void client.call("session_editors.close", [{ machine_id, session_id, editor_id: id as never }]).catch(() => undefined);
-  }, [client, machine_id, session_id]);
-
-  const open = useCallback(async () => {
-    if (opening.current) return;
-    opening.current = true;
-    try {
-      const result = await openEditor(client, { machine_id, session_id });
-      if (typeof result === "string") {
-        setRefused(result);
-        return;
-      }
-      close();
-      editorId.current = result.editor_id;
-      setRefused(null);
-      setOpened(result);
-    } catch {
-      setRefused("failed");
-    } finally {
-      opening.current = false;
-    }
-  }, [client, machine_id, session_id, close]);
-
-  // 開く前に分かる理由が無ければ開く。再開した後と「それでも開く」の後も、そのまま開く
-  const shouldOpen = before === null && refused === null && opened === null;
-  useEffect(() => {
-    if (shouldOpen) void open();
-  }, [shouldOpen, open, round]);
-
-  // 開いた後にセッションが止まったかマシンが離れたら、そのエディターは API が閉じる。動き出したら新しく開く
-  useEffect(() => {
-    if (before === null || opened === null) return;
-    clearTimeout(dropTimer.current);
-    close();
-    setOpened(null);
-  }, [before, opened, close]);
-
-  // 開いている間は、10 分ごとに結んだ接続の期限を延ばす（裏のタブでも）。延ばせなかった（もう閉じた）ときは、中継が切った知らせで開き直す
-  const extend = useCallback(() => {
-    const id = editorId.current;
-    if (id !== null) void client.call("session_editors.extend", [{ machine_id, session_id, editor_id: id as never }]).catch(() => undefined);
-  }, [client, machine_id, session_id]);
-  useEvery(extend, opened !== null, EDITOR_EXTEND_INTERVAL_MS);
-
-  // 閉じたら、エディターを閉じて中継の両方の接続を切る
+  // 閉じたら、本文と、まだ開いていない求めを片付ける
   useEffect(
     () => () => {
-      clearTimeout(dropTimer.current);
-      link.current?.close();
       view.current?.destroy();
       merge.current?.destroy();
-      close();
+      files.taken();
     },
-    [close],
+    [files],
   );
-
-  const ask = useCallback((one: Parameters<FilesLink["request"]>[0]): Promise<EditorFileReply> => link.current?.request(one) ?? Promise.resolve({ ok: false, error: "failed" }), []);
 
   /** 開いているファイルを見張らせる。AI が変えたら知らせが届く */
   const watch = useCallback(() => void ask({ op: "watch", paths: [...tabs.current.keys()].slice(-WATCH_MAX) }), [ask]);
@@ -337,11 +263,12 @@ export function EditorPanel({ client, machine, container, working, request, resu
           const tab = tabs.current.get(path);
           if (tab === undefined) return;
           tab.state = update.state;
-          const head = update.state.doc.lineAt(update.state.selection.main.head);
-          setCursor({ line: head.number, column: update.state.selection.main.head - head.from + 1 });
+          setCursor(cursorOf(update.state));
           const dirty = !update.state.doc.eq(tab.saved);
           if (dirty !== tab.dirty) {
             tab.dirty = dirty;
+            // 編集したファイルは、次に開くファイルと入れ替えない
+            tab.preview &&= !dirty;
             redraw();
           }
         },
@@ -360,13 +287,16 @@ export function EditorPanel({ client, machine, container, working, request, resu
     shown.dispatch({ effects: readOnlyPart.reconfigure(readOnlyOf(workingRef.current)) });
     if (line !== null) goToLine(shown, line);
     tab.state = shown.state;
+    setCursor(cursorOf(shown.state));
     setCurrent(path);
+    // AI の変えた中身を見た
+    files.mark(path, false);
     void languageOf(path).then((support) => {
       if (support === null || currentRef.current !== path || view.current !== shown) return;
       shown.dispatch({ effects: languagePart.reconfigure(support) });
       tab.state = shown.state;
     });
-  }, []);
+  }, [files]);
 
   /** 読んだ中身でファイルを置き換える（AI の変更を読む）。保存していない変更は捨てる */
   const replace = useCallback(
@@ -427,20 +357,32 @@ export function EditorPanel({ client, machine, container, working, request, resu
   const saveRef = useRef(save);
   saveRef.current = save;
 
-  /** ファイルのその行を開く。開いていれば読み直さずに移る */
+  /** プレビューのタブを、次に開くファイルのために外す */
+  const dropPreview = useCallback(() => {
+    for (const { path, preview } of [...tabs.current.values()]) if (preview) tabs.current.delete(path);
+    setOrder((last) => last.filter((path) => tabs.current.has(path)));
+  }, []);
+
+  /** ファイルのその行を開く。開いていれば読み直さずに移る。プレビューで開くと、前のプレビューのタブと入れ替える */
   const openTarget = useCallback(
-    async (target: EditorFileTarget) => {
+    async (open: FileOpen) => {
+      const { target, preview } = open;
       setNote(null);
       for (const { path, place } of candidatesOf(target)) {
-        if (tabs.current.has(path)) {
+        const shown = tabs.current.get(path);
+        if (shown !== undefined) {
+          shown.preview &&= preview;
           show(path, target.line);
           setNote(placeNoteOf(target.issue, place));
+          redraw();
           return;
         }
         const reply = await ask({ op: "read", path });
+        if (preview && asked.current !== open) return;
         if (!readOk(reply)) continue;
+        if (preview) dropPreview();
         const state = stateOf(path, reply.content);
-        tabs.current.set(path, { path, state, base: reply.sha256, saved: state.doc, unconfirmed: new Map(), dirty: false, conflict: null, diff: null });
+        tabs.current.set(path, { path, state, base: reply.sha256, saved: state.doc, unconfirmed: new Map(), dirty: false, preview, conflict: null, diff: null });
         setOrder((last) => [...last.filter((one) => one !== path), path]);
         show(path, target.line);
         setNote(placeNoteOf(target.issue, place));
@@ -449,7 +391,7 @@ export function EditorPanel({ client, machine, container, working, request, resu
       }
       setNote(placeNoteOf(target.issue, null));
     },
-    [ask, show, stateOf, watch],
+    [ask, dropPreview, show, stateOf, watch],
   );
 
   /** 見張っているファイルが変わった。保存していない変更が無ければ読み直し、あれば黙って上書きせずに知らせる */
@@ -461,68 +403,39 @@ export function EditorPanel({ client, machine, container, working, request, resu
         redraw();
         return;
       }
+      files.mark(tab.path, true);
       if (tab.dirty || event.sha256 === null) {
         tab.conflict = { sha: event.sha256 };
         redraw();
         return;
       }
       const reply = await ask({ op: "read", path: tab.path });
-      if (readOk(reply) && !tab.dirty) replace(tab, reply.content, reply.sha256);
+      if (readOk(reply) && !tab.dirty) {
+        replace(tab, reply.content, reply.sha256);
+        // 本文を差し替えても、人が開き直すまでは印を残す
+        files.mark(tab.path, true);
+      }
       else if (readOk(reply)) {
         tab.conflict = { sha: reply.sha256 };
         redraw();
       }
     },
-    [ask, replace],
+    [ask, files, replace],
   );
-  const changedRef = useRef(changed);
-  changedRef.current = changed;
-
-  // 開いたら中継へつなぐ。切れたら新しいチケットを受けてつなぎ直し、30 秒戻らなければ、つながらないことを出す。開いているファイルと書きかけは残す
-  useEffect(() => {
-    if (opened === null) return;
-    const one = connectFilesLink({
-      relayUrl: opened.relay_url,
-      ticket: opened.ticket,
-      connect: (url, protocols) => new WebSocket(url, protocols),
-      onLinked: () => {
-        clearTimeout(dropTimer.current);
-        setRefused((last) => (last === "dropped" ? null : last));
-        setLinked(true);
-      },
-      onClosed: () => {
-        setLinked(false);
-        clearTimeout(dropTimer.current);
-        dropTimer.current = setTimeout(() => setRefused("dropped"), EDITOR_DROP_WAIT_MS);
-        void open();
-      },
-      onEvent: (event) => void changedRef.current(event),
-    });
-    link.current = one;
-    return () => {
-      if (link.current === one) link.current = null;
-      setLinked(false);
-      one.close();
-    };
-  }, [opened, open]);
+  useEffect(() => files.listen((event) => void changed(event)), [files, changed]);
 
   // つなぎ直したら、開いているファイルをもう一度見張らせる
   useEffect(() => {
     if (linked && tabs.current.size > 0) watch();
   }, [linked, watch]);
 
-  // ファイルの名前から開く求め。つながっていれば開き、つながる前なら、つながったときに開く
+  // 会話のファイルの名前・作業場所のツリー・検索から開く求め。つながる前に受けていれば、つながったときに開く
   useEffect(() => {
-    if (request === null || request.seq === sentSeq.current) return;
-    sentSeq.current = request.seq;
-    waiting.current = request;
-  }, [request]);
-  useEffect(() => {
-    const next = waiting.current;
-    if (!linked || next === null || request === null) return;
-    waiting.current = null;
-    void openTarget(next.target);
-  }, [linked, request, openTarget]);
+    if (!linked || waiting === null) return;
+    files.taken();
+    asked.current = waiting;
+    void openTarget(waiting);
+  }, [files, linked, waiting, openTarget]);
 
   // 会話が作業中の間は読むだけにする
   useEffect(() => {
@@ -565,21 +478,23 @@ export function EditorPanel({ client, machine, container, working, request, resu
   const overwrite = (one: FileTab) => void write(one, one.state.doc.toString(), one.conflict?.sha ?? null);
   const saveMine = (one: FileTab, mine: string, base: string) => void write(one, mine, base);
 
-  const retry = () => {
-    clearTimeout(dropTimer.current);
-    close();
-    setRefused(null);
-    setOpened(null);
-    setRound((n) => n + 1);
+  const pin = (one: FileTab) => {
+    one.preview = false;
+    redraw();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (onFind === null || !isShortcut(event.nativeEvent, "p")) return;
+    event.preventDefault();
+    onFind();
   };
 
   return (
-    <div className="nd-editor" data-part="editor">
+    <div className="nd-editor" data-part="editor" onKeyDown={onKeyDown}>
       <EditorNotes working={working} note={note} />
-      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onForce={() => setMemoryConfirmed(true)} onRetry={retry} />}
+      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onForce={files.force} onRetry={files.retry} />}
       {/* 中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
-      <div className="nd-editor-doc" hidden={opened === null || (block !== null && block !== "dropped")}>
-        <EditorTabs order={order} current={current} dirtyOf={(path) => tabs.current.get(path)?.dirty === true} onShow={(path) => show(path, null)} />
+      <div className="nd-editor-doc" hidden={!opened || (block !== null && block !== "dropped")}>
+        <EditorTabs tabs={order.flatMap((path) => tabs.current.get(path) ?? [])} current={current} onShow={(path) => show(path, null)} onPin={pin} />
         {tab === undefined ? null : (
           <EditorBanner
             tab={tab}

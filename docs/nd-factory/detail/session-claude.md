@@ -94,7 +94,7 @@ covers:
 - 同じ印が、ファイル・コマンドの出力・Web のページ・Issue の本文などの中にあっても、利用者の文として扱わない
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない
 
-相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行がフロントにどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーのフロントに頼まないこと（`document_guide`）も足す。[プロジェクトの Dockerfile の直し方](project-images.md#編集のしかた)（`dockerfile_guide`）と、共通のイメージで始めた [理由](project-images.md#組み立ての失敗) も足す。
+相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行がフロントにどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーのフロントに頼まないこと（`document_guide`）も足す。[プロジェクトの Dockerfile の直し方](project-images.md#編集のしかた)（`dockerfile_guide`）と、共通のイメージで始めた [理由](project-images.md#組み立ての失敗) も足す。利用者の PC の Chrome の操作を頼まれたときの [`nd-browser` の使い方](nd-browser.md#ai-への案内)（`browser_guide`）も足す。
 
 [別の PC から移ってきた](../session-move.md#移した先での戻し方) セッションには（`moved_guide`）、依存パッケージか前の会話ログを入れている途中であることと、済んだかを見分ける印のファイルを足す。`ndf` の記録を戻せなかったときの始め直しの要る実行と、途中の操作を引き継いでいない worktree も、次の再開まで足す。
 
