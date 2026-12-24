@@ -29,6 +29,10 @@
       "state": "done",
       "ndf_version": "12.4.49"
     },
+    "queue-assignee": {
+      "state": "done",
+      "ndf_version": "12.10.0"
+    },
     "regenerate": {
       "state": "done",
       "ndf_version": "12.4.49"

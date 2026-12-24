@@ -61,6 +61,11 @@ export function createPanelDock(): PanelDock & { state: DockState } {
 /** パネルの配置を描いている間の口。描いていない幅では null */
 export const PanelDockContext = createContext<PanelDock | null>(null);
 
+/** サイドバーの検索の名前の欄を開く口。take は、開いた後にその欄がフォーカスを受けてよいかを 1 度だけ返す */
+export type FileSearchEntry = { open: () => void; take: () => boolean };
+/** エディターの Ctrl P と検索・コマンドが使う。サイドバーを出さない幅では null */
+export const FileSearchContext = createContext<FileSearchEntry | null>(null);
+
 /** サイドバーの中身を出す。最大化したペインの後ろに隠れていれば見せる。もう出していても畳まない */
 export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: Pick<SidePane, "show">, kind: SideKindId): void {
   dock?.revealSide();

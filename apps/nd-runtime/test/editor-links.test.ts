@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { Duplex, PassThrough } from "node:stream";
 import { EDITOR_FILE_EVENT_CHANNEL } from "@nd-factory/core/editor-files";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { createRelayEndpoint, EDITOR_TICKET_HEADER, RELAY_KINDS, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { createEditorLinks, editorFilesArgs, type EditorLinkDeps, type EditorLinks } from "../src/editor.ts";
 import { editorFilesCommand } from "../src/editor-files.ts";
+import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 
 // nd ランタイムが中継へつなぎ、ファイルの操作を docker exec の 1 本で運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」）。
 // 偽の中継は、nd ランタイムの接続を ws で受け、通の中身を開かずに、ブラウザーの側（運び方の片端）との間で、届く順を入れ替えながら渡す
@@ -66,7 +68,7 @@ async function browserSide(): Promise<Browser> {
   return { endpoint, got, upgrade, frames, runtime };
 }
 
-function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"] } = {}): EditorLinks {
+function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"]; omitted?: EditorLinkDeps["omitted"] } = {}): EditorLinks {
   links = createEditorLinks({
     exec:
       over.exec ??
@@ -76,6 +78,7 @@ function start(over: { log?: (kind: string, fields?: Record<string, unknown>) =>
         return { stream: Duplex.from({ readable: new PassThrough(), writable: new PassThrough() }), kill: () => void (one.killed = true) };
       }),
     container: (sessionId) => `nd-${sessionId}`,
+    omitted: over.omitted ?? (async () => ({ ok: false, error: "not_found" })),
     log: over.log ?? (() => undefined),
     relayOptions: { retransmitMs: 200 },
   });
@@ -140,6 +143,39 @@ describe("中継へのつなぎ", () => {
     await until(() => browser.got.length > 0);
     expect(browser.got.map((item) => item.channel)).toEqual([9]);
     expect(execs).toEqual([]);
+  });
+});
+
+describe("引き継がなかったものの一覧", () => {
+  const OTHER = "ses_01890a5d-ac96-774b-bcce-000000000052";
+  const SECRET_NAME = "secret-plan.md";
+
+  async function ask(browser: Browser, channel: number, body: unknown): Promise<unknown> {
+    browser.endpoint.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(body)) });
+    await until(() => browser.got.some((item) => item.channel === channel));
+    const item = browser.got.find((one) => one.channel === channel);
+    expect(item?.kind).toBe(RELAY_KINDS.carry);
+    return JSON.parse(new TextDecoder().decode(item?.data));
+  }
+
+  it("接続を開いたセッションの一覧だけを答え、コンテナの中のプログラムを打たない。名前は中継にもログにも平文で出ない", async () => {
+    const store = createCarryOmittedStore(root);
+    const own: CarryOmitted[] = [{ path: SECRET_NAME, bytes: 60_000_000, reason: "file_limit" }];
+    await store.write(SESSION, own);
+    await store.write(OTHER, [{ path: "other-session.md", bytes: 1, reason: "ignored" }]);
+    const logged: string[] = [];
+    const browser = await linked({ omitted: store.read, log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
+
+    expect(await ask(browser, 1, { op: "omitted" })).toEqual({ ok: true, omitted: own });
+    // ほかのセッションを指す要求は、形が違うので断る
+    expect(await ask(browser, 2, { op: "omitted", session_id: OTHER })).toEqual({ ok: false, error: "failed" });
+    // 自分の一覧が無くなっても、ほかのセッションの一覧に替えない
+    await store.remove(SESSION);
+    expect(await ask(browser, 3, { op: "omitted" })).toEqual({ ok: false, error: "not_found" });
+
+    expect(execs).toEqual([]);
+    const seen = [...browser.frames, ...logged].join("\n");
+    for (const text of [SECRET_NAME, Buffer.from(SECRET_NAME).toString("base64")]) expect(seen).not.toContain(text);
   });
 });
 

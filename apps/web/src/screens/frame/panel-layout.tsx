@@ -599,7 +599,11 @@ export function PanelLayout({
     if (kind === "page") return latest.current.pageTitle;
     if (kind === "document" && panel.title !== undefined && panel.title !== panel.id) return panel.title;
     if (isDetailPanelId(panel.id)) return latest.current.detailTitleOf(panel.id) ?? latest.current.t(PANEL_KINDS.waiting.title);
-    if (kind === "side") return latest.current.t(PANEL_KINDS[latest.current.sideKind].title);
+    if (kind === "side") {
+      // 作業場所は、どのセッションのものかを題に出す
+      const name = latest.current.sideKind === "workspace" && latest.current.session !== null ? latest.current.nameOf(latest.current.session) : null;
+      return name === null ? latest.current.t(PANEL_KINDS[latest.current.sideKind].title) : latest.current.t("frame.panels.workspaceOf", { name });
+    }
     if (kind === "editor" && isDockPanelId(panel.id)) {
       const opened = idsOfPath(dockPlace(latest.current.panels.places, panel.id)?.pathname ?? "");
       const name = opened === null ? null : latest.current.nameOf(opened);

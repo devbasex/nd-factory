@@ -1305,6 +1305,11 @@ describe("セッションのキュー", () => {
     expect(await send({ runs: [run(1, null), run(2, null), run(3, null)] })).toEqual([[], ["計画の題", "実行の題", null]]);
     // 新しい題が届けば、それに替える
     expect(await send({ items: [item("#1", null), item("#2", "直した題")] })).toEqual([["計画の題", "直した題"], []]);
+    // 管理先が Redmine と分かった行には、前に GitHub から読んだ題を引き継がない（#2357）。チケットの題は引き継ぐ
+    const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+    expect(await send({ items: [{ ...item("#1", null), tracker }], runs: [{ ...run(2, null), tracker }] })).toEqual([[null], [null]]);
+    await send({ items: [{ ...item("#1", "チケット 1"), tracker }], runs: [{ ...run(2, "チケット 2"), tracker }] });
+    expect(await send({ runs: [{ ...run(1, null), tracker }, { ...run(2, null), tracker: { ...tracker, url: null } }] })).toEqual([[], ["チケット 1", "チケット 2"]]);
   });
 
   // 現状固定テスト（#1384 のリファクタリング）: 本人のマシンの 1 つのセッションを引けないときは、無いときと同じに空を返す
