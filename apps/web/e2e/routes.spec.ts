@@ -1,5 +1,5 @@
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json" with { type: "json" };
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
@@ -31,11 +31,13 @@ const TITLES: Record<string, string> = {
   R28: "設定",
 };
 const SAMPLE_TITLES: Record<string, string> = { ...TITLES, R24: themesGetDoc.normal[0]!.item.name };
+/** 開いた後のルート。640 px 以上では、R6 は R16 の ?item= の URL にそろい、承認待ちの詳細のタブで開く（docs/nd-factory/panel-layout-waiting.md の「詳細の URL と戻る」） */
+const shownAs = (id: string, page: Page): string => (id === "R6" && page.viewportSize()!.width >= 640 ? "R16" : id);
 
 for (const route of ROUTES) {
   test(`${route.id} ${route.path} を直に開くとページが出て、押せる要素は下限の大きさ以上で、ボタンと見出しの文言も画面も横にはみ出さない`, async ({ page }) => {
     await page.goto(`${DUMMY}${concrete(route.path)}`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(SAMPLE_TITLES[route.id]!);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(SAMPLE_TITLES[shownAs(route.id, page)]!);
     await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
     expect(await smallTargets(page)).toEqual([]);
     expect(await overflowingLabels(page)).toEqual([]);
@@ -52,10 +54,11 @@ test("本番の mode でも、サインインを挟んで 17 本の path がそ�
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
   expect(new URL(page.url()).pathname).toBe("/");
   for (const route of ROUTES.filter((r) => r.id !== "R1")) {
+    const shown = ROUTES.find((r) => r.id === shownAs(route.id, page))!;
     await page.goto(concrete(route.path));
-    // パネルの配置では、開いたままの問い合わせのパネルの見出しも並ぶ
-    await expect(page.getByRole("heading", { level: 1, name: TITLES[route.id]!, exact: true })).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe(concrete(route.path));
+    // パネルの配置では、開いたままの承認待ちの詳細の見出しも並ぶ
+    await expect(page.getByRole("heading", { level: 1, name: TITLES[shown.id]!, exact: true })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(concrete(shown.path));
   }
 });
 

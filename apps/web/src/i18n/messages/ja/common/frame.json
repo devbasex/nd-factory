@@ -35,7 +35,7 @@
       "close": "このパネルを閉じる",
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
-      "waiting": "問い合わせ",
+      "waiting": "承認待ちの詳細",
       "editorOf": "エディター: {{name}}",
       "workspace": "作業場所",
       "search": "検索",

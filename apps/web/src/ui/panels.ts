@@ -3,7 +3,7 @@ import type { RouteId } from "../routes/route-table.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「ペインとパネル」「パネルの種類」）。
-// パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
+// パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・承認待ちの詳細・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
@@ -28,8 +28,8 @@ type PanelKind = {
   movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
   closable: boolean;
-  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、container はセッションのコンテナごと
-  one: "panel" | "session" | "container" | "document";
+  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、container はセッションのコンテナごと、row は承認待ちの一覧の行ごと
+  one: "panel" | "session" | "container" | "document" | "row";
   // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
@@ -53,7 +53,7 @@ const CHAT_ROOM = 64;
 export const PANEL_KINDS = {
   side: { title: "frame.side.title", draws: "side-pane", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
   session: { title: "routes.home.title", draws: "sessions", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
-  // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は問い合わせのパネル（waiting）に出す
+  // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は承認待ちの詳細（waiting）に出す
   approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
   workspace: { title: "frame.panels.workspace", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
   search: { title: "frame.panels.search", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
@@ -62,7 +62,7 @@ export const PANEL_KINDS = {
   documents: { title: "routes.documents.title", name: "frame.panels.documents", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
   document: { title: "routes.documents.title", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
-  waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
+  waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "row", content: true },
   editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "container", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
@@ -123,17 +123,29 @@ export type DockKind = (typeof DOCK_KINDS)[number];
 
 /** エディターのパネルの id。セッションのコンテナごとに 1 つ。別の PC へ移したセッションでも 1 つのままにするので、PC は含めない（コンテナの ID は移しても変わらない） */
 export type EditorPanelId = `editor:${string}`;
-/** 会話とは別の場所を覚えて開くパネルの id。進捗と問い合わせは 1 つだけで、種類の id と同じ */
-export type DockPanelId = Exclude<DockKind, "editor"> | EditorPanelId;
+/** 承認待ちの詳細のパネルの id。一覧の行（R16 の ?item= の値）ごとに 1 つ。どの入口から開いても、同じ依頼は同じ id になる */
+export type DetailPanelId = `waiting:${string}`;
+/** 会話とは別の場所を覚えて開くパネルの id。進捗は 1 つだけで、種類の id と同じ */
+export type DockPanelId = "progress" | EditorPanelId | DetailPanelId;
 
 export const editorPanelId = ({ container_id }: Pick<SessionIds, "container_id">): EditorPanelId => `editor:${container_id}`;
 
 const isEditorPanelId = (id: string): id is EditorPanelId => /^editor:[^/]+$/.test(id);
 
-export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || id === "waiting" || isEditorPanelId(id);
+export const detailPanelId = (item: string): DetailPanelId => `waiting:${item}`;
+
+export const isDetailPanelId = (id: string): id is DetailPanelId => id.startsWith("waiting:");
+
+/** 承認待ちの詳細のパネルの id が指す行 */
+export const itemOfDetail = (id: DetailPanelId): string => id.slice("waiting:".length);
+
+/** やめた種類のパネルの id。前は、選んだ行の材料を 1 つだけのパネルに出し、種類の id と同じだった。覚えた配置から、このパネルだけを外す（kept-layout.ts） */
+export const RETIRED_PANEL_ID = "waiting";
+
+export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || isDetailPanelId(id) || isEditorPanelId(id);
 
 /** そのパネルの種類 */
-export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" || id === "waiting" ? id : "editor");
+export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" ? id : isDetailPanelId(id) ? "waiting" : "editor");
 
 /** ペインをこれより小さくしない大きさ（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話を置くペインもほかのパネルの下限にする */
 export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number; minimumHeight: number } {
@@ -153,7 +165,7 @@ export const STACKED_MEDIA = "(max-width: 1023px)";
 /** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・プロジェクト（一覧と設定）・チーム・ndf設定・SaaS 管理 */
 export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R27", "R28", "R9", "R23", "R26"]);
 
-/** ページのタブでなく、自分のパネルに描くルート。会話・文書・問い合わせ（一覧と承認の詳細） */
+/** ページのタブでなく、自分のパネルに描くルート。会話・文書・承認待ち・問い合わせ（一覧と承認の詳細） */
 export const TAB_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R17", "R22", "R16", "R6"]);
 
 export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
@@ -186,13 +198,15 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
       return isEditorPanelId(id) || id === kind;
     case "document":
       return id.startsWith("document:");
+    case "row":
+      return isDetailPanelId(id);
     case "panel":
       return id === kind;
   }
 }
 
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類のうち、1 つだけ開くもの */
-export type HostedKindId = "side" | "page" | Exclude<DockKind, "editor"> | "session" | "approvals" | "settings";
+export type HostedKindId = "side" | "page" | "progress" | "session" | "approvals" | "settings";
 
 /** 初めの大きさ。サイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗。サブペインの幅にする） */
 export type InitialWidths = { session: number; dock: number };

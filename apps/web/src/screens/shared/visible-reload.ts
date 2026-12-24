@@ -1,12 +1,25 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 import { RELOAD_INTERVAL_MS } from "../../offline/sync.ts";
+import { PollingShownContext } from "./foreground-polling.ts";
 import { usePollWhile } from "./poll.ts";
 
 // ページが見えている間、そろえ方と同じ間隔で読み直す（web-data.md の「つながったときのそろえ方」）。
 // 隠れている間とつながっていない間は読まない
 export function useVisibleReload(reload: () => void, io: ScreenIo): void {
   usePollWhile(reload, true, RELOAD_INTERVAL_MS, io);
+}
+
+// useVisibleReload と同じ。置いた欄が見えていない間（パネルの配置で選んでいないタブ）も止め、見えるようになったらすぐ 1 回読む
+export function useShownReload(reload: () => void, io: ScreenIo): void {
+  const shown = useContext(PollingShownContext);
+  // 見えるようになったら読むので、隠れたときの最後の 1 回（usePollWhile の active）は読まない
+  usePollWhile(() => void (shown && reload()), true, RELOAD_INTERVAL_MS, io);
+  const before = useRef(shown);
+  useEffect(() => {
+    if (shown && !before.current) reload();
+    before.current = shown;
+  }, [shown, reload]);
 }
 
 // 読む対象（ids）が変わったら読み直す。初めの 1 回は、読み出しが自分で読む

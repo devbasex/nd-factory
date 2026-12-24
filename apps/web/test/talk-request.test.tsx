@@ -6,7 +6,7 @@ import { type TalkRequest, TalkRequestContext, useDetailTalk } from "../src/scre
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
-// 承認待ちの詳細から会話へ頼む口（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）
+// 承認待ちの詳細から会話へ頼む口（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）
 
 const MACHINE = "mch_1";
 const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-000000002108";

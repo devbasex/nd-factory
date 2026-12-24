@@ -5,7 +5,7 @@ import { Link, type LinkProps, type Location, useLocation } from "react-router";
 export type Place = Pick<Location, "pathname" | "search" | "state" | "key">;
 
 /**
- * パネルの配置（640 px 以上。docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）で、そのパネルの中身が読む場所。
+ * パネルの配置（640 px 以上。docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）で、そのパネルの中身が読む場所。
  * URL はフォーカスのあるパネルだけを指すので、ほかのパネルの中身は、自分の場所をここから読む。1 つずつ出す幅では null で、URL をそのまま読む
  */
 export const PlaceContext = createContext<Place | null>(null);

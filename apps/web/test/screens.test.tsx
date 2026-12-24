@@ -815,7 +815,7 @@ describe("承認待ちの一覧（R16）", () => {
     expect(rowIdsIn(host, "waiting")).toEqual([]);
   });
 
-  it("問い合わせのパネルで対処済みにすると、読み直す前でも、サイドバーの一覧の行も外れる（#2107）", async () => {
+  it("承認待ちの詳細で対処済みにすると、読み直す前でも、サイドバーの一覧の行も外れる（#2107）", async () => {
     const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
     const client = {
       call: async (name: string, sent: readonly unknown[]) => replyOf(sent.map(() => (name.endsWith(".list") ? { ok: true, items: [], next_cursor: null } : { ok: true, item: {} }))),

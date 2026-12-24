@@ -2,6 +2,7 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect, test } from "@playwright/test";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // アプリとして開く（#1323）。インストール済みの Chrome のアプリの窓は、同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、
 // 開くのは URL だけである。同じ端末の新しい窓へ URL だけを渡して、開いていたページとサインインがそのまま出ることを確かめる。
@@ -37,7 +38,8 @@ test("開いていた承認資料の URL を別の窓で開くと、サインイ
   const rec = await stubNetwork(page, NETWORK);
   await signIn(page, DETAIL);
   await expect(page.locator(MATERIAL)).toBeVisible();
-  await expect(page).toHaveURL(`${baseURL}${DETAIL}`);
+  // 640 px 以上では、承認待ちの詳細の URL にそろう
+  await expect(page).toHaveURL(`${baseURL}${paneled(page.viewportSize()!) ? `/approvals?item=approval%3A${APPROVAL}` : DETAIL}`);
 
   // アプリの窓が受け取るのは、タブで開いていた URL だけ
   const app = await page.context().newPage();
