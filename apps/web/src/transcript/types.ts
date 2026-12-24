@@ -111,6 +111,7 @@ export type LineEntry = EntryBase &
 
 // findSubagent が読む、local_sessions.list の手元の会話の行の値（design-detail-shared.md の local_sessions.list）
 export type LocalSessionRow = {
+  machine_id: string;
   container_id: string;
   session_id: string;
   agent_id: string | null;

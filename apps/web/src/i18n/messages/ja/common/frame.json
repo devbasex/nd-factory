@@ -36,6 +36,7 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "問い合わせ",
+      "editorOf": "エディター: {{name}}",
       "workspace": "作業場所",
       "search": "検索",
       "progress": {
@@ -80,6 +81,7 @@
       "notifications": "通知",
       "machines": "所有PC",
       "ndf": "ndf設定",
+      "projects": "プロジェクト",
       "team": "チーム",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"

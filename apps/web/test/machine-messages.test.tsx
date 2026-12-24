@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { MachineMessages, type WatchedMachines, withWatched } from "../src/screens/shared/machine-messages.tsx";
 import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
-import { ToastStack } from "../src/ui/toast-stack.tsx";
+import { NOTICE_MS, ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
@@ -20,15 +21,16 @@ const updateOf = (phase: string | null, problem: string | null = null, available
 
 afterEach(() => {
   unmountAll();
+  vi.useRealTimers();
   window.localStorage.clear();
 });
 
-function open(first: Machine, watched: WatchedMachines = new Map([[MACHINE, false]])) {
+function open(first: Machine | readonly Machine[], watched: WatchedMachines = new Map([[MACHINE, false]])) {
   const store = createSystemMessages();
   const { client, calls } = clientOf({ "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }) });
-  const node = (machine: Machine, current: boolean) => (
+  const node = (machines: Machine | readonly Machine[], current: boolean) => (
     <SystemMessagesContext value={store}>
-      <MachineMessages machines={[machine]} current={current} watched={watched} client={client as unknown as RouteClient<"R19">} io={io} reload={() => {}} />
+      <MachineMessages machines={[machines].flat()} current={current} watched={watched} client={client as unknown as RouteClient<"R19">} io={io} reload={() => {}} />
       <ToastStack />
     </SystemMessagesContext>
   );
@@ -38,7 +40,7 @@ function open(first: Machine, watched: WatchedMachines = new Map([[MACHINE, fals
     if (more !== undefined) click(more);
     return [...host.querySelectorAll<HTMLElement>("[data-message]")].map((e) => [e.dataset["message"], e.dataset["style"]]);
   };
-  return { host, rows, calls, read: (machine: Machine, current = true) => rerender(node(machine, current)) };
+  return { host, rows, calls, read: (machines: Machine | readonly Machine[], current = true) => rerender(node(machines, current)) };
 }
 
 describe("PC のシステムメッセージ", () => {
@@ -104,5 +106,84 @@ describe("PC のシステムメッセージ", () => {
     const watched = withWatched(new Map(), MACHINE, true);
     expect(withWatched(watched, MACHINE, true)).toBe(watched);
     expect(withWatched(watched, MACHINE, false).get(MACHINE)).toBe(false);
+  });
+});
+
+describe("複数の PC の更新のまとめ（#2321）", () => {
+  const IDS = [MACHINE, "mch_01935b4e-7c2a-7d10-8f3e-00000000e202", "mch_01935b4e-7c2a-7d10-8f3e-00000000e203"];
+  const NAMES = ["acme-pc", "beta-pc", "gamma-pc"];
+  const GROUP = "update:0.5.0";
+  // 並びの順に、PC 1 台ずつの更新の段階
+  const pcs = (...updates: ReturnType<typeof updateOf>[]) => updates.map((update, i) => machineOf({ machine_id: IDS[i], name: NAMES[i], ...update }));
+  const watching = (count: number): WatchedMachines => new Map(IDS.slice(0, count).map((id) => [id, false]));
+  const toast = (host: HTMLElement, kind = GROUP) => host.querySelector<HTMLElement>(`[data-message="${kind}"]`);
+  const titleOf = (host: HTMLElement, kind = GROUP) => toast(host, kind)?.querySelector("strong")?.textContent;
+  const linesOf = (host: HTMLElement) => toast(host)?.querySelector("p")?.textContent?.split("\n");
+  const close = (host: HTMLElement) => click(host.querySelector('[data-part="toast-close"]'));
+
+  it("同じバージョンへの更新は 1 つにまとめ、PC の名前と段階を 1 台 1 行で並べる", () => {
+    const { host, rows } = open(pcs(updateOf("fetching"), updateOf("restarting")), watching(2));
+    expect(rows()).toEqual([[GROUP, "progress"]]);
+    expect(titleOf(host)).toBe("PC 2 台を更新しています");
+    expect(linesOf(host)).toEqual(["acme-pc: 0.5.0 を取得しています", "beta-pc: 0.5.0 で起動し直して、再接続しています"]);
+  });
+
+  it("1 台が先に終わってもまとめのままで、全部終わると「更新しました」に替わって数秒で消え、読み込み直しても出直さない", () => {
+    vi.useFakeTimers();
+    const finished = pcs(updateOf("succeeded"), updateOf("succeeded"));
+    const { host, rows, read } = open(pcs(updateOf("fetching"), updateOf("fetching")), watching(2));
+    read(pcs(updateOf("succeeded"), updateOf("fetching")));
+    expect(rows()).toEqual([[GROUP, "progress"]]);
+    read(finished);
+    expect(rows()).toEqual([[GROUP, "notice"]]);
+    expect(titleOf(host)).toBe("PC 2 台を更新しました");
+    act(() => vi.advanceTimersByTime(NOTICE_MS));
+    expect(rows()).toEqual([]);
+    unmountAll();
+    // 読み込み直した直後は、開いている会話の 1 台だけを見ている
+    expect(open(finished, watching(1)).rows()).toEqual([]);
+    unmountAll();
+    expect(open(finished, watching(2)).rows()).toEqual([]);
+  });
+
+  it("失敗した PC だけをボタンつきの PC ごとのトーストで出し、残りはまとめのまま進む", () => {
+    const { host, rows, read } = open(pcs(updateOf("fetching"), updateOf("fetching"), updateOf("fetching")), watching(3));
+    expect(titleOf(host)).toBe("PC 3 台を更新しています");
+    read(pcs(updateOf("verifying"), updateOf("failed", "fetch_failed", "0.5.0"), updateOf("replacing")));
+    expect(rows()).toEqual([["update", "action"], [GROUP, "progress"]]);
+    expect(titleOf(host, "update")).toBe("beta-pc");
+    expect(buttonNamed(toast(host, "update")!, "更新する")).toBeDefined();
+    expect(linesOf(host)).toEqual(["acme-pc: 0.5.0 の署名と中身を確認しています", "gamma-pc: 0.5.0 に置き換えています"]);
+  });
+
+  it("手での更新が要る PC は、まとめに入れない", () => {
+    const [first, second, third] = pcs(updateOf("fetching"), updateOf("fetching"), updateOf(null, null, "0.5.0", false));
+    const { host, rows } = open([first!, second!, { ...third!, runtime_outdated: true }], watching(3));
+    expect(rows()).toEqual([["update", "action"], [GROUP, "progress"]]);
+    expect(toast(host, "update")!.querySelector("a")!.textContent).toBe("更新の手順");
+  });
+
+  it("閉じた後は、段階が進んでも PC が加わっても残りが 1 台になっても出し直さず、失敗は出す", () => {
+    const { host, rows, read } = open(pcs(updateOf("fetching"), updateOf("fetching")), watching(3));
+    close(host);
+    read(pcs(updateOf("replacing"), updateOf("fetching")));
+    expect(rows()).toEqual([]);
+    read(pcs(updateOf("replacing"), updateOf("fetching"), updateOf("requested")));
+    expect(rows()).toEqual([]);
+    read(pcs(updateOf("succeeded"), updateOf("failed", "fetch_failed", "0.5.0")));
+    expect(rows()).toEqual([["update", "action"]]);
+    expect(titleOf(host, "update")).toBe("beta-pc");
+    read(pcs(updateOf("succeeded"), updateOf("succeeded")));
+    expect(rows()).toEqual([]);
+  });
+
+  it("違うバージョンへの更新と、会話を開いていない PC の更新はまとめない", () => {
+    const other = updateOf("fetching").runtime_update;
+    const machines = pcs(updateOf("fetching"), { runtime_update: { ...other, state: { ...other.state!, version: "0.6.0" } } });
+    expect(open(machines, watching(2)).rows()).toEqual([["update", "progress"], ["update", "progress"]]);
+    unmountAll();
+    const { host, rows } = open(pcs(updateOf("fetching"), updateOf("fetching")), watching(1));
+    expect(rows()).toEqual([["update", "progress"]]);
+    expect(titleOf(host, "update")).toBe("acme-pc");
   });
 });

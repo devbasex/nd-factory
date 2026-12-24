@@ -41,6 +41,10 @@ export type SessionFeed = {
   kind: "loading" | "error" | "uncached" | "ready";
   machines: readonly MachineRow[];
   rows: readonly ListedSession[];
+  // 別の PC へ移したセッションの、元の PC に残る会話。一覧に並べず、移した先に会話ができるまで、その URL を開いている会話のページだけが使う
+  movedAway: readonly ListedSession[];
+  // 別の PC で再開したセッションを 1 つに見せるか（フィーチャートグル session_move）
+  followsMoves: boolean;
   // 会話のまだ無いセッション（準備の途中と、準備の失敗）。枠の一覧だけが並べる
   withoutSession: readonly ListedSession[];
   // 席のあるチーム。読めていなければ null
@@ -71,7 +75,7 @@ export type SessionFeed = {
   reloadApprovals: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -130,10 +134,11 @@ type FeedSource = {
   online: boolean;
   teams: readonly TeamRow[] | null;
   projects: readonly ProjectRow[] | null;
+  followsMoves?: boolean;
 };
 
 // チームと、その下のリポジトリ。つながらないときは、最後に読めたものを端末から出す
-function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick: number): TeamPlaces | null {
+function useTeamPlaces({ client, io, online, teams, projects }: Omit<FeedSource, "followsMoves">, tick: number): TeamPlaces | null {
   const { device } = io;
   const [repositories, setRepositories] = useState<readonly RepositoryRow[] | null>(null);
   const [stored, setStored] = useState<TeamPlaces | null>(null);
@@ -282,7 +287,7 @@ function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
   return marks.length === 0 ? null : marks.sort().join();
 }
 
-export function useSessionFeed({ client, io, online, teams, projects }: FeedSource): SessionFeed {
+export function useSessionFeed({ client, io, online, teams, projects, followsMoves = false }: FeedSource): SessionFeed {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -333,13 +338,15 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
   const { machines, sessions, containers } = value ?? NOTHING;
+  // 移動済みの行を除いたもの。元の PC に残る行は、一覧にも「承認待ち・問い合わせ」にも出さない
+  const held = useMemo(() => (followsMoves ? containers.filter((c) => c.state !== "moved") : containers), [followsMoves, containers]);
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
-  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, containers, online, io.clock);
+  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, held, online, io.clock);
   // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
   // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
   const activeSessions = activeOnly?.sessions ?? null;
@@ -361,17 +368,21 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   return useMemo(() => {
     void tick;
     const now = clock.epochMs();
-    const source = { machines, sessions: sessions.map((row) => withGivenName(row, containers)), names, branches, teamOf, containers, queueRunning, now };
-    const listed = listSessions(source);
-    const withoutSession = containersWithoutSession(source);
+    const source = { machines, sessions: sessions.map((row) => withGivenName(row, containers)), names, branches, teamOf, containers, queueRunning, followsMoves, now };
+    const all = listSessions(source);
+    const isHeld = ({ container }: ListedSession) => container === null || held.includes(container);
+    const listed = all.filter(isHeld);
+    const withoutSession = containersWithoutSession({ ...source, containers: held });
     const bell =
-      value === null ? null : bellItems({ rows: listed, machines, containers, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
+      value === null ? null : bellItems({ rows: listed, machines, containers: held, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
     // 一覧の要対応は、「承認待ち・問い合わせ」に並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
       kind,
       machines,
       rows,
+      movedAway: all.filter((row) => !isHeld(row)),
+      followsMoves,
       withoutSession,
       teams: places?.teams ?? null,
       projects: places?.projects ?? [],
@@ -388,5 +399,5 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       reload: reloadAll,
       reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
+  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

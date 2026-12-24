@@ -1,6 +1,6 @@
 import { createContext } from "react";
-import type { DockviewApi } from "dockview-react";
-import { type DockKind, type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
+import { type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import { type CurrentOf, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -60,9 +60,7 @@ export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: P
 }
 
 /** 会話の横のパネルを配置から外す。最後のパネルなら、ペインごと消える */
-export function hidePanel(api: DockviewApi, kind: DockKind): void {
-  const panel = api.getPanel(kind);
-  if (panel === undefined) return;
+export function hidePanel(api: DockviewApi, panel: IDockviewPanel): void {
   if (panel.group.api.isMaximized()) panel.group.api.exitMaximized();
   api.removePanel(panel);
 }

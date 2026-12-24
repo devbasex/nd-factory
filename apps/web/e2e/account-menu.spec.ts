@@ -8,7 +8,7 @@ import { paneled } from "./support/panel.ts";
 // 幅はテストの中で決めるので、枠は 1 つだけで打つ
 
 const DUMMY = "http://localhost:4174";
-const TEAM = "/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001?item=projects&project=prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const TEAM = "/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 // 見本のデータの、メニューの行と行き先。要対応が 1 件ある
 const ROWS = [
   ["PC の動作環境に対応が必要です", /\/me\/machines\?item=environment&machine=/],
@@ -17,6 +17,8 @@ const ROWS = [
   ["通知", /\/me\?item=notifications$/],
   ["所有PC", /\/me\/machines$/],
   ["ndf設定", /\/me\/ndf-settings$/],
+  // 見本のプロジェクトは 2 件なので、一覧を開く
+  ["プロジェクト", `${DUMMY}/projects`],
   ["チーム", `${DUMMY}${TEAM}`],
 ] as const;
 

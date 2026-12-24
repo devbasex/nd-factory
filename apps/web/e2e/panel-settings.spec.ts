@@ -86,7 +86,8 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
   for (const [path, tabOf, item] of [
     ["/me?item=secrets", "me", "secrets"],
     ["/me/machines", "machines", null],
-    [`${TEAM_PATH}?item=projects`, "team", "projects"],
+    ["/projects", "projects", null],
+    [`${TEAM_PATH}?item=members`, "team", "members"],
     ["/me/ndf-settings", "ndf", null],
     ["/admin?item=owners", "saas", null],
   ] as const) {
@@ -106,7 +107,7 @@ test("アカウントのメニューから開いた設定のパネルは、上�
   const tabs = settings(page).getByRole("navigation", { name: "設定の区分" });
   const row = settings(page).locator('[data-item="notifications"]');
   await expect(row).toBeVisible();
-  for (const name of ["アカウント", "所有PC", "チーム", "ndf設定"]) await expect(tabs.getByRole("link", { name })).toBeVisible();
+  for (const name of ["アカウント", "所有PC", "プロジェクト", "チーム", "ndf設定"]) await expect(tabs.getByRole("link", { name })).toBeVisible();
   const [top, left, right] = [(await find.boundingBox())!, (await tabs.boundingBox())!, (await row.boundingBox())!];
   expect(top.y + top.height).toBeLessThanOrEqual(left.y);
   expect(left.x + left.width).toBeLessThanOrEqual(right.x);

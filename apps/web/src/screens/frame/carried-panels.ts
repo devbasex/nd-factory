@@ -1,6 +1,6 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { DOCK_KINDS, type DockKind, isPanelKind, type LayoutForm, type PanelKindId } from "../../ui/panels.ts";
-import type { DockPlaces } from "./dock-places.ts";
+import { DOCK_KINDS, type DockKind, type DockPanelId, isDockPanelId, isPanelKind, type LayoutForm, type PanelKindId } from "../../ui/panels.ts";
+import { type DockPlaces, dockPlace } from "./dock-places.ts";
 import type { OpenHome } from "./panes.ts";
 
 // 幅が 1024 px を跨いで配置の形が替わるときに、開いているパネルを次の形へ引き継ぐ（docs/nd-factory/panel-layout.md の「幅ごとの形」）。
@@ -22,15 +22,16 @@ export function carriedFrom(api: DockviewApi, form: LayoutForm, key: string, roo
 
 /** 前の形で開いていたパネルを足す。places は横のパネルが出している場所 */
 export function addCarried(api: DockviewApi, form: LayoutForm, carried: CarriedPanels, places: DockPlaces, openHome: OpenHome): void {
-  const closed = (kind: PanelKindId) => isDockKind(kind) && places[kind] === null;
-  for (const { id, kind, title, params } of carried.panels) {
+  const closed = ({ id, kind }: Pick<CarriedPanel, "id" | "kind">) => isDockKind(kind) && !(isDockPanelId(id) && dockPlace(places, id) !== null);
+  for (const panel of carried.panels) {
+    const { id, kind, title, params } = panel;
     const open = api.getPanel(id);
     if (open !== undefined) open.api.updateParameters(params);
-    else if (!closed(kind)) api.addPanel({ id, component: kind, title: title ?? id, params, inactive: true, position: { referenceGroup: openHome(kind) } });
+    else if (!closed(panel)) api.addPanel({ id, component: kind, title: title ?? id, params, inactive: true, position: { referenceGroup: openHome(kind) } });
   }
   // 2 列の形はペインの並びを持たないので、前の形で閉じたパネルを外し、開いているパネルと揃える
   if (form === "tablet") {
-    const open = new Set(carried.panels.filter(({ kind }) => !closed(kind)).map(({ id }) => id));
+    const open = new Set(carried.panels.filter((panel) => !closed(panel)).map(({ id }) => id));
     for (const panel of api.panels.filter(({ id }) => id !== "side" && id !== "page" && !open.has(id))) api.removePanel(panel);
   }
 }
@@ -43,7 +44,7 @@ export function selectCarried(api: DockviewApi, carried: CarriedPanels, key: str
 }
 
 /** フォーカスのあった横のパネル。中身は会話の部品が描き、作り直すと開いたときと同じにフォーカスを受ける（dock-places.ts の carriedPlaces） */
-export const focusedDock = ({ active, focused }: CarriedPanels): DockKind | null => (focused !== null && active !== null && isDockKind(active) ? active : null);
+export const focusedDock = ({ active, focused }: CarriedPanels): DockPanelId | null => (focused !== null && active !== null && isDockPanelId(active) ? active : null);
 
 /** 前の形の中にあったフォーカスを、同じ要素へ戻す。作り直した中身（会話と文書）では、そのパネルの本文へ移す。本文の欄の無い横のパネルでは、タブへ移す（中身は、描いた後に自分でフォーカスを受ける） */
 export function focusCarried(panel: IDockviewPanel, focused: Element | null): void {

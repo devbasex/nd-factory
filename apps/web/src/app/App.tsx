@@ -13,7 +13,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
+import { movedPath, movedProjectsPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -26,14 +26,14 @@ import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { isWaitingList } from "../screens/frame/dock-places.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
-import { currentPlaceOf } from "../screens/local/session-chain.ts";
+import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
 import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { isSameTalk } from "../screens/frame/session-tabs.ts";
 import { type TalkRequest, TalkRequestContext } from "../screens/frame/talk-request.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf, sessionPath } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -45,6 +45,7 @@ import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
+import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
@@ -337,6 +338,9 @@ function openConversationOf(route: RouteId, params: RouteParams): { machine_id: 
 
 // Ready が読んだ枠の操作の結果を、ルートごとのページへ渡す
 const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
+
+// 設定の「プロジェクト」で開く path。Ready が決め、区分のタブとアカウントのメニューが同じ値を使う
+const ProjectsEntryContext = createContext(routePath("R27"));
 
 type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean; io: ScreenIo; params: RouteParams };
 
@@ -651,10 +655,10 @@ const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: 
 const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => (feed.teams?.some((team) => team.team_id === teamId) === true ? teamId : null);
 
 // 枠の一覧と帯の読み出し。サインインのページを開いている間は置かず、読まない
-function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; onFeed: (feed: SessionFeed) => void }) {
+function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; followsMoves: boolean; onFeed: (feed: SessionFeed) => void }) {
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const io = useScreenIo(deps, state);
-  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects });
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, followsMoves });
   useEffect(() => onFeed(feed), [feed, onFeed]);
   return null;
 }
@@ -678,8 +682,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { search, state: visit } = useLocation();
+  const { pathname, search, hash, state: visit } = useLocation();
   const source = useContext(FrameSourceContext);
+  const projectsEntry = useContext(ProjectsEntryContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED_MEDIA);
@@ -708,6 +713,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-navigation.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
+  // 「チーム」の中にあったプロジェクトの前の URL。R9 と同じ path なので、ルートを開いた後に移す
+  const moved = movedProjectsPath(pathname, search);
+  if (moved !== null) return <Navigate to={`${moved}${hash}`} replace state={visit} />;
   // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
   const screenOf = (shown: Shown, kept: boolean) => {
     const Body = SCREENS[shown.route.id as Exclude<RouteId, "R1">];
@@ -728,7 +736,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   };
   // 会話のペインで見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
-  const currentOf = (ids: SessionIds) => currentPlaceOf(feed.rows, ids);
+  const currentOf = (ids: SessionIds) => currentPlaceIn(feed, ids);
+  // 元の PC の会話の URL は、別の PC で再開した先の会話へ移す
+  const given = openConversationOf(route.id, params);
+  const current = given === null ? null : currentOf(given);
   // 会話のペインで見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
   // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない。
@@ -754,7 +765,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
       team={settingsTeam}
-      projects={source.projects}
+      projects={projectsEntry}
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
       focusSettings={paneled && panels.settings !== null ? () => panels.onFocus("settings") : null}
@@ -762,7 +773,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     />
   );
   return (
-    <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
+    <SettingsPlaceContext value={{ attention, teamId: settingsTeam, projects: projectsEntry, header }}>
     <NewSessionWriterContext value={writer}>
     <AnsweredContext value={answered}>
     <TalkRequestContext value={paneled ? talkRequest : null}>
@@ -817,7 +828,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
-        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
         linksKnown: feed.kind !== "loading",
         hasDraft: (ids) => hasKeptDraft(window.sessionStorage, selfIdOf(state), conversationKey(ids)),
@@ -842,6 +853,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     </AppFrame>
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
     <ToastStack />
+    {current === null || current.machine_id === given?.machine_id ? null : <Navigate to={`${sessionPath(current)}${search}`} replace state={visit} />}
     </TalkRequestContext>
     </AnsweredContext>
     </NewSessionWriterContext>
@@ -935,6 +947,8 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     () => router.state.location.key,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
+  const [projectsClient] = useState(() => routeClientOf("R27", deps.sender(state.api)));
+  const projectsEntry = useProjectsEntry(projectsClient, frameSource.teams, frameSource.projects, online);
   const [clock] = useState(() => deps.clock ?? createClock());
   const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const allowed = useAllowedDomains(linkClient, routeId === "R1", online, clock);
@@ -997,8 +1011,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
       <DeviceOpeningContext value={deviceOpening}>
         <DeviceProblemContext value={deviceProblem}>
         <FrameSourceContext value={frameSource}>
+        <ProjectsEntryContext value={projectsEntry}>
           <LinkContext value={linkLogin}>
-            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} onFeed={setFeed} />}
+            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
@@ -1029,6 +1044,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
               </SetupContext>
             </SessionFeedContext>
           </LinkContext>
+        </ProjectsEntryContext>
         </FrameSourceContext>
         </DeviceProblemContext>
       </DeviceOpeningContext>

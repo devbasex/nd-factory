@@ -165,3 +165,30 @@ test("フォーカスした要素を、トーストの下に隠さない", async
   await expect.poll(() => overlaps(stack(page), under)).toBe(false);
   expect((await boxOf(stack(page))).y).toBeGreaterThanOrEqual(0);
 });
+
+test("2 台の PC が同じバージョンへ更新している間は 1 つのトーストで、両方の名前と段階が読め、全部終わると「更新しました」に替わって消える", async ({ page }) => {
+  const OTHER = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+  const world = worldOf({ runtime_update: updateOf("fetching") });
+  const other = machineRow({ machine_id: OTHER, name: "beta-pc", runtime_update: updateOf("restarting") });
+  world.others.push(sessionRow({ machine_id: OTHER, session_id: "organizer-2", name: "beta-organizer" }));
+  world.replies["machines.list"] = () => listOf([world.machine, other]);
+  await serveLocal(page, world);
+  await signIn(page, urlOf());
+  await expect(toast(page, "update")).toContainText("0.5.0 を取得しています", { timeout: 15_000 });
+  // 読み込み直さずに、もう 1 台の会話へ移る
+  await page.evaluate((to) => {
+    history.pushState(null, "", to);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, `/m/${OTHER}/c/dev-0/sessions/organizer-2`);
+  const group = toast(page, "update:0.5.0");
+  await expect(group).toContainText("PC 2 台を更新しています");
+  await expect(stack(page).locator("[data-message]")).toHaveCount(1);
+  await expect(more(page)).toHaveCount(0);
+  for (const line of ["acme-pc: 0.5.0 を取得しています", "beta-pc: 0.5.0 で起動し直して、再接続しています"]) await expect(group.getByText(line)).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => smallTargets(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  world.machine["runtime_update"] = updateOf("succeeded");
+  other["runtime_update"] = updateOf("succeeded");
+  await expect(group).toContainText("PC 2 台を更新しました", { timeout: 15_000 });
+  await expect(stack(page)).toHaveCount(0, { timeout: 15_000 });
+});

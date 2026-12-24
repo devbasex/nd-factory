@@ -2,6 +2,7 @@ import { currentConversationOf, STOPPED_CONTAINER_STATES } from "@nd-factory/con
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type NamedSessionRow, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
 import { type Conversation, conversationWith, conversationsOf, withEarlier } from "./session-chain.ts";
+import { joinMoved } from "./session-move-chain.ts";
 import { isStale } from "./session-status.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
@@ -132,6 +133,8 @@ export type ListSource = {
   containers?: readonly ContainerRow[];
   // キューに実行中の Issue があるセッションの鍵（containerKey）
   queueRunning?: ReadonlySet<string>;
+  // 別の PC で再開したセッションの会話を、元の PC の会話とつなぐか
+  followsMoves?: boolean;
   now: number;
 };
 
@@ -139,10 +142,11 @@ export type ListSource = {
 export const containerKey = (c: { readonly machine_id: string; readonly session_id: string }): string => `${c.machine_id}/${c.session_id}`;
 
 /** 一覧の行。中継が切り替えた会話は 1 行にまとめる。状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べる */
-export function listSessions({ machines, sessions, names = new Map(), branches = new Map(), teamOf = () => null, containers = [], queueRunning = new Set(), now }: ListSource): readonly ListedSession[] {
+export function listSessions({ machines, sessions, names = new Map(), branches = new Map(), teamOf = () => null, containers = [], queueRunning = new Set(), followsMoves = false, now }: ListSource): readonly ListedSession[] {
   const byId = new Map(machines.map((machine) => [machine.machine_id, machine]));
   // サブエージェントの会話は行にしない（R17 の本体の会話の中に出す。決定 20）
-  const rows = conversationsOf(sessions).flatMap(({ row: current, earlier, expired }): ListedSession[] => {
+  const talks = conversationsOf(sessions);
+  const rows = (followsMoves ? joinMoved(talks, containers) : talks).flatMap(({ row: current, earlier, expired }): ListedSession[] => {
     const row = withEarlier(current, earlier);
     const machine = byId.get(row.machine_id);
     if (machine === undefined) return [];

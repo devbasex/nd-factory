@@ -1,24 +1,34 @@
 import { createContext, useLayoutEffect, useRef, useState } from "react";
-import type { HostedKindId } from "../../ui/panels.ts";
+import type { DockPanelId, HostedKindId } from "../../ui/panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 
 // パネルの中身の描き先（docs/nd-factory/detail/panel-layout.md の「入れた版と境目のキーボード」）。中身は React の portal でこの要素へ描き、
 // 描き先の要素だけを枠か Dockview のパネルへ付け替える。幅を跨いで並べ方が替わっても、中身の部品を作り直さない（会話の状態とフォーカスを保つ）
 
 // チャットのタブと文書のパネルは、パネルの中に直に描くので描き先を持たない（screens/frame/panel-layout.tsx の ChatSlot・DocumentSlot）
-export type PanelHosts = Readonly<Record<HostedKindId, HTMLElement>>;
+export type PanelHosts = Readonly<Record<HostedKindId, HTMLElement>> & {
+  // 会話の横のパネルの描き先。エディターはパネルごとに、初めて求めたときに作る
+  dock: (id: DockPanelId) => HTMLElement;
+};
 
 /** パネルの種類ごとの描き先。枠が 1 度だけ作る */
 export function usePanelHosts(): PanelHosts {
   const [hosts] = useState(() => {
-    const hostOf = (kind: HostedKindId) => {
+    const hostOf = (kind: HostedKindId | "editor") => {
       const host = document.createElement("div");
       // 描き先は並べ方に箱を足さない（ui/ui.css の .nd-slot）
       host.className = "nd-slot";
       host.dataset["panelHost"] = kind;
       return host;
     };
-    return { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), editor: hostOf("editor"), settings: hostOf("settings") };
+    const editors = new Map<DockPanelId, HTMLElement>();
+    const editorOf = (id: DockPanelId) => {
+      const host = editors.get(id) ?? hostOf("editor");
+      editors.set(id, host);
+      return host;
+    };
+    const fixed = { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), settings: hostOf("settings") };
+    return { ...fixed, dock: (id: DockPanelId) => (id === "progress" || id === "waiting" ? fixed[id] : editorOf(id)) };
   });
   return hosts;
 }

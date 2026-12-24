@@ -99,16 +99,18 @@ describe("候補", () => {
   });
 
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
-    const items = ["name", "members", "github", "projects", "secrets", "audit"];
+    const items = ["name", "members", "github", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
-    expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
+    // プロジェクトの一覧・設定・作成は、前の URL を経ずに R27 と R28 を直に開く（#2322）
+    expect(ids(all(), "setting:/projects").map((id) => toOf(id))).toEqual(["/projects?team=team_a", "/projects?team=team_b"]);
+    expect(ids(all(), "setting:/p/").map((id) => toOf(id))).toEqual(["/p/prj_a/settings"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
     expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
     expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:past-sessions"]);
-    expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
-    // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
+    expect(toOf("action:create-project/team_a")).toBe("/projects?team=team_a&new=1");
+    // やめたルート（R10〜R13）と、URL の # の節へは移さない
     const targets = ids(all(), "setting:").map((id) => toOf(id));
-    expect(targets.filter((to) => /\/settings$|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
+    expect(targets.filter((to) => /item=projects|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
   });
 
   it("会話は、URL の後ろの値を残して開く", () => {

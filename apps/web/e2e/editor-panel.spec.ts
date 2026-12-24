@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { materialPanel, showChat } from "./support/panel.ts";
+import { layoutTab, materialPanel, showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // メインペインと広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
@@ -19,6 +19,11 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e682";
 const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
 const RELAY_URL = "wss://relay.example.com/acme-test-ws";
+// もう 1 つのセッション。エディターの中継も作業場所も別にする
+const OTHER_SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e683";
+const OTHER = { container_id: OTHER_SES, session_id: "claude-2" };
+const OTHER_SESSION = `/m/${MACHINE}/c/${OTHER_SES}/sessions/claude-2`;
+const OTHER_RELAY_URL = "wss://relay.example.com/acme-other-ws";
 const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 const EDITOR_ID = "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82";
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
@@ -42,46 +47,55 @@ const asked = JSON.stringify({
 
 const PROJECTS = (sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!;
 // コンテナのプロジェクトは、枠が読むプロジェクトの一覧にあるもの（無いプロジェクトのコンテナは、チームで絞ると外れる）
-const containerOf = (state: string) => ({
-  machine_id: MACHINE, session_id: SES, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state, step: null, problem: null,
+const containerOf = (state: string, session_id = SES) => ({
+  machine_id: MACHINE, session_id, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state, step: null, problem: null,
   unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
 });
 
 // 作り物の作業場所。42 行目に並び順の行がある
 const LIST = Array.from({ length: 60 }, (_, i) => (i === 0 ? "export function sortInvoices(rows: Invoice[]) {" : i === 41 ? '  return rows.sort(byNewest); // "newest"' : `  // line ${i + 1}`)).join("\n");
 const FILES = { "src/invoice/list.ts": LIST, "src/env.ts": Array.from({ length: 20 }, (_, i) => `export const VALUE_${i + 1} = ${i + 1};`).join("\n"), "docs/design.md": "# 設計\n\n本文" };
+const OTHER_LIST = Array.from({ length: 20 }, (_, i) => `  // other line ${i + 1}`).join("\n");
 const LINE_42 = '  return rows.sort(byNewest); // "newest"';
 
 type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string };
 
-async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace }> {
+// もう 1 つの会話には、同じファイルの別の行を指す質問を置く
+const otherAsked = asked.replaceAll("list.ts:42", "list.ts:7").replace("a-1", "b-1");
+
+async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace; otherFiles: FakeWorkspace }> {
   const world = newWorld({
     session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }),
+    others: [sessionRow({ ...OTHER, name: "beta-organizer", place: { name: "dev" }, open_questions: [QUESTION], state: { kind: "waiting", at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } })],
     machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
     replies: {
-      "session_containers.list": listOf([containerOf(containerState)]),
+      "session_containers.list": listOf([containerOf(containerState), containerOf("running", OTHER_SES)]),
       "projects.list": PROJECTS,
       "approvals.list": listOf([rowOf(ASK), rowOf(DESIGN)]),
       "approvals.get": (item: Row) => ({ ok: true, item: item["approval_id"] === ASK["approval_id"] ? ASK : DESIGN }),
       "local_inputs.list": listOf([]),
       "session_queues.list": listOf([]),
-      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
+      "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: item["session_id"] === OTHER_SES ? OTHER_RELAY_URL : RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
       "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
       "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },
     },
   });
   pushLines(world, [asked]);
+  const other = newWorld();
+  pushLines(other, [otherAsked]);
+  world.chunksOf[OTHER.session_id] = other.chunks;
   // 枠の一覧が読むほかの操作（チーム・リポジトリなど）は、契約の見本を返す
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
   const files = await serveEditorRelay(page, RELAY_URL, FILES);
+  const otherFiles = await serveEditorRelay(page, OTHER_RELAY_URL, { "src/invoice/list.ts": OTHER_LIST });
   await signIn(page, path);
   // 資料の URL では、会話は同じペインの資料のタブの後ろに隠れている
-  if (path !== SESSION) return { world, files };
+  if (path !== SESSION) return { world, files, otherFiles };
   await expect(page.locator(".nd-question-card")).toContainText("src/invoice/list.ts:42");
   // セッションのコンテナを読んで、エディターを開けると決まるまで待つ（見出しのボタンはスマートフォンの幅では出さない）
   if (page.viewportSize()!.width >= 640) await expect(editorButton(page)).toBeVisible();
-  return { world, files };
+  return { world, files, otherFiles };
 }
 
 const editorButton = (page: Page) => page.locator('button[data-part="editor-open"]');
@@ -115,6 +129,24 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
   await code(page).click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(text);
+}
+
+/** その種類の、そのセッションを指すタブ。エディターの id はコンテナ、会話の id はその会話まで持つ */
+const tabOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
+/** そのタブのあるペイン */
+const paneOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
+
+/** セッションの一覧から、もう 1 つのセッションの会話を開く */
+async function openOther(page: Page): Promise<void> {
+  await page.locator(`.nd-sessions [data-local-session="${OTHER.session_id}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`${OTHER_SESSION}$`));
+  await expect(page.locator(".nd-question-card")).toContainText("src/invoice/list.ts:7");
+}
+
+/** そのセッションのエディターを 1 度だけ開き、閉じず、中継へつなぎ直していない */
+function expectSameLink(world: LocalWorld, files: FakeWorkspace, session: string): void {
+  const sessionsOf = (name: string) => world.calls.filter((call) => call.name === name && call.item["session_id"] === session).length;
+  expect([sessionsOf("session_editors.open"), sessionsOf("session_editors.close"), files.connections()]).toEqual([1, 0, 1]);
 }
 
 /** 開くファイルと行・接続チケットが、ページの URL と、どの枠の URL にも入っていない */
@@ -216,6 +248,96 @@ test.describe("4 つのペインを並べる幅", () => {
     await expect(panel(page)).toBeVisible();
     await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
     expect(Math.round((await pane("editor").boundingBox())!.x)).toBe(Math.round(sub.x));
+  });
+
+  test("?panel=editor&wide=1 の URL を直に開くと、エディターのペインを最大化して開く。会話が隠れていても、作業中になったことが届く。「戻す」で並べた形になる", async ({ page }) => {
+    const { world, files } = await open(page, { path: `${SESSION}?panel=editor&wide=1` });
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(/\?panel=editor&wide=1$/);
+    await expect(page.locator(".nd-sessions")).not.toBeInViewport();
+    const [box, wide] = [(await page.locator(".nd-panels").boundingBox())!, (await panel(page).boundingBox())!];
+    expect([Math.round(wide.x), Math.round(wide.width)]).toEqual([Math.round(box.x), Math.round(box.width)]);
+    await expect(page.locator(".nd-local-main")).toBeHidden();
+    await expect(panel(page).locator('[data-part="editor-empty"]')).toBeVisible();
+    await expect(panel(page).locator('[data-part="editor-readonly"]')).toHaveCount(0);
+    world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
+    await expect(panel(page).locator('[data-part="editor-readonly"]')).toBeVisible();
+    await panel(page).getByRole("button", { name: "戻す" }).click();
+    await expect(page).toHaveURL(/\?panel=editor$/);
+    await expect(page.locator(".nd-sessions")).toBeInViewport();
+    expectSameLink(world, files, SES);
+  });
+
+  test("会話の「エディター」で、そのセッションの名前を添えたエディターがメインペインに開く。2 つのセッションのエディターを同時に開け、それぞれ開いたセッションのファイルを読み書きする", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { world, files, otherFiles } = await open(page);
+    await editorButton(page).click();
+    await expect(tabOf(page, "editor", SES)).toHaveClass(/dv-active-tab/);
+    await expect(paneOf(page, "editor", SES).locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    await expect(tabOf(page, "editor", SES)).toContainText("エディター: ");
+    await showChat(page);
+    await openList(page);
+
+    // もう 1 つのエディターを開き、サブペインへ動かして、2 つを並べる
+    await openOther(page);
+    await expect(editorButton(page)).toHaveAttribute("aria-pressed", "false");
+    await editorButton(page).click();
+    await expect(tabOf(page, "editor", OTHER_SES)).toHaveText("エディター: beta-organizer");
+    await expect(layoutTab(page, "editor")).toHaveCount(2);
+    await tabOf(page, "chat", OTHER_SES).click();
+    await page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:7" }).click();
+    await paneOf(page, "editor", OTHER_SES).locator(".nd-layout-menu > .nd-menu-button").click();
+    await page.locator('[data-control="move-to-sub"]').click();
+    await tabOf(page, "editor", SES).click();
+    await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=editor$`));
+    await expect(panel(page)).toHaveCount(2);
+    const [mine, others] = [paneOf(page, "editor", SES), paneOf(page, "editor", OTHER_SES)];
+    await expect(mine.locator(".cm-content")).toContainText(LINE_42);
+    await expect(others.locator(".cm-activeLine")).toHaveText("  // other line 7");
+
+    // 片方を保存しても、もう片方のセッションには書かない
+    await others.locator(".cm-content").click();
+    await expect(page).toHaveURL(new RegExp(`${OTHER_SESSION}\\?panel=editor$`));
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("// 追記");
+    await page.keyboard.press("Control+s");
+    await expect(others.locator('[data-part="editor-state"]')).toHaveText("保存済み");
+    expect(otherFiles.files.get("src/invoice/list.ts")).toBe(`${OTHER_LIST}// 追記`);
+    expect(writes(files)).toEqual([]);
+    expectSameLink(world, files, SES);
+    expectSameLink(world, otherFiles, OTHER_SES);
+
+    // 片方を閉じるとその会話へ移り、もう片方は残る
+    await tabOf(page, "editor", OTHER_SES).locator(".dv-default-tab-action").click();
+    await expect(tabOf(page, "editor", OTHER_SES)).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${OTHER_SESSION}$`));
+    await tabOf(page, "editor", SES).click();
+    await expect(mine.locator(".cm-content")).toContainText(LINE_42);
+    expectSameLink(world, files, SES);
+  });
+
+  test("別のタブと別のセッションの会話へ移って戻っても、サブペインへ動かしても、書きかけを保ち、接続を張り直さない", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { world, files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, "// 書きかけ");
+    await showChat(page);
+    await expect(panel(page)).toBeHidden();
+    // 会話には何も打っていない。エディターを開いた会話は、次に開いた会話と入れ替わらない
+    await openOther(page);
+    await expect(tabOf(page, "chat", SES)).toHaveCount(1);
+    await tabOf(page, "editor", SES).click();
+    await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=editor$`));
+    await expect(code(page)).toContainText("// 書きかけ");
+    await paneOf(page, "editor", SES).locator(".nd-layout-menu > .nd-menu-button").click();
+    await page.locator('[data-control="move-to-sub"]').click();
+    await expect(paneOf(page, "editor", SES).locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    await expect(code(page)).toContainText("// 書きかけ");
+    // 今の接続で、そのまま保存できる
+    await save(page);
+    await expect(stateText(page)).toHaveText("保存済み");
+    expect(writes(files)).toHaveLength(1);
+    expectSameLink(world, files, SES);
   });
 
   test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない。セッションの一覧を読み直しても、中継へつなぎ直さない", async ({ page }) => {

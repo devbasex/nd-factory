@@ -80,6 +80,20 @@ describe("システムメッセージの口", () => {
     expect(kinds(store)).toEqual([]);
   });
 
+  it("まとめを出し終えたら、まとめに入る出どころのメッセージを単独では出さず、まとめが無くなってからの出来事は出す", () => {
+    const store = createSystemMessages(oneStorage());
+    const group: SystemMessage = { ...done, scope: "group", kind: "v1", mark: "v1" };
+    const own = { ...done, group: "group/v1" };
+    store.sync(["pc-1", "group"], [group, { ...own, quiet: true }]);
+    expect(kinds(store)).toEqual(["group/v1"]);
+    store.close("group/v1");
+    store.sync(["pc-1", "group"], [{ ...group, quiet: true }, own]);
+    expect(kinds(store)).toEqual([]);
+    store.sync(["pc-1", "group"], []);
+    store.sync(["pc-1", "group"], [{ ...group, quiet: true }, own]);
+    expect(kinds(store)).toEqual(["pc-1/update"]);
+  });
+
   it("渡した出どころのほかのメッセージは変えない", () => {
     const store = createSystemMessages(oneStorage());
     store.sync(["pc-1", "pc-2"], [docker, { ...docker, scope: "pc-2" }]);

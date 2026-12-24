@@ -36,6 +36,7 @@
       "reset": "Reset to the initial layout",
       "resize": "Panel border",
       "waiting": "Inquiries",
+      "editorOf": "Editor: {{name}}",
       "workspace": "Workspace",
       "search": "Search",
       "progress": {
@@ -80,6 +81,7 @@
       "notifications": "Notifications",
       "machines": "Machines",
       "ndf": "NDF settings",
+      "projects": "Projects",
       "team": "Team",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"

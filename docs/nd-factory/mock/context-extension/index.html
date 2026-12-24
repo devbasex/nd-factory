@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>会話の量の上限の延長のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../session-pause/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --danger: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, p, ul { margin: 0 }
+h1 { font-size: 15px }
+button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+button:disabled { opacity: .6; cursor: default }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select, .tools button { min-height: 30px; padding: 0 8px; color: var(--ink); font-size: 12px }
+.tools button { border-style: dashed }
+/* 端末の枠。トーストはこの中の決まった場所に出す */
+main { position: relative; display: flex; flex-direction: column; height: 640px; margin: 0 auto; background: var(--bg); overflow: hidden }
+main[data-view=phone] { max-width: 390px }
+main[data-view=pc] { max-width: 1280px }
+.head { display: flex; align-items: center; min-height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line) }
+.talk { flex: 1; display: grid; align-content: end; gap: 8px; padding: 16px; overflow: hidden }
+.msg { max-width: 640px; padding: 8px 12px; border-radius: 10px; background: var(--side) }
+.input { display: flex; gap: 8px; align-items: flex-end; padding: 8px 16px 12px; border-top: 1px solid var(--line) }
+.input textarea { flex: 1; cursor: text }
+.toasts { position: absolute; z-index: 1; display: grid; gap: 8px; width: min(384px, 100% - 24px) }
+main[data-view=pc] .toasts { right: 12px; bottom: 84px }
+main[data-view=phone] .toasts { right: 12px; top: 56px }
+.toasts > ul { display: grid; gap: 8px; padding: 0; list-style: none }
+.toast { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--mute); border-radius: 8px; background: var(--bg); box-shadow: 0 4px 16px #0002 }
+.toast[data-style=action] { border-left-color: var(--danger) }
+.body { flex: 1; display: grid; gap: 4px }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.left { color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums }
+.error { color: var(--danger) }
+.close { min-width: 44px; padding: 0; border: 0; background: none }
+.toast a { display: inline-flex; align-items: center; min-height: 44px; color: var(--pri) }
+.more { justify-self: end }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="waiting">1 答えを待つ</option><option value="extended">2 延長した</option><option value="declined">3 延長しない</option><option value="late">4 期限の後に押した</option><option value="failed">5 送れなかった</option><option value="several">6 ほかの知らせと重なる</option><option value="none">7 出さない（期限・ほかの端末・前の版）</option></select></label>
+<label>幅 <select id="view"><option value="auto">ブラウザーの幅</option><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+<label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+<button id="soon">（モック）残り 3 秒にする</button><button id="other">（モック）ほかの端末で答える</button></div>
+<main id="main"><div class="head"><h1>S4 acme/web</h1></div>
+<div class="talk"><p class="msg" id="msg"></p></div>
+<div class="input"><textarea id="text" rows="1"></textarea><button id="send"></button></div>
+<div id="toasts"></div></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const TEXT = {
+  ja: {
+    title: "S4 acme/web", ask: "会話の量が上限に近づきました。10 万トークン延長しますか？", left: (t) => `残り ${t}。過ぎると、引継ぎをして再起動します`,
+    yes: "延長する", no: "延長しない", open: "会話を開く", close: "閉じる", sendingYes: "延長しています…", sendingNo: "再起動の用意をしています…",
+    extended: "10 万トークン延長しました。会話はこのまま続きます", declined: "引継ぎと再起動を始めました", late: "もう再起動を始めました。延長していません",
+    failed: "送れませんでした。もう一度押してください", region: "システムメッセージ", more: (n) => `ほか ${n} 件`, fold: "たたむ",
+    otherTitle: "手元の PC", other: "Docker が動いていません。Docker を起動してください", msg: "#128 の build を進めています。テストを流しています…", input: "指示を書く", send: "送る",
+  },
+  en: {
+    title: "S4 acme/web", ask: "This conversation is close to its limit. Extend it by 100,000 tokens?", left: (t) => `${t} left. After that, it hands over and restarts`,
+    yes: "Extend", no: "Don't extend", open: "Open conversation", close: "Close", sendingYes: "Extending…", sendingNo: "Preparing to restart…",
+    extended: "Extended by 100,000 tokens. The conversation continues", declined: "Handover and restart have started", late: "The restart has already started. Not extended",
+    failed: "Couldn't send. Press again", region: "System messages", more: (n) => `${n} more`, fold: "Show less",
+    otherTitle: "My PC", other: "Docker isn't running. Start Docker", msg: "Working on the build for #128. Running tests…", input: "Write an instruction", send: "Send",
+  },
+};
+const WAIT_MS = 180_000;
+const NOTICE_MS = 8_000;
+// S: until は NDF の決めた期限。phase は出しているもの（none・waiting・sending・extended・declined・late）。failNext は次の送信を失敗させ、lateNext は期限の後に届いたことにする
+const S = {};
+let timer;
+const t = () => TEXT[$("lang").value];
+const leftSeconds = () => Math.max(0, Math.ceil((S.until - Date.now()) / 1000));
+const clock = () => `${Math.floor(leftSeconds() / 60)}:${String(leftSeconds() % 60).padStart(2, "0")}`;
+
+function reset() {
+  clearTimeout(timer);
+  const scene = $("scene").value;
+  Object.assign(S, { until: Date.now() + WAIT_MS, phase: ["extended", "declined", "none"].includes(scene) ? scene : "waiting", error: false, failNext: scene === "failed", lateNext: scene === "late", other: scene === "several", open: false, answer: "" });
+}
+/** 結果を出し、対処の要らない知らせとして 8 秒で消す */
+function settle(phase) { S.phase = phase; draw(); timer = setTimeout(() => { S.phase = "none"; draw(); }, NOTICE_MS); }
+function press(answer) {
+  S.answer = answer; S.error = false; S.phase = "sending"; draw();
+  timer = setTimeout(() => {
+    if (S.failNext) { S.failNext = false; S.error = true; S.phase = "waiting"; draw(); return; }
+    settle(S.lateNext ? "late" : answer);
+  }, 600);
+}
+
+const closeButton = (what) => `<button class="close" aria-label="${t().close}" data-close="${what}">✕</button>`;
+function asking() {
+  const sending = S.phase === "sending";
+  return `<li class="toast" data-style="action" data-ask><div class="body"><div role="alert"><strong>${t().title}</strong><p>${t().ask}</p></div>
+    <p class="left" role="timer" data-left>${t().left(clock())}</p>${S.error ? `<p class="error" role="alert">${t().failed}</p>` : ""}
+    ${sending ? `<p role="status" data-sending>${S.answer === "extended" ? t().sendingYes : t().sendingNo}</p>` : ""}
+    <div class="acts"><button class="pri" data-answer="extended" ${sending ? "disabled" : ""}>${t().yes}</button><button data-answer="declined" ${sending ? "disabled" : ""}>${t().no}</button><a href="#main">${t().open}</a></div></div>${closeButton("ask")}</li>`;
+}
+const result = () => `<li class="toast" data-style="notice" data-result="${S.phase}"><div class="body"><div role="status"><strong>${t().title}</strong><p>${t()[S.phase]}</p></div></div>${closeButton("ask")}</li>`;
+const other = () => `<li class="toast" data-style="action" data-other><div class="body"><div role="alert"><strong>${t().otherTitle}</strong><p>${t().other}</p></div></div>${closeButton("other")}</li>`;
+
+const phone = () => $("view").value === "phone" || ($("view").value === "auto" && innerWidth < 640);
+function draw() {
+  const inside = $("toasts").contains(document.activeElement);
+  document.documentElement.dataset.color = $("color").value;
+  document.documentElement.lang = $("lang").value;
+  $("main").dataset.view = phone() ? "phone" : "pc";
+  $("msg").textContent = t().msg; $("text").setAttribute("aria-label", t().input); $("send").textContent = t().send;
+  // 期限のある問いを、ほかの知らせより先に出す
+  const rows = [...(S.phase === "none" ? [] : [S.phase === "waiting" || S.phase === "sending" ? asking() : result()]), ...(S.other ? [other()] : [])];
+  const limit = phone() ? 1 : 3;
+  const more = rows.length - limit;
+  $("toasts").innerHTML = rows.length === 0 ? "" : `<section class="toasts" aria-label="${t().region}"><ul>${(S.open ? rows : rows.slice(0, limit)).join("")}</ul>
+    ${more > 0 ? `<button class="more" aria-expanded="${S.open}">${S.open ? t().fold : t().more(more)}</button>` : ""}</section>`;
+  for (const el of $("toasts").querySelectorAll("[data-answer]")) el.onclick = () => press(el.dataset.answer);
+  for (const el of $("toasts").querySelectorAll("[data-close]")) el.onclick = () => close(el.dataset.close);
+  for (const el of $("toasts").querySelectorAll(".toast")) el.onkeydown = (event) => { if (event.key === "Escape") close("ask" in el.dataset || "result" in el.dataset ? "ask" : "other"); };
+  const more1 = $("toasts").querySelector(".more");
+  if (more1 !== null) more1.onclick = () => { S.open = !S.open; draw(); };
+  // フォーカスのあったトーストが描き替わったら、次の「閉じる」へ、無ければ入力欄へ戻す
+  if (inside) ($("toasts").querySelector("[data-close]") ?? $("text")).focus();
+}
+/** 閉じるのは答えではない。この端末で出さないだけで、期限が来れば再起動する */
+function close(what) { if (what === "other") S.other = false; else { clearTimeout(timer); S.phase = "none"; } draw(); }
+
+setInterval(() => {
+  if (S.phase !== "waiting") return;
+  if (leftSeconds() === 0) { S.phase = "none"; draw(); return; }
+  $("toasts").querySelector("[data-left]").textContent = t().left(clock());
+}, 250);
+for (const id of ["scene", "view", "color", "lang"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => { if (id === "scene") reset(); draw(); };
+}
+$("soon").onclick = () => { S.until = Date.now() + 3_000; draw(); };
+$("other").onclick = () => { clearTimeout(timer); S.phase = "none"; draw(); };
+addEventListener("resize", draw);
+reset();
+draw();
+</script>
+</body>
+</html>

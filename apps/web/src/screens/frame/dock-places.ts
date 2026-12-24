@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType } from "react-router";
 import { routePath } from "../../routes/route-table.ts";
-import { DOCK_KINDS, type DockKind } from "../../ui/panels.ts";
+import { type DockPanelId, type EditorPanelId, editorPanelId, type SessionIds } from "../../ui/panels.ts";
 import { PROGRESS_CLOSED_KEY } from "../local/progress-pane.ts";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { type PanelKind, panelOf, withPanel } from "../local/side-panel.tsx";
@@ -11,35 +11,65 @@ import { approvalKey, waitingPath } from "./bell-items.ts";
 // 会話の横のパネル（進捗・問い合わせ・エディター）が、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の
 // 「進捗と問い合わせのパネル」）。URL はフォーカスのあるパネルだけを指すので、ほかのパネルの場所をここで覚える
 
-/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル */
-const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, DockKind>;
+/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターは、セッションのコンテナごとのパネルに出す */
+const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "waiting" | "editor">;
 
 /** 会話のページ（R17）のパスか */
-export const isSessionPath = (pathname: string): boolean => matchPath(routePath("R17"), pathname) !== null;
+export const isSessionPath = (pathname: string): boolean => idsOfPath(pathname) !== null;
+
+/** 会話のページ（R17）のパスが指す会話。ほかのパスでは null */
+export function idsOfPath(pathname: string): SessionIds | null {
+  const params = matchPath(routePath("R17"), pathname)?.params;
+  return params === undefined ? null : { machine_id: params["machineId"]!, container_id: params["containerId"]!, session_id: params["sessionId"]! };
+}
 
 /** 行の指定の無い「承認待ち・問い合わせ」（R16）か。640 px 以上では、問い合わせのパネルでなくサイドバーの一覧で開く */
 export const isWaitingList = ({ pathname, search }: Pick<Place, "pathname" | "search">): boolean => matchPath(routePath("R16"), pathname) !== null && !new URLSearchParams(search).has("item");
 
 /** URL が指すパネル。会話そのものと、承認待ちの一覧と、ほかのページ（設定など）では null */
-function dockKindOf({ pathname, search }: Pick<Place, "pathname" | "search">): DockKind | null {
+function dockPanelOf({ pathname, search }: Pick<Place, "pathname" | "search">): DockPanelId | null {
   if (isWaitingList({ pathname, search })) return null;
   if (matchPath(routePath("R16"), pathname) !== null || matchPath(routePath("R6"), pathname) !== null) return "waiting";
-  const kind = isSessionPath(pathname) ? panelOf(search) : null;
-  return kind === null ? null : DOCK_OF[kind];
+  const ids = idsOfPath(pathname);
+  const kind = ids === null ? null : panelOf(search);
+  if (ids === null || kind === null) return null;
+  const dock = DOCK_OF[kind];
+  return dock === "editor" ? editorPanelId(ids) : dock;
 }
 
 /** 横のパネルが出している場所。@internal テストが場所を作るのに使う */
-export type DockPlaces = Readonly<Record<DockKind, Place | null>> & {
+export type DockPlaces = {
+  readonly progress: Place | null;
+  readonly waiting: Place | null;
+  // 開いているエディターごとの、開いた会話の場所
+  readonly editors: Readonly<Record<EditorPanelId, Place>>;
   // 最後にフォーカスのあった会話のパス。進捗はこの会話に合わせる
   talk: string | null;
   // 進捗を、今の会話に合わせずに 1 つのセッションに固定しているか
   pinned: boolean;
   // URL が指すパネル
-  url: DockKind | null;
+  url: DockPanelId | null;
 };
 
 /** @internal */
-export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, waiting: null, editor: null };
+export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, waiting: null, editors: {} };
+
+/** そのパネルが出している場所。開いていなければ null */
+export const dockPlace = (places: DockPlaces, id: DockPanelId): Place | null => (id === "progress" || id === "waiting" ? places[id] : (places.editors[id] ?? null));
+
+/** 開いている横のパネルと、その場所 */
+export const openDocks = (places: DockPlaces): { id: DockPanelId; place: Place }[] =>
+  (["progress", "waiting", ...(Object.keys(places.editors) as EditorPanelId[])] as const).flatMap((id) => {
+    const place = dockPlace(places, id);
+    return place === null ? [] : [{ id, place }];
+  });
+
+/** そのパネルの場所を替える。null で閉じる */
+function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): DockPlaces {
+  if (id === "progress" || id === "waiting") return { ...places, [id]: place };
+  const { [id]: _closed, ...others } = places.editors;
+  return { ...places, editors: place === null ? others : { ...places.editors, [id]: place } };
+}
 
 /** 会話の資料の URL（R17 の ?panel=approval など）が指す、承認待ちの詳細の場所（R16 の ?item=）。資料のタブと根拠・通知は引き継ぐ。ほかの URL はそのまま返す */
 function detailPlace(at: Place): Place {
@@ -76,13 +106,13 @@ function keepsProgress(before: DockPlaces, { url, talk, pinned, progress }: Dock
  * 固定と違うセッションの進捗を開いたら、固定を外す。traveled は「戻る」「進む」で移ったかで、フォーカスの移動だった所へ戻るときも会話を開き直す @internal
  */
 export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPlaces {
-  const url = dockKindOf(at);
+  const url = dockPanelOf(at);
   const byFocus = !traveled && isByFocus(at);
   const pinned = places.pinned && (url !== "progress" || places.progress?.pathname === at.pathname);
   // 固定した進捗の中を進むときと、フォーカスが資料へ移っただけのときは、見ている会話を替えない
   const keepsTalk = places.talk !== null && (byFocus || (url === "progress" && pinned));
   const talk = isSessionPath(at.pathname) && !keepsTalk ? at.pathname : places.talk;
-  const next = { ...places, url, talk, pinned, ...(url === null ? {} : { [url]: url === "waiting" ? detailPlace(at) : at }) };
+  const next = { ...(url === null ? places : withDock(places, url, url === "waiting" ? detailPlace(at) : at)), url, talk, pinned };
   return keepsProgress(places, next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
@@ -98,15 +128,15 @@ export function sideListPlace(at: Place | null): Place {
   return listPlace((at === null ? null : matchPath(routePath("R6"), at.pathname)?.params["approvalId"]) ?? null);
 }
 
-/** 会話 pathname を閉じたか見つからない後の場所。その会話の資料は一覧の同じ行に替え、固定は外す。next は、代わりに見る会話 @internal */
+/** 会話 pathname を閉じたか見つからない後の場所。固定は外し、その会話のエディターは閉じる。next は、代わりに見る会話 @internal */
 export function withoutSession(places: DockPlaces, pathname: string, next: string | null): DockPlaces {
   const talk = places.talk === pathname ? next : places.talk;
-  const { progress, editor } = places;
+  const { progress, editors } = places;
   return {
     ...places,
     talk,
     ...(progress?.pathname === pathname ? { progress: following(talk), pinned: false } : {}),
-    ...(editor?.pathname === pathname ? { editor: null } : {}),
+    editors: Object.fromEntries(Object.entries(editors).filter(([, place]) => place.pathname !== pathname)),
   };
 }
 
@@ -114,16 +144,11 @@ export function withoutSession(places: DockPlaces, pathname: string, next: strin
 type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null };
 
 /** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */
-type CarriedFocus = { focus: DockKind | null };
+type CarriedFocus = { focus: DockPanelId | null };
 
 /** 引き継いだパネルの場所。中身の部品が作り直されて開いたときと同じに動くので、フォーカスのあったパネルだけがフォーカスを受けるようにする */
 function carriedPlaces(places: DockPlaces, { focus }: CarriedFocus): DockPlaces {
-  const next = { ...places };
-  for (const kind of DOCK_KINDS) {
-    const place = places[kind];
-    if (place !== null) next[kind] = { ...place, state: { ...(place.state as object | null), stay: kind !== focus, tab: false } };
-  }
-  return next;
+  return openDocks(places).reduce((next, { id, place }) => withDock(next, id, { ...place, state: { ...(place.state as object | null), stay: id !== focus, tab: false } }), places);
 }
 
 /** 覚えた配置で開いていたパネルを開き直す。URL が指すものを先にする。carried は、配置の形が替わり、前の形で開いていたパネルを引き継ぐときだけ渡す。引き継いだ進捗は、固定しているかも前の形のままにする。問い合わせは、どの行を出していたかを配置に覚えないので、空のまま開き直さない @internal */
@@ -146,7 +171,7 @@ export type DockPanels = {
   // 利用者が閉じていても、最後にフォーカスのあった会話の進捗を開く
   reopen: () => void;
   // パネルを閉じる。URL がそのパネルを指していれば、会話（無ければ一覧）へ移る
-  close: (kind: DockKind) => void;
+  close: (id: DockPanelId) => void;
   // 進捗を今のセッションに固定するか、固定を外して今の会話に合わせる
   togglePin: () => void;
   leave: (pathname: string, next: string | null) => void;
@@ -187,10 +212,10 @@ export function useDockPanels(enabled: boolean): DockPanels {
   const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
   const { talk, url, progress, waiting } = now;
   const close = useCallback(
-    (kind: DockKind) => {
-      setPlaces((p) => ({ ...p, [kind]: null, ...(kind === "progress" ? { pinned: false } : {}) }));
-      if (kind === "progress") setClosed(true);
-      if (url !== kind) return;
+    (id: DockPanelId) => {
+      setPlaces((p) => ({ ...withDock(p, id, null), ...(id === "progress" ? { pinned: false } : {}) }));
+      if (id === "progress") setClosed(true);
+      if (url !== id) return;
       if (talk === null) void navigate(routePath("R2"), { replace: true, state: { showList: true } });
       else void navigate(talk, { replace: true });
     },

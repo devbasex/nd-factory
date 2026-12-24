@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { machineSettingsPath, myWorkPath, routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, myWorkPath, projectsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
@@ -294,7 +294,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         )}
         {canCreate && !mission ? (
           <p>
-            <Link className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: createTeam })}?item=projects&new=1`} onClick={onClose}>
+            <Link className="nd-link-block" to={projectsPath(createTeam, true)} onClick={onClose}>
               {t("local.start.createProject")}
             </Link>
           </p>

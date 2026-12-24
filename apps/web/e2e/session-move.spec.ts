@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { serveEditorRelay } from "./support/editor-relay.ts";
-import { type LocalWorld, listOf, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
@@ -213,7 +213,7 @@ const LEFT = [
   { path: "web/old.jsonl", bytes: 1536, reason: "part_limit" as const },
 ];
 const arrive = (world: LocalWorld, carried: Row = {}) => become(world, container({ machine_id: OFFICE, state: "moved", moved_to: HOME, carry: undefined }), target({ state: "running", moved_from: OFFICE, carried: { created_at: COPIED_AT, omitted: 3, receiving: false, ...carried } }));
-async function openArrived(page: Page, { on = true, carried = {}, homeState = "online", locale = "ja" }: { on?: boolean; carried?: Row; homeState?: string; locale?: string } = {}): Promise<{ world: LocalWorld; sockets: string[] }> {
+async function openArrived(page: Page, { on = true, carried = {}, homeState = "online", locale = "ja", path = `/m/${HOME}/c/${SES}/sessions/claude-1`, prepare = () => {} }: { on?: boolean; carried?: Row; homeState?: string; locale?: string; path?: string; prepare?: (world: LocalWorld) => void } = {}): Promise<{ world: LocalWorld; sockets: string[] }> {
   if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
   const world = newWorld({ machine: home({ state: homeState }), session: sessionRow({ machine_id: HOME, container_id: SES, place: { name: "web" }, session_id: "claude-1" }) });
   world.replies = {
@@ -228,14 +228,16 @@ async function openArrived(page: Page, { on = true, carried = {}, homeState = "o
   };
   own(world, office(), home({ state: homeState }));
   arrive(world, carried);
+  prepare(world);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   const sockets: string[] = [];
   page.on("websocket", (socket) => sockets.push(socket.url()));
   // 後の分を受け取り終えるまでは、最初の分の 2 件だけを答える
   await serveEditorRelay(page, RELAY_URL, {}, () => ({ ok: true, omitted: (world.replies["session_containers.list"] as { items: Row[] }).items.some((row) => (row["carried"] as Row | undefined)?.["receiving"] === true) ? LEFT.slice(0, 2) : LEFT }));
-  await signIn(page, `/m/${HOME}/c/${SES}/sessions/claude-1`);
-  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  await signIn(page, path);
+  // 狭い幅でパネルを開いた URL では、パネルが会話を覆う
+  if (!path.includes("panel=")) await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
   return { world, sockets };
 }
 const arrivedNote = (page: Page) => notices(page).locator('[data-part="move-arrived"]');
@@ -305,6 +307,67 @@ test("英語でも、再開した後の知らせと理由を出す", async ({ pa
   await expect(note.locator('[data-part="move-receiving"]')).toHaveText("Receiving earlier conversation logs");
   await note.locator("summary").click();
   await expect(note.getByRole("listitem").first()).toContainText("Matched by .gitignore", { timeout: 10_000 });
+});
+
+// 元の PC で 4 つ、移した先で 2 つの発言を書いた会話。会話の ID と会話ログは同じで、移した先はコピーの続きから送る
+const HOME_TALK = `/m/${HOME}/c/${SES}/sessions/claude-1`;
+function talkOnBoth(world: LocalWorld): void {
+  const all = newWorld();
+  pushLines(all, [1, 2, 3, 4, 5, 6].map((n) => humanLine(n)));
+  world.chunksOf = { [`${OFFICE}/claude-1`]: all.chunks.slice(0, 4), [`${HOME}/claude-1`]: all.chunks.slice(4) };
+  // 左の一覧は、最近使った会話だけを並べる
+  const recent = new Date().toISOString();
+  world.session = { ...world.session, started_at: "2026-01-02T10:00:00.000Z", last_chunk_at: recent };
+  world.others = [sessionRow({ machine_id: OFFICE, container_id: SES, place: { name: "web" }, place_state: "stopped", session_id: "claude-1", last_chunk_at: recent, state: { kind: "ended", at: COPIED_AT } })];
+}
+const said = (page: Page) => page.locator('main .nd-chat-flow [data-kind="human"]');
+// 畳んだ「停止中」の中の行も数える
+const listed = (page: Page) => page.locator(".nd-sessions [data-local-session]");
+// スマートフォンの幅では、左の一覧をヘッダーの入口から開く
+const showList = async (page: Page) => (isPhone(page) ? await page.locator('[data-nav="list"]').click() : undefined);
+
+test("移した先の会話に、元の PC の会話が続けて出る", async ({ page }) => {
+  const { world } = await openArrived(page, { prepare: talkOnBoth });
+  await expect(said(page)).toHaveText([1, 2, 3, 4, 5, 6].map((n) => new RegExp(`発言 ${n}`)), { timeout: 15_000 });
+  await expect(page.locator("main .nd-chat-flow")).not.toContainText("保存の期限");
+  // 会話の本文は、それぞれの PC の行から読む
+  expect(new Set(world.calls.filter((c) => c.name === "local_messages.list").map((c) => c.item["machine_id"]))).toEqual(new Set([OFFICE, HOME]));
+  await expect(page).toHaveURL(new RegExp(`${HOME_TALK}$`));
+  expect(await fits(page)).toBe(true);
+});
+
+test("元の PC の URL を開くと、移した先の会話へ移る", async ({ page }) => {
+  await openArrived(page, { prepare: talkOnBoth, path: TALK });
+  await expect(page).toHaveURL(new RegExp(`${HOME_TALK}$`), { timeout: 15_000 });
+  await expect(said(page)).toHaveCount(6, { timeout: 15_000 });
+  await expect(page.locator('[data-part="move-done"]')).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 0) >= 1024) await expect(page.locator('[data-panel-host="chat"]')).toHaveCount(1);
+});
+
+test("元の PC の会話の保存の期限が過ぎていても、その URL から、開いていたパネルのまま移した先の会話へ移る", async ({ page }) => {
+  await openArrived(page, { path: `${TALK}?panel=queue` });
+  await expect(page).toHaveURL(new RegExp(`${HOME_TALK}\\?panel=queue$`), { timeout: 15_000 });
+  await expect(page.getByRole("tabpanel", { name: "進捗" })).toBeVisible();
+  // 会話のタブの名前も、移した先の会話のものにする
+  if (!isPhone(page)) await expect(page.getByRole("tab", { name: "acme-organizer" })).toBeVisible();
+});
+
+test("左の一覧は、移した先の PC の 1 行だけになる", async ({ page }) => {
+  await openArrived(page, { prepare: talkOnBoth });
+  await expect(said(page)).toHaveCount(6, { timeout: 15_000 });
+  await showList(page);
+  await expect(listed(page)).toHaveCount(1);
+  await expect(listed(page).getByRole("link")).toHaveAttribute("href", new RegExp(`/m/${HOME}/c/${SES}/sessions/claude-1`));
+  await expect(listed(page)).toContainText("家の Mac mini");
+  expect(await fits(page)).toBe(true);
+});
+
+test("フィーチャートグルが Off の間は、会話をつながず、元の PC の URL のまま開き、一覧も今のままにする", async ({ page }) => {
+  await openArrived(page, { on: false, prepare: talkOnBoth, path: TALK });
+  await expect(said(page)).toHaveText([1, 2, 3, 4].map((n) => new RegExp(`発言 ${n}`)), { timeout: 15_000 });
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+  await showList(page);
+  await expect(listed(page)).toHaveCount(2);
 });
 
 test("フィーチャートグルが Off の間は、何も出さず、ほかの PC の認証も読まず、「再開」は今と同じに送る", async ({ page }) => {
