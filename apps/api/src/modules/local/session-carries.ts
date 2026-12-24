@@ -80,11 +80,45 @@ export async function discardCarry(access: CarryAccess | undefined, db: Db, mach
 /** セッションを削除するときに、コピーを消す PC。移してきて動かしている行なら、まだ受け取り終えていない元の PC のコピーも消す */
 export const carryMachinesOf = (row: SessionContainerRow): readonly string[] => [row.machine_id, ...(row.moved_from === undefined || row.moved_to !== undefined ? [] : [row.moved_from])];
 
-/** 停止中のセッションを、コピーで target の PC に移せない理由。移せれば null */
-export async function carryRefusal(db: Db, source: SessionContainerRow, target: MachineRow, nowMs: number): Promise<"carry_missing" | "carry_not_for_machine" | null> {
+// 今の停止のコピーで、期限の前のものか
+const isUsable = (carry: SessionCarryRow, source: SessionContainerRow, nowMs: number): boolean => carry.generation === source.generation && !isExpired(carry, nowMs);
+
+/** 一覧に出す、別の PC で再開できるコピー（セッションの ID ごと）。rows は 1 台のマシンの行。停止中のセッションが無いか、フィーチャートグルが Off の間は読まない */
+export async function usableCarries(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, { readonly expires_at: string; readonly recipients: SessionCarryRow["recipients"]; readonly omitted: number }>> {
+  const stopped = new Map<string, SessionContainerRow>(rows.filter((row) => row.state === "stopped").map((row) => [row.session_id, row]));
+  if (stopped.size === 0 || !(await isOn(deps, machine))) return new Map();
+  const carries = await loadAll<SessionCarryRow>(db, sessionCarryCodec, `MACHINE#${machine.machine_id}`, "CARRY#", "local");
+  return new Map(
+    carries.flatMap(({ row: carry }) => {
+      const source = stopped.get(carry.session_id);
+      if (source === undefined || !isUsable(carry, source, nowMs)) return [];
+      return [[carry.session_id, { expires_at: new Date(sessionCarryDeadlineMs(carry)).toISOString(), recipients: carry.recipients, omitted: carry.omitted }] as const];
+    }),
+  );
+}
+
+/** 停止中のセッションを target の PC に移すコピー。移せなければ、その理由 */
+export async function carryFor(db: Db, source: SessionContainerRow, target: MachineRow, nowMs: number): Promise<SessionCarryRow | "carry_missing" | "carry_not_for_machine"> {
   const carry = (await readCarry(db, source.machine_id, source.session_id))?.row;
-  if (carry === undefined || carry.generation !== source.generation || isExpired(carry, nowMs)) return "carry_missing";
-  return carry.recipients.includes(target.machine_id) ? null : "carry_not_for_machine";
+  if (carry === undefined || !isUsable(carry, source, nowMs)) return "carry_missing";
+  return carry.recipients.includes(target.machine_id) ? carry : "carry_not_for_machine";
+}
+
+type Carried = NonNullable<SessionContainerRow["carried"]> & { readonly receiving: boolean };
+
+/** 一覧に出す、移した先の行が受け取ったコピー（セッションの ID ごと）。コピーの行が残っている間は後の分を受け取っている途中で、数もその行のものにする */
+export async function carriedCopies(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, Carried>> {
+  const arrived = rows.flatMap(({ session_id, moved_from, moved_to, carried }) => (moved_from === undefined || moved_to !== undefined || carried === undefined ? [] : [{ session_id, moved_from, carried }]));
+  if (arrived.length === 0 || !(await isOn(deps, machine))) return new Map();
+  return new Map(
+    await Promise.all(
+      arrived.map(async ({ session_id, moved_from, carried }) => {
+        const carry = (await readCarry(db, moved_from, session_id))?.row;
+        const receiving = carry?.created_at === carried.created_at && !isExpired(carry, nowMs);
+        return [session_id, { created_at: carried.created_at, omitted: receiving ? carry.omitted : carried.omitted, receiving }] as const;
+      }),
+    ),
+  );
 }
 
 /** マシンの経路の答え。refused は 404 の理由。afterCommit は、writes と要求の照合が確定した後に呼ぶ */
@@ -189,13 +223,16 @@ export async function getCarry(deps: LocalDeps, db: Db, machine: Owned, request:
   return answer({ result: "ready", url, bytes, machine_id: carry.machine_id, generation: carry.generation, created_at: carry.created_at, expires_at: expiresAt(nowMs) });
 }
 
-/** 後の分まで受け取り終えた（session_carries/settle）。行と置き場の中身を消す。もう消えていれば、送り直しとして settled を返す */
+/** 後の分まで受け取り終えた（session_carries/settle）。外した数を移した先の行に残し、コピーの行と置き場の中身を消す。もう消えていれば、送り直しとして settled を返す */
 export async function settleCarry(deps: LocalDeps, db: Db, machine: Owned, request: Asked): Promise<CarryAnswer> {
   const from = await sourceMachineOf(db, machine, request);
   if (from === undefined) return NOT_FOUND;
-  if (from === null || (await readCarry(db, from, request.session_id))?.row.rest_bytes === null) return answer({ result: "closed" });
+  const carry = from === null ? undefined : (await readCarry(db, from, request.session_id))?.row;
+  if (from === null || carry?.rest_bytes === null) return answer({ result: "closed" });
   const { writes, remove } = await discardCarry(deps.carries, db, [from], request.session_id);
-  return answer({ result: "settled" }, writes, remove);
+  const container = carry === undefined ? null : await readContainer(db, machine.machine_id, request.session_id);
+  const kept = carry === undefined || container === null ? [] : [patched(container, { carried: { created_at: carry.created_at, omitted: carry.omitted } }, container.updated_at)];
+  return answer({ result: "settled" }, [...writes, ...kept], remove);
 }
 
 // ---- 定期ジョブ ----

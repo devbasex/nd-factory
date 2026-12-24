@@ -1,4 +1,5 @@
 import type { HeartbeatContainers, HeartbeatRequest, HeartbeatResponse, SocketMessage } from "@nd-factory/contracts/machine-endpoint";
+import type { RelayReading } from "../approval-triages.ts";
 import { DUE_KINDS, type DueFlags, type RequestKind } from "../schedule.ts";
 import type { SessionPlace } from "../session-approvals.ts";
 import type { Step } from "./link.ts";
@@ -36,8 +37,8 @@ export type RunArea = {
   readSessions?(): Promise<boolean>;
   /** コンテナの中のコマンドの依頼を見に行く回の始まり。すぐ送るものがあれば真 */
   readMissions?(): Promise<boolean>;
-  /** 同じ回で、動いているコンテナ 1 つの依頼を読む。すぐ送るものがあれば真 */
-  readRequests?(place: SessionPlace): Promise<boolean>;
+  /** 同じ回で、動いているコンテナ 1 つから読んだもの（reading）の、自分の依頼を受ける。すぐ送るものがあれば真 */
+  readRequests?(reading: RelayReading, place: SessionPlace): Promise<boolean>;
   /** 一時停止した */
   pausing?(): void;
   /** 時計が戻された。先の時刻で覚えた待ちを捨てる */

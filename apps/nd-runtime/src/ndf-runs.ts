@@ -12,6 +12,22 @@ import { isErrno } from "./state.ts";
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
 export const RUNS_POLL_MS = 60_000;
+/**
+ * 待っている質問と承認が増減したかを見る、軽い印を出す sh の文（docs/nd-factory/detail/decisions.md の「質問が出てから行が出るまで」）。`ndf` は起こさない。
+ * 印は、回答を待つ質問（`settled.json` の無いもの。形を直して人へ出したら `forwarded.json` が増える）・動いている `ndf run` のプロセス（承認を待つと終わる）・
+ * スーパーバイザーの計画の履歴の大きさ（判断と、起動した子の終わりで増える）から作る。中身は読まない。NDF が置き方を変えて見えなくなっても、RUNS_POLL_MS ごとの読み取りが拾う
+ */
+export const WAITING_MARK_SCRIPT = `s="\${NDF_STATE_HOME:-\${XDG_STATE_HOME:-$HOME/.local/state}}/ndf"
+{
+  for q in "$s"/ask/*/question.json; do
+    d="\${q%question.json}"
+    [ -f "$q" ] && [ ! -e "\${d}settled.json" ] || continue
+    printf "%s\\n" "$q"
+    [ ! -e "\${d}forwarded.json" ] || printf "forwarded\\n"
+  done
+  LC_ALL=C grep -alE "/(src|bin/start\\.py).run.[0-9]" /proc/[0-9]*/cmdline
+  find "$s/queue/history" -type f -printf "%f %s\\n"
+} 2>/dev/null | cksum`;
 /** 1 つのリポジトリで待つ上限（ミリ秒） */
 const RUNS_TIMEOUT_MS = 30_000;
 /** 待っている承認と、その Issue の PR の番号 */

@@ -1,0 +1,329 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { serveEditorRelay } from "./support/editor-relay.ts";
+import { type LocalWorld, listOf, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { smallTargets } from "./support/measure.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
+
+// 停止中のセッションを別の PC で再開する（#2250。docs/nd-factory/session-move.md の「フロント」）。フロントは指示を送るだけで、PC が進めた結果は、一覧の行を差し替えて表す
+
+type Row = Record<string, unknown>;
+const id = (prefix: string, n: string) => `${prefix}_01935b4e-7c2a-7d10-8f3e-00000000${n}`;
+const OFFICE = id("mch", "e201");
+const HOME = id("mch", "e202");
+const TRIP = id("mch", "e203");
+// 自分の一覧に無い PC（ほかの人の PC）
+const OTHERS = id("mch", "e2ff");
+const SES = id("ses", "e410");
+const TEAM = id("team", "a001");
+const PROJECT = id("prj", "a101");
+const TALK = `/m/${OFFICE}/c/${SES}/sessions/claude-1`;
+const CARRY = { expires_at: "2099-01-05T09:42:00.000Z", recipients: [HOME, TRIP], omitted: 3 };
+
+let rewritten = 0;
+const container = (over: Row = {}): Row => ({
+  machine_id: OFFICE,
+  session_id: SES,
+  project_id: PROJECT,
+  repository: "acme/web",
+  branch: null,
+  state: "stopped",
+  step: null,
+  problem: null,
+  unsaved: null,
+  name: null,
+  short_id: null,
+  repository_facts: null,
+  continued_run: null,
+  dismissed_runs: [],
+  dismissed_items: [],
+  consultation: null,
+  carry: CARRY,
+  created_at: "2026-01-02T23:00:00.000Z",
+  updated_at: new Date(Date.now() + (rewritten += 1)).toISOString(),
+  ...over,
+});
+const target = (over: Row): Row => container({ machine_id: HOME, carry: undefined, ...over });
+const become = (world: LocalWorld, ...rows: Row[]) => {
+  world.replies["session_containers.list"] = listOf(rows);
+};
+const office = (over: Row = {}) => machineRow({ machine_id: OFFICE, name: "会社の MacBook", session_move: true, ...over });
+const home = (over: Row = {}) => machineRow({ machine_id: HOME, name: "家の Mac mini", session_move: true, ...over });
+const own = (world: LocalWorld, ...machines: Row[]) => {
+  world.replies["machines.list"] = listOf(machines);
+};
+const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
+// 進みと理由は、スマートフォンの幅では入力欄の上に、ほかの幅では見出しに出す
+const notices = (page: Page): Locator => page.locator(isPhone(page) ? '[data-part="dock-restart"]' : ".nd-local-head");
+const picker = (page: Page) => page.locator('[data-part="move-pick"]:visible');
+const select = (page: Page) => picker(page).getByRole("combobox", { name: "再開する PC" });
+const resume = (page: Page) => page.locator('[data-control="resume"]:visible');
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () => {}, isOn = true): Promise<LocalWorld> {
+  // スマートフォンの枠は、Issue の受け入れ条件の 390 px にする
+  if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "stopped", session_id: "claude-1" }) });
+  world.replies = {
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "session_move", on: isOn }] } },
+    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
+    "session_queues.list": listOf([]),
+    "issue_candidates.list": listOf([]),
+    "ndf_auths.get": ({ machine_id }: Row) => ({ ok: true, item: { machine_id, statuses: machine_id === TRIP ? [] : ["claude", "github"].map((kind) => ({ kind, name: null, state: "ready", ndf_state: "ok", checked_at: new Date().toISOString() })), reported_at: new Date().toISOString(), unused: [], running_sessions: 0, logins: [] } }),
+    "session_containers.resume": { ok: true, item: { session_id: SES, state: "resuming" } },
+    "session_containers.stop": { ok: true, item: { session_id: SES, state: "stopped" } },
+  };
+  own(world, office(), home());
+  become(world, container());
+  prepare(world);
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, TALK);
+  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+  return world;
+}
+
+test("「再開」の横で PC を選んで押すと、確認を出さずに段階を出し、移った後は移した先を開ける", async ({ page }) => {
+  const world = await openTalk(page);
+  // 初めは元の PC を選び、コピーを開ける PC と期限を出す
+  await expect(select(page)).toHaveValue(OFFICE);
+  // 作り物のコピーは TRIP も宛先に持つ。所有PC の一覧に無い PC は、ID も出さない
+  await expect(picker(page).locator('[data-part="move-ready"]')).toContainText("別の PC（家の Mac mini）でも再開できます");
+  await expect(select(page).locator(`option[value="${HOME}"]`)).toBeEnabled();
+  await select(page).selectOption(HOME);
+  await expect(picker(page).locator('[data-part="move-carries"]')).toContainText("引き継がないものが 3 件");
+  const [button, pick] = [await resume(page).boundingBox(), await select(page).boundingBox()];
+  // 幅が足りなくても、「再開」の文字を折り返さない
+  expect(button!.width).toBeGreaterThan(button!.height);
+  if (isPhone(page)) {
+    // 「再開」の下に、幅いっぱいで置く
+    expect(pick!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
+    expect(pick!.width).toBeGreaterThan(300);
+  } else expect(pick!.x).toBeGreaterThanOrEqual(button!.x + button!.width);
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="move-pick"]').analyze()).violations).toEqual([]);
+
+  become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "image", moved_from: OFFICE }));
+  await resume(page).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const stages = notices(page).locator('[data-part="move-stages"]');
+  await expect(stages).toHaveAttribute("data-stage", "receive");
+  await expect(stages).toContainText("家の Mac mini で再開しています");
+  expect(sent(world, "resume")).toEqual([{ machine_id: OFFICE, session_id: SES, to_machine_id: HOME }]);
+  // 移している間は、「再開」も PC の選択も出さない
+  await expect(resume(page)).toHaveCount(0);
+  await expect(picker(page)).toHaveCount(0);
+  await expect(stages.getByRole("button", { name: "キャンセル" })).toBeInViewport();
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+
+  become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "repository", moved_from: OFFICE }));
+  await expect(stages.locator('[aria-current="step"]')).toContainText("作業場所を戻しています", { timeout: 10_000 });
+  // 会話を起こしてよいと API が確かめた後は、取りやめられない
+  become(world, container({ state: "moved", moved_to: HOME }), target({ state: "resuming", step: "claude", moved_from: OFFICE }));
+  await expect(stages.locator('[aria-current="step"]')).toContainText("会話を起動しています", { timeout: 10_000 });
+  await expect(stages.getByRole("button", { name: "キャンセル" })).toHaveCount(0);
+
+  become(world, container({ state: "moved", moved_to: HOME }), target({ state: "running", moved_from: OFFICE }));
+  const done = notices(page).locator('[data-part="move-done"]');
+  await expect(done).toContainText("家の Mac mini に移りました", { timeout: 10_000 });
+  await expect(done.getByRole("link", { name: "再開した PC の会話を開く" })).toHaveAttribute("href", new RegExp(`/m/${HOME}/c/${SES}/`));
+  await expect(resume(page)).toHaveCount(0);
+});
+
+test("移している途中に「キャンセル」を押すと、確認を出さずに停止中へ戻り、元の PC で再開できる", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, container({ moving_to: HOME }), target({ state: "resuming", step: "container", moved_from: OFFICE })));
+  const cancel = notices(page).getByRole("button", { name: "キャンセル" });
+  await expect(cancel).toBeVisible({ timeout: 10_000 });
+  become(world, container(), target({ state: "moved", moved_to: OFFICE }));
+  await cancel.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(resume(page)).toBeEnabled({ timeout: 10_000 });
+  expect(sent(world, "stop")).toEqual([{ machine_id: OFFICE, session_id: SES }]);
+  await expect(notices(page).locator('[data-part="move-stages"]')).toHaveCount(0);
+  await expect(select(page)).toHaveValue(OFFICE);
+});
+
+test("失敗したら理由を出し、「もう一度試す」は同じ PC へ、「元の PC で再開する」は元の PC へ、確認を出さずに送る", async ({ page }) => {
+  const problem = { code: "repo_not_writable", text: "" };
+  const fail = (w: LocalWorld) => become(w, container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "access", problem }));
+  const world = await openTalk(page, fail);
+  const failed = notices(page).locator('[data-part="move-failed"]');
+  await expect(failed).toContainText("家の Mac mini で再開できませんでした", { timeout: 10_000 });
+  await expect(failed).toHaveAttribute("data-code", "repo_not_writable");
+  await expect(failed).toContainText("元の PC の作業はそのまま残っています");
+  // 同じ理由を 2 か所に出さない
+  await expect(page.locator('[data-part="control-problem"]')).toHaveCount(0);
+  const retry = failed.getByRole("button", { name: "もう一度試す" });
+  await expect(retry).toBeEnabled({ timeout: 10_000 });
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await retry.click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: OFFICE, session_id: SES, to_machine_id: HOME }]);
+  await failed.getByRole("button", { name: "元の PC で再開する" }).click();
+  await expect.poll(() => sent(world, "resume").at(-1)).toEqual({ machine_id: OFFICE, session_id: SES });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("元の PC が切れていれば、使える別の PC を選んでおき、押すとその PC で再開する", async ({ page }) => {
+  const world = await openTalk(page, (w) => own(w, office({ state: "offline" }), home()));
+  await expect(select(page)).toHaveValue(HOME, { timeout: 10_000 });
+  await expect(select(page).locator(`option[value="${OFFICE}"]`)).toHaveText("会社の MacBook（元の PC） ・ オフライン");
+  await expect(resume(page)).toBeEnabled();
+  await resume(page).click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: OFFICE, session_id: SES, to_machine_id: HOME }]);
+});
+
+test("使えない PC は理由を添えて選べず、直すページへ移れる。ほかの人の PC は、選択肢にも文にも出ない", async ({ page }) => {
+  await openTalk(page, (w) => {
+    own(w, office(), home({ session_move: false }), machineRow({ machine_id: TRIP, name: "出張用の ThinkPad", session_move: true }));
+    // ほかの人の PC の行は API が返さない（API のテスト）。セッションの行に紛れても、選択肢は自分の所有PC からだけ作る
+    become(w, container(), container({ machine_id: OTHERS, state: "moved", carry: undefined }));
+  });
+  const options = select(page).locator("option");
+  await expect(options.filter({ hasText: "ThinkPad" })).toContainText("必須の NDF の認証", { timeout: 10_000 });
+  expect(Object.fromEntries(await options.evaluateAll((all) => all.map((o) => [(o as HTMLOptionElement).value, (o as HTMLOptionElement).disabled])))).toEqual({ [OFFICE]: false, [TRIP]: true, [HOME]: true });
+  await expect(options.filter({ hasText: "家の Mac mini" })).toContainText("nd ランタイムが古く");
+  await expect(page.getByText(OTHERS)).toHaveCount(0);
+  await expect(picker(page).getByRole("link", { name: "出張用の ThinkPad を認証する" })).toHaveAttribute("href", new RegExp(`machine=${TRIP}&item=auth`));
+  await expect(picker(page).getByRole("link", { name: "家の Mac mini の nd ランタイムを更新する" })).toHaveAttribute("href", new RegExp(`machine=${HOME}&item=environment`));
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("所有PC が 1 台なら PC の選択を出さず、「再開」は今と同じに送る", async ({ page }) => {
+  const world = await openTalk(page, (w) => own(w, office()));
+  await expect(resume(page)).toBeEnabled();
+  await expect(page.locator('[data-part="move-pick"]')).toHaveCount(0);
+  await resume(page).click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: OFFICE, session_id: SES }]);
+});
+
+// 家の Mac mini へ移った後の会話。元の PC の行は移動済みになる
+const RELAY_URL = "wss://relay.example.com/acme-test-ws";
+const EDITOR = id("edt", "ed94");
+const COPIED_AT = "2026-01-02T09:42:00.000Z";
+const LEFT = [
+  { path: "web/.env.local", bytes: 812, reason: "ignored" as const },
+  { path: "web/tmp/dump.sql", bytes: 180 * 1024 ** 2, reason: "file_limit" as const },
+  { path: "web/old.jsonl", bytes: 1536, reason: "part_limit" as const },
+];
+const arrive = (world: LocalWorld, carried: Row = {}) => become(world, container({ machine_id: OFFICE, state: "moved", moved_to: HOME, carry: undefined }), target({ state: "running", moved_from: OFFICE, carried: { created_at: COPIED_AT, omitted: 3, receiving: false, ...carried } }));
+async function openArrived(page: Page, { on = true, carried = {}, homeState = "online", locale = "ja" }: { on?: boolean; carried?: Row; homeState?: string; locale?: string } = {}): Promise<{ world: LocalWorld; sockets: string[] }> {
+  if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
+  const world = newWorld({ machine: home({ state: homeState }), session: sessionRow({ machine_id: HOME, container_id: SES, place: { name: "web" }, session_id: "claude-1" }) });
+  world.replies = {
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "session_move", on }] } },
+    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
+    "session_queues.list": listOf([]),
+    "issue_candidates.list": listOf([]),
+    "users.get": { ok: true, item: { ...SELF, locale } },
+    "session_editors.open": { ok: true, item: { editor_id: EDITOR, session_id: SES, relay_url: RELAY_URL, ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2099-01-01T00:00:00.000Z" } },
+    "session_editors.close": { ok: true, item: { editor_id: EDITOR } },
+  };
+  own(world, office(), home({ state: homeState }));
+  arrive(world, carried);
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  // 後の分を受け取り終えるまでは、最初の分の 2 件だけを答える
+  await serveEditorRelay(page, RELAY_URL, {}, () => ({ ok: true, omitted: (world.replies["session_containers.list"] as { items: Row[] }).items.some((row) => (row["carried"] as Row | undefined)?.["receiving"] === true) ? LEFT.slice(0, 2) : LEFT }));
+  await signIn(page, `/m/${HOME}/c/${SES}/sessions/claude-1`);
+  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  return { world, sockets };
+}
+const arrivedNote = (page: Page) => notices(page).locator('[data-part="move-arrived"]');
+
+test("再開した後は、引き継がなかったものの数を 1 行で出し、開くと名前・大きさ・理由を出し、閉じるまで残す", async ({ page }) => {
+  const { world } = await openArrived(page);
+  const note = arrivedNote(page);
+  await expect(note.locator("summary")).toHaveText("家の Mac mini で再開しました ・ 引き継がなかったもの 3 件", { timeout: 10_000 });
+  // 開くまでは、PC につながない
+  expect(world.calls.filter((c) => c.name.startsWith("session_editors."))).toEqual([]);
+  await note.locator("summary").click();
+  const rows = note.getByRole("list", { name: "引き継がなかったもの 3 件" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3, { timeout: 10_000 });
+  await expect(rows.nth(0)).toContainText(/web\/\.env\.local\s+812.*\.gitignore の対象です/);
+  await expect(rows.nth(1)).toContainText(/web\/tmp\/dump\.sql\s+180 MB.*1 ファイルの上限/);
+  await expect(rows.nth(2)).toContainText(/1\.5 KB.*コピー全体の大きさの上限/);
+  // 受け取ったら接続を閉じ、名前を API へ送らない
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_editors.close").map((c) => c.item)).toEqual([{ machine_id: HOME, session_id: SES, editor_id: EDITOR }]);
+  expect(JSON.stringify(world.calls)).not.toContain(".env.local");
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="move-arrived"]').analyze()).violations).toEqual([]);
+
+  await page.reload();
+  await expect(note).toBeVisible({ timeout: 10_000 });
+  await note.getByRole("button", { name: "閉じる" }).click();
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => world.calls.filter((c) => c.name === "feature_flags.get").length).toBeGreaterThan(2);
+  await expect(page.locator('[data-part="move-arrived"]')).toHaveCount(0);
+});
+
+test("後の分を受け取っている間はそのことだけを添え、受け取り終えたら一覧を受け取り直す", async ({ page }) => {
+  const { world } = await openArrived(page, { carried: { omitted: 2, receiving: true } });
+  const note = arrivedNote(page);
+  await expect(note.locator('[data-part="move-receiving"]')).toHaveText("前の会話ログを受け取っています", { timeout: 10_000 });
+  await note.locator("summary").click();
+  await expect(note.getByRole("listitem")).toHaveCount(2, { timeout: 10_000 });
+  arrive(world);
+  await expect(note.locator('[data-part="move-receiving"]')).toHaveCount(0, { timeout: 10_000 });
+  await expect(note.getByRole("listitem")).toHaveCount(3, { timeout: 10_000 });
+});
+
+test("PC につながらない間は、つなぎに行かず、数だけを出す", async ({ page }) => {
+  const { world, sockets } = await openArrived(page, { homeState: "offline" });
+  const note = arrivedNote(page);
+  await expect(note.locator("summary")).toContainText("引き継がなかったもの 3 件", { timeout: 10_000 });
+  await note.locator("summary").click();
+  await expect(note.locator('[data-part="move-omitted-state"]')).toHaveText("家の Mac mini がオフラインか応答しないため、名前と理由を表示できません");
+  await expect(note.getByRole("listitem")).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "session_editors.open")).toEqual([]);
+  expect(sockets.filter((url) => url.startsWith(RELAY_URL))).toEqual([]);
+});
+
+test("再開した後も、フィーチャートグルが Off の間は何も出さない", async ({ page }) => {
+  const { world } = await openArrived(page, { on: false });
+  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get") && world.calls.some((c) => c.name === "session_containers.list")).toBe(true);
+  await expect(page.locator('[data-control="stop"], .nd-session-menu').first()).toBeAttached();
+  await expect(page.locator('[data-part^="move-"]')).toHaveCount(0);
+});
+
+test("英語でも、再開した後の知らせと理由を出す", async ({ page }) => {
+  await openArrived(page, { locale: "en", carried: { receiving: true, omitted: 2 } });
+  const note = arrivedNote(page);
+  await expect(note.locator("summary")).toHaveText("Resumed on 家の Mac mini ・ Items not carried over: 2", { timeout: 10_000 });
+  await expect(note.locator('[data-part="move-receiving"]')).toHaveText("Receiving earlier conversation logs");
+  await note.locator("summary").click();
+  await expect(note.getByRole("listitem").first()).toContainText("Matched by .gitignore", { timeout: 10_000 });
+});
+
+test("フィーチャートグルが Off の間は、何も出さず、ほかの PC の認証も読まず、「再開」は今と同じに送る", async ({ page }) => {
+  const world = await openTalk(page, () => {}, false);
+  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
+  await expect(resume(page)).toBeEnabled();
+  await expect(page.locator('[data-part^="move-"]')).toHaveCount(0);
+  await resume(page).click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: OFFICE, session_id: SES }]);
+  expect(world.calls.filter((c) => c.name === "ndf_auths.get" && c.item["machine_id"] === HOME)).toEqual([]);
+});
+
+test("英語でも、PC の選択・段階・取りやめを出す", async ({ page }) => {
+  const world = await openTalk(page, (w) => {
+    w.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
+  });
+  const pick = picker(page).getByRole("combobox", { name: "Resume on" });
+  await expect(pick.locator(`option[value="${HOME}"]`)).toBeEnabled({ timeout: 10_000 });
+  become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "image", moved_from: OFFICE }));
+  await expect(notices(page).locator('[data-part="move-stages"]')).toContainText("Receiving the copy", { timeout: 10_000 });
+  await expect(notices(page).getByRole("button", { name: "Cancel" })).toBeVisible();
+});

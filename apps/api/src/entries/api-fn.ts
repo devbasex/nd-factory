@@ -29,7 +29,8 @@ import { type CarryAccess, createCarryStore } from "../modules/local/session-car
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
-import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.ts";
+import type { EditorAccess } from "../modules/local/editors.ts";
+import { closeChromeLinks, closeLoginLinks } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
@@ -345,7 +346,6 @@ export function createApiHandlers(
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
     ...createAllowedDomainHandlers(),
-    ...createLocalBrowserHandlers(notices.flags),
     ...createTeamHandlers({
       clock: deps.clock,
       // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
@@ -469,7 +469,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
   const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
-  const localDeps = { flags, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
+  const localDeps = { flags, webOrigin: endpoint.webOrigin, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, operate };
   const notices = {
     flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
@@ -499,7 +499,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         config: settings?.config ?? CLOSED_CONFIG,
         link,
         log,
-        closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
+        closeEditors: (db, userId, opener) => closeLoginLinks({ access: endpoint.editors, db, nowMs: clock.epochMs(), log }, userId, opener),
       },
       { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
       notices,
@@ -509,6 +509,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ),
     ...createMachineHandlers(endpoint),
     ...createLocalHandlers(localDeps),
+    ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: endpoint.editors, db, nowMs: clock.epochMs(), log }, userId, localBrowserId)),
     ...createSaasHandlers(flags),
   };
   return {

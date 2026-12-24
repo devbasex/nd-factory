@@ -41,7 +41,7 @@ describe("runCommand: PC の認証情報の候補", () => {
     const sent = JSON.stringify([server.secretScanResults, io.err, io.out]);
     for (const value of [...VALUES, "example-outside-0003", "ACME_OUTSIDE_TOKEN"]) expect(sent).not.toContain(value);
     // 返し終えた依頼は、もう受け取りに行かない
-    await h.runFor(120_000);
+    await h.runFor(120_000, 10_000);
     expect(server.secretScanResults).toHaveLength(1);
   });
 });

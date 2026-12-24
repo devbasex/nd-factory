@@ -12,10 +12,10 @@ import { patched, readContainer } from "./containers.ts";
 /** 移す先の行に写す欄。ほかは、元の PC のコンテナと、その指示だけの値である */
 const carriedColumns = ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, created_at });
 
-type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds">;
+type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds" | "carried">;
 
 /**
- * 移す準備を始める書き込み。元の行に印を付け、移す先に始める指示を持つ行を作る。before は移す先に残る移動済みの行（前に移してきたことがある）で、置き換える。
+ * 移す準備を始める書き込み。元の行に印を付けて前の失敗の理由を消し、移す先に始める指示を持つ行を作る。before は移す先に残る移動済みの行（前に移してきたことがある）で、置き換える。
  * 世代は、移す先の PC が前に受けた指示より必ず新しくする
  */
 export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow, "machine_id">, before: SessionContainerRow | undefined, given: Given, now: string): { readonly row: Pick<SessionContainerRow, "session_id" | "state">; readonly writes: readonly TransactItem[] } {
@@ -37,7 +37,7 @@ export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow,
     updated_at: now,
   };
   const put = putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "state_mismatch" });
-  return { row, writes: [patched(source, { moving_to: target.machine_id }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version) }] };
+  return { row, writes: [patched(source, { moving_to: target.machine_id, problem: null }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version) }] };
 }
 
 /** この行へ移す準備の途中なら、元の行。移していないか、もう動かしてよい行に替わったか、取りやめていれば null */
@@ -50,7 +50,7 @@ type Failed = Pick<SessionContainerRow, "step" | "problem">;
 
 // 移す先の行を、動かさない行にする。途中まで作ったコンテナが動いていれば止めさせるために、行は消さずに移動済みで残す
 const retired = (target: SessionContainerRow, sourceId: string, now: string, failed: Failed = { step: null, problem: null }): TransactItem =>
-  patched(target, { state: "moved", moved_to: sourceId as SessionContainerRow["machine_id"], instruction: null, confirmed: null, ...failed }, now, ["moved_from"]);
+  patched(target, { state: "moved", moved_to: sourceId as SessionContainerRow["machine_id"], instruction: null, confirmed: null, ...failed }, now, ["moved_from", "carried"]);
 
 /** 元の行から移す準備の印を消すときに、一緒に書く移す先の行。準備の途中でなければ空 */
 export async function retireTargetOf(db: Db, source: SessionContainerRow, now: string): Promise<readonly TransactItem[]> {

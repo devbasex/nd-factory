@@ -205,6 +205,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
     return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
   });
+  const hasBrowsers = await settle("手元の Chrome への接続を片付けられない", false, () => local.settleBrowserConnections(deps.db, auth.machineId, nowMs));
   // 一時停止の間は載らない（要求の形が断る）。止まったことを行に合わせた後に頼む
   const resumes = await settle("セッションの再開を指示できない", { settled: [], started: false }, () => local.sessionsResume({ db: deps.db, clock: deps.clock }, auth, request.resume_sessions ?? []));
   // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
@@ -253,7 +254,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
       ...flagged("has_inputs", hasInputs),
       ...approvalsReply,
-      ...flagged("has_session_instructions", hasSessionInstructions || resumes.started || resumed === true),
+      ...flagged("has_session_instructions", hasSessionInstructions || hasBrowsers || resumes.started || resumed === true),
       ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
       ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
       ...flagged("has_auth_logins", hasAuthLogins),

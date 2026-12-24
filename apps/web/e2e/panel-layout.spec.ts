@@ -163,7 +163,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
   async function openFocused(page: Page, colorScheme: "light" | "dark") {
     await page.emulateMedia({ colorScheme });
     await openConversation(page);
-    // ポインターで会話の組を押してフォーカスを移す（キーボードのフォーカスの枠を出さない）
+    // ポインターで会話のペインを押してフォーカスを移す（キーボードのフォーカスの枠を出さない）
     await page.locator("main .nd-chat-flow > li").first().click();
     await expect(group(page, "chat")).toHaveClass(/dv-active-group/);
   }
@@ -265,7 +265,7 @@ test.describe("2 列の形", () => {
 
   const flow = (page: Page) => page.locator('.nd-panels [data-panel-host="chat"] .nd-chat-flow');
 
-  test("800 px では組はサイドバーと右の組の 2 つだけで、分ける項目を出さず、開いたパネルは右の組のタブになる", async ({ page }) => {
+  test("800 px では組はサイドバーと右の組の 2 つだけで、動かす項目を出さず、開いたパネルは右の組のタブになる", async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 800 });
     await openConversation(page);
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
@@ -285,12 +285,12 @@ test.describe("2 列の形", () => {
     await page.locator('.nd-account a[href="/me"]').click();
     await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat", "progress", "waiting", "settings"]]);
 
-    // どちらの組の「⋯」にも、分ける・別の組へ移す項目が無い
+    // どちらの組の「⋯」にも、別のペインへ移す項目が無い
     for (const kind of ["approvals", "settings"]) {
       await menuOf(page, kind).click();
       const menu = group(page, kind).locator(".nd-menu-panel");
       await expect(menu.locator('[data-control="close"]')).toBeVisible();
-      await expect(menu.locator('[data-control^="split-"], [data-control="detach"], [data-control="move-to"]')).toHaveCount(0);
+      await expect(menu.locator('[data-control^="move-to"]')).toHaveCount(0);
       await page.keyboard.press("Escape");
     }
     // 組の端へ落としても、組は増えない
@@ -351,19 +351,141 @@ test.describe("パネルを動かす", () => {
 
   const widthOf = async (page: Page, kind: string) => Math.round((await group(page, kind).boundingBox())!.width);
 
-  test("タブを別の組のタブの列へ落とすとその組のタブになり、組の左端へ落とすと組が増える。読み直しても配置が残る", async ({ page }) => {
+  const boxOf = async (page: Page, kind: string) => (await group(page, kind).boundingBox())!;
+  const moveTo = async (page: Page, kind: string, pane: "main" | "sub" | "terminal") => {
+    await menuOf(page, kind).click();
+    await group(page, kind).locator(`[data-control="move-to-${pane}"]`).click();
+  };
+  /** kind のタブを、target の中身の、左上からの割合 x・y の所へ運ぶ。まだ離さない */
+  const carry = async (page: Page, kind: string, target: string, x: number, y: number) => {
+    const from = (await tab(page, kind).boundingBox())!;
+    const to = (await group(page, target).locator(".dv-content-container").boundingBox())!;
+    await page.mouse.move(from.x + 12, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 5 });
+  };
+  /** 落とす先を示す枠に書いた、落ちるペインの名前 */
+  const dropName = (page: Page) => page.locator(".nd-panels .dv-content-container .dv-drop-target-selection").evaluate((zone) => getComputedStyle(zone, "::after").content);
+  const violationsOf = async (page: Page) => {
+    const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  };
+
+  test("「⋯」で 3 つのペインの間を動かせる。ターミナルペインはメインペインの下だけに、サブペインは上から下まで出て、最後のパネルを動かすとペインが消える", async ({ page }) => {
     await openConversation(page);
     expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
-    await tab(page, "progress").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
-    const content = group(page, "chat").locator(".dv-content-container");
-    const box = (await content.boundingBox())!;
-    await tab(page, "progress").dragTo(content, { targetPosition: { x: 8, y: box.height / 2 } });
-    await expect.poll(() => groups(page)).toEqual([["session"], ["progress"], ["chat"]]);
+    await menuOf(page, "progress").click();
+    // 今あるペインは行き先に出さず、出ていないペインは出す
+    await expect(group(page, "progress").locator('[data-control^="move-to-"]')).toHaveText(["メインペインへ移す", "ターミナルペインへ移す"]);
+    await page.keyboard.press("Escape");
+    await moveTo(page, "progress", "terminal");
+    // サブペインは空いて消え、進捗は会話の下に出る
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+    const [above, below] = [await boxOf(page, "chat"), await boxOf(page, "progress")];
+    expect([below.x, below.width]).toEqual([above.x, above.width]);
+    expect(below.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+    expect(Math.round(above.x + above.width)).toBe(1280);
+
+    // 設定をサブペインへ動かすと、右に上から下まで出て、ターミナルペインはメインペインの下のまま
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"], ["progress"]]);
+    await moveTo(page, "settings", "sub");
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"], ["settings"]]);
+    const [side, main, terminal, sub] = [await boxOf(page, "session"), await boxOf(page, "chat"), await boxOf(page, "progress"), await boxOf(page, "settings")];
+    expect([sub.y, sub.height]).toEqual([side.y, side.height]);
+    expect(Math.round(sub.x + sub.width)).toBe(1280);
+    expect(terminal.width).toBe(main.width);
+    expect(terminal.x + terminal.width).toBeLessThanOrEqual(sub.x + 1);
+
     // 読み直しても、動かした配置のまま開く
     await page.reload();
-    await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-    await expect.poll(() => groups(page)).toEqual([["session"], ["progress"], ["chat"]]);
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"], ["settings"]]);
+    await moveTo(page, "progress", "main");
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"], ["settings"]]);
+    // 最後のパネルを閉じても、ペインが消えて残りが場所を埋める
+    await tab(page, "settings").locator(".dv-default-tab-action").click();
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+    expect(Math.round((await boxOf(page, "chat")).x + (await boxOf(page, "chat")).width)).toBe(1280);
+  });
+
+  test("ドラッグで 3 つのペインの間を動かせる。出ているペインでは端へ落としても分かれず、出ていないペインの側の端へ落とすと、名前を示してからそのペインが現れる", async ({ page }) => {
+    await openConversation(page);
+    // 右端のサブペインは出ているので、メインペインの右端へ落としても、メインペインのタブになる
+    await carry(page, "progress", "chat", 0.97, 0.5);
+    expect(await dropName(page)).toBe('"メインペイン"');
+    await page.mouse.up();
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+    // 何も出ない側（左と上）の端へ落としても分かれない
+    for (const [x, y] of [[0.02, 0.5], [0.5, 0.02]] as const) {
+      await carry(page, "progress", "chat", x, y);
+      await page.mouse.up();
+      expect(await groups(page)).toEqual([["session"], ["chat", "progress"]]);
+    }
+    // 下端へ落とすとターミナルペイン、右端へ落とすとサブペインが現れる
+    await carry(page, "progress", "chat", 0.5, 0.9);
+    expect(await dropName(page)).toBe('"ターミナルペイン"');
+    await page.mouse.up();
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+    expect((await boxOf(page, "progress")).x).toBe((await boxOf(page, "chat")).x);
+    await carry(page, "progress", "chat", 0.9, 0.5);
+    expect(await dropName(page)).toBe('"サブペイン"');
+    await page.mouse.up();
+    await expect.poll(async () => (await boxOf(page, "progress")).x).toBeGreaterThan((await boxOf(page, "chat")).x);
+    expect((await boxOf(page, "progress")).height).toBe((await boxOf(page, "session")).height);
+    // 現れるペインは、前と同じ大きさ
+    expect((await boxOf(page, "progress")).width).toBe(360);
+    // タブの列へ落としても、そのペインのタブになる
+    await tab(page, "progress").dragTo(group(page, "chat").locator(".dv-void-container"));
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+  });
+
+  test("境目で変えたサブペインの幅は、閉じて開き直しても、読み直した後に開いても同じ", async ({ page }) => {
+    await openConversation(page);
+    const sash = page.locator('.nd-panels .dv-sash[role="separator"]').last();
+    await sash.focus();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => (await boxOf(page, "progress")).width).toBe(408);
+    const side = (await boxOf(page, "session")).width;
+    const toggle = page.getByRole("button", { name: "進捗", exact: true });
+    for (const reload of [false, true]) {
+      await tab(page, "progress").locator(".dv-default-tab-action").click();
+      await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
+      if (reload) await page.reload();
+      await toggle.click();
+      await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+      expect([(await boxOf(page, "session")).width, (await boxOf(page, "progress")).width]).toEqual([side, 408]);
+    }
+  });
+
+  test("1024 px では、サイドバー・メインペイン・サブペインが下限の幅で並び、はみ出さない", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await openConversation(page);
+    // サイドバーをいちばん広くしても、メインペインは 464 px、サブペインは 280 px を保つ
+    await page.locator('.nd-panels .dv-sash[role="separator"]').first().focus();
+    await page.keyboard.press("End");
+    await expect.poll(async () => [(await boxOf(page, "chat")).width, (await boxOf(page, "progress")).width]).toEqual([464, 280]);
+    await page.locator('[data-activity-item="account"]').click();
+    await page.locator('.nd-account a[href="/me"]').click();
+    await moveTo(page, "settings", "terminal");
+    await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["settings"], ["progress"]]);
+    const boxes = [await boxOf(page, "session"), await boxOf(page, "chat"), await boxOf(page, "progress")];
+    expect(boxes[0]!.width).toBeGreaterThanOrEqual(200);
+    expect(boxes.slice(1).map(({ width }) => width)).toEqual([464, 280]);
+    expect((await boxOf(page, "settings")).height).toBeGreaterThanOrEqual(120);
+    expect(Math.round(boxes[2]!.x + boxes[2]!.width)).toBe(1024);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test("問い合わせの材料は、サブペインに開く", async ({ page }) => {
+    await openConversationAt(page, "");
+    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "承認待ち・問い合わせ", exact: true }).click();
+    await page.locator('.nd-side-approvals [data-section="waiting"] [data-row] a').first().click();
+    await expect.poll(() => groups(page)).toEqual([["approvals"], ["chat"], ["waiting"]]);
+    const [side, sub] = [await boxOf(page, "approvals"), await boxOf(page, "waiting")];
+    expect([sub.y, sub.height]).toEqual([side.y, side.height]);
+    expect(Math.round(sub.x + sub.width)).toBe(1280);
   });
 
   test("境目をドラッグと矢印キー・Home で動かす", async ({ page }) => {
@@ -387,7 +509,7 @@ test.describe("パネルを動かす", () => {
     await expect.poll(() => widthOf(page, "session")).toBe(200);
   });
 
-  test("低い窓で下の組の「⋯」を開くと、メニューは下端の状態の行の手前に出て、下に入らない高さでは上へ開く（#2221・#2274）", async ({ page }) => {
+  test("低い窓でターミナルペインの「⋯」を開くと、メニューは下端の状態の行の手前に出て、下に入らない高さでは上へ開く（#2221・#2274）", async ({ page }) => {
     await openConversation(page);
     const content = group(page, "chat").locator(".dv-content-container");
     const box = (await content.boundingBox())!;
@@ -402,7 +524,7 @@ test.describe("パネルを動かす", () => {
     expect(await menuOutside(panel)).toEqual([]);
     await page.keyboard.press("Escape");
 
-    // 広げた分は上の組に付かず下の組が伸びるので、面が窓の下端までに入り、状態の行に重なる高さになる
+    // 広げた分はメインペインに付かずターミナルペインが伸びるので、面が窓の下端までに入り、状態の行に重なる高さになる
     await page.setViewportSize({ width: 1280, height: 480 });
     await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeGreaterThan(400);
     await menuOf(page, "progress").click();
@@ -442,41 +564,62 @@ test.describe("パネルを動かす", () => {
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
   });
 
-  test("版の違う配置を覚えていたら、読み直すと初めの配置で開く", async ({ page }) => {
+  test("右に分けた前の配置は、メインペインとサブペインに入る。壊れた値と、版の違う値では、初めの配置で開く", async ({ page }) => {
     await openConversation(page);
-    await tab(page, "progress").dragTo(group(page, "chat").locator(".dv-void-container"));
-    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+    // 前の版（4）。会話の右に設定と進捗を分け、会話の下に組を置いた形
     await page.evaluate(() => {
-      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as { version: number };
-      localStorage.setItem("nd-panel-layout", JSON.stringify({ ...kept, version: kept.version + 1 }));
+      type Leaf = { type: string; size: number; data: { id: string; views: string[]; activeView: string } };
+      type Kept = { version: number; sizes?: object; desktop: { activeGroup: string; grid: { root: { data: Leaf[] } }; panels: Record<string, object> } };
+      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as Kept;
+      const [side, chat, progress] = kept.desktop.grid.root.data as [Leaf, Leaf, Leaf];
+      const renamed = (leaf: Leaf, id: string, size: number) => ({ ...leaf, size, data: { ...leaf.data, id } });
+      const page = { type: "leaf", size: 300, data: { id: "4", views: ["page"], activeView: "page" } };
+      kept.version = 4;
+      delete kept.sizes;
+      kept.desktop.activeGroup = "2";
+      kept.desktop.panels["page"] = { id: "page", contentComponent: "page", minimumWidth: 464 };
+      const height = chat.size;
+      kept.desktop.grid.root.data = [renamed(side, "1", side.size), { type: "branch", size: chat.size - 40, data: [renamed(chat, "2", height), page] } as unknown as Leaf, renamed(progress, "3", progress.size + 40)];
+      localStorage.setItem("nd-panel-layout", JSON.stringify(kept));
     });
     await page.reload();
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+    expect((await boxOf(page, "progress")).width).toBe(400);
+    expect((await boxOf(page, "progress")).x).toBeGreaterThan((await boxOf(page, "chat")).x);
+
+    for (const broken of ["{", '{"version":3,"desktop":{}}', '{"version":4,"desktop":{"grid":{"root":{"type":"branch","data":[1]}},"panels":{}}}', '{"version":5,"desktop":{"grid":{"root":{"type":"branch","data":[{"type":"leaf","data":{"id":"7","views":["page"]}}]}},"panels":{"page":{"id":"page","contentComponent":"page"}}}}']) {
+      await page.evaluate((value) => localStorage.setItem("nd-panel-layout", value), broken);
+      await page.reload();
+      await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+      await expect.poll(() => groups(page), broken).toEqual([["session"], ["chat"], ["progress"]]);
+      expect((await boxOf(page, "progress")).width, broken).toBe(360);
+    }
   });
 
-  test("キーボードだけで、移す・分ける・閉じるができ、読み上げの違反が無い", async ({ page }) => {
+  test("キーボードだけで、3 つのペインの間を移す・閉じるができ、フォーカスを失わず、読み上げの違反が無い", async ({ page }) => {
     await openConversation(page);
-    // 進捗の「⋯」から、会話の組へ移す。サイドバーは行き先に出ないので、行き先は 1 つだけ
-    await menuOf(page, "progress").focus();
-    await page.keyboard.press("Enter");
-    const moveTo = group(page, "progress").locator('[data-control="move-to"]');
-    await expect(moveTo).toBeVisible();
-    await moveTo.focus();
-    await page.keyboard.press("Enter");
+    const move = async (pane: string) => {
+      await menuOf(page, "progress").focus();
+      await page.keyboard.press("Enter");
+      const item = group(page, "progress").locator(`[data-control="move-to-${pane}"]`);
+      await expect(item).toBeVisible();
+      for (let i = 0; i < 4 && !(await item.evaluate((element) => element === document.activeElement)); i += 1) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      // 「⋯」のあったペインが消えても、動かしたタブにフォーカスが残る
+      await expect(tab(page, "progress")).toBeFocused();
+    };
+    await move("terminal");
+    await expect.poll(async () => (await boxOf(page, "progress")).y).toBeGreaterThan((await boxOf(page, "chat")).y);
+    expect(await violationsOf(page)).toEqual([]);
+    await move("main");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
-    // 同じ組の「⋯」から、右に分ける
-    await menuOf(page, "chat").focus();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
-    await expect(group(page, "chat").locator('[data-control="split-right"]')).toBeFocused();
-    await page.keyboard.press("Enter");
+    await move("sub");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
-    // タブにフォーカスして Delete で閉じる
-    await tab(page, "progress").focus();
+    expect(await violationsOf(page)).toEqual([]);
+    // 動かしたタブから、続けて Delete で閉じる
     await page.keyboard.press("Delete");
     await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
-    const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    expect(await violationsOf(page)).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import { INPUT_ANSWER_MAX, parseShortSessionId, shortSessionId } from "@nd-facto
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
@@ -92,9 +92,9 @@ export async function ndSessionMessageCommand(args: readonly string[], io: Io, d
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、まだ結果の無い依頼。送り元は、依頼を読んだコンテナにする。読めなければ空 */
-export async function readSessionMessages(place: SessionPlace, signal?: AbortSignal): Promise<SessionMessageRequest[]> {
-  return (await readRelayRequests(place, MESSAGES_DIR, requestFile, signal)).map((item) => ({ ...item, session_id: place.container_id as SessionMessageRequest["session_id"] }));
+/** 読んだもののうち、まだ結果の無い依頼。送り元は、依頼を読んだコンテナにする */
+export function sessionMessagesOf(reading: RelayReading): SessionMessageRequest[] {
+  return relayRequestsOf(reading, MESSAGES_DIR, requestFile).map((item) => ({ ...item, session_id: reading.container_id as SessionMessageRequest["session_id"] }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */

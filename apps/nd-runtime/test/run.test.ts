@@ -132,7 +132,7 @@ describe("runCommand: 会話ログを読んで送る", () => {
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
     const before = h.server.paths.length;
-    await h.runFor(300_000);
+    await h.runFor(300_000, 10_000);
     const added = h.server.paths.slice(before);
     expect(added.length).toBeGreaterThanOrEqual(4);
     expect(added.every((path) => path.endsWith("/heartbeats/create"))).toBe(true);
@@ -231,7 +231,7 @@ describe("runCommand: 開かないもの", () => {
     const before = await snapshot();
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
-    await h.runFor(120_000);
+    await h.runFor(120_000, 10_000);
     expect(await snapshot()).toBe(before);
   });
 });
@@ -749,7 +749,7 @@ describe("runCommand: 版と上限", () => {
   it("送る時刻のファイルが無いときは、最初の要求の前に 600 秒待つ", async () => {
     h = await createHarness({ sendAt: "missing" });
     h.start();
-    await h.runFor(599_000);
+    await h.runFor(599_000, 10_000);
     expect(h.server.paths).toHaveLength(0);
     await h.runUntil(() => h!.server.paths.length >= 1);
     expect(h.clock.now() - (await import("./fixtures/run-harness.ts")).START_MS).toBeGreaterThanOrEqual(600_000);
@@ -1402,7 +1402,7 @@ describe("runCommand: フロントから会話へ送る文", () => {
     docker.ps = ["d9 exited"];
     await rm(join(container.dir, "sessions", "w-org.json"));
     for (const kind of ["busy", "message"]) await rm(fileOf(container.dir, kind));
-    await h.runFor(330_000);
+    await h.runFor(330_000, 20_000);
     expect(states(h)).toEqual(["claimed", "pending"]);
     // 止まっている間に nd ランタイムが起き直しても、捨てない
     await h.stop();
@@ -1418,7 +1418,7 @@ describe("runCommand: フロントから会話へ送る文", () => {
     await take(container.dir);
     await h.runUntil(() => h!.server.inputs.length === 0);
     await become(container.dir, "idle");
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(states(h)).toEqual(["claimed", "pending", "claimed", "delivered"]);
     expect(placed(container.dir)).toBe(false);
     expect(h.server.invalid).toBe(0);
@@ -1976,6 +1976,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     // ハートビート（60 秒ごと）を数えて進める
     const nextBeats = async (count: number): Promise<void> => {
       const target = heartbeatCount(h!) + count;
+      await h!.runFor(count * 60_000 - 10_000, 10_000);
       await h!.runUntil(() => heartbeatCount(h!) >= target);
       await h!.runFor(1_000);
     };
@@ -2153,10 +2154,10 @@ describe("runCommand: 会話の状態", () => {
     await harness.runFor(70_000);
     expect(kind(harness)).toBe("ended");
     const count = statesOf(harness).length;
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     await harness.stop();
     harness.start();
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     expect(statesOf(harness)).toHaveLength(count);
     // 同じ会話を続けると、また生きている会話になる
     setProcesses(harness, [{ pid: 5151, started: "900" }]);
@@ -2186,10 +2187,10 @@ describe("runCommand: 会話の状態", () => {
     // ハートビートが届いても起き直しても、初めて見つけた時刻は変わらない（#829）
     const { at, terminal_waiting_since: since } = last()!;
     expect(since).toBeDefined();
-    await h.runFor(150_000);
+    await h.runFor(150_000, 10_000);
     await h.stop();
     h.start({ collector, sessionDocker });
-    await h.runFor(150_000);
+    await h.runFor(150_000, 10_000);
     expect(Date.parse(last()!.at)).toBeGreaterThan(Date.parse(at) + 200_000);
     expect(last()?.terminal_waiting_since).toBe(since);
     expect(last()?.kind).toBe("waiting");
@@ -2236,7 +2237,7 @@ describe("runCommand: 会話の状態", () => {
     h = await createHarness({ server: { interval: 60 } });
     // Docker が応えないので、測る場所が決まらない
     h.start({ sessionDocker: async () => ({ code: 1, stdout: "", stderr: "" }) });
-    await h.runFor(10 * 60_000);
+    await h.runFor(14 * 60_000, 60_000);
     expect(h.server.heartbeats.some((beat) => beat.storage_unmeasured !== undefined)).toBe(false);
     await h.runUntil(() => h!.server.heartbeats.at(-1)?.storage_unmeasured === true);
     expect(h.server.invalid).toBe(0);
@@ -2325,13 +2326,13 @@ describe("runCommand: 会話の状態", () => {
     h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
     const waitingOf = (id: string): boolean => (statesOf(h!, id).at(-1) as { terminal_waiting?: true } | undefined)?.terminal_waiting === true;
     await h.runUntil(() => kind(h!, "w-but") === "waiting" && screens.butler === "❯ ");
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(keys).toEqual(["butler:Escape"]);
     expect(JSON.stringify(h.server.heartbeats)).not.toContain("terminal_waiting");
     // 許可の確認には何も送らず、バトラーの会話にだけ印を付ける
     screens.butler = ["│ Bash command", "│ Do you want to proceed?", "│ ❯ 1. Yes", "│   2. No", "", " Esc to cancel"].join("\n");
     await h.runUntil(() => waitingOf("w-but"));
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(waitingOf("w-but")).toBe(true);
     expect(waitingOf("w-org")).toBe(false);
     expect(keys).toEqual(["butler:Escape"]);
@@ -2345,14 +2346,14 @@ describe("runCommand: 会話の状態", () => {
     const notice = await readFile(file, "utf8");
     await rm(file);
     await harness.runUntil(() => kind(harness) === "ended");
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 20_000);
     // ふつうに止まっている間は、知らせ直さない
     expect(kind(harness)).toBe("ended");
     terminal.screen = DIALOG;
     await harness.runUntil(() => isWaitingTerminal(harness));
     expect(kind(harness)).toBe("waiting");
     const count = harness.server.heartbeats.length;
-    await harness.runFor(180_000);
+    await harness.runFor(180_000, 10_000);
     // 変わらない間は、ふだんの間隔でだけ送る
     expect(harness.server.heartbeats.length - count).toBeLessThanOrEqual(4);
     expect(JSON.stringify(harness.server.heartbeats)).not.toContain("ops@example.com");
@@ -2366,7 +2367,7 @@ describe("runCommand: 会話の状態", () => {
     alive(CLAUDE.pid, CLAUDE.started);
     await writeFile(file, notice);
     await harness.runUntil(() => kind(harness) === "waiting" && !isWaitingTerminal(harness));
-    await harness.runFor(130_000);
+    await harness.runFor(130_000, 10_000);
     expect(isWaitingTerminal(harness)).toBe(false);
     expect(harness.server.invalid).toBe(0);
   });
@@ -2386,7 +2387,7 @@ describe("runCommand: 会話の状態", () => {
     terminal.screen = DIALOG;
     await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: text })}\n`);
     const states = (): string[] => harness.server.inputResults.map((r) => r.state);
-    await harness.runFor(400_000);
+    await harness.runFor(400_000, 10_000);
     expect(states()).toEqual(["claimed"]);
     expect(isWaitingTerminal(harness)).toBe(true);
     terminal.screen = "❯ ";
@@ -2430,7 +2431,7 @@ describe("runCommand: 会話の状態", () => {
     await h.runFor(10_000);
     expect(inputs).toEqual(['{"pc":"{\\"version\\":1}"}']);
     const sent = h.server.settingReports.length;
-    await h.runFor(200_000);
+    await h.runFor(200_000, 10_000);
     expect(h.server.settingReports).toHaveLength(sent);
     // `ndf settings` で変えた値は、フロントで見ている間の次の読み直しで届く
     limit = 8;
@@ -2449,7 +2450,7 @@ describe("runCommand: 会話の状態", () => {
     h.server.settingsViewed = id;
     await h.runFor(70_000);
     const before = h.server.settingReports.length;
-    await h.runFor(200_000);
+    await h.runFor(200_000, 10_000);
     expect(h.server.settingReports).toHaveLength(before);
     expect(h.server.invalid).toBe(0);
   });
@@ -2564,7 +2565,7 @@ describe("runCommand: 会話の状態", () => {
     await h.runUntil(() => h!.server.inputResults.length > 0);
     expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }, { input_id: message.input_id, state: "claimed" }]);
     h.server.inputs = h.server.inputs.slice(0, 1);
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(stops).toEqual([`nd-${id}`]);
     expect(h.server.inputs).toEqual([{ ...message, state: "claimed" }]);
     expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(true);
@@ -2691,12 +2692,12 @@ describe("runCommand: 会話の状態", () => {
     await rm(join(relay, "messages", "w-org.idle"));
     // 印が消えたことで終わりとみなすなら、プロセスの無い会話と同じく 70 秒までに「終わった」になる。その何倍かを待って確かめる
     // （模擬の時計の 1 歩ごとに本物の時間がかかるので、意味の無い長さを待たない）
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     expect(new Set(statesOf(harness).map((s) => s?.kind))).toEqual(new Set(["waiting"]));
     // スリープの間は何も動かず、時計だけが進む
     const before = statesOf(harness).length;
     harness.clock.advance(8 * 3_600_000);
-    await harness.runFor(130_000);
+    await harness.runFor(130_000, 10_000);
     const after = statesOf(harness).slice(before);
     expect(after.length).toBeGreaterThan(0);
     expect(new Set(after.map((s) => s?.kind))).toEqual(new Set(["waiting"]));
@@ -2822,7 +2823,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     at.start();
     await at.harness.runUntil(() => at.lists().length === 1);
     expect(at.lists()).toEqual([[["mine", "not_installed"]]]);
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.lists()).toHaveLength(1);
     at.world.running = false;
     await at.harness.runUntil(() => at.lists().length === 2);
@@ -2849,10 +2850,12 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
 
   it("フロントで選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
     const at = await prepare();
+    // 何秒で届くかは見ないので、歩幅を広げて歩数を減らす
+    const until = (condition: () => boolean) => at.harness.runUntil(condition, undefined, 5_000);
     const want = (show: boolean) => (at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show, requested_at: "2026-12-10T01:00:00.000Z" }]);
     want(true);
     at.start();
-    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    await until(() => at.harness.server.streams.size === 1);
     const shown = at.harness.server.heartbeats.flatMap((b) => b.dev_containers ?? []).find((c) => c.state === "shown")!;
     const [chunk] = at.harness.server.chunkRequests.flatMap((r) => r.chunks);
     expect(chunk).toMatchObject({ container_id: shown.container_id, session_id: "w-dev" });
@@ -2862,13 +2865,13 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     // PC で許していなければ、中継の子の会話でも、続きの会話を待たずに渡せなかったと返す
     const askedAt = at.harness.server.inputResults.length;
     at.harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: shown.container_id!, session_id: "w-dev", question_id: null, answers: ["続けて"], state: "pending" }];
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(at.harness.server.inputResults.slice(askedAt).map((r) => r.state)).toEqual(["failed"]);
     expect(at.harness.server.heartbeats.map((b) => b.dev_container_input)).not.toContain(true);
     want(false);
-    await at.harness.runUntil(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
+    await until(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
     const sent = at.harness.server.chunkRequests.length;
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.harness.server.chunkRequests).toHaveLength(sent);
   });
 
@@ -2881,15 +2884,17 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect(at.documents).toEqual([]);
     at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
     await at.harness.runUntil(() => at.documents.length > 0);
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.documents).toEqual([{ target: MINE, places }]);
   });
 
   it("PC で許すと、待たずに知らせて文を開発コンテナの中へ置く。取り消すと、何も置かずに断る（#794）", async () => {
     const at = await prepare();
+    // 何秒で届くかは見ないので、歩幅を広げて歩数を減らす
+    const until = (condition: () => boolean) => at.harness.runUntil(condition, undefined, 5_000);
     at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
     at.start();
-    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    await until(() => at.harness.server.streams.size === 1);
     const messages = join(at.harness.root, "dev", at.dev.containerId, "messages");
     const fileOf = (kind: string) => join(messages, `w-dev.${kind}`);
     await mkdir(messages, { recursive: true });
@@ -2898,25 +2903,25 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     const states = () => at.harness.server.inputResults.map((r) => r.state);
 
     send(1);
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states()).toEqual(["failed"]);
 
     const allow = (input: boolean) => devContainersInputCommand(at.harness.dir, input, at.harness.io.io);
     const told = () => at.harness.server.heartbeats.at(-1)?.dev_container_input;
     await allow(true);
-    await at.harness.runUntil(() => told() === true);
+    await until(() => told() === true);
     send(2);
-    await at.harness.runUntil(() => existsSync(fileOf("message")));
+    await until(() => existsSync(fileOf("message")));
     expect(JSON.parse(await readFile(fileOf("message"), "utf8"))).toMatchObject({ text: expect.stringContaining("文 2") });
     await rename(fileOf("message"), fileOf("handed"));
     await land(join(at.harness.root, "dev", at.dev.containerId), "w-dev");
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states()).toEqual(["failed", "claimed", "delivered"]);
 
     await allow(false);
-    await at.harness.runUntil(() => told() === false);
+    await until(() => told() === false);
     send(3);
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states().at(-1)).toBe("failed");
     expect(existsSync(fileOf("message"))).toBe(false);
   });

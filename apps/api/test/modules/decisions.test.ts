@@ -2,10 +2,11 @@ import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { answerCodec, approvalCodec, type ApprovalMaterial, approvalRefCodec, type ApprovalRow, materialPartCodec, openApprovalCodec } from "@nd-factory/contracts/rows/decisions";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
+import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { connectionCodec, localSessionCodec } from "@nd-factory/contracts/rows/local";
 import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
@@ -964,6 +965,8 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect((item["relay"] as { summary: string }).summary).not.toContain(secret);
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
     expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
+    // 次のハートビートを待たずに知らせ、その後のハートビートは重ねて知らせない（#2289）
+    expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
     await w.waits([place([DIGEST])]);
     await w.waits([place([DIGEST])]);
     expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
@@ -972,6 +975,33 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: null })]);
     // 人へ出した後のオーガナイザーの返しは断る
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "refused", status: 409, reason: "state_mismatch" }]);
+  });
+
+  it("断られた取り次ぎは知らせず、人へ出した PR の承認は、その場で PR を読まずに通知の行を 1 回だけ作り、CI が通るまで送るのを待たせる（#2289・#2303）", async () => {
+    const refused = await held();
+    await refused.w.triages([triage({ action: "escalate", relay: { ...RELAY, language: "en" } })]);
+    expect(refused.w.table.rows("notices")).toEqual([]);
+
+    let ci: "pending" | "success" = "pending";
+    const pullRequest = vi.fn(async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci }));
+    const w = sessionWorld({ pullRequest });
+    w.table.seed("local", conversationRow(w, "organizer"));
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval({ ...requestOf(), ...asking({ step: "approve_merge", issue: 12, pr: 80, material: MATERIAL }) })).toBe("recorded");
+    const options = RELAY.options.map(({ label, description }, i) => ({ label, description, word: i === 0 ? ("approved" as const) : ("request_changes" as const) }));
+    // 作るときの読み取りは、承認のチェックを付けるためのもの
+    pullRequest.mockClear();
+    expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, options, recommendation: { ...RELAY.recommendation, option: options[0]!.label } } })])).toEqual([{ result: "recorded", question_id: null }]);
+    const [notice] = w.table.rows("notices");
+    expect(notice).toMatchObject({ kind: "approval", target_id: expect.stringMatching(/^apr_/) as string });
+    expect(pullRequest).not.toHaveBeenCalled();
+    // 送る関数の判定
+    const readiness = () => readinessOf({ db: w.db, github: { pullRequest } as unknown as GithubApp, clock: w.clock }, { project_id: PRJ, target_id: String(notice?.["target_id"]) });
+    expect(await readiness()).toBe("later");
+    ci = "success";
+    expect(await readiness()).toBe("ready");
+    await w.waits([place([DIGEST])]);
+    expect(w.table.rows("notices")).toHaveLength(1);
   });
 
   // 現状固定: 応答を失って送り直した取り次ぎは、もう人へ出ていれば受けたと返す（#1503 のリファクタリングの前に置く）

@@ -65,10 +65,11 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
-import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry } from "./session-carries.ts";
+import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, usableCarries } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
-import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
+import type { EditorAccess } from "./editors.ts";
+import { closeLinks } from "./relay-links.ts";
 
 // セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 5 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）
@@ -83,7 +84,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -169,7 +170,9 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
+    const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, carry, carried, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -197,6 +200,11 @@ function listHandler(deps: LocalDeps): Handler {
       problem,
       unsaved,
       ...(stop_left === undefined ? {} : { stop_left }),
+      ...(moving_to === undefined ? {} : { moving_to }),
+      ...(moved_to === undefined ? {} : { moved_to }),
+      ...(moved_from === undefined ? {} : { moved_from }),
+      ...(carry === undefined ? {} : { carry }),
+      ...(carried === undefined ? {} : { carried }),
       created_at,
       updated_at,
     }));
@@ -416,11 +424,11 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
   if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
   if (before === undefined && rows.length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
-  const uncopied = await carryRefusal(ctx.db, row, target, ctx.clock.epochMs());
-  if (uncopied !== null) return refuse(409, uncopied);
+  const carry = await carryFor(ctx.db, row, target, ctx.clock.epochMs());
+  if (typeof carry === "string") return refuse(409, carry);
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
   if ("result" in checked) return checked;
-  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds] }, ctx.clock.iso());
+  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], carried: { created_at: carry.created_at, omitted: carry.omitted } }, ctx.clock.iso());
   return accepted(moved.row, [...moved.writes, ...checked.can.checks]);
 }
 
@@ -654,13 +662,13 @@ const remove: Change = (row, ctx, _machine, item) => {
   return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed, ...forced(item.force) }, ctx.clock.iso());
 };
 
-// 停止と削除を確定したら、そのセッションのエディターを閉じ、つながっているフロントも切る（session-editor.md の「切るとき」）
-const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContainerRow, ctx: HandlerContext): HandlerOutput =>
+// 停止と削除を確定したら、そのセッションのエディターと手元の Chrome への接続を切る（session-editor.md の「切るとき」）
+const closingLinks = (deps: LocalDeps, out: HandlerOutput, row: SessionContainerRow, ctx: HandlerContext): HandlerOutput =>
   out.result.ok && out.writes.length > 0
     ? {
         ...out,
         afterCommit: async () => {
-          await closeSessionEditors(deps, ctx.db, row.machine_id, row.session_id);
+          await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, row.machine_id, (opener) => opener.session_id === row.session_id, "session");
         },
       }
     : out;
@@ -669,12 +677,12 @@ const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContain
 const stopOrCancelMove = (deps: LocalDeps): Change => async (row, ctx, _machine, item) => {
   const now = ctx.clock.iso();
   const cancelled = await cancelMove(ctx.db, row, now);
-  return cancelled === null ? closingEditors(deps, stop(row, now, item.force), row, ctx) : accepted(row.moving_to === undefined ? { ...row, state: "moved" } : row, cancelled);
+  return cancelled === null ? closingLinks(deps, stop(row, now, item.force), row, ctx) : accepted(row.moving_to === undefined ? { ...row, state: "moved" } : row, cancelled);
 };
 
 // 別の PC へ移す準備の途中は、先に取りやめるまで消さない
 const removeUnlessMoving = (deps: LocalDeps): Change => async (row, ctx, machine, item) =>
-  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingEditors(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
+  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingLinks(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
 
 // 移す先を選んだ再開だけを、フィーチャートグル session_move で隠す
 const resumeHandler = (deps: LocalDeps): Handler => {
@@ -689,7 +697,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.create": createHandler(deps),
   "session_containers.stop": changeHandler(stopOrCancelMove(deps)),
   "session_containers.resume": resumeHandler(deps),
-  "session_containers.restart": changeHandler(async (row, ctx, machine, item) => closingEditors(deps, await restart(deps)(row, ctx, machine, item), row, ctx)),
+  "session_containers.restart": changeHandler(async (row, ctx, machine, item) => closingLinks(deps, await restart(deps)(row, ctx, machine, item), row, ctx)),
   "session_containers.rename": changeHandler(rename),
   "session_secrets.give": changeHandler(give(deps)),
   "session_containers.delete": changeHandler(removeUnlessMoving(deps)),
@@ -734,8 +742,8 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   const now = new Date(nowMs).toISOString();
   const seatless = await seatlessSessions(db, userId, rows);
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
-  // 席を失ったチームのエディターも閉じる
-  if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
+  // 席を失ったチームのエディターと手元の Chrome への接続も切る
+  if (seatless.size > 0) await closeLinks({ access: editors, db, nowMs }, machineId, (opener) => seatless.has(opener.session_id), "team");
   let conversations: readonly ListedSessionRow[] | undefined;
   let stopsMoved = false;
   for (const row of sessions === undefined ? [] : rows) {
@@ -1214,8 +1222,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = after === "deleted" ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
-    // 止まった・消えた・動かなくなったセッションのエディターを閉じる（停止の経路によらない）
-    if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeEditors(editors, db, machineId, (row) => row.session_id === report.session_id);
+    // 止まった・消えた・動かなくなったセッションのエディターと手元の Chrome への接続を切る（停止の経路によらない）
+    if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
     results.push("recorded");
   }
   return results;

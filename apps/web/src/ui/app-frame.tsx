@@ -60,7 +60,7 @@ export function AppFrame(props: AppFrameProps) {
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
-  // 知らせの帯は、URL が指すパネルの本文の上に出す。同じ組の選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
+  // 知らせの帯は、URL が指すパネルの本文の上に出す。同じペインの選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
   const settingsFocused = settings?.focus === "settings";
   // 設定のパネルが見えているか。URL が会話を指している間の設定（前に開いた URL のまま残した中身）は、見えている間だけ描く。
   // 見えないパネルは描かず（docs/nd-factory/panel-layout.md の「見えないパネル」）、隠れた設定が自分の操作の続きで URL を移すなどの動きをしない。
@@ -79,7 +79,7 @@ export function AppFrame(props: AppFrameProps) {
   const page = !tabbed || sessions.page || (waitingList && panels.places.talk === null && panels.places.waiting === null);
   const talk = panels.places.talk === null ? undefined : matchPath(routePath("R17"), panels.places.talk)?.params;
   // ページの描き先が、パネルの配置に付いているか。会話・文書・問い合わせを開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
-  // 設定のパネルにフォーカスがある間は、会話の組も文書のパネルも空なら案内のページを置くので、付いていれば描く
+  // 設定のパネルにフォーカスがある間は、会話のペインも文書のパネルも空なら案内のページを置くので、付いていれば描く
   const [pagePlaced, setPagePlaced] = useState(false);
   const pageOpen = page || settingsFocused;
   if (!pageOpen && pagePlaced) setPagePlaced(false);
@@ -90,7 +90,7 @@ export function AppFrame(props: AppFrameProps) {
   // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
   const listPlace = sideListPlace(tabbed ? (panels.places.waiting ?? location) : location);
-  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、最大化した組の後ろのサイドバーを見せられるよう、配置を結んでから替える
+  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、最大化したペインの後ろのサイドバーを見せられるよう、配置を結んでから替える
   const opensList = activity !== null && waitingList && drawn;
   useEffect(() => {
     if (opensList) showSideKind(shownDock, sidePane, "approvals");

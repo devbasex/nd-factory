@@ -1,0 +1,109 @@
+{
+  "operation": "browser_connections.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01",
+          "purpose": "検証環境のログインの後の表示を確かめる",
+          "origins": [
+            "https://staging.example.com"
+          ],
+          "state": "requested",
+          "challenge": "EXAMPLE-challenge-EXAMPLE-challenge-EXAMPLE",
+          "end_reason": null,
+          "created_at": "2026-01-03T00:00:00.000Z",
+          "updated_at": "2026-01-03T00:00:00.000Z",
+          "local_browser_id": null,
+          "opened_at": null
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01",
+          "purpose": "検証環境のログインの後の表示を確かめる",
+          "origins": [
+            "https://staging.example.com"
+          ],
+          "state": "open",
+          "challenge": "EXAMPLE-challenge-EXAMPLE-challenge-EXAMPLE",
+          "end_reason": null,
+          "created_at": "2026-01-03T00:00:00.000Z",
+          "updated_at": "2026-01-03T00:00:00.000Z",
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+          "opened_at": "2026-01-03T00:01:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01",
+          "purpose": "検証環境のログインの後の表示を確かめる",
+          "origins": [
+            "https://staging.example.com"
+          ],
+          "state": "closed",
+          "challenge": "EXAMPLE-challenge-EXAMPLE-challenge-EXAMPLE",
+          "end_reason": "idle",
+          "created_at": "2026-01-03T00:00:00.000Z",
+          "updated_at": "2026-01-03T00:00:00.000Z",
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+          "opened_at": "2026-01-03T00:01:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

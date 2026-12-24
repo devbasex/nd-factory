@@ -5,9 +5,9 @@ import { SETTINGS_ROUTES, TAB_ROUTES, type TalkTarget } from "../../ui/panels.ts
 import { sessionPath } from "../local/session-nav.tsx";
 import { isWaitingList } from "./dock-places.ts";
 
-// 会話の組と設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
-// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを会話の組のタブで開き、
-// 会話の組と文書のパネルと横のパネルは前に開いていた中身のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
+// 会話のペインと設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
+// URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを会話のペインのタブで開き、
+// 会話のペインと文書のパネルと横のパネルは前に開いていた中身のまま描き続ける。タブを替えると、URL をそのパネルの中身へ置き換える
 
 /** パネルに描く中身。開いたルートと URL と、URL から引いたルートの値 */
 export type Shown = { route: RouteDef; location: Location; params: Params };
@@ -16,7 +16,7 @@ const shownOf = (route: RouteDef, location: Location): Shown => ({ route, locati
 
 /** パネルに描く中身 */
 export type PanelRoutes = {
-  // 会話の組か文書のパネルに描く中身。設定のパネルを URL から直に開き、前に開いた中身が無ければ null。パネルの配置で描かない幅で設定を開いている間も null
+  // 会話のペインか文書のパネルに描く中身。設定のパネルを URL から直に開き、前に開いた中身が無ければ null。パネルの配置で描かない幅で設定を開いている間も null
   chat: Shown | null;
   // その中身を、今の URL でなく、残した URL で描くか
   chatKept: boolean;
@@ -24,17 +24,17 @@ export type PanelRoutes = {
   settings: Shown | null;
   // 設定のパネルの中身を、残した URL で描くか
   settingsKept: boolean;
-  // 今の URL が指すパネル。talk は会話の組か文書のパネル
+  // 今の URL が指すパネル。talk は会話のペインか文書のパネル
   focus: "talk" | "settings";
-  // 会話の組か文書のパネルと、設定のパネルの間で、人がタブを選んだ。URL をそのタブの中身へ置き換える
+  // 会話のペインか文書のパネルと、設定のパネルの間で、人がタブを選んだ。URL をそのタブの中身へ置き換える
   onFocus: (target: TalkTarget | "settings") => void;
   // 設定のパネルを閉じた。設定を指していた URL は、次に見るタブの中身へ置き換える
   onCloseSettings: (next: TalkTarget) => void;
 };
 
 /**
- * 会話の組と設定のパネルに描く中身を決める。paneled はパネルの配置で描く幅か。描かない幅では、今のルートの中身だけを 1 つ描く。
- * 残す中身は幅に依らず同じに決め、幅が 640 px と 1024 px を跨いでも、会話の組と設定のパネルの中身を取り違えない
+ * 会話のペインと設定のパネルに描く中身を決める。paneled はパネルの配置で描く幅か。描かない幅では、今のルートの中身だけを 1 つ描く。
+ * 残す中身は幅に依らず同じに決め、幅が 640 px と 1024 px を跨いでも、会話のペインと設定のパネルの中身を取り違えない
  */
 export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean): PanelRoutes {
   const here = useLocation();
@@ -53,7 +53,7 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
   if (inSettings && closing !== here.key && settings?.location !== here) setSettings(shownOf(route, here));
   // 残した中身の URL へ、履歴を積まずに移る
   const focusOn = (shown: Shown) => void navigate(createPath(shown.location), { replace: true, state: shown.location.state });
-  // 会話の組か文書のパネルのタブ（ほかのパネルなら、その場所）の URL へ、履歴を積まずに移る。横のパネルの場所は dock-places.ts が覚えるので、会話はそのパスだけで開く
+  // 会話のペインか文書のパネルのタブ（ほかのパネルなら、その場所）の URL へ、履歴を積まずに移る。横のパネルの場所は dock-places.ts が覚えるので、会話はそのパスだけで開く
   const focusTalk = (target: TalkTarget) => {
     if (target !== "page" && "to" in target) void navigate(target.to, { replace: true, state: target.state });
     else if (target !== "page") void navigate(sessionPath(target), { replace: true });

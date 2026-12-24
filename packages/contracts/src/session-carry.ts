@@ -6,7 +6,7 @@ import { commitSha, gitBranch, githubRepo, repoPath, utcDateTime } from "./value
 
 // 再開用のコピーの中身の形（docs/nd-factory/session-move.md の「コピーの中身の形」）。まとめる元の PC と、戻す移す先の PC が同じ形を使う。
 // 最初の分と後の分は、それぞれ 1 つの tar を zstd で圧縮し、age で暗号化したもの。tar の先頭は一覧の JSON で、後ろにファイルの中身が一覧の files の順に並ぶ。
-// 一覧も暗号文の中にだけ置き、API へ送らない。まだどの処理も使わない
+// 一覧も暗号文の中にだけ置き、API へ送らない。まとめる処理と戻す処理はまだ無い
 
 export const CARRY_PARTS = ["first", "rest"] as const;
 export type CarryPart = (typeof CARRY_PARTS)[number];
@@ -130,3 +130,10 @@ export const carryManifest = z
     if (manifest.repositories.some(({ bundle }) => bundle !== null && !bundles.has(bundle))) ctx.addIssue({ code: "custom", path: ["repositories"], message: "束のファイルが files に無い" });
   });
 export type CarryManifest = z.infer<typeof carryManifest>;
+
+// 引き継がなかったものの一覧を、PC の nd ランタイムからブラウザーへ中継で届ける形（session-move.md の「上限」）。エディターの中継に項目の種類 carry で載せ、
+// 接続を開いたセッションの一覧だけを答える。まだ受け取っていない分は入らない
+export const carryListRequest = z.strictObject({ op: z.literal("omitted") });
+export type CarryListRequest = z.infer<typeof carryListRequest>;
+export const carryListReply = z.discriminatedUnion("ok", [z.strictObject({ ok: z.literal(true), omitted: z.array(carryOmitted) }), z.strictObject({ ok: z.literal(false), error: z.enum(["not_found", "failed"]) })]);
+export type CarryListReply = z.infer<typeof carryListReply>;

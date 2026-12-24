@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Io } from "../src/io.ts";
 import { scanSecretCandidates } from "../src/secret-scan.ts";
-import { createSecretPlanQueue, ndSecretTransferCommand, type PlacedSecretPlan, planEntriesOf, readSecretPlanRequests } from "../src/secret-transfer-plans.ts";
+import { createSecretPlanQueue, ndSecretTransferCommand, type PlacedSecretPlan, planEntriesOf, secretPlanRequestsOf } from "../src/secret-transfer-plans.ts";
+import { readRelay } from "../src/approval-triages.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 
 // 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」、T1・T2・T3）。「ndf-home」のセッションの中の `nd-secret-transfer` が、
@@ -128,10 +129,10 @@ describe("nd ランタイムが依頼を受け渡す", () => {
 
   it("コンテナの結果の無い依頼を読み、そのコンテナのものにする。形の違う依頼（値の欄を持つものを含む）は読まない", async () => {
     const entry = { candidate: 0, holder: "user", team_id: null, name: "ACME_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "n" };
-    const lines = [`${REQUEST_ID}.request\t${JSON.stringify({ request_id: REQUEST_ID, action: "scan" })}`, `01890a5d-ac96-474b-8cce-000000000002.request\t${JSON.stringify({ request_id: "01890a5d-ac96-474b-8cce-000000000002", action: "plan", entries: [{ ...entry, value: "x" }] })}`];
+    const lines = [`secret-transfers/${REQUEST_ID}.request\t${JSON.stringify({ request_id: REQUEST_ID, action: "scan" })}`, `secret-transfers/01890a5d-ac96-474b-8cce-000000000002.request\t${JSON.stringify({ request_id: "01890a5d-ac96-474b-8cce-000000000002", action: "plan", entries: [{ ...entry, value: "x" }] })}`];
     const { place, calls } = placeWith(lines.join("\n"));
-    expect(await readSecretPlanRequests(place)).toEqual([{ request_id: REQUEST_ID, action: "scan", container_id: SESSION }]);
-    expect(calls[0]?.at(-1)).toBe(`/nd-relay/${SESSION}/secret-transfers`);
+    expect(secretPlanRequestsOf(await readRelay(place))).toEqual([{ request_id: REQUEST_ID, action: "scan", container_id: SESSION }]);
+    expect(calls[0]?.at(-1)).toBe(`/nd-relay/${SESSION}`);
   });
 
   it("探す依頼は PC で探した候補だけを送り、案は nd ランタイムが探した候補に当てる。API が断った探す依頼の候補は覚えない。値はどこにも送らない（T1・T2）", async () => {

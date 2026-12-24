@@ -1,0 +1,309 @@
+import type { AuditBrowser } from "@nd-factory/contracts/rows/audit";
+import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
+import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type BrowserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
+import { localBrowserCodec, localBrowserOrigins } from "@nd-factory/contracts/rows/users";
+import { type Clock, createClock } from "@nd-factory/core/clock";
+import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS, type EditorLink } from "@nd-factory/core/editor-tickets";
+import { type Id, newId, newTokenSecret, parseId } from "@nd-factory/core/ids";
+import type { Logger } from "@nd-factory/core/log";
+import { newEditorTicket } from "../editors/tickets.ts";
+import { findOwnBrowser } from "../local-browsers/rows.ts";
+import { machineAuditItem } from "../machines/machine-auth.ts";
+import { type Loaded, load, loadAll } from "../projects/rows.ts";
+import { whenFlagOn } from "../saas/index.ts";
+import { readContainers } from "./consultations.ts";
+import { readContainer } from "./containers.ts";
+import { cutLink, type EditorAccess, openableSession } from "./editors.ts";
+import type { LocalDeps } from "./index.ts";
+import { ownSession } from "./inputs.ts";
+import type { LinkClosing, LinkOpener } from "./relay-links.ts";
+import { isExpired } from "./rows.ts";
+import { EMPTY_LIST } from "./visibility.ts";
+import { wakeMachines } from "./wake.ts";
+
+// 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）の、API の側。中継・チケットの表・切る条件は、セッションのエディター（editors.ts）と同じものを使う。
+// 接続の行は AI が頼んだときに作り、つなぐたびにチケットの表のエディターを 1 つ作って結ぶ。目的の文・オリジン・チケット・署名は、ログに出さない
+
+/** つないでからこの長さで切る */
+export const BROWSER_CONNECTION_MAX_MS = 8 * 60 * 60_000;
+/** 頼みと接続の行を残す長さ（秒）。最後に変わってから 7 日 */
+const ROW_TTL_SECONDS = 7 * 86_400;
+
+type Connection = Loaded<BrowserConnectionRow>;
+type Link = NonNullable<BrowserConnectionRow["link"]>;
+type OpenRow = BrowserConnectionRow & { readonly state: "open"; readonly link: Link };
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
+
+const isOpen = (row: BrowserConnectionRow): row is OpenRow => row.state === "open" && row.link !== null;
+const editorIdOf = (link: Link): Id<"edt"> => link.editor_id as Id<"edt">;
+const endsAt = (link: Pick<Link, "opened_at">): number => Date.parse(link.opened_at) + BROWSER_CONNECTION_MAX_MS;
+
+const readConnections = async (db: Db, machineId: string, nowMs: number): Promise<Connection[]> =>
+  (await loadAll<BrowserConnectionRow>(db, browserConnectionCodec, `MACHINE#${machineId}`, BROWSER_CONNECTION_PREFIX, "local")).filter(({ row }) => !isExpired(row.expire_at, nowMs));
+
+/** 行を書き換える。書くたびに、残す長さを今から数え直す */
+const change = (read: Connection, set: Partial<BrowserConnectionRow>, nowMs: number, onConflict: "rebuild" | "fail"): TransactItem =>
+  replaceRead({ table: "local", codec: browserConnectionCodec, read, next: { ...read.row, ...set, updated_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS }, onConflict });
+
+const disconnected = (row: BrowserConnectionRow, reason: BrowserEndReason): AuditBrowser => ({ event: "disconnected", origins: row.origins, reason });
+
+/** API が切ったことの記録。切った人の要求とは別の行なので、主体は持ち主のマシンにする */
+const disconnectAudit = (row: BrowserConnectionRow, reason: BrowserEndReason, clock: Clock): TransactItem =>
+  machineAuditItem(
+    { clock },
+    { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId: row.connection_id, operation: "browser_connections.close", status: 200, reasons: [], outcome: "ok", targetIds: { session_id: row.session_id, connection_id: row.connection_id }, browser: disconnected(row, reason) },
+  );
+
+/** 開いている接続がもう終わっているなら、その理由。editor はチケットの表の今の値 */
+function endedReason({ link }: OpenRow, editor: EditorLink | null, nowMs: number): BrowserEndReason | null {
+  if (nowMs >= endsAt(link)) return "max_duration";
+  if (editor === null) return "lost";
+  if (nowMs >= editor.linkExpiresAtMs) return "idle";
+  // フロントのチケットが切れた後は、nd ランタイムだけがつないでも結べない
+  return link.runtime_ticket === "pending" && nowMs - Date.parse(link.linked_at) >= EDITOR_TICKET_TTL_MS ? "unreachable" : null;
+}
+
+/** 開いている行だけ、終わった理由を引く。開いていない行と、まだ続いている行は null */
+const endOf = async (access: EditorAccess | undefined, row: BrowserConnectionRow, nowMs: number): Promise<BrowserEndReason | null> =>
+  access === undefined || !isOpen(row) ? null : endedReason(row, await access.store.editor(editorIdOf(row.link)), nowMs);
+
+// ---- 持ち主本人の操作 ----
+
+type Target = { readonly machine_id: string; readonly session_id: string };
+type ConnectionTarget = Target & { readonly connection_id: string };
+
+/** 持ち主本人の、セッションの接続 1 つ。ほかの人・委任・違うセッションには、無いものとして null */
+async function ownConnection(ctx: HandlerContext, item: ConnectionTarget): Promise<Connection | null> {
+  const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+  const connectionId = parseId("bcn", item.connection_id);
+  if (own === null || connectionId === null) return null;
+  const read = await load<BrowserConnectionRow>(ctx.db, browserConnectionCodec, browserConnectionKey({ machine_id: own.machine.machine_id, connection_id: connectionId }), "local");
+  return read === null || read.row.session_id !== own.sessionId || isExpired(read.row.expire_at, ctx.clock.epochMs()) ? null : read;
+}
+
+const listHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as Target) : null;
+    if (own === null) return EMPTY_LIST;
+    const nowMs = ctx.clock.epochMs();
+    const rows = (await readConnections(ctx.db, own.machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === own.sessionId);
+    const items = await Promise.all(
+      rows
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.connection_id.localeCompare(a.connection_id))
+        .map(async (row) => {
+          // 切れたことを行に書くのは次のハートビートなので、読むときにも確かめる
+          const ended = await endOf(deps.editors, row, nowMs);
+          const { machine_id, session_id, connection_id, purpose, origins, challenge, created_at, updated_at, link } = row;
+          return { machine_id, session_id, connection_id, purpose, origins, state: ended === null ? row.state : "closed", challenge, end_reason: ended ?? row.end_reason, created_at, updated_at, local_browser_id: link?.local_browser_id ?? null, opened_at: link?.opened_at ?? null };
+        }),
+    );
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+
+/** 登録した公開鍵の署名か。鍵か署名の形が壊れていても、合わないものとして扱う */
+async function isSignedBy(publicKey: string, text: string, signature: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey("raw", Buffer.from(publicKey, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(signature, "base64url"), new TextEncoder().encode(text));
+  } catch {
+    return false;
+  }
+}
+
+/** 8 時間を数え始めた時刻。中継が切れただけのつなぎ直しでは、前の時刻から数え続ける */
+function openedAt({ state, link, end_reason }: BrowserConnectionRow, nowMs: number): string {
+  const isContinued = link !== null && (state === "open" || end_reason === "lost") && nowMs < endsAt(link);
+  return isContinued ? link.opened_at : new Date(nowMs).toISOString();
+}
+
+/** 頼みを、本人が選んだ Chrome とつなぎ、フロント用のチケットを 1 回だけ返す */
+function openHandler(deps: LocalDeps): Handler {
+  return async (raw, ctx) => {
+    const item = raw as ConnectionTarget & { readonly local_browser_id: string; readonly challenge: string; readonly signature: string };
+    const session = await openableSession(deps, ctx, item, "browser_relay_unavailable");
+    if (!session.ok) return session.refused;
+    const { principal, machine, container, access } = session;
+    const read = await ownConnection(ctx, item);
+    if (read === null) return NOT_FOUND;
+    const { row } = read;
+    if (deps.webOrigin === undefined || deps.webOrigin === null) return refuse(409, "browser_relay_unavailable");
+    const browser = await findOwnBrowser(ctx.db, principal.userId, item.local_browser_id);
+    if (browser === undefined) return refuse(409, "local_browser_not_registered");
+    if (item.challenge !== row.challenge) return refuse(409, "browser_challenge_used");
+    if (!(await isSignedBy(browser.row.public_key, connectionSignatureText(deps.webOrigin, row.connection_id, row.challenge), item.signature))) return refuse(409, "browser_signature_invalid");
+
+    const nowMs = ctx.clock.epochMs();
+    const now = ctx.clock.iso();
+    // 前のページの接続が残っていれば切る。同じ接続の両端は、いつも 1 組だけにする
+    const replaced = isOpen(row) ? ((await endOf(access, row, nowMs)) ?? "replaced") : null;
+    if (isOpen(row)) await cutLink(access, editorIdOf(row.link));
+    const opened_at = openedAt(row, nowMs);
+    const linkExpiresAtMs = Math.min(nowMs + EDITOR_LINK_TTL_MS, endsAt({ opened_at }));
+    const editorId = newId("edt", ctx.clock);
+    const ticket = newEditorTicket(nowMs);
+    // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
+    await access.store.create({ editorId, hashes: { browser: ticket.hash }, ticketExpiresAtMs: ticket.expiresAtMs, linkExpiresAtMs });
+    const link: Link = { editor_id: editorId, local_browser_id: browser.row.local_browser_id, cognito_sub: principal.cognitoSub, login_session_id: principal.sessionId, runtime_ticket: "pending", opened_at, linked_at: now };
+    return {
+      result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString() } },
+      writes: [
+        // 並んだ要求に外れたら読み直す。先の要求が値を替えているので、同じ署名は 2 回通らない
+        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null }, nowMs, "rebuild"),
+        // 登録の削除と並んでつながない
+        replaceRead({ table: "users", codec: localBrowserCodec, read: browser, next: { ...browser.row, last_used_at: now }, onConflict: "rebuild" }),
+        { table: "local", op: "check", key: sessionContainerKey(container), condition: cond.and(cond.eq("version", container.version), cond.eq("state", "running")), onConflict: "state_mismatch" },
+        ...(replaced === null ? [] : [disconnectAudit(row, replaced, ctx.clock)]),
+      ],
+      auditBrowser: { event: "connected", origins: row.origins, reason: null },
+      afterCommit: async () => void (await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id })),
+    };
+  };
+}
+
+const extendHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const read = await ownConnection(ctx, raw as ConnectionTarget);
+    if (read === null) return NOT_FOUND;
+    const { row } = read;
+    const nowMs = ctx.clock.epochMs();
+    const closed = refuse(409, "browser_connection_closed");
+    if (!isOpen(row) || deps.editors === undefined) return closed;
+    // 登録を消した後に切りそこねた接続を、延ばして使わせない
+    if ((await findOwnBrowser(ctx.db, row.user_id, row.link.local_browser_id)) === undefined) return closed;
+    const untilMs = Math.min(nowMs + EDITOR_LINK_TTL_MS, endsAt(row.link));
+    if (untilMs <= nowMs || !(await deps.editors.store.extend(editorIdOf(row.link), nowMs, untilMs))) return closed;
+    return { result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString() } }, writes: [] };
+  };
+
+const closeHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as ConnectionTarget & { readonly reason: BrowserEndReason };
+    const read = await ownConnection(ctx, item);
+    if (read === null) return NOT_FOUND;
+    const { row } = read;
+    const result = { ok: true as const, item: { connection_id: row.connection_id } };
+    if (row.state === "closed") return { result, writes: [] };
+    // 中継を先に切る。確定が外れても、接続は残らない
+    if (isOpen(row) && deps.editors !== undefined) await cutLink(deps.editors, editorIdOf(row.link));
+    return { result, writes: [change(read, { state: "closed", end_reason: item.reason }, ctx.clock.epochMs(), "rebuild")], ...(isOpen(row) ? { auditBrowser: disconnected(row, item.reason) } : {}) };
+  };
+
+export function browserConnectionHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
+  const guarded = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "local_browser", handler);
+  return {
+    "browser_connections.list": guarded(listHandler(deps)),
+    "browser_connections.open": guarded(openHandler(deps)),
+    "browser_connections.extend": guarded(extendHandler(deps)),
+    "browser_connections.close": guarded(closeHandler(deps)),
+  };
+}
+
+// ---- 切る条件が呼ぶ部品 ----
+
+/** 切れたことを行と操作の記録に残す。並んだ書き込みに外れた行は、次のハートビートが切れたものとして片付ける */
+async function recordEnd({ db, nowMs }: Pick<LinkClosing, "db" | "nowMs">, read: Connection & { readonly row: OpenRow }, reason: BrowserEndReason): Promise<void> {
+  await writeAtomically(db, [change(read, { state: "closed", end_reason: reason }, nowMs, "fail"), disconnectAudit(read.row, reason, createClock(() => nowMs))]);
+}
+
+const isOpenConnection = (read: Connection): read is Connection & { readonly row: OpenRow } => isOpen(read.row);
+
+/** マシンの、条件に合う開いている接続を切る。障害は投げずにログへ残す（切れなかった接続も、15 分の期限で中継が止める） */
+export async function endBrowserConnections({ access, db, nowMs, log }: LinkClosing, machineId: string, match: (opener: LinkOpener & { readonly local_browser_id: string }) => boolean, reason: BrowserEndReason): Promise<number> {
+  if (access === undefined) return 0;
+  let ended = 0;
+  try {
+    const targets = (await readConnections(db, machineId, nowMs)).filter(isOpenConnection).filter(({ row }) => match({ ...row, ...row.link }));
+    // 書く前にすべて切る。定期ジョブの関数は操作の記録を書けないので、1 件目の書き込みの失敗で残りを開いたままにしない
+    for (const { row } of targets) {
+      await cutLink(access, editorIdOf(row.link));
+      ended += 1;
+    }
+    for (const read of targets) await recordEnd({ db, nowMs }, read, reason);
+  } catch (error) {
+    log?.warn("手元の Chrome への接続を切るか、切れたことを書けない", { error: error instanceof Error ? error.name : "unknown" });
+  }
+  return ended;
+}
+
+// ---- エンドポイント machine が照合の後に呼ぶ部品 ----
+
+export type BrowserConnectionRequested = { readonly ok: true; readonly connectionId: string; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly status: number; readonly reason: string };
+
+/**
+ * セッションの AI の頼みを受ける。書き込みを返し、要求の照合と 1 回のトランザクションで書く。つなぐのは本人なので、行を作るだけである。
+ * セッションに頼みか開いている接続があれば、その接続のオリジンに足す（カードを増やさない）
+ */
+export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: BrowserConnectionsCreateRequest, clock: Clock): Promise<BrowserConnectionRequested> {
+  const refused = (status: number, reason: string): BrowserConnectionRequested => ({ ok: false, status, reason });
+  if (!((await deps.flags?.isOn("local_browser", machine.user_id as Id<"usr">)) ?? false)) return refused(404, "feature_disabled");
+  const container = await readContainer(db, machine.machine_id, request.session_id);
+  if (container === null || container.generation !== request.generation || container.state !== "running") return refused(404, "not_found");
+  const nowMs = clock.epochMs();
+  const { purpose } = request;
+  for (const read of await readConnections(db, machine.machine_id, nowMs)) {
+    if (read.row.session_id !== request.session_id || read.row.state === "closed" || (await endOf(deps.editors, read.row, nowMs)) !== null) continue;
+    const origins = localBrowserOrigins.safeParse([...new Set([...read.row.origins, ...request.origins])]);
+    if (!origins.success) return refused(409, "browser_origins_limit");
+    return { ok: true, connectionId: read.row.connection_id, writes: [change(read, { purpose, origins: origins.data }, nowMs, "fail")] };
+  }
+  const now = clock.iso();
+  const row: Omit<BrowserConnectionRow, "incarnation" | "schema_version"> = {
+    version: 1,
+    machine_id: machine.machine_id,
+    connection_id: newId("bcn", clock),
+    session_id: request.session_id,
+    team_id: container.team_id,
+    user_id: machine.user_id,
+    purpose,
+    origins: request.origins,
+    state: "requested",
+    challenge: newTokenSecret(),
+    link: null,
+    end_reason: null,
+    created_at: now,
+    updated_at: now,
+    expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS,
+  };
+  return { ok: true, connectionId: row.connection_id, writes: [putIfAbsent({ table: "local", item: rowToCreate(browserConnectionCodec, row), onConflict: "fail" })] };
+}
+
+/** 終わった接続（15 分の操作なし・8 時間・中継の切断・受け取られないチケット）を片付け、nd ランタイムへ渡すチケットが残っているかを返す（ハートビート） */
+export async function settleBrowserConnections(access: EditorAccess | undefined, db: Db, machineId: string, nowMs: number): Promise<boolean> {
+  if (access === undefined) return false;
+  let isPending = false;
+  for (const read of (await readConnections(db, machineId, nowMs)).filter(isOpenConnection)) {
+    const reason = await endOf(access, read.row, nowMs);
+    if (reason !== null) {
+      await cutLink(access, editorIdOf(read.row.link));
+      await recordEnd({ db, nowMs }, read, reason);
+    } else isPending ||= read.row.link.runtime_ticket === "pending";
+  }
+  return isPending;
+}
+
+/** まだ渡していない接続へ、nd ランタイム用のチケットを作って 1 回だけ渡す。渡した印を先に書き、並んだ受け取りの片方だけを通す */
+export async function browserInstructions(access: EditorAccess | undefined, db: Db, machineId: string, nowMs: number, log?: Logger): Promise<BrowserConnectionInstruction[]> {
+  if (access === undefined || !(await settleBrowserConnections(access, db, machineId, nowMs))) return [];
+  const running = new Set((await readContainers(db, machineId)).filter((row) => row.state === "running").map((row) => row.session_id));
+  const pending = (await readConnections(db, machineId, nowMs)).filter(isOpenConnection).filter(({ row }) => row.link.runtime_ticket === "pending" && running.has(row.session_id));
+  const out: BrowserConnectionInstruction[] = [];
+  for (const read of pending.slice(0, BROWSER_CONNECTIONS_MAX)) {
+    const { row } = read;
+    if (!(await writeAtomically(db, [change(read, { link: { ...row.link, runtime_ticket: "issued" } }, nowMs, "fail")], log)).ok) continue;
+    const runtime = newEditorTicket(nowMs);
+    if (!(await access.store.issue({ editorId: editorIdOf(row.link), side: "runtime", hash: runtime.hash, expiresAtMs: runtime.expiresAtMs, nowMs }))) continue;
+    out.push({ session_id: row.session_id, connection_id: row.connection_id, relay_url: access.relayUrl, ticket: runtime.ticket });
+  }
+  return out;
+}

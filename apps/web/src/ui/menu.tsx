@@ -138,7 +138,6 @@ const ICONS = {
   top: "M5 4h14M12 20V8M7 13l5-5 5 5",
   up: "M12 19V5M6 11l6-6 6 6",
   down: "M12 5v14M6 13l6 6 6-6",
-  split: "M4 4h16v16H4zM12 4v16",
   move: "M4 12h14M13 7l5 5-5 5",
   maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   restore: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
