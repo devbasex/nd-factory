@@ -11,7 +11,7 @@ import type { Db } from "@nd-factory/core/db";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
 import { load } from "../projects/rows.ts";
-import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
+import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { clisForClouds } from "./session-clouds.ts";
 import { sessionOfRequest, stillSeated } from "./session-givable.ts";
@@ -51,17 +51,40 @@ export type DeliveredSecrets =
 
 const refused = (refusal: string): DeliveredSecrets => ({ ok: false, refusal });
 
-/** 動いているセッションのうち、後から足した組をまだ置いていないもの（secrets.md の「届ける道」）。読み込みの仕組みの無いセッションには届けない（次の再開で渡る） */
-export const wantsSecrets = (row: SessionContainerRow): boolean =>
-  row.state === "running" && row.instruction !== "start" && row.consultation === undefined && row.live_secrets === true && (row.secrets_revision ?? 0) > (row.secrets_placed?.revision ?? 0);
+/** 動いている間にシークレットを届けられるセッションか。読み込みの仕組みの無いセッションには届けない（次の再開で渡る） */
+export const takesLiveSecrets = (row: SessionContainerRow): boolean => row.state === "running" && row.instruction !== "start" && row.consultation === undefined && row.live_secrets === true;
 
-/** このマシンで始める途中のセッションか、後から足した組を待つ動いているセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
+/** 動いているセッションのうち、今の組をまだ置いていないもの（secrets.md の「届ける道」） */
+export const wantsSecrets = (row: SessionContainerRow): boolean => takesLiveSecrets(row) && (row.secrets_revision ?? 0) > (row.secrets_placed?.revision ?? 0);
+
+/**
+ * 渡した値が変わったか消えていて届け直すなら、今も渡せる ID。届け直さないなら null（secrets.md の「値の変更と削除」）。
+ * 渡すプロジェクトから外しただけでは届け直さない（元に戻せる）。ほかの理由で届けるときは、残すと受け渡しの全部が断られるので外す。
+ * 比べる元は、置けた時刻でなく、始めたか版を上げた時刻にする。値を読むのはその後なので、読んでから置くまでの変更も見落とさない
+ */
+export async function secretsAfterChange(db: Db, userId: string, session: SessionContainerRow): Promise<string[] | null> {
+  const given = session.secret_ids ?? [];
+  if (given.length === 0) return null;
+  const rows = (await readSessionSecrets(db, { userId, projectId: session.project_id, teamId: session.team_id })).flatMap(({ row }) => (given.includes(row.secret_id) ? [row] : []));
+  const left = given.filter((id) => rows.some((row) => row.secret_id === id));
+  const since = Math.max(...[session.created_at, session.resumed_at, session.secrets_revised_at].flatMap((at) => (at === undefined ? [] : [Date.parse(at)])));
+  // 値を入れ替えた日時の無い行は、最後の変更の日時で見る。値のほかの変更でも届け直すが、同じ値を置くだけである
+  const changed = rows.some((row) => Date.parse(row.value_updated_at ?? row.updated_at) > since);
+  if (changed) return left;
+  if (left.length === given.length) return null;
+  if (wantsSecrets(session)) return left;
+  const held = (await Promise.all([userId, session.project_id, session.team_id].map((holder) => secretRowsOf(db, holder)))).flat();
+  return given.every((id) => held.some((row) => row.secret_id === id)) ? null : left;
+}
+
+/** このマシンで始める途中のセッションか、今の組を待つ動いているセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
 export async function deliverSecrets(db: Db, machine: MachineRow, request: Request, nowMs: number, decrypt: SecretDecryptor | undefined): Promise<DeliveredSecrets> {
   if (decrypt === undefined) return refused("not_configured");
   const session = await sessionOfRequest(db, machine, request);
   if (session === null || (session.instruction !== "start" && !wantsSecrets(session))) return refused("not_starting");
   const ids = session.secret_ids ?? [];
-  if (ids.length === 0) return refused("nothing_chosen");
+  // 動いているセッションの組がすべて消えたら、空の組を届けて、置き場の前の値を消す
+  if (ids.length === 0 && !wantsSecrets(session)) return refused("nothing_chosen");
   const seated = await stillSeated(db, machine, session);
   if (!seated.ok) return refused(seated.refusal);
   const { teamId } = seated;
