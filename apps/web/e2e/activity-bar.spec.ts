@@ -20,7 +20,8 @@ async function openSettings(page: Page): Promise<void> {
 }
 const side = (page: Page) => page.locator("#side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
-const soon = (page: Page) => side(page).getByText("これから作ります");
+// 会話を開いていないときの、作業場所と検索の中身（ツリーと検索の結果は side-files.spec.ts が見る）
+const files = (page: Page) => side(page).getByText(/^会話を開くと、そのセッションの作業場所を/);
 const paned = (page: Page) => page.viewportSize()!.width >= 640;
 const tab = (page: Page) => page.locator('[data-layout-panel="side"]');
 const dot = (page: Page) => page.locator(".nd-activity-dot");
@@ -66,7 +67,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     const box = (await side(page).boundingBox())!;
     for (const name of ["作業場所", "検索"]) {
       await icon(page, name).click();
-      await expect(soon(page)).toBeVisible();
+      await expect(files(page)).toBeVisible();
       await expect(sessions(page)).toBeHidden();
       await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
       await expect(bar(page).locator('[aria-pressed="true"]')).toHaveCount(1);
@@ -78,21 +79,21 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(side(page)).toBeHidden();
     await expect(bar(page).locator('[aria-pressed="true"]')).toHaveCount(0);
     await icon(page, "検索").click();
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     expect((await side(page).boundingBox())!.width).toBe(box.width);
     await icon(page, "セッション").click();
     await expect(sessions(page)).toBeVisible();
-    await expect(soon(page)).toHaveCount(0);
+    await expect(files(page)).toHaveCount(0);
   });
 
   test("Ctrl B で、選んだ中身のまま開閉する", async ({ page }) => {
     await open(page);
     await icon(page, "作業場所").click();
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     await page.keyboard.press("Control+b");
     await expect(side(page)).toBeHidden();
     await page.keyboard.press("Control+b");
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
   });
 
   test("検索・コマンドで中身を切り替え、サイドバーを畳んで開く。出している中身を選んでも畳まない", async ({ page }) => {
@@ -100,15 +101,15 @@ test.describe("サイドバーを横に並べる幅", () => {
     for (const name of ["作業場所", "検索"]) {
       await command(page, `サイドバー: ${name}`);
       await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
-      await expect(soon(page)).toBeVisible();
+      await expect(files(page)).toBeVisible();
       await expect(sessions(page)).toBeHidden();
     }
     await command(page, "サイドバー: 検索");
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     await command(page, "サイドバーを畳む");
     await expect(side(page)).toBeHidden();
     await command(page, "サイドバーを開く");
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     // 畳んでいても、中身を選べばそれを出して開く
     await command(page, "サイドバーを畳む");
     await command(page, "サイドバー: セッション");
@@ -136,7 +137,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(side(page)).toBeHidden();
     await shown("セッション（Ctrl B で開閉）");
     await icon(page, "作業場所").click();
-    await expect(soon(page)).toBeVisible();
+    await expect(side(page)).toHaveAttribute("data-kind", "workspace");
     await shown("セッション");
   });
 
@@ -156,7 +157,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(icon(page, "作業場所")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     await page.keyboard.press("End");
     await expect(mark(page)).toBeFocused();
     await page.keyboard.press("Home");
@@ -216,14 +217,14 @@ test.describe("サイドバーを横に並べる幅", () => {
     await open(page);
     await icon(page, "作業場所").click();
     await page.reload();
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
     await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
     await icon(page, "作業場所").click();
     await page.reload();
     await expect(bar(page)).toBeVisible();
     await expect(side(page)).toBeHidden();
     await page.keyboard.press("Control+b");
-    await expect(soon(page)).toBeVisible();
+    await expect(files(page)).toBeVisible();
   });
 });
 
@@ -266,7 +267,8 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     await openTalk(page);
     for (const name of NAMES) {
       if (name !== "セッション") await icon(page, name).click();
-      await expect(tab(page)).toHaveText(name);
+      // 作業場所の題には、今見ている会話のセッションの名前を添える
+      await expect(tab(page)).toHaveText(name === "作業場所" ? /^作業場所: ./ : name);
       await menu(sideGroup(page)).click();
       await expect(sideGroup(page).locator('[data-control="close"]')).toBeVisible();
       expect(await controls(sideGroup(page))).toEqual(["maximize", "close", "reset"]);
@@ -397,7 +399,7 @@ test.describe("390 px の下端の帯", () => {
     await band(page, "作業場所").click();
     const opened = async () => {
       await expect(page.getByRole("heading", { level: 1, name: "作業場所" })).toBeVisible();
-      await expect(page.locator("main").getByText("これから作ります")).toBeVisible();
+      await expect(page.locator("main").getByText("会話を開くと、そのセッションの作業場所を出します")).toBeVisible();
       await expect(sessions(page)).toBeHidden();
       await expect(page.locator(".nd-band [aria-current]")).toHaveCount(1);
       await expect(band(page, "作業場所")).toHaveAttribute("aria-current", "page");

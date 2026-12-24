@@ -11,7 +11,7 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
 import type { SideKindId } from "../../ui/panels.ts";
-import { PanelDockContext, showSideKind } from "./panel-dock.ts";
+import { FileSearchContext, PanelDockContext, showSideKind } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -37,6 +37,7 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
   // パネルの配置を描いている間だけ「初めの配置に戻す」を出す
   const dock = useContext(PanelDockContext);
+  const fileSearch = useContext(FileSearchContext);
   const close = () => setShown(null);
 
   const shortcut = useShortcut("k", () => setShown("search"));
@@ -65,7 +66,11 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
     } else if ("layout" in go) {
       close();
       dock?.reset();
-    } else if ("open" in go) setShown("newSession");
+    } else if ("open" in go) {
+      if (go.open === "newSession") return setShown("newSession");
+      close();
+      fileSearch?.open();
+    }
     else {
       close();
       onTeamList(go.teamList);

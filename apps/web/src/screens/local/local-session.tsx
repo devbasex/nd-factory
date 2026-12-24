@@ -35,12 +35,12 @@ import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
-import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf, SESSION_CONTAINER } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { ControlButtons, isProgressDocked, ProgressNotices, useSessionControl } from "./session-control.tsx";
 import { DockLoading, isWide, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
-import type { EditorRequest } from "./editor-panel.tsx";
+import { sessionFilesOf } from "./editor-connection.ts";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
@@ -54,6 +54,7 @@ import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { openDocks } from "../frame/dock-places.ts";
+import { FileSearchContext } from "../frame/panel-dock.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
 import { TalkRequestContext } from "../frame/talk-request.ts";
@@ -91,8 +92,6 @@ const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.t
 const POLL_MS = 2000;
 /** セッションのキューを読む間隔。nd ランタイムは 1 分ごとに読んで送る */
 const QUEUE_POLL_MS = 10_000;
-/** フロントから始めたセッションのコンテナの ID（セッションの ID と同じ）。キューはこのコンテナだけにある */
-const SESSION_CONTAINER = /^ses_/;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -838,7 +837,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
-  const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
+  // サイドバーの作業場所と同じ値から決め、分け合う接続を、読む時刻の違いで切らない
+  const editorMachine = feed.machines.find((one) => one.machine_id === machineId) ?? machine;
+  const fileSearch = useContext(FileSearchContext);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
   // 順番待ちの並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
@@ -890,7 +891,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   };
   const rememberClosedRef = useRef(rememberClosed);
   rememberClosedRef.current = rememberClosed;
+  // 作業場所のページから開いたエディター（スマートフォンの幅）は、閉じると作業場所へ戻る
+  const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
   const closePanel = () => {
+    if (isFromFiles) return void navigate(-1);
     rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   };
@@ -916,7 +920,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: editorPath, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
   }, [editorPath, location.search, editorSearch, navigate]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
-  const openInEditor = useCallback<EditorOpener>((target) => setEditorRequest((last) => ({ target, seq: (last?.seq ?? 0) + 1 })), []);
+  const openInEditor = useCallback<EditorOpener>((target) => sessionFilesOf({ machine_id: machineId, session_id: containerId }).openFile({ target, preview: false }), [machineId, containerId]);
   const editorOpener = useMemo<EditorOpener | null>(
     () =>
       editorAllowed
@@ -1155,7 +1159,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     editor: () =>
       container === null ? null : (
         <Suspense fallback={null}>
-          <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          <EditorPanel client={client} machine={editorMachine} container={container} working={session.state?.kind === "working"} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
     // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
@@ -1305,6 +1309,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           tabs={panelTabs(location.search, content)}
           onTab={openTab}
           onClose={closePanel}
+          goesBack={isFromFiles}
           wide={wide}
           actions={panel === "editor" ? editorWide(wide) : null}
         >

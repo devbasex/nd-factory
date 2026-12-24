@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { matchPath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
+import { Link, matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -24,6 +24,9 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { isWaitingList } from "../screens/frame/dock-places.ts";
+import { withPanel } from "../screens/local/side-panel.tsx";
+import { useLastOpened } from "../screens/shared/last-opened.ts";
+import type { SideFilesProps } from "../screens/local/side-files.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
@@ -65,7 +68,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -119,6 +122,7 @@ const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/d
 const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
 const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
@@ -627,6 +631,25 @@ function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "stat
   );
 }
 
+/** 作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。会話のルート（R17）の操作で読む */
+function SideFilesScreen({ deps, state, io, ...props }: Pick<ScreenProps, "deps" | "state" | "io"> & Omit<SideFilesProps, "client" | "io" | "name">) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const i18n = useI18n();
+  const feed = useContext(SessionFeedContext);
+  // 別の PC で再開したセッションは、再開した先の作業場所を出す
+  const talk = props.talk === null ? null : currentPlaceIn(feed, props.talk);
+  const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => (
+        <Suspense fallback={<Loading />}>
+          <SideFiles {...props} client={client} io={used} talk={talk} name={name} />
+        </Suspense>
+      )}
+    </GuardedScreen>
+  );
+}
+
 // 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
 const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
 
@@ -828,6 +851,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         ),
         waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
+        files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,
         nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
         linksKnown: feed.kind !== "loading",
@@ -849,7 +873,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
-      {workspace ? <PhoneWorkspace /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
+      {workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
     <ToastStack />
@@ -872,13 +896,41 @@ function SettingsOffline() {
   );
 }
 
-// スマートフォンの幅で、下端の帯から 1 つで開く作業場所。中身はまだ無い
-function PhoneWorkspace() {
-  const { t } = useI18n();
+/**
+ * スマートフォンの幅で、下端の帯から 1 つで開く作業場所。検索は、この上から開く。会話のページの外なので、最後に開いた会話のセッションに合わせる。
+ * ファイルを押すと、会話のページのエディターを 1 つで出し、その「戻る」でここへ戻る
+ */
+function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps" | "state" | "io"> & { searching: boolean }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const navigate = useNavigate();
+  const feed = useContext(SessionFeedContext);
+  const last = useLastOpened(io.device, useContext(DeviceOpeningContext));
+  const talk = last === null || last === undefined ? null : currentPlaceIn(feed, last);
+  const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
+  const kind = searching ? "search" : "workspace";
   return (
     <>
-      <TopBar title={t(PANEL_KINDS.workspace.title)} />
-      <p className="nd-note">{t("frame.side.soon")}</p>
+      <TopBar title={name === null || searching ? t(PANEL_KINDS[kind].title) : t("frame.panels.workspaceOf", { name })} />
+      {searching || talk === null ? null : (
+        // URL は同じままなので、「戻る」で作業場所へ戻れるよう、履歴に積む
+        <Link className="nd-link-block" to={routePath("R2")} replace={false} state={{ showList: true, side: "workspace", search: true }}>
+          {t(PANEL_KINDS.search.title)}
+        </Link>
+      )}
+      {last === undefined ? (
+        <Loading />
+      ) : (
+        <SideFilesScreen
+          deps={deps}
+          state={state}
+          io={io}
+          kind={kind}
+          talk={talk}
+          onChoose={() => void navigate(routePath("R2"), { state: { showList: true } })}
+          onOpenEditor={() => (talk === null ? undefined : void navigate({ pathname: sessionPath(talk), search: withPanel("", { panel: "editor" }) }, { state: { stay: true, fromFiles: true } }))}
+        />
+      )}
     </>
   );
 }

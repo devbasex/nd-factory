@@ -18,8 +18,8 @@ type PanelKind = {
   // 種類の名前。「⋯」の今の出現場所に出す。無ければ題と同じ
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
-  // soon は中身がまだ無い種類で、「これから作ります」を出す
-  draws: "side-pane" | "sessions" | "approvals" | "soon" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
+  // files は作業場所のツリーと検索
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "waiting" | "editor" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -55,8 +55,8 @@ export const PANEL_KINDS = {
   session: { title: "routes.home.title", draws: "sessions", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
   // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は問い合わせのパネル（waiting）に出す
   approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
-  workspace: { title: "frame.panels.workspace", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
-  search: { title: "frame.panels.search", draws: "soon", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  workspace: { title: "frame.panels.workspace", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
   chat: { title: "local.session.flow", name: "frame.panels.chat", draws: "conversation", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
   documents: { title: "routes.documents.title", name: "frame.panels.documents", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
@@ -116,6 +116,9 @@ export type BandKind = (typeof BAND_KINDS)[number];
 
 /** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
 export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
+
+/** スマートフォンの幅で、帯の「作業場所」の上から検索を開いているか */
+export const isBandSearch = (state: unknown): boolean => (state as { search?: unknown } | null)?.search === true;
 
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
