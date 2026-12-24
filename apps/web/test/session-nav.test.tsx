@@ -119,7 +119,7 @@ function Probe({ client, device, teams, projects, writer }: { client: unknown; d
   return (
     <NewSessionWriterContext value={writer ? source : null}>
       <TeamSwitch teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)} selected={teamId} onSelect={setTeam} owned={[]} createTeam={null} />
-      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} account={null} />
+      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} />
     </NewSessionWriterContext>
   );
 }
@@ -424,7 +424,7 @@ describe("一覧の一部だけを読めないとき", () => {
       const [source] = useState(() => ({ client: client as unknown as RouteClient<"R2">, io: io(), online: true, teams: [], projects: [] }));
       const feed = useSessionFeed(source);
       reload = feed.reload;
-      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} account={null} />;
+      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />;
     }
     const { host } = render(<Nav />);
     await until(() => expect(host.textContent).toContain("読み直せませんでした"));

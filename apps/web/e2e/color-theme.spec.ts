@@ -4,7 +4,7 @@ import { resetDevice, settled } from "./support/combos.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
-// 配色テーマ（#1586、docs/nd-factory/detail/web-ui.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウント欄から選び、
+// 配色テーマ（#1586、docs/nd-factory/detail/web-ui.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウントのメニューから選び、
 // アカウントの設定（users.update の color_theme）へ保存する。サーバーの値は、この試験の中の作り物のアカウントが持つ
 
 // 地の色（tokens.json・tokens.dark.json・themes/*.json の color.ground）
@@ -62,7 +62,7 @@ async function openSettings(page: Page, account: Account): Promise<void> {
   await expect(settingsField(page)).toBeVisible();
 }
 
-// アカウント欄を開く。横に並べる幅では左ペインの下に、スマートフォンの幅ではヘッダーにある
+// アカウントのメニューを開く。横に並べる幅ではアクティビティバーに、スマートフォンの幅ではヘッダーにある
 async function openAccountMenu(page: Page) {
   await page.locator(".nd-account > .nd-menu-button").filter({ visible: true }).click();
   return page.locator('.nd-account [data-account="theme"]').filter({ visible: true }).getByRole("combobox", { name: "配色テーマ", exact: true });
@@ -105,7 +105,7 @@ test("選んだテーマは読み直しても残り、別の端末でサイン�
   await other.close();
 });
 
-test("左下のアカウント欄からも（スマートフォンの幅ではヘッダーから）選べ、設定と同じ値が変わる", async ({ page }) => {
+test("アカウントのメニューからも（スマートフォンの幅ではヘッダーから）選べ、設定と同じ値が変わる", async ({ page }) => {
   const account = newAccount();
   await openSettings(page, account);
   const field = await openAccountMenu(page);
@@ -114,7 +114,7 @@ test("左下のアカウント欄からも（スマートフォンの幅では�
   await expect.poll(() => ground(page)).toBe(GROUND.monokai);
   await expect.poll(() => account.theme).toBe("monokai");
   await expect(settingsField(page)).toHaveValue("monokai");
-  // 設定で選び直すと、アカウント欄も同じ値になる
+  // 設定で選び直すと、アカウントのメニューも同じ値になる
   await page.keyboard.press("Escape");
   await settingsField(page).selectOption("quiet-light");
   await expect.poll(() => account.theme).toBe("quiet-light");

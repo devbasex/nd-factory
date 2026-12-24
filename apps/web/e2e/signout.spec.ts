@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { storeCount } from "./support/device-db.ts";
-import { AUTH, signIn, stubNetwork } from "./support/network.ts";
+import { fakeSignout, signIn, stubNetwork } from "./support/network.ts";
 
 // サインアウトの確認（docs/nd-factory/fewer-actions.md の「確認の一覧」31。#1546）。本番の配信物を、利用者プールと API を
 // ネットワークの手前で差し替えて通す。送っていない操作が無ければ確認を出さずにすぐサインアウトし、あれば破棄され戻せないので確認を出す
@@ -12,21 +12,6 @@ const signoutButton = (page: Page) => main(page).locator('[data-part="signout"]'
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
-
-// サインアウトの終わり（refresh token の取り消しと、黙ったサインインが「サインインしていない」と答えること）を、利用者プールの偽物に足す
-async function fakeSignout(page: Page): Promise<void> {
-  await page.route(`${AUTH}/**`, (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/oauth2/revoke") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": route.request().headers()["origin"] ?? "*" } });
-    if (url.pathname === "/oauth2/authorize" && url.searchParams.get("prompt") === "none") {
-      const back = new URL(url.searchParams.get("redirect_uri") ?? "/");
-      back.searchParams.set("error", "login_required");
-      back.searchParams.set("state", url.searchParams.get("state") ?? "");
-      return route.fulfill({ status: 302, headers: { location: back.toString() } });
-    }
-    return route.fallback();
-  });
-}
 
 test("送っていない操作が無ければ、確認のダイアログを出さずにすぐサインアウトする", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });

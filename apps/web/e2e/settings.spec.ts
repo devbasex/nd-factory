@@ -484,7 +484,7 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
 
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
-  // 加わったチームをヘッダーで選べ、アカウント欄の「チーム」で開く。役割（メンバー）で出し分ける（#1558）
+  // 加わったチームをヘッダーで選べ、アカウントのメニューの「チーム」で開く。役割（メンバー）で出し分ける（#1558）
   await page.locator(".nd-teams > button").click();
   await page.locator(`.nd-teams [data-team="${INVITED_TEAM}"]`).click();
   await page.locator(".nd-account:visible > button").click();

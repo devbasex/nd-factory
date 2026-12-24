@@ -12,13 +12,13 @@ export type FrameHeaderProps = {
   search: ReactNode;
   // ヘッダーに置く「承認待ち・問い合わせ」の入口。どの幅でもここの 1 つだけにする
   waiting: ReactNode;
-  // ヘッダーのアカウント欄。スマートフォンの幅だけで渡す（横に並べる幅では左ペインの下に置く）
+  // ヘッダーの人のマーク（アカウントのメニュー）。スマートフォンの幅だけで渡す（横に並べる幅ではアクティビティバーに置く）
   account?: ReactNode;
   // スマートフォンの幅で、下端の帯の「セッション」「作業場所」の右に並べる「新しいセッション」
   newSession: ReactNode;
 };
 
-// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・アカウント欄と、スマートフォンの幅の下端の帯（「セッション」「作業場所」「新しいセッション」）を並べる
+// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・人のマークと、スマートフォンの幅の下端の帯（「セッション」「作業場所」「新しいセッション」）を並べる
 export function FrameHeader({ teams, search, waiting, account, newSession }: FrameHeaderProps) {
   const { t } = useI18n();
   const { pathname, state } = useLocation();

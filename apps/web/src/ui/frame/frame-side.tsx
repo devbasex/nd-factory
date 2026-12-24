@@ -6,7 +6,7 @@ import { SideDivider } from "../side-divider.tsx";
 import { SIDE_WIDTH } from "../side-width.ts";
 
 export type FrameSideProps = {
-  // サイドバーに出すセッションの一覧とアカウント欄
+  // サイドバーに出すセッションの一覧
   side: ReactNode;
   // サイドバーの開閉・幅（px）・選んだ中身。スマートフォンの幅では CSS が使わず、いつも side を出す。パネルの配置では、開いている間だけセッションのパネルを出し、幅は初めの配置の大きさにだけ使う
   sidePane: { open: boolean; width: number; kind: SideKindId; setWidth: (width: number) => void; toggle: () => void; show: (kind: SideKindId) => void };

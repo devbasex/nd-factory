@@ -64,7 +64,7 @@ describe("枠", () => {
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });
 
-  it("ヘッダーのアカウント欄の後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
+  it("ヘッダーの人のマークの後に、下端の帯の「セッション」「作業場所」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
     const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
     const header = host.querySelector(".nd-header")!;
     const nameOf = (e: Element) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent;
