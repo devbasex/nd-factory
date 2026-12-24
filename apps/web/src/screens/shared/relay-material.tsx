@@ -7,7 +7,7 @@ import { useUnsaved } from "../../ui/draft.ts";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { DecisionOutline } from "./decision-outline.tsx";
-import { type Decision, ReasonField } from "./decision.tsx";
+import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 
 // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「取り次ぎの資料の並び」、#1385・#1488）。
@@ -59,8 +59,8 @@ export function valuesOf(approval: Pick<Approval, "gate" | "material">, chosen: 
 export function RelayAnswers({ approval, relay, decision, extra }: { approval: Approval; relay: Relay; decision: Decision; extra?: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
-  const [option, setOption] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const [option, setOption] = useAnswerDraft<string | null>("option", null);
+  const [note, setNote] = useAnswerDraft<string>("reason", "");
   const [errors, setErrors] = useState<FieldErrors>({});
   useUnsaved(option !== null || note !== "");
   const check = { version: approval.version, material_digest: approval.material_digest };

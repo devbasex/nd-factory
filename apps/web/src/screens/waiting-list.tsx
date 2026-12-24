@@ -21,7 +21,7 @@ import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
-import { useVisibleReload } from "./shared/visible-reload.ts";
+import { useReloadOnMark, useVisibleReload } from "./shared/visible-reload.ts";
 import { useAskedQuestions } from "./waiting-detail.tsx";
 
 // 承認待ちの一覧（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。640 px 以上ではサイドバーに、640 px 未満ではページ（approvals.tsx）に描く。
@@ -374,6 +374,8 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
   const markRead = useMarkRead(writer, unread);
 
   const feed = useContext(SessionFeedContext);
+  // 枠が 5 秒ごとに読む値で、承認待ちが変わったと分かったら、間隔を待たずに読み直す
+  useReloadOnMark(feed.approvalsMark, read.reload);
   const { search } = usePlace();
   const value = valueOf(read);
   const items = feed.bell ?? [];

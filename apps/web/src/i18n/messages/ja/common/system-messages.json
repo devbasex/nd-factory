@@ -4,6 +4,11 @@
     "more_one": "ほか {{count}} 件",
     "more_other": "ほか {{count}} 件",
     "fold": "まとめて表示",
-    "openEnvironment": "動作環境を開く"
+    "openEnvironment": "動作環境を開く",
+    "noticeKept": {
+      "title": "通知の依頼を開いていません",
+      "text": "書きかけの入力があります。依頼へ移ると、その入力は消えます",
+      "go": "依頼へ移る"
+    }
   }
 }
