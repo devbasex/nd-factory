@@ -80,14 +80,14 @@ describe("1 本にして読む", () => {
   const message = (seq: number) => ({ seq }) as unknown as MessageRow;
   /** 会話ごとのチャンクの連番から、2 件ずつ返す */
   const readerOf = (world: Record<string, number[]>, opened: string) => {
-    const reader = createChainReader(async (id, item): Promise<MessagePage> => {
-      const all = world[id];
+    const reader = createChainReader(async (place, item): Promise<MessagePage> => {
+      const all = world[place.session_id];
       if (all === undefined) return { kind: "notFound" };
       const cursor = item.cursor === undefined ? null : Number(item.cursor);
       const pool = all.filter((seq) => cursor === null || (item.direction === "older" ? seq < cursor : seq > cursor));
       const items = item.direction === "older" ? pool.slice(-2) : pool.slice(0, 2);
       return { kind: "ok", items: items.map(message), next: pool.length > items.length ? "more" : null };
-    }, opened);
+    }, { ...at811, session_id: opened });
     return reader;
   };
   const CHAIN = [row("a", 0), row("b", 1, "a"), row("c", 2, "b"), row("d", 3, "c")];
@@ -108,7 +108,7 @@ describe("1 本にして読む", () => {
     const all = pages.flat();
     expect(all).toHaveLength(7);
     expect(all).toEqual([...all].sort((x, y) => x - y));
-    expect(reader.readIds()).toEqual(["d", "b", "a"]);
+    expect(reader.readPlaces().map((place) => place.session_id)).toEqual(["d", "b", "a"]);
   });
 
   it("端末に残した今の会話の分は、つながりを受けるまで、古い方へ読めないと答える", async () => {
@@ -123,13 +123,31 @@ describe("1 本にして読む", () => {
     expect(seqsOf(await reopened.older(seq!))).toEqual([10, 11]);
   });
 
+  it("別の PC で続けた同じ ID の会話へも、間を抜かずに前後へ読める", async () => {
+    const world: Record<string, number[]> = { pc: [10, 11], home: [3, 4] };
+    const reader = createChainReader(async (place, item): Promise<MessagePage> => {
+      const all = world[place.machine_id]!;
+      return { kind: "ok", items: (item.cursor === undefined ? all : all.filter((seq) => (item.direction === "older" ? seq < Number(item.cursor) : seq > Number(item.cursor)))).map(message), next: null };
+    }, { ...at811, machine_id: "home", session_id: "a" });
+    reader.update([row("a", 0), row("a", 1, null, { machine_id: "home" as never })]);
+    expect(reader.current().machine_id).toBe("home");
+    const latest = await reader.older(null);
+    expect(latest).toMatchObject({ items: [{ seq: 3 }, { seq: 4 }], next: "earlier" });
+    const before = seqsOf(await reader.older(3));
+    expect(before).toHaveLength(2);
+    expect(before.at(-1)!).toBeLessThan(3);
+    // 元の PC の会話の終わりから、移した先の会話の頭へ進む
+    expect(seqsOf(await reader.newer(before.at(-1)!))).toEqual([3, 4]);
+    expect(reader.readPlaces().map((place) => place.machine_id)).toEqual(["home", "pc"]);
+  });
+
   it("開いている間に切り替わると、読み終えた所から続きの会話の頭へ進む", async () => {
     const world: Record<string, number[]> = { a: [10, 11] };
     const reader = readerOf(world, "a");
     expect(await reader.newer(11)).toMatchObject({ kind: "ok", items: [], next: null });
     world["b"] = [3, 4];
     reader.update(CHAIN.slice(0, 2));
-    expect(reader.currentId()).toBe("b");
+    expect(reader.current().session_id).toBe("b");
     const page = await reader.newer(11);
     expect(page).toMatchObject({ items: [{ continued: true }, { continued: true }], next: null });
     expect(seqsOf(page)[0]).toBeGreaterThan(11);
@@ -140,7 +158,7 @@ describe("1 本にして読む", () => {
     expect(reader.update(CHAIN.slice(0, 2))).toBe(false);
     expect(reader.update(CHAIN.slice(0, 2))).toBe(false);
     expect(reader.update([CHAIN[1]!, row("a", 9)])).toBe(true);
-    expect(reader.currentId()).toBe("a");
+    expect(reader.current().session_id).toBe("a");
     const latest = await reader.older(null);
     expect(seqsOf(latest)).toEqual([10, 11]);
     // 巻き戻る前の会話へもさかのぼれる
