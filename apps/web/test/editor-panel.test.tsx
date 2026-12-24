@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
-import { EditorPanel, type EditorRequest } from "../src/screens/local/editor-panel.tsx";
+import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
 import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, placeNoteOf } from "../src/screens/local/editor-state.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
@@ -30,9 +30,9 @@ function clientWith(...replies: unknown[]) {
 
 const flush = () => act(async () => {});
 
-function show(over: { machine?: MachineRow | null; container?: ContainerRow; working?: boolean; request?: EditorRequest | null; client?: RouteClient<"R17"> } = {}) {
+function show(over: { machine?: MachineRow | null; container?: ContainerRow; working?: boolean; client?: RouteClient<"R17"> } = {}) {
   const client = over.client ?? clientWith(opened()).client;
-  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), working: over.working ?? false, request: over.request ?? null, resume: <button data-control="resume">再開</button> };
+  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), working: over.working ?? false, resume: <button data-control="resume">再開</button>, onFind: null };
   const view = render(<EditorPanel {...props} />);
   return { ...view, rerender: (next: Partial<typeof props>) => view.rerender(<EditorPanel {...props} {...next} />) };
 }

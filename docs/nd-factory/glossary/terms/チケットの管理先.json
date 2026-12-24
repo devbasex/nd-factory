@@ -1,0 +1,7 @@
+{
+  "term": "チケットの管理先",
+  "identifier": "tracker",
+  "context": "execution",
+  "meaning": "リポジトリのチケット（Issue）を置く所。GitHub か Redmine で、NDF の `.ndf/project.json` の `issues.primary` が決める。Redmine のチケットの番号は `#R番号` と書き、GitHub の同じ番号と見分ける",
+  "source": "docs/nd-factory/detail/session-queues.md"
+}

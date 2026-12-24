@@ -19,18 +19,19 @@ type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
   sessions: HTMLElement;
   // 承認待ちの一覧の描き先
   approvals: HTMLElement;
+  // 作業場所のツリーか検索。どちらも出していなければ null
+  files: ReactNode;
   paneled: boolean;
   width: number;
   onDrag: (width: number | null) => void;
 };
 
-/** まだ作っていない中身。題は、パネルの配置ではタブが出すので渡さない */
-function SideSoon({ title }: { title?: string }) {
-  const { t } = useI18n();
+/** 作業場所のツリーか検索。題は、パネルの配置ではタブが出すので渡さない */
+function SideFilesSlot({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="nd-side-soon">
+    <section className="nd-side-files">
       {title === undefined ? null : <h2>{title}</h2>}
-      <p>{t("frame.side.soon")}</p>
+      {children}
     </section>
   );
 }
@@ -46,7 +47,7 @@ function SideApprovals({ title, host }: { title?: string; host: HTMLElement }) {
 }
 
 // サイドバー。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
-export function FrameSide({ sidePane, sessions, approvals, paneled, width, onDrag }: FrameSidePanelProps) {
+export function FrameSide({ sidePane, sessions, approvals, files, paneled, width, onDrag }: FrameSidePanelProps) {
   const { t } = useI18n();
   const { kind } = sidePane;
   const titled = paneled ? {} : { title: t(PANEL_KINDS[kind].title) };
@@ -57,7 +58,7 @@ export function FrameSide({ sidePane, sessions, approvals, paneled, width, onDra
       {kind === "session" ? null : kind === "approvals" ? (
         <SideApprovals {...titled} host={approvals} />
       ) : (
-        <SideSoon {...titled} />
+        <SideFilesSlot {...titled}>{files}</SideFilesSlot>
       )}
       {paneled ? null : (
         <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={onDrag} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
