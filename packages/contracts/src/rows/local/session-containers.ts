@@ -2,7 +2,7 @@ import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { utcDateTime } from "../../values.ts";
+import { githubLogin, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
@@ -64,9 +64,10 @@ export const SESSION_NAME_MAX = 64;
 export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 
 // マシンがクローンして確かめた、リポジトリの値。GitHub App には中身を読む権限が無いので、始めるたびに nd ランタイムが知らせる。
-// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）
+// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）、github_login はセッションに連携した GitHub の
+// アカウントの名前（本人が担当者の Issue を数えるのに使う。#2235）。読めなかったときと、前の nd ランタイムでは無い
 export const REPOSITORY_BRANCHES_MAX = 30;
-export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
+export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX), github_login: githubLogin.optional() });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
 // 1 つのセッションに渡せるシークレットの数

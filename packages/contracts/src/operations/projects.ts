@@ -5,7 +5,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretDelivery } from "../rows/secrets.ts";
-import { githubIssueRef, githubRepo } from "../values.ts";
+import { githubIssueRef, githubRepo, issueAssignee } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -120,13 +120,14 @@ const issueCandidateRow = z.strictObject({
   updated_at: at,
 });
 
-// Issue の絞り込みの入力欄（題と番号・リポジトリ・マイルストーンの名前）。issue は 1 つだけ指して確かめるときに使い、ほかの絞り込みは効かない。
+// Issue の絞り込みの入力欄（題と番号・リポジトリ・マイルストーンの名前・担当者の GitHub の名前か NO_ASSIGNEE）。issue は 1 つだけ指して確かめるときに使い、ほかの絞り込みは効かない。
 // 1 ページは 1 つのリポジトリの中だけを見るので、絞り込むと行が空で next_cursor だけがあるページが返りうる
 const CANDIDATE_FIELDS = z.strictObject({
   query: z.string().min(1).max(100).optional(),
   repository: githubRepo.optional(),
   milestone: z.string().min(1).max(300).optional(),
   issue: githubIssueRef.optional(),
+  assignee: issueAssignee.optional(),
 });
 
 // teams.list の見本のチーム

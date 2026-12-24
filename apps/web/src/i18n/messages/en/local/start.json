@@ -122,7 +122,13 @@
           "heading": "There are issues not started yet ({{n}})",
           "title": "Start developing the issues",
           "note": "A proposed order is made, and development starts after you confirm it",
-          "prompt": "Sort out the issues not started yet and show me a proposed order. Start development after I confirm it."
+          "prompt": "Sort out the issues assigned to me that are not started yet and show me a proposed order. Start development after I confirm it."
+        },
+        "unassigned": {
+          "heading": "No issues are assigned to you. There are issues with no assignee ({{n}})",
+          "title": "Triage and assign to me",
+          "note": "Only issues assigned to you go into the development plan. Review the proposed issues before they are assigned",
+          "prompt": "Triage the issues with no assignee and list the ones that can be started right away. Assign them to me after I confirm."
         },
         "stopped": {
           "heading": "There is a stopped session",
@@ -139,6 +145,9 @@
           "title": "Open that session",
           "note": "Check progress and give instructions to the queue there. This empty session is deleted automatically"
         }
+      },
+      "unassigned": {
+        "note": "There are also issues with no assignee ({{n}}). Only issues assigned to you go into the development plan"
       },
       "other": {
         "one": {

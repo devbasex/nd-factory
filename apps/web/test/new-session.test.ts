@@ -148,12 +148,12 @@ describe("前のセッションで分かったリポジトリの値", () => {
 
 describe("リポジトリの状態と勧める作業", () => {
   const self = container(0, { state: "running" });
-  const facts = { self, containers: [self], interrupted: new Set<string>(), ndf: true, openIssues: 3 };
+  const facts = { self, containers: [self], interrupted: new Set<string>(), ndf: true, openIssues: { mine: 3, unassigned: 0 } };
 
   it("6 つの状態のそれぞれで、勧める作業が変わる", () => {
     const cases = [
       repoSituation({ ...facts, ndf: false }),
-      repoSituation({ ...facts, openIssues: 0 }),
+      repoSituation({ ...facts, openIssues: { mine: 0, unassigned: 0 } }),
       repoSituation(facts),
       repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })] }),
       repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })], interrupted: new Set([containerKey(container(1))]) }),
@@ -171,6 +171,13 @@ describe("リポジトリの状態と勧める作業", () => {
     ]);
     // 文を入れるのは 3 つ。残りはほかのセッションへ移る
     expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "resume", "open"]);
+  });
+
+  it("本人の担当があればその開発を、無くて担当者のいない Issue があれば棚卸しを勧める（#2235）", () => {
+    expect(repoSituation({ ...facts, openIssues: { mine: 2, unassigned: 5 } })).toEqual({ kind: "openIssues", count: 2, unassigned: 5 });
+    const none = repoSituation({ ...facts, openIssues: { mine: 0, unassigned: 5 } });
+    expect(none).toEqual({ kind: "unassigned", count: 5 });
+    expect(suggestionFor(none)).toMatchObject({ suggestion: { action: { prompt: "local.start.suggest.unassigned.prompt" } }, params: { n: "5" } });
   });
 
   it("前のセッションから続けたセッションは、ほかのセッションの様子より先に続きを勧める。前のセッションの短いセッション ID が無ければ文書の名前で呼ぶ（#1162）", () => {
@@ -197,7 +204,7 @@ describe("リポジトリの状態と勧める作業", () => {
     expect(repoSituation({ ...facts, openIssues: null }).kind).toBe("unknown");
     expect(suggestionFor({ kind: "unknown" })).toBeNull();
     // NDF の設定の有無が分からなくても、Issue からは決める
-    expect(repoSituation({ ...facts, ndf: null, openIssues: 0 }).kind).toBe("noIssues");
+    expect(repoSituation({ ...facts, ndf: null, openIssues: { mine: 0, unassigned: 0 } }).kind).toBe("noIssues");
   });
 });
 
