@@ -25,7 +25,7 @@
     "knip": "knip --no-progress && knip --no-progress --production --workspace apps/web",
     "build:web": "npm run bundle -w apps/nd-runtime && npm run build -w apps/web",
     "synth": "npm run synth -w infra",
-    "e2e": "npm run e2e -w apps/web && npm run e2e:speed -w apps/web",
+    "e2e": "npm run e2e -w apps/web && npm run e2e:speed -w apps/web && npm run e2e -w apps/browser-extension",
     "service-version": "node packages/contracts/scripts/git-version.ts",
     "nd-setup": "node infra/setup/nd-setup.ts",
     "app-bootstrap": "node infra/bin/app-bootstrap.ts",
