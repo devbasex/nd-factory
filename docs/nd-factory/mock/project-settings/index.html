@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プロジェクトの設定のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --hover: light-dark(#efece3, #383733);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624); --soft: light-dark(#f6e6dd, #45312a);
+  --ok: light-dark(#166534, #4ade80); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul { margin: 0 }
+ul { padding: 0; list-style: none }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+code { font: 13px/1.6 ui-monospace, monospace }
+.mute { color: var(--mute); font-size: 13px }
+.err { color: var(--danger) } .done { color: var(--ok) }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 4px 12px }
+button { cursor: pointer }
+button:hover { background: var(--hover) }
+button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed }
+input, textarea, select { width: 100%; max-width: 32rem }
+textarea { min-height: 96px; font-family: ui-monospace, monospace }
+.pri, .pri:hover { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger, .danger:hover { color: var(--danger); border-color: var(--danger) }
+.link { border: 0; background: none; padding: 0 4px; color: var(--pri); text-decoration: underline; text-underline-offset: 3px; text-align: start }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { width: auto; min-height: 30px; padding: 0 6px; color: var(--ink) }
+.tools output { font-family: ui-monospace, monospace }
+
+.app { max-width: 1280px; margin: 0 auto; min-height: 720px; background: var(--bg); border: 1px solid var(--line) }
+.app[data-view="800"] { max-width: 800px } .app[data-view="390"] { max-width: 390px }
+.bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: #2b2a27; color: #f9fafb }
+.bar button { background: none; border-color: #55534d; color: inherit }
+.bar button:hover { background: #55534d }
+.bar strong { flex: none } .bar .space { flex: 1 }
+.menu { position: absolute; z-index: 2; top: 100%; inset-inline-end: 8px; width: min(300px, calc(100% - 16px)); padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px #0003 }
+.menu.start { inset-inline: 8px auto }
+.menu button { width: 100%; border: 0; background: none; color: inherit; text-align: start }
+.menu button:hover { background: var(--hover) }
+.page { padding: 16px; display: grid; gap: 12px; align-content: start }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.spread { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between }
+.crumb { position: relative; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center }
+.name { font-weight: 700; text-align: start }
+.field { display: grid; gap: 4px }
+.stack { display: grid; gap: 12px }
+
+/* 区分は、広いときは左、狭いときは上 */
+.cols { display: grid; gap: 12px }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 14px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-radius: 0; background: none; padding: 0 2px }
+.tabs button[aria-current=page] { font-weight: 700; box-shadow: inset 0 -2px 0 var(--pri) }
+.app[data-view="1280"] .cols { grid-template-columns: 10rem 1fr; gap: 20px; align-items: start }
+.app[data-view="1280"] .tabs { display: grid; border: 0 }
+.app[data-view="1280"] .tabs button { text-align: start; padding: 0 8px }
+.app[data-view="1280"] .tabs button[aria-current=page] { box-shadow: inset 2px 0 0 var(--pri) }
+
+.need { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
+
+/* 項目の行。見出しと、その項目でいちばんよくする操作を並べる */
+.item { border: 1px solid transparent; border-bottom-color: var(--line) }
+.item[data-open=true] { margin-block: 6px; border-color: var(--line); border-radius: 8px; background: var(--surface) }
+.head { display: flex; align-items: center; gap: 8px; padding-inline-end: 6px }
+.item[data-open=true] > .head { background: var(--soft); border-radius: 8px 8px 0 0 }
+.toggle, .toggle:hover { flex: 1; display: grid; grid-template-columns: 20px 1fr auto 12px; gap: 0 8px; align-items: center; min-height: 52px; padding: 4px 8px; border: 0; background: none; text-align: start }
+.toggle:hover strong { text-decoration: underline }
+.toggle .mark { text-align: center }
+/* 開閉の印。閉じると右、開くと下を向く */
+.toggle::after { content: ""; width: 8px; height: 8px; border: solid; border-width: 0 2px 2px 0; transform: rotate(-45deg) }
+.toggle[aria-expanded=true]::after { transform: rotate(45deg) }
+span.toggle::after { content: none }
+/* よくする操作の無い行でも、状態の列をそろえる */
+.quick { flex: none; width: 88px } .quick button { width: 100%; padding-inline: 4px }
+.item[data-state=action] .mark, .item[data-state=action] .state { color: var(--danger); font-weight: 600 }
+.state { font-size: 13px; white-space: nowrap }
+.below { padding: 4px 12px 8px 36px; display: grid; gap: 8px }
+.body { padding: 12px 12px 12px 36px; border-top: 1px solid var(--line); display: grid; gap: 12px }
+.result { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center }
+
+/* 候補。どの行も同じ高さで並べる */
+.choices { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
+.choices button { width: 100%; border: 0; border-radius: 0; background: none; text-align: start }
+.choices button:hover:not(:disabled) { background: var(--hover) }
+
+/* リポジトリの行。列をそろえる。狭いときは「文書を読む」を名前の下へ送る */
+.repos { border: 1px solid var(--line); border-radius: 8px }
+.repo { display: grid; grid-template-columns: 5.5rem 1fr auto 44px; gap: 0 10px; align-items: center; padding: 4px 8px; border-top: 1px solid var(--line) }
+.repo:first-child { border-top: 0 }
+.repo > .more { grid-column: 1 / -1; padding: 8px 0; display: grid; gap: 8px }
+.kind { justify-self: start; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; font-size: 12px; white-space: nowrap }
+.kind.main { background: var(--soft); border-color: var(--pri); font-weight: 600 }
+.dots { padding: 0; width: 44px }
+.app[data-view="390"] .repo { grid-template-columns: 4.5rem 1fr 44px }
+.app[data-view="390"] .repo > .read { grid-area: 2 / 2 }
+.app[data-view="390"] .repo > .dots { grid-area: 1 / 3 }
+.app[data-view="390"] .below, .app[data-view="390"] .body { padding-inline-start: 12px }
+.app[data-view="390"] .quick { width: 72px } .app[data-view="390"] .quick:empty { display: none }
+.app[data-view="390"] .item:not([data-state=action]) .state { display: none }
+
+.projects button { width: 100%; padding-inline: 4px; display: grid; gap: 0; min-height: 56px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: start }
+.projects button:hover { background: var(--hover) }
+.zone { border: 1px solid var(--danger); border-radius: 8px; padding: 12px; display: grid; gap: 8px }
+dialog { width: min(440px, 92vw); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink) }
+dialog::backdrop { background: #0008 }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene">
+<option value="missing">1 足りない</option><option value="done">2 全部済み</option><option value="member">3 権限が無い（メンバー）</option>
+<option value="empty">4 プロジェクトが 0 件</option><option value="many">5 多い（20 件）</option><option value="single">6 1 件だけ</option>
+<option value="incoming">7 移管の受け入れ待ち</option><option value="failed">8 保存の失敗</option><option value="conflict">9 ほかで先に変わった</option><option value="offline">10 オフライン</option></select></label>
+<label>幅 <select id="view"><option value="1280">1280</option><option value="800">800</option><option value="390">390</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+<label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+<span>アクション <output id="count">0</output></span><span>URL <output id="url"></output></span></div>
+<div class="app" id="app"></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script>
+// プロジェクトの設定のモックの文。日本語と英語を並べて持つ。{0} は埋める所
+window.WORDS = {
+  settings: ["設定", "Settings"], me: ["アカウント", "Account"], machines: ["所有PC", "My PCs"], projects: ["プロジェクト", "Projects"], team: ["チーム", "Team"], ndf: ["ndf設定", "ndf settings"],
+  other: ["この区分は今のままです（モックでは中身を省きます）", "This section stays as it is (omitted in the mock)"],
+  allTeams: ["すべてのチーム", "All teams"], account: ["アカウントと設定", "Account and settings"], newIn: ["{0} にプロジェクトを作成", "Create a project in {0}"], search: ["検索", "Search"],
+  chatTitle: ["在庫の一覧の表示を直す", "Fix the inventory list"], chatPlace: [" ・ dev-pc ・ feature/inventory", " · dev-pc · feature/inventory"], chatBody: ["会話の見出しのプロジェクトの名前を押すと、その設定が開きます。", "Press the project name in the heading to open its settings."],
+  projectOf: ["プロジェクト {0} の設定を開く", "Open the settings of project {0}"],
+  newSession: ["新しいセッション", "New session"], openSettings: ["このプロジェクトの設定", "Settings of this project"], start: ["開始", "Start"], close: ["閉じる", "Close"], project: ["プロジェクト", "Project"],
+  owner: ["オーナー", "Owner"], member: ["メンバー", "Member"], switchTo: ["ほかのプロジェクトへ切り替える", "Switch project"],
+  memberNote: ["変えられるのはオーナーだけです。", "Only owners can make changes."], offline: ["オフラインのため、読めません。つながると表示します。", "You are offline, so this cannot be read. It will appear once you are connected."],
+  create: ["プロジェクトを作成", "Create project"], createDo: ["作成", "Create"], filter: ["プロジェクトを探す", "Find a project"], notFound: ["当てはまるものがありません", "No matches"],
+  mainIs: ["メイン {0}", "Primary {0}"], subs: [" ・ サブ {0} 件", " · {0} sub"],
+  unseen: ["見つかりません。無いか、あなたには見えないプロジェクトです。", "Not found. The project does not exist or you cannot see it."],
+  none: ["プロジェクトがまだありません。", "There are no projects yet."], noneMember: ["プロジェクトがまだありません。作成できるのは、チームのオーナーです。", "There are no projects yet. Team owners can create one."],
+  pickMain: ["メインのリポジトリ", "Primary repository"], name: ["名前", "Name"], created: ["プロジェクトを作成しました", "Project created"],
+  incoming: ["移管の受け入れ待ち", "Waiting for you to accept"], from: ["{0} から {1} への移管", "Moving from {0} to {1}"], accept: ["受け入れる", "Accept"], accepted: ["{0} を受け入れました", "Accepted {0}"],
+  acceptTitle: ["{0} を受け入れますか", "Accept {0}?"], acceptBody: ["{0} のメンバーが、このプロジェクトを見られるようになります。元に戻すには、もう一度の移管が要ります。", "Members of {0} will be able to see this project. Returning it needs another move."],
+  need: ["足りないもの", "Missing"], fix: ["対応する", "Fix"], needSecret: ["シークレット {0} の値がありません", "Secret {0} has no value"], notSet: ["未設定:", "Not set:"], allSet: ["足りないものはありません", "Nothing is missing"],
+  sDone: ["設定済み", "Set"], sUnset: ["未設定", "Not set"], sAction: ["要対応", "Action needed"],
+  repositories: ["リポジトリ", "Repositories"], secrets: ["シークレット", "Secrets"], place: ["共有文書の置き場", "Shared document location"], image: ["セッションのイメージ", "Session image"], cloud: ["クラウドの連携", "Cloud access"], assignment: ["所属チーム", "Assigned team"], danger: ["危険な操作", "Danger zone"],
+  add: ["追加", "Add"], register: ["登録", "Register"], choose: ["選ぶ", "Choose"], change: ["変更", "Change"], edit: ["編集", "Edit"], save: ["保存", "Save"], cancel: ["キャンセル", "Cancel"], undo: ["元に戻す", "Undo"], again: ["もう一度", "Try again"], remove: ["設定を削除", "Remove the setting"],
+  qRepositories: ["リポジトリを追加", "Add a repository"], qSecrets: ["シークレットを登録", "Register a secret"], qPlace: ["共有文書の置き場を選ぶ", "Choose the shared document location"], qName: ["名前を編集", "Edit the name"],
+  addNote: ["選ぶとすぐ追加します。サブで進めるのは、依頼した開発と、メインの開発・運用に必要な開発だけです。", "Choosing adds it at once. In sub repositories, only work you request and work the primary needs is carried out."],
+  isPlace: ["{0}（共有文書の置き場のため選べません）", "{0} (in use for shared documents)"], isPublic: ["{0}（非公開でないため選べません）", "{0} (not private)"], notListed: ["一覧に無いリポジトリを追加する（GitHub との接続）", "Add a repository that is not listed (GitHub connection)"],
+  main: ["メイン", "Primary"], sub: ["サブ", "Sub"], read: ["文書を読む", "Read documents"], readOf: ["{0} の文書を読む", "Read documents in {0}"], more: ["{0} のその他の操作", "More actions for {0}"], docs: ["文書の場所を変更", "Change document location"], drop: ["プロジェクトから削除", "Remove from project"],
+  docsAt: ["文書の場所: {0}", "Documents: {0}"], branch: ["ブランチ（空なら既定のブランチ）", "Branch (empty for the default branch)"], paths: ["文書の場所（, で区切る）", "Document location (comma separated)"], keep: ["プロジェクトから削除しても、GitHub のリポジトリは残ります。", "Removing a repository from the project keeps it on GitHub."],
+  secretsNone: ["ありません", "None"], count: ["{0} 件", "{0}"], valueNone: ["値がありません", "No value"], enterValue: ["値を入れる", "Enter the value"], pickTool: ["ツールを選ぶ", "Choose a tool"], value: ["値", "Value"], secretNote: ["中の形はシークレットのページの見直し（#2281）に従います。ここは押す数を数えるための簡単な形です。", "The form follows the redesign of the secrets page (#2281). This is a simplified version for counting actions."],
+  placeNone: ["設定されていません", "Not set"], readers: ["GitHub では、3 人が {0} を読めます。この人たちは、チームの外でも文書を読めます。", "3 people can read {0} on GitHub. They can read the documents even if they are outside the team."], use: ["このリポジトリを使用", "Use this repository"], placeNote: ["AI が作成した報告や図を、チームで読むための専用の非公開リポジトリです。変更または削除しても、GitHub の文書は残ります。", "A private repository for reports and figures made by the AI. Documents stay on GitHub after you change or remove it."],
+  imageNone: ["共通のイメージだけを使います", "Uses the common image only"], imageSet: [".ndf/session.Dockerfile があります", "Has .ndf/session.Dockerfile"], imageField: [".ndf/session.Dockerfile の中身", "Contents of .ndf/session.Dockerfile"], pull: ["Pull Request を作成", "Create pull request"], pulled: ["Pull Request を作成しました。マージすると効きます", "Pull request created. It applies after it is merged"],
+  cloudNone: ["AWS・Google Cloud とも連携していません", "Neither AWS nor Google Cloud is connected"], cloudSet: ["AWS と連携しています", "Connected to AWS"], arn: ["AWS のロールの ARN", "AWS role ARN"], cloudNote: ["セッションの AI が、このロールの権限で AWS を操作できます。Google Cloud の欄も同じ形で並びます。", "The AI in a session can act on AWS with this role. Google Cloud fields follow in the same form."],
+  moveTo: ["移管先", "Move to"], move: ["移管", "Move"], moveNote: ["相手のオーナーが受け入れると、見られる人が変わります。受け入れの前なら取り消せます。", "Who can see the project changes once the other owner accepts. You can cancel before that."], moving: ["{0} の受け入れ待ち", "Waiting for {0}"], moveTitle: ["{0} へ移管しますか", "Move to {0}?"], withdraw: ["移管を取り消す", "Cancel the move"], moveStarted: ["移管を始めました", "Move started"], withdrawn: ["移管を取り消しました", "Move canceled"],
+  dangerNote: ["元に戻せない操作", "Cannot be undone"], archive: ["永久にアーカイブ", "Archive permanently"], archiveNote: ["どのチームからもプロジェクトが見えなくなります。元に戻せません。", "No team will be able to see the project. You cannot undo this."], archiveName: ["確認のため、「{0}」を入力してください", "Enter \"{0}\" to confirm"],
+  added: ["{0} を追加しました", "Added {0}"], dropped: ["{0} をプロジェクトから削除しました。GitHub には残っています", "Removed {0} from the project. It is still on GitHub"], renamed: ["名前を変更しました", "Renamed"], docsSaved: ["文書の場所を変更しました", "Document location changed"], placeSaved: ["共有文書の置き場を {0} にしました", "Shared documents now go to {0}"], placeRemoved: ["共有文書の置き場の設定を削除しました", "Removed the shared document location"], registered: ["{0} を登録しました", "Registered {0}"], cloudSaved: ["クラウドの連携を保存しました", "Cloud access saved"],
+  undone: ["元に戻しました", "Undone"], failed: ["保存できませんでした。前のままです", "Could not save. Nothing changed"], conflict: ["ほかの端末か人が先に変えました。今の状態を表示しています", "Someone else or another device changed this first. Showing the current state"],
+  dropTitle: ["{0} をプロジェクトから削除しますか", "Remove {0} from the project?"], dropBody: ["あなたの GitHub との接続に無いリポジトリです。戻すには、追加したオーナーの操作が要ります。", "This repository is not in your GitHub connection. Only the owner who added it can add it back."],
+  teamProjects: ["プロジェクト", "Projects"], openList: ["プロジェクトの一覧を開く", "Open the project list"], teamName: ["チームの名前", "Team name"], teamMembers: ["メンバーと招待", "Members and invitations"], teamGithub: ["GitHub との接続", "GitHub connection"], teamAudit: ["監査ログ", "Audit log"],
+};
+// プロジェクトの設定のモックの動き。サーバーは無く、保存は少し待って成功か失敗にする。値は作り物で、読み込み直すと戻る
+const { WORDS } = window;
+const $ = (id) => document.getElementById(id);
+const app = $("app");
+const query = new URLSearchParams(location.search);
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+// 文。埋める値は、名前など人が決めたものなので、ここで必ず逃がす
+const t = (key, ...values) => values.reduce((text, value, i) => text.replace(`{${i}}`, esc(value)), WORDS[key][$("lang").value === "en" ? 1 : 0]);
+
+const TEAMS = { acme: { name: "Acme" }, labs: { name: "Acme Labs" } };
+// 本人の GitHub との接続にあるリポジトリ。acme/legacy は、ほかのオーナーが追加したもの
+const ALLOWED = ["acme/web", "acme/api", "acme/docs-site", "acme/batch", "acme/reports", "acme/mobile"];
+const PUBLIC = ["acme/docs-site"];
+const ITEMS = ["repositories", "secrets", "shared-documents", "session-image", "cloud-federation", "name", "assignment", "danger"];
+const TITLES = { "shared-documents": "place", "session-image": "image", "cloud-federation": "cloud" };
+const titleOf = (item) => t(TITLES[item] ?? item);
+const repo = (name, main = false) => ({ name, main, branch: "", paths: "docs" });
+const project = (id, team, repos, over = {}) => ({ id, name: id, team, repos, secrets: [], place: null, image: "", arn: "", moving: null, ...over });
+const FULL = { secrets: [{ name: "SLACK_BOT_TOKEN", filled: true }, { name: "NPM_TOKEN", filled: true }], place: "acme/reports", image: "FROM ${ND_SESSION_IMAGE}", arn: "arn:aws:iam::123456789012:role/acme-deploy" };
+const LONG = "acme-inventory-and-order-management-with-a-very-long-name";
+
+let S;
+function reset() {
+  const scene = $("scene").value;
+  const web = [repo("acme/web", true), repo("acme/api"), repo("acme/legacy")];
+  const first = scene === "done" ? project("acme-web", "acme", web, FULL) : project("acme-web", "acme", web, { secrets: [{ name: "SLACK_BOT_TOKEN", filled: false }] });
+  const rest = [project("acme-batch", "acme", [repo("acme/batch", true)]), project("labs-mobile", "labs", [repo("acme/mobile", true), repo("acme/web")])];
+  const many = Array.from({ length: 17 }, (_, i) => project(i === 0 ? LONG : `acme-service-${String(i).padStart(2, "0")}`, i % 3 === 0 ? "labs" : "acme", [repo(`acme/service-${i}`, true), repo("acme/web")]));
+  S = {
+    projects: scene === "empty" ? [] : scene === "single" ? [first] : scene === "many" ? [first, ...rest, ...many] : [first, ...rest],
+    incoming: scene === "incoming" ? [{ id: "partner-app", from: "Partner", to: "acme" }] : [],
+    page: "chat", project: null, item: null, menu: null, pick: null, dots: null, edit: null, tool: null, chosen: null, filter: "", note: null, busy: null,
+    trouble: ["failed", "conflict"].includes(scene) ? scene : null, form: {}, create: null, count: 0, focus: undefined,
+  };
+  go(query.get("url") ?? "/m/dev/c/ses/sessions/1");
+}
+const owner = () => $("scene").value !== "member";
+const offline = () => $("scene").value === "offline";
+const now = () => S.projects.find((one) => one.id === S.project);
+
+// ---- URL。前の URL も新しい置き場へ移す（設計書の「前の URL とリンク」） ----
+const settingsUrl = (id, item) => `/p/${id}/settings${item ? `?item=${item}` : ""}`;
+// 1 件なら一覧を飛ばす。飛ばすのはリンクの行き先を決めるときで、/projects はいつも一覧を出す
+const projectsUrl = () => (S.projects.length === 1 && S.incoming.length === 0 ? settingsUrl(S.projects[0].id) : "/projects");
+function movedUrl(url) {
+  const { pathname, searchParams: q } = new URL(url, "http://mock");
+  const team = /^\/t\/([^/]+)(\/projects\/new)?$/.exec(pathname);
+  if (team === null || (q.get("item") !== "projects" && team[2] === undefined)) return url;
+  const id = q.get("project");
+  const isNew = q.get("new") === "1" || team[2] !== undefined;
+  for (const key of ["item", "project", "new"]) q.delete(key);
+  if (id === null) { q.set("team", team[1]); if (isNew) q.set("new", "1"); }
+  const rest = q.toString();
+  return `${id === null ? "/projects" : `/p/${id}/settings`}${rest === "" ? "" : `?${rest}`}`;
+}
+function go(from) {
+  const url = movedUrl(from);
+  const { pathname, searchParams: q } = new URL(url, "http://mock");
+  const settings = /^\/p\/([^/]+)\/settings$/.exec(pathname);
+  Object.assign(S, { url, menu: null, pick: null, dots: null, edit: null, tool: null, chosen: null, note: null, item: null, create: null, filter: "" });
+  if (settings !== null) {
+    // 見えないプロジェクトは、無いものと同じに出す
+    Object.assign(S, { page: S.projects.some((one) => one.id === settings[1]) ? "project" : "unseen", project: settings[1], item: q.get("item") });
+  } else if (pathname === "/projects") {
+    S.page = "list"; S.teamFirst = q.get("team");
+    if (owner() && !offline() && (q.get("new") === "1" || S.projects.length === 0)) S.create = { team: q.get("team") ?? "acme", main: null, name: "" };
+  } else if (pathname.startsWith("/t/")) S.page = "team";
+  else S.page = ["/me", "/me/machines", "/me/ndf-settings"].includes(pathname) ? "other" : "chat";
+}
+
+// ---- 部品 ----
+const off = () => (S.busy === null ? "" : "disabled");
+const act = (name, label, { arg = "", cls = "", more = "" } = {}) => `<button type="button" class="${cls}" data-act="${name}" data-arg="${esc(arg)}" data-k="${name}:${esc(arg)}" ${more} ${off()}>${label}</button>`;
+const input = (key, label, { multi = false } = {}) => `<div class="field"><label for="f-${key}">${label}</label>${multi ? `<textarea id="f-${key}" data-form="${key}" data-k="${key}">${esc(S.form[key] ?? "")}</textarea>` : `<input id="f-${key}" data-form="${key}" data-k="${key}" autocomplete="off" value="${esc(S.form[key] ?? "")}">`}</div>`;
+const roleOf = () => t(owner() ? "owner" : "member");
+// 変えた所のすぐ下に出す結果。次の変更か、ページを離れるまで残す
+function result() {
+  if (S.note === null) return "";
+  const { text, error, undo, again } = S.note;
+  return `<div class="result" data-result><span class="${error ? "err" : "done"}" role="${error ? "alert" : "status"}">${error ? "" : "✓ "}${text}</span>${undo ? act("undo", t("undo")) : ""}${again ? act("again", t("again")) : ""}</div>`;
+}
+
+// ---- ヘッダーとメニュー ----
+function bar() {
+  const teams = S.menu === "teams" ? `<div class="menu start">${act("go", t("allTeams"), { arg: S.url })}${owner() ? Object.entries(TEAMS).map(([id, { name }]) => act("go", t("newIn", name), { arg: `/projects?team=${id}&new=1` })).join("") : ""}</div>` : "";
+  const account = S.menu === "account" ? `<div class="menu">${[["settings", "/me"], ["projects", projectsUrl()], ["machines", "/me/machines"], ["team", "/t/acme"], ["ndf", "/me/ndf-settings"]].map(([key, url]) => act("go", t(key), { arg: url })).join("")}</div>` : "";
+  return `<header class="bar"><strong>nd-factory</strong>${act("menu", `${t("allTeams")} ▾`, { arg: "teams", more: `aria-expanded="${S.menu === "teams"}"` })}<span class="space"></span>${act("menu", "OT", { arg: "account", more: `aria-label="${t("account")}" aria-expanded="${S.menu === "account"}"` })}${teams}${account}</header>`;
+}
+const chat = () => `<div class="page"><h1>${t("chatTitle")}</h1>
+  <p class="mute">${S.projects.length === 0 ? "" : act("go", esc(S.projects[0].name), { arg: settingsUrl(S.projects[0].id), cls: "link", more: `aria-label="${t("projectOf", S.projects[0].name)}"` })}${t("chatPlace")}</p>
+  <p>${t("chatBody")}</p><div class="acts">${act("session", t("newSession"), { cls: "pri" })}</div></div>`;
+
+const TABS = [["me", () => "/me"], ["machines", () => "/me/machines"], ["projects", projectsUrl], ["team", () => "/t/acme"], ["ndf", () => "/me/ndf-settings"]];
+const HERE = { list: "projects", project: "projects", unseen: "projects", team: "team" };
+const frame = (body) => {
+  const here = HERE[S.page] ?? TABS.find(([, url]) => url() === S.url)?.[0];
+  return `<div class="page"><h1>${t("settings")}</h1><div class="cols"><nav class="tabs" aria-label="${t("settings")}">${TABS.map(([key, url]) => act("go", t(key), { arg: url(), more: `data-tab="${key}" ${key === here ? 'aria-current="page"' : ""}` })).join("")}</nav><div class="stack">${body}</div></div></div>`;
+};
+
+// ---- プロジェクトの一覧 ----
+function createForm() {
+  const { team, main } = S.create;
+  const mains = S.projects.filter((one) => one.team === team).map((one) => one.repos[0].name);
+  const free = ALLOWED.filter((name) => !mains.includes(name));
+  return `<section class="stack" data-part="create"><h2>${t("newIn", TEAMS[team].name)}</h2><h3>${t("pickMain")}</h3>
+    <ul class="choices">${free.map((name) => `<li>${act("main", `${main === name ? "● " : "○ "}${name}`, { arg: name, more: `aria-pressed="${main === name}"` })}</li>`).join("")}</ul>
+    ${main === null ? "" : `${input("create", t("name"))}<div class="acts">${act("create", t("createDo"), { cls: "pri" })}${S.projects.length === 0 ? "" : act("go", t("cancel"), { arg: "/projects" })}</div>`}</section>`;
+}
+function list() {
+  if (offline()) return frame(`<h2>${t("projects")}</h2><p>${t("offline")}</p>`);
+  const { incoming, projects } = S;
+  const waiting = incoming.length === 0 || !owner() ? "" : `<section class="need" data-part="incoming"><strong>${t("incoming")}</strong>${incoming.map((one) => `<span>${esc(one.id)}<br><span class="mute">${t("from", one.from, TEAMS[one.to].name)}</span></span>${act("accept", t("accept"), { arg: one.id, cls: "pri" })}`).join("")}</section>`;
+  if (S.create !== null) return frame(`${projects.length === 0 ? `<p>${t("none")}</p>` : ""}${createForm()}`);
+  if (projects.length === 0) return frame(`<h2>${t("projects")}</h2><p>${t("noneMember")}</p>`);
+  const hits = projects.filter((one) => `${one.name}\n${one.repos.map(({ name }) => name).join("\n")}`.toLowerCase().includes(S.filter.trim().toLowerCase()));
+  const teams = Object.keys(TEAMS).sort((a, b) => Number(b === S.teamFirst) - Number(a === S.teamFirst));
+  const groups = teams.map((id) => [id, hits.filter((one) => one.team === id)]).filter(([, ones]) => ones.length > 0);
+  const row = (one) => `<li>${act("go", `<strong>${esc(one.name)}</strong><span class="mute">${t("mainIs", one.repos[0].name)}${one.repos.length > 1 ? t("subs", one.repos.length - 1) : ""}</span>`, { arg: settingsUrl(one.id), more: `data-project="${one.id}"` })}</li>`;
+  return frame(`<div class="spread"><h2>${t("projects")}</h2>${owner() ? act("go", t("create"), { arg: "/projects?new=1", cls: "pri" }) : ""}</div>${result()}${waiting}
+    ${projects.length < 8 ? "" : `<input type="search" id="filter" data-k="filter" aria-label="${t("filter")}" placeholder="${t("filter")}" value="${esc(S.filter)}">`}
+    ${groups.length === 0 ? `<p role="status">${t("notFound")}</p>` : groups.map(([id, ones]) => `<section data-team="${id}"><h3>${TEAMS[id].name} <span class="mute">${roleOf()}</span></h3><ul class="projects">${ones.map(row).join("")}</ul></section>`).join("")}`);
+}
+const teamPage = () => {
+  const row = (key, value) => `<li class="item"><div class="head"><span class="toggle"><span class="mark" aria-hidden="true">✓</span><span><strong>${t(key)}</strong><br><span class="mute">${value}</span></span></span></div></li>`;
+  const count = S.projects.filter((one) => one.team === "acme").length;
+  return frame(`<h2>Acme <span class="mute">${roleOf()}</span></h2><ul>${row("teamName", "Acme")}${row("teamMembers", t("count", 3))}${row("teamGithub", "acme")}
+    <li class="item" data-item="projects"><div class="head"><span class="toggle"><span class="mark" aria-hidden="true">${count === 0 ? "○" : "✓"}</span><span><strong>${t("teamProjects")}</strong><br><span class="mute">${t("count", count)}</span></span></span>${act("go", t("openList"), { arg: "/projects?team=acme", cls: "link" })}</div></li>${row("teamAudit", "—")}</ul>`);
+};
+
+// ---- プロジェクトの項目 ----
+const ACTIONS_AT = { repositories: ["pick", "add", "qRepositories"], secrets: ["register", "register", "qSecrets"], "shared-documents": ["pick", "choose", "qPlace"], name: ["editName", "edit", "qName"] };
+// 項目の状態と、行に出す今の値
+function summary(item, one) {
+  const count = (state, value) => ({ state, value });
+  const empty = one.secrets.find((s) => !s.filled);
+  return {
+    repositories: () => count("done", `${esc(one.repos.find((r) => r.main).name)}${one.repos.length > 1 ? t("subs", one.repos.length - 1) : ""}`),
+    secrets: () => (empty ? count("action", t("needSecret", empty.name)) : one.secrets.length === 0 ? count("unset", t("secretsNone")) : count("done", one.secrets.map((s) => s.name).join(" ・ "))),
+    "shared-documents": () => count(one.place === null ? "unset" : "done", one.place ?? t("placeNone")),
+    "session-image": () => count(one.image === "" ? "unset" : "done", t(one.image === "" ? "imageNone" : "imageSet")),
+    "cloud-federation": () => count(one.arn === "" ? "unset" : "done", t(one.arn === "" ? "cloudNone" : "cloudSet")),
+    name: () => count("done", esc(one.name)),
+    assignment: () => count("done", `${TEAMS[one.team].name}${one.moving === null ? "" : ` ・ ${t("moving", TEAMS[one.moving].name)}`}`),
+    danger: () => count(null, t("dangerNote")),
+  }[item]();
+}
+const MARKS = { done: "✓", unset: "○", action: "!" };
+const STATES = { done: "sDone", unset: "sUnset", action: "sAction" };
+// 持ち主だけの項目。今と同じく、メンバーには行ごと出さない
+const shownItems = () => ITEMS.filter((item) => owner() || !["session-image", "danger"].includes(item));
+
+function candidates(item, one) {
+  const forPlace = item === "shared-documents";
+  const rows = ALLOWED.filter((name) => (forPlace ? name !== one.place : !one.repos.some((r) => r.name === name))).map((name) => {
+    const used = S.projects.some((p) => p.repos.some((r) => r.name === name));
+    const why = forPlace ? (PUBLIC.includes(name) ? "isPublic" : null) : S.projects.some((p) => p.place === name) ? "isPlace" : null;
+    return forPlace && used ? "" : `<li>${act(forPlace ? "choosePlace" : "addRepo", why === null ? name : t(why, name), { arg: name, more: `data-choice ${why === null ? "" : "disabled"}` })}</li>`;
+  }).join("");
+  return `<div data-part="candidates">${forPlace ? "" : `<p class="mute">${t("addNote")}</p>`}<ul class="choices">${rows}<li>${act("go", t("notListed"), { arg: "/t/acme", cls: "link" })}</li></ul></div>`;
+}
+const docsOf = (r) => `${r.branch === "" ? "" : `${r.branch}: `}${r.paths}`;
+const BODIES = {
+  repositories: (one) => `<ul class="repos">${one.repos.map((r) => `<li class="repo" data-repo="${r.name}"><span class="kind ${r.main ? "main" : ""}">${t(r.main ? "main" : "sub")}</span><span><strong>${r.name}</strong><br><span class="mute">${t("docsAt", docsOf(r))}</span></span>
+    <button type="button" class="link read" aria-label="${t("readOf", r.name)}">${t("read")}</button>${owner() ? act("dots", "⋯", { arg: r.name, cls: "dots", more: `aria-label="${t("more", r.name)}" aria-expanded="${S.dots === r.name}"` }) : ""}
+    ${S.dots === r.name ? `<div class="more"><div class="acts">${act("editDocs", t("docs"), { arg: r.name })}${r.main ? "" : act("drop", t("drop"), { arg: r.name })}</div></div>` : ""}
+    ${S.edit === r.name ? `<div class="more">${input("branch", t("branch"))}${input("paths", t("paths"))}<div class="acts">${act("saveDocs", t("save"), { arg: r.name, cls: "pri" })}${act("stop", t("cancel"))}</div></div>` : ""}</li>`).join("")}</ul>${owner() ? `<p class="mute">${t("keep")}</p>` : ""}`,
+  secrets: (one) => `${one.secrets.length === 0 ? `<p>${t("secretsNone")}</p>` : `<ul>${one.secrets.map((s) => `<li class="spread"><code>${s.name}</code>${s.filled ? "" : owner() ? act("fill", t("enterValue"), { arg: s.name, cls: "pri" }) : `<span class="err">${t("valueNone")}</span>`}</li>`).join("")}</ul>`}
+    ${S.edit === "secret" ? `<div class="stack" data-part="secret-form"><h3>${t("pickTool")}</h3><div class="acts">${["GitHub Packages", "Sentry", "Linear"].map((tool) => act("tool", tool, { arg: tool, more: `aria-pressed="${S.tool === tool}"` })).join("")}</div>${S.tool === null ? "" : `${input("secret", t("value"))}<div class="acts">${act("saveSecret", t("register"), { cls: "pri" })}${act("stop", t("cancel"))}</div>`}</div>` : ""}<p class="mute">${t("secretNote")}</p>`,
+  "shared-documents": (one) => `<p class="mute">${t("placeNote")}</p>${S.chosen === null ? `<p>${one.place ?? t("placeNone")}</p>${owner() && one.place !== null ? `<div class="acts">${act("savePlace", t("remove"))}</div>` : ""}` : `<p><strong>${S.chosen}</strong></p><p>${t("readers", S.chosen)}</p><div class="acts">${act("savePlace", t("use"), { arg: S.chosen, cls: "pri" })}${act("stop", t("cancel"))}</div>`}`,
+  "session-image": () => `${input("image", t("imageField"), { multi: true })}<div class="acts">${act("pull", t("pull"), { cls: "pri" })}</div>`,
+  "cloud-federation": (one) => `<p class="mute">${t("cloudNote")}</p>${owner() ? `${input("arn", t("arn"))}<div class="acts">${act("saveCloud", t("save"), { cls: "pri" })}</div>` : `<p>${one.arn || t("cloudNone")}</p>`}`,
+  name: (one) => (S.edit === "name" ? `${input("name", t("name"))}<div class="acts">${act("saveName", t("save"), { cls: "pri" })}${act("stop", t("cancel"))}</div>` : `<p>${esc(one.name)}</p>`),
+  assignment: (one) => `<p>${TEAMS[one.team].name}</p>${!owner() ? "" : one.moving === null ? `<p class="mute">${t("moveNote")}</p><div class="acts">${Object.entries(TEAMS).filter(([id]) => id !== one.team).map(([id, { name }]) => act("move", `${t("move")}: ${name}`, { arg: id })).join("")}</div>` : `<p>${t("moving", TEAMS[one.moving].name)}</p><div class="acts">${act("withdraw", t("withdraw"))}</div>`}`,
+  danger: () => `<div class="zone"><p>${t("archiveNote")}</p><div class="acts">${act("archive", t("archive"), { cls: "danger" })}</div></div>`,
+};
+function itemRow(item, one) {
+  const { state, value } = summary(item, one);
+  const open = S.item === item;
+  const quick = owner() ? ACTIONS_AT[item] : undefined;
+  const label = quick && item === "shared-documents" && one.place !== null ? "change" : quick?.[1];
+  const below = `${S.pick === item ? candidates(item, one) : ""}${S.busy === item ? '<p class="mute" role="status">…</p>' : S.note?.at === item ? result() : ""}`;
+  return `<li class="item" data-item="${item}" data-state="${state}" data-open="${open}"><div class="head"><button type="button" class="toggle" data-act="toggle" data-arg="${item}" data-k="toggle:${item}" aria-expanded="${open}"><span class="mark" aria-hidden="true">${MARKS[state] ?? ""}</span><span><strong>${titleOf(item)}</strong><br><span class="mute">${value}</span></span><span class="state">${state === null ? "" : t(STATES[state])}</span></button>
+    <span class="quick">${quick ? act(quick[0], t(label), { arg: item, more: `aria-label="${t(quick[2])}" ${quick[0] === "pick" ? `aria-expanded="${S.pick === item}"` : ""}` }) : ""}</span></div>
+    ${below === "" ? "" : `<div class="below">${below}</div>`}${open ? `<div class="body">${BODIES[item](one)}</div>` : ""}</li>`;
+}
+function need(one) {
+  if (!owner()) return `<p class="mute">${t("memberNote")}</p>`;
+  const by = (state) => ITEMS.filter((item) => summary(item, one).state === state);
+  const action = by("action")[0];
+  const unset = by("unset");
+  return `<section class="need" data-part="need" aria-label="${t("need")}">${action ? `<strong class="err">${summary(action, one).value}</strong>${act("openItem", t("fix"), { arg: action, cls: "pri" })}` : unset.length === 0 ? `<span class="done">✓ ${t("allSet")}</span>` : ""}
+    ${unset.length === 0 ? "" : `<span class="mute">${t("notSet")}</span>${unset.map((item) => act("openItem", titleOf(item), { arg: item, cls: "link" })).join("")}`}</section>`;
+}
+function projectPage() {
+  const one = now();
+  const title = offline() ? "" : esc(one.name);
+  const crumb = `<div class="crumb">${act("go", `‹ ${t("projects")}`, { arg: "/projects", cls: "link" })}<h2>${S.projects.length < 2 || offline() ? title : act("menu", `${title} ▾`, { arg: "projects", cls: "name", more: `title="${t("switchTo")}" aria-expanded="${S.menu === "projects"}"` })}</h2><span class="mute">${TEAMS[one.team].name} ・ ${roleOf()}</span>
+    ${S.menu === "projects" ? `<div class="menu start"><div class="choices">${S.projects.map((p) => act("go", esc(p.name), { arg: settingsUrl(p.id, S.item), more: p === one ? 'aria-current="true"' : "" })).join("")}</div></div>` : ""}</div>`;
+  if (offline()) return frame(`${crumb}<p>${t("offline")}</p>`);
+  return frame(`${crumb}${S.note?.at === "page" ? result() : ""}${need(one)}<ul data-part="items">${shownItems().map((item) => itemRow(item, one)).join("")}</ul>`);
+}
+
+// ---- 保存 ----
+const open = (item) => { S.item = item; S.url = settingsUrl(S.project, item); };
+const clear = () => Object.assign(S, { pick: null, dots: null, edit: null, tool: null, chosen: null, note: null, menu: null });
+// 1 か所だけを保存する。change は変える処理で、「元に戻す」は前の形へ 1 回で戻す
+function save(at, text, change, { undo = true } = {}) {
+  const index = S.projects.indexOf(now());
+  const before = structuredClone(now());
+  const form = { edit: S.edit, dots: S.dots, chosen: S.chosen, tool: S.tool };
+  Object.assign(S, { note: null, busy: at, pick: null });
+  setTimeout(() => {
+    S.busy = null;
+    const trouble = S.trouble;
+    S.trouble = null;
+    // 失敗したら入力を残し、同じ所にやり直す操作を出す
+    if (trouble === "failed") S.note = { at, text: t("failed"), error: true, again: () => { Object.assign(S, form); save(at, text, change, { undo }); } };
+    else if (trouble === "conflict") { S.projects[index].name = "acme-web-2"; S.note = { at, text: t("conflict"), error: true }; }
+    else {
+      change(S.projects[index]);
+      Object.assign(S, { edit: null, dots: null, chosen: null, tool: null, note: { at, text, undo: undo ? () => { S.projects[index] = before; S.note = { at, text: t("undone") }; } : null } });
+    }
+    draw();
+  }, 60);
+}
+function confirm(title, body, yes, go, typed) {
+  const box = $("dialog");
+  box.innerHTML = `<div class="stack"><h2 id="dialog-title">${title}</h2><p>${body}</p>${typed ? `<div class="field"><label for="typed">${t("archiveName", typed)}</label><input id="typed" autocomplete="off"></div>` : ""}<div class="acts"><button data-no>${t("cancel")}</button><button class="${typed ? "danger" : "pri"}" data-yes>${yes}</button></div></div>`;
+  box.querySelector("[data-no]").onclick = () => box.close();
+  box.querySelector("[data-yes]").onclick = () => { if (typed && $("typed").value !== typed) return; box.close(); go(); draw(); };
+  box.showModal();
+}
+function sessionDialog() {
+  const box = $("dialog");
+  const one = S.projects[0];
+  box.innerHTML = `<div class="stack"><h2 id="dialog-title">${t("newSession")}</h2>${one ? `<div class="spread"><span>${t("project")}: <strong>${esc(one.name)}</strong></span><button class="link" data-settings>${t("openSettings")}</button></div>` : `<p>${t("none")}</p>`}<div class="acts"><button class="pri">${t("start")}</button><button data-no>${t("close")}</button></div></div>`;
+  box.querySelector("[data-no]").onclick = () => box.close();
+  if (one) box.querySelector("[data-settings]").onclick = () => { box.close(); S.count += 1; go(settingsUrl(one.id)); draw(); };
+  box.showModal();
+}
+const dropRepo = (name) => save("repositories", t("dropped", name), (one) => { one.repos = one.repos.filter((r) => r.name !== name); }, { undo: ALLOWED.includes(name) });
+const ACTIONS = {
+  go: (url) => { go(url); S.focus = null; }, menu: (id) => { S.menu = S.menu === id ? null : id; }, session: sessionDialog,
+  toggle: (item) => { const same = S.item === item; clear(); open(same ? null : item); fill(item); },
+  openItem: (item) => { clear(); open(item); fill(item); if (item === "secrets" && now().secrets.length === 0) S.edit = "secret"; S.focus = `toggle:${item}`; },
+  pick: (item) => { const same = S.pick === item; clear(); S.pick = same ? null : item; },
+  register: (item) => { clear(); open(item); S.edit = "secret"; S.form.secret = ""; },
+  editName: (item) => { clear(); open(item); S.edit = "name"; S.form.name = now().name; S.focus = "name"; },
+  addRepo: (name) => save("repositories", t("added", name), (one) => { one.repos.push(repo(name)); }),
+  choosePlace: (name) => { clear(); open("shared-documents"); S.chosen = name; },
+  savePlace: (name) => save("shared-documents", name === "" ? t("placeRemoved") : t("placeSaved", name), (one) => { one.place = name || null; }),
+  dots: (name) => { const same = S.dots === name; clear(); S.dots = same ? null : name; },
+  editDocs: (name) => { const r = now().repos.find((one) => one.name === name); clear(); S.edit = name; Object.assign(S.form, { branch: r.branch, paths: r.paths }); S.focus = "branch"; },
+  saveDocs: (name) => { const { branch, paths } = S.form; save("repositories", t("docsSaved"), (one) => Object.assign(one.repos.find((r) => r.name === name), { branch, paths })); },
+  // 本人が 1 人で戻せないときだけ確認を出す
+  drop: (name) => (ALLOWED.includes(name) ? dropRepo(name) : confirm(t("dropTitle", name), t("dropBody"), t("drop"), () => dropRepo(name))),
+  tool: (name) => { S.tool = name; S.form.secret = ""; S.focus = "secret"; },
+  fill: (name) => { S.edit = "secret"; S.tool = name; S.form.secret = ""; S.focus = "secret"; },
+  saveSecret: () => { const name = now().secrets.some((s) => s.name === S.tool) ? S.tool : `${S.tool.toUpperCase().replaceAll(" ", "_")}_TOKEN`; save("secrets", t("registered", name), (one) => { one.secrets = [...one.secrets.filter((s) => s.name !== name), { name, filled: true }]; }, { undo: false }); },
+  pull: () => { const { image } = S.form; save("session-image", t("pulled"), (one) => { one.image = image; }, { undo: false }); },
+  saveCloud: () => { const { arn } = S.form; save("cloud-federation", t("cloudSaved"), (one) => { one.arn = arn; }); },
+  saveName: () => { const name = S.form.name.trim(); if (name !== "") save("name", t("renamed"), (one) => { one.name = name; }); },
+  move: (team) => confirm(t("moveTitle", TEAMS[team].name), t("moveNote"), t("move"), () => save("assignment", t("moveStarted"), (one) => { one.moving = team; }, { undo: false })),
+  withdraw: () => save("assignment", t("withdrawn"), (one) => { one.moving = null; }, { undo: false }),
+  archive: () => confirm(t("archive"), t("archiveNote"), t("archive"), () => { S.projects = S.projects.filter((one) => one.id !== S.project); go("/"); }, now().name),
+  accept: (id) => { const one = S.incoming.find((row) => row.id === id); confirm(t("acceptTitle", id), t("acceptBody", TEAMS[one.to].name), t("accept"), () => { S.incoming = []; S.projects.push(project(id, one.to, [repo("acme/partner", true)])); S.note = { at: "page", text: t("accepted", id) }; }); },
+  main: (name) => { S.create.main = name; S.form.create = name.split("/")[1]; },
+  create: () => { const { team, main } = S.create; const id = S.form.create; S.projects.push(project(id, team, [repo(main, true)])); go(settingsUrl(id)); S.note = { at: "page", text: t("created") }; },
+  stop: clear, undo: () => S.note.undo(), again: () => S.note.again(),
+};
+const fill = (item) => { if (item === "session-image") S.form.image = now().image; if (item === "cloud-federation") S.form.arn = now().arn; };
+
+// ---- 描く ----
+let typing = null;
+function draw() {
+  const active = document.activeElement?.dataset?.k;
+  app.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  document.documentElement.lang = $("lang").value;
+  app.innerHTML = bar() + ({ list, team: teamPage, project: projectPage, unseen: () => frame(`<p data-part="unseen">${t("unseen")}</p><div class="acts">${act("go", t("openList"), { arg: "/projects" })}</div>`), other: () => frame(`<p>${t("other")}</p>`) }[S.page] ?? chat)();
+  $("url").value = S.url;
+  $("count").value = S.count;
+  app.querySelectorAll("[data-act]").forEach((el) => { el.onclick = () => {
+    // 候補の一覧を開いて 1 つ選ぶのは、合わせて 1 と数える（設計書の「押す回数」）
+    if (el.dataset.choice === undefined) S.count += 1;
+    typing = null;
+    ACTIONS[el.dataset.act](el.dataset.arg);
+    draw();
+  }; });
+  app.querySelectorAll("[data-form]").forEach((el) => { el.oninput = () => { S.form[el.dataset.form] = el.value; if (typing !== el.id) { typing = el.id; S.count += 1; $("count").value = S.count; } }; });
+  const filter = $("filter");
+  if (filter !== null) filter.oninput = () => { S.filter = filter.value; draw(); };
+  const target = S.focus === undefined ? active : S.focus;
+  S.focus = undefined;
+  if (target) app.querySelector(`[data-k="${window.CSS.escape(target)}"]`)?.focus();
+}
+for (const id of ["scene", "view", "color", "lang"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => { if (id === "scene") reset(); draw(); };
+}
+reset();
+draw();
+</script>
+</body>
+</html>
