@@ -168,7 +168,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -188,6 +188,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
       ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
       ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
+      ...(clouds === undefined || clouds.length === 0 ? {} : { clouds }),
       ...(live_secrets === true ? { live_secrets } : {}),
       ...(project_image === undefined ? {} : { project_image }),
       state,

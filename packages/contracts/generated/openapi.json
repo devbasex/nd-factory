@@ -43942,6 +43942,18 @@
                       }
                     },
 
+                    "clouds": {
+                      "maxItems": 2,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "aws",
+                          "gcp"
+                        ]
+                      }
+                    },
+
                     "live_secrets": {
                       "type": "boolean",
                       "const": true

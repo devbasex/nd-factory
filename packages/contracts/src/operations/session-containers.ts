@@ -66,8 +66,10 @@ const sessionContainer = z.strictObject({
   standby_at: at.optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
-  // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせる
+  // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせ、再開のダイアログが初めの選択に使う
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // このセッションに 1 時間の証明を渡すと決めたクラウド。渡すものが無ければ無い。再開のダイアログが初めの選択に使う
+  clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「フロント」）
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージ（主リポジトリの .ndf/session.Dockerfile）を用意できず、共通のイメージで始めた理由。

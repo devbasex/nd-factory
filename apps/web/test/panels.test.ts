@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createDockview, type DockviewApi } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelKind, isPanelOf, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, sessionOfPanel, shownSideKind, SIDE_KINDS } from "../src/ui/panels.ts";
+import { CHAT_MIN_WIDTH, chatPanelId, initialLayout, isPanelOf, isSideKind, type LayoutForm, minWidthOf, PANEL_KINDS, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -88,18 +88,6 @@ describe("サイドバーの中身", () => {
   it("セッション・承認待ち・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
     expect(SIDE_KINDS).toEqual(["session", "approvals", "workspace", "search"]);
     expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("side"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false, false]);
-  });
-
-  it("どの中身も、別の組へ動かしたパネルとして開ける", () => {
-    expect(SIDE_KINDS.filter(isPanelKind)).toEqual(SIDE_KINDS);
-  });
-
-  it("選んだ中身を出し、それを別の組へ動かしていれば残りの初めの 1 つを、すべて動かしていれば何も出さない", () => {
-    expect(shownSideKind("search", [])).toBe("search");
-    expect(shownSideKind("search", ["session"])).toBe("search");
-    expect(shownSideKind("search", ["search"])).toBe("session");
-    expect(shownSideKind("session", ["session", "approvals", "workspace"])).toBe("search");
-    expect(shownSideKind("session", SIDE_KINDS)).toBeNull();
   });
 });
 

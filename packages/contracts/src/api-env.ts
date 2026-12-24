@@ -25,6 +25,9 @@ export const API_ENV_NAMES = Object.freeze({
   secretsKeyId: "SECRETS_KEY_ID",
   // 会話の文に添える画像の一時置き場のバケットの名前。マシンの API の関数も読む
   inputImagesBucket: "INPUT_IMAGES_BUCKET",
+  // 再開用のコピーの置き場のバケットの名前（docs/nd-factory/session-move.md の「置き場と消える時」）。api-fn・マシンの API の関数・定期ジョブの関数へ渡す。
+  // 読む処理はまだ無い（#2255）
+  sessionCarriesBucket: "SESSION_CARRIES_BUCKET",
   // 配布キーの切り替えの宣言を置くバケットの名前（反映のパイプラインがある設置だけが持つ）。マシンの API の関数だけが読む。
   // 置く所は RESPONSE_CHAIN_OBJECT_KEY（docs/nd-factory/detail/machine-security.md の「配布キーを替える」）
   responseChainBucket: "RESPONSE_CHAIN_BUCKET",
