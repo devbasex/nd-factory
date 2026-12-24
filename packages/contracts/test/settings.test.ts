@@ -122,6 +122,13 @@ describe("parseSettings", () => {
     expect(ok({})).toBe(false);
   });
 
+  it("Docker Hub の認証情報は、秘密の名前だけを受け、ARN と値を受けない（#2217）", () => {
+    const ok = (dockerhub_secret: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", dockerhub_secret } }).ok;
+    expect(ok(undefined)).toBe(true);
+    expect(ok("example/dockerhub")).toBe(true);
+    for (const name of ["", "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme/test/progress-db-admin-AbCdEf", "example/*", "a".repeat(513), { username: "example", token: "example" }]) expect(ok(name), JSON.stringify(name)).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });

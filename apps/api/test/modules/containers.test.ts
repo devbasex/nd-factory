@@ -1291,6 +1291,22 @@ describe("セッションのキュー", () => {
     expect(await since()).toBe(new Date(at.now.ms).toISOString());
   });
 
+  it("題の無い新しい値が届いても、前に届いた題を消さない。計画から消えて実行だけになっても引き継ぐ（#2277）", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const run = (issue: number, title: string | null) => ({ repo: "web", issue, title, result: "done", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at: "2026-01-02T00:00:00.000Z", steps: null });
+    const item = (name: string, title: string | null) => ({ ...queueOf(name).items[0]!, title });
+    const send = async (queue: Partial<HeartbeatQueue["queue"]>) => {
+      await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: { ...queueOf("#1"), items: [], ...queue } }], at.now.ms);
+      const stored = (await read(at, a)).items[0]!["queue"] as HeartbeatQueue["queue"];
+      return [stored.items.map((i) => i.title), stored.runs.map((r) => r.title)];
+    };
+    await send({ items: [item("#1", "計画の題")], runs: [run(2, "実行の題")] });
+    expect(await send({ runs: [run(1, null), run(2, null), run(3, null)] })).toEqual([[], ["計画の題", "実行の題", null]]);
+    // 新しい題が届けば、それに替える
+    expect(await send({ items: [item("#1", null), item("#2", "直した題")] })).toEqual([["計画の題", "直した題"], []]);
+  });
+
   // 現状固定テスト（#1384 のリファクタリング）: 本人のマシンの 1 つのセッションを引けないときは、無いときと同じに空を返す
   it("マシンを削除していれば、空を返す", async () => {
     const at = setup();

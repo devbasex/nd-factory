@@ -15,11 +15,6 @@ const WORD = "画面";
 type Listed = { lines: number; reasons: string[] };
 type ScreenWordList = { reasons: Record<string, string>; files: Record<string, Listed> };
 
-/** 文の中で「画面」を含む行の数 */
-function screenLines(text: string): number {
-  return text.split("\n").filter((line) => line.includes(WORD)).length;
-}
-
 /** 一覧より多く「画面」を書いたファイルを「パス: 今の行数 > 上限」の形で返す。一覧に無いファイルの上限は 0 */
 function overListed(counts: Readonly<Record<string, number>>, files: Readonly<Record<string, Listed>>): string[] {
   return Object.entries(counts)
@@ -27,19 +22,32 @@ function overListed(counts: Readonly<Record<string, number>>, files: Readonly<Re
     .map(([path, lines]) => `${path}: ${lines} > ${files[path]?.lines ?? 0}`);
 }
 
+/** `git grep -z --count` の出力（`パス\0行数` の並び）を読む */
+function grepCounts(output: string): [path: string, lines: number][] {
+  return output
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [path = "", lines] = line.split("\0");
+      return [path, Number(lines)];
+    });
+}
+
+function git(...args: string[]): string {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+}
+
 /**
  * ファイルごとの、語を含む行の数。まとめの文書は次の組み立てまで古いことがあるので数えず、断片の行を、組み立てる文書の行として数える（#1825）。
- * 全ファイルを 1 つずつ読むと、混んだ機械で時間の上限を超えるので、行は 1 回の git grep で数える
+ * 全部のファイルを 1 件ずつ読むと、機械が混んでいるときに時間切れになるので、git grep に数えさせる
  */
 function trackedCounts(): Record<string, number> {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const assembled = new Set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").map(assembledOf));
   const counts: Record<string, number> = {};
-  // 1 行が「パス NUL 行の数」
-  for (const [, path = "", lines] of git("grep", "--untracked", "--no-color", "-a", "-c", "-z", "-F", "-e", WORD).matchAll(/^([^\0]+)\0(\d+)$/gm)) {
+  for (const [path, lines] of grepCounts(git("grep", "--no-color", "-z", "--count", "--text", "--fixed-strings", "--untracked", "-e", WORD))) {
     if (assembled.has(path)) continue;
     const counted = assembledOf(path) ?? path;
-    counts[counted] = (counts[counted] ?? 0) + Number(lines);
+    counts[counted] = (counts[counted] ?? 0) + lines;
   }
   return counts;
 }
@@ -62,7 +70,8 @@ describe("「画面」の語を残す一覧（#1508）", () => {
     expect(overListed({ "a.md": 1 }, files)).toEqual([]);
   });
 
-  it("「画面」を含む行を数える", () => {
-    expect(screenLines("フロントから送った\nスマートフォンの画面の幅\n画面と画面")).toBe(2);
+  it("git grep の出力から、ファイルごとの行の数を読む", () => {
+    expect(grepCounts("a.md\x002\n文書/b c.md\x0011\n")).toEqual([["a.md", 2], ["文書/b c.md", 11]]);
+    expect(grepCounts("")).toEqual([]);
   });
 });

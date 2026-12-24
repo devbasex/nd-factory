@@ -15,6 +15,10 @@
     "machine.session_reports.create": { "pending": true },
     "machine.session_handoffs.create": { "pending": true },
     "machine.session_handoffs.get": { "pending": true },
-    "machine.session_carries.claim": { "pending": true }
+    "machine.session_carries.claim": { "pending": true },
+    "machine.session_carries.create": { "pending": true },
+    "machine.session_carries.complete": { "pending": true },
+    "machine.session_carries.get": { "pending": true },
+    "machine.session_carries.settle": { "pending": true }
   }
 }
