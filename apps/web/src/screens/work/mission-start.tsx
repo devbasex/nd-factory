@@ -11,11 +11,11 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 
-// テーマとフォルダから、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の「今のページの扱い」）。
+// テーマとフォルダと、セットアップの終わりのページから、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の「今のページの扱い」）。
 // テーマを指さずに consultations.create を送り、いつも新しいセッションを始める。始めたら準備の場所へ移り、会話が開くと、頼む文を入力欄に入れる（送らない）
 
-/** 準備の場所へ渡す、会話が開いたときに入力欄へ入れる文 */
-type StartFill = { fill: string };
+/** 準備の場所へ渡す、会話が開いたときに入力欄へ入れる文。null は何も入れない */
+type StartFill = { fill: string | null };
 
 /** 渡された文。無いか形が違えば null */
 export const fillOf = (state: unknown): string | null => {
@@ -35,7 +35,7 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
   const picked = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null) ?? null;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.mission.failed", reload: feed.reload });
   // name はセッションの名前（64 字まで）。folder は、theme.md がまだ無いフォルダをテーマにするときだけ渡す
-  const start = (name: string, fill: string, folder?: string) => {
+  const start = (name: string, fill: string | null, folder?: string) => {
     if (picked === null || action.busy) return;
     const machine = picked.machine.machine_id;
     const values = { machine_id: machine, web: false, name: name.trim().slice(0, SESSION_NAME_MAX), ...(folder === undefined ? {} : { folder }) };
