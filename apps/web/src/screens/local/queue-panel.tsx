@@ -12,7 +12,7 @@ import { formatElapsed, formatShortDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
-import { GithubRef, RefText } from "../../ui/github-ref.tsx";
+import { GithubRef, IssueRef, issueRefText, type Redmine, RefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuItem } from "../../ui/menu.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
@@ -115,10 +115,10 @@ function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
 }
 
-/** 待つ理由。待つ相手の `#番号` は、行のリポジトリ（github）の Issue へのリンクにする */
-function Wait({ wait, github }: { wait: WaitLabel; github: string | null }) {
+/** 待つ理由。待つ相手の番号は、行のリポジトリ（github か、管理先が Redmine なら redmine）の Issue へのリンクにする */
+function Wait({ wait, github, redmine }: { wait: WaitLabel; github: string | null; redmine: Redmine | null }) {
   const { t } = useI18n();
-  return <RefText text={"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text} repo={github} />;
+  return <RefText text={"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text} repo={github} redmine={redmine} />;
 }
 
 type QueueBandProps = {
@@ -186,13 +186,14 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers, sta
 
 function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<typeof queueCounts>>; first: QueueEntry | undefined; answer: ReactNode }) {
   const { t } = useI18n();
+  const nameOf = useEntryName();
   const step = first?.run == null ? null : stepNow(first.run);
   return (
     <>
       {counts.running > 0 ? <span data-group="running">{t("local.queue.band.running", { count: counts.running })}</span> : null}
       {first === undefined || step === null ? null : (
         <span data-part="band-step">
-          {first.name} {step.label} {step.place === null ? null : t("local.queue.run.place", step.place)}
+          {nameOf(first)} {step.label} {step.place === null ? null : t("local.queue.run.place", step.place)}
         </span>
       )}
       {answer}
@@ -204,10 +205,10 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
   );
 }
 
-/** 行の名前。Issue は番号、リリースの判断は何の行か分かる語にする */
+/** 行の名前。Issue は番号（管理先が Redmine なら `#R番号`）、リリースの判断は何の行か分かる語にする */
 function useEntryName(): (entry: QueueEntry) => string {
   const { t } = useI18n();
-  return ({ release, name }) => (release ? t("local.queue.releaseName", { name }) : name);
+  return ({ release, name, issue, redmine }) => (release ? t("local.queue.releaseName", { name }) : issue === null ? name : issueRefText(issue, redmine));
 }
 
 /** 行の題。Issue の題が届いていなければ、番号だけの行にせず、読めなかったことを出す（#2277）。Issue でない行は題を持たないことがある */
@@ -301,8 +302,8 @@ type RowProps = {
   to: string;
   action: ReactNode;
   fold: ReactNode;
-  /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
-  issue?: { github: string; number: number } | null;
+  /** 行の Issue と、その行き先（GitHub のリポジトリか Redmine）。Issue でない行は null。行き先が決まらなければ、番号を文字だけで出す */
+  issue?: { github: string | null; redmine: Redmine | null; number: number } | null;
   /** 題の前に添える、確認の Issue が確かめる元の Issue の番号（「#100・#102 の確認」）。無ければ null */
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
@@ -330,9 +331,9 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
       <strong data-part="row-ref">
         <span data-line="id">
           {issue === null ? idText : (
-            <GithubRef repo={issue.github} number={issue.number}>
+            <IssueRef repo={issue.github} redmine={issue.redmine} number={issue.number}>
               {idText}
-            </GithubRef>
+            </IssueRef>
           )}
         </span>
       </strong>
@@ -490,10 +491,13 @@ function AskLine({ ask }: { ask: AskNow }) {
   );
 }
 
-/** 確認の Issue が確かめる元の Issue の番号。番号は GitHub へのリンクにする */
-function VerifiesText({ verifies, github }: { verifies: readonly number[]; github: string | null }) {
+/** 確認の Issue が確かめる元の Issue の番号の並び */
+const verifiesRefs = (verifies: readonly number[], redmine: Redmine | null): string => verifies.map((n) => issueRefText(n, redmine)).join("・");
+
+/** 確認の Issue が確かめる元の Issue の番号。番号は、行のリポジトリの管理先へのリンクにする */
+function VerifiesText({ verifies, github, redmine }: { verifies: readonly number[]; github: string | null; redmine: Redmine | null }) {
   const { t } = useI18n();
-  return <RefText text={t("local.queue.verifyOf", { issues: verifies.map((n) => `#${n}`).join("・") })} repo={github} />;
+  return <RefText text={t("local.queue.verifyOf", { issues: verifiesRefs(verifies, redmine) })} repo={github} redmine={redmine} />;
 }
 
 /** 1 件の行。ask は行の承認と質問の今 */
@@ -521,10 +525,10 @@ function EntryRow({
   const nameOf = useEntryName();
   const titleOf = useEntryTitle();
   const githubOf = useGithubOf();
-  const { group, issue } = entry;
+  const { group, issue, redmine } = entry;
   const github = githubOf(entry);
   // Issue は番号を id に、題を名前にする。Issue でない行（リリース・課題発見など）は id を持たず、何の行かを名前にする
-  const idText = issue === null ? null : entry.name;
+  const idText = issue === null ? null : nameOf(entry);
   const title = titleOf(entry);
   const name = issue === null ? [nameOf(entry), title].filter((part) => part !== null).join(" ") : (title ?? "");
   const head = [idText, name].filter((part) => part !== null && part !== "").join(" ");
@@ -545,8 +549,8 @@ function EntryRow({
       to={withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={(group === "running" || group === "ci_merge") && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
-      issue={issue === null || github === null ? null : { github, number: issue }}
-      tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: entry.verifies.map((n) => `#${n}`).join("・") })}
+      issue={issue === null ? null : { github, redmine, number: issue }}
+      tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: verifiesRefs(entry.verifies, redmine) })}
       handle={handle}
       itemRef={itemRef}
       dragging={dragging}
@@ -872,7 +876,7 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
     <>
       {text === null ? null : (
         <p className="nd-run-reason">
-          <RefText text={t("local.queue.reason", { reason: text })} repo={github} />
+          <RefText text={t("local.queue.reason", { reason: text })} repo={github} redmine={entry.redmine} />
         </p>
       )}
       {conditions.length === 0 ? null : (
@@ -881,7 +885,7 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
           <ul>
             {conditions.map((condition, i) => (
               <li key={i} className="nd-run-reason">
-                <RefText text={condition} repo={github} />
+                <RefText text={condition} repo={github} redmine={entry.redmine} />
               </li>
             ))}
           </ul>
@@ -956,7 +960,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
     <div data-part="run-detail">
       {back}
       <h3>
-        {entry.issue === null ? nameOf(entry) : <GithubRef repo={github} number={entry.issue}>{nameOf(entry)}</GithubRef>} {titleOf(entry) ?? ""}
+        {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
       </h3>
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
@@ -964,7 +968,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
         {entry.position === null ? null : <span>{t("local.queue.position", { n: entry.position })}</span>}
         {entry.waits.map((wait, i) => (
           <span key={i} data-wait="">
-            <Wait wait={wait} github={github} />
+            <Wait wait={wait} github={github} redmine={entry.redmine} />
           </span>
         ))}
         {run === null ? null : (
@@ -997,7 +1001,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       </p>
       {entry.verifies === null ? null : (
         <p data-part="run-verifies">
-          <VerifiesText verifies={entry.verifies} github={github} />
+          <VerifiesText verifies={entry.verifies} github={github} redmine={entry.redmine} />
         </p>
       )}
       {ask === null ? null : <AskLine ask={ask} />}

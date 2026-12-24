@@ -5,6 +5,7 @@ import { isOrderable } from "@nd-factory/contracts/queue-order";
 import type { FailureAsk } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { issueRefText, type Redmine } from "../../ui/github-ref.tsx";
 import { sameRepository } from "./session-place.ts";
 
 // セッションのキューと実行を、進捗のパネルの組と帯の件数に分ける（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -49,7 +50,10 @@ export type QueueEntry = {
   repo: string;
   /** リポジトリの GitHub の owner/name（nd ランタイムが origin から読んだもの）。前の nd ランタイムの行には無く null。フロントは githubOfEntry で引く */
   github: string | null;
+  /** チケットの管理先が Redmine のリポジトリの行なら、その値。GitHub と、管理先を送らない前の nd ランタイムの行は null（#2357） */
+  redmine: Redmine | null;
   issue: number | null;
+  /** NDF の名前（Issue は `#番号`）。行を指す鍵なので、見せるときは issueRefText の形にする */
   name: string;
   /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、フロントでは何の行かを添える */
   release: boolean;
@@ -194,10 +198,12 @@ export function freedSlot(run: Pick<QueueRun, "step" | "steps"> | null): boolean
   return from >= 0 && ids.indexOf(run.step) > from;
 }
 
-function waitOf(wait: NonNullable<QueueItem["waits"]>[number], repo: string): WaitLabel {
+function waitOf(wait: NonNullable<QueueItem["waits"]>[number], { repo, github, tracker }: QueueItem): WaitLabel {
   const key = WAIT_KEYS[wait.kind];
   if (key === undefined) return { text: wait.kind };
-  return { key, issues: wait.issues.map((i) => `${sameRepository(i.repo, repo) ? "" : i.repo}#${i.number}`).join("・") };
+  // `owner/name#番号` は GitHub を指すので、管理先が Redmine なら、clone のディレクトリの名前が違っても自分のリポジトリのチケットを見分ける。ほかのリポジトリの Issue は、NDF が GitHub で読む
+  const isOwn = (other: string): boolean => sameRepository(other, repo) || (tracker !== undefined && sameRepository(other, github));
+  return { key, issues: wait.issues.map((i) => (isOwn(i.repo) ? issueRefText(i.number, tracker ?? null) : `${i.repo}#${i.number}`)).join("・") };
 }
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
@@ -215,6 +221,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     key: `${item.repo}/${item.name}`,
     repo: item.repo,
     github: item.github ?? run?.github ?? null,
+    redmine: item.tracker ?? null,
     issue,
     name: item.name,
     release: item.kind === "release",
@@ -224,7 +231,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     state: running && paused ? { key: "local.queue.result.paused" } : state,
     reason: resumed ? run.reason : item.reason,
     position: item.position ?? run?.position ?? null,
-    waits: (item.waits ?? []).map((wait) => waitOf(wait, item.repo)),
+    waits: (item.waits ?? []).map((wait) => waitOf(wait, item)),
     run,
     interrupted: null,
     since: item.since ?? null,
@@ -252,6 +259,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     key: `${run.repo}/#${run.issue}`,
     repo: run.repo,
     github: run.github ?? null,
+    redmine: run.tracker ?? null,
     issue: run.issue,
     name: `#${run.issue}`,
     release: false,
