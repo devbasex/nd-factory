@@ -66,8 +66,8 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、消すまで残すエディターの空の置き場だけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 3);
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場・再開用のコピーの置き場と、消すまで残すエディターの空の置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 4);
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
@@ -163,6 +163,54 @@ describe("AppStack の画像の一時置き場", () => {
     expect(actions.map((a) => can(apiFunction(built.template), a))).toEqual([true, true, true, false]);
     expect(actions.map((a) => can(functionNamed(built.template, "acme-test-machine-api"), a))).toEqual([false, true, true, false]);
     for (const name of ["acme-test-machine-socket", "acme-test-local-purge"]) expect(actions.map((a) => can(functionNamed(built.template, name), a)), name).toEqual([false, false, false, false]);
+  });
+});
+
+describe("AppStack の再開用のコピーの置き場", () => {
+  // docs/nd-factory/session-move.md の「置き場と消える時」（#2255）
+  const carriesBucket = () => soleResource(built.template, "SessionCarriesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-session-carries"));
+
+  it("消す処理がどれも動かなくても、3 日の後にライフサイクルが置き場の全部と途中の送信を消し、古い版を残さない", () => {
+    const { props } = carriesBucket();
+    expect(props["LifecycleConfiguration"]).toEqual({ Rules: [{ Id: "expire-session-carries", Status: "Enabled", ExpirationInDays: 3, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 3 } }] });
+    expect(props["VersioningConfiguration"]).toBeUndefined();
+  });
+
+  it("公開せず SSE-S3 で暗号化し、ブラウザーから触れさせず、HTTPS でない要求を拒む", () => {
+    const { id, props } = carriesBucket();
+    expect(props["PublicAccessBlockConfiguration"]).toEqual({ BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true });
+    expect(props["BucketEncryption"]).toEqual({ ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] });
+    expect(props["CorsConfiguration"]).toBeUndefined();
+    const policy = soleResource(built.template, "SessionCarriesBucket の方針", (r) => r.Type === "AWS::S3::BucketPolicy" && JSON.stringify(r.Properties?.["Bucket"]) === JSON.stringify({ Ref: id }));
+    const arn = { "Fn::GetAtt": [id, "Arn"] };
+    expect((policy.props["PolicyDocument"] as { Statement: unknown[] }).Statement).toEqual([
+      { Action: "s3:*", Condition: { Bool: { "aws:SecureTransport": "false" } }, Effect: "Deny", Principal: { AWS: "*" }, Resource: [arn, { "Fn::Join": ["", [arn, "/*"]] }] },
+    ]);
+  });
+
+  it("マシンの API の関数は置く・読む・消す、api-fn と定期ジョブの関数は消すだけができ、ほかのロールは触れない。名前は 3 つの関数だけが受ける", () => {
+    const { id } = carriesBucket();
+    const all = Object.values(resources(built.template));
+    const granted = all
+      .filter((r) => r.Type === "AWS::IAM::Policy")
+      .flatMap((r) => {
+        const statements = (r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[]; Resource: unknown }[] }).Statement;
+        const roles = (r.Properties?.["Roles"] as { Ref: string }[]).map((role) => role.Ref);
+        return statements.filter((st) => JSON.stringify(st.Resource).includes(`"${id}"`)).map((st) => ({ roles, actions: [st.Action].flat(), resource: st.Resource }));
+      });
+    const roleOf = (fn: FoundResource) => (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const objects = { "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/*"]] };
+    const [machine, user, purge] = [functionNamed(built.template, "acme-test-machine-api"), apiFunction(built.template), functionNamed(built.template, "acme-test-local-purge")];
+    expect(granted).toHaveLength(3);
+    expect(granted).toEqual(
+      expect.arrayContaining([
+        { roles: [roleOf(machine)], actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], resource: objects },
+        { roles: [roleOf(user)], actions: ["s3:DeleteObject"], resource: objects },
+        { roles: [roleOf(purge)], actions: ["s3:DeleteObject"], resource: objects },
+      ]),
+    );
+    for (const fn of [machine, user, purge]) expect(variablesOf(fn)["SESSION_CARRIES_BUCKET"]).toEqual({ Ref: id });
+    expect(all.filter((r) => r.Type === "AWS::Lambda::Function" && JSON.stringify(r.Properties?.["Environment"] ?? {}).includes(`"${id}"`))).toHaveLength(3);
   });
 });
 
