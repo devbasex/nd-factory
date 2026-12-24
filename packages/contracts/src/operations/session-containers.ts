@@ -292,6 +292,10 @@ const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" }
 // 1 台のマシンに作れる数の上限に達している
 const CONTAINERS_FULL = { code: "session_containers_full", status: 409, when: "always" } as const;
 
+// 移す先の PC を選んだ再開で、元の PC の再開用のコピーが無いか期限が切れた・コピーがその PC では開けない
+const CARRY_MISSING = { code: "carry_missing", status: 409, when: "always" } as const;
+const CARRY_NOT_FOR_MACHINE = { code: "carry_not_for_machine", status: 409, when: "always" } as const;
+
 const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
@@ -371,8 +375,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(RESUME_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    // session_containers_full・feature_disabled: 移す先の PC を選んだときだけ
-    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD, CONTAINERS_FULL, FEATURE_DISABLED],
+    // session_containers_full・carry_missing・carry_not_for_machine・feature_disabled: 移す先の PC を選んだときだけ
+    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD, CONTAINERS_FULL, CARRY_MISSING, CARRY_NOT_FOR_MACHINE, FEATURE_DISABLED],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す

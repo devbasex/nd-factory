@@ -1,6 +1,6 @@
 import { sessionCarryClaimResponse, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
@@ -24,6 +24,10 @@ const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<Sessio
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
   w.session({ state: "stopped", generation: 4, short_id: 7, name: "ログインの改善", ...row });
   const now = () => new Date(w.now.ms).toISOString();
+  // machine の PC が、ほかの 2 台を宛先にして作ったコピー
+  const copy = (machine: Id<"mch">, generation: number) =>
+    w.table.seed("local", writeRow(sessionCarryCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: machine, session_id: session, generation, first_bytes: 100, rest_bytes: null, omitted: 0, recipients: [MCH, MCH2, MCH3].filter((id) => id !== machine), created_at: now(), purge_pending: "1", expire_at: sessionCarryExpireAt({ created_at: now() }) }));
+  copy(MCH, 4);
   const change = (kind: string, machine_id: Id<"mch">, item: object = {}, who: Who = human(OWNER)) => w.call(who, `session_containers.${kind}`, { machine_id, session_id: SES, ...item }, false);
   const move = (to_machine_id: Id<"mch"> = MCH2, from: Id<"mch"> = MCH, who?: Who) => change("resume", from, { to_machine_id }, who);
   const rowOf = (machine: Id<"mch">) => w.table.row("local", { pk: `MACHINE#${machine}`, sk: `CONTAINER#${SES}` }) as unknown as SessionContainerRow | undefined;
@@ -43,7 +47,7 @@ const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<Sessio
     expect(await claim(MCH2)).toBe("granted");
     expect(await report(MCH2, { kind: "running" })).toEqual(["recorded"]);
   };
-  return { ...w, change, move, rowOf, instructions, claim, report, heartbeat, moved };
+  return { ...w, copy, change, move, rowOf, instructions, claim, report, heartbeat, moved };
 };
 
 describe("移す先を選んだ再開", () => {
@@ -168,6 +172,7 @@ describe("起こしてよいかの確かめ", () => {
     await at.change("stop", MCH2);
     await at.report(MCH2, { kind: "stopped" });
     const generation = at.rowOf(MCH2)?.generation ?? 0;
+    at.copy(MCH2, generation);
     expect(await at.move(MCH, MCH2)).toMatchObject({ ok: true });
     expect(at.rowOf(MCH)).toMatchObject({ state: "resuming", moved_from: MCH2, generation: generation + 1 });
     expect(at.rowOf(MCH)).not.toHaveProperty("moved_to");
