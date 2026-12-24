@@ -20,6 +20,10 @@ export const STALE_READS = {
   "allowed_domains.create": ["allowed_domains.list"],
   "allowed_domains.delete": ["allowed_domains.list"],
   "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list"],
+  "browser_connections.close": ["browser_connections.list"],
+  "browser_connections.extend": [],
+  // つなぐと、1 回だけの値も替わる
+  "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
   "cloud_federations.update": ["projects.get"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
