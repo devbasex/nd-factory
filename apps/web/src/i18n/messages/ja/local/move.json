@@ -32,6 +32,21 @@
         "auth": "{{name}} を認証する",
         "update": "{{name}} の nd ランタイムを更新する",
         "team": "{{name}} の使用するチームを設定する"
+      },
+      "arrived": {
+        "title": "{{name}} で再開しました",
+        "left": "引き継がなかったもの {{count}} 件",
+        "receiving": "前の会話ログを受け取っています",
+        "close": "閉じる",
+        "reading": "引き継がなかったものを {{name}} から受け取っています",
+        "unreachable": "{{name}} がオフラインか応答しないため、名前と理由を表示できません",
+        "reason": {
+          "file_limit": "1 ファイルの上限（50 MB）を超えています",
+          "part_limit": "コピー全体の大きさの上限を超えています",
+          "count_limit": "ファイルの数の上限（30,000 個）を超えています",
+          "ignored": ".gitignore の対象です",
+          "unsupported": "引き継げない名前かリンクです"
+        }
       }
     }
   }

@@ -1,19 +1,22 @@
-import { useContext, useId, useState } from "react";
+import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
+import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
-import type { ListRow } from "../../app/operations.ts";
+import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDateTime } from "../../i18n/format.ts";
+import { formatBytes, formatDateTime } from "../../i18n/format.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { editorBlockOf } from "./editor-state.ts";
 import { NewSessionWriterContext, useMachineAuths } from "./new-session-dialog.tsx";
+import { useRememberedFlag } from "./remembered-flag.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { chosenOf, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase } from "./session-move.ts";
 import { containerPath } from "./session-nav.tsx";
 
-// 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗。
+// 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗と、再開した後に引き継がなかったもの。
 // 会話（R17）の停止・再開・削除の口（session-control.tsx）が使う
 
 type ContainerRow = ListRow<"session_containers.list">;
@@ -27,12 +30,16 @@ export type SessionMove = {
   readonly phase: MovePhase | null;
   readonly carry: ContainerRow["carry"];
   readonly nameOf: (machineId: string) => string;
+  /** 引き継がなかったものの一覧を、今の PC から受け取る。PC につながらない間は null */
+  readonly readOmitted: (() => Promise<readonly CarryOmitted[] | null>) | null;
+  /** 再開した後の知らせを閉じる */
+  readonly closeArrival: () => void;
   /** 移した先のセッションの URL。行が無ければ null */
   readonly targetPath: string | null;
 };
 
 /** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
-export function useSessionMove(feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, online: boolean): SessionMove | null {
+export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, online: boolean): SessionMove | null {
   const isOn = useContext(FeatureFlagsContext).get("session_move") === true;
   const writer = useContext(NewSessionWriterContext);
   const [picked, setPicked] = useState<string | null>(null);
@@ -40,9 +47,20 @@ export function useSessionMove(feed: SessionFeed | null, container: ContainerRow
   // 選ばせるときだけ、ほかの PC の NDF の認証を読む
   const others = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" }).flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
   const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
+  const { machine_id, session_id } = container ?? {};
+  // 閉じたことは、移すたびに分けて端末に覚える
+  const [closed, setClosed] = useRememberedFlag(`nd-move-closed:${session_id}:${container?.carried?.created_at}`);
+  const readOmitted = useCallback(async () => {
+    if (machine_id === undefined || session_id === undefined) return null;
+    const { readOmitted: read } = await import("./session-move-omitted.ts");
+    // feed を渡す口は会話のページ（R17）だけ
+    return await read(client as RouteClient<"R17">, { machine_id, session_id });
+  }, [client, machine_id, session_id]);
   if (feed === null || facts === null) return null;
   const choices = moveChoices({ ...facts, authOf });
-  const phase = movePhase(facts.container, feed.containers);
+  const found = movePhase(facts.container, feed.containers);
+  const phase = found?.kind === "arrived" && closed ? null : found;
+  const machine = feed.machines.find((m) => m.machine_id === facts.container.machine_id) ?? null;
   return {
     choices,
     chosen: chosenOf(choices, picked),
@@ -50,6 +68,8 @@ export function useSessionMove(feed: SessionFeed | null, container: ContainerRow
     phase,
     carry: facts.container.carry,
     nameOf: (machineId) => feed.machines.find((m) => m.machine_id === machineId)?.name ?? machineId,
+    readOmitted: online && editorBlockOf(facts.container, machine, true) === null ? readOmitted : null,
+    closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
   };
 }
@@ -96,6 +116,68 @@ export function MovePicker({ move, disabled }: { move: SessionMove; disabled: bo
   );
 }
 
+type ArrivalProps = Pick<SessionMove, "readOmitted" | "closeArrival"> & { name: string; carried: NonNullable<ContainerRow["carried"]> };
+
+/** 別の PC で再開した後の 1 行。引き継がなかったものは、開いたときに PC から受け取る。閉じるまで残す */
+function MoveArrival({ name, carried, readOmitted, closeArrival }: ArrivalProps) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [omitted, setOmitted] = useState<readonly CarryOmitted[] | null>(null);
+  const [reading, setReading] = useState(false);
+  // 後の分を受け取り終えて数が変わったら、読み直す
+  useEffect(() => {
+    if (!open || readOmitted === null) return;
+    let stale = false;
+    setReading(true);
+    void readOmitted()
+      .catch(() => null)
+      .then((read) => {
+        if (stale) return;
+        setReading(false);
+        if (read !== null) setOmitted(read);
+      });
+    return () => {
+      stale = true;
+      setReading(false);
+    };
+  }, [open, readOmitted, carried.omitted, carried.receiving]);
+  const title = t("local.move.arrived.title", { name });
+  return (
+    <div className="nd-move-arrived" data-part="move-arrived">
+      {carried.omitted === 0 ? (
+        <p>{title}</p>
+      ) : (
+        <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+          <summary>
+            {title} ・ {t("local.move.arrived.left", { count: carried.omitted })}
+          </summary>
+          {omitted !== null ? (
+            <ul aria-label={t("local.move.arrived.left", { count: carried.omitted })} tabIndex={0}>
+              {omitted.map(({ path, bytes, reason }) => (
+                <li key={path} data-reason={reason}>
+                  <span>{path}</span> <span>{formatBytes(bytes, locale)}</span> <span className="nd-note">{t(`local.move.arrived.reason.${reason}`)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="nd-note" role="status" data-part="move-omitted-state">
+              {t(reading ? "local.move.arrived.reading" : "local.move.arrived.unreachable", { name })}
+            </p>
+          )}
+        </details>
+      )}
+      <Button data-control="move-arrived-close" onClick={closeArrival}>
+        {t("local.move.arrived.close")}
+      </Button>
+      {carried.receiving ? (
+        <p className="nd-note" role="status" data-part="move-receiving">
+          {t("local.move.arrived.receiving")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 type NoticeProps = {
   move: SessionMove;
   disabled: boolean;
@@ -105,12 +187,13 @@ type NoticeProps = {
   sourceBlocked: boolean;
 };
 
-/** 移している段階と取りやめ・失敗の理由と次の操作・移した先への案内 */
+/** 移している段階と取りやめ・失敗の理由と次の操作・移した先への案内・移ってきた後の知らせ */
 export function MoveNotice({ move, disabled, onCancel, onResume, sourceBlocked }: NoticeProps) {
   const { t } = useI18n();
   const { phase } = move;
   if (phase === null) return null;
   const name = move.nameOf(phase.machineId);
+  if (phase.kind === "arrived") return <MoveArrival key={`${phase.machineId} ${phase.carried.created_at}`} name={name} carried={phase.carried} readOmitted={move.readOmitted} closeArrival={move.closeArrival} />;
   if (phase.kind === "moved") {
     return (
       <p role="status" data-part="move-done">

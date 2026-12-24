@@ -3,7 +3,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatBytes, formatShortDateTime } from "../src/i18n/format.ts";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { en, ja } from "../src/i18n/messages.generated.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
@@ -164,6 +164,7 @@ describe("日時・数・金額", () => {
   });
   it("言語ごとに数と金額を出し、通貨の無い金額は null", () => {
     expect(formatNumber(1234567.5, "en")).toBe("1,234,567.5");
+    expect([0, 1023, 1536, 180 * 1024 ** 2, 3000 * 1024 ** 3].map((n) => formatBytes(n, "en"))).toEqual(["0 bytes", "1,023 bytes", "1.5 kB", "180 MB", "3,000 GB"]);
     expect(formatMoney(1200, "JPY", "ja")).toMatch(/1,200/);
     expect(formatMoney(1200, "JPY", "ja")).not.toMatch(/\./);
     expect(formatMoney(12.5, "USD", "en")).toBe("$12.50");

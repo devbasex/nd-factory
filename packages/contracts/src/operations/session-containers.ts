@@ -94,6 +94,9 @@ const sessionContainer = z.strictObject({
   // 停止中のセッションを別の PC で再開できるコピー。今の停止のもので、期限の前のものだけを出す。無ければ無い。フィーチャートグル session_move が Off の間も無い。
   // expires_at は期限、recipients はコピーを開ける自分のほかの PC、omitted は引き継がないものの数（名前は API が知らない）
   carry: z.strictObject({ expires_at: at, recipients: z.array(idOf("mch")).min(1).max(SESSION_CARRY_RECIPIENTS_MAX), omitted: z.int().min(0) }).optional(),
+  // 別の PC から移ってきたセッションが受け取ったコピー。移した先の行だけが持つ。フィーチャートグル session_move が Off の間は無い。
+  // created_at はコピーを作った時刻（どの移しのものかを見分ける）、omitted は引き継がなかったものの数、receiving は後の分をまだ受け取り終えていないか
+  carried: z.strictObject({ created_at: at, omitted: z.int().min(0), receiving: z.boolean() }).optional(),
   created_at: at,
   updated_at: at,
 });
@@ -151,7 +154,7 @@ const OTHER_MACHINE = `mch_${uuid(0xe202)}`;
 const MOVABLE: SessionContainer[] = [
   container(6, { state: "stopped", carry: { expires_at: "2026-01-05T23:59:00.000Z", recipients: [OTHER_MACHINE], omitted: 3 } }),
   container(7, { state: "moved", moved_to: OTHER_MACHINE }),
-  container(7, { machine_id: OTHER_MACHINE, moved_from: MACHINE }),
+  container(7, { machine_id: OTHER_MACHINE, moved_from: MACHINE, carried: { created_at: "2026-01-02T23:58:00.000Z", omitted: 3, receiving: true } }),
 ];
 const CONSULTING = container(5, {
   repository: "acme/notes",
