@@ -35,8 +35,8 @@ export type RunDeps = KeyDeps & {
   dockerStream?: StreamRunner;
   /** セッションのコンテナとイメージを扱う `docker` の実行器（既定は、利用者の認証情報を読まない専用の設定で打つ。`collector` を差し替えたテストは、その実行器を使う） */
   sessionDocker?: CommandRunner;
-  /** macOS の Docker Desktop の設定を読む `cat`（テストは差し替える） */
-  settingsCat?: CommandRunner;
+  /** macOS で、使っている `Docker.raw` を探す `ps`（テストは差し替える） */
+  storagePs?: CommandRunner;
   /** 更新の見張りを切り離して起こす（テストは差し替える） */
   updateWatch?: RuntimeUpdaterDeps["watch"];
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
