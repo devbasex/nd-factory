@@ -79,6 +79,6 @@ test("主リポジトリのセッションが無ければ、始めるよう案�
   await expect(field(page)).toHaveCount(0);
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "member" }]);
   await page.reload();
-  await expect(page.locator('main [data-section="name"]')).toContainText("acme-web");
+  await expect(page.locator('main [data-settings="projects"] [data-section="name"]')).toContainText("acme-web");
   await expect(section(page)).toHaveCount(0);
 });

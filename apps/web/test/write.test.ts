@@ -789,7 +789,7 @@ describe("照合できない間の押下", () => {
     rows.push({ project_id: "p-2", team_id: "t-1", name: "acme-1" });
     expect(await createProject(writer)).toEqual({
       kind: "ask",
-      ask: { why: "found", words: "project", found: { name: "acme-1", createdAt: null, open: "/t/t-1?item=projects&project=p-2" } },
+      ask: { why: "found", words: "project", found: { name: "acme-1", createdAt: null, open: "/p/p-2/settings" } },
     });
     expect(calls).toHaveLength(1);
   });

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { openProjectList } from "./support/projects-page.ts";
 
 // 設定の「プロジェクト」。R27 の一覧と、R28 の 1 つのプロジェクトの設定（docs/nd-factory/project-settings.md の「一覧」。#2316）
 
@@ -175,6 +176,20 @@ test("受け入れ待ちの移管を先頭に出し、受け入れると一覧�
   await expect(waiting.locator("[data-transfer]")).toHaveCount(0);
   await expect(group(page, ACME).locator("li[data-project]")).toHaveCount(2);
 });
+
+// 検証環境の確かめ（verify/project-list.verify.ts）も、同じ openProjectList で開く
+for (const [scene, count, waiting] of [["0 件", 0, 0], ["1 件", 1, 0], ["20 件", 20, 0], ["受け入れ待ち", 1, 1], ["0 件で受け入れ待ち", 0, 1]] as const) {
+  test(`${scene}でも、チームの一覧を新しい URL で開き、作成のリンクを出す（#2322）`, async ({ page }) => {
+    const projects = Array.from({ length: count }, (_, i) => projectOf(i + 1, ACME));
+    const transfers = waiting === 0 ? [] : [{ transfer_id: idOf("trf", 1), project: projectOf(99, OTHER), from: "acme-partner", to: ACME }];
+    await open(page, { teams: [acme], projects, transfers }, "/projects");
+    const list = await openProjectList(page, ACME);
+    await expect(list.locator("li[data-project]")).toHaveCount(count);
+    await expect(settings(page).locator("[data-transfer]")).toHaveCount(waiting);
+    await expect(list.locator(`[data-opens="new-${ACME}"]`)).toBeVisible();
+    expect(pathOf(page)).toBe(`/projects?team=${ACME}`);
+  });
+}
 
 test("席を失ったチームのプロジェクトは一覧に出ず、URL を開くと無いものと同じに出る（Value 9）", async ({ page }) => {
   const [mine, hidden] = [projectOf(1, ACME), { ...projectOf(2, LAB), name: "secret-project", repositories: ["acme/secret-repository"] }];

@@ -1,7 +1,7 @@
 import { type ApiReply } from "../../offline/api-transport.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { readAllPages, type RouteClient } from "../../app/operations.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { projectSettingsPath, routePath } from "../../routes/route-table.ts";
 
 // 照合できない間（端末のデータを使えないか、ほかのタブの照合できない送信が残る間）に、冪等キーつきの操作を押したときの扱い
 // （web-data.md の「操作の 3 つの扱い」の「照合できない間の押下」）。人に聞く前にフロントが確かめる。
@@ -72,8 +72,7 @@ async function findProject(reads: PressReads, sent: Row): Promise<Found | null |
   if (read === null || read.kind !== "ok") return "unreadable";
   const row = read.items.find((project) => project.team_id === sent["team_id"] && project.name === sent["name"]);
   if (row === undefined) return null;
-  const query = new URLSearchParams({ item: "projects", project: row.project_id });
-  return { name: row.name, createdAt: null, open: `${teamPath(row.team_id)}?${query}` };
+  return { name: row.name, createdAt: null, open: projectSettingsPath(row.project_id) };
 }
 
 // 同じ宛先への、まだ受けられていない招待

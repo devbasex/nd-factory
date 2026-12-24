@@ -99,6 +99,17 @@ describe("セッションへ渡すシークレット", () => {
     expect(await w.receive(await w.started())).toMatchObject({ secretIds: [always], secrets: [{ name: "ACME_TOKEN", kind: "env", value: "team-value-1" }] });
   });
 
+  it("tool と value_updated_at の無い前からの行も、ある行も渡す", async () => {
+    const w = setup();
+    const before = await w.secret("team", "ACME_OLD", "old-value-123");
+    const after = await w.secret("team", "NPM_TOKEN", "npm-value-123");
+    const row = w.table.rows("secrets").find((r) => r["sk"] === `SECRET#${after}`)!;
+    w.table.seed("secrets", { ...row, tool: "npm", value_updated_at: "2026-12-02T00:00:00.000Z" });
+    expect(w.table.rows("secrets").find((r) => r["sk"] === `SECRET#${before}`)).not.toHaveProperty("tool");
+    const { secrets } = (await w.receive(await w.started())) as { secrets: { name: string; value: string }[] };
+    expect(new Map(secrets.map(({ name, value }) => [name, value]))).toEqual(new Map([["ACME_OLD", "old-value-123"], ["NPM_TOKEN", "npm-value-123"]]));
+  });
+
   it("公開リポジトリで選ばずに始めると、何も渡さない", async () => {
     const w = setup({ isPrivate: () => false });
     await w.secret("team", "ACME_TOKEN", "team-value-1");

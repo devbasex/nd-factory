@@ -232,7 +232,7 @@ for (const [name, saved] of [
   ["最大の幅", { open: true, width: 480 }],
 ] as const) {
   for (const panel of ["queue", "approval"]) {
-    test(`サイドバーが${name}でも、会話の横のパネル（${panel}）と下端の帯が、サイドバーにも会話にも重ならない`, async ({ page }) => {
+    test(`サイドバーが${name}でも、${panel === "queue" ? "会話の横の進捗" : "会話と同じペインの承認資料"}のパネルと下端の帯が、サイドバーにも会話にも重ならない`, async ({ page }) => {
       test.skip(page.viewportSize()!.width < 640, "サイドバーを横に並べる幅だけで見る");
       await openConversation(page);
       await page.addInitScript(([key, value]) => {
@@ -249,17 +249,19 @@ for (const [name, saved] of [
         // パネルの配置は、窓の大きさの変化を受けてから並べ直す
         await expect.poll(async () => Math.round(((await page.locator(".nd-panel").boundingBox())?.x ?? 0) + ((await page.locator(".nd-panel").boundingBox())?.width ?? 0))).toBe(width);
         const [box, bar] = [await boxOf(page, ".nd-panel"), await boxOf(page, ".nd-bar")];
+        // 会話と同じペインのタブか。2 列の形（1024 px 未満）のパネルと、メインペインに開く承認資料がそうなる
+        const together = width < 1024 || panel === "approval";
         const pane = await sideWidth(page);
         const left = BAR + pane;
         if (!saved.open) expect(pane).toBe(0);
-        // 覚えた幅のまま置き、足りなければ、アクティビティバー・会話・パネルの下限を残した幅まで縮める（#955）。2 列の形では、会話とパネルは 1 つの組
-        else expect(pane).toBeCloseTo(Math.min(saved.width, width - BAR - (width < 1024 ? 280 : 464 + 280)), 1);
+        // 覚えた幅のまま置き、足りなければ、アクティビティバー・会話・パネルの下限を残した幅まで縮める（#955）。同じペインなら、会話とパネルで下限は 1 つ
+        else expect(pane).toBeCloseTo(Math.min(saved.width, width - BAR - (width < 1024 ? 280 : together ? 464 : 464 + 280)), 1);
         expect(box.x).toBeGreaterThanOrEqual(left);
         expect(Math.round(box.x + box.width)).toBe(width);
         expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
         expect([bar.x, bar.width, bar.y + bar.height]).toEqual([0, width, 800]);
-        // 2 列の形（1024 px 未満）のパネルは、会話と同じ組のタブで、会話を隠して組の全体に出す
-        if (width < 1024) {
+        // 同じペインのパネルは、会話を隠してペインの全体に出す
+        if (together) {
           expect(Math.abs(box.x - left)).toBeLessThan(0.5);
           await expect(page.locator(".nd-local-main")).toBeHidden();
         } else {

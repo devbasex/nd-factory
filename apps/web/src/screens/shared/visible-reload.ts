@@ -18,3 +18,14 @@ export function useReloadOnChange(ids: string | null, reload: () => void): void 
     reload();
   }, [ids, reload]);
 }
+
+// 中身が変わったと分かる値（mark）が、前に分かった値から変わったら読み直す。値の分からない間（null）は数えない
+export function useReloadOnMark(mark: string | null, reload: () => void): void {
+  const last = useRef(mark);
+  useEffect(() => {
+    if (mark === null || last.current === mark) return;
+    const known = last.current !== null;
+    last.current = mark;
+    if (known) reload();
+  }, [mark, reload]);
+}

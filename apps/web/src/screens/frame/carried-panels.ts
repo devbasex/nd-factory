@@ -1,10 +1,10 @@
-import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { DOCK_KINDS, type DockKind, isPanelKind, type LayoutForm, type PanelKindId } from "../../ui/panels.ts";
 import type { DockPlaces } from "./dock-places.ts";
-import { openPane, paneOf } from "./panes.ts";
+import type { OpenHome } from "./panes.ts";
 
 // 幅が 1024 px を跨いで配置の形が替わるときに、開いているパネルを次の形へ引き継ぐ（docs/nd-factory/panel-layout.md の「幅ごとの形」）。
-// 次の形は、その形で覚えた配置から始め、前の形で開いていたパネルのうち無いものを足す
+// 次の形は、その形で覚えた配置から始め、前の形で開いていたパネルのうち無いものを、その種類の出現場所に足す
 
 type CarriedPanel = { id: string; kind: PanelKindId; title: string | undefined; params: object };
 
@@ -13,10 +13,6 @@ export type CarriedPanels = { form: LayoutForm; key: string; panels: readonly Ca
 
 export const isDockKind = (kind: string): kind is DockKind => DOCK_KINDS.some((dock) => dock === kind);
 
-/** 会話の横のパネルだけのペイン。ほかの横のパネルは、このペインのタブに足す */
-export const dockGroup = (api: DockviewApi): DockviewGroupPanel | undefined =>
-  DOCK_KINDS.map((kind) => api.getPanel(kind)?.group).find((group) => group?.panels.every((panel) => isDockKind(panel.api.component)) === true);
-
 /** 開いているパネルとフォーカスを残す。サイドバーは、どちらの形でも枠が決めるので残さない */
 export function carriedFrom(api: DockviewApi, form: LayoutForm, key: string, root: HTMLElement | null): CarriedPanels {
   const panels = api.panels.flatMap(({ id, title, params, api: { component: kind } }) => (isPanelKind(kind) && kind !== "side" ? [{ id, kind, title, params: params ?? {} }] : []));
@@ -24,27 +20,13 @@ export function carriedFrom(api: DockviewApi, form: LayoutForm, key: string, roo
   return { form, key, panels, active: api.activePanel?.id ?? null, focused: root?.contains(focused) === true ? focused : null };
 }
 
-/**
- * 1024 px 以上の形で、覚えた配置に無いパネルを足すペイン。サブペインが出ていればそこ、無ければメインペインにする。横のパネルは、横のパネルだけのペインがあればそこにする。
- * この後に外すページがあれば、そのペインが空いて消えないよう、そこへ足す
- */
-function carriedPane(api: DockviewApi, kind: PanelKindId, keepsPage: boolean): DockviewGroupPanel {
-  const docks = isDockKind(kind) ? dockGroup(api) : undefined;
-  const page = keepsPage ? undefined : api.getPanel("page");
-  return docks ?? page?.group ?? paneOf(api, "sub") ?? openPane(api, "main", "desktop");
-}
-
-/** 前の形で開いていたパネルを足す。restored は、その形で覚えた配置を開き直したか。places は横のパネルが出している場所、keepsPage はページのタブを残すか */
-export function addCarried(api: DockviewApi, form: LayoutForm, carried: CarriedPanels, { restored, places, keepsPage }: { restored: boolean; places: DockPlaces; keepsPage: boolean }): void {
+/** 前の形で開いていたパネルを足す。places は横のパネルが出している場所 */
+export function addCarried(api: DockviewApi, form: LayoutForm, carried: CarriedPanels, places: DockPlaces, openHome: OpenHome): void {
   const closed = (kind: PanelKindId) => isDockKind(kind) && places[kind] === null;
   for (const { id, kind, title, params } of carried.panels) {
     const open = api.getPanel(id);
     if (open !== undefined) open.api.updateParameters(params);
-    // 覚えた配置が無ければ、横のパネルは初めの配置と同じ所に足す（panel-layout.tsx の addDock）
-    else if (!closed(kind) && (restored || !isDockKind(kind))) {
-      const group = form === "tablet" ? openPane(api, "main", form) : carriedPane(api, kind, keepsPage);
-      api.addPanel({ id, component: kind, title: title ?? id, params, inactive: true, position: { referenceGroup: group } });
-    }
+    else if (!closed(kind)) api.addPanel({ id, component: kind, title: title ?? id, params, inactive: true, position: { referenceGroup: openHome(kind) } });
   }
   // 2 列の形はペインの並びを持たないので、前の形で閉じたパネルを外し、開いているパネルと揃える
   if (form === "tablet") {

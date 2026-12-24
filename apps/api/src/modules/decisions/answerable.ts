@@ -73,15 +73,19 @@ export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly Ap
 }
 
 /**
- * 待っている依頼を、人が今答えられるか。待っていなければ偽。PR を持つ依頼だけ、資料と GitHub を読む。waiting は notWaitedOf と同じ。
- * nowMs は今の時刻で、オーガナイザー待ちの期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
+ * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、バトラーかオーガナイザーが捌いている依頼は偽。
+ * PR を持つ依頼が今答えられるか（先頭と CI）は answerableNow が決める。waiting は notWaitedOf と同じ。
+ * nowMs は今の時刻で、捌く者を待つ期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
  */
-export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
+export async function awaitsPerson(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
   if (stateOf(row) !== "waiting") return false;
-  const held = isHeld(row, nowMs);
-  // 待っていない依頼と、オーガナイザーが捌いている依頼は、GitHub を読まずに決まる
-  if ((await notWaitedOf(db, row, waiting)) !== null) return requestAnswerable(false, row.pr, null, null);
-  if (row.pr === undefined || held) return requestAnswerable(true, undefined, null, null, held);
+  return requestAnswerable((await notWaitedOf(db, row, waiting)) === null, null, null, null, isHeld(row, nowMs));
+}
+
+/** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ、資料と GitHub を読む。引数は awaitsPerson と同じ */
+export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
+  if (!(await awaitsPerson(db, row, waiting, nowMs))) return false;
+  if (row.pr === undefined) return true;
   const repository = repositoryOf(row);
   const [material, pull] = await Promise.all([readMaterial(db, row.approval_id), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
   return requestAnswerable(true, row.pr, material, pull?.github ?? null);

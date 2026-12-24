@@ -176,7 +176,7 @@ describe("新しいセッションのダイアログ", () => {
     expect([...select.options].filter((o) => o.disabled).map((o) => o.value)).toEqual(["mch_acme-off", "mch_acme-old"]);
     const reasons = [...host.querySelectorAll("[data-machine-block]")].map((li) => li.textContent);
     expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が必要です）"]);
-    expect(host.querySelector('a[href="/t/team_a?item=projects&new=1"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/projects?team=team_a&new=1"]')).not.toBeNull();
   });
 
   it("公開リポジトリの説明は、非公開を選ぶと出さず、公開のときと読めないときは、リポジトリを選ぶ欄のすぐ下に出す", async () => {

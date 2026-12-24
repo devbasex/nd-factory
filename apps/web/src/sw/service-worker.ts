@@ -1,10 +1,11 @@
 import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
+import type { NoticeReply, NoticeRequest } from "./notice-messages.ts";
 
 // フロントの殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
 // フロント（update.ts）が切り替えを頼んだときだけ、どのタブの受け持ちも一度にこの版へ移す
 
-// 通知（Web Push）も受けて出し、押したら通知の指すページを開く
+// 通知（Web Push）も受け、開いているページの一覧に行が出てから出す。押したら、開いているページで通知の指すページを開く
 
 // ビルドが埋め込む、事前に保存する一覧と版
 declare const __PRECACHE__: string[];
@@ -13,12 +14,27 @@ declare const __VERSION__: string;
 type Waitable = { waitUntil(done: Promise<unknown>): void };
 // 対応しないブラウザーには無い
 type RouteAdder = { addRoutes?(rule: { condition: { requestMethod: string }; source: "network" }): Promise<void> };
+// 開いているタブかアプリの窓
+type OpenWindow = {
+  id: string;
+  frameType: string;
+  visibilityState: DocumentVisibilityState;
+  postMessage(message: NoticeRequest, transfer?: Transferable[]): void;
+  focus(): Promise<unknown>;
+};
 type Scope = {
   location: { origin: string };
   fetch: typeof fetch;
   skipWaiting(): Promise<void>;
-  clients: { claim(): Promise<void>; openWindow(url: string): Promise<unknown> };
-  registration: { showNotification(title: string, options: NotificationOptions): Promise<void> };
+  clients: {
+    claim(): Promise<void>;
+    openWindow(url: string): Promise<unknown>;
+    matchAll(filter: { type: "window"; includeUncontrolled: boolean }): Promise<readonly OpenWindow[]>;
+  };
+  registration: {
+    showNotification(title: string, options: NotificationOptions): Promise<void>;
+    getNotifications(filter: { tag: string }): Promise<readonly { close(): void }[]>;
+  };
   addEventListener(type: "install", listener: (event: Waitable & RouteAdder) => void): void;
   addEventListener(type: "activate", listener: (event: Waitable) => void): void;
   addEventListener(type: "fetch", listener: (event: { request: Request; respondWith(r: Promise<Response>): void }) => void): void;
@@ -104,22 +120,76 @@ sw.addEventListener("fetch", (event) => {
   else if (kind === "config") event.respondWith(config());
 });
 
+// 一覧に行が出た返事を待つ上限。過ぎたら出す（前の版のページと、止められているタブは返事をしない）
+const LISTED_MS = 5_000;
+// 答えるまで進まない依頼の種類。一覧に行が出てから出し、人が閉じるまで残す
+const ASKING_KINDS: ReadonlySet<string | undefined> = new Set(["approval", "question", "verification"]);
+
+// 開いているタブとアプリの窓。最近前に出した順に並ぶ。ページの中の枠は除く
+const openWindows = async (): Promise<OpenWindow[]> => (await sw.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((w) => w.frameType !== "nested");
+
+// 開いているページのすべてに一覧の読み直しを頼み、行が出た返事を待つ。見えているページがあれば、行が出たかはその返事だけで決める。
+// 依頼がもう答えを待っていないことは、どのページの返事でも分かる。開いているページが無いか、上限を過ぎたら null
+async function askListed(tag: string): Promise<{ client: string; reply: NoticeReply } | null> {
+  const windows = await openWindows();
+  const visible = windows.filter((w) => w.visibilityState === "visible");
+  const awaited = visible.length > 0 ? visible : windows;
+  if (windows.length === 0) return null;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), LISTED_MS);
+    for (const page of windows) {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }: MessageEvent<NoticeReply>) => {
+        port1.close();
+        if (data !== "closed" && !awaited.includes(page)) return;
+        clearTimeout(timer);
+        resolve({ client: page.id, reply: data });
+      };
+      page.postMessage({ type: "notice-listed", tag }, [port2]);
+    }
+  });
+}
+
+// 押したときに開く所と、通知を出したページ（Client の ID）
+type NoticeData = { url?: string | undefined; client?: string | undefined };
+type Pushed = { title?: string; body?: string; url?: string; tag?: string; kind?: string };
+
 // 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。題は送る側が決めた依頼の題（「承認: …」）で、前の版の送り手は持たない。
 // tag は依頼の ID で、同じ依頼の送り直しは 1 つにまとまり、答えたページがこの tag で閉じる。
-// 答えるまで進まない承認の依頼と質問と検証依頼だけは、人が閉じるまで残す（対応しないブラウザーは読み飛ばす）
-sw.addEventListener("push", (event) => {
-  const { title, body, url, tag, kind } = (event.data?.json() ?? {}) as { title?: string; body?: string; url?: string; tag?: string; kind?: string };
-  event.waitUntil(
-    sw.registration.showNotification(title ?? "nd-factory", { body, tag, data: url, icon: "/icon.svg", ...(kind === "approval" || kind === "question" || kind === "verification" ? { requireInteraction: true } : {}) }),
-  );
-});
+// 送った後に答えられた依頼も出し、すぐ閉じる。人が閉じるまで残す指定は、対応しないブラウザーは読み飛ばす
+async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void> {
+  const asking = ASKING_KINDS.has(kind);
+  const listed = asking && tag !== undefined ? await askListed(tag) : null;
+  const data: NoticeData = { url, client: listed?.client };
+  await sw.registration.showNotification(title ?? "nd-factory", { body, tag, data, icon: "/icon.svg", ...(asking ? { requireInteraction: true } : {}) });
+  if (listed?.reply === "closed" && tag !== undefined) for (const shown of await sw.registration.getNotifications({ tag })) shown.close();
+}
 
-// 新しいタブで開く（依頼は「承認待ち・問い合わせ」のその行の詳細）。開いているタブを移すと、書きかけの入力を失う
+sw.addEventListener("push", (event) => event.waitUntil(showNotice((event.data?.json() ?? {}) as Pushed)));
+
+// 通知を出したページ、無ければ見えているページ、それも無ければ最近前に出したページを前に出し、フロントの中の移動で開かせる
+// （読み込み直すと、書きかけの入力を失う）。1 つも無いか、前に出せないときだけ新しく開く
+async function openNotice(url: string, client: string | undefined): Promise<void> {
+  const windows = await openWindows();
+  const page = windows.find((w) => w.id === client) ?? windows.find((w) => w.visibilityState === "visible") ?? windows[0];
+  try {
+    if (page !== undefined) {
+      await page.focus();
+      return page.postMessage({ type: "notice-open", url });
+    }
+  } catch {
+    // 探してから前に出すまでに閉じられた
+  }
+  await sw.clients.openWindow(url);
+}
+
 sw.addEventListener("notificationclick", (event) => {
   const { notification } = event;
   notification.close();
-  const url = new URL(typeof notification.data === "string" ? notification.data : "/", sw.location.origin);
-  if (url.origin === sw.location.origin) event.waitUntil(sw.clients.openWindow(url.href));
+  // 前の版が出した通知は、開く所の文字列だけを持つ
+  const data: NoticeData = typeof notification.data === "string" ? { url: notification.data } : ((notification.data ?? {}) as NoticeData);
+  const url = new URL(data.url ?? "/", sw.location.origin);
+  if (url.origin === sw.location.origin) event.waitUntil(openNotice(url.href, data.client));
 });
 
 sw.addEventListener("message", (event) => {

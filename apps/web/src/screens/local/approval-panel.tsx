@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useContext, useMemo } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -11,7 +11,7 @@ import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isOpenAsk } from "./queue-ask.ts";
@@ -55,13 +55,7 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、回答待ちにだけ残らない
   const { bell } = useContext(SessionFeedContext);
   const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();
-  const before = useRef(listed);
-  useEffect(() => {
-    if (before.current === listed) return;
-    const known = before.current !== null;
-    before.current = listed;
-    if (known) reload();
-  }, [listed, reload]);
+  useReloadOnMark(listed, reload);
 
   const rows = valueOf(read);
   const asks = sessionAsks(rows ?? [], session);

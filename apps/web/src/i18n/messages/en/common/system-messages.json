@@ -4,6 +4,11 @@
     "more_one": "{{count}} more",
     "more_other": "{{count}} more",
     "fold": "Show fewer",
-    "openEnvironment": "Open the PC's environment"
+    "openEnvironment": "Open the PC's environment",
+    "noticeKept": {
+      "title": "Notified request not opened",
+      "text": "You have unsaved input on this page. Going to the request discards it",
+      "go": "Go to the request"
+    }
   }
 }

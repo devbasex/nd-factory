@@ -75,6 +75,17 @@ describe("AppStack の通知（#286）", () => {
     }
   });
 
+  it("GitHub App の秘密鍵を読めるのは、API の関数と通知を送る 2 つの関数だけで、マシンの API の関数は読めない（#2303）", () => {
+    const full = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
+    const privateKey = secretNamed(full.template, "acme/test/github-app-private-key").id;
+    const roles = Object.values(resources(full.template))
+      .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.PolicyDocument).includes(privateKey))
+      .flatMap((r) => (r.Properties?.["Roles"] as { Ref: string }[]).map((role) => role.Ref));
+    const roleOf = (name: string) => (functionNamed(full.template, name).props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    expect(roles.sort()).toEqual(["acme-test-api-fn", "acme-test-notify-fn", "acme-test-notify-digest"].map(roleOf).sort());
+    expect(Object.keys(variablesOf(functionNamed(full.template, "acme-test-machine-api").props)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
+  });
+
   it("運用の知らせのメールは、設定に書いた宛先のまま SNS が直に送り、通知のトグルを読む関数を通らない（#1753）", () => {
     const full = build({ ...BASE_SETTINGS, ops: { notify_emails: ["ops@example.com", "ops-2@example.com"] } });
     const subscriptions = Object.values(resources(full.template)).filter((r) => r.Type === "AWS::SNS::Subscription");
