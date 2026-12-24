@@ -1,8 +1,13 @@
+import { type ExtensionAnswer, extensionAnswer } from "@nd-factory/contracts/browser-extension";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { openDB } from "idb";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../public/manifest.json" with { type: "json" };
+import { showOperating } from "../src/badge.ts";
 import { originPattern } from "../src/origin.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -24,6 +29,11 @@ describe("マニフェスト", () => {
   it("求める権限は、開いているタブを読むことと差し込むことだけで、オリジンは後から足す", () => {
     expect(manifest.permissions).toEqual(["activeTab", "scripting"]);
     expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://localhost/*"]);
+  });
+
+  it.each(Object.entries(manifest.icons))("%s ピクセルのアイコンの画像があり、大きさが合う", (size, file) => {
+    const png = readFileSync(join(ROOT, "public", file));
+    expect([png.toString("latin1", 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(["PNG", Number(size), Number(size)]);
   });
 
   it("名前と説明の文言が、既定の言語にある", () => {
@@ -105,23 +115,111 @@ describe("originPattern", () => {
   });
 });
 
-describe("差し込む先", () => {
+describe("background", () => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory();
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
   });
 
-  it("Chrome の設定で広い許可が付いても、1 つのオリジンの許可にだけ登録する", async () => {
+  type Listener = (request: unknown, sender: { origin?: string }, answer: (value?: unknown) => void) => boolean;
+
+  /** `origins` を許可に持つ Chrome で background.ts を動かす */
+  async function start(origins: string[]) {
     const registered: { matches?: string[] }[] = [];
-    let installed: () => Promise<void> = () => Promise.reject(new Error("onInstalled を聞いていない"));
+    let installed: () => Promise<unknown> = () => Promise.reject(new Error("onInstalled を聞いていない"));
+    let listener: Listener = () => false;
     const ignored = { addListener: () => undefined };
     vi.stubGlobal("chrome", {
-      runtime: { onInstalled: { addListener: (listener: () => Promise<void>) => (installed = listener) } },
-      permissions: { onAdded: ignored, onRemoved: ignored, getAll: () => Promise.resolve({ origins: ["https://*/*", "https://nd.example.com/*", "https://nd.example.com:443/*"] }) },
+      runtime: { onInstalled: { addListener: (added: typeof installed) => (installed = added) }, onMessage: { addListener: (added: Listener) => (listener = added) } },
+      permissions: { onAdded: ignored, onRemoved: ignored, getAll: () => Promise.resolve({ origins }) },
       scripting: { unregisterContentScripts: () => Promise.resolve(), registerContentScripts: (scripts: { matches?: string[] }[]) => Promise.resolve(registered.push(...scripts)) },
     });
+    vi.resetModules();
     await import("../src/background.ts");
-    await installed();
+    const ask = (origin?: string) => new Promise<unknown>((resolve) => listener({}, origin === undefined ? {} : { origin }, resolve));
+    return { registered, install: () => installed(), ask };
+  }
+  /** 拡張機能の IndexedDB に置いた鍵の組 */
+  const kept = async () => {
+    const db = await openDB("nd-browser-extension");
+    const pairs = (await db.getAll("keys")) as CryptoKeyPair[];
+    db.close();
+    return pairs;
+  };
+  const ADDED = "https://nd.example.com";
+
+  it("Chrome の設定で広い許可が付いても、1 つのオリジンの許可にだけ登録する", async () => {
+    const { registered, install } = await start(["https://*/*", "https://nd.example.com/*", "https://nd.example.com:443/*"]);
+    await install();
     expect(registered.map(({ matches }) => matches)).toEqual([["https://nd.example.com:443/*"]]);
+  });
+
+  it("入れたときに P-256 の鍵の組を 1 つ作り、秘密鍵は取り出せない", async () => {
+    await (await start([])).install();
+    const [pair, ...rest] = await kept();
+    expect(rest).toEqual([]);
+    expect(pair!.privateKey).toMatchObject({ algorithm: { name: "ECDSA", namedCurve: "P-256" }, extractable: false, usages: ["sign"] });
+    for (const format of ["jwk", "pkcs8"] as const) await expect(crypto.subtle.exportKey(format, pair!.privateKey)).rejects.toThrow();
+  });
+
+  it("足したオリジンに、置いた鍵の組の公開鍵を渡し、拡張機能を更新しても変わらない", async () => {
+    const first = await start([`${ADDED}:443/*`]);
+    await first.install();
+    const answer = extensionAnswer.parse(await first.ask(ADDED));
+    const raw = await crypto.subtle.exportKey("raw", (await kept())[0]!.publicKey);
+    expect(answer.public_key).toBe(Buffer.from(raw).toString("base64url"));
+
+    const updated = await start([`${ADDED}:443/*`]);
+    await updated.install();
+    expect(await updated.ask(ADDED)).toEqual(answer);
+  });
+
+  it("足していないオリジンには、広い許可が付いていても公開鍵を渡さない", async () => {
+    const { ask } = await start([`${ADDED}:443/*`, "https://*/*"]);
+    for (const origin of [undefined, "null", "https://other.example.com", `${ADDED}:8443`, "http://nd.example.com"]) expect(await ask(origin), origin).toBeUndefined();
+  });
+});
+
+describe("差し込むスクリプト", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("ページが自分で求めたときだけ答え、埋め込んだページや開いた元のサイトからの求めには答えない", async () => {
+    const answer: ExtensionAnswer = { type: "nd-extension:public-key", public_key: `B${"1".repeat(86)}` };
+    let asked = 0;
+    vi.stubGlobal("chrome", { runtime: { getManifest: () => manifest, sendMessage: () => Promise.resolve(++asked && answer) } });
+    await import("../src/page.ts");
+    const request = (source: Window) => window.dispatchEvent(new MessageEvent("message", { source, data: { type: "nd-extension:public-key-request" } }));
+    const other = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    request(other);
+    expect(asked).toBe(0);
+
+    window.dispatchEvent(new MessageEvent("message", { source: window, data: null }));
+    expect(asked).toBe(0);
+    const answered = vi.spyOn(window, "postMessage");
+    request(window);
+    await vi.waitFor(() => expect(answered.mock.calls).toEqual([[answer, location.origin]]));
+    expect(asked).toBe(1);
+  });
+});
+
+describe("アイコンの印", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["ja", "en"])("%s で、そのタブにだけ「AI」と説明を出し、消すと名前に戻る", async (locale) => {
+    const messages = messagesOf(locale);
+    const shown = new Map<number, { text?: string; title?: string }>();
+    const put = ({ tabId, ...value }: { tabId: number; text?: string; title?: string }) => Promise.resolve(void shown.set(tabId, { ...shown.get(tabId), ...value }));
+    const ignored = () => Promise.resolve();
+    vi.stubGlobal("chrome", {
+      i18n: { getMessage: (key: string) => messages[key]?.message ?? "" },
+      action: { setBadgeText: put, setTitle: put, setBadgeBackgroundColor: ignored, setBadgeTextColor: ignored },
+    });
+    await showOperating(7, true);
+    expect([...shown]).toEqual([[7, { text: "AI", title: messages.operating?.message }]]);
+    await showOperating(7, false);
+    expect([...shown]).toEqual([[7, { text: "", title: messages.name?.message }]]);
   });
 });
