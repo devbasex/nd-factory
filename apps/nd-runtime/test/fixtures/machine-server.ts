@@ -1,10 +1,14 @@
-import { receivingKeysCreateRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
 // DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
+
+/** 再開用のコピーの送り先。テストは、この URL への送信を `fetch` で受ける */
+export const CARRY_URL = "https://carry-store.example/upload";
+const CARRY_KEY = "carry-object-key";
 
 type ChunkOutcomeWire = ChunkResponse["results"][number];
 
@@ -97,6 +101,10 @@ export type MachineServer = {
   settingsBackupResults: SettingsBackupUpdateRequest[];
   /** 受けた、署名した受け取りキーの公開鍵 */
   receivingKeys: string[];
+  /** ほかの所有PC の、署名した受け取りキーの公開鍵 */
+  receivingPeers: ReceivingKeysListResponse["keys"];
+  /** 受けた、再開用のコピーの分（送り先を求めたものと、置き終えたもの） */
+  carries: { readonly step: "create" | "complete"; readonly part: SessionCarryPartRequest }[];
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -155,6 +163,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     settingsBackup: null,
     settingsBackupResults: [],
     receivingKeys: [],
+    receivingPeers: [],
+    carries: [],
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
@@ -224,6 +234,17 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     }
     if (req.path.endsWith("/receiving_keys/create")) {
       server.receivingKeys.push(receivingKeysCreateRequest.parse(json).signed_key);
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/receiving_keys/list")) return reply(res, 200, { keys: server.receivingPeers, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_carries/create")) {
+      const part = sessionCarryPartRequest.parse(json);
+      server.carries.push({ step: "create", part });
+      const fields = [{ name: "key", value: CARRY_KEY }, { name: "Policy", value: String(part.bytes) }];
+      return reply(res, 200, { result: "ready", url: CARRY_URL, fields, expires_at: "2026-12-24T00:10:00.000Z", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/complete")) {
+      server.carries.push({ step: "complete", part: sessionCarryPartRequest.parse(json) });
       return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_transfers/list")) return reply(res, 200, { transfers: server.secretTransfers, request_interval_seconds: opts.interval ?? 2 });

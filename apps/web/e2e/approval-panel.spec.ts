@@ -5,7 +5,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { goOffline, signIn, signInSaved, stubNetwork } from "./support/network.ts";
-import { closePanel, layoutTab, paneled, showChat } from "./support/panel.ts";
+import { closePanel, layoutTab, materialPanel, materialUrl, paneled, showChat } from "./support/panel.ts";
 
 // 承認資料のパネル（#623）。会話に承認の行を出さないこと（#1714）・入口・資料が変わったとき・狭い幅での答え・つながらないとき
 
@@ -22,7 +22,7 @@ const PROJECTS = (sampleOf("projects.list") as { normal: unknown[] }).normal[0];
 const { machine_id: MACHINE } = MERGE["place"] as { machine_id: string };
 const SESSION = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
 const ID = String(MERGE["approval_id"]);
-const PANEL_URL = new RegExp(`${SESSION}\\?panel=approval&id=${ID}`);
+const panelUrl = (page: Page, rest = "") => materialUrl(page, SESSION, "approval", ID, rest);
 
 function worldOf(detail: Row = MERGE): LocalWorld {
   const world = newWorld({ session: sessionRow({ container_id: CONTAINER, place: { name: "dev" } }) });
@@ -53,7 +53,7 @@ async function open(page: Page, world: LocalWorld, path = SESSION): Promise<void
 
 const card = (page: Page) => page.locator("[data-approval]");
 const band = (page: Page) => page.locator('.nd-queue-band [data-group="answer"]');
-const panel = (page: Page) => page.getByRole("complementary", { name: "承認資料" });
+const panel = (page: Page) => materialPanel(page, "承認資料");
 const button = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true });
 const answers = (world: LocalWorld) => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item);
 
@@ -65,7 +65,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話に承認の行を出さず、帯の回答待ちから一覧へ進む。進捗の行から開く実行の詳細・通知の入口から、同じ承認資料が会話の横に開く（#1714）", async ({ page }) => {
+test("会話に承認の行を出さず、帯の回答待ちから一覧へ進む。進捗の行から開く実行の詳細・通知の入口から、同じ承認資料が開く（#1714）", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
@@ -80,8 +80,8 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).withTags(tags).disableRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-queue-band").withRules(["target-size"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  const same = async () => {
-    await expect(page).toHaveURL(PANEL_URL);
+  const same = async (rest = "") => {
+    await expect(page).toHaveURL(panelUrl(page, rest));
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
     await expect(panel(page).locator('[data-part="merge-line"]')).toHaveText(/^main へ · [0-9a-f]{7}$/);
     expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "含まれる Pull Request"]);
@@ -95,10 +95,10 @@ test("会話に承認の行を出さず、帯の回答待ちから一覧へ進�
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
 
-  // 通知。届いた URL（R6）から、会話の横のパネルへ移る
+  // 通知。届いた URL（R6）から、同じ資料へ移る
   const notice = "ntc_01935b4e-7c2a-7d10-8f3e-00000000f001";
   await page.goto(`/p/${String(MERGE["project_id"])}/approvals/${ID}?notice=${notice}`);
-  await same();
+  await same(`&notice=${notice}`);
   await expect.poll(() => world.calls.some((c) => c.name === "notices.mark_read" && c.item["notice_id"] === notice)).toBe(true);
 });
 
@@ -145,7 +145,7 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await expect(tab("進捗")).toBeFocused();
 
   await tab("承認資料").click();
-  await expect(page).toHaveURL(PANEL_URL);
+  await expect(page).toHaveURL(panelUrl(page));
   await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
 
   // ブラウザーの「戻る」は、前のタブへ戻す
@@ -272,7 +272,7 @@ test("承認資料の自由な文の `#番号`・`owner/name#番号` が、GitHu
   const tab = await opened;
   expect(tab.url()).toBe("https://github.com/acme/api/issues/1004");
   await tab.close();
-  await expect(page).toHaveURL(PANEL_URL);
+  await expect(page).toHaveURL(panelUrl(page));
 });
 
 test("リリースの PR の承認は、推奨と読む資料（PR のタイトルとリンク）を先に出し、判断することのすぐ下に残りの確認を出し、含む PR をタイトルとリンクで出し、同じ文のリスクをまとめる", async ({ page }) => {
@@ -362,7 +362,7 @@ for (const { detail, badge, category } of CATEGORY_CASES) {
     world.replies["approvals.list"] = listOf([{ ...listed, gate: detail["gate"] }]);
     await open(page, world, `${SESSION}?panel=${detail["gate"] === "ask" ? "question" : "approval"}&id=${String(detail["approval_id"])}`);
     await expect(page.locator("[data-material]")).toBeVisible();
-    await expect(page.locator("[data-panel] .nd-badge").first()).toContainText(badge);
+    await expect(page.locator(`${paneled(page.viewportSize()!) ? 'main [data-part="detail"]' : "[data-panel]"} .nd-badge`).first()).toContainText(badge);
     await expect(page.locator(`[data-approval="${String(detail["approval_id"])}"]`)).toHaveCount(0);
     if (category === null) {
       await expect(page.locator("[data-category]")).toHaveCount(0);
@@ -384,7 +384,7 @@ test.describe("端末の写し", () => {
     await serveLocal(page, worldOf());
     await signInSaved(page, `${SESSION}?panel=approval&id=${ID}`);
     await expect(panel(page).locator("[data-material]")).toBeVisible();
-    await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["approval", "local-messages"]));
+    await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["approval", ...(paneled(page.viewportSize()!) ? [] : ["local-messages"])]));
     await goOffline(page);
     await page.goto(`${SESSION}?panel=approval&id=${ID}`);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");

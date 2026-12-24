@@ -36,6 +36,8 @@ export const CDP_COMMANDS = [
   "Runtime.disable",
   "Runtime.enable",
   "Runtime.evaluate",
+  // Playwright が、埋め込みの要素を探すときに送る。評価の結果のオブジェクトを読むだけである
+  "Runtime.getProperties",
   "Runtime.releaseObject",
   "Runtime.runIfWaitingForDebugger",
   // 操作しているタブの中の、別のオリジンの埋め込みへつなぐ。ほかのタブは選べない

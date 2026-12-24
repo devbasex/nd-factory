@@ -32,7 +32,7 @@ covers:
 | --- | --- | --- |
 | `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・この文書の一式とファイルのずれ |
 | `synth` | `.github/workflows/ci.yml` | AWS の資格情報なしで合成できること。Pull Request では、マージ先の合成と比べ、[データを持つ資源が消えるか置き換わること](pipeline.md#データを持つ資源の置き換えと削除) |
-| `e2e` | 同上 | フロントの操作と、大きな会話を開く速さと、スマートフォンの画面の崩れと、本物の Chromium に入れた [拡張機能](../local-browser.md#拡張機能の骨組み) の動き。14 に分けて動かし、まとめのジョブが判定する |
+| `e2e` | 同上 | フロントの操作と、大きな会話を開く速さと、スマートフォンの画面の崩れと、本物の Chromium に入れた [拡張機能](browser-extension.md#拡張機能の骨組み) の動き。14 に分けて動かし、まとめのジョブが判定する |
 | `e2e-screens` | 同上・`apps/web/playwright.screens.config.ts` | 主なページのスマートフォンでの見た目の、前のスクリーンショットからの変化 |
 | `ref-check` | `tools/ref-check/` | 公開してはいけない、別の仕組みの名前 |
 | `workflow-audit` | `.github/zizmor.yml` | ワークフローの危ない書き方 |
@@ -231,7 +231,7 @@ flowchart LR
 
 | 項目 | 決まり | 縛るもの |
 | --- | --- | --- |
-| 言語 | TypeScript だけで書く。漏れの検査の道具だけが Python とシェルである。フロントと [拡張機能](../local-browser.md#拡張機能の骨組み) の外は、Node が型を消して直に動かす。変換の手順を持たない | `tsconfig.base.json` |
+| 言語 | TypeScript だけで書く。漏れの検査の道具だけが Python とシェルである。フロントと [拡張機能](browser-extension.md#拡張機能の骨組み) の外は、Node が型を消して直に動かす。変換の手順を持たない | `tsconfig.base.json` |
 | 構文 | 型を消すだけで JavaScript に戻る構文だけを使う。enum・namespace・引数のプロパティを使わない。閉じた語は zod の列挙で持つ | `erasableSyntaxOnly` |
 | 型 | `strict` と `noUncheckedIndexedAccess` を外さない | `tsconfig.base.json` |
 | import | 型だけなら `import type`。相対の import は `.ts`・`.tsx` まで書く | 型の検査と ESLint |

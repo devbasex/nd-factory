@@ -1,43 +1,43 @@
-import type { ExtensionAnswer } from "@nd-factory/contracts/browser-extension";
-import { publicKey } from "./keys.ts";
-import { originPattern } from "./origin.ts";
+import { type ConnectionAnswer, connectionRequest, type ExtensionAnswer } from "@nd-factory/contracts/browser-extension";
+import { addedChanged, connectionView, disconnect, pageClosed, receive, watchConnection } from "./connection.ts";
+import { publicKey, signConnection } from "./keys.ts";
+import { addedOrigins, originOf, originPattern, singleOrigins } from "./origin.ts";
+import { forgetRange } from "./ranges.ts";
+import { serveScopeWindow } from "./scope-window.ts";
+import { serial } from "./serial.ts";
 
 // 足したオリジンにだけ、やり取りのスクリプト（page.ts）を差し込む。足したオリジンの正本は Chrome の許可で、写しを持たない。
 // 許可の窓が開くとアイコンの窓は閉じるので、足した後の処理は窓でなくここで行う
 const PAGE_SCRIPT = "page.js";
 
-/** 1 つのオリジンだけに当たる許可を選ぶ。Chrome の設定で広い許可（`https://*` など）が付いても、差し込む先を広げない */
-const addedOrigins = (origins: string[] = []) => origins.filter((origin) => originPattern(origin) === origin);
-
-async function register(): Promise<void> {
-  const matches = addedOrigins((await chrome.permissions.getAll()).origins);
+// 続けて呼ばれても、登録し直しを 1 つずつ行う
+const sync = serial(async () => {
+  const matches = singleOrigins((await chrome.permissions.getAll()).origins);
   await chrome.scripting.unregisterContentScripts();
   // ページのスクリプトより先に差し込む
   if (matches.length > 0) await chrome.scripting.registerContentScripts([{ id: "page", matches, js: [PAGE_SCRIPT], runAt: "document_start" }]);
-}
-
-// 続けて呼ばれても、登録し直しを 1 つずつ行う
-let last = Promise.resolve();
-const sync = () => (last = last.then(register, register));
+});
 
 // 登録は、拡張機能を更新すると消える
 chrome.runtime.onInstalled.addListener(() => Promise.all([sync(), publicKey()]));
-chrome.permissions.onRemoved.addListener(sync);
+chrome.permissions.onRemoved.addListener(async ({ origins }) => {
+  // 足し直したときは、範囲を選び直す
+  await Promise.all([sync(), addedChanged(), ...singleOrigins(origins).map((pattern) => forgetRange(originOf(pattern)))]);
+});
 chrome.permissions.onAdded.addListener(async ({ origins }) => {
-  await sync();
+  await Promise.all([sync(), addedChanged()]);
   // 登録は次に開くページから効くので、もう開いているページには直に差し込む
-  const url = addedOrigins(origins);
+  const url = singleOrigins(origins);
   if (url.length === 0) return;
   const tabs = await chrome.tabs.query({ url });
   await Promise.allSettled(tabs.flatMap(({ id }) => (id === undefined ? [] : chrome.scripting.executeScript({ target: { tabId: id }, files: [PAGE_SCRIPT] }))));
 });
 
-/** 公開鍵を渡す答え。許可を外した後も、開いたままのページにはスクリプトが残るので、求められるたびに Chrome の許可と照らす */
-async function answerTo(origin: string | undefined): Promise<ExtensionAnswer | undefined> {
-  const pattern = originPattern(origin);
-  if (pattern === undefined || !addedOrigins((await chrome.permissions.getAll()).origins).includes(pattern)) return undefined;
-  return { type: "nd-extension:public-key", public_key: await publicKey() };
-}
+/** 許可を外した後も、開いたままのページにはスクリプトが残るので、求められるたびに Chrome の許可と照らす */
+const isAdded = async (origin: string | undefined): Promise<boolean> => originPattern(origin) !== undefined && (await addedOrigins()).includes(new URL(origin!).origin);
+
+/** 公開鍵を渡す答え */
+const answerTo = async (origin: string | undefined): Promise<ExtensionAnswer | undefined> => ((await isAdded(origin)) ? { type: "nd-extension:public-key", public_key: await publicKey() } : undefined);
 
 // 送ってくるのは page.ts だけで、求めるのも公開鍵だけである。ほかの拡張機能とページからは、ここに届かない
 chrome.runtime.onMessage.addListener((_request, { origin }, answer) => {
@@ -48,4 +48,41 @@ chrome.runtime.onMessage.addListener((_request, { origin }, answer) => {
   });
   // 答えを後から返す
   return true;
+});
+
+/** 足した nd-factory のページとつなぐ口。署名・つなぐ・頼む・切るの通が届く */
+function servePage(port: chrome.runtime.Port, origin: string): void {
+  port.onMessage.addListener((message: { connection_id?: unknown; channel?: unknown }) => {
+    const read = connectionRequest.safeParse(message);
+    if (!read.success) {
+      // 一覧に無い命令は、形が合わない。番号が読めれば、断ったことを返す
+      port.postMessage({ type: "nd-extension:reply", connection_id: message.connection_id, channel: message.channel, reply: { ok: false, error: "invalid" } });
+      return;
+    }
+    const request = read.data;
+    if (request.type !== "nd-extension:signature-request") return receive(port, origin, request);
+    void isAdded(origin).then(async (added) => {
+      if (!added) return;
+      const { connection_id, challenge } = request;
+      port.postMessage({ type: "nd-extension:signature", connection_id, signature: await signConnection(origin, connection_id, challenge) } satisfies ConnectionAnswer);
+    });
+  });
+  port.onDisconnect.addListener(() => pageClosed(port));
+}
+
+/** アイコンの窓。今の接続を渡し、「切断」を受ける */
+function servePopup(port: chrome.runtime.Port): void {
+  const show = () => port.postMessage(connectionView());
+  port.onDisconnect.addListener(watchConnection(show));
+  port.onMessage.addListener(() => disconnect("icon"));
+  show();
+}
+
+// 名前は送る側が決めるので、拡張機能の窓かどうかは Chrome が知らせるオリジンで見分ける
+chrome.runtime.onConnect.addListener((port) => {
+  const origin = port.sender?.origin;
+  if (origin === undefined) return port.disconnect();
+  if (origin !== location.origin) return servePage(port, origin);
+  if (port.name === "scope") serveScopeWindow(port);
+  else servePopup(port);
 });

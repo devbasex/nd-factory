@@ -1,7 +1,7 @@
 import { extensionAnswer } from "@nd-factory/contracts/browser-extension";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { showOperating } from "../src/badge.ts";
-import { openChrome, pressIcon } from "./support/extension.ts";
+import { addOrigin, openChrome } from "./support/extension.ts";
 
 // 鍵の組・公開鍵のやり取り・アイコンの印を、本物の Chromium で確かめる（docs/nd-factory/local-browser.md の T12-6）
 
@@ -36,15 +36,6 @@ async function open(url: string): Promise<Page> {
 const answers = (page: Page) => page.evaluate(() => (window as unknown as { answers: unknown[] }).answers);
 const ask = (page: Page) => page.evaluate(() => window.postMessage({ type: "nd-extension:public-key-request" }, location.origin));
 
-async function add(page: Page): Promise<void> {
-  // アイコンの窓は、前に出ているタブのオリジンを足す
-  await page.bringToFront();
-  const popup = await pressIcon(context, id, page);
-  await expect.poll(() => popup.run(`document.querySelector("#use").disabled`)).toBe(false);
-  await popup.run(`document.querySelector("#use").click()`);
-  await expect(page.locator("html[data-nd-browser-extension]")).toHaveCount(1);
-}
-
 test("入れたときに、秘密鍵を取り出せない P-256 の鍵の組ができる", async () => {
   // ページから求める前に、置いた鍵の組を読む
   const read = () =>
@@ -63,8 +54,8 @@ test("入れたときに、秘密鍵を取り出せない P-256 の鍵の組が�
 
 test("足したオリジンのページだけが公開鍵を受け取り、足していないオリジンのページと、許可を外したページには渡さない", async () => {
   const [page, other, notAdded] = [await open(ADDED), await open(ADDED_TOO), await open(NOT_ADDED)];
-  await add(page);
-  await add(other);
+  await addOrigin(context, id, page);
+  await addOrigin(context, id, other);
 
   await ask(notAdded);
   await ask(page);

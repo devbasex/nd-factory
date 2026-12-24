@@ -2,20 +2,23 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { access, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdCompress } from "node:zlib";
 import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
-import { repoPath } from "@nd-factory/contracts/values";
+import { idOf } from "@nd-factory/contracts/ids";
+import { repoPath, utcDateTime } from "@nd-factory/contracts/values";
 import { isSecretFile } from "@nd-factory/core/editor-files";
+import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
-import { carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
+import { CARRY_REFUSALS, carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 停止したセッションの作業場所を、再開用のコピーの中身にまとめる処理（docs/nd-factory/session-move.md の「運ぶもの」「上限」「コピーの中身の形」）。
 // セッションのボリュームと、会話ログの置き場（nd-relay の自分の分）を読むだけでマウントし、外とつながらない一時のコンテナの中で動く。書くのは `out` だけである。
-// 暗号化・送信と、停止の処理からの呼び出しはまだ無い。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
+// コンテナを起動して暗号化するのは session-carry-seal.ts、送るのは session-carry-sender.ts。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
 
 const HOME = ".nd/home";
 /** 束・記録・画像を置く `/work` からのパス。移す先は、ここから取り込んだ後に消す */
@@ -36,10 +39,13 @@ const TALKS = [
 /** 上限を超えたら外してよい、追跡していないファイルの大きさ。小さいものは外しても減らないので残す */
 const BIG_UNTRACKED_BYTES = 1024 * 1024;
 
+const carryFacts = z.strictObject({ session_id: idOf("ses"), machine_id: idOf("mch"), generation: z.int().min(1), created_at: utcDateTime });
+export type CarryFacts = z.infer<typeof carryFacts>;
+
 export type CarryLimits = { readonly fileBytes: number; readonly partBytes: Readonly<Record<CarryPart, number>>; readonly files: number };
 export type CarryPackOptions = {
   /** コピーの行と同じ値。一覧に書く */
-  readonly facts: Pick<CarryManifest, "session_id" | "machine_id" | "generation" | "created_at">;
+  readonly facts: CarryFacts;
   /** 作業場所（`/work`） */
   readonly work: string;
   /** 会話ログと画像の置き場（`/nd-relay/<セッションの ID>`） */
@@ -50,8 +56,12 @@ export type CarryPackOptions = {
   readonly ndf?: string;
   readonly limits?: CarryLimits;
 };
+const packedPart = z.strictObject({ file: z.string(), bytes: z.int().min(1), omitted: z.int().min(0) });
 /** 分ごとの、暗号化の前の中身のファイル・その大きさ・外した数 */
-export type CarryPacked = Readonly<Record<CarryPart, { readonly file: string; readonly bytes: number; readonly omitted: number }>>;
+const carryPacked = z.strictObject({ first: packedPart, rest: packedPart });
+export type CarryPacked = z.infer<typeof carryPacked>;
+/** 一時のコンテナの中の `session-carry` の答え。まとめられなければ、理由の種類だけ */
+export const carryReply = z.union([carryPacked, z.strictObject({ refused: z.enum(CARRY_REFUSALS) })]);
 
 type Entry = CarryFile & { readonly source: string; readonly modified: number };
 type Link = CarryManifest["links"][number];
@@ -410,4 +420,15 @@ export async function packSessionCarry(opts: CarryPackOptions): Promise<CarryPac
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** 一時のコンテナの中で `session-carry <事実の JSON>` を行い、答え（`carryReply`）を 1 行で出す。できた 2 つの分は、nd ランタイムが読んだ後にコンテナごと消える */
+export async function sessionCarryCommand(facts: string, places: { readonly work: string; readonly relayRoot: string }, out: (line: string) => void): Promise<number> {
+  const parsed = carryFacts.parse(JSON.parse(facts));
+  const reply = await packSessionCarry({ facts: parsed, work: places.work, relay: join(places.relayRoot, parsed.session_id), out: await mkdtemp(join(tmpdir(), "nd-carry-")) }).catch((error: unknown) => {
+    if (error instanceof CarryRefused) return { refused: error.code };
+    throw error;
+  });
+  out(JSON.stringify(reply));
+  return 0;
 }

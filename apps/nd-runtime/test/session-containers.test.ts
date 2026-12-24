@@ -1736,6 +1736,32 @@ describe("Claude アカウントのログインの待ちのコンテナ（#705�
   });
 });
 
+describe("再開用のコピーをまとめる一時のコンテナ（#2292）", () => {
+  it("止まったセッションの作業場所と、会話ログの自分の分だけを、読むだけでマウントする。外とつながらず、認証情報を渡さない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    expect(await m.carryArgs(SES, 1_800)).toBeNull();
+    await process(m, instruction());
+    // 動いている間は、書きかけを写さない
+    expect(await m.carryArgs(SES, 1_800)).toBeNull();
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+
+    const args = (await m.carryArgs(SES, 1_800)) ?? [];
+    expect(args).toEqual(expect.arrayContaining(["--detach", "--name", NAMES.carry, "--cap-drop", "ALL", "--network", "none", "dev.nd-factory.role=carry"]));
+    expect(args.slice(-4)).toEqual(["bash", "/opt/nd-session/session.sh", "hold", "1800"]);
+    const mounts = args.filter((_, i) => args[i - 1] === "--mount");
+    expect(mounts).toEqual([expect.stringMatching(new RegExp(`src=${NAMES.work},.*readonly`)), expect.stringMatching(new RegExp(`src=nd-relay,.*volume-subpath=${SES},readonly`))]);
+  });
+
+  it("指示を行う前に、作りかけのコピーを捨てる", async () => {
+    const docker = fakeDocker();
+    const seen: unknown[] = [];
+    const m = manager(docker, { releaseCarry: async (id: string) => void seen.push([id, docker.containers.has(NAMES.container)]) });
+    await process(m, instruction());
+    expect(seen).toEqual([[SES, false]]);
+  });
+});
+
 describe("自分の作っていないもの", () => {
   it("同じ名前の、ラベルの無いコンテナとボリュームに触れない", async () => {
     for (const put of [(d: FakeDocker) => d.containers.set(NAMES.container, { running: true, labels: {}, args: [] }), (d: FakeDocker) => d.volumes.set(NAMES.work, {})]) {

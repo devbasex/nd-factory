@@ -209,6 +209,8 @@ export type SessionManagerDeps = {
   startsStopped?: () => boolean;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
   beforeSidecar?: (sessionId: string) => Promise<void>;
+  /** 指示を処理する前に呼ぶ。再開用のコピーを作っている途中なら捨て、作業場所を使う一時のコンテナが無くなるまで待つ */
+  releaseCarry?: (sessionId: string) => Promise<void>;
 };
 
 export type SessionManager = {
@@ -264,6 +266,11 @@ export type SessionManager = {
   authExecArgs(name: string, command: readonly string[]): string[];
   /** このマシンが残した、ログインの待ちのコンテナの名前。Docker を使えなければ null */
   authHolds(): Promise<string[] | null>;
+  /**
+   * 止まったセッションの再開用のコピーをまとめる一時のコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
+   * 作業場所と、会話ログの置き場の自分の分を読むだけでマウントし、外とつながらない。認証ボリュームは渡さない。止まったコンテナが無ければ null
+   */
+  carryArgs(sessionId: string, seconds: number): Promise<string[] | null>;
   /**
    * イメージを裏で用意する（session-images.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
@@ -400,6 +407,7 @@ export function sessionNames(sessionId: string, machineId: string) {
     work: `${container}-work`,
     images: `${container}-docker`,
     exchange: `${container}-exchange`,
+    carry: `${container}-carry`,
     auth: `nd-auth-${machineId}`,
     // NDF_MACHINE と同じ値。NDF が GitHub のラベルに入れるので、50 字までに収まるよう ID の末尾だけにする
     host: `nd-${sessionId.slice(-12)}`,
@@ -1877,6 +1885,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 手順が落ちたときの出力には、渡した値が出ることがある
     const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
+      await deps.releaseCarry?.(i.session_id);
       // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
       if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
       report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
@@ -2150,6 +2159,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const prepared = await prepareAuth(true, onImage);
       if (prepared === null) throw new SessionFailure("container_failed", "");
       const args = oneOff(prepared.tag, ["--detach", "--name", name, ...labels("shared", AUTH_HOLD_ROLE), "--cap-drop", "ALL", ...authMounts(prepared.auth)], ["hold", String(seconds)]);
+      refuseUnsafeArgs(args);
+      return args;
+    },
+    carryArgs: async (sessionId, seconds) => {
+      const names = sessionNames(sessionId, machineId);
+      const container = await inspectContainer(names.container, sessionId);
+      if (container === null || container.running) return null;
+      const relay = volume(RELAY_VOLUME, `${RELAY_ROOT}/${sessionId}`, `,volume-subpath=${sessionId},readonly`);
+      const args = oneOff(container.image, ["--detach", "--name", names.carry, ...labels(sessionId, "carry"), "--cap-drop", "ALL", "--network", "none", ...volume(names.work, WORK, ",readonly"), ...relay], ["hold", String(seconds)]);
       refuseUnsafeArgs(args);
       return args;
     },

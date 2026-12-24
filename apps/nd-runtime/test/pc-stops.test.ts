@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createStopOrders, isMachineStopped, type PcStopDeps, quitMachine, readStopMark, settleStart, startMachine, STOP_FILE, stopMachine, type StopMark, writeRunning } from "../src/pc-stops.ts";
+import { readCarryWaits, writeCarryWaits } from "../src/session-carry-wait.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「テストで確かめること」）。偽の Docker で、止める順と、触れるコンテナを確かめる
@@ -104,6 +105,57 @@ function depsOf(docker: FakeDocker, over: Partial<PcStopDeps> = {}): PcStopDeps 
 
 const prepared = (docker: FakeDocker): string[] => docker.calls.filter((c) => c[0] === "exec" && c.includes("/opt/nd-session/session.sh") && c.includes("stop")).map((c) => c[1] ?? "");
 const runningNames = (docker: FakeDocker): string[] => [...docker.containers.entries()].filter(([, c]) => c.running).map(([name]) => name);
+
+describe("再開用のコピーを待つ", () => {
+  /** コピーを作れる常駐が動いている様子 */
+  const offer = async (): Promise<void> => {
+    await writeFile(join(dir, "lock"), `${process.pid}\n`);
+    await writeCarryWaits(dir, []);
+  };
+  const SENDING = expect.stringContaining("コピーを送っています");
+
+  it("止めたセッションを常駐に頼み、最初の分を送り終えたら、上限を待たずに先へ進む。待つ間は収集コンテナを止めない", async () => {
+    await offer();
+    const docker = fakeDocker();
+    const asked: unknown[] = [];
+    const started = depsOf(docker);
+    const deps = {
+      ...started,
+      wait: async (ms: number) => {
+        await started.wait(ms);
+        const waits = await readCarryWaits(dir);
+        if (waits === null || waits.length === 0) return;
+        asked.push([waits.sort(), docker.containers.get(COLLECTOR)?.running]);
+        if (asked.length === 3) await writeCarryWaits(dir, []);
+      },
+    };
+    expect(await stopMachine(deps, { force: false })).toBe(0);
+    expect(asked).toEqual(Array.from({ length: 3 }, () => [[RUNNING_A, RUNNING_B], true]));
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+  });
+
+  it("送り終えなくても、60 秒で先へ進んで止める", async () => {
+    await offer();
+    const docker = fakeDocker();
+    const deps = depsOf(docker);
+    const from = deps.now();
+    expect(await stopMachine(deps, { force: true })).toBe(0);
+    expect(deps.lines).toContainEqual(SENDING);
+    expect(deps.now() - from).toBeGreaterThanOrEqual(60_000);
+    expect(deps.now() - from).toBeLessThan(75_000);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+  });
+
+  it.each([
+    ["コピーを作れない（待ちのファイルが無い）", async () => await writeFile(join(dir, "lock"), `${process.pid}\n`)],
+    ["常駐が動いていない", async () => await writeCarryWaits(dir, [])],
+  ])("%sなら、待たない", async (_name, arrange) => {
+    await arrange();
+    const deps = depsOf(fakeDocker());
+    expect(await stopMachine(deps, { force: false })).toBe(0);
+    expect(deps.lines).not.toContainEqual(SENDING);
+  });
+});
 
 describe("この PC を休ませる（stop）", () => {
   it("1 回の操作で、動いているセッションだけに支度ありの止める手順を打ち、nd-factory のコンテナを残らず止める。利用者のコンテナには触れない", async () => {

@@ -112,6 +112,9 @@ export const badgeCount = (items: readonly unknown[] | null): string | null => (
 /** 承認と `ndf ask` の質問の行の鍵 */
 export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;
 
+/** 行の鍵が指す、承認と質問の依頼の ID。ほかの種類の行なら null */
+export const approvalIdOf = (key: string): string | null => /^approval:(.*)$/.exec(key)?.[1] ?? null;
+
 /** 止まった実行の行の鍵。進捗の「対処する」も、この鍵で同じ行を開く */
 export const failureKey = ({ machine_id, session_id, repo, name }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "name">): string => `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`;
 

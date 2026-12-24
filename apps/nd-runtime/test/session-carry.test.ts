@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { CARRY_LIMITS, type CarryManifest, carryManifest, carryRef } from "@nd-factory/contracts/session-carry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CarryLimits, type CarryPackOptions, packSessionCarry } from "../src/session-carry.ts";
+import { type CarryLimits, type CarryPackOptions, carryReply, packSessionCarry, sessionCarryCommand } from "../src/session-carry.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // 停止したセッションの作業場所を、再開用のコピーの中身にまとめる処理（docs/nd-factory/session-move.md の「運ぶもの」「上限」）。
@@ -348,5 +348,28 @@ describe("上限", () => {
     await prepare();
     await expect(packs(limited({ fileBytes: 100_000 }))).rejects.toMatchObject({ code: "too_large" });
     await expect(packs(limited({ partBytes: { first: 100_000, rest: MB } }))).rejects.toMatchObject({ code: "too_large" });
+  });
+});
+
+describe("一時のコンテナの中のコマンド（session-carry）", () => {
+  const run = async (): Promise<ReturnType<typeof carryReply.parse>> => {
+    const lines: string[] = [];
+    expect(await sessionCarryCommand(JSON.stringify(FACTS), { work, relayRoot: relay }, (line) => void lines.push(line))).toBe(0);
+    expect(lines).toHaveLength(1);
+    return carryReply.parse(JSON.parse(lines[0]!));
+  };
+
+  it("2 つの分のファイル・大きさ・外した数だけを 1 行で答える", async () => {
+    const reply = await run();
+    if ("refused" in reply) throw new Error(reply.refused);
+    const { manifest } = await open<First>(reply.first.file);
+    expect(manifest).toMatchObject({ ...FACTS, part: "first" });
+    expect(reply.first).toMatchObject({ bytes: (await readFile(reply.first.file)).length, omitted: manifest.omitted.length });
+    await rm(dirname(reply.first.file), { recursive: true });
+  });
+
+  it("まとめられなければ、理由の種類だけを答える", async () => {
+    git(join(work, "web"), "remote", "set-head", "origin", "--delete");
+    expect(await run()).toEqual({ refused: "git" });
   });
 });

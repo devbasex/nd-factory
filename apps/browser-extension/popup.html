@@ -23,6 +23,18 @@
       #state {
         margin-top: 8px;
       }
+      #connection {
+        margin-top: 12px;
+      }
+      #sites {
+        overflow-wrap: anywhere;
+        white-space: pre-line;
+      }
+      #disconnect {
+        margin-top: 8px;
+        min-height: 32px;
+        font: inherit;
+      }
     </style>
     <script type="module" src="/src/popup.ts"></script>
   </head>
@@ -31,5 +43,10 @@
     <p data-message="description"></p>
     <button id="use" type="button" data-message="use" disabled></button>
     <p id="state" role="status"></p>
+    <section id="connection" hidden>
+      <p data-message="connected"></p>
+      <p id="sites"></p>
+      <button id="disconnect" type="button" data-message="disconnect"></button>
+    </section>
   </body>
 </html>

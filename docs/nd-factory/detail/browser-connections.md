@@ -6,7 +6,7 @@ covers:
 ---
 # 手元の Chrome への接続の API
 
-セッションの AI が頼んだ [手元の Chrome](../local-browser.md) への接続を、本人がつなぎ、延ばし、切る API である。中継・Lambda・チケットの表は、[セッションのエディター](session-editor.md) のものを変えずに使う。コンテナの中で頼みを出し、チケットを受けて中継へつなぐ側は [`nd-browser` と口](nd-browser.md) にある。呼ぶフロントのカードと、拡張機能の署名はまだ無い。
+セッションの AI が頼んだ [手元の Chrome](../local-browser.md) への接続を、本人がつなぎ、延ばし、切る API である。中継・Lambda・チケットの表は、[セッションのエディター](session-editor.md) のものを変えずに使う。コンテナの中で頼みを出し、チケットを受けて中継へつなぐ側は [`nd-browser` と口](nd-browser.md) にある。呼ぶフロントのカードはまだ無い。
 
 ## モジュールの構成
 

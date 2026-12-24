@@ -5,7 +5,7 @@ import { useI18n } from "../i18n/context.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { dockPlace, idsOfPath, isSessionPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { dockPlace, idsOfPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { PlaceContext } from "../screens/shared/place.tsx";
@@ -85,8 +85,8 @@ export function AppFrame(props: AppFrameProps) {
   if (!pageOpen && pagePlaced) setPagePlaced(false);
   const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
   const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
-  // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
-  const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
+  // 問い合わせのパネルに描く場所
+  const waitingPlace = tabbed ? panels.places.waiting : null;
   // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
   const listPlace = sideListPlace(tabbed ? (panels.places.waiting ?? location) : location);

@@ -1,14 +1,20 @@
+import type { ConnectionView } from "./connection.ts";
 import { originPattern } from "./origin.ts";
+import { localize, text } from "./text.ts";
 
-// アイコンの窓。文言は Chrome が、その言語の _locales/ から選ぶ
-const text = (key: string) => chrome.i18n.getMessage(key);
-document.documentElement.lang = text("language");
-for (const element of document.querySelectorAll<HTMLElement>("[data-message]")) {
-  element.textContent = text(element.dataset.message ?? "");
-}
+// アイコンの窓。つないでいる間は「切断」を出す
+localize();
 
 const use = document.querySelector<HTMLButtonElement>("#use")!;
 const state = document.querySelector<HTMLElement>("#state")!;
+const connection = document.querySelector<HTMLElement>("#connection")!;
+
+const port = chrome.runtime.connect({ name: "popup" });
+port.onMessage.addListener((view: ConnectionView) => {
+  connection.hidden = view === null;
+  document.querySelector("#sites")!.textContent = view?.origins.join("\n") ?? "";
+});
+document.querySelector("#disconnect")!.addEventListener("click", () => port.postMessage("disconnect"));
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const pattern = originPattern(tab?.url);
