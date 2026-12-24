@@ -44,6 +44,8 @@ export const secretKind = z.enum(["env", "file"]);
 // いつも渡すか、始めるときに選んだ回だけ渡すか
 export const secretDelivery = z.enum(["always", "ask"]);
 export const secretDescription = z.string().min(1).max(500);
+// 登録で選んだツールの ID。行と応答の読み手は一覧（secret-tools.ts）にあるかを見ない。一覧から外したツールの行も読めるままにする
+export const secretToolId = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 // シークレット（HOLDER#<置き場> / SECRET#<シークレット>）。上書き。値を持たず、暗号文は別の行に置く
 export const secretRow = overwriteRow(1, {
@@ -58,6 +60,10 @@ export const secretRow = overwriteRow(1, {
   // 登録したときのチーム。置き場がプロジェクトのときだけ持ち、今の割り当てと違えば渡さない
   team_id: idOf("team").optional(),
   has_value: z.boolean(),
+  // 次の 2 つは、まだ書かない（docs/nd-factory/secrets-page.md の「作りの分け方」の 2 で書き始める）。前からの行には無い
+  tool: secretToolId.optional(),
+  // 値を入れ替えた日時。updated_at は、値のほかを変えても進む
+  value_updated_at: utcDateTime.optional(),
   updated_by: idOf("usr"),
   updated_at: utcDateTime,
 });

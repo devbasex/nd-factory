@@ -2,7 +2,7 @@ import { z } from "zod";
 import data from "../data/secret-sources.json" with { type: "json" };
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretKind, secretName } from "./rows/secrets.ts";
 import { nameRefusal } from "./secret-rules.ts";
-import { SECRET_TOOLS } from "./secret-tools.ts";
+import { SECRET_TOOLS, toolOfName } from "./secret-tools.ts";
 
 // PC の認証情報を転送するときに、nd ランタイムが探す場所と、候補ごとに推す扱い（docs/nd-factory/secret-transfer.md の「見つける場所」「推す扱い」）。
 // 正本は data/secret-sources.json で、読み込むときに形を照合する。判定は名前と種類と場所だけで行い、値は使わない。
@@ -102,7 +102,6 @@ const deliveryOf = (tool: string | null): z.infer<typeof secretDelivery> => {
   const found = SECRET_TOOLS.find((t) => t.id === tool);
   return found !== undefined && "delivery" in found ? found.delivery : "ask";
 };
-const toolOfName = (name: string): string | null => SECRET_TOOLS.find((tool) => "names" in tool && tool.names.includes(name))?.id ?? null;
 
 /** 理由から候補を作る。選んで始めるのは「写す」だけで、SSH の秘密鍵は選ばずに始める */
 export function candidateOf(given: { name: string | null; kind: SecretCandidate["kind"]; location: string; bytes: number | null; reason: SecretAdviceReason; tool?: string | null | undefined }): SecretCandidate {

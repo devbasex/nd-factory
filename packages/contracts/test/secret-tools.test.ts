@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SECRET_TOOL_GROUPS, SECRET_TOOLS } from "../src/secret-tools.ts";
+import { secretShapeIn } from "../src/secret-shapes.ts";
+import { SECRET_TOOL_GROUPS, SECRET_TOOLS, secretTools } from "../src/secret-tools.ts";
 
 // 登録で選べるツールの一覧（docs/nd-factory/detail/secrets.md の「登録で選べるツール」）
 
@@ -19,6 +20,19 @@ describe("SECRET_TOOLS", () => {
   it("NDF の認証でログインするものと、断るものは、名前を持たない", () => {
     expect(idsIn("login")).toEqual(["github", "claude", "codex", "kiro"]);
     expect(idsIn("refused")).toEqual(["aws_access_key", "gcp_service_account_key"]);
+  });
+
+  it.each(SECRET_TOOLS.flatMap((tool) => ("names" in tool ? [tool] : [])))("$id は日本語と英語の用途を持ち、どちらかが無いか空なら一覧を読めない", (tool) => {
+    expect(secretTools.safeParse([tool]).success).toBe(true);
+    for (const locale of ["ja", "en"] as const) {
+      expect(secretShapeIn(tool.description[locale])).toBeNull();
+      for (const broken of [undefined, ""]) expect(secretTools.safeParse([{ ...tool, description: { ...tool.description, [locale]: broken } }]).success).toBe(false);
+    }
+  });
+
+  it("「何の値か」の数が名前の数と違えば、一覧を読めない", () => {
+    const slack = SECRET_TOOLS.find((tool) => tool.id === "slack")!;
+    expect(secretTools.safeParse([{ ...slack, labels: [{ ja: "トークン", en: "Token" }] }]).success).toBe(false);
   });
 
   it("どの分類にもツールがあり、フロントの「その他」と同じ id を使わない", () => {

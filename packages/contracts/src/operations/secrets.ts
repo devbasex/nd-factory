@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -31,6 +31,10 @@ const secretItem = z.strictObject({
   // 渡すプロジェクトのうち、今見えるもの。置き場がプロジェクトなら null
   project_ids: z.array(idOf("prj")).nullable(),
   has_value: z.boolean(),
+  // ツールの ID。行に無ければ、名前がツールの決まった名前のものだけに入る
+  tool: secretToolId.nullable(),
+  // 値を入れ替えた日時。記録が無ければ null
+  value_updated_at: at.nullable(),
   updated_by: idOf("usr"),
   updated_at: at,
   version,
@@ -46,12 +50,14 @@ const secret = (n: number, over: Partial<SecretItem>): SecretItem => ({
   description: null,
   project_ids: [PROJECT_A],
   has_value: true,
+  tool: null,
+  value_updated_at: null,
   updated_by: `usr_${uuid(1)}`,
   updated_at: "2026-01-01T00:00:00.000Z",
   version: 1,
   ...over,
 });
-const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定" })];
+const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定", tool: "npmrc", value_updated_at: "2026-01-01T00:00:00.000Z" })];
 
 // 値の長さはバイトで数えるため、ここでは文字の数だけを見て、正しい上限は操作が照らす。環境変数に入れられない NUL は受けない
 // eslint-disable-next-line no-control-regex

@@ -29,6 +29,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
+import { toolOfName } from "@nd-factory/contracts/secret-tools";
 
 // シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始めるとき」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
@@ -103,6 +104,9 @@ const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   description: row.description ?? null,
   project_ids: row.project_ids?.filter((id) => selectable.has(id)) ?? null,
   has_value: row.has_value,
+  // 前からの行は tool を持たない。名前がツールの決まった名前なら、そのツールとして出す
+  tool: row.tool ?? toolOfName(row.name),
+  value_updated_at: row.value_updated_at ?? null,
   updated_by: row.updated_by,
   updated_at: row.updated_at,
   version: row.version,

@@ -183,7 +183,7 @@ test("選んで確定した候補だけを登録先とともに送り、候補�
 });
 
 test("チームの「PC から転送」は、チームを登録先にし、同じ名前のシークレットは選んだときだけ置き換える", async ({ page }) => {
-  const existing = { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402", holder_id: TEAM, name: "ACME_API_TOKEN", description: null, kind: "env", delivery: "ask", project_ids: [], has_value: true, updated_by: USER_ID, updated_at: CREATED_AT, version: 1 };
+  const existing = { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402", holder_id: TEAM, name: "ACME_API_TOKEN", description: null, kind: "env", delivery: "ask", project_ids: [], has_value: true, tool: null, value_updated_at: null, updated_by: USER_ID, updated_at: CREATED_AT, version: 1 };
   const state: State = { scanned: true, secrets: [existing] };
   const world = await serve(page, state);
   await signIn(page, `/t/${TEAM}?item=secrets`);
