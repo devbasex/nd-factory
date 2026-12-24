@@ -456,7 +456,7 @@ export function WaitingList({ list, onOpen }: WaitingListProps) {
   );
 }
 
-/** サイドバーに出す承認待ちの一覧。行を押すと、材料を問い合わせのパネル（1024 px 未満ではページ）に開く。題はサイドバーが出す */
+/** サイドバーに出す承認待ちの一覧。行を押すと、材料を問い合わせのパネル（640 px 未満ではページ）に開く。題はサイドバーが出す */
 export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   const list = useWaitingList({ ...props, keep: "approvals-side" });
   const empty = list.stateBody(true) !== null;

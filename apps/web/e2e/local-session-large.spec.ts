@@ -71,7 +71,7 @@ test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から�
     const list = document.querySelector("main .nd-chat-flow")!;
     // 利用者の操作で送る。末尾へなめらかに送っている途中なら、それを止める
     window.dispatchEvent(new WheelEvent("wheel"));
-    // パネルの配置（1024 px 以上）では、ページでなく本文のパネルの中の欄が送られる
+    // パネルの配置（640 px 以上）では、ページでなく本文のパネルの中の欄が送られる
     const box = document.querySelector(".nd-panels .nd-body");
     const [edge, bottom] = box === null ? [0, window.innerHeight] : [box.getBoundingClientRect().top, box.getBoundingClientRect().bottom];
     (box ?? window).scrollBy(0, list.getBoundingClientRect().top - edge - 200);

@@ -27,8 +27,9 @@ export type PanelDock = {
   readonly bound: () => boolean;
 };
 
-// form は、描いている配置の形。carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口
-export type DockState = { api: DockviewApi | null; form: LayoutForm; carried: CarriedPanels | null; currentOf: CurrentOf; layout: (api: DockviewApi) => void };
+// form は、描いている配置の形。carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口。
+// focused は、1 つずつ出す幅（パネルの配置で描かない幅）との間を移るときに、前の並べ方の本文にあったフォーカス
+export type DockState = { api: DockviewApi | null; form: LayoutForm; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; layout: (api: DockviewApi) => void };
 
 /** パネルを選ぶ。最大化したほかの組の後ろに隠れていれば、最大化をやめる */
 function reveal(api: DockviewApi, panel: IDockviewPanel): void {
@@ -38,7 +39,7 @@ function reveal(api: DockviewApi, panel: IDockviewPanel): void {
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, form: "desktop", carried: null, currentOf: (ids) => ids, layout: () => {} };
+  const state: DockState = { api: null, form: "desktop", carried: null, focused: null, currentOf: (ids) => ids, layout: () => {} };
   return {
     state,
     reset() {

@@ -41,7 +41,7 @@ export type DocumentTab = {
   gone: () => void;
 };
 
-/** 文書のタブ（1024 px 以上のパネルの配置）の中だけで渡す。ほかの幅では null で、ページの URL を読む */
+/** 文書のタブ（640 px 以上のパネルの配置）の中だけで渡す。ほかの幅では null で、ページの URL を読む */
 export const DocumentTabContext = createContext<DocumentTab | null>(null);
 
 /** 描く文書の URL。文書のタブではそのタブの URL、ほかではページの URL */

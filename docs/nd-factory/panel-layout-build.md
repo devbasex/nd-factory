@@ -56,7 +56,7 @@ A を選ぶ。最大化と、空いた場所を埋めることを部品に任せ
 
 #### 束ねた JS の量
 
-Dockview（JS が gzip で約 96 KiB）は、1024 px 以上でだけ `ui/frame/frame-hosts.tsx` が `import()` で読む。4G 相当の回線（`e2e/support/measure.ts`）でサインインの LCP は Dockview 無しでも約 4.0 秒あり（2026-12-21 に 1 回）、スマートフォンの幅で増える量を 0 にした（[性能の目標](detail/web-foundation.md#性能の目標)）。描くのを待たずに読み始め、読み終えるまで中身を描かない。枠とパネルの配置の間の口（`screens/frame/panel-dock.ts`）は、枠が 1024 px 未満でも使うので Dockview の型だけを使い、Dockview のコードを読まない。性能の e2e（`e2e/panel-layout-bundle.spec.ts`、並べずに流す）が、会話を開くまでに読んだ JS に Dockview が phone・tablet で無く desktop で有ることを assert する。
+Dockview（JS が gzip で約 96 KiB）は、640 px 以上でだけ `ui/frame/frame-hosts.tsx` が `import()` で読む。4G 相当の回線（`e2e/support/measure.ts`）でサインインの LCP は Dockview 無しでも約 4.0 秒あり（2026-12-21 に 1 回）、スマートフォンの幅で増える量を 0 にした（[性能の目標](detail/web-foundation.md#性能の目標)）。描くのを待たずに読み始め、読み終えるまで中身を描かない。枠とパネルの配置の間の口（`screens/frame/panel-dock.ts`）は、枠が 640 px 未満でも使うので Dockview の型だけを使い、Dockview のコードを読まない。性能の e2e（`e2e/panel-layout-bundle.spec.ts`、並べずに流す）が、会話を開くまでに読んだ JS に Dockview が phone で無く tablet・desktop で有ることを assert する。
 
 採らなかった案:
 

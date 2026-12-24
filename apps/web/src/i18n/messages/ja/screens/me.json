@@ -164,6 +164,34 @@
         "removeOf": "{{domain}} を削除",
         "removed": "許可されたドメインを削除しました。次から確認します"
       },
+      "browsers": {
+        "help": "セッションの AI が操作できる Chrome です。Cookie やページの中身は保存しません",
+        "empty": "登録した Chrome はまだありません",
+        "this": "この Chrome",
+        "unused": "まだ使用していません",
+        "lastUsed": "最終使用:",
+        "origins": "許可したサイト: {{origins}}",
+        "register": "この Chrome を登録",
+        "registered": "この Chrome を登録しました",
+        "defaultName": "{{os}} の Chrome",
+        "noAnswer": "拡張機能から応答がありません。拡張機能のアイコンを押して「この nd-factory を使う」を選んでから、ページを読み込み直してください",
+        "rename": "名前を変更",
+        "renameOf": "{{name}} の名前を変更",
+        "renameHint": "一覧で見分けるための名前です。空の名前にはできません",
+        "name": "Chrome の名前",
+        "save": "名前を保存",
+        "renamed": "名前を変更しました",
+        "remove": "削除",
+        "removeOf": "{{name}} を削除",
+        "removed": "Chrome の登録を削除しました。もう一度登録すると、また使えます",
+        "guide": {
+          "title": "使っている PC の Chrome は、次の手順で登録できます",
+          "install": "拡張機能「nd-factory Chrome 接続」をインストールします",
+          "open": "インストールの手順を開く",
+          "use": "このページで拡張機能のアイコンを押し、「この nd-factory を使う」を選びます",
+          "register": "ここに出る「この Chrome を登録」を押します"
+        }
+      },
       "machines": {
         "title": "所有PC",
         "register": "PC を登録",

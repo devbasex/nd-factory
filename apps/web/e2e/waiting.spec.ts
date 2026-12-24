@@ -5,6 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { hiddenFocus, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { showChat } from "./support/panel.ts";
 import { handedToHuman } from "./support/handed.ts";
 import { waitingList, waitingRows } from "./support/panel.ts";
 
@@ -381,6 +382,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
   for (const [key, state] of [["api/#34", "オーガナイザーが対応中"], ["-/#8", "続き待ち"]]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText(state!);
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
+  await showChat(page);
   await expect(page.locator(".nd-queue-band")).not.toContainText("回答待ち");
 
   // オーガナイザーが人へ出すと、承認待ち・問い合わせに出て、進捗の行からもその行を開いて答えられる

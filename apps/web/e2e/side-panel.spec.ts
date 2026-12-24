@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 import { closePanel, paneled, PANELS_MIN_WIDTH, panelToggle } from "./support/panel.ts";
 
-// 補助パネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
+// 会話の横のパネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
 
 const DUMMY = "http://localhost:4174";
 const divider = (page: Page) => page.getByRole("separator", { name: "補助パネルの幅" });
@@ -30,7 +30,7 @@ async function dragBy(page: Page, x: number): Promise<void> {
 test.describe("会話の横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
-  // パネルの配置（1024 px 以上。panel-layout.md）では、進捗と問い合わせは配置の別のパネルで、幅は組ごとに配置の境目で変え、配置とともに覚える
+  // パネルの配置（panel-layout.md）では、進捗と問い合わせは配置の別のパネルで、幅は組ごとに配置の境目で変え、配置とともに覚える
   const sideSash = (page: Page) => page.getByRole("separator", { name: "パネルの境目" }).last();
 
   test("配置の境目のドラッグとキーで幅が変わり、読み込み直しても、資料に替えても同じ幅で開く", async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe("会話の横に並べる幅", () => {
     });
   }
 
-  test("窓を狭めると、左ペインの幅を保ち、右の進捗から下限まで縮め、残りを会話から縮める。読み上げの値も合わせる", async ({ page }) => {
+  test("窓を狭めると、サイドバーの幅を保ち、右の進捗から下限まで縮め、残りを会話から縮める。読み上げの値も合わせる", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openConversation(page);
     await dragBy(page, -200);
@@ -128,7 +128,7 @@ test.describe("会話の横に並べる幅", () => {
   });
 });
 
-test("1024 px 未満では境界線を出さず、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
+test("640 px 未満では境界線を出さず、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
   if (paneled(page.viewportSize()!)) await page.setViewportSize({ width: PANELS_MIN_WIDTH - 1, height: 800 });
   await openConversation(page, null);
   // 見出しは会話と一緒に送られることがあるので、見出しの 1 行目の中の位置で見る。スマートフォンの幅では、留める 1 行目だけが箱を持つ（#1213）

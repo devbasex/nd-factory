@@ -50,7 +50,7 @@ const FEED: SessionFeed = {
   teams: TEAMS,
   projects: PROJECTS,
 };
-const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], sideOpen: null, search: "", ...over }, i18n);
+const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], flags: new Map(), sideOpen: null, search: "", ...over }, i18n);
 const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => row.id).filter((id) => id.startsWith(prefix));
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
@@ -90,6 +90,12 @@ describe("候補", () => {
       "setting:/me/machines",
       "setting:/me/ndf-settings",
     ]);
+  });
+
+  it("手元の Chrome の項目は、フィーチャートグル local_browser が On のときだけ候補に出す（#2215）", () => {
+    const shown = (flags: ReadonlyMap<string, boolean>) => ids(all({ flags }), "setting:/me?item=browsers");
+    expect(shown(new Map([["local_browser", true]]))).toEqual(["setting:/me?item=browsers"]);
+    expect([shown(new Map()), shown(new Map([["local_browser", false], ["onboarding", true]]))]).toEqual([[], []]);
   });
 
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {

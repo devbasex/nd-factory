@@ -60,6 +60,12 @@ describe("進捗の「合わせる」と「固定」", () => {
     expect(shown(visit(run, "/me"), "progress")).toBe(run);
   });
 
+  it("フォーカスが実行の詳細から同じ会話のタブへ移っただけなら、実行の詳細のまま残す", () => {
+    const places = placeAt(visit(A, `${A}?panel=run&id=run-1`), at(A, BY_FOCUS));
+    expect(places.url).toBeNull();
+    expect(shown(places, "progress")).toBe(`${A}?panel=run&id=run-1`);
+  });
+
   it("進捗を閉じていれば、会話を替えても開かない", () => {
     expect(visit(A, B).progress).toBeNull();
   });

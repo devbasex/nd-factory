@@ -57,7 +57,7 @@ function keepsProgress(before: DockPlaces, { url, talk, pinned, progress }: Dock
   if (url === "progress") return !byFocus || pinned || talk === at.pathname;
   if (pinned || progress === null) return true;
   // 実行の詳細から「戻る」で会話へ戻ったら、進捗の一覧へ戻す
-  const left = before.url === "progress" && url === null && isSessionPath(at.pathname);
+  const left = !byFocus && before.url === "progress" && url === null && isSessionPath(at.pathname);
   return progress.pathname === talk && !left;
 }
 

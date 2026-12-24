@@ -1,0 +1,195 @@
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { askPublicKey } from "../src/app/browser-extension.ts";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
+import { LocalBrowserList } from "../src/screens/me-local-browsers.tsx";
+import { SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { installLocks } from "./support/signout-env.ts";
+
+// 設定の「PC の Chrome」（#2215。docs/nd-factory/local-browser.md の「設定の一覧と登録」）。本物の拡張機能との通しは e2e/local-browsers.spec.ts が見る
+
+type Row = Record<string, unknown>;
+const KEY = `B${"1".repeat(86)}`;
+const OTHER_KEY = `B${"2".repeat(86)}`;
+const MARK = "data-nd-browser-extension";
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const browser = (over: Row = {}): Row => ({
+  local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+  name: "macOS の Chrome",
+  os: "macos",
+  public_key: KEY,
+  origins: [],
+  created_at: "2026-01-01T00:00:00.000Z",
+  last_used_at: null,
+  version: 1,
+  ...over,
+});
+
+const answerFrom = (source: Window, public_key: string) => window.dispatchEvent(new MessageEvent("message", { source, data: { type: "nd-extension:public-key", public_key } }));
+/** 拡張機能の差し込むスクリプトの代わり。求められたら公開鍵を返す */
+let extensionKey: string | null = null;
+const extension = ({ data }: MessageEvent<{ type?: string }>) => {
+  if (data?.type === "nd-extension:public-key-request" && extensionKey !== null) answerFrom(window, extensionKey);
+};
+
+beforeEach(() => {
+  installLocks();
+  extensionKey = null;
+  window.addEventListener("message", extension);
+});
+afterEach(() => {
+  unmountAll();
+  window.removeEventListener("message", extension);
+  document.documentElement.removeAttribute(MARK);
+  vi.useRealTimers();
+});
+
+// 描き直しは act を抜けたときに済むので、確かめるたびに act を通す
+const until = (check: () => void) =>
+  vi.waitFor(async () => {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    check();
+  });
+
+/** 行を持つ作り物の API につないで、項目の中身を描く */
+function open(initial: Row[], locale: "ja" | "en" = "ja") {
+  let rows = initial;
+  const calls: { name: string; item: Row }[] = [];
+  const answer = (name: string, item: Row): unknown => {
+    if (name === "local_browsers.create") rows = [...rows, browser({ ...item, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802" })];
+    else if (name === "local_browsers.update") rows = rows.map((row) => ({ ...row, name: item["name"], version: Number(row["version"]) + 1 }));
+    else if (name === "local_browsers.delete") rows = [];
+    else return { ok: true, items: rows, next_cursor: null };
+    return { ok: true, item: name === "local_browsers.delete" ? item : rows.at(-1) };
+  };
+  const client = {
+    call: async (name: string, items: readonly Row[]) => {
+      calls.push({ name, item: items[0]! });
+      return { kind: "response", status: 200, result: { ok: true, results: [answer(name, items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
+    },
+  } as unknown as RouteClient<"R14">;
+  const io = {
+    online: () => true,
+    readTime: async () => null,
+    device: {
+      takeRejection: () => null,
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+      deny: async () => "held",
+      readSnapshot: async () => ({ kind: "none" }),
+      pendingOf: async () => null,
+      watch: () => () => {},
+      records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
+      subscribe: () => () => {},
+    },
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW },
+  } as unknown as ScreenIo;
+  const { host } = render(<LocalBrowserList client={client} io={io} onCount={() => {}} />, createI18n(locale, "UTC", () => NOW));
+  const sent = (name: string) => calls.filter((call) => call.name === name).map(({ item }) => item);
+  return { host, sent };
+}
+
+describe("拡張機能から受ける公開鍵", () => {
+  it("埋め込んだページや開いた元のサイトから届いた鍵と、形の合わない鍵は使わない", async () => {
+    const asked = askPublicKey();
+    answerFrom(document.body.appendChild(document.createElement("iframe")).contentWindow!, OTHER_KEY);
+    answerFrom(window, "short");
+    answerFrom(window, KEY);
+    expect(await asked).toBe(KEY);
+  });
+
+  it("答えが来なければ、待ち続けずに null を返す", async () => {
+    vi.useFakeTimers();
+    const asked = askPublicKey();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await asked).toBeNull();
+  });
+});
+
+describe("登録・名前の変更・削除", () => {
+  it.each([
+    { locale: "ja", guide: ["nd-factory Chrome 接続", "この nd-factory を使う"], register: "この Chrome を登録" },
+    { locale: "en", guide: ["nd-factory Chrome Connector", "Use this nd-factory"], register: "Register this Chrome" },
+  ] as const)("拡張機能が無ければ案内を出し、ページを開いたまま足すと登録のボタンに替わる（$locale）", async ({ locale, guide, register }) => {
+    const { host } = open([], locale);
+    const shown = () => host.querySelector('[data-part="install-guide"]');
+    await until(() => expect(shown()).not.toBeNull());
+    for (const text of guide) expect(shown()!.textContent).toContain(text);
+    expect(buttonNamed(host, register)).toBeUndefined();
+
+    extensionKey = KEY;
+    act(() => document.documentElement.setAttribute(MARK, "1.0.0"));
+    await until(() => expect(buttonNamed(host, register)).toBeDefined());
+    expect(shown()).toBeNull();
+  });
+
+  it("受けた公開鍵で登録し、登録した後はボタンの代わりに「この Chrome」の印を出す", async () => {
+    extensionKey = KEY;
+    document.documentElement.setAttribute(MARK, "1.0.0");
+    const { host, sent } = open([browser({ public_key: OTHER_KEY })]);
+    await until(() => expect(buttonNamed(host, "この Chrome を登録")).toBeDefined());
+    expect(host.querySelector('[data-part="this-browser"]')).toBeNull();
+    click(buttonNamed(host, "この Chrome を登録"));
+    await until(() => expect(host.querySelector('[data-part="this-browser"]')).not.toBeNull());
+    expect(sent("local_browsers.create")).toEqual([{ name: "Linux の Chrome", os: "linux", public_key: KEY, idempotency_key: expect.any(String) }]);
+    expect(buttonNamed(host, "この Chrome を登録")).toBeUndefined();
+  });
+
+  it("拡張機能が答えなければ、何も送らずに直し方を出す", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    document.documentElement.setAttribute(MARK, "1.0.0");
+    const { host, sent } = open([]);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    click(buttonNamed(host, "この Chrome を登録"));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("拡張機能から応答がありません");
+    expect(sent("local_browsers.create")).toEqual([]);
+  });
+
+  it("名前は、読んだ版を付けて変え、削除は確認のダイアログを出さずにすぐ送る", async () => {
+    const { host, sent } = open([browser({ version: 4 })]);
+    await until(() => expect(host.querySelector("[data-browser]")).not.toBeNull());
+    click(buttonNamed(host, "名前を変更"));
+    typeInto(document.querySelector("dialog input"), " acme の Chrome ");
+    click([...document.querySelectorAll("dialog button")].find((button) => button.textContent === "名前を保存"));
+    await until(() => expect(host.querySelector("[data-browser] strong")?.textContent).toBe("acme の Chrome"));
+    expect(document.querySelector("dialog")).toBeNull();
+    const local_browser_id = browser()["local_browser_id"];
+    expect(sent("local_browsers.update")).toEqual([{ local_browser_id, version: 4, name: "acme の Chrome" }]);
+
+    click(buttonNamed(host, "削除"));
+    expect(document.querySelector("dialog")).toBeNull();
+    await until(() => expect(host.querySelector("[data-browser]")).toBeNull());
+    expect(sent("local_browsers.delete")).toEqual([{ local_browser_id }]);
+  });
+});
+
+describe("フィーチャートグル local_browser", () => {
+  const frame = (flags: ReadonlyMap<string, boolean>, tab: "me" | "machines") =>
+    render(
+      <FeatureFlagsContext value={flags}>
+        <SettingsFrame tab={tab} items={tab === "me" ? [{ id: "browsers", title: "settings.me.browsers", state: null, value: null, body: <p>一覧の中身</p> }] : []} />
+      </FeatureFlagsContext>,
+      {},
+      "/me?item=browsers",
+    ).host;
+  const foundIn = (host: HTMLElement) => {
+    typeInto(host.querySelector('input[type="search"]'), "Chrome");
+    return [...host.querySelectorAll('[data-part="settings-found"] a')].map((link) => link.getAttribute("href"));
+  };
+
+  it.each([
+    { name: "On", flags: new Map([["local_browser", true]]), shown: true },
+    { name: "Off", flags: new Map([["local_browser", false]]), shown: false },
+    { name: "まだ読めていない", flags: new Map<string, boolean>(), shown: false },
+  ])("$name のとき、URL を直に開いた項目と、どの区分からの検索にも出すのは On だけ", ({ flags, shown }) => {
+    const host = frame(flags, "me");
+    expect(host.textContent!.includes("一覧の中身")).toBe(shown);
+    const found = shown ? ["/me?item=browsers"] : [];
+    expect([foundIn(host), foundIn(frame(flags, "machines"))]).toEqual([found, found]);
+  });
+});

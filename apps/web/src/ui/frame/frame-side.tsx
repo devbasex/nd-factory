@@ -7,9 +7,9 @@ import { SideDivider } from "../side-divider.tsx";
 import { SIDE_WIDTH } from "../side-width.ts";
 
 export type FrameSideProps = {
-  // 左ペイン（セッションの一覧とアカウント欄）
+  // サイドバーに出すセッションの一覧とアカウント欄
   side: ReactNode;
-  // サイドバー（左ペイン）の開閉・幅（px）・選んだ中身。スマートフォンの幅では CSS が使わず、いつも side を出す。パネルの配置では、開いている間だけセッションのパネルを出し、幅は初めの配置の大きさにだけ使う
+  // サイドバーの開閉・幅（px）・選んだ中身。スマートフォンの幅では CSS が使わず、いつも side を出す。パネルの配置では、開いている間だけセッションのパネルを出し、幅は初めの配置の大きさにだけ使う
   sidePane: { open: boolean; width: number; kind: SideKindId; setWidth: (width: number) => void; toggle: () => void; show: (kind: SideKindId) => void };
   // 左端に固定するアクティビティバー。スマートフォンの幅では null
   activity: ReactNode;
@@ -50,7 +50,7 @@ export function SideApprovals({ title, host }: { title?: string; host: HTMLEleme
   );
 }
 
-// サイドバー（左ペイン）。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
+// サイドバー。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
 export function FrameSide({ sidePane, shown, sessions, approvals, onReturn, paneled, width, onDrag }: FrameSidePanelProps) {
   const { t } = useI18n();
   const titled = paneled || shown === null ? {} : { title: t(PANEL_KINDS[shown].title) };

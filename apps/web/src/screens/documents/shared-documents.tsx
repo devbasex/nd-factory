@@ -253,7 +253,7 @@ export function SharedSection({ teamId, current, ...reading }: SectionProps) {
 
 type Props = Reading & { teamId: string | null; id: string | null; repositorySection: ReactNode };
 
-/** 共有文書の本文。枠の左の列があれば（1024 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
+/** 共有文書の本文。枠の左の列があれば（640 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
 export function SharedDocuments({ client, io, projectId, teamId, id, repositorySection }: Props) {
   const { t } = useI18n();
   const params = new URLSearchParams(useDocumentLocation().search);

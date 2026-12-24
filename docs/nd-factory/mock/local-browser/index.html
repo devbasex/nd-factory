@@ -116,7 +116,7 @@ const bar = () => `<div class="bar" role="status"${dev ? ' data-dev' : ''}><span
 
 const VIEWS = {
   chat: () => `<h1>acme-web の開発</h1>${S.step === 'on' ? bar() : ''}<p class="msg me">注文の一覧の表示を、私の Chrome で確認して</p>${S.log.map((text) => `<p class="ok">${text}</p>`).join('')}${CARDS[S.step]()}`,
-  settings: () => `<h1>アカウント</h1><section class="card" aria-label="手元の Chrome"><h2>手元の Chrome</h2><small>セッションの AI が操作できる Chrome です。Cookie やページの中身は保存しません。</small>
+  settings: () => `<h1>アカウント</h1><section class="card" aria-label="PC の Chrome"><h2>PC の Chrome</h2><small>セッションの AI が操作できる Chrome です。Cookie やページの中身は保存しません。</small>
     ${chromes.length ? `<ul class="items">${chromes.map((c) => `<li><span class="grow"><b>${c.name}</b><small>${c.state} / 最後に使った日: ${c.used}</small><small>許可したサイト: ${c.origins}</small></span><button data-act="remove" data-id="${c.id}" aria-label="${c.name} を削除">削除</button></li>`).join('')}</ul>` : '<p>登録した Chrome はありません。会話で Chrome の操作を頼むと、追加できます。</p>'}</section>`,
   admin: () => `<h1>SaaS 管理</h1><section class="card" aria-label="開発者モード"><h2>開発者モード</h2><p>On にしたプロジェクトでは、あなたのセッションの AI が、つないだ Chrome で nd-factory と GitHub のページも操作できます。承認や設定の確定も押せます。ほかのメンバーのセッションには効きません。</p>
     <ul class="items">${projects.map((p) => `<li><span class="grow"><b>${p.name}</b></span><button role="switch" aria-checked="${p.on}" aria-label="${p.name} の開発者モード" data-act="toggle" data-id="${p.id}"${p.on ? ' class="pri"' : ''}>${p.on ? 'On' : 'Off'}</button></li>`).join('')}</ul></section>
