@@ -23,7 +23,7 @@ import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/m
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
-import { closeChromeLinks } from "../../src/modules/local/relay-links.ts";
+import { closeChromeLinks, closeLoginLinks } from "../../src/modules/local/relay-links.ts";
 import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
@@ -32,8 +32,10 @@ import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
 import { createOperate } from "../../src/modules/operate.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
+import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
 import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
+import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -117,11 +119,17 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const operate = createOperate({ scope, handlers: () => handlers });
+  // Cognito の利用者は、もう消えているものとする
+  const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
+  const users = createUserHandlers({ cognito: { getUser: async () => null }, clock, log, closeEditors } as never);
   const handlers: DispatchDeps["handlers"] = {
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
+    "sessions.delete": users["sessions.delete"],
+    "logins.delete": users["logins.delete"],
+    "machines.delete": machinesDeleteHandler(options.editors === undefined ? {} : { editors: options.editors }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createSaasHandlers(flags),
