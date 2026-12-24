@@ -1345,3 +1345,52 @@ describe("同じ問いへ前の答えを送り直す（#1448）", () => {
     expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: second["approval_id"], answerable: true })]);
   });
 });
+
+describe("承認待ちが変わったと分かる値（#2290。session_containers.list の approvals_mark）", () => {
+  const markOf = async (w: World, principal = human(OWNER)) => (await w.read(principal, "session_containers.list", {})).items.find((row) => row["session_id"] === SES)?.["approvals_mark"];
+
+  it("何も変わらない間は同じ値で、依頼が出たときと答えたときに変わる。値を作るときに GitHub へ聞かない", async () => {
+    let asked = 0;
+    const pullRequest: GithubApp["pullRequest"] = async () => {
+      asked += 1;
+      return { head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" };
+    };
+    const w = sessionWorld({ pullRequest });
+    w.machine(MCH, OWNER, { containers: "ready" });
+    const none = await markOf(w);
+    expect(none).toEqual(expect.any(String));
+    const { id, answer } = await requested(w);
+    const before = asked;
+    const waiting = await markOf(w);
+    w.now.ms += 60_000;
+    expect(await markOf(w)).toBe(waiting);
+    expect(waiting).not.toBe(none);
+    expect(asked).toBe(before);
+    expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
+    expect(id).toBeDefined();
+    expect(await markOf(w)).toBe(none);
+  });
+
+  it("行が書き換わらなくても、オーガナイザーの捌く期限を過ぎて人へ出たときに変わる", async () => {
+    const { w } = await requested();
+    w.machine(MCH, OWNER, { containers: "ready" });
+    const row = w.table.rows("decisions").find((r) => /^APPROVAL#[^#]+$/.test(String(r["sk"])))!;
+    w.table.seed("decisions", { ...row, triage: "organizer", triage_until: new Date(w.now.ms + 20 * 60_000).toISOString() });
+    const held = await markOf(w);
+    w.now.ms += 20 * 60_000 - 1;
+    expect(await markOf(w)).toBe(held);
+    w.now.ms += 1;
+    expect(await markOf(w)).not.toBe(held);
+  });
+
+  it("委任には返さず、待っている印を読めなければ、値を省いて一覧を返す", async () => {
+    const { w } = await requested();
+    w.machine(MCH, OWNER, { containers: "ready" });
+    const owned = delegation(OWNER) as Extract<ReturnType<typeof delegation>, { kind: "delegation" }>;
+    const agent = { ...owned, scope: { ...owned.scope, localMachines: true } };
+    expect((await w.read(agent, "session_containers.list", {})).items).toEqual([expect.not.objectContaining({ approvals_mark: expect.anything() })]);
+    const open = w.table.rows("decisions").find((r) => String(r["sk"]).startsWith("OPEN#"))!;
+    w.table.seed("decisions", { ...open, digest: "broken" });
+    expect((await w.read(human(OWNER), "session_containers.list", {})).items).toEqual([expect.not.objectContaining({ approvals_mark: expect.anything() })]);
+  });
+});

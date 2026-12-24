@@ -51,6 +51,7 @@ import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { type Place, usePlace } from "../screens/shared/place.tsx";
+import { classifyRead } from "../screens/shared/read.ts";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
 import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
 import { recheckHeld } from "../screens/shared/held-recheck.ts";
@@ -62,14 +63,15 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { writingHere } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
-import { createSystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
+import { createSystemMessages, type SystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
 import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -78,6 +80,7 @@ import { StorageBanner } from "../screens/local/storage-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
+import { useNoticeRequests } from "../sw/notice-requests.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
 import { FeatureFlagsContext, useFeatureFlags } from "./feature-flags.ts";
@@ -864,6 +867,42 @@ function NoConversation() {
   );
 }
 
+// 今のページの書きかけの入力が、ほかのページへ移ると消えるか。会話と答えの欄の書きかけはタブに残り、
+// パネルの配置では設定と文書のパネルも描き続けるので、消えない
+const KEPT_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R6", "R16", "R17"]);
+const losesDraft = (route: RouteId): boolean => writingHere() && !KEPT_ROUTES.has(route) && !(window.matchMedia(PANELS_MEDIA).matches && (SETTINGS_ROUTES.has(route) || TAB_ROUTES.has(route)));
+
+const NOTICE_SCOPE = "notice-open";
+
+type NoticePageInput = { deps: AppDeps; state: ReadyState; feed: SessionFeed; route: RouteId | undefined; go: (to: string) => void; messages: SystemMessages };
+
+// 届いた通知の依頼を一覧に出し、押した通知の依頼を開く（web-data.md の「通知と一覧」）
+function useNoticePage({ deps, state, feed, route, go, messages }: NoticePageInput): void {
+  const { t } = useI18n();
+  const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
+  const { bell } = feed;
+  const listed = useMemo(() => new Set((bell ?? []).flatMap(({ about }) => (about.type === "approval" ? [about.approvalId] : []))), [bell]);
+  useNoticeRequests({
+    listed,
+    reload: feed.reloadApprovals,
+    async isClosed(approvalId) {
+      const read = classifyRead(await client.call("approvals.get", [{ approval_id: approvalId as never }]), "get");
+      const [first] = read.kind === "rows" ? (read.results as readonly { item?: { state?: string } }[]) : [];
+      return first?.item?.state === "answered" || first?.item?.state === "canceled";
+    },
+    open(to) {
+      if (route === undefined || !losesDraft(route)) return go(to);
+      const leave = () => {
+        messages.sync([NOTICE_SCOPE], []);
+        go(to);
+      };
+      // 印を毎回変え、閉じた後に同じ通知を押しても、また出す
+      const mark = `${to} ${(deps.clock ?? createClock()).epochMs()}`;
+      messages.sync([NOTICE_SCOPE], [{ scope: NOTICE_SCOPE, kind: "kept", mark, style: "action", title: t("systemMessages.noticeKept.title"), text: t("systemMessages.noticeKept.text"), detail: <Button onClick={leave}>{t("systemMessages.noticeKept.go")}</Button> }]);
+    },
+  });
+}
+
 function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() =>
     createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />, undefined, <MovedRoute />),
@@ -895,6 +934,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [systemMessages] = useState(() => createSystemMessages());
   const [watched, setWatched] = useState<WatchedMachines>(new Map());
   const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
+  useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
   const side = useSidePane();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));

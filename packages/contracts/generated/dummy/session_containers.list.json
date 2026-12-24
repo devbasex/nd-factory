@@ -28,7 +28,8 @@
           "problem": null,
           "unsaved": null,
           "created_at": "2026-01-02T23:00:00.000Z",
-          "updated_at": "2026-01-02T23:59:00.000Z"
+          "updated_at": "2026-01-02T23:59:00.000Z",
+          "approvals_mark": "0123456789abcdef"
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",

@@ -17405,6 +17405,12 @@
                       "additionalProperties": false
                     },
 
+                    "approvals_mark": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+
                     "created_at": {
                       "type": "string",
                       "format": "date-time",

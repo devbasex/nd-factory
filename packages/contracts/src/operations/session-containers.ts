@@ -85,6 +85,9 @@ const sessionContainer = z.strictObject({
   unsaved: unsavedWork.nullable(),
   // 最後に止めたときに、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無ければ無い
   stop_left: stopLeft.optional(),
+  // このセッションの待っている承認の依頼が変わると変わる値。フロントは、これが変わったときだけ approvals.list を読み直す（web-data.md の「承認待ちの読み直し」）。
+  // GitHub を読まずに作り、中身に意味は無い。委任での読み出しと、値を作れなかったときは無い
+  approvals_mark: z.string().min(1).max(64).optional(),
   created_at: at,
   updated_at: at,
 });
@@ -116,7 +119,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
 });
 
 const CONTAINERS: SessionContainer[] = [
-  container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] } }),
+  container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] }, approvals_mark: "0123456789abcdef" }),
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false }, stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }], runs: [] } }),
