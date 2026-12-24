@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -27,19 +27,19 @@ function overListed(counts: Readonly<Record<string, number>>, files: Readonly<Re
     .map(([path, lines]) => `${path}: ${lines} > ${files[path]?.lines ?? 0}`);
 }
 
-/** ファイルごとの、語を含む行の数。まとめの文書は次の組み立てまで古いことがあるので数えず、断片の行を、組み立てる文書の行として数える（#1825） */
+/**
+ * ファイルごとの、語を含む行の数。まとめの文書は次の組み立てまで古いことがあるので数えず、断片の行を、組み立てる文書の行として数える（#1825）。
+ * 全ファイルを 1 つずつ読むと、混んだ機械で時間の上限を超えるので、行は 1 回の git grep で数える
+ */
 function trackedCounts(): Record<string, number> {
-  const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const assembled = new Set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").map(assembledOf));
   const counts: Record<string, number> = {};
-  const paths = listed.split("\0");
-  const assembled = new Set(paths.map(assembledOf));
-  for (const path of paths) {
+  // 1 行が「パス NUL 行の数」
+  for (const [, path = "", lines] of git("grep", "--untracked", "--no-color", "-a", "-c", "-z", "-F", "-e", WORD).matchAll(/^([^\0]+)\0(\d+)$/gm)) {
     if (assembled.has(path)) continue;
-    const full = join(ROOT, path);
-    if (path === "" || !existsSync(full) || !statSync(full).isFile()) continue;
-    const lines = screenLines(readFileSync(full, "utf8"));
     const counted = assembledOf(path) ?? path;
-    if (lines > 0) counts[counted] = (counts[counted] ?? 0) + lines;
+    counts[counted] = (counts[counted] ?? 0) + Number(lines);
   }
   return counts;
 }
