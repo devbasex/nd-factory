@@ -463,6 +463,50 @@ for (const { why, live, shown } of [
   });
 }
 
+// 公開リポジトリでは「いつも渡す」も選ぶ形で返る。前に渡したものを選んでおき、本人が確かめてから渡す（#2229）
+const openResume = async (page: Page, world: LocalWorld): Promise<Locator> => {
+  accept(world, "resume", "resuming");
+  await page.locator('[data-control="resume"]:visible').click();
+  return page.getByRole("dialog", { name: "再開するセッションに渡すもの" });
+};
+const publicSecrets = (world: LocalWorld) => {
+  const secret = (secret_id: string, name: string) => ({ secret_id, holder: "team", name, kind: "env", delivery: "ask", has_value: true });
+  world.replies["session_secrets.list"] = listOf([secret(GIVEN, "ACME_REGISTRY_TOKEN"), secret(ASKED, "ACME_API_KEY")]);
+};
+
+test("再開のダイアログは、前に渡したシークレットを選んでおき、外して再開すると渡さない（#2229）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, { state: "stopped", secret_ids: [GIVEN] });
+    publicSecrets(at);
+  });
+  const dialog = await openResume(page, world);
+  await expect(dialog.getByLabel("ACME_REGISTRY_TOKEN")).toBeChecked();
+  await expect(dialog.getByLabel("ACME_API_KEY")).not.toBeChecked();
+  expect(sent(world, "resume")).toEqual([]);
+  await dialog.getByLabel("ACME_REGISTRY_TOKEN").uncheck();
+  await dialog.getByRole("button", { name: "再開" }).click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [] }]);
+});
+
+test("後から渡したシークレットも、再開のダイアログで選んであり、そのまま再開すると渡る（#2229）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, { secret_ids: [GIVEN] });
+    publicSecrets(at);
+  });
+  const give = await openGive(page);
+  world.replies["session_secrets.give"] = { ok: true, item: { session_id: SES, state: "running" } };
+  await give.getByRole("button", { name: "渡す", exact: true }).click();
+  await expect.poll(() => gave(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [ASKED] }]);
+  // API が行の secret_ids に足し、マシンが止めた
+  become(world, { state: "stopped", secret_ids: [GIVEN, ASKED] });
+  await expect(page.locator(".nd-local-head .nd-badge").first()).toContainText("停止中", { timeout: 10_000 });
+  const dialog = await openResume(page, world);
+  await expect(dialog.getByLabel("ACME_REGISTRY_TOKEN")).toBeChecked();
+  await expect(dialog.getByLabel("ACME_API_KEY")).toBeChecked();
+  await dialog.getByRole("button", { name: "再開" }).click();
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [GIVEN, ASKED] }]);
+});
+
 test("渡せるものが無ければ、そう出して渡す操作を押させない（#1440）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
     become(at, { secret_ids: [GIVEN, ASKED] });

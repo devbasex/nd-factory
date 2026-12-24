@@ -215,6 +215,19 @@ describe("セッションへ渡す証明", () => {
   });
 });
 
+describe("セッションの一覧の clouds（#2229）", () => {
+  it.each<[string, CloudName[] | undefined, object]>([
+    ["渡すと決めたクラウドを返す", ["aws"], { clouds: ["aws"] }],
+    ["渡すものが空なら返さない", [], {}],
+    ["決めていなければ返さない", undefined, {}],
+  ])("%s", async (_name, clouds, expected) => {
+    const w = setup();
+    w.session({ state: "stopped", clouds });
+    const row = (await w.read(human(OWNER), "session_containers.list", {})).items.find((s) => s["session_id"] === SES)!;
+    expect("clouds" in row ? { clouds: row["clouds"] } : {}).toEqual(expected);
+  });
+});
+
 describe("始める指示の印（#1020）", () => {
   const handed = async (w: ReturnType<typeof setup>, withCloudTokens?: boolean) =>
     (await sessionInstructions(w.db, machineRow(w), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: true, ...(withCloudTokens === undefined ? {} : { withCloudTokens }), nowMs: w.now.ms })).instructions;
