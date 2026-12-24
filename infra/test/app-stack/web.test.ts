@@ -1,7 +1,7 @@
 import type { Template } from "aws-cdk-lib/assertions";
 import { Match } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { WEB_REWRITE_CODE } from "../../lib/web-rewrite.ts";
+import { WEB_MARK_CODE, WEB_REWRITE_CODE } from "../../lib/web-rewrite.ts";
 import { BASE_SETTINGS } from "../support.ts";
 import { LOGIN_DOMAIN, type Built, build, soleResource, webDistribution } from "./support.ts";
 
@@ -71,9 +71,14 @@ describe("AppStack のフロントの配信", () => {
     expect(fn.props.FunctionCode).toBe(WEB_REWRITE_CODE);
     expect((fn.props.FunctionConfig as { Runtime: string }).Runtime).toBe("cloudfront-js-2.0");
     const associations = distributionConfig(built.template).DefaultCacheBehavior.FunctionAssociations ?? [];
-    expect(associations).toHaveLength(1);
-    expect(associations[0]!.EventType).toBe("viewer-request");
-    expect(associations[0]!.FunctionARN).toEqual({ "Fn::GetAtt": [fn.id, "FunctionARN"] });
+    expect(associations.filter((a) => a.EventType === "viewer-request")).toEqual([{ EventType: "viewer-request", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
+  });
+
+  it("既定の振る舞いに、nd-factory の印を付ける関数が viewer response で 1 つ結ばれる", () => {
+    const fn = soleResource(built.template, "印の関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.Name === "acme-test-web-mark");
+    expect(fn.props.FunctionCode).toBe(WEB_MARK_CODE);
+    const associations = distributionConfig(built.template).DefaultCacheBehavior.FunctionAssociations ?? [];
+    expect(associations.filter((a) => a.EventType === "viewer-response")).toEqual([{ EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
   });
 
   it("/assets/* の振る舞いがあり、関数を結ばず、既定と同じ保存先を読み HTTPS へ転送する（#177 の受け入れ条件 9・10）", () => {

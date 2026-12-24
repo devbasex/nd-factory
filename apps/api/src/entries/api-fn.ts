@@ -5,6 +5,7 @@ import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場のポートへ渡す S3 のクライアントを作る（#1045。横断の部品に S3 の呼び出しは無い）
 import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
@@ -93,7 +94,8 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
   };
   return async (event, context) => {
     const response = await respond(event, context);
-    return serviceVersion === undefined ? response : { ...response, headers: { ...response.headers, [SERVICE_VERSION_HEADER]: serviceVersion } };
+    const marks = { [ND_FACTORY_APP_HEADER]: ND_FACTORY_APP_VALUE, ...(serviceVersion === undefined ? {} : { [SERVICE_VERSION_HEADER]: serviceVersion }) };
+    return { ...response, headers: { ...response.headers, ...marks } };
   };
 }
 

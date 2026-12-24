@@ -20,6 +20,7 @@
     "./response-signature": "./src/auth/response-signature.ts",
     "./runtime-manifest": "./src/auth/runtime-manifest.ts",
     "./sealed-code": "./src/sealed-code.ts",
+    "./browser-relay": "./src/browser-relay.ts",
     "./editor-files": "./src/editor-files.ts",
     "./editor-relay": "./src/editor-relay.ts",
     "./editor-tickets": "./src/editor-tickets.ts",

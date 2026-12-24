@@ -2,7 +2,7 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.ts";
-import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
+import { WEB_MARK_CODE, WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import { BASE_SETTINGS, TEST_ENV, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
 
 // フロントの配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
@@ -139,6 +139,17 @@ const REWRITE = {
   },
 };
 
+const MARK = {
+  Type: "AWS::CloudFront::Function",
+  Properties: {
+    AutoPublish: true,
+    FunctionCode: WEB_MARK_CODE,
+    FunctionConfig: { Comment: "acme-test-web-mark", Runtime: "cloudfront-js-2.0" },
+    Name: "acme-test-web-mark",
+    Tags: TAGS,
+  },
+};
+
 const DISTRIBUTION = {
   Type: "AWS::CloudFront::Distribution",
   Properties: {
@@ -158,6 +169,7 @@ const DISTRIBUTION = {
         Compress: true,
         FunctionAssociations: [
           { EventType: "viewer-request", FunctionARN: { "Fn::GetAtt": ["WebRewrite6E84AC38", "FunctionARN"] } },
+          { EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": ["WebMark2CAAC0B7", "FunctionARN"] } },
         ],
         TargetOriginId: ORIGIN_ID,
         ViewerProtocolPolicy: "redirect-to-https",
@@ -187,12 +199,13 @@ function describeWeb(title: string, settings: () => Settings): void {
       b = build(settings());
     });
 
-    it("配信の資源は置き場・方針・OAC・書き換えの関数・ディストリビューションの 5 つで、論理 ID と並びが決まっている", () => {
+    it("配信の資源は置き場・方針・OAC・書き換えの関数・印の関数・ディストリビューションの 6 つで、論理 ID と並びが決まっている", () => {
       expect(webIds(b)).toEqual([
         ["WebBucket12880F5B", "AWS::S3::Bucket"],
         ["WebBucketPolicy95D08FAA", "AWS::S3::BucketPolicy"],
         ["WebOriginAccess31B68DDB", "AWS::CloudFront::OriginAccessControl"],
         ["WebRewrite6E84AC38", "AWS::CloudFront::Function"],
+        ["WebMark2CAAC0B7", "AWS::CloudFront::Function"],
         ["WebDistribution59C46482", "AWS::CloudFront::Distribution"],
       ]);
     });
@@ -202,7 +215,7 @@ function describeWeb(title: string, settings: () => Settings): void {
       const at = (id: string) => ids.indexOf(id);
       expect(at("WebBucket12880F5B")).toBeGreaterThanOrEqual(0);
       expect(at("WebDistribution59C46482")).toBeLessThan(at("GoogleOAuthSecret963EF6DE"));
-      expect(at("WebDistribution59C46482")).toBe(at("WebBucket12880F5B") + 4);
+      expect(at("WebDistribution59C46482")).toBe(at("WebBucket12880F5B") + 5);
     });
 
     it("置き場は公開せず S3 の鍵で暗号化し、スタックを消しても残る", () => {
@@ -221,7 +234,11 @@ function describeWeb(title: string, settings: () => Settings): void {
       expect(b.resources.WebRewrite6E84AC38).toEqual(REWRITE);
     });
 
-    it("ディストリビューションは OAC で置き場を読み、既定の振る舞いにだけ書き換えの関数を結ぶ", () => {
+    it("印の関数は名前・コード・実行環境を持ち、自動で公開する", () => {
+      expect(b.resources.WebMark2CAAC0B7).toEqual(MARK);
+    });
+
+    it("ディストリビューションは OAC で置き場を読み、既定の振る舞いにだけ書き換えの関数と印の関数を結ぶ", () => {
       expect(b.resources.WebDistribution59C46482).toEqual(DISTRIBUTION);
     });
 

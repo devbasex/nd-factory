@@ -622,10 +622,22 @@ describe("エンドポイント machine の経路", () => {
     const serviceVersion = "2026.12.16-2230+0123456789ab";
     const deps: ApiDeps = { ...defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()), machine: async () => ({ statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" }) };
     const handle = createApiHandler(deps);
-    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-service-version": serviceVersion });
+    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-factory-app": "1", "nd-service-version": serviceVersion });
     const refused = structured(await handle(event("/v1/users/get", "[{}]", { token: null }), context()));
     expect(refused.statusCode).toBe(401);
     expect(refused.headers?.["nd-service-version"]).toBe(serviceVersion);
+  });
+
+  it("成功・断り・失敗のどの応答にも、サービスのバージョンが無くても、nd-factory の印のヘッダーを載せる", async () => {
+    const base = defaultApiDeps(env, new FakeStore().asClient());
+    const markOf = async (path: string, machine: ApiDeps["machine"]) => {
+      const { statusCode, headers } = structured(await createApiHandler({ ...base, ...(machine && { machine }) })(event(path, "[{}]", { token: null }), context()));
+      return [statusCode, headers?.["nd-factory-app"]];
+    };
+    expect(await markOf("/v1/machine/heartbeats/create", async () => ({ statusCode: 200, headers: {}, body: "{}" }))).toEqual([200, "1"]);
+    expect(await markOf("/v1/users/get", undefined)).toEqual([401, "1"]);
+    expect(await markOf("/v1/none", undefined)).toEqual([404, "1"]);
+    expect(await markOf("/v1/machine/heartbeats/create", () => Promise.reject(new Error("boom")))).toEqual([503, "1"]);
   });
 
   it("利用者向けの経路は machine の処理へ渡らない", async () => {

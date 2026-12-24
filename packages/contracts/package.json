@@ -5,6 +5,7 @@
   "exports": {
     "./settings": "./src/settings.ts",
     "./browser-extension": "./src/browser-extension.ts",
+    "./cdp-commands": "./src/cdp-commands.ts",
     "./cloud-federation": "./src/cloud-federation.ts",
     "./web-config": "./src/web-config.ts",
     "./exit-codes": "./src/exit-codes.ts",
@@ -52,6 +53,7 @@
     "./generated/dummy/*": "./generated/dummy/*",
     "./db-prep": "./src/db-prep.ts",
     "./api-timing": "./src/api-timing.ts",
+    "./app-mark": "./src/app-mark.ts",
     "./api-env": "./src/api-env.ts",
     "./allowed-domain": "./src/allowed-domain.ts",
     "./version": "./src/version.ts",
