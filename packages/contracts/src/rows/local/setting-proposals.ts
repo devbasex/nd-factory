@@ -16,6 +16,8 @@ import { branchName, sessionName } from "./session-containers.ts";
 
 // 1 つの案の変更の数の上限
 export const SETTING_PLAN_CHANGES_MAX = 10;
+// 控えとの差分から、1 回に取り込みの案にできる項目の数の上限
+export const SETTING_IMPORT_ITEMS_MAX = 100;
 // 案の行を残す長さ（秒）。過ぎた案は確定できない
 export const SETTING_PLAN_TTL_SECONDS = 86_400;
 // プロジェクトに足すサブのリポジトリの数の上限（projects.create と同じ）

@@ -323,7 +323,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             title: "settings.me.work",
             state: row.work_project_id === undefined ? "unset" : "done",
             value: t(row.work_project_id === undefined ? "settings.me.workNone" : "settings.me.workRegistered"),
-            body: <MyWork {...{ client, io, frame, reload }} projectId={row.work_project_id ?? null} />,
+            body: <MyWork {...{ client, io, frame, reload, onSettings }} projectId={row.work_project_id ?? null} />,
           },
           {
             id: "delete",

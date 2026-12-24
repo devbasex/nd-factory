@@ -3,7 +3,7 @@ import { digestHoursOf } from "@nd-factory/contracts/rows/notices";
 import { use, useEffect, useId, useMemo, useState } from "react";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
-import { useI18n } from "../i18n/context.ts";
+import { type I18n, useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { FormDialog } from "../ui/form-dialog.tsx";
@@ -20,7 +20,8 @@ import { untilCleanup } from "./shared/until-cleanup.ts";
 
 type Target = ListRow<"notification_targets.list">;
 
-const KIND_KEYS: Record<Target["kind"], MessageKey> = { web_push: "screens.me.targets.kinds.web_push", slack: "screens.me.targets.kinds.slack" };
+/** 通知先の種類の名前の文言。設定の控えの取り込みも使う */
+export const KIND_KEYS: Record<Target["kind"], MessageKey> = { web_push: "screens.me.targets.kinds.web_push", slack: "screens.me.targets.kinds.slack" };
 const STATES: Record<Target["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   active: { tone: "running", key: "screens.me.targets.states.active" },
   invalid: { tone: "stopped", key: "screens.me.targets.states.invalid" },
@@ -29,6 +30,10 @@ const STATES: Record<Target["state"], { tone: StatusBadgeProps["tone"]; key: Mes
 
 const CREATE = "notification_targets.create";
 const UPDATE = "notification_targets.update";
+
+/** まとめて受け取るかと、その時刻の文 */
+export const digestText = (t: I18n["t"], { digest, digest_hours }: Pick<Target, "digest" | "digest_hours">): string =>
+  digest ? t("screens.me.targets.digestOn", { hours: digest_hours.map((hour) => t("screens.me.targets.hour", { hour: String(hour) })).join("・") }) : t("screens.me.targets.digestOff");
 
 /** 入力した時刻（9, 13, 17 の形）を、早い順で重なりの無い 0〜23 時にする。読めなければ null */
 function parseHours(text: string): number[] | null {
@@ -142,7 +147,6 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
     setBatching(null);
     action.run(UPDATE, digest_hours === null ? { digest } : { digest, digest_hours }, { ids: { destination_id } }, digest ? "screens.me.targets.digestShown" : "screens.me.targets.digestHidden");
   };
-  const hoursText = (target: Target) => target.digest_hours.map((hour) => t("screens.me.targets.hour", { hour: String(hour) })).join("・");
   const test = (target: Target) =>
     action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
       if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
@@ -204,7 +208,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
                   <Button needsConnection={!online} disabled={action.busy} onClick={() => setShown(target, !target.show_details)} aria-describedby={detailsNoteId}>
                     {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
                   </Button>
-                  <span className="nd-note">{target.digest ? t("screens.me.targets.digestOn", { hours: hoursText(target) }) : t("screens.me.targets.digestOff")}</span>
+                  <span className="nd-note">{digestText(t, target)}</span>
                   <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
                     {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
                   </Button>
