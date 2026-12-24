@@ -87,7 +87,7 @@ sequenceDiagram
 | `/v1/machine/session_secrets/list` | 始める途中か [今の組をまだ置いていない](secrets.md#届ける道) 動いているセッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) の今の組を、要求の公開鍵で包み、版を添えて返す。動いているセッションの組がすべて消えていれば、空の組を返して前の値を消させる。渡せなければ、理由を付けずに `sealed` を null で返す |
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）と、セッションに連携した GitHub のアカウントの名前（`github_login`。読めなければ付けない）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
-| `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。nd ランタイムは、移している途中のセッションと、フィーチャートグル `session_move` が On の間のすべての始める指示で呼ぶ。断られるか、60 秒の間に答えが届かなければ起こさない |
+| `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。nd ランタイムは、移している途中のセッションと、フィーチャートグル `session_move` が On の間のすべての始める指示で呼ぶ（Off の間の例外は [受け取り方](machines.md#再開用のコピーの受け取り方)）。断られるか、60 秒の間に答えが届かなければ起こさない |
 | `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。`create` と `complete` は元の PC が、`get` と `settle` は移した先の PC が呼ぶ |
 
 - 始める・停止・再開・[再起動](session-restarts.md#再起動)・削除と、止まった実行の続き・一覧から外すことは、持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
@@ -108,7 +108,7 @@ sequenceDiagram
 | `image` | Docker の版を見てイメージを用意する。PC の [予備タンク](storage-reserve.md) を確かめる前は、用意せずに断る | `docker_unavailable`・`docker_too_old`・`storage_reserving`・`image_failed` |
 | `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、前のイメージのものは作り直す。再起動の設定は無し）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
 | `project_image` | [プロジェクトのイメージ](project-images.md#プロジェクトのイメージ) を用意する。相談は飛ばす | 失敗にせず共通のイメージで始める |
-| `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
+| `container` | コンテナを作って起動する。別の PC から移ってきたときは、先に [作業場所を始めの中身にする](../session-move.md#前の作業場所が残っているとき) | `name_taken`・`container_failed`・`carry_failed` |
 | `repository` | clone する | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `carry` | 別の PC から移ってきたときだけ、受け取った [再開用のコピー](../session-move.md#移した先での戻し方) を作業場所へ戻す | `carry_invalid`・`carry_failed` |
 | `sidecar` | `docker` を使うリポジトリだけ、[作業場所の権限](#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed` |
