@@ -1,0 +1,7 @@
+{
+  "term": "移動済み",
+  "identifier": "moved",
+  "context": "local",
+  "meaning": "セッションを別の PC で再開した後の、元の PC の行の状態。停止中と違い、その PC では再開できない。作業場所のボリュームは、人が削除するまで残る（設計の承認を待つ。#2242）",
+  "source": "docs/nd-factory/session-move.md"
+}

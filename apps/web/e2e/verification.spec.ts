@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { waitingRows } from "./support/panel.ts";
 
 // 検証依頼（#1007。docs/nd-factory/detail/decisions.md の「検証依頼」）。自分にしかできない確認が、承認・質問と同じ一覧に手順つきで出て、
 // 手順に印を付けながら進め、期待どおり・期待と違う・できない・後でで答えられる
@@ -72,8 +73,7 @@ async function open(page: Page, world: LocalWorld, path: string): Promise<void> 
 }
 
 const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
-const rows = (page: Page) => page.locator('main [data-section="waiting"] [data-row]');
-const verifyRow = (page: Page) => rows(page).filter({ hasText: "本物の SSO の設定で" });
+const verifyRow = (page: Page) => waitingRows(page).filter({ hasText: "本物の SSO の設定で" });
 const detail = (page: Page) => page.locator('main [data-part="detail"]');
 const answersOf = (world: LocalWorld) => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item);
 const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
@@ -81,15 +81,15 @@ const fits = (page: Page) => page.evaluate(() => document.documentElement.scroll
 
 test("検証依頼が、承認・質問と同じ一覧に「検証依頼」として出て件数に入り、種類で絞れる。行には題・セッション・待っている時間・時間の目安が出る", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID, ASK_ID]), "/approvals");
-  await expect(rows(page)).toHaveCount(2);
+  await expect(waitingRows(page)).toHaveCount(2);
   await expect(entry(page).locator("[data-count]")).toHaveText("2");
   await expect(verifyRow(page)).toContainText("検証依頼");
   await expect(verifyRow(page)).toContainText("acme-dev");
   await expect(verifyRow(page).locator("time")).toHaveAttribute("datetime", "2026-01-02T02:55:00.000Z");
   await expect(verifyRow(page).locator('[data-part="estimate"]')).toHaveText("目安 約 5 分。動いているセッションには影響しない");
   await page.getByLabel("種類で絞る").selectOption({ label: "検証依頼" });
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText("本物の SSO の設定で");
+  await expect(waitingRows(page)).toHaveCount(1);
+  await expect(waitingRows(page)).toContainText("本物の SSO の設定で");
   expect(await overflowingLabels(page)).toEqual([]);
   expect(await fits(page)).toBe(true);
 });
@@ -179,7 +179,7 @@ test("期待どおりで答えて NDF に届くと、一覧・会話・件数の
   await expect(page).toHaveURL(ITEM);
   await detail(page).getByRole("button", { name: "期待どおり", exact: true }).click();
   await expect.poll(() => answersOf(world)).toEqual([expect.objectContaining({ approval_id: VERIFY_ID, answer: "as_expected" })]);
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingRows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   await page.goto(SESSION);
   await expect(page.locator(".nd-queue-band")).toBeVisible();

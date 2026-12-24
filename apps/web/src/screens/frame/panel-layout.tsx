@@ -930,7 +930,7 @@ export function PanelLayout({
       const shown = (kind: DockKind) => api.getPanel(kind)?.group.api.isVisible === true;
       const pin = pinOf(api.getPanel("progress"));
       lastTalk.current = api.groups.find(holdsTalk) ?? null;
-      panels.restore({ progress: shown("progress"), pin: pin !== null && isSessionPath(pin) ? pin : null, waiting: shown("waiting"), talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
+      panels.restore({ progress: shown("progress"), pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
     });
     dock.state.api = api;
     reportShown(api);

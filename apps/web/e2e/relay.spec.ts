@@ -4,6 +4,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { LONG_EVIDENCE } from "./support/long-evidence.ts";
 import { smallTargets, spilledText } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { waitingList } from "./support/panel.ts";
 
 // オーガナイザーが先に捌く（#1385。docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。
 // ワーカーとレフェリーの依頼は、オーガナイザーが人へ出すまで「承認待ち・問い合わせ」に出ず、人へ出したものは取り次ぎの資料（選択肢と記述欄・材料・利用者の言語の文）で出る
@@ -43,9 +44,9 @@ const main = (page: Page) => page.locator("main");
 
 test("オーガナイザーが先に捌いている依頼は、同じコンテナの依頼でも「承認待ち・問い合わせ」に並ばない", async ({ page }) => {
   await open(page, worldOf(), "/approvals");
-  await expect(main(page).locator(`[data-row="${ID}"]`)).toBeVisible();
-  await expect(main(page).locator(`[data-row="${String(HELD["approval_id"])}"]`)).toHaveCount(0);
-  await expect(main(page)).not.toContainText(String(HELD["title"]));
+  await expect(waitingList(page).locator(`[data-row="${ID}"]`)).toBeVisible();
+  await expect(waitingList(page).locator(`[data-row="${String(HELD["approval_id"])}"]`)).toHaveCount(0);
+  await expect(waitingList(page)).not.toContainText(String(HELD["title"]));
 });
 
 test("人へ出した依頼は、取り次ぎの文・推奨・読む資料を元の資料より先に出し、元の資料は折り畳む", async ({ page }) => {

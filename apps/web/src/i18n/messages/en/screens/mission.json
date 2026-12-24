@@ -21,7 +21,9 @@
       "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
       "wish": "What you want to make (optional)",
       "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
-      "wishLine": "What I want to make: {{text}}"
+      "wishLine": "What I want to make: {{text}}",
+      "setupTitle": "Continue the setup",
+      "setupLead": "Pick one and the conversation walks you through it step by step"
     }
   }
 }

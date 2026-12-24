@@ -17,8 +17,12 @@ const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval
 /** 会話のページ（R17）のパスか */
 export const isSessionPath = (pathname: string): boolean => matchPath(routePath("R17"), pathname) !== null;
 
-/** URL が指すパネル。会話そのものとほかのページ（設定など）では null */
+/** 行の指定の無い「承認待ち・問い合わせ」（R16）か。640 px 以上では、問い合わせのパネルでなくサイドバーの一覧で開く */
+export const isWaitingList = ({ pathname, search }: Pick<Place, "pathname" | "search">): boolean => matchPath(routePath("R16"), pathname) !== null && !new URLSearchParams(search).has("item");
+
+/** URL が指すパネル。会話そのものと、承認待ちの一覧と、ほかのページ（設定など）では null */
 function dockKindOf({ pathname, search }: Pick<Place, "pathname" | "search">): DockKind | null {
+  if (isWaitingList({ pathname, search })) return null;
   if (matchPath(routePath("R16"), pathname) !== null || matchPath(routePath("R6"), pathname) !== null) return "waiting";
   const kind = isSessionPath(pathname) ? panelOf(search) : null;
   return kind === null ? null : DOCK_OF[kind];
@@ -80,8 +84,8 @@ const listPlace = (id: string | null): Place => {
 
 /** サイドバーの承認待ちの一覧が読む場所。at（問い合わせのパネルか URL の場所）が材料を出していれば、その行を選ぶ。どの入口で開いた材料でも同じにする */
 export function sideListPlace(at: Place | null): Place {
+  if (at !== null && matchPath(routePath("R16"), at.pathname) !== null) return at;
   if (at === null || dockKindOf(at) !== "waiting") return listPlace(null);
-  if (matchPath(routePath("R16"), at.pathname) !== null) return at;
   return listPlace(matchPath(routePath("R6"), at.pathname)?.params["approvalId"] ?? new URLSearchParams(at.search).get("id"));
 }
 
@@ -99,7 +103,7 @@ export function withoutSession(places: DockPlaces, pathname: string, next: strin
 }
 
 /** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話の組で選んでいた会話のパス */
-type KeptPlaces = { progress: boolean; pin: string | null; waiting: boolean; talk: string | null };
+type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null };
 
 /** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */
 type CarriedFocus = { focus: DockKind | null };
@@ -114,7 +118,7 @@ function carriedPlaces(places: DockPlaces, { focus }: CarriedFocus): DockPlaces 
   return next;
 }
 
-/** 覚えた配置で開いていたパネルを開き直す。URL が指すものを先にする。carried は、配置の形が替わり、前の形で開いていたパネルを引き継ぐときだけ渡す。引き継いだ進捗は、固定しているかも前の形のままにする @internal */
+/** 覚えた配置で開いていたパネルを開き直す。URL が指すものを先にする。carried は、配置の形が替わり、前の形で開いていたパネルを引き継ぐときだけ渡す。引き継いだ進捗は、固定しているかも前の形のままにする。問い合わせは、どの行を出していたかを配置に覚えないので、空のまま開き直さない @internal */
 export function restored(before: DockPlaces, kept: KeptPlaces, carried: CarriedFocus | null = null): DockPlaces {
   const places = carried === null ? before : carriedPlaces(before, carried);
   const talk = places.talk ?? kept.talk;
@@ -124,7 +128,6 @@ export function restored(before: DockPlaces, kept: KeptPlaces, carried: CarriedF
     talk,
     progress,
     pinned: carried !== null && places.progress !== null ? places.pinned : kept.pin !== null && progress?.pathname === kept.pin,
-    waiting: places.waiting ?? (kept.waiting ? { pathname: waitingPath(), search: "", state: { stay: true }, key: "" } : null),
   };
 }
 
@@ -145,23 +148,29 @@ export function useDockPanels(enabled: boolean): DockPanels {
   const location = useLocation();
   const navigate = useNavigate();
   const traveled = useNavigationType() === "POP";
-  const [places, setPlaces] = useState(NO_PLACES);
-  const [seen, setSeen] = useState<Place | null>(null);
+  // 場所と、それを求めた URL の場所は 1 つの state に置く。別に置くと、offer などの更新が残っている間に URL が移ったとき、
+  // React が残りの更新を当て直して場所だけを前の値へ戻し、移った先を開かないままになる
+  const [kept, setKept] = useState<{ places: DockPlaces; seen: Place | null }>({ places: NO_PLACES, seen: null });
+  const setPlaces = useCallback((change: (places: DockPlaces) => DockPlaces) => {
+    setKept((k) => {
+      const places = change(k.places);
+      return places === k.places ? k : { ...k, places };
+    });
+  }, []);
   const [closed, setClosed] = useRememberedFlag(PROGRESS_CLOSED_KEY);
-  let now = places;
-  if (enabled && seen !== location) {
-    now = placeAt(places, location, traveled);
-    setSeen(location);
-    setPlaces(now);
+  let now = kept.places;
+  if (enabled && kept.seen !== location) {
+    now = placeAt(kept.places, location, traveled);
+    setKept({ places: now, seen: location });
   }
   const opened = enabled && now.url === "progress";
   useEffect(() => {
     if (opened) setClosed(false);
   }, [opened, location, setClosed]);
 
-  const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed]);
-  const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), []);
-  const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), []);
+  const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed, setPlaces]);
+  const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
+  const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
   const { talk, url, progress } = now;
   const close = useCallback(
     (kind: DockKind) => {
@@ -171,11 +180,11 @@ export function useDockPanels(enabled: boolean): DockPanels {
       if (talk === null) void navigate(routePath("R2"), { replace: true, state: { showList: true } });
       else void navigate(talk, { replace: true });
     },
-    [navigate, setClosed, talk, url],
+    [navigate, setClosed, setPlaces, talk, url],
   );
   const togglePin = useCallback(
     () => setPlaces((p) => (p.pinned ? { ...p, pinned: false, progress: p.progress?.pathname === p.talk ? p.progress : following(p.talk) } : { ...p, pinned: true })),
-    [],
+    [setPlaces],
   );
   // 進捗を見ている間に出すセッションが替わったら（固定を外したときなど）、URL も合わせる
   const moved = enabled && url === "progress" && progress !== null && progress.pathname !== location.pathname ? progress : null;

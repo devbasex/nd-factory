@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -227,6 +227,53 @@ test("出せたか分からない文は、確かめる先のリンクと 2 つ�
   await expect(card.getByLabel("タイトル")).toHaveValue(title);
   await expect(card.getByRole("button", { name: "この文で出す" })).toBeDisabled();
   expect(answers(w)).toMatchObject([{ decision: "posted", read: null }, { decision: "not_posted", read: null }]);
+});
+
+// 押したリンクが新しいタブで開く先。GitHub へは出ていかせない
+const opened = async (page: Page, link: Locator) => {
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  const tab = await popup;
+  await tab.waitForURL("https://github.com/**");
+  const url = tab.url();
+  await tab.close();
+  return url;
+};
+
+test("出せなかった文は、送る予定だった題と本文を読め、長い本文は押すと全文が出て、390 px でも横にはみ出さず、宛先が新しいタブで開く", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.context().route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "ok" }));
+  const title = `長い題 ${"a".repeat(200)}`;
+  const body = ["始めの行", "b".repeat(300), ...Array.from({ length: 20 }, (_, i) => `手順 ${i + 1}`), "終わりの行"].join("\n");
+  const w = world([
+    publicationRow({ state: "failed", problem: "failed", publication: { action: "issue", title, body } }),
+    publicationRow({ state: "failed", problem: "unknown", request_id: `${PUBLISH.slice(0, -1)}4`, publication: { action: "comment", number: 7, body: "短い本文" } }),
+  ]);
+  await open(page, w);
+  const issue = tail(page).getByRole("region", { name: "へ出す Issue" });
+  const comment = tail(page).getByRole("region", { name: "#7 へ出すコメント" });
+  const fits = async (part: Locator) => expect(await part.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+  await expect(issue).toContainText(title);
+  await expect(issue).toContainText("始めの行");
+  await expect(issue).not.toContainText("終わりの行");
+  await fits(tail(page));
+  await issue.getByRole("button", { name: "残り 18 行を表示" }).click();
+  await expect(issue).toContainText("終わりの行");
+  await fits(tail(page));
+  await expect(comment).toContainText("短い本文");
+  await expect(comment.getByRole("button", { name: /^残り/ })).toHaveCount(0);
+
+  expect(await opened(page, issue.getByRole("link", { name: "acme/oss-kit", exact: true }))).toBe("https://github.com/acme/oss-kit/issues");
+  expect(await opened(page, comment.getByRole("link", { name: "#7", exact: true }))).toBe("https://github.com/acme/oss-kit/issues/7");
+
+  // 閉じた後のダイアログの行でも、同じように読める
+  await issue.getByRole("button", { name: /^閉じる/ }).click();
+  await expect(issue).toHaveCount(0);
+  const dialog = await openDialog(page, "GitHub への書き込み");
+  await dialog.getByRole("button", { name: "残り 18 行を表示" }).click();
+  await expect(dialog).toContainText("終わりの行");
+  await fits(dialog);
 });
 
 test("出せたか分からない文を閉じた後も、「⋯」から確かめた答えを選べる", async ({ page }) => {
