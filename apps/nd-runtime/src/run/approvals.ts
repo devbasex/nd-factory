@@ -1,6 +1,6 @@
 import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { createAnswerRunner } from "../approval-answers.ts";
-import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, writeTriageOutcome } from "../approval-triages.ts";
+import { createTriageQueue, outcomeOf, type PlacedTriage, retractAsk, triagesOf, writeTriageOutcome } from "../approval-triages.ts";
 import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
@@ -149,7 +149,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         if (response.has_approval_answers === true) answersDue = true;
         wantedApprovals = response.approvals_wanted ?? [];
       },
-      readRequests: async (place) => triages.add(await readTriages(place, signal)),
+      readRequests: async (reading) => triages.add(triagesOf(reading)),
     } satisfies RunArea as RunArea,
   };
 }

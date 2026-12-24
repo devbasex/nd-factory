@@ -1,6 +1,6 @@
 import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { createRelayQueue } from "../../approval-triages.ts";
-import { type PlacedSettingPlan, readSettingPlanRequests, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
+import { type PlacedSettingPlan, settingPlanRequestsOf, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -26,6 +26,6 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   return {
     steps: { setting_plans: doSettingPlans },
     due: () => ({ settingPlansDue: plans.next() !== null }),
-    readRequests: async (place) => plans.add(await readSettingPlanRequests(place, signal)),
+    readRequests: async (reading) => plans.add(settingPlanRequestsOf(reading)),
   };
 }

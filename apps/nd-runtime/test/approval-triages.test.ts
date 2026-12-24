@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readTriages, relayOf, writeTriageOutcome } from "../src/approval-triages.ts";
+import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readRelay, relayOf, triagesOf, writeTriageOutcome } from "../src/approval-triages.ts";
 import { ndApprovalsCommand } from "../src/approvals-preview.ts";
 import type { CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
@@ -256,12 +256,27 @@ describe("nd ランタイムが返しを受け渡す", () => {
     return { place, calls };
   }
   const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
-  const line = (item: object, id = REQUEST_ID) => `${id}.request\t${JSON.stringify({ request_id: id, digest: DIGEST, ...item })}`;
+  const line = (item: object, id = REQUEST_ID) => `triages/${id}.request\t${JSON.stringify({ request_id: id, digest: DIGEST, ...item })}`;
 
   it("コンテナの結果の無い返しを読み、そのコンテナのものとして送る形にする。形の違う行と名前の合わない行は読まない", async () => {
-    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), line({ action: "nope" }, "01890a5d-ac96-474b-8cce-000000000002"), `${REQUEST_ID}.request\t{`, "壊れた行"].join("\n"));
-    expect(await readTriages(place)).toEqual([{ request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" }]);
-    expect(calls[0]?.args.at(-1)).toBe(`/nd-relay/${SESSION}/triages`);
+    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), line({ action: "nope" }, "01890a5d-ac96-474b-8cce-000000000002"), `triages/01890a5d-ac96-474b-8cce-000000000003.request\t{`, "壊れた行"].join("\n"));
+    expect(triagesOf(await readRelay(place))).toEqual([{ request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" }]);
+    expect(calls[0]?.args.at(-1)).toBe(`/nd-relay/${SESSION}`);
+  });
+
+  it("どの置き場の依頼と、待っている質問と承認の印も、1 回のコマンドで読む。ほかの置き場の依頼は返しにしない", async () => {
+    const other = "01890a5d-ac96-474b-8cce-000000000002";
+    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), `storage/${other}.request\t{"request_id":"${other}"}`, "mark\t123 45", ""].join("\n"));
+    const reading = await readRelay(place);
+    expect(calls).toHaveLength(1);
+    expect(reading.mark).toBe("123 45");
+    expect([...reading.requests.keys()]).toEqual(["triages", "storage"]);
+    expect(triagesOf(reading)).toHaveLength(1);
+  });
+
+  it("コンテナを読めなければ、依頼は無く、印は分からない", async () => {
+    const place: SessionPlace = { container_id: SESSION as SessionPlace["container_id"], run: () => async () => ({ code: 1, stdout: "mark\t1 2", stderr: "" }) };
+    expect(await readRelay(place)).toEqual({ container_id: SESSION, requests: new Map(), mark: null });
   });
 
   it("同じ返しを 2 回送らず、結果を書いた返しは読み直しても足さない", () => {

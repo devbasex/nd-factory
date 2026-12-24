@@ -8,7 +8,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, type RelayWait, relayAndWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, relayRequestsOf, type RelayWait, relayAndWait, writeRelayResult } from "./approval-triages.ts";
 import { cut } from "./approvals.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
@@ -710,9 +710,9 @@ export async function ndStorageCommand(args: readonly string[], io: Io, deps: Re
   return 0;
 }
 
-/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
-export async function readStorageAnswers(place: SessionPlace, signal?: AbortSignal): Promise<AnswerRequest[]> {
-  return await readRelayRequests(place, ANSWERS_DIR, answerRequest, signal);
+/** 読んだもののうち、まだ結果の無い返し */
+export function storageAnswersOf(reading: RelayReading): AnswerRequest[] {
+  return relayRequestsOf(reading, ANSWERS_DIR, answerRequest);
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */

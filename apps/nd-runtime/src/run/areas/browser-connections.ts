@@ -1,5 +1,5 @@
 import { browserConnectionsCreateResponse } from "@nd-factory/contracts/machine-endpoint";
-import { type BrowserConnectionAsk, type BrowserConnectionOutcome, readBrowserConnectionAsks, writeBrowserConnectionOutcome } from "../../nd-browser.ts";
+import { type BrowserConnectionAsk, type BrowserConnectionOutcome, browserConnectionAsksOf, writeBrowserConnectionOutcome } from "../../nd-browser.ts";
 import { createWithdrawableQueue } from "../../session-messages.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
@@ -39,6 +39,6 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   return {
     steps: { browser_connections: doBrowserConnections },
     due: () => ({ browserConnectionsDue: asks.next() !== null }),
-    readRequests: async (place) => asks.replace(place.container_id, await readBrowserConnectionAsks(place, signal)),
+    readRequests: async (reading) => asks.replace(reading.container_id, browserConnectionAsksOf(reading)),
   };
 }

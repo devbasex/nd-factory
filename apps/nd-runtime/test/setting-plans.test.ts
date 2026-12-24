@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { settingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRelayQueue } from "../src/approval-triages.ts";
+import { createRelayQueue, readRelay } from "../src/approval-triages.ts";
 import type { Io } from "../src/io.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { ndSettingsCommand, type PlacedSettingPlan, readSettingPlanRequests, writeSettingPlanResult } from "../src/setting-plans.ts";
+import { ndSettingsCommand, type PlacedSettingPlan, settingPlanRequestsOf, writeSettingPlanResult } from "../src/setting-plans.ts";
 
 // 会話から設定を変える `nd-settings`（#2078。docs/nd-factory/detail/api.md の「設定の案」）。共有の場所へ依頼を書き、nd ランタイムの結果を待つまで
 
@@ -149,12 +149,12 @@ describe("PC を追加する手順（nd-settings add-pc。#1600）", () => {
 describe("nd ランタイムが依頼を受け渡す", () => {
   it("コンテナの結果の無い依頼を読み、そのコンテナのものにする。形の違う依頼は読まない。結果は同じ置き場へ書き、同じ依頼を 2 回送らない", async () => {
     const other = "01890a5d-ac96-474b-8cce-000000000002";
-    const stdout = [`${REQUEST_ID}.request\t${JSON.stringify({ request_id: REQUEST_ID, changes: [CHANGE] })}`, `${other}.request\t${JSON.stringify({ request_id: other, changes: [{ kind: "team_delete" }] })}`].join("\n");
+    const stdout = [`setting-plans/${REQUEST_ID}.request\t${JSON.stringify({ request_id: REQUEST_ID, changes: [CHANGE] })}`, `setting-plans/${other}.request\t${JSON.stringify({ request_id: other, changes: [{ kind: "team_delete" }] })}`].join("\n");
     const calls: (readonly string[])[] = [];
     const place: SessionPlace = { container_id: SESSION as SessionPlace["container_id"], run: () => async (args) => (calls.push(args), { code: 0, stdout, stderr: "" }) };
-    const found = await readSettingPlanRequests(place);
+    const found = settingPlanRequestsOf(await readRelay(place));
     expect(found).toEqual([{ request_id: REQUEST_ID, changes: [CHANGE], container_id: SESSION }]);
-    expect(calls[0]?.at(-1)).toBe(`/nd-relay/${SESSION}/setting-plans`);
+    expect(calls[0]?.at(-1)).toBe(`/nd-relay/${SESSION}`);
 
     const queue = createRelayQueue<PlacedSettingPlan>();
     expect([queue.add(found), queue.add(found)]).toEqual([true, false]);

@@ -5,7 +5,7 @@ import { isMachineStopped, type StopMark } from "../pc-stops.ts";
 import type { PowerEvent } from "../power-watch.ts";
 import { containerImage } from "../session-containers.ts";
 import { createStorageCleaner } from "../storage-cleanup.ts";
-import { createJudgeRunner, createStorageActions, createStorageAsks, readStorageAnswers, writeStorageOutcome } from "../storage-asks.ts";
+import { createJudgeRunner, createStorageActions, createStorageAsks, storageAnswersOf, writeStorageOutcome } from "../storage-asks.ts";
 import { createStorageLogSender } from "../storage-log.ts";
 import { createStorageNotifier } from "../storage-notices.ts";
 import { createDockerHost, createReserveKeeper, createSessionResumes, type ReserveKeeper, type ReserveKeeperDeps } from "../storage-recovery.ts";
@@ -205,8 +205,8 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       unreported: () => goingOffline !== null,
       heard: (response) => resumes.settled(response.resumes_settled ?? []),
       // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
-      readRequests: async (place) => {
-        for (const answer of await readStorageAnswers(place, signal)) await writeStorageOutcome(place, answer.request_id, await storageAsks.receive(place.container_id, answer), signal);
+      readRequests: async (reading, place) => {
+        for (const answer of storageAnswersOf(reading)) await writeStorageOutcome(place, answer.request_id, await storageAsks.receive(place.container_id, answer), signal);
         return false;
       },
     } satisfies RunArea as RunArea,
