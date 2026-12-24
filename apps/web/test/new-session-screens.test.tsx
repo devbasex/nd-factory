@@ -412,10 +412,52 @@ describe("開始のページ", () => {
     expect(host.querySelector("[data-part=start]")?.getAttribute("data-situation")).toBe("openIssues");
     expect(host.textContent).toContain("未着手の Issue があります（2 件）");
     click(host.querySelector("[data-suggestion]"));
-    expect(onFill).toHaveBeenCalledWith("未着手の Issue を整理して、実行する順番の案を見せてください。確認後に開発を始めてください。");
+    expect(onFill).toHaveBeenCalledWith("自分が担当者の未着手の Issue を整理して、実行する順番の案を見せてください。確認後に開発を始めてください。");
     click(host.querySelector('[data-other="investigate"]'));
     expect(onFill).toHaveBeenLastCalledWith("次の不具合の原因を調査してください。");
     expect(call.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["issue_candidates.list"]);
+  });
+
+  describe("担当者で分けた Issue の数（#2235）", () => {
+    // 担当者の絞りごとの答え。1 件目の答えは次のページを持つ
+    const showBy = (issues: Record<string, number>, login: string | undefined) => {
+      const call = vi.fn(async (_name: string, [item]: { assignee?: string; cursor?: string }[]) => {
+        const n = issues[item?.assignee ?? "all"] ?? 0;
+        const items = Array.from({ length: item?.cursor === undefined ? Math.min(n, 100) : n - 100 }, () => ({}));
+        return { kind: "response", result: { ok: true, results: [{ ok: true, items, next_cursor: item?.cursor === undefined && n > 100 ? "next" : null }] } };
+      });
+      const onFill = vi.fn();
+      const facts = { ndf: true, branches: [], ...(login === undefined ? {} : { github_login: login }) };
+      const { host } = render(
+        <SessionFeedContext value={feedOf({ containers: [container(SELF, { repository_facts: facts })] as never })}>
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} onSend={vi.fn()} sending={false} />
+        </SessionFeedContext>,
+      );
+      return { host, onFill };
+    };
+
+    it("見出しは本人の担当の数にし、担当者のいない Issue の数と棚卸しの入口を別に出す。100 件を超えても数える", async () => {
+      const { host, onFill } = showBy({ "acme-dev": 2, "(none)": 130, all: 200 }, "acme-dev");
+      await settle();
+      expect(host.querySelector("h2")?.textContent).toBe("未着手の Issue があります（2 件）");
+      const note = host.querySelector('[data-part="unassigned"]');
+      expect(note?.textContent).toContain("130 件");
+      click(note?.querySelector("button") ?? null);
+      expect(onFill).toHaveBeenCalledWith(expect.stringContaining("担当者のいない Issue を棚卸しして"));
+    });
+
+    it("担当者のいない Issue が無ければ、その行を出さない", async () => {
+      const { host } = showBy({ "acme-dev": 2 }, "acme-dev");
+      await settle();
+      expect(host.querySelector('[data-part="unassigned"]')).toBeNull();
+    });
+
+    it("本人の名前を知らせない前の nd ランタイムでは、今までどおり全部を数える", async () => {
+      const { host } = showBy({ "acme-dev": 2, "(none)": 3, all: 7 }, undefined);
+      await settle();
+      expect(host.querySelector("h2")?.textContent).toBe("未着手の Issue があります（7 件）");
+      expect(host.querySelector('[data-part="unassigned"]')).toBeNull();
+    });
   });
 
   it("前のセッションから続けたセッションでは、続きから始める文を勧め、押すとフロントで組んだ文を入力欄へ渡すだけで送らない。前のセッションを再開する勧めは出さない（#1162）", async () => {

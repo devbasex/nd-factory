@@ -39,7 +39,8 @@
         "reviewsNone": "Reviews: none yet",
         "rest": "Show the rest",
         "clipped": "This is a partial excerpt. Open the link to see the rest",
-        "unavailable": "The content could not be loaded. Open the link to check it"
+        "unavailable": "The content could not be loaded. Open the link to check it",
+        "unavailableNoLink": "The content could not be loaded"
       },
       "decideBy": {
         "design": "Start implementing with this design?",

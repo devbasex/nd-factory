@@ -51,6 +51,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | チケットの管理先（`tracker`。種類と Redmine の URL。行と実行） | 項目のリポジトリの clone の `.ndf/project.json`（[チケットの管理先](#チケットの管理先)）。Redmine のときだけ付ける | 項目を付けない。前の nd ランタイムも送らない。フロントは GitHub とみなす |
 | 並び順を受ける印（`order`） | 名前が `supervisor` で読め、順番待ちの行があり、`ndf --version` が 12.4.31 以上のときだけ true | 項目を付けない。フロントは [並び順を変える](local-conversation.md#順番待ちの並び順を変える) 持ち手を出さない |
 | ほかのマシンが流している Issue の今の工程（`holder.step`。キューの 1 件） | `items[].holder.step`（`locked` の項目だけ）。ロックを持つマシンの名前と最後に進んだ時刻は、フロントに出さないので送らない | 項目を付けない。前のバージョンの NDF が掛けたロックでは工程が null。フロントは状態の語だけを出す |
+| 担当者のために計画から外れた Issue の数（`outside_assignee`） | `metrics.repos[].outside_why` の `no_assignee`（担当者がいない）と `other_assignee`（ほかの人の担当）の件数の合計。番号は送らない | 項目を付けない。どちらも 0 のときも付けない |
 | 確かめる元の Issue の番号の一覧（`verifies`。キューの 1 件） | `items[].verifies`（[確認の Issue](local-conversation.md#確認の-issue) だけ。確かめの Issue は順番待ち・流している間・待つステップのどれでも出る。版の確認の Issue は [NDF に求める口](runner.md#ndf-に求める口)）。1 以上の整数だけを、重ねず小さい順に 50 件まで写し、1 つも残らなければ付けない | 項目を付けない。NDF 12.4.33 までは出さず、フロントは普通の Issue と同じに出す |
 | スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で「開発」と「CI・マージ」を分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。フロントは今の工程と状態だけを出す |
@@ -88,7 +89,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 
 ### チケットの管理先
 
-リポジトリのチケットは、GitHub の Issue か Redmine にある（NDF の `.ndf/project.json` の `issues.primary`）。Redmine の番号を GitHub の Issue の番号として扱うと、同じ番号の無関係な題とリンクが出る。そのため、題と状態の読み先と、フロントのリンクの行き先を、リポジトリごとの管理先で決める。主リポジトリとサブリポジトリで管理先が違ってもよい。
+リポジトリのチケットは、GitHub の Issue か Redmine にある（NDF の `.ndf/project.json` の `issues.primary`）。Redmine の番号を GitHub の Issue の番号として扱うと、同じ番号の無関係な題とリンクが出る。そのため、題と状態の読み先と、フロントのリンクの行き先を、リポジトリごとの管理先で決める。主リポジトリとサブリポジトリで管理先が違ってもよい。取り次ぎの資料での扱いは [取り次ぎの資料の並び](decisions.md#取り次ぎの資料の並び) にある。
 
 - **nd ランタイムが、読み取りのたびに clone の `.ndf/project.json` をコンテナの中で読む**。`issues.primary` が `redmine` なら管理先を Redmine とし、`issues.redmine.url` を添えて送る。設定が無い・読めない・ほかの値なら、NDF と同じく GitHub とみなして項目を付けない。NDF 12.10.0 の `ndf supervisor --status` と `ndf run --status` は管理先を返さないので、設定から読む。コンテナの中でコマンドを打てなければ、GitHub と取り違えないよう、その回のキューを送らず、`tracker:<理由>` をログに残す
 - **URL は `https:` か `http:` で、資格情報・`?`・`#` を持たないものだけを送る**。無いか形が外れていれば null にし、フロントは番号をリンクにしない。URL はリポジトリに置かれ、公開してよいときだけ書く値なので、伏せない

@@ -478,6 +478,15 @@ async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName;
   return { command: before, read: await readNdf(exec, before, "--status") };
 }
 
+const outsideWhy = z.looseObject({ outside_why: z.looseObject({ no_assignee: z.array(z.unknown()).catch([]), other_assignee: z.array(z.unknown()).catch([]) }) });
+/** 担当者のために計画から外れた Issue の数。理由を分けて返さない前の NDF と、外れたものが無いときは付けない（#2235） */
+function outsideOf(repos: readonly unknown[]): Pick<SessionQueue, "outside_assignee"> {
+  const whys = repos.flatMap((raw) => outsideWhy.safeParse(raw).data?.outside_why ?? []);
+  const none = whys.reduce((sum, why) => sum + why.no_assignee.length, 0);
+  const others = whys.reduce((sum, why) => sum + why.other_assignee.length, 0);
+  return none + others === 0 ? {} : { outside_assignee: { none, others } };
+}
+
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
 function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: TalkFacts): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
@@ -490,6 +499,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     items: planned,
     ...withTalks(talksOf(metrics.talks, isJudgeTalk, talks)),
     ...(order ? { order: true as const } : {}),
+    ...outsideOf(metrics.repos ?? []),
   };
 }
 

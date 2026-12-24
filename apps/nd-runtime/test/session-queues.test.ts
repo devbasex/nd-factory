@@ -209,6 +209,18 @@ describe("readSessionQueue", () => {
     expect(queue).toMatchObject(expected);
   });
 
+  it.each([
+    ["リポジトリの分を足す", [{ repo: "/work/a", outside_why: { no_assignee: [1, 2], other_assignee: [3], scope: [4] } }, { repo: "/work/b", outside_why: { no_assignee: [5] } }], { none: 3, others: 1 }],
+    ["担当者のために外れたものが無い", [{ repo: "/work/a", outside_why: { scope: [4] } }], undefined],
+    ["理由を分けて返さない前の NDF", [{ repo: "/work/a", priority: 1, outside: 3 }], undefined],
+    ["作業場所を文字列で返す前の NDF", ["/work/a"], undefined],
+  ])("担当者のために計画から外れた Issue の数: %s（#2235）", async (_name, repos, expected) => {
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, metrics: { status_version: 1, state: "running", repos } }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.state).toBe("running");
+    expect(queue?.outside_assignee).toEqual(expected);
+  });
+
   // 現状固定（#1384 のリファクタリングの前に、項目・実行・工程の数の境目を readSessionQueue の入口から固定する）
   it("項目の並び順・実行の PR と費用と並び順・工程の秒と再試行の数は、下限より小さいか無ければ、決めた値にする", async () => {
     const item = (name: string, position: unknown) => ({ kind: "issue", name, repo: "/work/acme-app", result: "queued", reason: null, title: null, position });

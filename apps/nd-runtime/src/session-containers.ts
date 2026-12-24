@@ -8,7 +8,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
-import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
+import { commitSha, githubLogin, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import type { GateSession } from "./github-gate.ts";
 import { RELAY_ROOT } from "./collect.ts";
@@ -497,7 +497,8 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
   const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];
   if (ndf === undefined) return undefined;
   const branches = [...stdout.matchAll(/^branch: (.+)$/gm)].map((m) => String(m[1])).filter((name) => branchName.safeParse(name).success);
-  return { ndf: ndf === "yes", branches: branches.slice(0, REPOSITORY_BRANCHES_MAX) };
+  const login = githubLogin.safeParse(/^login: (.+)$/m.exec(stdout)?.[1]).data;
+  return { ndf: ndf === "yes", branches: branches.slice(0, REPOSITORY_BRANCHES_MAX), ...(login === undefined ? {} : { github_login: login }) };
 }
 
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;

@@ -47,6 +47,15 @@ const cardNames = (host: HTMLElement): (string | null)[][] => [...host.querySele
 /** カードごとの開閉 */
 const folds = (host: HTMLElement): [string | null, boolean][] => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")!.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
 
+describe("担当者のために計画から外れた Issue（#2235）", () => {
+  const noteOf = (queue: SessionQueue) => render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />).host.querySelector('[data-part="queue-outside-assignee"]')?.textContent;
+
+  it("NDF が知らせたときだけ、担当者のいないものとほかの人の担当の数を出す。計画に入る Issue が無くても出す", () => {
+    expect(noteOf(queueOf({ outside_assignee: { none: 3, others: 12 } }))).toMatch(/担当者なし 3 件.*ほかの人の担当 12 件/);
+    expect(noteOf(queueOf())).toBeUndefined();
+  });
+});
+
 describe("状態の種類ごとの表示", () => {
   const queue = queueOf({
     items: [

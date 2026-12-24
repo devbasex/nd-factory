@@ -20,14 +20,14 @@ const NOTHING = { asks: [], results: [], writes: [] };
 const post = (path: string, body: object = { title: "a", body: "b" }): GateCall => ({ method: "POST", host: "api.github.com", path, headers: { "content-type": "application/json", authorization: "token x", "x-http-method-override": "DELETE" }, body: Buffer.from(JSON.stringify(body)) });
 
 const setup = async (over: Partial<GithubGateDeps> & { onPost?: () => Response | Promise<Response>; onList?: (url: URL) => Response | Promise<Response> } = {}) => {
-  const calls: { method: string; path: string; headers: Headers }[] = [];
+  const calls: { method: string; path: string; headers: Headers; body: unknown }[] = [];
   let saved: readonly GithubWrite[] = [];
   let reads = 0;
   const clock = { ms: 0 };
   const github: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const { pathname } = url;
-    calls.push({ method: init?.method ?? "GET", path: pathname, headers: new Headers(init?.headers) });
+    calls.push({ method: init?.method ?? "GET", path: pathname, headers: new Headers(init?.headers), body: init?.body == null ? null : (JSON.parse(Buffer.from(init.body as Uint8Array).toString("utf8")) as unknown) });
     if (init?.method === "POST") return await (over.onPost?.() ?? new Response(JSON.stringify({ html_url: "https://github.com/acme/api/issues/9" }), { status: 201 }));
     if (over.onList !== undefined && pathname.startsWith("/repos/acme/oss-kit/")) return await over.onList(url);
     const found = REPOS[pathname];
@@ -54,6 +54,12 @@ describe("宛先と記録", () => {
     const next = at.gate.next()!;
     await at.gate.settle(next, { grants: [], publications: [] });
     expect([at.saved(), at.gate.next()]).toEqual([[], null]);
+  });
+
+  it("本人の名前を読めなければ、担当者を付けずに Issue を出す（#2235）", async () => {
+    const at = await setup();
+    await at.gate.settle(NOTHING, { grants: [], publications: [{ ...SEND, publication: { action: "issue", title: "a", body: "b" } }] });
+    expect(at.posts().map((call) => call.body)).toEqual([{ title: "a", body: "b" }]);
   });
 
   it("前に動いていたときの、送り終えていない記録を引き継ぐ", async () => {

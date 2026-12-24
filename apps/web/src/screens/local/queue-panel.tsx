@@ -770,6 +770,13 @@ export function QueuePanelBody({
       {t("local.queue.approvalsUnreadable")}
     </p>
   ) : null;
+  // 担当者のために計画から外れた Issue の数（#2235）。知らせない前の NDF では出さない
+  const outside = queue?.outside_assignee;
+  const outsideNote = outside === undefined ? null : (
+    <p className="nd-note" data-part="queue-outside-assignee">
+      {t("local.queue.outsideAssignee", { none: outside.none, others: outside.others })}
+    </p>
+  );
   if (!hasQueue(queue)) return unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
   const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
   const { slots } = view;
@@ -813,6 +820,7 @@ export function QueuePanelBody({
       </p>
       {unreadable}
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
+      {outsideNote}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
       {STAGE_CARDS.map((card) => {
