@@ -288,9 +288,9 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("アカウント欄は 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅では左ペインの下に置く（#995）", async () => {
+  it("アカウントのメニューは 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅ではアクティビティバーに置く（#995・#2221）", async () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
-    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-side") === null ? "other" : "side") : "header"));
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-activity-bar") === null ? "other" : "activity") : "header"));
     const narrow = await draw(ready);
     expect(placesOf(narrow.host)).toEqual(["header"]);
     narrow.done();
@@ -300,7 +300,7 @@ describe("App", () => {
     Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
     try {
       const wide = await draw(ready);
-      expect(placesOf(wide.host)).toEqual(["side"]);
+      expect(placesOf(wide.host)).toEqual(["activity"]);
       expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
       wide.done();
     } finally {
@@ -432,7 +432,7 @@ describe("useFrameData", () => {
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
-  it("ページを移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
+  it("ページを移ってもチームを読み直さずに残し、つながっていなくてもアカウントのメニューとチームの切り替えに出す", async () => {
     window.history.replaceState(null, "", "/");
     let online = true;
     const listeners = new Set<() => void>();
@@ -448,14 +448,14 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    // アカウント欄は所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    // アカウントのメニューは所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
     const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
     await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
-    // つながりが切れた後に、アカウント欄から別のページへ移る
+    // つながりが切れた後に、アカウントのメニューから別のページへ移る
     await act(async () => {
       online = false;
       for (const l of listeners) l();

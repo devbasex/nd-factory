@@ -7,7 +7,7 @@ import { showTheme, useShownTheme } from "../../ui/color-theme.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { announceWritten } from "../shared/stale-reads.ts";
 
-// 配色テーマの選び（docs/nd-factory/detail/web-ui.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウント欄の 2 か所に同じ欄を出し、
+// 配色テーマの選び（docs/nd-factory/detail/web-ui.md の「配色テーマ」）。設定の「アカウント」の「一般」とアカウントのメニューの 2 か所に同じ欄を出し、
 // どちらもアカウントの設定の同じ値（users.update の color_theme）を変える。選んだらすぐ出し、保存のボタンも確認も出さない（元に戻せる操作）。
 // 保存は、今のアカウントの設定と版を users.get で読み直してから users.update を直に送る。ほかの欄は読んだ値のまま送るので変わらない。
 // 端末の送る列（write.ts）に置かないのは、後の送信で断られたときに、どの選びが断られたかが分からず、前のテーマへ戻せないため。

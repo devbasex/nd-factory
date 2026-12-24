@@ -285,7 +285,7 @@ async function openWithSecrets(page: Page, registered = false): Promise<LocalWor
   return world;
 }
 
-// アカウント欄から、シークレットの項目を開いた形の設定へ直に移る
+// アカウントのメニューから、シークレットの項目を開いた形の設定へ直に移る
 async function openMySecrets(page: Page, user: ActionCounter): Promise<Locator> {
   const account = page.locator(".nd-account:visible");
   await user.press(account.getByRole("button").first());
@@ -293,7 +293,7 @@ async function openMySecrets(page: Page, user: ActionCounter): Promise<Locator> 
   return settingsItem(page, "secrets").locator('[data-part="secrets"]');
 }
 
-// アカウント欄の「通知」から、通知の項目を開いた設定へ直に移る
+// アカウントのメニューの「通知」から、通知の項目を開いた設定へ直に移る
 async function openMyNotifications(page: Page, user: ActionCounter): Promise<Locator> {
   await openDummy(page);
   const account = page.locator(".nd-account:visible");
@@ -376,7 +376,7 @@ async function openMachineItem(page: Page, user: ActionCounter, id: string): Pro
   return item;
 }
 
-// ndf 設定の作業（N1〜N3）は、本番の配信物と作り物のサーバーで、ホームからアカウント欄の「ndf設定」を開き、キーの一部で検索する。
+// ndf 設定の作業（N1〜N3）は、本番の配信物と作り物のサーバーで、ホームからアカウントのメニューの「ndf設定」を開き、キーの一部で検索する。
 // 1 件に絞れると、その行が開いて値の欄が出る
 async function searchNdfSetting(page: Page, user: ActionCounter, scope?: string): Promise<Locator> {
   const account = page.locator(".nd-account:visible");
@@ -441,7 +441,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(item).toContainText("使用するチームを保存しました");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   },
-  // 要対応があれば、アカウント欄の一番上の 1 件から、直す項目へ直に移る
+  // 要対応があれば、アカウントのメニューの一番上の 1 件から、直す項目へ直に移る
   "M4 nd ランタイムを更新する（自動の更新がオフ）": async (page, user) => {
     const world = newWorld();
     world.machine = { ...world.machine, runtime_outdated: true, runtime_update: { available_version: "0.2.0", supported: true, auto: false, state: null } };
@@ -503,7 +503,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toHaveCount(0);
     expect(sentItems(world, "secrets.delete")).toHaveLength(1);
   },
-  // アカウント欄の「通知」から直に開く。URL を写すのは Slack の側でしか発行できないので残る
+  // アカウントのメニューの「通知」から直に開く。URL を写すのは Slack の側でしか発行できないので残る
   "A4 Slack の通知先を追加する": async (page, user) => {
     const section = await openMyNotifications(page, user);
     // 見本の通知先は 2 つある
@@ -584,7 +584,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
   },
-  // チームのプロジェクトが 1 つなので、アカウント欄の「チーム」がそのプロジェクトの設定まで開く。登録の欄は A1 と同じ
+  // チームのプロジェクトが 1 つなので、アカウントのメニューの「チーム」がそのプロジェクトの設定まで開く。登録の欄は A1 と同じ
   "T5 プロジェクトのシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
     const account = page.locator(".nd-account:visible");
@@ -598,7 +598,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
   },
-  // チームのプロジェクトが 1 つなので、アカウント欄の「チーム」がそのプロジェクトの設定まで開く。選んだら足し、「追加」は押さない
+  // チームのプロジェクトが 1 つなので、アカウントのメニューの「チーム」がそのプロジェクトの設定まで開く。選んだら足し、「追加」は押さない
   "T4 プロジェクトにリポジトリを追加する": async (page, user) => {
     const world = await openWithSecrets(page);
     world.replies["repositories.add"] = { ok: true, item: { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a110", project_id: SECRETS_PROJECT } };

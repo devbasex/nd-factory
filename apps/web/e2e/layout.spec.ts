@@ -41,10 +41,10 @@ for (const [width, narrow] of [
   });
 }
 
-test("チームの切り替えとアカウント欄を開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
+test("チームの切り替えとアカウントのメニューを開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-  // 読み終えた印は、チームの切り替えではチームの名前、アカウント欄では「チーム」の行（#1558）
+  // 読み終えた印は、チームの切り替えではチームの名前、アカウントのメニューでは「チーム」の行（#1558）
   for (const [menu, loaded] of [
     [".nd-teams", "acme-lab"],
     [".nd-account", "チーム"],

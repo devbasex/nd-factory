@@ -293,6 +293,22 @@ test.describe("パネルを動かす", () => {
     await expect.poll(() => widthOf(page, "session")).toBe(200);
   });
 
+  test("低い窓で下の組の「⋯」を開くと、メニューは下端の状態の行の手前に出る（#2221）", async ({ page }) => {
+    await openConversation(page);
+    const content = group(page, "chat").locator(".dv-content-container");
+    const box = (await content.boundingBox())!;
+    await tab(page, "progress").dragTo(content, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+    await expect.poll(async () => (await group(page, "progress").boundingBox())!.y).toBeGreaterThan(box.y + 100);
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeLessThan(400);
+    await menuOf(page, "progress").click();
+    const menu = (await group(page, "progress").locator(".nd-layout-menu > .nd-menu-panel").boundingBox())!;
+    const bar = (await page.locator(".nd-bar").boundingBox())!;
+    expect(menu.y + menu.height).toBeGreaterThan(bar.y + 8);
+    const front = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest(".nd-layout-menu, .nd-bar")?.className, [menu.x + 16, bar.y + 4]);
+    expect(front).toContain("nd-layout-menu");
+  });
+
   test("最大化して戻す・閉じる・初めの配置に戻す", async ({ page }) => {
     await openConversation(page);
     await menuOf(page, "chat").click();

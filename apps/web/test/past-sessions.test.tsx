@@ -77,7 +77,7 @@ function Screens({ feed, device, client }: { feed: SessionFeed; device: ScreenDe
     <SessionFeedContext value={feed}>
       <SessionMarksContext value={marks}>
         <aside>
-          <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} account={null} />
+          <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />
         </aside>
         <main>
           <PastSessionsScreen client={client} io={IO} teamId={null} />

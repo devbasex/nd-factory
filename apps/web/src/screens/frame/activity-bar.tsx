@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useContext, useId, useRef, useState } from "react";
+import { type ComponentProps, type KeyboardEvent, type ReactNode, useContext, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, shownSideKind, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
@@ -10,11 +10,14 @@ import type { SidePane } from "./side-pane.ts";
 
 export type ActivityBarProps = Pick<NewSessionDialogProps, "feed" | "teamId" | "owned"> & {
   side: Pick<SidePane, "open" | "kind" | "toggle" | "show">;
-  // 設定のパネルを開くか、開いていればそのタブへ移る
-  onSettings: () => void;
+  // 下端に置く人のマーク（アカウントのメニュー）。渡した属性をボタンに付ける
+  account: (stop: BarStop) => ReactNode;
 };
 
-type Item = SideKindId | "new" | "settings";
+type Item = SideKindId | "new" | "account";
+
+/** 列の中のボタンに付ける属性。タブキーで止まるのを 1 つだけにする */
+export type BarStop = Pick<ComponentProps<"button">, "tabIndex" | "onFocus"> & { "data-activity-item": Item };
 
 // 上下の矢印・Home・End で移る先の番号。ほかのキーなら undefined
 const nextIndex = (key: string, now: number, count: number): number | undefined => ({ ArrowUp: (now + count - 1) % count, ArrowDown: (now + 1) % count, Home: 0, End: count - 1 })[key];
@@ -23,7 +26,7 @@ const nextIndex = (key: string, now: number, count: number): number | undefined 
  * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。左ペインを横に並べる幅だけで、左端に固定して出す。
  * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。別の組へ動かした中身は、その組のタブへ移る。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
  */
-export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProps) {
+export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) {
   const { t } = useI18n();
   const dock = useContext(PanelDockContext);
   // サイドバーに出している中身。すべて別の組へ動かしていれば null
@@ -56,13 +59,17 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
-    const next = nextIndex(event.key, items.indexOf(document.activeElement as HTMLElement), items.length);
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-activity-item]")];
+    const now = items.indexOf(event.target as HTMLElement);
+    // 開いたメニューの中で押したキーは、その中に任せる
+    if (now < 0) return;
+    const next = nextIndex(event.key, now, items.length);
     if (next === undefined) return;
     event.preventDefault();
     items[next]!.focus();
   };
-  const itemProps = (id: Item, name: string) => ({ type: "button", "aria-label": name, title: name, tabIndex: stop === id ? 0 : -1, onFocus: () => setStop(id), "data-activity-item": id }) as const;
+  const stopProps = (id: Item): BarStop => ({ tabIndex: stop === id ? 0 : -1, onFocus: () => setStop(id), "data-activity-item": id });
+  const itemProps = (id: Item, name: string) => ({ ...stopProps(id), type: "button", "aria-label": name, title: name }) as const;
   return (
     <div className="nd-activity-bar">
       <div ref={bar} role="toolbar" aria-orientation="vertical" aria-label={t("frame.activity.label")} onKeyDown={onKeyDown}>
@@ -103,13 +110,7 @@ export function ActivityBar({ side, onSettings, ...newSession }: ActivityBarProp
             <path d="M12 5v14M5 12h14" />
           </Icon>
         </button>
-        <button {...itemProps("settings", t("settings.title"))} onClick={onSettings}>
-          <Icon>
-            <circle cx="12" cy="12" r="3" />
-            <circle cx="12" cy="12" r="6.5" />
-            <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" />
-          </Icon>
-        </button>
+        {account(stopProps("account"))}
       </div>
       <NewSessionDialog open={creating} onClose={() => setCreating(false)} {...newSession} />
     </div>

@@ -48,7 +48,7 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
 // 開いていない区分の項目。項目の行を持たない区分（ndf設定・SaaS 管理）は、区分の名前だけで探す
 const ITEMS_OF: Readonly<Record<SettingsTab, readonly { id: string; title: MessageKey }[]>> = { me: ME_ITEMS, machines: MACHINE_ITEMS, team: TEAM_ITEMS, ndf: [], saas: [] };
 
-/** 要対応の項目を開く URL。アカウント欄の一番上の 1 件も使う */
+/** 要対応の項目を開く URL。アカウントのメニューの一番上の 1 件も使う */
 export function attentionPath(a: Attention, teamId: string | null): string {
   const query = new URLSearchParams({ item: a.item, ...(a.machineId === undefined ? {} : { machine: a.machineId }) });
   const base = a.tab === "me" ? routePath("R14") : a.tab === "machines" ? routePath("R19") : teamId === null ? routePath("R14") : generatePath(routePath("R9"), { teamId });

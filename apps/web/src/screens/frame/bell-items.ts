@@ -106,8 +106,8 @@ const live = (rows: readonly ListedSession[]): readonly ListedSession[] => rows.
 /** 「承認待ち・問い合わせ」で、その行を選んで開く URL */
 export const waitingPath = (key?: string): string => (key === undefined ? routePath("R16") : `${routePath("R16")}?${new URLSearchParams({ item: key })}`);
 
-/** ベルとアクティビティバーのアイコンに重ねる件数。0 件と、読めていない間（null）は出さない */
-export const badgeCount = (items: readonly BellItem[] | null): string | null => (items === null || items.length === 0 ? null : items.length > 99 ? "99+" : String(items.length));
+/** ベル・アクティビティバーのアイコン・人のマークに重ねる件数。0 件と、読めていない間（null）は出さない */
+export const badgeCount = (items: readonly unknown[] | null): string | null => (items === null || items.length === 0 ? null : items.length > 99 ? "99+" : String(items.length));
 
 /** 承認と `ndf ask` の質問の行の鍵 */
 export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;

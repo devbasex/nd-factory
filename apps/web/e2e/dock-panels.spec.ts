@@ -288,8 +288,9 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await open(page, `${FIRST}${detail}`);
     await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
     const openSettings = async () => {
-      // サイドバーが承認待ちの一覧の間も押せる、アクティビティバーの歯車から開く
-      await page.locator('[data-activity-item="settings"]').click();
+      // サイドバーが承認待ちの一覧の間も押せる、アクティビティバーの人のマークから開く
+      await page.locator('[data-activity-item="account"]').click();
+      await page.locator('.nd-account a[href="/me"]').click();
       await expect(page).toHaveURL("/me");
       await expect(host(page, "settings").locator(".nd-settings")).toBeVisible();
     };

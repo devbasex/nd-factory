@@ -62,9 +62,14 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
   expect(await fits(page)).toBe(true);
 
-  // アカウント欄から設定を開く。スマートフォンの幅では、会話のページのままヘッダーのマークから開く（#995）
+  // アカウントのメニューから設定を開く。スマートフォンの幅では、会話のページのままヘッダーの人のマークから開く（#995）
   await page.locator(".nd-skip").focus();
-  await tabTo(page, account(page).locator("> button"));
+  if (widthOf(page) >= 640) {
+    // アクティビティバーはタブキーで 1 つにだけ止まり、列の中は矢印と End で移る
+    await tabTo(page, page.locator('.nd-activity-bar [tabindex="0"]'));
+    await page.keyboard.press("End");
+    await expect(account(page).locator("> button")).toBeFocused();
+  } else await tabTo(page, account(page).locator("> button"));
   await page.keyboard.press("Enter");
   await tabTo(page, account(page).getByRole("link", { name: /^設定/ }));
   await page.keyboard.press("Enter");
@@ -152,7 +157,7 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
   for (const path of paths) {
     await page.goto(`${DUMMY}${path}`);
     await expect(page.locator("main h1")).toBeVisible();
-    // 入口はヘッダーの 1 か所だけで、一覧の末尾の名前の欄は出さない
+    // 入口はヘッダーの 1 か所だけで、一覧の末尾には出さない
     await expect(account(page)).toHaveCount(1);
     const mark = page.locator('.nd-header > .nd-account > button[data-nav="account"]');
     await expect(mark, path).toBeVisible();
@@ -168,7 +173,7 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
   }
 });
 
-test("アカウント欄の「シークレット」と「通知」は、設定をその項目を開いた形で、1 回で出す（#1541）", async ({ page }) => {
+test("アカウントのメニューの「シークレット」と「通知」は、設定をその項目を開いた形で、1 回で出す（#1541）", async ({ page }) => {
   for (const [name, item] of [["シークレット", "secrets"], ["通知", "notifications"]] as const) {
     await page.goto(`${DUMMY}/`);
     await expect(page.locator("main h1")).toBeVisible();
@@ -203,7 +208,7 @@ const openAccount = async (page: Page): Promise<Locator> => {
   return menu.locator(".nd-menu-panel");
 };
 
-test("アカウント欄は、チームが 1 つでも 20 でも、行の数と「設定」の位置が同じで、所属チームとプロジェクトを並べない（#1558）", async ({ browser }, testInfo) => {
+test("アカウントのメニューは、チームが 1 つでも 20 でも、行の数と「設定」の位置が同じで、所属チームとプロジェクトを並べない（#1558）", async ({ browser }, testInfo) => {
   const shapes = [];
   for (const count of [1, 20]) {
     const context = await browser.newContext(testInfo.project.use);
@@ -246,7 +251,7 @@ test("「チーム」は、ヘッダーで選んだチームの設定を「プ�
   }
 });
 
-test("プロジェクトが 2 つ以上なら、アカウント欄 → 「チーム」 → プロジェクトの 3 回で、そのプロジェクトの設定を開く（#1558）", async ({ page }) => {
+test("プロジェクトが 2 つ以上なら、アカウントのメニュー → 「チーム」 → プロジェクトの 3 回で、そのプロジェクトの設定を開く（#1558）", async ({ page }) => {
   const team = teamRow(1);
   const projects = [1, 2].map((n) => projectRow(team, n));
   await signInWith(page, [team], projects, "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1");
