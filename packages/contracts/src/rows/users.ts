@@ -204,7 +204,8 @@ export const allowedDomainKey = (row: AllowedDomainRow): RowKey => ({ pk: `USER#
 
 // 手元の Chrome の OS。操作の対象は macOS と Windows で、linux は開発用のコンテナと e2e の Chrome
 export const localBrowserOs = z.enum(["macos", "windows", "linux"]);
-export const localBrowserName = z.string().trim().min(1).max(64);
+export const LOCAL_BROWSER_NAME_MAX = 64;
+export const localBrowserName = z.string().trim().min(1).max(LOCAL_BROWSER_NAME_MAX);
 // 許したオリジン。URL が解釈した後の形（小文字・既定のポートを書かない）だけを受け、同じオリジンを 2 通りに書かせない
 const browserOrigin = z
   .string()

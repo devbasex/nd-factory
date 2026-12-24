@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -115,7 +116,8 @@ function SearchDialog({ feed, teamId, owned, sideOpen, layout, onPick, onClose }
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 
-  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, sideOpen, search, layout }, i18n), [feed, teamId, owned, sideOpen, search, layout, i18n]);
+  const flags = useContext(FeatureFlagsContext);
+  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, flags, sideOpen, search, layout }, i18n), [feed, teamId, owned, flags, sideOpen, search, layout, i18n]);
   const { groups, total, truncated } = useMemo(() => findCandidates(candidates, query), [candidates, query]);
   const items = groups.flatMap((group) => group.items);
   const at = Math.max(0, items.findIndex((item) => item.id === picked));

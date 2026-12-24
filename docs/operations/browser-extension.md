@@ -1,0 +1,22 @@
+# 手元の Chrome の拡張機能を入れる
+
+[手元の Chrome](../nd-factory/local-browser.md) の拡張機能「nd-factory Chrome 接続」を、PC の Chrome に入れて登録する手順である。Chrome ウェブストアで配るまでは、このリポジトリから作ってフォルダのまま読み込む。登録はできるが、つなぐ処理はまだ無い。
+
+## 前提
+
+- Chrome 128 以降
+- git と、`.node-version` の版の Node.js
+- フィーチャートグル `local_browser` が On（SaaS オーナーが [SaaS 管理ページ](../nd-factory/detail/saas-admin.md) で切り替える）。Off の間は、設定に「PC の Chrome」が出ない
+
+## 入れて登録する
+
+1. PC でリポジトリを取得し、根で `npm ci` と `npm run build -w apps/browser-extension` を打つ
+2. Chrome で `chrome://extensions` を開き、「デベロッパー モード」をオンにする
+3. 「パッケージ化されていない拡張機能を読み込む」を押し、`apps/browser-extension/dist` を選ぶ
+4. nd-factory の設定の「アカウント」の「PC の Chrome」を開き、拡張機能のアイコンから「この nd-factory を使う」を選ぶ。Chrome の許可の窓で許す
+5. 「この Chrome を登録」を押す。一覧に「この Chrome」の印の付いた行が出れば済み
+
+## 更新する・外す
+
+- 更新: `git pull` の後に 1 のコマンドをもう一度打ち、`chrome://extensions` の拡張機能の「更新」を押す。鍵は変わらないので、登録し直さなくてよい
+- 外す: 設定の「PC の Chrome」で削除し、`chrome://extensions` で拡張機能を削除する。入れ直すと鍵が替わるので、もう一度登録する

@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useId, useState } from "react";
 import { generatePath, Link, useSearchParams } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -8,7 +9,7 @@ import { Button } from "../../ui/button.tsx";
 import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
 import { SaasAdminContext } from "../admin/saas-admin.ts";
 import { includesWords } from "../frame/search-candidates.ts";
-import { itemServed } from "./served-items.ts";
+import { itemOn, itemServed } from "./served-items.ts";
 import { MACHINE_ITEMS, ME_ITEMS, TEAM_ITEMS } from "./settings-index.ts";
 
 // 設定の区分（アカウント・自分のマシン・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-settings.md の「設定」）。
@@ -72,7 +73,9 @@ export type SettingsFrameProps = {
 
 export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all, children }: SettingsFrameProps) {
   const { t } = useI18n();
-  const items = all.filter((item) => itemServed(item.id));
+  const flags = useContext(FeatureFlagsContext);
+  // 隠した項目は描かないので、中身の読み出しも送らない
+  const items = all.filter(({ id }) => itemServed(id) && itemOn(id, flags));
   const place = useContext(SettingsPlaceContext);
   const { attention } = place;
   const teamId = shown ?? place.teamId;
@@ -110,7 +113,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
     : tabs.flatMap(({ tab: target, key }) => {
         const to = paths[target];
         if (to === null) return [];
-        const listed = target === tab ? items.map(({ id, title, value }) => ({ id, title, text: typeof value === "string" ? value : "" })) : ITEMS_OF[target].map((item) => ({ ...item, text: "" }));
+        const listed = target === tab ? items.map(({ id, title, value }) => ({ id, title, text: typeof value === "string" ? value : "" })) : ITEMS_OF[target].filter(({ id }) => itemOn(id, flags)).map((item) => ({ ...item, text: "" }));
         // 開いている区分では、選んでいるマシンを替えない
         const kept: Record<string, string> = target === tab && machine !== null ? { machine } : {};
         return [
