@@ -36,6 +36,7 @@
       "reset": "Reset to the initial layout",
       "resize": "Panel border",
       "waiting": "Inquiries",
+      "editorOf": "Editor: {{name}}",
       "workspace": "Workspace",
       "search": "Search",
       "progress": {

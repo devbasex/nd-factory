@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BY_FOCUS, type DockPlaces, NO_PLACES, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
+import type { DockPanelId } from "../src/ui/panels.ts";
+import { BY_FOCUS, dockPlace, type DockPlaces, NO_PLACES, openDocks, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）
 const A = "/m/mch_1/c/dev-0/sessions/organizer-1";
@@ -9,7 +10,10 @@ const at = (path: string, state: unknown = null) => {
   return { pathname, search: search === undefined ? "" : `?${search}`, state, key: path };
 };
 const visit = (...paths: string[]): DockPlaces => paths.reduce((places, path) => placeAt(places, at(path)), NO_PLACES);
-const shown = (places: DockPlaces, kind: "progress" | "waiting" | "editor") => (places[kind] === null ? null : `${places[kind].pathname}${places[kind].search}`);
+const shown = (places: DockPlaces, id: DockPanelId) => {
+  const place = dockPlace(places, id);
+  return place === null ? null : `${place.pathname}${place.search}`;
+};
 
 describe("URL が指すパネル", () => {
   it.each([
@@ -20,7 +24,7 @@ describe("URL が指すパネル", () => {
     [`${A}?panel=verification&id=v1`, "waiting"],
     ["/approvals", null],
     ["/approvals?item=approval%3Aa1", "waiting"],
-    [`${A}?panel=editor&path=README.md`, "editor"],
+    [`${A}?panel=editor&path=README.md`, "editor:dev-0"],
     [A, null],
     ["/settings", null],
   ] as const)("%s は %s", (path, kind) => {
@@ -99,6 +103,30 @@ describe("承認待ちの一覧の URL", () => {
     expect(visit(item).url).toBe("waiting");
     const places = visit(A, item, "/approvals");
     expect([places.talk, places.url, shown(places, "waiting")]).toEqual([A, null, item]);
+  });
+});
+
+describe("エディターの場所", () => {
+  const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
+
+  it("セッションのコンテナごとに 1 つ開き、別のセッションの会話かエディターを開いても、前のエディターは開いた会話のまま残る", () => {
+    const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor&wide=1`);
+    expect(places.url).toBe("editor:dev-1");
+    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([
+      ["editor:dev-0", `${A}?panel=editor`],
+      ["editor:dev-1", `${C}?panel=editor&wide=1`],
+    ]);
+  });
+
+  it("別の PC へ移したセッションのエディターは、元の PC の会話から開いたものと入れ替わり、2 つにならない", () => {
+    const moved = `${A.replace("mch_1", "mch_2")}?panel=editor`;
+    const places = visit(`${A}?panel=editor`, moved);
+    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([["editor:dev-0", moved]]);
+  });
+
+  it("会話を閉じると、その会話のエディターだけを閉じる", () => {
+    const places = withoutSession(visit(`${A}?panel=editor`, `${C}?panel=editor`), A, C);
+    expect(openDocks(places).map(({ id }) => id)).toEqual(["editor:dev-1"]);
   });
 });
 
