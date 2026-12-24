@@ -18,7 +18,8 @@ describe("URL が指すパネル", () => {
     [`${A}?panel=approval&id=acme-app/1`, "waiting"],
     [`${A}?panel=question&id=q1`, "waiting"],
     [`${A}?panel=verification&id=v1`, "waiting"],
-    ["/approvals", "waiting"],
+    ["/approvals", null],
+    ["/approvals?item=approval%3Aa1", "waiting"],
     [`${A}?panel=editor&path=README.md`, "editor"],
     [A, null],
     ["/settings", null],
@@ -90,6 +91,17 @@ describe("進捗の「合わせる」と「固定」", () => {
   });
 });
 
+describe("承認待ちの一覧の URL", () => {
+  it("行の指定が無ければ問い合わせのパネルを開かず、行を指すと開く。開いている材料と会話はそのまま残す", () => {
+    expect(visit("/approvals")).toMatchObject({ url: null, waiting: null });
+    expect(visit("/approvals?connection=pending")).toMatchObject({ url: null, waiting: null });
+    const item = "/approvals?item=approval%3Aa1";
+    expect(visit(item).url).toBe("waiting");
+    const places = visit(A, item, "/approvals");
+    expect([places.talk, places.url, shown(places, "waiting")]).toEqual([A, null, item]);
+  });
+});
+
 describe("会話を閉じた後の場所", () => {
   it("閉じた会話に固定した進捗は、固定を外して残った会話に合わせる", () => {
     const places = withoutSession({ ...visit(`${A}?panel=queue`), pinned: true }, A, B);
@@ -104,24 +116,24 @@ describe("会話を閉じた後の場所", () => {
 });
 
 describe("覚えた配置を開き直す", () => {
-  it("固定したセッションの進捗と問い合わせを開き直し、URL が指すものを先にする", () => {
-    const kept = { progress: true, pin: A, waiting: true, talk: B };
+  it("固定したセッションの進捗を開き直し、URL が指すものを先にする。問い合わせは、行を選んでいないので開かない", () => {
+    const kept = { progress: true, pin: A, talk: B };
     const places = restored(NO_PLACES, kept);
-    expect([places.talk, places.pinned, shown(places, "progress"), shown(places, "waiting")]).toEqual([B, true, `${A}?panel=queue`, "/approvals"]);
+    expect([places.talk, places.pinned, shown(places, "progress"), places.waiting]).toEqual([B, true, `${A}?panel=queue`, null]);
     const opened = restored(visit(`${B}?panel=queue`), kept);
     expect([opened.pinned, shown(opened, "progress")]).toEqual([false, `${B}?panel=queue`]);
   });
 
   it("前の形から引き継いだ進捗は、覚えた配置に依らず、固定しているかを前の形のままにする", () => {
     const now = visit(`${A}?panel=queue`);
-    const kept = { progress: true, waiting: false, talk: A };
+    const kept = { progress: true, talk: A };
     expect(restored({ ...now, pinned: true }, { ...kept, pin: null }, { focus: null }).pinned).toBe(true);
     expect(restored(now, { ...kept, pin: A }, { focus: null }).pinned).toBe(false);
   });
 
   it("前の形から引き継いだパネルは、フォーカスのあったものだけがフォーカスを受ける", () => {
     const now = visit(`${A}?panel=queue`, `${A}?panel=approval&id=acme-app/1`);
-    const kept = { progress: true, pin: null, waiting: true, talk: A };
+    const kept = { progress: true, pin: null, talk: A };
     const stays = (focus: "progress" | "waiting" | null) => {
       const { progress, waiting } = restored(now, kept, { focus });
       return [progress, waiting].map((place) => (place?.state as { stay?: boolean }).stay);

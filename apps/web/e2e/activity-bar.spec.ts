@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { openChat } from "./support/mobile-screens.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { paneled } from "./support/panel.ts";
@@ -42,7 +42,8 @@ async function openWith(page: Page, asking: boolean): Promise<void> {
   pushLines(world, [humanLine(1)]);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
-  await signIn(page, "/approvals");
+  // チームが無いと「/」はチームを作るダイアログを出すので、会話の URL で開く
+  await signIn(page, urlOf());
   // 件数が決まるまで（読み終わるまで）待つ
   await expect(page.locator('.nd-header [data-nav="waiting"]')).toHaveAccessibleDescription(asking ? /1 件/ : /0 件/);
 }

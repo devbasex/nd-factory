@@ -42,7 +42,7 @@ export type StorageDeps = {
 export function createStorage({ deps, dir, io, log, logger, machineId, now, signal, sleep, waker }: RunBase, { rawDocker, docker, sessions, reserve, lastHeartbeatAtMs, sendToOrganizer, onInterrupted }: StorageDeps) {
   const sessionContainers = sessions.manager;
   /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: rawDocker, ...(deps.settingsCat === undefined ? {} : { cat: deps.settingsCat }), now, logger, offline: () => { const at = lastHeartbeatAtMs(); return at === null || now() - at > OFFLINE_AFTER_MS; } });
+  const storage = createStorageMonitor({ dir, io, docker: rawDocker, ...(deps.storagePs === undefined ? {} : { ps: deps.storagePs }), now, logger, offline: () => { const at = lastHeartbeatAtMs(); return at === null || now() - at > OFFLINE_AFTER_MS; } });
   /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
   const storageLog = createStorageLogSender({ dir, now });
   /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
@@ -120,7 +120,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     await storage.tick();
     // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
     const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
-    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, dockerSettingsBlocked: storage.dockerSettingsBlocked(), report: storage.report() });
+    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, dockerSettingsBlocked: false, report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
     if (key === hostDiskDelivered) return;
@@ -173,11 +173,11 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     /** 会話の一覧と一緒に、毎回のハートビートに載せる欄。一時停止の間も載せる（disk-space.md の「サービスの側」） */
     report: (): Partial<HeartbeatRequest> => {
       const storageReport = storage.report();
-      const settingsBlocked = storage.dockerSettingsBlocked();
       return {
         ...(storageReport === null ? {} : { storage: storageReport }),
         ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
-        ...(settingsBlocked === null ? {} : { docker_settings_blocked: settingsBlocked }),
+        // この版は許可を求めない（#1965）。載せないとサーバーが前の値を保つので、前の版が知らせた待ちを偽で消す
+        docker_settings_blocked: false,
       };
     },
     /** スリープ・シャットダウンの見張りを始める。受けたら、理由を載せたハートビートをすぐ送り、送り終えるまで待つ */
@@ -198,7 +198,6 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     watchesPower: (): boolean => stopPowerWatch !== null,
     close: (): void => {
       stopPowerWatch?.();
-      storage.close();
       releaseOffline();
     },
     area: {

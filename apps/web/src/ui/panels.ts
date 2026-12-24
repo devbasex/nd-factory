@@ -95,6 +95,9 @@ export type DockKind = (typeof DOCK_KINDS)[number];
 /** パネルをこれより狭くしない幅（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話とページもほかのパネルの下限にする */
 export const minWidthOf = (kind: PanelKindId, form: LayoutForm): number => (form === "tablet" ? Math.min(PANEL_KINDS[kind].minWidth, PANEL_WIDTH.min) : PANEL_KINDS[kind].minWidth);
 
+/** サイドバーを横に並べる幅（ui.css の 640 px の区切りと同じ） */
+export const PANED_MEDIA = "(min-width: 640px)";
+
 /** パネルの配置で描く幅（ui.css の 640 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
 export const PANELS_MEDIA = "(min-width: 640px)";
 

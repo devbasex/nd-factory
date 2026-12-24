@@ -76,7 +76,7 @@
       },
       "detail": {
         "back": "Back to the list",
-        "resize": "Right panel width",
+        "choose": "Choose an item to answer or handle from the list in the sidebar",
         "gone": "This is no longer waiting",
         "conversation": "Open the conversation",
         "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",

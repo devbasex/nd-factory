@@ -9,6 +9,7 @@ import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { changesOf, MACHINE as NDF_MACHINE, PROJECT as NDF_PROJECT, SES as NDF_SESSION, serveNdfSettings, TURNS } from "./support/ndf-settings-world.ts";
 import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
+import { waitingList } from "./support/panel.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりのページから終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
@@ -32,7 +33,7 @@ const QUEUE_SNAPSHOTS = ["places", "approvals-list", "notices"];
 
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const queueRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`).getByRole("link");
+const queueRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`).getByRole("link");
 // 一覧で答えると、次の行へ進んで回答済みの知らせが出る。承認の詳細（R6）では、その場に答えが出る
 const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
 
@@ -45,7 +46,7 @@ async function begin(page: Page, end: Locator, after?: () => Promise<void>): Pro
   return { ...counter, setting, startedAt: performance.now(), ...(after === undefined ? {} : { after }) };
 }
 
-// 「承認待ち・問い合わせ」（R16）の行を押して、同じページの右（狭い幅では入れ替わり）に資料を開き、「承認」の 1 手で確定する
+// 「承認待ち・問い合わせ」（R16）の行を押して、会話の右（640 px 未満では一覧と入れ替わり）に資料を開き、「承認」の 1 手で確定する
 async function approveFromQueue(page: Page, run: Run): Promise<Run> {
   await run.tap(queueRow(page, APPROVAL));
   await run.tap(button(page, "承認"));
@@ -148,7 +149,7 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await expect.poll(() => snapshotKinds(page)).toContain("approval");
     const run = await begin(page, main(page).locator("[data-material]"));
     await run.open(`${QUEUE}?connection=offline`);
-    await expect(main(page).locator('[data-row]').first()).toBeVisible();
+    await expect(waitingList(page).locator('[data-row]').first()).toBeVisible();
     await run.tap(queueRow(page, APPROVAL));
     return run;
   },
@@ -190,7 +191,7 @@ for (const scene of BUDGET_SCENES) {
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
   // 640 px 以上のベルは URL を変えずにサイドバーへ一覧を出すので、その行から開く材料を終わりにする。640 px 未満は、ベルで開く一覧のページを終わりにする。
-  // 1024 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
+  // 640 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
   const paned = page.viewportSize()!.width >= 640;
   const end = page.locator("#main").locator(paned ? "[data-material]" : '[data-section="others"]');
   const counter = countActions(page, end);

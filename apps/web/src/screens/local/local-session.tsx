@@ -1320,16 +1320,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 onClose={() => dock.close(id)}
                 wide={kind === "editor" && isWide(place.search)}
                 heading={id === "progress" ? <ProgressPin name={tab?.name ?? t("local.session.flow")} /> : null}
-                actions={
-                  // 会話の横に並べない幅では「広げる」を出さないので（ui.css）、空の見出しも出さない
-                  id === "editor" ? (
-                    stacked ? null : editorWide(isWide(place.search))
-                  ) : id === "waiting" ? (
-                    <Link className="nd-link-block" to={waitingPath()} data-part="waiting-list">
-                      {t("screens.approvals.detail.back")}
-                    </Link>
-                  ) : null
-                }
+                // 会話の横に並べない幅では「広げる」を出さないので（ui.css）、空の見出しも出さない
+                actions={id === "editor" && !stacked ? editorWide(isWide(place.search)) : null}
               >
                 {panelBody(kind, place.search)}
               </SidePanel>

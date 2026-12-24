@@ -295,7 +295,6 @@ function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<Progre
               ))}
             </div>
             <p className="nd-note">{t(OS_HINT[os])}</p>
-            {os === "macos" ? <p className="nd-note">{t("screens.me.setup.macosPermission")}</p> : null}
             <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
             <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
             <p className="nd-note">{t("screens.me.setup.expires")}</p>

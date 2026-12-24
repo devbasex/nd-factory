@@ -14,7 +14,7 @@ const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 const QUEUE = "/approvals";
 const DETAIL = `/p/${PROJECT}/approvals/${APPROVAL}`;
-const ROW = "main [data-section] [data-row]";
+const ROW = ":is(main, .nd-side-approvals) [data-section] [data-row]";
 const MATERIAL = "main [data-material]";
 // 往復 1 回と、応答を待つ間
 const DELAY_MS = NETWORK_4G.latencyMs * 2;
@@ -86,7 +86,7 @@ test("呼びすぎ（429）を受けた読み出しは、別のオリジンの A
   });
   await signInSaved(page, QUEUE);
   // ヘッダーを読めなければ 60 秒待つので、この時間では出ない
-  await expect(page.locator(`main a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator(`:is(main, .nd-side-approvals) a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
   expect(passed[0]! - asked[0]!).toBeGreaterThanOrEqual(1_900);
 });
 

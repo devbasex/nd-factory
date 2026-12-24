@@ -26,3 +26,9 @@ export async function closePanel(page: Page): Promise<void> {
   if (paneled(page.viewportSize()!)) await page.locator('.nd-panels .dv-active-tab :is([data-layout-tab="progress"], [data-layout-tab="waiting"], [data-layout-tab="editor"]) .dv-default-tab-action').click();
   else await page.locator(".nd-panel-head").getByRole("button", { name: "閉じる" }).click();
 }
+
+/** 承認待ちの一覧の入れ物。サイドバーを横に並べる幅（640 px 以上）ではサイドバーか動かした先のパネル、狭い幅ではページ */
+export const waitingList = (page: Page) => page.locator(page.viewportSize()!.width >= 640 ? ".nd-side-approvals" : "main");
+
+/** 承認待ちの一覧の、自分の回答を待つ行。押すと、材料は main に出る */
+export const waitingRows = (page: Page) => waitingList(page).locator('[data-section="waiting"] [data-row]');

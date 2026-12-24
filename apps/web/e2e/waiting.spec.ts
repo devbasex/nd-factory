@@ -7,6 +7,7 @@ import { hiddenFocus, overflowingLabels, smallTargets } from "./support/measure.
 import { signIn, stubNetwork } from "./support/network.ts";
 import { showChat } from "./support/panel.ts";
 import { handedToHuman } from "./support/handed.ts";
+import { waitingList, waitingRows } from "./support/panel.ts";
 
 // 「承認待ち・問い合わせ」（#763）。2 つのセッションの、人の答えを待つものが 1 つの一覧に並び、会話を開かずに答えられる。
 // 標準の質問・許可・ブラウザーでの承認のほかは、待つ間も会話が続く
@@ -74,8 +75,7 @@ async function open(page: Page, world: LocalWorld, path: string): Promise<void> 
 }
 
 const entry = (page: Page) => page.locator('[data-nav="waiting"]:visible');
-const rows = (page: Page) => page.locator('main [data-section="waiting"] [data-row]');
-const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
+const row = (page: Page, text: string) => waitingRows(page).filter({ hasText: text });
 const detail = (page: Page) => page.locator('main [data-part="detail"]');
 
 test("2 つのセッションの承認・質問・許可・失敗が、1 つの一覧に待ち始めた古い順に並び、会話を止めるものが分かる。種類で絞れる", async ({ page }) => {
@@ -87,7 +87,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
   world.replies["session_queues.list"] = listOf([handedToHuman({ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at })]);
   await open(page, world, "/approvals");
-  await expect(rows(page)).toHaveCount(5);
+  await expect(waitingRows(page)).toHaveCount(5);
   await expect(row(page, "acme-first")).toHaveCount(2);
   await expect(row(page, "acme-second")).toHaveCount(3);
   await expect(row(page, "請求の API の本番へのマージ")).toContainText("マージされません");
@@ -95,7 +95,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   await expect(row(page, "請求書の一覧の並び順は")).toContainText("会話が止まります");
   await expect(row(page, "ツールの許可")).toContainText("会話が止まります");
   await expect(row(page, "web#12")).toContainText("失敗");
-  const since = await rows(page).evaluateAll((all) => all.map((e) => Date.parse(e.querySelector("time")?.getAttribute("datetime") ?? "")));
+  const since = await waitingRows(page).evaluateAll((all) => all.map((e) => Date.parse(e.querySelector("time")?.getAttribute("datetime") ?? "")));
   expect(since).toEqual([...since].sort((a, b) => a - b));
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
@@ -103,7 +103,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
 
   await page.getByLabel("種類で絞る").selectOption({ label: "質問" });
-  await expect(rows(page)).toHaveCount(2);
+  await expect(waitingRows(page)).toHaveCount(2);
 
   // 失敗の行は、理由と実行の詳細へのリンクを出す
   await page.getByLabel("種類で絞る").selectOption("");
@@ -118,51 +118,12 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // 承認の依頼でも、資料の題より先に、選んだ行の問いを出す
-  // 一覧と入れ替える幅だけ、一覧へ戻る（広い幅では一覧が横に見えている）
+  // 一覧と入れ替える幅だけ、一覧へ戻る（640 px 以上では一覧がサイドバーに見えている）
   const back = detail(page).getByRole("link", { name: "一覧に戻る" });
-  if (await back.isVisible()) await back.click();
+  if (page.viewportSize()!.width < 640) await back.click();
+  else await expect(back).toHaveCount(0);
   await row(page, "請求の API の本番へのマージ").getByRole("link").click();
   await expect(detail(page).locator('[data-part="detail-head"]')).toContainText("請求の API の本番へのマージ");
-});
-
-// 一覧と右のパネルの境目（#985）。#955 の会話の横のパネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える
-test.describe("一覧と右のパネルの境目", () => {
-  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
-
-  test("ドラッグとキーボードで幅が変わり、読み込み直しても残る。一覧もパネルも 280 px より狭くならない", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page, worldOf([MERGE_ID, ASK_ID]), `/approvals?item=${encodeURIComponent(`approval:${MERGE_ID}`)}`);
-    const divider = page.getByRole("separator", { name: "右のパネルの幅" });
-    const list = page.locator("main .nd-waiting-list");
-    const widthOf = async (target: typeof list) => Math.round((await target.boundingBox())?.width ?? 0);
-    const dragBy = async (x: number) => {
-      const box = (await divider.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + 100);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 + x, box.y + 100, { steps: 4 });
-      await page.mouse.up();
-    };
-    await expect(detail(page).locator("[data-material]")).toBeVisible();
-    const start = await widthOf(detail(page));
-    // 初めは一覧 2・パネル 3
-    expect(Math.abs(start / (start + (await widthOf(list))) - 0.6)).toBeLessThan(0.02);
-
-    await dragBy(-100);
-    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
-    await page.reload();
-    await expect.poll(() => widthOf(detail(page))).toBe(start + 100);
-
-    await divider.focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect.poll(() => widthOf(detail(page))).toBe(start + 116);
-    await page.keyboard.press("End");
-    await expect.poll(() => widthOf(list)).toBe(280);
-    await dragBy(2000);
-    await expect.poll(() => widthOf(detail(page))).toBe(280);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await divider.dblclick();
-    await expect.poll(() => widthOf(detail(page))).toBe(start);
-  });
 });
 
 // 止まった実行の対処（#865）。API の代わりに、操作の結果をコンテナの行に残す
@@ -225,7 +186,7 @@ for (const [kind, result] of [
     Object.assign(container["continued_run"] as Row, { state: "started" });
     await expect(detail(page)).toContainText("続きの実行を始めました", { timeout: 15_000 });
     Object.assign(runs[0]!, { result: "running", updated_at: new Date().toISOString() });
-    await expect(rows(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(waitingRows(page)).toHaveCount(0, { timeout: 15_000 });
     await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   });
 
@@ -237,7 +198,7 @@ test("一覧から削除すると、一覧・入口の件数・会話の要対�
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await row(page, "#12").getByRole("link").click();
   await detail(page).getByRole("button", { name: "一覧から削除" }).click();
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingRows(page)).toHaveCount(0);
   await expect(bell).toHaveCount(0, { timeout: 15_000 });
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 
@@ -289,7 +250,7 @@ test("リリースの失敗は、止まった時刻と、会話に対処を頼�
   await detail(page).getByRole("button", { name: "会話に対処を頼む" }).click();
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => String((c.item["answers"] as string[])[0]))).toEqual([expect.stringContaining(reason)]);
   await detail(page).getByRole("button", { name: "対処済みにする" }).click();
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingRows(page)).toHaveCount(0);
   await expect(bell).toHaveCount(0, { timeout: 15_000 });
   expect(world.calls.filter((c) => c.name === "session_queue_items.dismiss").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, repo: "web", name: "patch", reason }]);
 
@@ -310,20 +271,20 @@ test("失敗は、種類によらず出た直後は一覧にも入口の件数�
   await open(page, world, "/approvals");
   const bell = entry(page).locator("[data-count]");
   await expect.poll(() => world.calls.filter((c) => c.name === "session_queues.list").length).toBeGreaterThan(0);
-  await expect(page.locator("main")).toContainText("まだ何もありません");
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingList(page).locator('[data-state="empty"]')).toBeVisible();
+  await expect(waitingRows(page)).toHaveCount(0);
   await expect(bell).toHaveCount(0);
 
   queue = { ...queue, items: [...items, item({ kind: "auth", name: "claude", result: "auth_stopped", reason: "claude のログインが切れている" })] };
-  await expect(rows(page)).toHaveCount(1, { timeout: 15_000 });
-  await expect(rows(page)).toContainText("再ログイン");
-  await rows(page).getByRole("link").click();
+  await expect(waitingRows(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(waitingRows(page)).toContainText("再ログイン");
+  await waitingRows(page).getByRole("link").click();
   await expect(detail(page)).toContainText("claude のログインが切れている");
   await expect(detail(page).getByRole("link", { name: "NDF の認証を開く" })).toHaveAttribute("href", /item=auth/);
 
   escalated = [{ repo: "web", name: "patch", reason: "公開できない", why: "公開の権限が無い", todo: "レジストリで権限を付ける", at: new Date().toISOString() }];
   await page.goto("/approvals");
-  await expect(rows(page)).toHaveCount(2);
+  await expect(waitingRows(page)).toHaveCount(2);
   await expect(bell).toHaveText("2");
   await row(page, "patch").getByRole("link").click();
   await expect(detail(page).locator('[data-part="escalated-todo"]')).toHaveText("レジストリで権限を付ける");
@@ -354,12 +315,12 @@ test("期限を過ぎただけの失敗は出ず、段を尽くして捌けな�
   await open(page, world, "/approvals");
   const bell = entry(page).locator("[data-count]");
   await expect.poll(() => world.calls.filter((c) => c.name === "session_queues.list").length).toBeGreaterThan(0);
-  await expect(page.locator("main")).toContainText("まだ何もありません");
+  await expect(waitingList(page).locator('[data-state="empty"]')).toBeVisible();
   await expect(bell).toHaveCount(0);
 
   escalated = [{ repo: "web", name: "#21", reason: "検査が落ちた", why: "検査が落ちた", todo: "失敗の理由と実行の詳細を読み、続きから実行するか、一覧から削除してください", at: iso(130 * 60_000), kind: "unhandled", asks }];
   await page.goto("/approvals");
-  await expect(rows(page)).toHaveCount(1);
+  await expect(waitingRows(page)).toHaveCount(1);
   await expect(bell).toHaveText("1");
   await row(page, "#21").getByRole("link").click();
   await expect(detail(page).locator('[data-part="escalated-unhandled"]')).toHaveText("バトラーとオーガナイザーへ頼みましたが、捌かれませんでした");
@@ -383,11 +344,11 @@ test("捌く会話が無いセッションの失敗は、1 件ずつ並べず、
   });
   await open(page, world, "/approvals");
   const bell = entry(page).locator("[data-count]");
-  await expect(rows(page)).toHaveCount(1);
+  await expect(waitingRows(page)).toHaveCount(1);
   await expect(bell).toHaveText("1");
-  await expect(rows(page)).toContainText("失敗を捌く会話がありません");
-  await expect(rows(page)).not.toContainText("#21");
-  await rows(page).getByRole("link").click();
+  await expect(waitingRows(page)).toContainText("失敗を捌く会話がありません");
+  await expect(waitingRows(page)).not.toContainText("#21");
+  await waitingRows(page).getByRole("link").click();
   await expect(detail(page).locator('[data-part="resume-todo"]')).toHaveText("セッションを再開すると、バトラーかオーガナイザーが失敗を捌きます");
   await expect(detail(page).locator('[data-part="resume-why"]')).toHaveText("このセッションには失敗を捌く会話がありません");
   await expect(detail(page).locator('[data-part="resume-count"]')).toHaveText("捌かれていない失敗: 3 件");
@@ -410,7 +371,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await open(page, world, "/approvals");
   await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
   // オーガナイザーが捌いている間は、承認待ち・問い合わせにも入口の件数にも出ない
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingRows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 
   // 進捗のパネルにも、承認待ち・問い合わせの枠と「回答する」を出さず、だれが捌いているかだけを出す。依頼の無い実行は、続きを待っているとだけ出す
@@ -430,7 +391,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(1);
   await expect(progress.locator('[data-entry="api/#34"] [data-part="answer"]')).toHaveAttribute("href", `/approvals?item=${encodeURIComponent(`approval:${MERGE_ID}`)}`);
   await page.goto("/approvals");
-  await expect(rows(page)).toHaveCount(1);
+  await expect(waitingRows(page)).toHaveCount(1);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
   await row(page, "請求の API の本番へのマージ").getByRole("link").click();
   await detail(page).getByRole("button", { name: "承認", exact: true }).click();
@@ -482,10 +443,10 @@ test("質問の待ち時間はハートビートが届いても質問が出た�
   await expect(question).toContainText("次のハートビート", { timeout: 15_000 });
   await expect(question).toContainText("待機 1 時間");
   await expect(question.locator("time")).toHaveAttribute("datetime", started!);
-  await expect(rows(page).last()).toContainText("ツールの許可");
+  await expect(waitingRows(page).last()).toContainText("ツールの許可");
   await expect(row(page, "ツールの許可").locator("time")).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText("読めませんでした");
-  await expect(page.locator("main")).not.toContainText("オーガナイザー");
+  await expect(waitingList(page)).not.toContainText("読めませんでした");
+  await expect(waitingList(page)).not.toContainText("オーガナイザー");
   expect(called).toContain("/v1/approvals/list");
   expect(called.filter((path) => path.startsWith("/v1/organizers/"))).toEqual([]);
 });
@@ -511,7 +472,7 @@ test("裏のコマンドがブラウザーでの承認を待つ間、会話は�
   world.others = [second({ state })];
   await expect(detail(page)).toContainText("待っていません", { timeout: 15_000 });
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
-  await expect(rows(page)).toHaveCount(0);
+  await expect(waitingRows(page)).toHaveCount(0);
 });
 
 test("ブラウザーでの承認は、承認されないまま期限が切れても消える", async ({ page }) => {
@@ -537,7 +498,7 @@ test("どのページからも 1 回で一覧を開け、件数が見える", as
     const paned = page.viewportSize()!.width >= 640;
     await entry(page).click();
     if (!paned) await expect(page, path).toHaveURL("/approvals");
-    await expect((paned ? page.locator(".nd-side-approvals") : page.locator("main")).locator('[data-section="waiting"] [data-row]'), path).toHaveCount(2);
+    await expect(waitingRows(page), path).toHaveCount(2);
   }
 });
 
@@ -574,7 +535,7 @@ test("標準の質問にも一覧の中で答えられ、答えは質問の会�
   ]);
   await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答を送信しました");
   world.others = [second({ state: { kind: "working", at } })];
-  await expect(rows(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(waitingRows(page)).toHaveCount(0, { timeout: 15_000 });
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
 
@@ -608,7 +569,7 @@ test("PC で許していない開発コンテナの質問は、件数にも一�
   await expect(page.locator(".nd-local-top")).not.toContainText("要対応");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.goto("/approvals");
-  await expect(page.locator('main [data-state="empty"]')).toBeVisible();
+  await expect(waitingList(page).locator('[data-state="empty"]')).toBeVisible();
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   world.machine["dev_container_input"] = true;
   await expect(row(page, "請求書の一覧の並び順は")).toHaveCount(1, { timeout: 15_000 });

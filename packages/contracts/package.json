@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./settings": "./src/settings.ts",
+    "./browser-extension": "./src/browser-extension.ts",
     "./cloud-federation": "./src/cloud-federation.ts",
     "./web-config": "./src/web-config.ts",
     "./exit-codes": "./src/exit-codes.ts",
