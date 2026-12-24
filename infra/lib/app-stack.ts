@@ -510,6 +510,7 @@ export class AppStack extends Stack {
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
     const download = this.addNdRuntimeDownload({ bucket: props.webBucket, webOrigin: props.webOrigin, bundlePath: props.ndRuntimeBundlePath });
     const inputImages = this.addInputImages(props.webOrigin);
+    const sessionCarries = this.addSessionCarries();
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
     // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
@@ -558,6 +559,13 @@ export class AppStack extends Stack {
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
+    // 再開用のコピーの置き場: マシンの API の関数は送り先の署名（PutObject）・受け取り先の署名（GetObject）・受け取り終えたか置き直したときに消す（DeleteObject）。
+    // api-fn（元の PC での再開・セッションの削除・PC の登録の解除）と定期ジョブ（72 時間の後）は消すだけ。どれもバケットの一覧は読めない。まだどの処理も使わない（#2255）
+    for (const fn of [apiFunction, userFunction, purgeFunction]) {
+      fn.addEnvironment(API_ENV_NAMES.sessionCarriesBucket, sessionCarries.bucketName);
+      const actions = fn === apiFunction ? ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"] : ["s3:DeleteObject"];
+      fn.addToRolePolicy(new PolicyStatement({ actions, resources: [sessionCarries.arnForObjects("*")] }));
+    }
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
     this.addEditorRelay({ names, webOrigin: props.webOrigin }, [userFunction, apiFunction, purgeFunction]);
@@ -863,6 +871,20 @@ export class AppStack extends Stack {
       versioned: false,
       lifecycleRules: [{ id: "expire-input-images", expiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) }],
       cors: [{ allowedOrigins: [webOrigin], allowedMethods: [HttpMethods.POST], maxAge: Duration.hours(1).toSeconds() }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+  }
+
+  // 停止したセッションを別の PC で続けるための、再開用のコピーの置き場（docs/nd-factory/session-move.md の「置き場と消える時」）。
+  // 置くのも受け取るのも nd ランタイムで、ブラウザーは触れないので CORS は付けない。ほかの消す処理が動かなくても、3 日の後にライフサイクルが消す。
+  // 守りは画像の一時置き場と同じ。消すまでの長さと触れる関数が違うので、バケットを分ける
+  private addSessionCarries(): Bucket {
+    return new Bucket(this, "SessionCarriesBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: false,
+      lifecycleRules: [{ id: "expire-session-carries", expiration: Duration.days(3), abortIncompleteMultipartUploadAfter: Duration.days(3) }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
   }
