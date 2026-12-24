@@ -1,9 +1,9 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
-import { chatPanelId, type LayoutForm, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
-import { openPane } from "./panes.ts";
+import { chatPanelId, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+import type { OpenHome } from "./panes.ts";
 
 // チャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）を Dockview に開く・入れ替える・固定する。
-// URL が指す会話をタブで開き、つながる会話（中継が切り替えた前後の会話）のタブがあればそこへ移る。無ければフォーカスのある会話のペインにプレビューのタブとして足す。プレビューのタブは、次に開いた会話と入れ替わる
+// URL が指す会話をタブで開き、つながる会話（中継が切り替えた前後の会話）のタブがあればそこへ移る。無ければ会話の出現場所にプレビューのタブとして足す。プレビューのタブは 1 つだけで、次に開いた会話と入れ替わる
 
 /** つながる会話の、今の（最も新しい）会話を引く口。つながりの分からない会話は、そのまま返す */
 export type CurrentOf = (ids: SessionIds) => SessionIds;
@@ -22,21 +22,13 @@ export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
   if (isPreview(panel)) panel.api.updateParameters({ preview: false } satisfies ChatParams);
 }
 
-/** 次に開いた会話と入れ替わるプレビューのタブを、ペインごとに 1 つだけにする。ほかのペインか前の形から引き継いだタブが重なったときに当たる */
+/** 次に開いた会話と入れ替わるプレビューのタブを 1 つだけにし、ほかは閉じずに固定する。前の配置か前の形から引き継いだタブが重なったときに当たる */
 export function keepOnePreview(api: DockviewApi): void {
-  for (const group of api.groups) for (const panel of group.panels.filter(isPreview).slice(1)) pinTab(panel);
+  for (const panel of chatTabs(api).filter(isPreview).slice(1)) pinTab(panel);
 }
 
 /** 会話のペイン（チャットのタブかページを持つペイン）か */
 export const holdsTalk = (group: DockviewGroupPanel): boolean => group.panels.some((panel) => panel.api.component === "chat" || panel.api.component === "page");
-
-/** 新しいタブを足すペイン。フォーカスのあるペインが会話のペインならそこ、無ければ最後に会話にフォーカスのあったペイン、それも無ければ会話のペインのどれか。会話のペインが無ければ、設定のパネルのあるペイン */
-export function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null): DockviewGroupPanel | undefined {
-  const active = api.activeGroup;
-  if (active !== undefined && holdsTalk(active)) return active;
-  if (last !== null && api.groups.includes(last) && holdsTalk(last)) return last;
-  return api.groups.find(holdsTalk) ?? api.getPanel("settings")?.group;
-}
 
 /** 準備の段階（R17 のコンテナと会話がどちらもセッションのコンテナの ID）を開いているタブのうち、動き始めた ids の会話のもの */
 function preparingFor(api: DockviewApi, ids: SessionIds): IDockviewPanel | undefined {
@@ -79,47 +71,47 @@ export function mergeTabs(api: DockviewApi, currentOf: CurrentOf, hasDraft: (ids
 }
 
 /**
- * 会話をタブで開く。その会話かつながる会話を開いていればそのタブへ移る（focus が偽なら、ペインの中で選ぶだけで、フォーカスのあるペインを替えない）。準備の段階のタブが動き始めた会話なら、そのタブを同じ場所で入れ替える。
- * ほかは会話のペインにプレビューのタブとして足し、そのペインのプレビューのタブと入れ替える。ページ（会話のほかのルートの中身）は外す。
+ * 会話をタブで開く。その会話かつながる会話を開いていれば、どのペインにあってもそのタブへ移る（shown が visible ならペインの中で選ぶだけで、フォーカスのあるペインを替えない。kept なら、隠れていてもそのままにする）。準備の段階のタブが動き始めた会話なら、そのタブを同じ場所で入れ替える。
+ * ほかは会話の出現場所にプレビューのタブとして足し、前のプレビューのタブを、ほかのペインにあっても閉じる。ページ（会話のほかのルートの中身）は外す。
  * 会話のつながりがまだ分からない間（linksKnown が偽）は、開いているタブの続きかもしれないので入れ替えず、分かってから dropPreviews で外す
  */
-export function showSession(api: DockviewApi, ids: SessionIds, last: DockviewGroupPanel | null, title: string, focus: boolean, form: LayoutForm, currentOf: CurrentOf, linksKnown: boolean): IDockviewPanel {
+export function showSession(api: DockviewApi, ids: SessionIds, title: string, shown: "active" | "visible" | "kept", openHome: OpenHome, currentOf: CurrentOf, linksKnown: boolean): IDockviewPanel {
   const open = tabOfTalk(api, ids, currentOf);
   if (open !== undefined) {
-    if (!(focus ? open.api.isActive : open.api.isVisible)) open.api.setActive();
+    if (shown === "active" ? !open.api.isActive : shown === "visible" && !open.api.isVisible) open.api.setActive();
     removePage(api);
     return open;
   }
   const preparing = preparingFor(api, ids);
-  const group = preparing?.group ?? talkGroup(api, last) ?? openPane(api, "main", form);
-  const replaced = preparing ?? (linksKnown ? group.panels.find(isPreview) : undefined);
+  const group = preparing?.group ?? openHome("chat");
+  const replaced = preparing ?? (linksKnown ? chatTabs(api).find(isPreview) : undefined);
   const panel = api.addPanel({
     id: chatPanelId(ids),
     component: "chat",
     title,
     params: { preview: replaced === undefined ? true : isPreview(replaced) } satisfies ChatParams,
-    position: { referenceGroup: group, ...(replaced === undefined ? {} : { index: group.panels.indexOf(replaced) }) },
+    position: { referenceGroup: group, ...(replaced?.group !== group ? {} : { index: group.panels.indexOf(replaced) }) },
   });
   if (replaced !== undefined) api.removePanel(replaced);
   removePage(api);
   return panel;
 }
 
-/** 会話 ids のタブがプレビューなら、同じペインのほかのプレビューのタブを外す */
+/** 会話 ids のタブがプレビューなら、ほかのプレビューのタブを、どのペインにあっても外す */
 export function dropPreviews(api: DockviewApi, ids: SessionIds, currentOf: CurrentOf): void {
   const shown = tabOfTalk(api, ids, currentOf);
   if (shown === undefined || !isPreview(shown)) return;
-  for (const panel of shown.group.panels.filter((other) => other !== shown && isPreview(other))) api.removePanel(panel);
+  for (const panel of chatTabs(api).filter((other) => other !== shown && isPreview(other))) api.removePanel(panel);
 }
 
-/** 会話のほかのルートの中身（ページ）を、会話のペインのタブで開く */
-export function showPage(api: DockviewApi, last: DockviewGroupPanel | null, title: string, form: LayoutForm): void {
+/** 会話のほかのルートの中身（ページ）を、出現場所のタブで開く */
+export function showPage(api: DockviewApi, title: string, openHome: OpenHome): void {
   const page = api.getPanel("page");
   if (page !== undefined) {
     if (!page.api.isActive) page.api.setActive();
     return;
   }
-  api.addPanel({ id: "page", component: "page", title, position: { referenceGroup: talkGroup(api, last) ?? openPane(api, "main", form) } });
+  api.addPanel({ id: "page", component: "page", title, position: { referenceGroup: openHome("page") } });
 }
 
 /** ページのタブを外す。会話・文書・問い合わせのパネルを開いている間は、ページに描く中身が無い */

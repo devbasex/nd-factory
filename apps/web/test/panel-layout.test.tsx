@@ -47,8 +47,9 @@ function open(first: LayoutForm, start = TALK) {
     go = useNavigate();
     const documentUrl = documentUrlOf(urlTextOf(location));
     const talk = isSessionPath(location.pathname);
-    const places: DockPlaces = { ...NO_PLACES, pinned, talk: talk ? location.pathname : null, progress: talk && progress ? at(location.pathname) : null, waiting: waiting ? at("/approvals") : null };
-    const panels: DockPanels = { places, offer: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
+    const onWaiting = location.pathname === "/approvals";
+    const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? "waiting" : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, waiting: waiting ? at("/approvals") : null };
+    const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
     return (
       <>
       <PanelLayout
@@ -63,7 +64,7 @@ function open(first: LayoutForm, start = TALK) {
         panels={panels}
         session={talk ? { ...SESSION, session_id: location.pathname.split("/").at(-1)! } : null}
         documentUrl={documentUrl}
-        page={!talk && documentUrl === null}
+        page={!talk && !onWaiting && documentUrl === null}
         pageTitle="ホーム"
         bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null }}
         onSideWidth={() => {}}
@@ -221,7 +222,7 @@ describe("つながる会話のタブ", () => {
       go = useNavigate();
       path = location.pathname;
       const id = path.split("/").at(-1)!;
-      const panels: DockPanels = { places: { ...NO_PLACES, talk: path }, offer: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
+      const panels: DockPanels = { places: { ...NO_PLACES, talk: path }, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
       return (
         <PanelLayout
           key={form}
@@ -451,16 +452,15 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     expect(tree()).toEqual(before);
   });
 
-  it("2 列の形で開いたパネルは、戻したときに右のペインのタブに足し、ペインを増やさない", async () => {
+  it("2 列の形で開いたパネルは、戻したときに、その種類の出現場所に足す", async () => {
     const shown = open("desktop");
     await act(async () => {});
     shown.show({ form: "tablet" });
     shown.go("/p/prj_1/docs?doc=doc_1");
     shown.show({ form: "tablet", waiting: true });
     shown.show({ form: "desktop", waiting: true });
-    expect(shown.groups()).toHaveLength(3);
-    expect(shown.groups().slice(0, 2)).toEqual([["side"], [CHAT]]);
-    expect(shown.groups()[2]).toEqual(expect.arrayContaining(["documents", "document:prj_1?doc=doc_1", "waiting"]));
+    expect(shown.groups()).toHaveLength(2);
+    expect(shown.groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1", "waiting"]));
   });
 
   it("1024 px 以上で閉じた会話は、2 列の形に前に覚えた配置があっても開き直さない", async () => {

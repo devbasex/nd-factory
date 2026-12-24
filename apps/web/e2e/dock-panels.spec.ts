@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { layoutTab, paneled, waitingRows } from "./support/panel.ts";
+import { layoutTab, paneled, showChat, waitingRows } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、進捗がフォーカスした会話に合わせ、固定すると変わらない。
@@ -93,12 +93,14 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     [`?panel=question&id=${IDS.question}`, "waiting", "判断資料"],
     [`?panel=verification&id=${IDS.verification}`, "waiting", "検証依頼"],
   ] as const) {
-    test(`会話の URL の ${search.split("&")[0]} は、${kind === "progress" ? "進捗" : "問い合わせ"}のパネルで開き、会話も見えたまま`, async ({ page }) => {
+    test(`会話の URL の ${search.split("&")[0]} は、${kind === "progress" ? "進捗" : "問い合わせ"}のパネルで開き、${kind === "progress" ? "会話も見えたまま" : "会話は同じペインのタブに残る"}`, async ({ page }) => {
       await open(page, `${FIRST}${search}`);
       await expect(host(page, kind).getByRole("complementary", { name, exact: true })).toBeVisible();
       await expect(layoutTab(page, kind)).toHaveClass(/dv-active-tab/);
-      await expect(flow(page)).toContainText("発言 1");
       expect(new URL(page.url()).search).toBe(search);
+      await expect(groupOf(page, kind).locator('[data-layout-tab="chat"]')).toHaveCount(kind === "progress" ? 0 : 1);
+      await showChat(page);
+      await expect(flow(page)).toContainText("発言 1");
     });
   }
 
@@ -150,7 +152,7 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(guide).toBeVisible();
   });
 
-  test("ベルから、会話を見たまま一覧をサイドバーに出し、行の材料を問い合わせのパネルに開く。閉じた後も会話はそのまま", async ({ page }) => {
+  test("ベルから、会話を見たまま一覧をサイドバーに出し、行の材料を会話と同じペインのタブに開く。会話のタブを 1 回押すと戻り、閉じた後も会話はそのまま", async ({ page }) => {
     await open(page, `${FIRST}?panel=queue`);
     await expect(flow(page)).toContainText("発言 1");
     const composer = page.locator(".nd-composer textarea");
@@ -167,14 +169,19 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(host(page, "waiting").locator("[data-row]")).toHaveCount(0);
     await expect(host(page, "waiting").getByRole("link", { name: "一覧に戻る" })).toHaveCount(0);
     await expect(waitingRows(page)).toHaveCount(OPEN.length);
-    await expect(flow(page)).toBeVisible();
+    await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
     expect(await smallTargets(page)).toEqual([]);
     const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 
-    // 進捗のタブへ移ると URL が進捗を指し、問い合わせは選んだ行のまま残る
+    // 進捗のタブへ移ると URL が進捗を指し、問い合わせは選んだ行のまま、見えたまま残る
     await layoutTab(page, "progress").click();
     await expect(page).toHaveURL(`${FIRST}?panel=queue`);
+    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
+    // 会話のタブを押すと、書きかけのまま会話へ戻る
+    await layoutTab(page, "chat").click();
+    await expect(composer).toHaveValue("書きかけの指示");
+    await layoutTab(page, "progress").click();
     await layoutTab(page, "waiting").click();
     await expect(page).toHaveURL(`/approvals?item=approval%3A${IDS.approval}`);
     await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
@@ -311,10 +318,8 @@ test("アイコンで会話を見たまま承認待ちの一覧をサイドバ�
   await expect(page.locator("main [data-material]")).toBeVisible();
   await expect(row).toHaveAttribute("aria-current", "true");
   await expect(waitingRows(page)).toHaveCount(OPEN.length);
-  if (width >= 1024) {
-    const [chat, material] = [(await flow(page).boundingBox())!, (await host(page, "waiting").locator("[data-material]").boundingBox())!];
-    expect(material.x).toBeGreaterThanOrEqual(chat.x + chat.width);
-  }
+  // 材料は、どの幅でも会話と同じペインのタブに開く
+  await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
   const { violations } = await new AxeBuilder({ page }).include(".nd-frame").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   await testInfo.attach("waiting-side", { body: await page.screenshot(), contentType: "image/png" });
