@@ -8,6 +8,7 @@ import type { OperationDef } from "../src/operation.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
 import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
+import { missionScenarioList, readPluginFiles } from "./mission-scenarios.ts";
 
 // 形の正本から生成物を作る（設定の 3 つと、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
@@ -17,6 +18,9 @@ export const SETUP_DOC_PATH = "docs/operations/setup.md";
 
 export const GENERATED_DIR = "packages/contracts/generated";
 export const DUMMY_DIR = `${GENERATED_DIR}/dummy`;
+
+// ミッションシナリオの正本。操作の表と同じく、書き出す先でなくこのリポジトリのものを読む
+const MISSION_SCENARIOS_DIR = fileURLToPath(new URL("../data/mission-scenarios", import.meta.url));
 
 export const EXIT_BEGIN = "<!-- exit-codes:begin -->";
 export const EXIT_END = "<!-- exit-codes:end -->";
@@ -141,6 +145,15 @@ function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]):
   ];
 }
 
+// 一覧はフロントが、ファイルの中身は nd ランタイムが読む。フロントに手順書の本文を束ねないよう、ファイルを分ける
+async function missionScenarioFiles(): Promise<Array<[string, string]>> {
+  const files = await readPluginFiles(MISSION_SCENARIOS_DIR);
+  return [
+    [`${GENERATED_DIR}/mission-scenarios.json`, json(missionScenarioList(files))],
+    [`${GENERATED_DIR}/mission-scenario-files.json`, json(files)],
+  ];
+}
+
 // generated/dummy/ の直下の通常のファイルで、名前が .json で終わり、どの操作にも当たらないもの。
 // 生成が書くのはこの形だけなので、サブディレクトリや .json でない補助のファイルは対象にせず消さない
 async function staleDummies(root: string, wanted: ReadonlySet<string>): Promise<string[]> {
@@ -178,6 +191,7 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     [SCHEMA_PATH, schemaText()],
     [EXAMPLE_PATH, exampleText()],
     [SETUP_DOC_PATH, setupWanted],
+    ...(await missionScenarioFiles()),
     ...(await operationFiles(ops)),
   ];
   const stale = await staleDummies(root, new Set(wanted.map(([rel]) => rel)));

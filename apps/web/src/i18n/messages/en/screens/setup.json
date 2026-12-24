@@ -29,7 +29,8 @@
           "title": "Create ndf-home",
           "lead": "Your own private repository for ideas, records, and a copy of your settings. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation.",
           "later": "Create later",
-          "laterNote": "You can create it any time from ndf-home in the Account settings."
+          "laterNote": "You can create it any time from ndf-home in the Account settings.",
+          "connect": "Connect an ndf-home you used on another server"
         },
         "github": {
           "title": "Connect GitHub",

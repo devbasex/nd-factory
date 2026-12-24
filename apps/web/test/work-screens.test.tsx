@@ -1,4 +1,5 @@
 import githubDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
+import plansDoc from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
 import backupDoc from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json";
@@ -70,7 +71,7 @@ const settle = async () => {
 const installation = (over: Row) => ({ ...((githubDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items[0] as Row), state: "active", repositories: ["acme/notes", "acme/web"], private_repositories: ["acme/notes"], readers: null, ...over });
 
 async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED, isBackupOn = false) {
-  const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), ...handlers });
+  const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), "setting_plans.list": () => list([]), "notification_targets.list": () => list([]), ...handlers });
   const { host } = render(
     <FeatureFlagsContext value={new Map([["settings_backup", isBackupOn]])}>
       <SessionFeedContext value={feed}>
@@ -222,7 +223,8 @@ describe("設定の控えの状態", () => {
   it("トグルが Off なら、欄を出さず、控えの操作を呼ばない", async () => {
     const { host, calls } = await open(() => backup("stopped"), {}, false);
     expect(section(host)).toBeNull();
-    expect(calls.filter((c) => c.name.startsWith("settings_backups."))).toEqual([]);
+    expect(calls.filter((c) => /^settings_backups\.|^setting_plans\./.test(c.name))).toEqual([]);
+    expect(host.querySelector('[data-part="import"]')).toBeNull();
   });
 
   it("ndf-home を登録する前は、トグルが On でも読まない", async () => {
@@ -248,13 +250,18 @@ describe("設定の控えの状態", () => {
     let state = "stopped";
     const { host, calls } = await open(() => backup(state), { "settings_backups.overwrite": () => ((state = "pending"), { ok: true, item: { project_id: PROJECT } }) });
     expect(section(host)?.textContent).toContain("ほかで変わった控えがあります");
-    expect(buttonNamed(host, "取り込む")).toBeUndefined();
+    // 選ぶまでは、差分も出さず、どちらの操作も呼ばない
+    expect(buttonNamed(host, "取り込む")).toBeDefined();
+    expect(host.querySelector("[data-difference]")).toBeNull();
+    expect(calls.filter((c) => /^settings_backups\.(?!get)|^setting_plans\.(?!list)/.test(c.name))).toEqual([]);
     click(buttonNamed(host, OVERWRITE));
     expect(sent(calls)).toEqual([]);
     click(buttonNamed(dialog()!, OVERWRITE));
     await settle();
     expect(sent(calls)).toEqual([expect.objectContaining({ project_id: PROJECT, commit: COMMIT })]);
     expect(stateOf(host)).toBe("pending");
+    // 上書きを選んだ控えの差分は、書かれるまでの間も勧めない
+    expect(host.querySelector("[data-difference]")).toBeNull();
   });
 
   it("見た後に控えが変わって断られたら、理由を出し、読み直したコミットでもう一度選べる", async () => {
@@ -274,6 +281,170 @@ describe("設定の控えの状態", () => {
     const { host } = await open(() => ({ ok: false, status: 409, reason: "repository_not_private" }));
     expect(stateOf(host)).toBeUndefined();
     expect(section(host)?.querySelector('[data-reason="repository_not_private"]')).not.toBeNull();
+  });
+});
+
+describe("控えからの取り込み", () => {
+  const ITEM = (backupDoc as unknown as { normal: { item: Row }[] }).normal[0]!.item;
+  const PLAN = (plansDoc as unknown as { edge: { items: Row[] }[] }).edge.flatMap(({ items }) => items).find((plan) => plan["session_id"] === undefined)! as Row & { changes: Row[] };
+  const target = (n: number) => ({ destination_id: `dst_01935b4e-7c2a-7d10-8f3e-00000000f30${n}`, kind: "slack", last4: `ab0${n}`, show_details: false, digest: false, digest_hours: [9] });
+  type World = { backup: Row; plans: Row[] };
+
+  // サーバーの状態を持つ作り物。案を作ると案の一覧に出て、確定すると変更の状態が変わる
+  async function open(over: Partial<World>, handlers: Record<string, (item: Row) => unknown> = {}) {
+    const world: World = { backup: { ...ITEM, project_id: PROJECT, backup: { state: "pending", written_at: null } }, plans: [], ...over };
+    const opened = await openWork(
+      {
+        "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!,
+        "settings_backups.get": () => ({ ok: true, item: world.backup }),
+        "setting_plans.list": () => list(world.plans),
+        "setting_plans.import": () => ((world.plans = [PLAN]), { ok: true, item: { plan_id: PLAN["plan_id"], refused: [], secrets: [] } }),
+        "setting_plans.apply": (item) => {
+          world.plans = world.plans.map((plan) => ({ ...plan, changes: (plan["changes"] as Row[]).map((change, index) => (index === item["index"] ? { ...change, state: "applied" } : change)) }));
+          return { ok: true, item: { plan_id: item["plan_id"], index: item["index"] } };
+        },
+        "settings_backups.complete_import": () => ((world.backup = { ...world.backup, backup: { state: "pending", written_at: null }, differences: [], secrets: [] }), { ok: true, item: { project_id: PROJECT } }),
+        ...handlers,
+      },
+      frameOf(true),
+      PROJECT,
+      () => {},
+      NO_FEED,
+      true,
+    );
+    const sent = (name: string) => opened.calls.filter((c) => c.name === name).map((c) => c.item);
+    return { ...opened, world, sent };
+  }
+  const submit = (host: HTMLElement) => [...host.querySelectorAll("button")].find((button) => /^選んだ \d+ 件を取り込む/.test(button.textContent ?? ""));
+  const confirm = (host: HTMLElement) => [...host.querySelectorAll("button")].find((button) => button.textContent?.startsWith("確定する"));
+  const change = (host: HTMLElement, kind: string) => host.querySelector(`[data-change="${kind}"]`)!;
+  const choose = (host: HTMLElement, teamId: string) => {
+    const select = change(host, "project_create").querySelector("select")!;
+    act(() => {
+      select.value = teamId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const stopped = { ...ITEM, project_id: PROJECT };
+
+  it("別のサーバーの控えをつなぐと差分が出て、選んだ項目だけを、見たコミットで案にする", async () => {
+    const { host, sent } = await open({});
+    expect([...host.querySelectorAll("[data-difference]")].map((row) => row.getAttribute("data-difference"))).toEqual(["ndf_user/0", "account/0", "teams/0", "projects/0"]);
+    expect(host.querySelector('[data-difference="ndf_user/0"]')?.textContent).toContain("run.repairs: なし → 3");
+    expect(host.querySelector('[data-difference="projects/0"]')?.textContent).toContain("acme-sales");
+    click(host.querySelector('[data-difference="teams/0"] input'));
+    click(submit(host));
+    await settle();
+    expect(sent("setting_plans.import")).toEqual([
+      { commit: ITEM["commit"], items: [{ file: "ndf_user", index: 0 }, { file: "account", index: 0 }, { file: "projects", index: 0 }], idempotency_key: expect.any(String) },
+    ]);
+    expect(host.querySelector('[data-part="import-plan"]')).not.toBeNull();
+  });
+
+  it("シークレットは名前だけを、取り込めない項目は理由だけを出す", async () => {
+    const files = (ITEM["files"] as Row[]).map((file) => (file["file"] === "teams" ? { file: "teams", state: "refused", reason: "not_json" } : file));
+    const { host } = await open({ backup: { ...stopped, backup: { state: "pending", written_at: null }, files, refused: [{ file: "ndf_user", index: 1, reason: "secret_like", key: null }] } });
+    expect([...host.querySelectorAll('[data-part="import-secrets"] li')].map((li) => li.textContent)).toEqual(["NPM_TOKEN"]);
+    expect([...host.querySelectorAll('[data-part="import-refused"] li')].map((li) => li.textContent)).toEqual(["チーム: ファイルの形式が正しくありません", "ndf設定 の 2 番目: 秘密の値のような文字が含まれています"]);
+  });
+
+  it("案は選んだ変更だけを確定し、プロジェクトは本人がチームを選ぶまで送らない", async () => {
+    const { host, sent } = await open({ plans: [PLAN] });
+    expect(confirm(host)?.textContent).toContain("1 件");
+    click(change(host, "ndf_user_setting").querySelector("input"));
+    expect(confirm(host)?.disabled).toBe(true);
+    choose(host, TEAM);
+    click(confirm(host));
+    await settle();
+    expect(sent("setting_plans.apply")).toEqual([expect.objectContaining({ plan_id: PLAN["plan_id"], index: 1, change: { ...(PLAN.changes[1]!["change"] as Row), team_id: TEAM } })]);
+    // 止まった控えでなければ、取り込みの終わりは知らせない
+    expect(sent("settings_backups.complete_import")).toEqual([]);
+    expect(change(host, "project_create").getAttribute("data-state")).toBe("applied");
+  });
+
+  it("通知の受け取り方は、どの通知先に当てるかを本人が選んだものだけを送る", async () => {
+    const changes = [1, 2].map((n) => ({ change: { kind: "notification_target", destination_id: target(n).destination_id, show_details: true, digest: true, digest_hours: [9] }, before: { show_details: false, digest: false, digest_hours: [9] }, names: { team: null, project: null, machine: null }, state: "open" }));
+    const { host, sent } = await open({ plans: [{ ...PLAN, changes }] }, { "notification_targets.list": () => list([target(1), target(2)]) });
+    expect(confirm(host)?.disabled).toBe(true);
+    const second = [...host.querySelectorAll('[data-change="notification_target"]')].find((row) => row.textContent?.includes("ab02"))!;
+    click(second.querySelector("input"));
+    click(confirm(host));
+    await settle();
+    expect(sent("setting_plans.apply").map((item) => item["index"])).toEqual([1]);
+  });
+
+  it("止まった控えは「取り込む」で差分を出し、1 件ずつ確定した後に取り込みを終える", async () => {
+    const { host, calls, sent } = await open({ backup: stopped });
+    click(buttonNamed(host, "取り込む"));
+    click(submit(host));
+    await settle();
+    choose(host, TEAM);
+    click(confirm(host));
+    await settle();
+    expect(sent("setting_plans.apply").map((item) => item["index"])).toEqual([0, 1]);
+    expect(sent("settings_backups.complete_import")).toEqual([{ project_id: PROJECT, commit: ITEM["commit"] }]);
+    expect(calls.findLastIndex((c) => c.name === "setting_plans.apply")).toBeLessThan(calls.findIndex((c) => c.name === "settings_backups.complete_import"));
+    expect(host.querySelector("[data-backup-state]")?.getAttribute("data-backup-state")).toBe("pending");
+    expect(sent("settings_backups.overwrite")).toEqual([]);
+  });
+
+  it("取り込んでいないものが残っていれば、控えは止まったままで、残りの選び方を知らせる", async () => {
+    const { host } = await open({ backup: stopped, plans: [PLAN] }, { "settings_backups.complete_import": () => ({ ok: false, status: 409, reason: "settings_backup_not_imported" }) });
+    click(confirm(host));
+    await settle();
+    expect(host.querySelector('[data-part="finish-note"]')?.textContent).toContain("まだ取り込んでいないものがある");
+    expect(host.querySelector("[data-backup-state]")?.getAttribute("data-backup-state")).toBe("stopped");
+    expect(buttonNamed(host, "こちらで上書きする")).toBeDefined();
+  });
+
+  it("確定が断られたら、残りを送らず、取り込みも終えない", async () => {
+    const { host, sent } = await open({ backup: stopped, plans: [PLAN] }, { "setting_plans.apply": () => ({ ok: false, status: 409, reason: "state_mismatch" }) });
+    choose(host, TEAM);
+    click(confirm(host));
+    await settle();
+    expect(sent("setting_plans.apply")).toHaveLength(1);
+    expect(sent("settings_backups.complete_import")).toEqual([]);
+    expect(host.querySelector('[data-part="apply-note"][role="alert"]')).not.toBeNull();
+    // 差分へ戻って選び直せる
+    click(buttonNamed(host, "項目を選び直す"));
+    click(buttonNamed(host, "取り込む"));
+    expect(submit(host)).toBeDefined();
+  });
+
+  it("残っているものが無い止まった控えは、「取り込む」だけで取り込みを終える", async () => {
+    const { host, sent } = await open({ backup: { ...stopped, differences: [], secrets: [] } });
+    click(buttonNamed(host, "取り込む"));
+    await settle();
+    expect(sent("settings_backups.complete_import")).toHaveLength(1);
+  });
+
+  it("案に入れなかった項目は、選んだときの見出しと理由だけを出す", async () => {
+    const { host } = await open({}, { "setting_plans.import": () => ({ ok: true, item: { plan_id: null, refused: [{ file: "projects", index: 0, change: null, reason: "repository_not_allowed" }], secrets: [] } }) });
+    click(submit(host));
+    await settle();
+    expect(host.querySelector('[data-part="import-left"] li')?.textContent).toMatch(/acme-web.*このリポジトリは登録できません/);
+    expect(host.querySelector('[data-part="import-plan"]')).toBeNull();
+  });
+
+  it("見た後に控えが進んで断られたら、理由を出し、読み直した控えのコミットで選び直せる", async () => {
+    const NEXT = "f".repeat(40);
+    let commit = String(ITEM["commit"]);
+    const { host, sent } = await open({}, {
+      "settings_backups.get": () => ({ ok: true, item: { ...stopped, backup: { state: "pending", written_at: null }, commit } }),
+      "setting_plans.import": () => ((commit = NEXT), { ok: false, status: 409, reason: "state_mismatch" }),
+    });
+    for (const _ of [1, 2]) {
+      click(submit(host));
+      await settle();
+    }
+    expect(host.querySelector('[data-part="import-note"]')?.textContent).toContain("控えの状態が変わったため");
+    expect(sent("setting_plans.import").map((item) => item["commit"])).toEqual([ITEM["commit"], NEXT]);
+  });
+
+  it("このサーバーが書いた控えとの違いが、まだ書いていない自分の変更だけなら、差分を勧めない", async () => {
+    const written_at = (ITEM["files"] as Row[])[0]!["written_at"];
+    const { host } = await open({ backup: { ...stopped, backup: { state: "pending", written_at } } });
+    expect(host.querySelector("[data-difference]")).toBeNull();
   });
 });
 

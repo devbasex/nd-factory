@@ -40,7 +40,7 @@ covers:
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub の仲立ち | `apps/nd-runtime/src/github-rules.ts`・`github-gate.ts`・`github-links.ts`・`modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | [GitHub の仲立ち](#github-の仲立ち) の規則・送り出し・コンテナとのつなぎと、本人への依頼・答え・カード |
-| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`、[控えからの取り込み](settings-backup.md#取り込みの表示) は `ndf-home-import.tsx`。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [プロジェクトの登録と割り当て](projects.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
 
@@ -91,7 +91,7 @@ sequenceDiagram
 
 | 入口 | 出すもの |
 | --- | --- |
-| セットアップ（R18）の「ndf-home を作成」 | 名前 `ndf-home` を埋めた欄と「GitHub で作る」「あとで作る」。App を入れる前で GitHub を読めないので、同じ名前があるかは見ない。押したことを端末に覚え、ステップを済んだものにする（[サインイン直後のセットアップ](web-settings.md#サインイン直後のセットアップ)） |
+| セットアップ（R18）の「ndf-home を作成」 | 名前 `ndf-home` を埋めた欄と「GitHub で作る」「あとで作る」。App を入れる前で GitHub を読めないので、同じ名前があるかは見ない。トグル `settings_backup` が On なら、[別のサーバーで使っていた ndf-home をつなぐ入口](settings-backup.md#取り込みの表示) も出す。押したことを端末に覚え、ステップを済んだものにする（[サインイン直後のセットアップ](web-settings.md#サインイン直後のセットアップ)） |
 | 設定の「アカウント」の「ndf-home」（R14）の「ndf-home を作る」 | 1 人だけのチームが無ければ、名前 `ndf-home` で作る欄。あれば `ndf_homes.list` を読み、下の表で決めたものを 1 つ出す |
 | 同じ所の「今あるリポジトリを選ぶ」 | 今までの登録の手順（[登録](#登録)）。本人が名指しで選んだものは、印が無くても登録できる |
 
@@ -230,6 +230,7 @@ flowchart LR
 | 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
+| ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)） |
 | 版 | [使える機能](runtime-update.md#使える機能の知らせ) に `mission` の無い nd ランタイムのマシンでは始めない（409 `runtime_outdated`）。前の版は、セッションのブランチを起こさず、`mission` の印も読めない |
 
 ### GitHub の仲立ち
@@ -424,4 +425,3 @@ sequenceDiagram
 
 - 相談に使うマシンの「使用するチーム」に、このチームを入れるか聞く手順と、会話を残す期間・学習への利用の設定の案内
 - 最後に開いたテーマを端末に覚え、ミッションのセッションの開始のページの「前回の続き」に出す（今は最後に触った順）
-- [ndf-home の控えと引継ぎ](settings-backup.md) のうち、差分から選んで取り込むフロント

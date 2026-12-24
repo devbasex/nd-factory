@@ -45,6 +45,7 @@
     "./row-codec": "./src/row-codec.ts",
     "./rows/*": "./src/rows/*.ts",
     "./tables": "./src/tables.ts",
+    "./generated/mission-scenario-files.json": "./generated/mission-scenario-files.json",
     "./generated/routes.json": "./generated/routes.json",
     "./generated/dummy/*": "./generated/dummy/*",
     "./db-prep": "./src/db-prep.ts",
@@ -68,6 +69,7 @@
     "@faker-js/faker": "10.6.0",
     "ajv": "8.20.0",
     "randexp": "0.6.1",
+    "yaml": "2.9.1",
     "zod-openapi": "6.0.2",
     "zod-schema-faker": "3.0.1"
   }

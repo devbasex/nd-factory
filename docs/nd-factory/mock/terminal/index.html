@@ -125,7 +125,7 @@ const KEYS = ["Esc", "Tab", "Ctrl", "↑", "↓", "←", "→", "|", "~", "/"];
 
 function group(scene) {
   const tabList = tabs.map((tab) => `<div class="tab" role="tab" aria-selected="${tab.id === selected}" data-tab="${tab.id}">${tab.title}<small>acme/web</small><button class="x" aria-label="${tab.title}を閉じる" data-close="${tab.id}">×</button></div>`).join("");
-  return `<section class="group" aria-label="ターミナルの組">
+  return `<section class="group" aria-label="ターミナルペイン">
 <div class="tabs" role="tablist">${tabList}<button class="more" aria-label="ターミナルの操作" title="コピー・貼り付け・検索・読み上げに合わせる・閉じる">⋯</button></div>
 ${tabs.length === 0 ? `<div class="notice"><p>ターミナルはありません</p></div>` : termBody(scene)}
 <div>${bar(scene)}<div class="keys" aria-label="足りないキー">${KEYS.map((key) => `<button data-key="${key}" ${key === "Ctrl" ? `aria-pressed="${ctrl}"` : ""}>${key}</button>`).join("")}</div></div>
