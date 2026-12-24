@@ -140,7 +140,12 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # nd ランタイムを束ねるとき、Docker Hub から Node.js のイメージの要約値を読む。秘密を渡すのは、これを打つ 2 つの手順だけにする。
+      # 秘密の渡らない実行（フォーク・Dependabot）では空になり、認証なしで読む（docs/operations/ci-checks.md。#2216）
       - name: フロントをビルドする
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: npm run build:web
       - name: 作り物の値で合成する
         run: npm run synth
@@ -154,6 +159,9 @@ jobs:
       # マージ先が合成できないときは比べずに通す。落とすと、壊れたマージ先を直す Pull Request もマージできない。反映の直前の検査は残る
       - name: データを持つ資源を消すか置き換えないか
         if: ${{ github.event_name == 'pull_request' }}
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if ! (cd "$RUNNER_TEMP/base" && npm run build:web && npm run synth); then
             echo "::warning::マージ先を合成できないので、データを持つ資源が消えるか置き換わるかを確かめていない"

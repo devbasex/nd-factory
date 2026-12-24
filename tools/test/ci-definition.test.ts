@@ -875,6 +875,19 @@ export function patternSecretReaders(workflows: LoadedWorkflow[]): string[] {
   );
 }
 
+/** 語 `DOCKERHUB_` がある所を返す。手順は `<パス>#jobs.<鍵>.<手順の名前か run>`、手順の外（ジョブの env など）は `<パス>#jobs.<鍵>`、ジョブの外は `<パス>#` */
+export function dockerHubSecretReaders(workflows: LoadedWorkflow[]): string[] {
+  const has = (value: unknown) => JSON.stringify(value ?? {}).includes("DOCKERHUB_");
+  return workflows.flatMap(({ path, doc: { jobs, ...top } }) => [
+    ...(has(top) ? [`${path}#`] : []),
+    ...Object.entries(jobs ?? {}).flatMap(([id, job]) => {
+      const { steps, ...rest } = job ?? {};
+      const readers = (steps ?? []).filter(has).map((step) => `${path}#jobs.${id}.${String(step.name ?? step.run ?? step.uses)}`);
+      return has(rest) ? [`${path}#jobs.${id}`, ...readers] : readers;
+    }),
+  ]);
+}
+
 /** ワークフローの間で重なるジョブの名前 */
 function duplicatedJobs(workflows: LoadedWorkflow[]): string[] {
   const names = workflows.flatMap((workflow) => jobNames(workflow.doc));
@@ -1807,6 +1820,23 @@ describe("CI の定義", () => {
     expect(patternSecretReaders(workflows).sort()).toEqual(
       [`${LEAK_PUSH_PATH}#jobs.leak-check-push`, `${SECRET_WORKFLOW_PATH}#jobs.leak-check-secret`].sort(),
     );
+  });
+
+  it("Docker Hub の秘密を読むのは、synth の npm run build:web を打つ 2 つの手順だけ（#2216）", () => {
+    const building = (ci?.doc.jobs?.["synth"]?.steps ?? []).filter((step) => String(step.run).includes("npm run build:web"));
+    expect(building.map((step) => step.env)).toEqual(
+      Array(2).fill({ DOCKERHUB_USERNAME: "${{ secrets.DOCKERHUB_USERNAME }}", DOCKERHUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}" }),
+    );
+    expect(dockerHubSecretReaders(workflows)).toEqual(building.map((step) => `${CI_PATH}#jobs.synth.${String(step.name)}`));
+  });
+
+  it.each<[string, [string | RegExp, string], string]>([
+    ["ワークフローの全体", ["permissions:\n", "env:\n  T: ${{ secrets.DOCKERHUB_TOKEN }}\npermissions:\n"], `${CI_PATH}#`],
+    ["synth のジョブの全体", ['      AWS_EC2_METADATA_DISABLED: "true"\n', "      T: ${{ secrets.DOCKERHUB_TOKEN }}\n"], `${CI_PATH}#jobs.synth`],
+    ["npm ci の手順", ["      - run: npm ci\n", "      - run: npm ci\n        env:\n          T: ${{ secrets['DOCKERHUB_TOKEN'] }}\n"], `${CI_PATH}#jobs.check.npm ci`],
+  ])("Docker Hub の秘密を%sに渡すと当たる", (_label, replacement, expected) => {
+    const added = dockerHubSecretReaders([ciWith(replacement)]).filter((hit) => !dockerHubSecretReaders(workflows).includes(hit));
+    expect(added).toEqual([expected]);
   });
 
   const caller = loadWorkflowFile(ROOT, CALLER_PATH);
