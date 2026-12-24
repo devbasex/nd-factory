@@ -27,6 +27,12 @@ export function ApprovalsScreen(props: ApprovalsScreenProps) {
   return paned && isWaitingList(usePlace()) ? <ChooseWaiting /> : <WaitingScreen {...props} paned={paned} />;
 }
 
+/** 答えた標準の質問の行を、答えの欄を閉じた形にする。質問でなければ null */
+function closedQuestion(entry: Entry): Entry | null {
+  const { item } = entry;
+  return item?.about.type === "question" ? { ...entry, item: { ...item, about: { ...item.about, openQuestions: [] } } } : null;
+}
+
 function ChooseWaiting() {
   const { t } = useI18n();
   const { bell } = useContext(SessionFeedContext);
@@ -43,7 +49,10 @@ function ChooseWaiting() {
 function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenProps & { paned: boolean }) {
   const { t } = useI18n();
   const list = useWaitingList({ client, io, projects, keep: "approvals" });
-  const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, selected, hrefOf, textOf } = list;
+  const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, hrefOf, textOf } = list;
+  // 640 px 以上で答えた標準の質問。質問が閉じて一覧から消えても、送った答えを出し続ける（承認は useWaitingList が残す）
+  const [sent, setSent] = useState<Entry | null>(null);
+  const selected = list.selected ?? (paned && sent?.key === selectedKey ? sent : null);
   // 通知から開いた（?item=…&notice=…）ら、その通知を既読にする
   useNoticeRead(client, io);
   const { pathname } = usePlace();
@@ -53,20 +62,30 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
   const lastOrder = useRef<readonly string[]>([]);
   if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
-  // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る。一覧がサイドバーに見えている幅では、戻らずに、答えた行と知らせを出したままにする
-  const advance = (entry: Entry, message: MessageKey) => {
+  const detail = useRef<HTMLElement>(null);
+  const settle = (entry: Entry, message: MessageKey) => {
     const marks = new Map(answered).set(entry.key, entry.mark);
+    setAnswered(marks);
+    read.reload();
+    feed.reload();
+    const text = t(message, { title: textOf(entry) });
+    // 640 px 以上では、答えた行の結果と知らせを出したまま残す。次の行に替えると、続けて押したときに読んでいない依頼へ答える
+    if (paned) {
+      setNotice({ text, at: entry.key });
+      setSent(closedQuestion(entry));
+      // 押したボタンは消えるので、フォーカスを詳細に留める。ほかの所を使っている間（ほかの端末で答えたとき）は奪わない
+      const active = document.activeElement;
+      if (active === document.body || detail.current?.contains(active)) detail.current?.focus({ preventScroll: true });
+      return;
+    }
+    // 640 px 未満では、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
     const order = lastOrder.current;
     const index = order.indexOf(entry.key);
     const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
     const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
-    setAnswered(marks);
-    setNotice({ text: t(message, { title: textOf(entry) }), at: next ?? (paned ? entry.key : null) });
-    read.reload();
-    feed.reload();
-    if (next !== undefined || !paned) void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
+    setNotice({ text, at: next ?? null });
+    void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
-  const detail = useRef<HTMLElement>(null);
   const opened = selected?.key ?? null;
   // 選んだ行の材料へフォーカスを移し、頭から見せる
   useEffect(() => {
@@ -98,7 +117,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
             ) : (
               <div key={selected.key}>
-                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => advance(selected, message)} />
+                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} />
               </div>
             )}
           </section>

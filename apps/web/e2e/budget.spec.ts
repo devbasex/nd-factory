@@ -34,7 +34,7 @@ const QUEUE_SNAPSHOTS = ["places", "approvals-list", "notices"];
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 const queueRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`).getByRole("link");
-// 一覧で答えると、次の行へ進んで回答済みの知らせが出る。承認の詳細（R6）では、その場に答えが出る
+// 一覧で答えると、回答済みの知らせが出る（640 px 以上では答えた行に留まり、640 px 未満では次の行へ進む）。承認の詳細（R6）では、その場に答えが出る
 const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
 
 type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
