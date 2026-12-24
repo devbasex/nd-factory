@@ -253,7 +253,6 @@
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
-        "macosPermission": "On a Mac with Docker Desktop, a prompt may appear after registration asking whether \"node\" may access data from other apps. nd-factory uses it to find where Docker Desktop keeps its data and measure free disk space correctly, so click \"Allow\". If you do not allow it, the default location is measured.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
         "waiting": "Waiting for the machine to connect. This view updates by itself.",

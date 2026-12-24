@@ -34,7 +34,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | --- | --- |
 | ハートビートの要求 | `reserve_missing`（予備タンクが無い）・`offline_reason`（`user_stopped`・`sleep`・`shutdown`）・`storage_log`（届いていない推移の記録。1 回に 300 行まで）・`owner_wanted`（知らせの文の言語と PC の名前を求める）。どれも省けて、前の版の API は読み飛ばす |
 | ハートビートの応答 | `storage_log_seen`（受けた。PC は送り終えた所を進める）・`storage_acknowledged`（利用者が確認した段階）・`owner`（言語と PC の名前） |
-| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched`・`docker_settings_blocked`（[macOS の許可](#macos-の許可の案内) が無く、Docker Desktop の設定を読めない） |
+| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched`・`docker_settings_blocked`（前の版の nd ランタイムが、[macOS の許可](#macos-の許可の案内) を待っている） |
 | 見張りの行 `MACHINE#<マシン>` / `STORAGE_WATCH` | 知らせが注意以上の間だけ置き、索引 `purge-pending` に載せる。定期の処理が全体を走査せずに見張るマシンを引く |
 | 記録の行 `MACHINE#<マシン>` / `STORAGE_LOG#<時刻>#<元>` | 追記だけ。元は `machine`（PC が送った推移と出来事）・`owner`（確認。だれが・人か委任か）・`server`（途絶えの理由が分かった）。90 日で消す（TTL） |
 | 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は、[通知のトグル](saas-admin.md#通知のトグル) が On の Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
@@ -90,21 +90,19 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 ## macOS の許可の案内
 
-macOS は、nd ランタイムが Docker Desktop の設定を読むとき、利用者に許可を求める窓を PC に出す（[PC 本体のストレージを測る](storage-measurement.md)）。答えるまでは既定の置き場を測るので、気づけるように案内を出す。どのページにも出る帯には出さない。
+今の nd ランタイムは Docker Desktop の設定のファイルを開かず（[macOS の Docker.raw の場所](storage-measurement.md#macos-の-dockerraw-の場所)）、許可を求めない。ハートビートの `docker_settings_blocked` にはいつも偽を載せ、前の版が知らせた待ちを消す。
+
+設定を開いていた前の版の PC が残る間は、サービスは真も受け、次の案内を出す。どのページにも出る帯には出さない。
 
 | 経路 | 出し方 |
 | --- | --- |
 | 所有PC の一覧と動作環境・セッション一覧・会話のページ（`data-notice="permission"`） | ハートビートの `docker_settings_blocked` が真の間、出し続ける。偽を受けたら消す |
 | Web Push・Slack | 通知の種類 `storage` の `docker_settings_blocked`。マシンの行の値が偽から真に変わったときだけ、通知の行を 1 つ作る |
-| PC の OS の通知 | 偽から真に変わったときだけ出す。知らせたことは `storage/alert.json` に残す |
+| PC の OS の通知 | 前の版だけが、偽から真に変わったときに出す |
 
-- **許可を待つ子プロセスは止めずに残し、利用者が答えたら続きを読む**。起き直さなくても、許可された次の見回りで正しい置き場を測れる。止めて読み直す案は、読み直すたびに許可の窓が出るおそれがあるので採らない。nd ランタイムが止まるときは、子プロセスも止める
-- 断られた（`cat` が `Operation not permitted` で終わった）ときは、1 日おきと、起き直したときに読み直す。フロントの案内には、窓を閉じたか断った人のために、「フルディスクアクセス」をオンにした後で [`restart`](pc-stops.md#起こし直すrestart) を打つことも書く
-- 設定を開くのは macOS の Docker Desktop だけにする。読めた・ファイルが無い・macOS でない・Docker Desktop でないときは偽を送る
-- 登録のページ（R20）は、macOS のコマンドの上に、この窓が出ることと押すボタンを前もって出す
-- 起き直した直後は、読み終えるまで許可の要否が分からない。その間は値を送らず、サービスも PC も前の値を保つ。起き直しや更新のたびに同じ待ちを知らせ直さないためである
+- 値が載らなければ、サービスは前の値を保つ
 - ストレージの段階とは別に扱い、繰り返しも「確認した」も持たない。許可しないまま使い続けてもよいためである
-- 守られた場所を読まずにデータの置き場を決められるようになったら、この案内を外す
+- 前の版の PC が残らなくなったら、この案内と `docker_settings_blocked` を外す
 
 ## 記録
 
