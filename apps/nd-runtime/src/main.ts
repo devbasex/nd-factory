@@ -18,6 +18,7 @@ import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { browserPortCommand } from "./browser-port.ts";
+import { sessionCarryCommand } from "./session-carry.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
@@ -88,6 +89,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   browser-port <接続の ID>                    コンテナの中で、PC の Chrome と接続する CDP の口を開く（nd ランタイムが docker exec で実行する）
   github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
+  session-carry <コピーの事実>                一時のコンテナの中で、再開用のコピーの中身をまとめる（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -365,6 +367,17 @@ const COMMANDS = new Map<string, Command>([
         return EXIT_USAGE;
       }
       return await browserPortCommand(connectionId, io.stdin, deps.stdout ?? process.stdout);
+    },
+  ],
+  [
+    "session-carry",
+    async (rest, io, deps) => {
+      const [facts] = rest;
+      if (facts === undefined || rest.length !== 1) {
+        io.err("session-carry <コピーの事実の JSON> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await sessionCarryCommand(facts, { work: "/work", relayRoot: deps.relayRoot ?? RELAY_ROOT }, io.out);
     },
   ],
   ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],

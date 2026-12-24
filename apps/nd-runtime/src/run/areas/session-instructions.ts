@@ -41,8 +41,10 @@ export function createArea({ base: { deps, dir, io, log, persist }, link: { exch
   /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
   const doSessionReports = async (): Promise<Step> => {
     const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    const { failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
+    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
     if (isSettled(failed)) sessionContainers.sent(reports);
+    // 止まったとサーバーが受けてから、別の PC で再開するためのコピーを裏で作る
+    for (const [at, report] of reports.entries()) if (report.kind === "stopped" && data?.results[at] === "recorded") sessions.carries.make(report.session_id, report.generation);
     return await finish(failed);
   };
   return {

@@ -10,9 +10,10 @@ import { GITHUB_REMOTE } from "./statusline.ts";
 type CarryRepository = Extract<CarryManifest, { part: "first" }>["repositories"][number];
 type CarryWorktree = CarryRepository["worktrees"][number];
 
+export const CARRY_REFUSALS = ["git", "records", "too_large", "failed"] as const;
 /** コピーを作れない理由。文にファイルの名前とコマンドの出力を入れない（ログに仕事の中身を残さない） */
 export class CarryRefused extends Error {
-  readonly code: "git" | "records" | "too_large" | "failed";
+  readonly code: (typeof CARRY_REFUSALS)[number];
   constructor(code: CarryRefused["code"], message: string) {
     super(message);
     this.code = code;

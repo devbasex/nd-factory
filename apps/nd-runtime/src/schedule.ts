@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -107,6 +107,8 @@ export type SendView = {
   settingsBackupResultDue?: boolean;
   /** 受け取りキーの公開鍵を、起動してからまだ登録していない。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
   receivingKeyDue?: boolean;
+  /** 再開用のコピーを送るための、まだ送っていない要求がある。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
+  sessionCarryDue?: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -158,6 +160,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["settingsDue", "settings"],
   // フロントの人が、書く前の差分を待っている
   ["consultationDiffsDue", "consultation_diffs"],
+  // PC を休ませる・終了する操作が、最初の分を 60 秒まで待つ
+  ["sessionCarryDue", "session_carry"],
   // 人は待っていない。前のセッションから続けるときに、最新の写しがあればよい
   ["sessionHandoffsDue", "session_handoffs"],
   ["settingsBackupResultDue", "settings_backup_result"],
