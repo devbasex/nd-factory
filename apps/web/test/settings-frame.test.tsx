@@ -51,6 +51,7 @@ describe("設定の枠", () => {
     expect([...host.querySelectorAll("[data-tab]")].map((a) => [a.getAttribute("data-tab"), a.getAttribute("href")])).toEqual([
       ["me", "/me"],
       ["machines", "/me/machines"],
+      ["projects", "/projects"],
       ["team", "/t/team_a"],
       ["ndf", "/me/ndf-settings"],
     ]);

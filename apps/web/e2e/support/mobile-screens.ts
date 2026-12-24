@@ -20,7 +20,7 @@ const SCREENS = [
   { name: "承認待ち", path: "/approvals" },
   { name: "承認の詳細", path: `/p/${PROJECT}/approvals/x_1` },
   { name: "設定", path: "/me" },
-  { name: "プロジェクトの設定", path: `/t/${TEAM}?item=projects&project=${PROJECT}` },
+  { name: "プロジェクトの設定", path: `/p/${PROJECT}/settings` },
 ] as const;
 
 async function openDummy(page: Page, path: string): Promise<void> {

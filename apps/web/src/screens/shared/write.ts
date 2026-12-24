@@ -233,7 +233,7 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
 }
 
 // 判断できないときに、フロントで確かめる場所
-const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R9" };
+const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R28" };
 
 // ---- 待ち ----
 

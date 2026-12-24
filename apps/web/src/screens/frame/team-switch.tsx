@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { generatePath, Link } from "react-router";
+import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { projectsPath } from "../../routes/route-table.ts";
 import { Menu } from "../../ui/menu.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import type { TeamChoice } from "../local/session-list.ts";
@@ -71,7 +71,7 @@ export function TeamSwitch({ teams, selected, onSelect, owned, createTeam, all =
           <div className="nd-menu-foot">
             {createTeam}
             {owned.map((team) => (
-              <Link key={team.team_id} to={`${generatePath(routePath("R9"), { teamId: team.team_id })}?item=projects&new=1`}>
+              <Link key={team.team_id} to={projectsPath(team.team_id, true)}>
                 {t("frame.teams.createProject", { team: team.name })}
               </Link>
             ))}

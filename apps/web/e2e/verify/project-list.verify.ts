@@ -11,7 +11,7 @@ import { withVerifySession } from "./session.ts";
 
 const teamsSchema = z.tuple([z.object({ ok: z.literal(true), items: z.array(z.object({ team_id: z.string(), my_role: z.string() })) })]);
 
-const pane = (page: Page) => page.locator('main [data-item="projects"] .nd-settings-body');
+const pane = (page: Page) => page.locator('main [data-settings="projects"]');
 
 test("#970 プロジェクトを作ると、再読み込みせずに一覧へ出る", async () => {
   const login = await readVerifyLogin(process.env);
@@ -31,19 +31,19 @@ test("#970 プロジェクトを作ると、再読み込みせずに一覧へ出
     expect(items[0]!.my_role).toBe("owner");
     const teamId = items[0]!.team_id;
 
-    await page.goto(`${login.url}/t/${teamId}?item=projects`);
-    await expect(pane(page).locator('[data-opens="new"]')).toBeVisible();
+    await page.goto(`${login.url}/projects?team=${teamId}`);
+    await expect(pane(page).locator(`[data-opens="new-${teamId}"]`)).toBeVisible();
     // 再読み込みをすると消える印
     await page.evaluate(() => void Object.assign(window, { ndVerifyNoReload: true }));
     await evidence.screenshot(page, "before-list");
 
     const name = verifyName("970", Date.now());
-    await pane(page).locator('[data-opens="new"]').click();
+    await pane(page).locator(`[data-opens="new-${teamId}"]`).click();
     await pane(page).locator('[data-state="rows"] input:not([type])').fill(name);
     await pane(page).locator('[data-candidate] input[type="radio"]').first().check();
     await pane(page).getByRole("button", { name: "作成", exact: true }).click();
-    await expect(page).toHaveURL((url) => url.searchParams.has("project"));
-    const projectId = new URL(page.url()).searchParams.get("project")!;
+    await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
+    const projectId = new URL(page.url()).pathname.split("/")[2]!;
 
     await pane(page).locator('[data-part="back-to-list"]').click();
     await expect(pane(page).locator(`[data-project="${projectId}"]`)).toContainText(name);

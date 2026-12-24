@@ -558,7 +558,7 @@ describe("Writer.submit の直の送信", () => {
     const { client, calls } = clientOf(() => whole(503, "unavailable"));
     const { writer } = writerOf(client, io);
     const outcome = await close(writer);
-    expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9", pending: { resend: "state_only" } });
+    expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R28", pending: { resend: "state_only" } });
     expect(calls.filter((c) => c.name === "projects.archive")).toHaveLength(1);
   });
 
@@ -648,7 +648,7 @@ describe("冪等キーを持たず、2 回実行すると結果が変わり得�
   ])("%s では送り直さず、読み直しの結果を返す（受け入れ条件 11）", async (_name, reply) => {
     expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown" });
     const { writer, waits, records, calls } = setup(() => reply);
-    expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9" });
+    expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R28" });
     expect(calls).toHaveLength(1);
     expect(waits).toEqual([]);
     expect([...records.rows.values()]).toMatchObject([{ operation: "projects.archive", phase: "stopped" }]);

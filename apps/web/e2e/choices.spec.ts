@@ -7,7 +7,7 @@ import { oddChoices, smallTargets } from "./support/measure.ts";
 
 const DUMMY = "http://localhost:4174";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
-const PROJECTS_NEW = `${DUMMY}/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001?item=projects&new=1`;
+const PROJECTS_NEW = `${DUMMY}/projects?team=team_01935b4e-7c2a-7d10-8f3e-00000000a001&new=1`;
 const machine = (item: string) => `${DUMMY}/me/machines?machine=${MACHINE}&item=${item}`;
 
 const markOf = (page: Page, selector: string) =>

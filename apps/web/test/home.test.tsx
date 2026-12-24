@@ -3,7 +3,7 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { AccountMenu, teamSettingsPath } from "../src/screens/frame/account-menu.tsx";
+import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -172,7 +172,7 @@ const TWO_ATTENTIONS: readonly Attention[] = [
 ];
 
 describe("アカウントのメニュー", () => {
-  it("設定（とその下のシークレット・通知）・マシン・ndf設定・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
+  it("設定（とその下のシークレット・通知）・マシン・ndf設定・プロジェクト・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
     const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={[]} signout={<button type="button">サインアウト</button>} />);
     expect(host.textContent).not.toContain("acme");
     click(host.querySelector("button"));
@@ -184,15 +184,15 @@ describe("アカウントのメニュー", () => {
       ["通知", "/me?item=notifications"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["チーム", "/t/team_a?item=projects"],
+      ["プロジェクト", "/projects"],
+      ["チーム", "/t/team_a"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });
 
-  it("チームとプロジェクトがいくつあっても、行は同じ 6 つで、「チーム」は選んだチームの「プロジェクト」の項目を開く（#1558）", () => {
+  it("チームがいくつあっても、行は同じ 7 つで、「プロジェクト」は渡された行き先を、「チーム」は選んだチームの設定を、項目を開かずに出す（#1558・#2323）", () => {
     const teams = Array.from({ length: 20 }, (_, i) => ({ team_id: `team_${i}`, name: `acme-${i}` }));
-    const projects = teams.flatMap((team) => [1, 2, 3].map((n) => ({ project_id: `prj_${team.team_id}_${n}`, team_id: team.team_id, name: `acme-web-${n}` })));
-    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={[]} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects="/p/prj_a/settings" attention={[]} signout={null} />);
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
@@ -200,7 +200,8 @@ describe("アカウントのメニュー", () => {
       ["通知", "/me?item=notifications"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["チーム", "/t/team_3?item=projects"],
+      ["プロジェクト", "/p/prj_a/settings"],
+      ["チーム", "/t/team_3"],
     ]);
   });
 
@@ -215,23 +216,10 @@ describe("アカウントのメニュー", () => {
     expect(current("/me?item=logins")).toEqual(["設定"]);
   });
 
-  it("「チーム」で開くチームのプロジェクトが 1 つなら、そのプロジェクトの設定まで開く（#1558）", () => {
-    const projects = [
-      { project_id: "prj_web", team_id: "team_a" },
-      { project_id: "prj_api", team_id: "team_b" },
-      { project_id: "prj_ops", team_id: "team_b" },
-    ];
-    expect(teamSettingsPath("team_a", projects)).toBe("/t/team_a?item=projects&project=prj_web");
-    expect(teamSettingsPath("team_b", projects)).toBe("/t/team_b?item=projects");
-    expect(teamSettingsPath("team_c", projects)).toBe("/t/team_c?item=projects");
-    expect(teamSettingsPath("team_a", null)).toBe("/t/team_a?item=projects");
-  });
-
   it("席のあるチームが無いときは、「チーム」の行を出さない（#1558）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={[]} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} attention={[]} signout={null} />);
     click(host.querySelector("button"));
-    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定"]);
-    expect(teamSettingsPath(null, [{ project_id: "prj_web", team_id: "team_a" }])).toBeNull();
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定", "プロジェクト"]);
   });
 
   it("設定の要対応の件数を、人のマークと「設定」の行に出し、読み上げの名前と説明にも入れる。0 件なら出さない（#621・#2221）", () => {

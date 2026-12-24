@@ -365,7 +365,7 @@ flowchart LR
 | R1 `/signin` | 配置の外のページのまま |
 | R2 `/` | 覚えた配置を開き、最後のセッションの会話にフォーカス。セットアップの途中なら今と同じく R18 へ |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認待ちの詳細でその行を開く |
-| R9 `/t/:teamId`（`?item=`・`&project=`） | 設定のパネルの「チーム」の項目 |
+| R9 `/t/:teamId`（`?item=`） | 設定のパネルの「チーム」の項目。`?item=projects` は R27 か R28 へ移す |
 | R14 `/me`（`?item=`・`&machine=`・`&start=`） | 設定のパネルの「アカウント」の項目。`?start=1` の扱いも今と同じ |
 | R16 `/approvals`（`?open=notices`） | サイドバーの承認待ちの一覧。640 px 未満は一覧のページ |
 | R16 `/approvals?item=` | 承認待ちの詳細でその行を開く |

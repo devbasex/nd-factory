@@ -76,6 +76,7 @@
       "notifications": "通知",
       "machines": "所有PC",
       "ndf": "ndf設定",
+      "projects": "プロジェクト",
       "team": "チーム",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"

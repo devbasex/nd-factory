@@ -1641,6 +1641,19 @@ a.nd-settings-head {
 .nd-settings-head[aria-expanded="true"]::after {
   transform: rotate(45deg);
 }
+/* 開かずに、行の右のリンクからほかのページへ移る項目 */
+div.nd-settings-head {
+  cursor: auto;
+}
+div.nd-settings-head:hover {
+  background: none;
+}
+div.nd-settings-head:hover .nd-settings-name > strong {
+  text-decoration: none;
+}
+div.nd-settings-head::after {
+  content: none;
+}
 .nd-settings-name {
   display: flex;
   flex-direction: column;

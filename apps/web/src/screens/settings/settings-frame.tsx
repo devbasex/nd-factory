@@ -12,7 +12,7 @@ import { includesWords } from "../frame/search-candidates.ts";
 import { itemOn, itemServed } from "./served-items.ts";
 import { MACHINE_ITEMS, ME_ITEMS, TEAM_ITEMS } from "./settings-index.ts";
 
-// 設定の区分（アカウント・自分のマシン・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-settings.md の「設定」）。
+// 設定の区分（アカウント・自分のマシン・プロジェクト・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-settings.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
 // 「対応する」と通知からも同じ項目を開けるようにする
 
@@ -26,8 +26,11 @@ export type SettingsItem = {
   state: ItemState | null;
   // 行に出す今の値。分からなければ null
   value: ReactNode;
-  body: ReactNode;
-};
+} & (
+  | { body: ReactNode }
+  // 開かずに、行の右のリンクからほかのページへ移る項目
+  | { link: { to: string; label: MessageKey } }
+);
 
 /** 件数で決まる項目の、状態と今の値。0 件なら未設定で none を、分からなければどちらも出さない */
 export function countItem(count: number | null, none: string, some: (count: number) => string): Pick<SettingsItem, "state" | "value"> {
@@ -38,10 +41,10 @@ export function countItem(count: number | null, none: string, some: (count: numb
 const STATE_KEYS: Record<ItemState, MessageKey> = { done: "settings.states.done", unset: "settings.states.unset", action: "settings.states.action" };
 const STATE_MARKS: Record<ItemState, string> = { done: "✓", unset: "○", action: "!" };
 
-// 「プロジェクト」（R27・R28）は、入口をまとめて移すまで並べず、URL からだけ開く（docs/nd-factory/project-settings.md の「作りの分け方」）
 const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "me", key: "settings.tabs.me" },
   { tab: "machines", key: "settings.tabs.machines" },
+  { tab: "projects", key: "settings.tabs.projects" },
   { tab: "team", key: "settings.tabs.team" },
   { tab: "ndf", key: "settings.tabs.ndf" },
   { tab: "saas", key: "settings.tabs.saas" },
@@ -105,7 +108,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
     );
   };
   // チームの区分は、開くチームが無ければ null
-  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
+  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: place.projects ?? routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
 
   const tabs = TABS.filter(({ tab: target }) => target !== "saas" || saasOwner);
   // 探した文に当たる区分と項目。開いている区分は、出している項目の名前と、行に出す文から探す
@@ -237,16 +240,34 @@ export function AttentionCount({ count, at }: { count: number; at: string }) {
 function ItemRow({ item, open, onToggle }: { item: SettingsItem; open: boolean; onToggle: () => void }) {
   const { t } = useI18n();
   const body = useId();
+  const head = (
+    <>
+      <span className="nd-settings-mark" aria-hidden="true">
+        {item.state === null ? "" : STATE_MARKS[item.state]}
+      </span>
+      <span className="nd-settings-name">
+        <strong>{t(item.title)}</strong>
+        {item.value === null ? null : <small className="nd-note">{item.value}</small>}
+      </span>
+    </>
+  );
+  const row = { className: "nd-settings-item", "data-item": item.id, "data-item-state": item.state ?? "unknown" };
+  if ("link" in item) {
+    return (
+      <li {...row}>
+        <div className="nd-settings-head">
+          {head}
+          <Link className="nd-link-block" to={item.link.to}>
+            {t(item.link.label)}
+          </Link>
+        </div>
+      </li>
+    );
+  }
   return (
-    <li className="nd-settings-item" data-item={item.id} data-item-state={item.state ?? "unknown"}>
+    <li {...row}>
       <button type="button" className="nd-settings-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
-        <span className="nd-settings-mark" aria-hidden="true">
-          {item.state === null ? "" : STATE_MARKS[item.state]}
-        </span>
-        <span className="nd-settings-name">
-          <strong>{t(item.title)}</strong>
-          {item.value === null ? null : <small className="nd-note">{item.value}</small>}
-        </span>
+        {head}
         {item.state === null ? null : <small data-part="item-state">{t(STATE_KEYS[item.state])}</small>}
       </button>
       {/* 閉じた項目も描いておき、中の読み出しが行の状態と値を返せるようにする */}

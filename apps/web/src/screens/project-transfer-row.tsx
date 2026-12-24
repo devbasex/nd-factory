@@ -9,7 +9,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import type { SettingsAction } from "./shared/settings-action.ts";
 
-// 受け入れ待ちの移管の 1 行。プロジェクトの一覧（R27）と、設定の「チーム」（R9）のプロジェクトの項目が使う
+// 受け入れ待ちの移管の 1 行。プロジェクトの一覧（R27）が使う
 
 export type Transfer = ListRow<"project_transfers.list">;
 

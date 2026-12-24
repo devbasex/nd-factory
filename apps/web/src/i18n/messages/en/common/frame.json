@@ -76,6 +76,7 @@
       "notifications": "Notifications",
       "machines": "Machines",
       "ndf": "NDF settings",
+      "projects": "Projects",
       "team": "Team",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
