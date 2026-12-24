@@ -24,7 +24,7 @@ import { useWriter } from "./shared/use-writer.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { useAskedQuestions } from "./waiting-detail.tsx";
 
-// 承認待ちの一覧（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。問い合わせのパネルとページ（approvals.tsx）と、サイドバーの両方に描く。
+// 承認待ちの一覧（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。640 px 以上ではサイドバーに、640 px 未満ではページ（approvals.tsx）に描く。
 // 承認と `ndf ask` の質問はこの一覧がプロジェクトごとに読み（読めなかったプロジェクトは数だけを出す）、ほかの種類は枠が読んだ一覧（入口の件数と同じ値）を使う
 
 /** 種類の文言と色 */
@@ -333,10 +333,10 @@ type WaitingListInput = {
 
 type Answered = ReadonlyMap<string, string>;
 
-/** 答えた行。サイドバーの一覧と問い合わせのパネルの一覧が、読み直しを待たずに同じ行を外すよう、枠が 1 つ持つ */
+/** 答えた行。問い合わせのパネルで答えた行を、サイドバーの一覧が読み直しを待たずに外すよう、枠が 1 つ持つ */
 export const AnsweredContext = createContext<[Answered, (next: Answered) => void] | null>(null);
 
-/** 承認待ちの一覧の読み出し・並び・絞り込み。問い合わせのパネル（approvals.tsx）とサイドバー（WaitingSide）が同じものを使う */
+/** 承認待ちの一覧の読み出し・並び・絞り込み。選んだ行の材料と 640 px 未満の一覧（approvals.tsx）と、サイドバー（WaitingSide）が同じものを使う */
 export function useWaitingList({ client, io, projects, keep }: WaitingListInput) {
   const { t } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
@@ -459,11 +459,16 @@ export function WaitingList({ list, onOpen }: WaitingListProps) {
 /** サイドバーに出す承認待ちの一覧。行を押すと、材料を問い合わせのパネル（1024 px 未満ではページ）に開く。題はサイドバーが出す */
 export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   const list = useWaitingList({ ...props, keep: "approvals-side" });
+  const empty = list.stateBody(true) !== null;
   return (
     <>
       <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
       {/* 0 件でも、会話から離れるリンクのある空の状態は出さず、節の中の 1 行で伝える */}
-      {list.stateBody(false) ?? <WaitingList list={list} />}
+      {list.stateBody(false) ?? (
+        <div data-state={empty ? "empty" : "rows"}>
+          <WaitingList list={list} />
+        </div>
+      )}
     </>
   );
 }

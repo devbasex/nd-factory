@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { waitingList } from "./support/panel.ts";
 
 // nd-factory と NDF のバージョンの置き場（#1570。repository.md の「バージョン」）。
 // 下端の帯の右端に nd-factory と開いている会話の NDF を、会話の状態の「詳しく」にその会話の NDF を出す
@@ -41,8 +42,8 @@ test("下端の帯の右端に nd-factory と開いている会話の NDF のバ
   await expect(version(page)).toHaveText(/^nd-factory \S+ ・ NDF 12\.4\.28$/);
 
   await page.goto("/approvals");
-  // 1024 px 以上では、覚えた配置の会話のタブも問い合わせのパネルの横に残るので、ページの題で見る
-  await expect(page.getByRole("heading", { level: 1, name: "承認待ち・問い合わせ" })).toBeVisible();
+  // 1024 px 以上では、覚えた配置の会話のタブも残るので、ページの題でなく一覧で見る
+  await expect(waitingList(page).locator("[data-state]").first()).toBeVisible();
   await expect(version(page)).toHaveText(/^nd-factory \S+$/);
 });
 

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { smallTargets } from "./support/measure.ts";
+import { waitingList } from "./support/panel.ts";
 
 // R16 承認待ち・問い合わせを、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。
 // 見本の ID は packages/contracts/src/operations/decisions.ts の見本と同じ
@@ -9,7 +10,7 @@ const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
 
-const section = (page: Page, name: string) => page.locator(`main [data-section="${name}"]`);
+const section = (page: Page, name: string) => waitingList(page).locator(`[data-section="${name}"]`);
 
 test.beforeEach(async ({ page }) => {
   await resetDevice(page);
@@ -18,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 test("自分の答えを待つもの・ほかの人の答えを待つものの順に節を出し、待ち始めた古い順に並ぶ", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
   await expect(section(page, "waiting").locator("[data-row]").first()).toBeVisible();
-  expect(await page.locator("main [data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
+  expect(await waitingList(page).locator("[data-section]").evaluateAll((all) => all.map((e) => e.getAttribute("data-section")))).toEqual([
     "waiting",
     "others",
   ]);
@@ -34,7 +35,7 @@ test("人を待つ行を押すと同じページで材料が開き、押した�
   // connection=pending の端末は送れないままなので、置いた件が送る列に残る（確定待ちの 1 件が初めから入っている）
   await page.goto(`${DUMMY}/approvals?connection=pending`);
   await expect.poll(() => outboxCount(page)).toBe(1);
-  const row = page.locator("main").locator(`[data-row="${APPROVAL}"]`);
+  const row = waitingList(page).locator(`[data-row="${APPROVAL}"]`);
   await expect(row.locator("[data-unread]")).toBeVisible();
   await row.getByRole("link").click();
   await expect(page).toHaveURL(/\/approvals\?.*item=approval%3A/);
@@ -43,7 +44,7 @@ test("人を待つ行を押すと同じページで材料が開き、押した�
 
 test("一覧を開いた直後に、写しが置かれるのを待たずに人を待つ行を押しても、材料と答えのボタンが出る", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
-  await page.locator("main").locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
+  await waitingList(page).locator(`[data-row="${APPROVAL}"]`).getByRole("link").click();
   await expect(page).toHaveURL(/\/approvals\?item=approval%3A/);
   await expect(button(page, "承認")).toBeVisible();
 });

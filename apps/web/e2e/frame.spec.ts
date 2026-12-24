@@ -170,7 +170,7 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
 
 test("アカウント欄の「シークレット」と「通知」は、設定をその項目を開いた形で、1 回で出す（#1541）", async ({ page }) => {
   for (const [name, item] of [["シークレット", "secrets"], ["通知", "notifications"]] as const) {
-    await page.goto(`${DUMMY}/approvals`);
+    await page.goto(`${DUMMY}/`);
     await expect(page.locator("main h1")).toBeVisible();
     const menu = page.locator(".nd-account:visible");
     await menu.locator(":scope > .nd-menu-button").click();
@@ -189,7 +189,7 @@ const projectRow = (team: { team_id: string }, n: number) => ({
   shared_document_repository: null,
 });
 
-async function signInWith(page: Page, teams: readonly ReturnType<typeof teamRow>[], projects: readonly ReturnType<typeof projectRow>[], path = "/approvals"): Promise<void> {
+async function signInWith(page: Page, teams: readonly ReturnType<typeof teamRow>[], projects: readonly ReturnType<typeof projectRow>[], path = "/"): Promise<void> {
   const world = newWorld({ replies: { "teams.list": listOf(teams), "projects.list": listOf(projects) } });
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
@@ -231,7 +231,7 @@ test("「チーム」は、ヘッダーで選んだチームの設定を「プ�
     [null, TEAM_A, PROJECT_A],
     [LAB, LAB, "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"],
   ] as const) {
-    await page.goto(`${DUMMY}/approvals`);
+    await page.goto(`${DUMMY}/`);
     await expect(page.locator("main h1")).toBeVisible();
     if (pick !== null) {
       await teams(page).locator("> button").click();

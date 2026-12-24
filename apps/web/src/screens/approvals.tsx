@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
-import { PaneDivider } from "../ui/side-divider.tsx";
+import { PANED_MEDIA } from "../ui/panels.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
+import { useMedia } from "./documents/media.ts";
+import { isWaitingList } from "./frame/dock-places.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
-import { usePanelWidth } from "./local/panel-width.ts";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { SearchLink, usePlace } from "./shared/place.tsx";
 import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
@@ -19,10 +21,26 @@ import { ApprovalsNotices, type Entry, type ProjectsSource, useWaitingList, Wait
 
 export type ApprovalsScreenProps = RouteScreenProps<"R16"> & { projects: ProjectsSource };
 
-// 右のパネル。一覧との境目の分割線が幅を変える
-const DETAIL_ID = "waiting-detail";
+/** 640 px 以上では、一覧をサイドバーに出し、選んだ行の材料だけを描く。行の指定が無ければ、一覧から選ぶ案内を出す。640 px 未満では、一覧と材料を 1 つずつ描く */
+export function ApprovalsScreen(props: ApprovalsScreenProps) {
+  const paned = useMedia(PANED_MEDIA);
+  return paned && isWaitingList(usePlace()) ? <ChooseWaiting /> : <WaitingScreen {...props} paned={paned} />;
+}
 
-export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreenProps) {
+function ChooseWaiting() {
+  const { t } = useI18n();
+  const { bell } = useContext(SessionFeedContext);
+  return (
+    <>
+      <TopBar title={t("routes.approvals.title")} />
+      <p className="nd-note" data-guide="choose">
+        {t(bell?.length === 0 ? "screens.approvals.empty.waiting" : "screens.approvals.detail.choose")}
+      </p>
+    </>
+  );
+}
+
+function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenProps & { paned: boolean }) {
   const { t } = useI18n();
   const list = useWaitingList({ client, io, projects, keep: "approvals" });
   const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, selected, hrefOf, textOf } = list;
@@ -30,11 +48,12 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   useNoticeRead(client, io);
   const { pathname } = usePlace();
   const navigate = useNavigate();
-  const [notice, setNotice] = useState<string | null>(null);
+  // 答えた知らせ。at は知らせを出す行（一覧なら null）で、サイドバーからほかの行を開いたら出さない
+  const [notice, setNotice] = useState<{ text: string; at: string | null } | null>(null);
   // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
   const lastOrder = useRef<readonly string[]>([]);
   if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
-  // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
+  // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る。一覧がサイドバーに見えている幅では、戻らずに、答えた行と知らせを出したままにする
   const advance = (entry: Entry, message: MessageKey) => {
     const marks = new Map(answered).set(entry.key, entry.mark);
     const order = lastOrder.current;
@@ -42,15 +61,14 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
     const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
     const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
     setAnswered(marks);
-    setNotice(t(message, { title: textOf(entry) }));
+    setNotice({ text: t(message, { title: textOf(entry) }), at: next ?? (paned ? entry.key : null) });
     read.reload();
     feed.reload();
-    void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
+    if (next !== undefined || !paned) void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
   const detail = useRef<HTMLElement>(null);
-  const detailWidth = usePanelWidth()("waiting");
   const opened = selected?.key ?? null;
-  // 選んだ行の材料へフォーカスを移す。狭い幅では一覧と入れ替わるので、頭から見せる
+  // 選んだ行の材料へフォーカスを移し、頭から見せる
   useEffect(() => {
     if (opened === null) return;
     detail.current?.focus({ preventScroll: true });
@@ -61,20 +79,20 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   if (body === null) {
     body = (
       <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
-        <div className="nd-waiting-list">
-          <WaitingList list={list} onOpen={() => setNotice(null)} />
-        </div>
-        {selectedKey === null ? null : (
-          // 一覧との境目。幅は ui.css が 1024 px 以上で使い、狭い幅では一覧と入れ替えるので出さない
-          <PaneDivider {...detailWidth} controls={DETAIL_ID} labelKey="screens.approvals.detail.resize" widthVar="--nd-waiting-width" />
+        {paned ? null : (
+          <div className="nd-waiting-list">
+            <WaitingList list={list} onOpen={() => setNotice(null)} />
+          </div>
         )}
         {selectedKey === null ? null : (
-          <section ref={detail} id={DETAIL_ID} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
-            <p className="nd-waiting-back">
-              <SearchLink className="nd-link-block" search={hrefOf(null)}>
-                {t("screens.approvals.detail.back")}
-              </SearchLink>
-            </p>
+          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+            {paned ? null : (
+              <p>
+                <SearchLink className="nd-link-block" search={hrefOf(null)}>
+                  {t("screens.approvals.detail.back")}
+                </SearchLink>
+              </p>
+            )}
             {selected === null ? (
               // 読めていない間は、もう待っていないと言わない
               <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
@@ -93,9 +111,9 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
     <>
       <TopBar title={t("routes.approvals.title")} />
       <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
-      {notice === null ? null : (
+      {notice === null || notice.at !== selectedKey ? null : (
         <p className="nd-note" role="status" data-part="answered-notice">
-          {notice}
+          {notice.text}
           <Button onClick={() => setNotice(null)}>{t("common.close")}</Button>
         </p>
       )}
