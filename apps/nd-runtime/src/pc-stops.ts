@@ -5,6 +5,7 @@ import { type MachineStopMark, machineStopMark, type MachineStopOrder, type Mach
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
+import { waitForCarries } from "./session-carry-wait.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // PC を休ませる（`stop`）・nd-factory を終了する（`quit`）・戻す（`start`）。docs/nd-factory/pc-stop.md の「安全に止める順」「止めた印」「戻す」。
@@ -305,6 +306,8 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
   }
   if (running.length > 0) deps.out(`${running.length} 個のセッションを${opts.force ? "今すぐ" : "、区切りまで進めてから"}止めています`);
   await stopSessions(deps, running, opts);
+  if (isAborted(deps)) return 1;
+  await waitForCarries(deps, running.map((s) => s.sessionId));
   if (isAborted(deps)) return 1;
   await dockerStop(deps, deps.collectorName);
 
