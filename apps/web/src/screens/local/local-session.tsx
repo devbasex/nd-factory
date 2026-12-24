@@ -1168,6 +1168,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               ) : null
             }
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
+            // 送れなくても入力欄へは戻さない。書きかけの文を消さず、もう一度選べば送れる
+            onSend={session.role === "organizer" && !refused && !stopped ? (text) => sendMessage(text, [], () => {}) : null}
+            sending={busy || sending !== null}
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
