@@ -78,7 +78,8 @@ function setup() {
   });
   // Issue 12 の PR 80 の今の先頭と CI。既定は資料と同じ先頭で CI が通ったもの（人が今答えられる）
   const pull: { head_sha: string; ci: "success" | "failure" | "pending" | "none" } = { head_sha: HEAD, ci: "success" };
-  const github = { pullRequest: async () => ({ ...pull, changed_files: 1, changed_lines: 1 }) } as unknown as GithubApp;
+  const pullRequest = vi.fn(async () => ({ ...pull, changed_files: 1, changed_lines: 1 }));
+  const github = { pullRequest } as unknown as GithubApp;
   const w = world({
     github,
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
@@ -103,7 +104,7 @@ function setup() {
   // 定期の関数の 1 回（まとめて受け取る通知先へ、待たせた通知を送る）
   const digest = () => deliverDigests({ db: w.db, github, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN });
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
-  return { w, pull, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
+  return { w, pull, pullReads: () => pullRequest.mock.calls.length, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
 }
 
 describe("所有PC のストレージの通知（#1763）", () => {
@@ -227,32 +228,41 @@ describe("人が今答えられる承認だけを知らせる（#1107）", () =>
     ["CI が動いている", { ci: "pending" as const }],
     ["CI が落ちた", { ci: "failure" as const }],
     ["先頭が資料と違う", { head_sha: "f".repeat(40) }],
-  ])("%s承認は、作ってもハートビートが来ても知らせない", async (_name, now) => {
+  ])("%sリリースの PR の承認は、作ってもハートビートが来ても定期の回が来ても届かず、答えられるようになった後に 1 回だけ届く（#2303）", async (_name, now) => {
     const s = setup();
+    const ready = { ...s.pull };
     Object.assign(s.pull, now);
     await s.slack();
-    expect((await s.requestApproval()).recorded).toBe("recorded");
+    expect((await s.requestApproval(MCH, OWNER, { step: "release_pull" })).recorded).toBe("recorded");
     await heartbeat(s);
     await s.deliver();
-    expect(s.rows()).toEqual([]);
-    expect(s.sent).toEqual([]);
+    // 行ができてから 60 分を過ぎても、待たせた通知は捨てない
+    s.w.now.ms += 2 * 3_600_000;
+    await heartbeat(s);
+    await s.digest();
     expect(await answerable(s)).toEqual([false]);
+    expect(s.sent).toEqual([]);
+
+    Object.assign(s.pull, ready);
+    expect(await answerable(s)).toEqual([true]);
+    await s.digest();
+    await heartbeat(s);
+    await s.deliver();
+    await s.digest();
+    expect(s.rows()).toMatchObject([{ user_id: OWNER, kind: "approval", issue_numbers: [12] }]);
+    expect(s.sent).toHaveLength(1);
   });
 
-  it("CI が通ったら一覧に出て、次のハートビートで 1 回だけ知らせる", async () => {
+  it("マシンの API の部品は、PR の今の値を読まずに通知の行を作り、CI が通っていればすぐ 1 回だけ届く（#2303）", async () => {
     const s = setup();
-    s.pull.ci = "pending";
     await s.slack();
     await s.requestApproval();
     await heartbeat(s);
-    expect(s.rows()).toEqual([]);
-
-    s.pull.ci = "success";
-    expect(await answerable(s)).toEqual([true]);
-    await heartbeat(s);
-    await heartbeat(s);
+    expect(s.pullReads()).toBe(0);
+    expect(s.rows()).toHaveLength(1);
     await s.deliver();
-    expect(s.rows()).toMatchObject([{ user_id: OWNER, kind: "approval", issue_numbers: [12] }]);
+    await s.digest();
+    expect(s.pullReads()).toBe(1);
     expect(s.sent).toHaveLength(1);
   });
 });
@@ -270,13 +280,15 @@ describe("一覧に行が出る依頼だけを送る（#2288）", () => {
 
   it("ハートビートの判定も一覧と同じ依頼の一覧を見て、同じ承認を後から出し直された前の依頼を知らせない", async () => {
     const s = setup();
-    s.pull.ci = "pending";
+    // 前の依頼は、作った直後の判定に失敗して印が残っている
+    const spy = vi.spyOn(s.w.db, "queryIndex").mockRejectedValue(new Error("throttled"));
     await s.requestApproval();
+    spy.mockRestore();
     const [first] = s.w.table.rows("decisions").filter((r) => r["notice_pending"] === true);
+    expect(first).toBeDefined();
     await s.requestApproval(MCH, OWNER, { digest: "b".repeat(64) });
     // 前の依頼の取り消しがまだ済んでいない
     s.w.table.seed("decisions", first as never);
-    s.pull.ci = "success";
     await s.w.waits([{ container_id: SES, repository: "acme/web", digests: ["a".repeat(64), "b".repeat(64)] }]);
     const answerable = await listed(s);
     expect(answerable).toHaveLength(1);

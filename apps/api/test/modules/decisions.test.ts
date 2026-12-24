@@ -181,12 +181,11 @@ describe("人が今答えられる承認だけを出す（#1107）", () => {
     ["CI が無い", now({ ci: "none" })],
     ["PR を読めない", async () => "unreadable" as const],
     ["GitHub に届かない", async () => Promise.reject(new Error("届かない"))],
-  ])("%s承認は、答えられないとして返し、数えず、知らせない", async (_name, pullRequest) => {
+  ])("%s承認は、答えられないとして返し、数えない", async (_name, pullRequest) => {
     const { w, id } = await merging(pullRequest);
     expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false })]);
     expect(await detail(w, id)).toMatchObject({ answerable: false });
     expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
-    expect(w.table.rows("notices")).toEqual([]);
   });
 
   it("PR を持たない質問とリリースの確認は、GitHub を読まずに答えられる", async () => {
@@ -210,7 +209,7 @@ describe("承認に答える（F12）", () => {
     const results = await Promise.all([answer({ answer: "approved" }), answer({ answer: "request_changes", reason: "直して" })]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.find((r) => !r.ok)).toMatchObject(refusal(409, "state_mismatch"));
-    expect(await detail(w, id)).toMatchObject({ state: "answered", version: 2, delivery: "pending", can_answer: false, waiting_since: null, answer: { answered_by_name: "acme-dev" } });
+    expect(await detail(w, id)).toMatchObject({ state: "answered", version: 3, delivery: "pending", can_answer: false, waiting_since: null, answer: { answered_by_name: "acme-dev" } });
     expect(await listed(w)).toEqual([]);
     expect(await listed(w, {})).toEqual([expect.objectContaining({ approval_id: id, state: "answered" })]);
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 0, stopped: 0 });
@@ -219,7 +218,7 @@ describe("承認に答える（F12）", () => {
   it("差し戻しの理由を残す", async () => {
     const { w, id, answer } = await requested();
     expect(await answer({ answer: "request_changes" })).toMatchObject({ ok: false, status: 400 });
-    expect(await answer({ answer: "request_changes", reason: "戻り先を書く" })).toMatchObject({ ok: true, item: { state: "answered", version: 2 } });
+    expect(await answer({ answer: "request_changes", reason: "戻り先を書く" })).toMatchObject({ ok: true, item: { state: "answered", version: 3 } });
     expect(await detail(w, id)).toMatchObject({ answer: { word: "request_changes", reason: "戻り先を書く" } });
   });
 
@@ -899,6 +898,18 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(told[0]?.text).toContain("ワーカー（ndf run）");
     expect(w.table.rows("audit").filter((r) => r["operation"] === "local_inputs.create")).toHaveLength(1);
     expect(w.table.rows("notices")).toEqual([]);
+  });
+
+  it("PR を持つ承認も、オーガナイザーが捌いている間は通知の行を作らず、期限を過ぎて人へ出たら 1 回だけ作る（#2303）", async () => {
+    const { w, id } = await held({ issuer: "worker", step: "release_pull" });
+    await w.waits([place([DIGEST])]);
+    w.now.ms += 20 * 60_000 - 1;
+    await w.waits([place([DIGEST])]);
+    expect(w.table.rows("notices")).toEqual([]);
+    w.now.ms += 1;
+    await w.waits([place([DIGEST])]);
+    await w.waits([place([DIGEST])]);
+    expect(w.table.rows("notices").map((r) => r["target_id"])).toEqual([id]);
   });
 
   it("読む資料の中身は、題とパスと抜粋をもう一度伏せ字にし、条件を外れた URL を替え、数と時点はそのまま返す（#1506）", async () => {
