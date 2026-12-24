@@ -96,8 +96,8 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
 
   it("マシンの API の関数に、起点が読む必須の環境変数をすべて渡し、使わないものを渡さない（#943）", () => {
     const given = Object.keys(variablesOf(functionNamed(built.template, "acme-test-machine-api")));
-    expect(MACHINE_API_ENV.required.filter((name) => !given.includes(name))).toEqual([]);
-    expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
+    expect([...MACHINE_API_ENV.required, ...MACHINE_API_ENV.unread].filter((name) => !given.includes(name))).toEqual([]);
+    expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional, ...MACHINE_API_ENV.unread].includes(name))).toEqual([]);
   });
 
   it("マシンの API の関数に渡す WEB_ORIGIN は、フロントの URL と同じ（#943）", () => {

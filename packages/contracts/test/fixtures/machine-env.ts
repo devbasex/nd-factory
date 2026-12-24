@@ -33,6 +33,9 @@ const required: readonly string[] = [
 /** 設定か反映の経路によって渡す。無いことが正しい設置がある */
 const optional: readonly string[] = ["ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion];
 
+/** スタックは渡すが、起点がまだ読まない。読むコードを足すときに required へ移す（移さないと apps/api のテストが落ちる） */
+const unread: readonly string[] = [API_ENV_NAMES.sessionCarriesBucket];
+
 /** 同じ起点を使う api-fn の操作だけが使う。マシンの API の関数には渡さない。AWS_REGION は Lambda が入れる */
 const userOnly: readonly string[] = [
   "AWS_REGION",
@@ -55,4 +58,4 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.environmentKind,
 ];
 
-export const MACHINE_API_ENV = { required, optional, userOnly };
+export const MACHINE_API_ENV = { required, optional, unread, userOnly };

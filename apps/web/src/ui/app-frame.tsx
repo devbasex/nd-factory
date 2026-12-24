@@ -17,13 +17,11 @@ import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { PANELS_MEDIA, STACKED_MEDIA, shownSideKind, SIDE_KINDS, type SideKindId } from "./panels.ts";
+import { PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
 // 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・問い合わせのパネル）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
-
-const NONE_MOVED: readonly SideKindId[] = [];
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main はページだけを出す
@@ -54,22 +52,11 @@ export function AppFrame(props: AppFrameProps) {
   const tabbed = paneled && sessions !== undefined;
   const panels = useDockPanels(tabbed);
   const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
-  // 別の組へ動かしたサイドバーの中身。配置（Dockview）が持つ値の写しで、変わるたびに受け取る。パネルの配置で描かない幅では、どの中身もサイドバーに出す
-  const [movedSide, setMovedSide] = useState<readonly SideKindId[]>([]);
-  const moved = paneled ? movedSide : NONE_MOVED;
-  const sideKind = shownSideKind(sidePane.kind, moved);
-  const dockContext = useMemo(() => (paneled ? { ...dock, moved } : null), [paneled, dock, moved]);
-  const focusIcon = (kind: SideKindId) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-activity-item="${kind}"]`)?.focus());
+  const shownDock = paneled ? dock : null;
   // サイドバーを畳み、フォーカスをアクティビティバーの今の中身のアイコンへ移す
   const closeSide = () => {
     sidePane.toggle();
-    focusIcon(sideKind ?? sidePane.kind);
-  };
-  // 動かした中身をサイドバーへ戻し、初めの 1 つを出す
-  const returnSide = (kinds: readonly SideKindId[]) => {
-    dock.returnMoved(kinds);
-    sidePane.show(kinds[0]!);
-    focusIcon(kinds[0]!);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-activity-item="${sidePane.kind}"]`)?.focus());
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -100,16 +87,16 @@ export function AppFrame(props: AppFrameProps) {
   const bodies = { ...chatBodies(sessions, banner, dockPanels), ...documentBodies(documents, banner) };
   // 問い合わせのパネルに描く場所。会話の資料を出している間は、その会話の部品が同じ描き先へ描く
   const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
-  // 承認待ちの一覧は、サイドバーか動かした先のパネルに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
-  const listShown = activity !== null && (moved.includes("approvals") || (sidePane.open && sideKind === "approvals"));
+  // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
+  const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
   const listPlace = sideListPlace(tabbed ? (panels.places.waiting ?? location) : location);
-  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、動かした先のタブへ移れるよう、配置を結んでから替える
+  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、最大化した組の後ろのサイドバーを見せられるよう、配置を結んでから替える
   const opensList = activity !== null && waitingList && drawn;
   useEffect(() => {
-    if (opensList) showSideKind(dockContext, sidePane, "approvals");
+    if (opensList) showSideKind(shownDock, sidePane, "approvals");
   }, [opensList, location.key]);
   return (
-    <PanelDockContext value={dockContext}>
+    <PanelDockContext value={shownDock}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
@@ -125,13 +112,10 @@ export function AppFrame(props: AppFrameProps) {
             hosts={hosts}
             dock={dock}
             sidePane={sidePane}
-            sideKind={sideKind}
             sessions={sessions}
             settings={settings}
             onSettingsShown={setSettingsShown}
             onCloseSide={closeSide}
-            onReturnSide={returnSide}
-            onMovedSide={setMovedSide}
             panels={panels}
             session={talk === undefined ? null : { machine_id: talk["machineId"]!, container_id: talk["containerId"]!, session_id: talk["sessionId"]! }}
             page={page}
@@ -145,7 +129,7 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} shown={sideKind} sessions={moved.includes("session") ? null : hosts.session} approvals={hosts.approvals} onReturn={() => returnSide(SIDE_KINDS)} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} paneled={paneled} width={width} onDrag={setDragging} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}

@@ -59,8 +59,6 @@ function open(first: LayoutForm, start = TALK) {
         sideKind="session"
         widths={{ session: 270, dock: 360 }}
         onCloseSide={() => {}}
-        onReturnSide={() => {}}
-        onMovedSide={() => {}}
         panels={panels}
         session={talk ? { ...SESSION, session_id: location.pathname.split("/").at(-1)! } : null}
         documentUrl={documentUrl}
@@ -133,12 +131,24 @@ describe("2 列の形", () => {
     expect(items.filter((item) => item?.startsWith("split-") || item === "move-to")).toEqual([]);
   });
 
-  it("サイドバーの「⋯」に、中身を別の組へ動かす項目を出さない。自由に分けられる形では出す", () => {
-    const items = menuOf(open("tablet").host, "side");
-    expect(items).toContain("close");
-    expect(items.filter((item) => item === "detach" || item === "move-to")).toEqual([]);
+  it.each(["tablet", "desktop"] as const)("サイドバーの「⋯」に、中身を別の組へ動かす項目を出さない（%s）", (form) => {
+    expect(menuOf(open(form).host, "side")).toEqual(["maximize", "close", "reset"]);
+  });
+
+  it("サイドバーの中身を動かした前の配置は、そのタブだけを外して開き直す", () => {
+    const before = open("desktop");
+    act(() => {
+      const group = before.api.getPanel(CHAT)!.group;
+      before.api.addPanel({ id: "session", component: "session", position: { referenceGroup: group } });
+      before.api.addPanel({ id: "search", component: "search", position: { referenceGroup: group, direction: "right" } });
+    });
+    expect(before.groups()).toEqual([["side"], [CHAT, "session"], ["search"], ["progress"]]);
+    const kept = before.api.toJSON();
     unmountAll();
-    expect(menuOf(open("desktop").host, "side")).toEqual(expect.arrayContaining(["detach", "move-to"]));
+    keepLayout(() => window.localStorage, "desktop", kept);
+    const { groups, api } = open("desktop");
+    expect(groups()).toEqual([["side"], [CHAT], ["progress"]]);
+    expect(api.getPanel(CHAT)!.api.isVisible).toBe(true);
   });
 
   it("自由に分けられる形では、進捗を別の組に置き、分ける項目を出す", () => {
@@ -234,8 +244,6 @@ describe("つながる会話のタブ", () => {
           sideKind="session"
           widths={{ session: 270, dock: 360 }}
           onCloseSide={() => {}}
-          onReturnSide={() => {}}
-          onMovedSide={() => {}}
           panels={panels}
           session={idsOf(id)}
           documentUrl={null}
