@@ -3,7 +3,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { parseScreensTable, readScreensDoc, renderRouteOperations } from "../scripts/build-route-operations.ts";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
-import { isMapPath, matchReturn, movedPath, ROUTES } from "../src/routes/route-table.ts";
+import { isMapPath, matchReturn, movedPath, projectSettingsPath, ROUTES } from "../src/routes/route-table.ts";
 
 // 期待する一覧は fixtures/route-table/ に 1 件 1 ファイルで置き、ここで集める。足すときはファイルを置き、このファイルを変えない（#1915）
 // - routes/<ルートの ID>.json: ルートの path
@@ -86,11 +86,10 @@ describe("やめたルートの古い URL（#621・#632）", () => {
     expect(movedPath("/t/team_1/usage", "?notice=n_1", TEAMS)).toEqual({ to: "/t/team_1?notice=n_1&item=usage" });
     expect(movedPath("/t/team_1/audit/", "", null)).toEqual({ to: "/t/team_1?item=audit" });
   });
-  it("プロジェクトの設定の古い URL は、プロジェクトのチームの「プロジェクト」の項目へ移す", () => {
-    expect(movedPath("/p/prj_1/settings", "?notice=n_1", TEAMS)).toEqual({ to: "/t/team_1?notice=n_1&item=projects&project=prj_1" });
-    // チームを引く前は待ち、見えないプロジェクトはホームへ
-    expect(movedPath("/p/prj_1/settings", "", null)).toBe("waiting");
-    expect(movedPath("/p/prj_9/settings", "", TEAMS)).toEqual({ to: "/" });
+  it("プロジェクトの設定の URL（やめた R8 と同じ path）は、移さずに R28 として開く（#2316）", () => {
+    for (const teams of [TEAMS, null]) expect(movedPath("/p/prj_1/settings", "?notice=n_1", teams)).toBeNull();
+    expect(ROUTES.find((r) => r.id === "R28")?.path).toBe("/p/:projectId/settings");
+    expect(projectSettingsPath("prj_1")).toBe("/p/prj_1/settings");
   });
   it("プロジェクトのページの古い URL は、ヘッダーのチームをそのプロジェクトのチームに替えて、セッションの一覧へ移す（#632）", () => {
     for (const path of ["/p/prj_1", "/p/prj_1/", "/p/prj_1/start", "/p/prj_1/sprints/spr_1"]) {

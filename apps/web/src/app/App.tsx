@@ -105,6 +105,10 @@ import {
 // 分けたチャンクも Service Worker が事前に保存する
 const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.tsx")).TeamScreen }));
 
+// 設定の「プロジェクト」（R27・R28）も同じ
+const ProjectsScreen = lazy(async () => ({ default: (await import("../screens/projects.tsx")).ProjectsScreen }));
+const ProjectScreen = lazy(async () => ({ default: (await import("../screens/projects.tsx")).ProjectScreen }));
+
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
@@ -259,38 +263,43 @@ type ProjectRows = ListRow<"projects.list">[];
 // 場所の一覧の元になる teams.list と projects.list の全ページ。読み終わるまでと読めないときは null。
 // 読む契機は枠の件数と同じ（サインインのページの外を初めて表示したときと、つながりが戻ったとき）と、フロントが読み直しを求めたとき（reload）。
 // 読み直しに失敗したら前に読めた行を残す
-function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): { teams: TeamRows | null; projects: ProjectRows | null } {
+function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): Required<FrameSource> {
   const [teams, setTeams] = useState<TeamRows | null>(null);
   const [projects, setProjects] = useState<ProjectRows | null>(null);
+  const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(0);
-  const reload = useCallback(() => setAsked((n) => n + 1), []);
+  const reload = useCallback(() => {
+    setFailed(false);
+    setAsked((n) => n + 1);
+  }, []);
   // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）で枠の一覧が当たったら読み直す
   useEffect(() => onStaleReads(FRAME_READS, reload), [reload]);
   useEffect(() => {
     if (skip || !online) return;
     let live = true;
+    const unread = () => {
+      if (live) setFailed(true);
+    };
     // 読めなければ場所の一覧と役割を出さない
-    void readAllPages(client, "teams.list").then(
-      (read) => {
-        if (live && read.kind === "ok") setTeams(read.items);
-      },
-      () => {},
-    );
-    void readAllPages(client, "projects.list").then(
-      (read) => {
-        if (live && read.kind === "ok") setProjects(read.items);
-      },
-      () => {},
-    );
+    void readAllPages(client, "teams.list").then((read) => {
+      if (!live) return;
+      if (read.kind === "ok") setTeams(read.items);
+      else setFailed(true);
+    }, unread);
+    void readAllPages(client, "projects.list").then((read) => {
+      if (!live) return;
+      if (read.kind === "ok") setProjects(read.items);
+      else setFailed(true);
+    }, unread);
     return () => {
       live = false;
     };
   }, [client, skip, online, asked]);
-  return { teams, projects };
+  return { teams, projects, failed, reload };
 }
 
 /** @internal */
-export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null };
+export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null; failed?: boolean; reload?: () => void };
 
 const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 
@@ -298,15 +307,17 @@ const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 // skip はサインインのページを開いているあいだ真にする
 /** @internal */
 export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
-  const { teams, projects } = useFrameLists(client, skip, online);
-  return useMemo(() => ({ teams, projects }), [teams, projects]);
+  const { teams, projects, failed, reload } = useFrameLists(client, skip, online);
+  return useMemo(() => ({ teams, projects, failed, reload }), [teams, projects, failed, reload]);
 }
 
 // 枠の操作の読み出しと今のルートから、プロジェクトとチームの対応と、対象のチームの役割を作る
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { teams, projects } = source;
+  const { teams, projects, failed = false, reload = () => {} } = source;
   return {
+    failed,
+    reload,
     projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
@@ -454,6 +465,8 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R24: routed("R24", ThemeScreen),
   R25: (p) => <PastSessionsRoute {...p} />,
   R26: (p) => <AdminRoute {...p} />,
+  R27: routed("R27", ProjectsScreen),
+  R28: routed("R28", ProjectScreen),
 };
 
 // 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す

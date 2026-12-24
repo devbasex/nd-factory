@@ -63,8 +63,8 @@ function openPathOf(operation: string, content: Content, places: HeldPlaces): st
   if (projectId === null) return null;
   const approvalId = ids["approval_id"];
   if (operation === "approvals.answer" && approvalId !== undefined) return generatePath(routePath("R6"), { projectId, approvalId });
-  const teamId = places.projectTeams?.get(projectId);
-  return teamId === undefined ? null : projectSettingsPath(teamId, projectId);
+  // もう見えないプロジェクトへは案内しない
+  return places.projectTeams?.has(projectId) === true ? projectSettingsPath(projectId) : null;
 }
 
 type Translate = ReturnType<typeof useI18n>["t"];

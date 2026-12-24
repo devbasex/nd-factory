@@ -5,7 +5,7 @@ import { generatePath, Link, type Location, useHref, useLocation, useNavigate, u
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
-import { myWorkPath, routePath } from "../routes/route-table.ts";
+import { myWorkPath, routePath, teamProjectPaths } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { LocationAt } from "./shared/location-at.tsx";
@@ -13,7 +13,6 @@ import { writingHere } from "../ui/draft.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
-import { PendingBadge } from "../ui/pending-badge.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -26,12 +25,13 @@ import { teamChoices } from "./local/session-list.ts";
 import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { type ProjectDraft, ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
+import { type Transfer, TransferRow } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import { SecretList } from "./secrets.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
-import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
+import { ReasonField } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -51,7 +51,6 @@ type Team = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "teams
 type Seat = ListRow<"seats.list">;
 type Invitation = ListRow<"invitations.list">;
 type Project = ListRow<"projects.list">;
-type Transfer = ListRow<"project_transfers.list">;
 type Installation = ListRow<"github_installations.list">;
 type Detail = { team: Team | null; seats: Seat[] };
 type SeatRole = Seat["role"];
@@ -63,11 +62,6 @@ const INVITATION_STATES: Record<Invitation["state"], { tone: StatusBadgeProps["t
   accepted: { tone: "done", key: "screens.team.invitationStates.accepted" },
   withdrawn: { tone: "neutral", key: "screens.team.invitationStates.withdrawn" },
   expired: { tone: "stopped", key: "screens.team.invitationStates.expired" },
-};
-
-const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
-  stopping: { tone: "running", key: "screens.team.transferStates.stopping" },
-  waiting: { tone: "waiting", key: "screens.team.transferStates.waiting" },
 };
 
 const teamPath = (teamId: string) => generatePath(routePath("R9"), { teamId });
@@ -405,62 +399,6 @@ function ProjectsSection({ teamId, projects, owner, onCreate }: { teamId: string
   );
 }
 
-type TransferRowProps = { teamId: string; transfer: Transfer; owner: boolean; io: ScreenIo; action: SettingsAction; reload: () => void };
-
-// 受け入れ待ちの割り当ての 1 行。受け入れるは確定待ちの操作で、止め終えた（waiting）移行だけに出す。
-// 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を照合の値にする
-function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRowProps) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const onRejected = useCallback((reason: string) => action.setNote({ key: reasonKey(reason), alert: true }), [action.setNote]);
-  const pending = usePendingEntry(io.device, transfer.transfer_id, reload, onRejected);
-  const state = TRANSFER_STATES[transfer.state];
-  const accept = () => {
-    setOpen(false);
-    action.run(
-      "project_transfers.accept",
-      {},
-      {
-        ids: { transfer_id: transfer.transfer_id, team_id: teamId },
-        check: { version: transfer.version },
-        transfer: { teamId, transferId: transfer.transfer_id },
-      },
-      "screens.team.states.accepted",
-    );
-  };
-  const withdrawPending = () => {
-    const device = io.device;
-    if (pending === null || device === null) return;
-    withdrawEntry(device, pending, () => {
-      action.setNote({ key: "screens.decision.states.resultUnknown", alert: false });
-      reload();
-    });
-  };
-  return (
-    <li className="nd-queue-row" data-transfer={transfer.transfer_id}>
-      <span>{transfer.project_name}</span>
-      <span className="nd-note">{t("screens.team.items.from", { team: transfer.from_team_name })}</span>
-      <StatusBadge tone={state.tone} labelKey={state.key} />
-      {!owner || transfer.state !== "waiting" ? null : pending !== null ? (
-        <PendingBadge deadline={pending.deadline} onWithdraw={withdrawPending} />
-      ) : (
-        <Button disabled={action.busy || action.left !== null} onClick={() => setOpen(true)}>
-          {t("screens.team.actions.accept")}
-        </Button>
-      )}
-      <ConfirmDialog
-        reason="needs_others"
-        open={open}
-        title={t("screens.team.accept.title")}
-        body={t("screens.team.accept.body", { project: transfer.project_name, team: transfer.from_team_name })}
-        confirmLabel={t("screens.team.actions.accept")}
-        onConfirm={accept}
-        onClose={() => setOpen(false)}
-      />
-    </li>
-  );
-}
-
 type TeamBodyProps = {
   client: RouteClient<"R9">;
   io: ScreenIo;
@@ -612,7 +550,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
     }),
     [teamId, returnTo],
   );
-  const githubSpec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
+  const githubSpec = useMemo(() => installationsSpec<"R9">(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const invitationsRead = useScreenRead(invitationsSpec, client, io);
   const projectsRead = useScreenRead(projectsSpec, client, io);
@@ -646,6 +584,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
   const openProject = search.get("project");
   const creating = search.get("new") === "1";
   const projectsPane = usePaneFocus(openProject ?? (creating ? "new" : null));
+  const projectsAt = teamProjectPaths(teamId);
   const routed = { client, io, role, frame, self };
   // プロジェクトの作成をキャンセルして残した書きかけと、「入力に戻る」で開き直している書きかけ。ページの状態にだけ持つ
   const [keptNew, setKeptNew] = useState<ProjectDraft | null>(null);
@@ -703,9 +642,9 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
         body: (
           <div ref={projectsPane}>
             {openProject !== null ? (
-              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
+              <ProjectSettingsScreen key={openProject} {...routed} paths={projectsAt} params={{ teamId, projectId: openProject }} />
             ) : creating ? (
-              <ProjectNewScreen {...routed} params={{ teamId }} initial={restoringNew ?? undefined} onKeep={setKeptNew} />
+              <ProjectNewScreen {...routed} paths={projectsAt} params={{ teamId }} initial={restoringNew ?? undefined} onKeep={setKeptNew} />
             ) : (
               <>
                 {keptNew === null ? null : <KeptNote onRestore={restoreNew} />}

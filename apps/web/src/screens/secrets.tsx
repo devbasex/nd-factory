@@ -26,7 +26,7 @@ import { ActionNotes, errorsOf, KeptNote, ListState, rowsOf, WriteDialogs, Write
 type Secret = ListRow<"secrets.list">;
 /** 置き場。操作のアイテムの、置き場を指す項目と同じ形 */
 type SecretHolder = { holder: "user" } | { holder: "project"; project_id: string } | { holder: "team"; team_id: string };
-type SecretRoute = "R9" | "R14";
+type SecretRoute = "R9" | "R14" | "R28";
 
 const KIND_KEYS: Record<Secret["kind"], MessageKey> = { env: "screens.secrets.kinds.env", file: "screens.secrets.kinds.file" };
 const DELIVERY_KEYS: Record<Secret["delivery"], MessageKey> = { always: "screens.secrets.deliveries.always", ask: "screens.secrets.deliveries.ask" };
@@ -61,7 +61,7 @@ type Props<R extends SecretRoute> = {
 export function SecretList<R extends SecretRoute>({ client, io, frame, holder, editable, returnTo, onCount }: Props<R>) {
   const { t } = useI18n();
   const spec: ReadSpec<R, Secret[]> = {
-    // 2 つのルートはどちらもこの操作を持つが、型の引数のままでは絞れない
+    // どのルートもこの操作を持つが、型の引数のままでは絞れない
     reads: [{ op: "secrets.list" as Parameters<RouteClient<R>["call"]>[0], item: holder, pages: "all" }],
     ...(holder.holder === "project" ? { projectId: holder.project_id } : {}),
     offline: "unreadable",

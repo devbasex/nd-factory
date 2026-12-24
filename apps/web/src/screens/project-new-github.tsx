@@ -27,8 +27,9 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
 
 /** 使える導入の対象のリポジトリ */
 /** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定のページ） */
-export const installationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Installation[]> => ({
-  reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+export const installationsSpec = <R extends "R9" | "R27" | "R28">(teamId: string, returnTo: string): ReadSpec<R, Installation[]> => ({
+  // どのルートもこの操作を持つが、型の引数のままでは絞れない
+  reads: [{ op: "github_installations.list" as Parameters<RouteClient<R>["call"]>[0], item: { team_id: teamId }, pages: "all" }],
   offline: "unreadable",
   returnTo,
   select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],

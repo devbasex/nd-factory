@@ -31,10 +31,10 @@ function sessionFor(containers: readonly Container[], { projectId, repository }:
 /** このリポジトリの Dockerfile を変えた、最後の変更。取り下げたものは除く（一覧は新しい順） */
 const latestDockerfilePull = (changes: Changes, repository: string): Pull | undefined => changes.pulls.find((p) => p.dockerfile !== undefined && p.state !== "withdrawn" && p.repository.toLowerCase() === repository.toLowerCase());
 
-export function SessionImageSection({ projectId, repository, client, io, returnTo }: Target & { client: RouteClient<"R9">; io: ScreenIo; returnTo: string }) {
+export function SessionImageSection({ projectId, repository, client, io, returnTo }: Target & { client: RouteClient<"R28">; io: ScreenIo; returnTo: string }) {
   const { t } = useI18n();
   const spec = useMemo(
-    (): ReadSpec<"R9", Container[]> => ({
+    (): ReadSpec<"R28", Container[]> => ({
       reads: [{ op: "session_containers.list", item: {} }],
       offline: "unreadable",
       returnTo,
@@ -60,10 +60,10 @@ export function SessionImageSection({ projectId, repository, client, io, returnT
   );
 }
 
-function DockerfileEditor({ projectId, container, client, io, returnTo }: { projectId: string; container: Container; client: RouteClient<"R9">; io: ScreenIo; returnTo: string }) {
+function DockerfileEditor({ projectId, container, client, io, returnTo }: { projectId: string; container: Container; client: RouteClient<"R28">; io: ScreenIo; returnTo: string }) {
   const { t } = useI18n();
   const spec = useMemo(
-    (): ReadSpec<"R9", Changes | null> => ({
+    (): ReadSpec<"R28", Changes | null> => ({
       reads: [{ op: "ndf_setting_changes.get", item: { machine_id: container.machine_id } }],
       offline: "unreadable",
       returnTo,

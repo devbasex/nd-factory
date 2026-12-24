@@ -117,6 +117,9 @@
     "approvalDetail": {
       "title": "承認の詳細"
     },
+    "projects": {
+      "title": "プロジェクト"
+    },
     "projectSettings": {
       "title": "プロジェクトの設定"
     },

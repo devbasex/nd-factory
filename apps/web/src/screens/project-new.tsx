@@ -1,9 +1,9 @@
 import { useContext, useMemo, useState } from "react";
-import { generatePath, Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { routePath } from "../routes/route-table.ts";
+import type { ProjectPaths } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { DetailList } from "../ui/detail-list.tsx";
@@ -21,9 +21,9 @@ import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNote, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。リポジトリの候補（主を 1 つ、サブを 0 以上）・名前・
+// プロジェクトを作る欄（R27 と、設定の「チーム」（R9）のプロジェクトの項目）。リポジトリの候補（主を 1 つ、サブを 0 以上）・名前・
 // 割り当てるチーム（今のチーム）・GitHub App の導入の状態（web-screens.md の「決めたことと理由」）。主を先に選び、その名前を名前の欄に入れておく。
-// 主にできる候補が 1 つなら選んでおく（fewer-actions.md の T3）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（同じ項目）を開く。
+// 主にできる候補が 1 つなら選んでおく（fewer-actions.md の T3）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定を開く。
 // キャンセルは確かめずに閉じ、書きかけは呼び手へ渡して「入力に戻る」で開き直す（fewer-actions.md の確認の一覧の 26）。
 // メンバーにはページへの導線を出さず、直に開いたら持ち主に頼むよう案内する。
 // GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず、GitHub との接続の項目に出す
@@ -39,23 +39,25 @@ export type ProjectDraft = { readonly name: string | null; readonly primary: str
 /** 主のリポジトリの名前（owner/name の name）。名前の欄に入れておく @internal */
 export const nameOfRepository = (repo: string): string => repo.slice(repo.indexOf("/") + 1);
 
-type Props = RouteScreenProps<"R9"> & {
+type Props = RouteScreenProps<"R27"> & {
+  paths: ProjectPaths;
   // 開き直す書きかけ。新しく開くなら undefined
   initial?: ProjectDraft | undefined;
   // 書きかけのまま閉じるときに、その入力を渡す
   onKeep?: (draft: ProjectDraft) => void;
+  // キャンセルで閉じたとき
+  onCancel?: () => void;
 };
 
-export function ProjectNewScreen({ client, io, role, frame, params, initial, onKeep }: Props) {
+export function ProjectNewScreen({ client, io, role, frame, params, paths, initial, onKeep, onCancel }: Props) {
   const { t } = useI18n();
-  const location = useLocation();
   const navigate = useNavigate();
   const fromList = useFromList();
-  const returnTo = `${location.pathname}?item=projects&new=1`;
   const teamId = params["teamId"] ?? "";
+  const returnTo = paths.create(teamId);
   const online = io.online();
 
-  const spec = useMemo(() => installationsSpec(teamId, returnTo), [teamId, returnTo]);
+  const spec = useMemo(() => installationsSpec<"R27">(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
   const places = useDocumentPlaces(client, io, returnTo, action);
@@ -105,18 +107,18 @@ export function ProjectNewScreen({ client, io, role, frame, params, initial, onK
     action.run(CREATE, values, { ids: { team_id: teamId } }, "screens.projectSettings.states.created", (item) => {
       const projectId = item["project_id"];
       if (typeof projectId === "string") {
-        const query = new URLSearchParams({ item: "projects", project: projectId });
         // 作成の欄を履歴に残さず、作ったプロジェクトの設定から「戻る」で一覧へ戻す
-        navigate(`${generatePath(routePath("R9"), { teamId })}?${query}`, { replace: true, state: { created: true, fromList } });
+        navigate(paths.settings(projectId), { replace: true, state: { created: true, fromList } });
       }
     });
   };
 
-  const { back } = useBackToList("projects");
+  const { back } = useBackToList(paths.list);
   const cancel = useCancel({
     busy: action.busy,
     onCancel: () => {
       back();
+      onCancel?.();
       if (dirty) onKeep?.({ name: typed, primary: chosenPrimary, subs: chosenSubs });
     },
   });
@@ -148,7 +150,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, initial, onK
           {t("screens.projectNew.actions.addRepositories")}
         </Link>
         {otherTeams.map((team) => (
-          <Link key={team.team_id} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: team.team_id })}?item=projects&new=1`}>
+          <Link key={team.team_id} className="nd-link-block" to={paths.create(team.team_id)}>
             {t("screens.projectNew.actions.createIn", { team: team.name })}
           </Link>
         ))}
