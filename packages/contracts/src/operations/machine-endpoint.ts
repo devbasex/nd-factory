@@ -108,6 +108,7 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
@@ -566,10 +567,11 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // handoffs は、引継ぎ文書を受け取って置ける nd ランタイムだけが付ける。付けない前の版には handoff を載せない
 // languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
+// browsers は、手元の Chrome への接続の中継へつなげる nd ランタイムだけが付ける。付けない前の版には browsers を載せない
 // materials は、相談の材料の写しを作れる nd ランタイムだけが付ける。付けない前の版には materials を載せない
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
 // forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
-export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), handovers: z.literal(true).optional() });
+export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
@@ -593,8 +595,21 @@ export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses")
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
-// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors は、要求に editors を付けた nd ランタイムにだけ載せる
-export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
+// ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----
+
+// セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジンだけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
+// つないだ後にオリジンを足すときも、同じ操作で足す分だけを頼む
+export const BROWSER_PURPOSE_MAX = 200;
+export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: z.string().trim().min(1).max(BROWSER_PURPOSE_MAX), origins: localBrowserOrigins.min(1) });
+export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
+export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
+// 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
+export const browserConnectionInstruction = z.strictObject({ session_id: idOf("ses"), connection_id: idOf("bcn"), relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
+export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;
+// 1 回の応答で渡す接続の数の上限
+export const BROWSER_CONNECTIONS_MAX = 16;
+// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
+export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [

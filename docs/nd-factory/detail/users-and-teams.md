@@ -15,7 +15,9 @@ covers:
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "apps/web/src/screens/me-local-browsers.tsx"
+  - "packages/contracts/src/app-mark.ts"
   - "packages/contracts/src/browser-extension.ts"
+  - "packages/contracts/src/cdp-commands.ts"
   - "packages/contracts/src/operations/allowed-domains.ts"
   - "packages/contracts/src/operations/local-browsers.ts"
 ---
@@ -31,7 +33,7 @@ covers:
 | 席の規則 | `modules/teams/rules.ts` | 最後の持ち主を残すなどの判定 |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える・[退会する](#退会とチームの削除)（`users/delete.ts`） |
 | 許可されたドメイン | `modules/allowed-domains/`・`app/allowed-domains.ts`・`screens/me-allowed-domains.tsx` | 登録の一覧・追加・削除と、ログインの間の読み出し。照合は contracts の `allowed-domain.ts`、開き方は `ui/external-link.ts` が持つ |
-| 手元の Chrome | `modules/local-browsers/`・`app/browser-extension.ts`・`screens/me-local-browsers.tsx`・`apps/browser-extension/`・contracts の `browser-extension.ts` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[設定の項目](../local-browser.md#設定の一覧と登録)、[拡張機能の骨組み](../local-browser.md#拡張機能の骨組み)、ページと拡張機能の [公開鍵のやり取り](../local-browser.md#公開鍵のやり取り) の形 |
+| 手元の Chrome | `modules/local-browsers/`・`app/browser-extension.ts`・`screens/me-local-browsers.tsx`・`apps/browser-extension/`・contracts の `browser-extension.ts`・`cdp-commands.ts`・`app-mark.ts` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[設定の項目](../local-browser.md#設定の一覧と登録)、[拡張機能の骨組み](../local-browser.md#拡張機能の骨組み)、ページと拡張機能の [公開鍵のやり取り](../local-browser.md#公開鍵のやり取り) と、[つなぐための形](../local-browser.md#つなぐための形)・[命令の一覧](../local-browser.md#命令の一覧) |
 | フロント | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。

@@ -12,7 +12,8 @@ import { z } from "zod";
 // spl は、設定の案 1 つの ID（docs/nd-factory/detail/api.md の「設定の案」）
 // img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）
 // lbr は、アカウントに登録した手元の Chrome 1 つの ID（docs/nd-factory/local-browser.md の「接続の保存」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr"] as const;
+// bcn は、手元の Chrome への接続 1 つの ID。nd ランタイムが接続を頼んだときに作る（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

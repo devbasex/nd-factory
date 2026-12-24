@@ -75,7 +75,7 @@ import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
-import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
+import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -908,6 +908,13 @@ export class AppStack extends Stack {
       runtime: FunctionRuntime.JS_2_0,
       autoPublish: true,
     });
+    // 応答に nd-factory の印を付ける関数。応答ヘッダーのポリシーを使うと、反映のロールに新しい権限が要る（docs/nd-factory/detail/app-stack.md の「フロントの配信の書き換え」）
+    const webMark = new CloudFrontFunction(this, "WebMark", {
+      functionName: names.webMarkFunction,
+      code: FunctionCode.fromInline(WEB_MARK_CODE),
+      runtime: FunctionRuntime.JS_2_0,
+      autoPublish: true,
+    });
     // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
     // 配信の失敗が隠れるため（決定 141）
     const zone = domain ? this.webHostedZone(domain) : undefined;
@@ -919,7 +926,10 @@ export class AppStack extends Stack {
       defaultBehavior: {
         origin: webBucketOrigin,
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        functionAssociations: [{ function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
+        functionAssociations: [
+          { function: webRewrite, eventType: FunctionEventType.VIEWER_REQUEST },
+          { function: webMark, eventType: FunctionEventType.VIEWER_RESPONSE },
+        ],
       },
       // フロントのビルドの成果物は関数を動かさない。無いファイルは 403 のまま返す
       additionalBehaviors: {

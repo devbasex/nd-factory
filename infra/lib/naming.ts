@@ -69,6 +69,7 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
+    webMarkFunction: resourceName(s, "web-mark"),
     // API の起点の関数（apps/api/src/entries/api-fn.ts）
     apiFunction: resourceName(s, "api-fn"),
     api: resourceName(s, "api"),
