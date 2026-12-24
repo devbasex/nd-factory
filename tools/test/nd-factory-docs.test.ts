@@ -6,6 +6,7 @@ import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
 import { fragmentsOf, type Fragment } from "@nd-factory/contracts/docs-fragments";
+import { filesWith } from "./support/files-with.ts";
 import { indexFindings, indexRows, linkOf } from "./support/docs-index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -114,16 +115,15 @@ describe("文書の一式 docs/nd-factory/", () => {
   it("使わない語を、除外していない文書・新しいモック・フロントのコードに書かない", () => {
     const settings = JSON.parse(readFileSync(join(ROOT, ".ndf", "glossary.json"), "utf8")) as GlossarySettings;
     const { paths, banned } = settings.check;
-    const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    const files = listed.split("\0").filter((path) => path !== "" && existsSync(join(ROOT, path)) && !banned.exclude.some((glob) => matchesGlob(path, glob)));
+    const target = (path: string, globs: readonly string[]) => globs.some((glob) => matchesGlob(path, glob)) && !banned.exclude.some((glob) => matchesGlob(path, glob));
     const found = [
       { globs: paths, words: glossaryTerms(settings).flatMap((term) => term.deprecated ?? []) },
       { globs: banned.paths, words: banned.words },
     ].flatMap(({ globs, words }) => {
-      const targets = files.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
       expect(words).not.toEqual([]);
-      expect(targets).toContain("docs/nd-factory/mock/ui-v12/index.html");
-      return targets.flatMap((path) => bannedIn(readFileSync(join(ROOT, path), "utf8"), words).map((hit) => `${path}:${hit}`));
+      const always = "docs/nd-factory/mock/ui-v12/index.html";
+      expect(existsSync(join(ROOT, always)) && target(always, globs)).toBe(true);
+      return filesWith(ROOT, words).filter((path) => target(path, globs)).flatMap((path) => bannedIn(readFileSync(join(ROOT, path), "utf8"), words).map((hit) => `${path}:${hit}`));
     });
     expect(found).toEqual([]);
   });

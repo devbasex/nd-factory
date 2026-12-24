@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { assembledOf } from "../checks/src/assembled-docs.ts";
+import { filesWith } from "./support/files-with.ts";
 
 // nd-factory の UI を指す語は「フロント」にした（#1508。言い換え方は用語集の「フロント」）。
 // 「画面」を残すファイルは docs/nd-factory/screen-word.json に、残した行の数の上限と理由とともに並べ、新しく増えた分をここで落とす
@@ -31,15 +32,12 @@ function overListed(counts: Readonly<Record<string, number>>, files: Readonly<Re
 function trackedCounts(): Record<string, number> {
   const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const counts: Record<string, number> = {};
-  const paths = listed.split("\0");
-  const assembled = new Set(paths.map(assembledOf));
-  for (const path of paths) {
+  const assembled = new Set(listed.split("\0").map(assembledOf));
+  for (const path of filesWith(ROOT, [WORD])) {
     if (assembled.has(path)) continue;
-    const full = join(ROOT, path);
-    if (path === "" || !existsSync(full) || !statSync(full).isFile()) continue;
-    const lines = screenLines(readFileSync(full, "utf8"));
+    const lines = screenLines(readFileSync(join(ROOT, path), "utf8"));
     const counted = assembledOf(path) ?? path;
-    if (lines > 0) counts[counted] = (counts[counted] ?? 0) + lines;
+    counts[counted] = (counts[counted] ?? 0) + lines;
   }
   return counts;
 }
