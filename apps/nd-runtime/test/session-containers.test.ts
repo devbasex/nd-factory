@@ -2323,6 +2323,36 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("nd ランタイムを起動し直した後も、計画から消えた実行の題が、最初に送る値から付く（#2277）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, clock, dir } = h;
+    const docker = fakeDocker();
+    docker.containers.set(NAMES.container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    let planned = true;
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] !== "exec") return docker.runner(args, opts);
+      // GitHub は読めない
+      if (args.some((a) => a.includes("gh api graphql"))) return { code: 1, stdout: "", stderr: "" };
+      const items = planned ? [{ kind: "issue", name: "#40", repo: "/work/web", result: "running", title: "計画の題" }] : [];
+      if (args.includes("supervisor")) return ok(JSON.stringify({ items, metrics: { status_version: 1, state: "running", repos: ["/work/web"] } }));
+      if (args.includes("run")) return ok(JSON.stringify({ items: [{ name: "#40", result: planned ? "running" : "done", updated_at: new Date(clock.now()).toISOString() }] }));
+      return docker.runner(args, opts);
+    };
+    server.enabledTeams = [TEAM];
+    await writeFile(join(dir, "nd-runtime.mjs"), "// runtime");
+    const collector = () => createCollectorContext(runner, {}, join(dir, "nd-runtime.mjs"));
+    const sent = () => server.heartbeats.flatMap((beat) => beat.queues ?? []);
+    h.start({ collector: collector() });
+    await h.runUntil(() => sent().length > 0);
+    await h.stop();
+    planned = false;
+    const before = sent().length;
+    h.start({ collector: collector() });
+    await h.runUntil(() => sent().length > before);
+    expect(sent()[before]?.queue).toMatchObject({ items: [], runs: [{ issue: 40, result: "done", title: "計画の題" }] });
+    expect(server.invalid).toBe(0);
+  });
+
   it("フロントが詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;

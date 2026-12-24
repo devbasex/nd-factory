@@ -919,6 +919,17 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
   return { ...queue, items, runs };
 }
 
+/** 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277） */
+function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQueue {
+  if (before === null) return queue;
+  const known = new Map([...before.runs.map((run) => [`${run.repo}/#${run.issue}`, run.title ?? null] as const), ...before.items.map((item) => [`${item.repo}/${item.name}`, item.title] as const)].filter(([, title]) => title !== null));
+  const runs = queue.runs.map((run) => {
+    const title = run.title ?? known.get(`${run.repo}/#${run.issue}`);
+    return title == null ? run : { ...run, title };
+  });
+  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(`${item.repo}/${item.name}`) ?? null })), runs };
+}
+
 /**
  * セッションを始めるときに添えた最初の文を、始めた会話へ送る（api.md の「最初の文」）。会話の行を書いた後に、ハートビートのたびに呼ぶ。
  * 入力の行を作る書き込みと、文を行から消す書き込みを 1 つのトランザクションにし、読んだ版を条件にするので、2 回は送らない。
@@ -951,9 +962,9 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
   for (const { session_id, queue: sent } of queues) {
     const container = containers.find((row) => row.session_id === session_id);
     if (container === undefined) continue;
-    // 項目も止まった実行も無ければ、前のキューを読まない
-    const before = sent.items.length === 0 && strayStops(sent).length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
-    const queue = stampSince(sent, before?.queue ?? null, received_at);
+    // 項目も、止まった実行も、題の無い実行も無ければ、前のキューを読まない
+    const before = sent.items.length === 0 && strayStops(sent).length === 0 && sent.runs.every((run) => run.title != null) ? null : await readQueue(db, machineId, session_id, nowMs);
+    const queue = keepTitles(stampSince(sent, before?.queue ?? null, received_at), before?.queue ?? null);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
     triaged.push({ container, queue });
