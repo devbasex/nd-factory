@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
 
 // macOS の Ctrl と文字の組は、入力欄の編集のキー（Ctrl K は行の終わりまでを消す、Ctrl B は 1 文字戻る）なので、取らない
-const isShortcut = (event: KeyboardEvent, letter: string, mac: boolean): boolean =>
+/** Ctrl（macOS は ⌘）とその文字の組か */
+export const isShortcut = (event: KeyboardEvent, letter: string, mac = isMac()): boolean =>
   event.key.toLowerCase() === letter && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
 
 /** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、フロントに出すキーの名前。active が偽の間は取らない */

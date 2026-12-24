@@ -1,8 +1,11 @@
 import type { ComponentProps, ReactNode } from "react";
 import { DockPanelsContext } from "../../screens/frame/panel-hosts.tsx";
 import type { Place } from "../../screens/shared/place.tsx";
-import type { SessionIds } from "../panels.ts";
+import type { SessionIds, SideKindId } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
+
+/** サイドバーの作業場所のツリーか検索。talk は今見ている会話、openEditor は、その会話のセッションのエディターのパネルを出す */
+type FrameFiles = { kind: Extract<SideKindId, "workspace" | "search">; talk: SessionIds | null; openEditor: () => void };
 
 /** 会話のペインと問い合わせのパネルの中身と題（パネルの配置で描く幅だけで使う） */
 export type FrameSessions = {
@@ -14,6 +17,8 @@ export type FrameSessions = {
   waiting: (place: Place) => ReactNode;
   // サイドバーに出す承認待ちの一覧を描く
   waitingList: () => ReactNode;
+  // サイドバーに出す作業場所のツリーか検索を描く
+  files: (props: FrameFiles) => ReactNode;
   // タブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く
   nameOf: (ids: SessionIds) => string | null;
   // 中継の切り替えでつながる会話の、今の会話を引く

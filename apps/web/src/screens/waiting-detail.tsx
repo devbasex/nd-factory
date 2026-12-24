@@ -1,14 +1,17 @@
 import type { LocalQuestion } from "@nd-factory/contracts/local-question";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
+import { Button } from "../ui/button.tsx";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import type { BellItem } from "./frame/bell-items.ts";
+import { useDetailTalk } from "./frame/talk-request.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
+import { EditorOpenerContext } from "./local/editor-open.tsx";
 import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { EscalatedNoteText } from "./local/queue-panel.tsx";
@@ -60,12 +63,37 @@ export function useAskedQuestions(client: Client, io: ScreenIo, items: readonly 
 
 type DetailProps = { client: Client; io: ScreenIo };
 
+type ApprovalWaitingProps = DetailProps & {
+  frame: FrameState;
+  approvalId: string;
+  // 一覧に無い依頼では分からないので、読めた依頼のものを使う
+  projectId?: string;
+  onSettled: () => void;
+  // 依頼が見つからないときに出すもの。無ければ「見つからない」を出す
+  missing?: ReactNode;
+};
+
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
-export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled }: DetailProps & { frame: FrameState; approvalId: string; projectId: string; onSettled: () => void }) {
-  const open = useApproval({ client, io, approvalId, projectId, returnTo: "/approvals", onSettled });
+export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing }: ApprovalWaitingProps) {
+  const { t } = useI18n();
+  const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
-  // 詳細の枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
-  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} titled />;
+  const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
+  const title = open.approval?.title;
+  if (missing !== undefined && (open.read.kind === "notFound" || open.read.kind === "empty")) return missing;
+  return (
+    <EditorOpenerContext value={openFile}>
+      <ApprovalBody
+        open={open}
+        io={io}
+        frame={frame}
+        restart={restart}
+        extra={ask === null || title === undefined ? null : <Button onClick={() => ask(t("local.approval.askDraft", { title }))}>{t("local.approval.ask")}</Button>}
+        // 一覧の行の詳細では、枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
+        titled={projectId !== undefined}
+      />
+    </EditorOpenerContext>
+  );
 }
 
 /** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */

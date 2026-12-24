@@ -242,13 +242,15 @@ for (const [name, saved] of [
       const url = new URL(page.url());
       url.searchParams.set("panel", panel);
       await page.goto(url.href);
-      await expect(page.locator(".nd-panel")).toBeVisible();
+      // 承認資料は承認待ちの詳細に出るので、そのパネルの本文を測る
+      const shown = panel === "queue" ? ".nd-panel" : '[data-panel-host="waiting"] .nd-body';
+      await expect(page.locator(shown)).toBeVisible();
       // パネルの配置は窓を狭めると右の組から縮め、広げてもサイドバーを覚えた幅へは戻さないので、広い方から見る
       for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [768, 640]) {
         await page.setViewportSize({ width, height: 800 });
         // パネルの配置は、窓の大きさの変化を受けてから並べ直す
-        await expect.poll(async () => Math.round(((await page.locator(".nd-panel").boundingBox())?.x ?? 0) + ((await page.locator(".nd-panel").boundingBox())?.width ?? 0))).toBe(width);
-        const [box, bar] = [await boxOf(page, ".nd-panel"), await boxOf(page, ".nd-bar")];
+        await expect.poll(async () => Math.round(((await page.locator(shown).boundingBox())?.x ?? 0) + ((await page.locator(shown).boundingBox())?.width ?? 0))).toBe(width);
+        const [box, bar] = [await boxOf(page, shown), await boxOf(page, ".nd-bar")];
         // 会話と同じペインのタブか。2 列の形（1024 px 未満）のパネルと、メインペインに開く承認資料がそうなる
         const together = width < 1024 || panel === "approval";
         const pane = await sideWidth(page);

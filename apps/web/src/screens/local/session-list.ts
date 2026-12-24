@@ -27,6 +27,9 @@ const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "
 const STOPPED_STATES = STOPPED_CONTAINER_STATES;
 const STARTING_STATES: readonly ContainerRow["state"][] = ["preparing", "resuming"];
 
+/** フロントから始めたセッションのコンテナの ID（セッションの ID と同じ）。キューもエディターも、このコンテナだけにある */
+export const SESSION_CONTAINER = /^ses_/;
+
 /** 会話のあるセッションのコンテナ。フロントから始めたものでなければ null */
 export const containerOfRow = (row: Pick<SessionRow, "machine_id" | "container_id">, containers: readonly ContainerRow[]): ContainerRow | null =>
   containers.find((c) => c.machine_id === row.machine_id && c.session_id === row.container_id) ?? null;

@@ -2,24 +2,29 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { access, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdCompress } from "node:zlib";
 import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
-import { repoPath } from "@nd-factory/contracts/values";
+import { idOf } from "@nd-factory/contracts/ids";
+import { repoPath, utcDateTime } from "@nd-factory/contracts/values";
 import { isSecretFile } from "@nd-factory/core/editor-files";
+import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
-import { carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
+import { CARRY_REFUSALS, carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 停止したセッションの作業場所を、再開用のコピーの中身にまとめる処理（docs/nd-factory/session-move.md の「運ぶもの」「上限」「コピーの中身の形」）。
 // セッションのボリュームと、会話ログの置き場（nd-relay の自分の分）を読むだけでマウントし、外とつながらない一時のコンテナの中で動く。書くのは `out` だけである。
-// 暗号化・送信と、停止の処理からの呼び出しはまだ無い。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
+// コンテナを起動して暗号化するのは session-carry-seal.ts、送るのは session-carry-sender.ts。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
 
-const HOME = ".nd/home";
+export const CARRY_HOME = ".nd/home";
 /** 束・記録・画像を置く `/work` からのパス。移す先は、ここから取り込んだ後に消す */
 const CARRY_DIR = ".nd/carry";
+/** 会話ログと画像の、一覧の中の `/work` からのパス。実体は会話ログの置き場（`relay`）の下にある */
+export const CARRY_RELAY = { projects: `${CARRY_HOME}/.claude/projects`, images: `${CARRY_DIR}/images` } as const;
 
 /** 運ぶ nd ランタイムの状態（`.nd` の下）。止めた実行の番号・会話の ID・待機モードの印・捌きの控え。一覧に無いものは運ばない */
 const ND_STATE = ["conversation", "runs-queued", "runs-stopping", "runs-to-continue", "runs-interrupted", "queue-paused", "standby", "standby-paused", "standby-plan", "standby-held", "triage/ledger.jsonl"];
@@ -36,10 +41,13 @@ const TALKS = [
 /** 上限を超えたら外してよい、追跡していないファイルの大きさ。小さいものは外しても減らないので残す */
 const BIG_UNTRACKED_BYTES = 1024 * 1024;
 
+export const carryFacts = z.strictObject({ session_id: idOf("ses"), machine_id: idOf("mch"), generation: z.int().min(1), created_at: utcDateTime });
+export type CarryFacts = z.infer<typeof carryFacts>;
+
 export type CarryLimits = { readonly fileBytes: number; readonly partBytes: Readonly<Record<CarryPart, number>>; readonly files: number };
 export type CarryPackOptions = {
   /** コピーの行と同じ値。一覧に書く */
-  readonly facts: Pick<CarryManifest, "session_id" | "machine_id" | "generation" | "created_at">;
+  readonly facts: CarryFacts;
   /** 作業場所（`/work`） */
   readonly work: string;
   /** 会話ログと画像の置き場（`/nd-relay/<セッションの ID>`） */
@@ -50,8 +58,12 @@ export type CarryPackOptions = {
   readonly ndf?: string;
   readonly limits?: CarryLimits;
 };
+const packedPart = z.strictObject({ file: z.string(), bytes: z.int().min(1), omitted: z.int().min(0) });
 /** 分ごとの、暗号化の前の中身のファイル・その大きさ・外した数 */
-export type CarryPacked = Readonly<Record<CarryPart, { readonly file: string; readonly bytes: number; readonly omitted: number }>>;
+const carryPacked = z.strictObject({ first: packedPart, rest: packedPart });
+export type CarryPacked = z.infer<typeof carryPacked>;
+/** 一時のコンテナの中の `session-carry` の答え。まとめられなければ、理由の種類だけ */
+export const carryReply = z.union([carryPacked, z.strictObject({ refused: z.enum(CARRY_REFUSALS) })]);
 
 type Entry = CarryFile & { readonly source: string; readonly modified: number };
 type Link = CarryManifest["links"][number];
@@ -64,7 +76,7 @@ const largest = <T extends { readonly bytes: number }>(entries: readonly T[]): T
 const bigOf = (packed: readonly PackedRepository[]): UntrackedFile[] => largest(packed.flatMap(({ untracked }) => untracked).filter(({ bytes }) => bytes >= BIG_UNTRACKED_BYTES));
 
 /** 小さいファイルが約 1 万あるので、並べて処理する */
-async function inParallel<T>(items: readonly T[], run: (one: T) => Promise<void>): Promise<void> {
+export async function inParallel<T>(items: readonly T[], run: (one: T) => Promise<void>): Promise<void> {
   const queue = items.values();
   await Promise.all(
     Array.from({ length: 32 }, async () => {
@@ -101,7 +113,7 @@ async function compressedSize(path: string): Promise<number> {
 /** これより小さいファイルは一度に読む。`.ndf/` には小さいファイルが約 1 万あり、1 つずつ流して読むと遅い */
 const READ_WHOLE_BYTES = 1024 * 1024;
 
-async function sha256Of(path: string, bytes: number): Promise<string> {
+export async function sha256Of(path: string, bytes: number): Promise<string> {
   if (bytes < READ_WHOLE_BYTES) return sha256Hex(await readFile(path));
   const hash = createHash("sha256");
   await pipeline(createReadStream(path), hash);
@@ -177,7 +189,7 @@ async function talksOf(work: string): Promise<{ readonly role: "organizer" | "bu
   const talks = [];
   for (const { role, wrapper } of TALKS) {
     // `ndf relay ls` は錠のファイルに書くので、読むだけのマウントでは打てない
-    const record = await readFile(join(work, HOME, ".local/state/ndf/relay/wrappers", wrapper, "wrapper.json"), "utf8").catch(() => "{}");
+    const record = await readFile(join(work, CARRY_HOME, ".local/state/ndf/relay/wrappers", wrapper, "wrapper.json"), "utf8").catch(() => "{}");
     const recorded = (() => {
       try {
         return (JSON.parse(record) as { session_id?: unknown }).session_id;
@@ -195,7 +207,7 @@ async function talksOf(work: string): Promise<{ readonly role: "organizer" | "bu
 async function collectTalks(found: Collection, work: string, relay: string): Promise<Extract<CarryManifest, { part: "first" }>["conversations"]> {
   const talks = await talksOf(work);
   const projects = join(relay, "projects");
-  const at = `${HOME}/.claude/projects`;
+  const at = CARRY_RELAY.projects;
   const continued = new Map<string, (typeof talks)[number]>();
   for (const folder of await readdir(projects, { withFileTypes: true }).catch(() => [])) {
     if (!folder.isDirectory()) continue;
@@ -207,31 +219,33 @@ async function collectTalks(found: Collection, work: string, relay: string): Pro
     }
   }
   await found.add("transcript", at, projects, (source) => continued.has(source));
-  await found.add("transcript", `${CARRY_DIR}/images`, join(relay, "images"));
+  await found.add("transcript", CARRY_RELAY.images, join(relay, "images"));
   return [...new Set(continued.values())];
+}
+
+/** 作業場所にインストールしてある NDF のコマンド。無ければ、イメージに入っているもの */
+export async function installedNdf(work: string): Promise<string> {
+  try {
+    const { plugins } = JSON.parse(await readFile(join(work, CARRY_HOME, ".claude/plugins/installed_plugins.json"), "utf8")) as { plugins: Record<string, { scope: string; installPath: string }[]> };
+    const root = plugins["ndf@ai-plugins"]?.find(({ scope }) => scope === "user")?.installPath;
+    if (root !== undefined && (await exists(join(root, "bin/ndf")))) return join(root, "bin/ndf");
+  } catch {
+    // 読めなければ、イメージに入っているものを使う
+  }
+  return "ndf";
 }
 
 const isRunDatabase = (path: string): boolean => /\/dbos\.(?:sqlite(?:-wal|-shm)?|checked)$/.test(path);
 
 /** 耐久ワークフローの記録を、NDF の書き出しの口で絞って集める。記録が 1 つも無ければ打たない */
 async function collectRecords(found: Collection, work: string, places: readonly RepositoryPlace[], scratch: string, command: string | undefined): Promise<void> {
-  const databases = [join(work, HOME, ".local/state/ndf/queue/dbos.sqlite"), ...places.map(({ directory }) => join(directory, ".ndf/run/dbos.sqlite"))];
+  const databases = [join(work, CARRY_HOME, ".local/state/ndf/queue/dbos.sqlite"), ...places.map(({ directory }) => join(directory, ".ndf/run/dbos.sqlite"))];
   const [first] = places;
   if (first === undefined || !(await Promise.all(databases.map(exists))).includes(true)) return;
-  const installed = async (): Promise<string> => {
-    try {
-      const { plugins } = JSON.parse(await readFile(join(work, HOME, ".claude/plugins/installed_plugins.json"), "utf8")) as { plugins: Record<string, { scope: string; installPath: string }[]> };
-      const root = plugins["ndf@ai-plugins"]?.find(({ scope }) => scope === "user")?.installPath;
-      if (root !== undefined && (await exists(join(root, "bin/ndf")))) return join(root, "bin/ndf");
-    } catch {
-      // 読めなければ、イメージに入っているものを使う
-    }
-    return "ndf";
-  };
   const file = join(scratch, "records.sqlite");
   // 依存の環境は作業場所に用意してある。外とつながらず、作業場所に書けないので、同期を打たせない
-  const env = { ...carryGitEnv(), HOME: join(work, HOME), UV_NO_SYNC: "1", UV_CACHE_DIR: join(scratch, "uv") };
-  const result = await createCommandRunner(command ?? (await installed()), env)(["supervisor", "--export", file, ...places.flatMap(({ directory }) => ["--repo", directory])], { cwd: first.directory }).catch(() => null);
+  const env = { ...carryGitEnv(), HOME: join(work, CARRY_HOME), UV_NO_SYNC: "1", UV_CACHE_DIR: join(scratch, "uv") };
+  const result = await createCommandRunner(command ?? (await installedNdf(work)), env)(["supervisor", "--export", file, ...places.flatMap(({ directory }) => ["--repo", directory])], { cwd: first.directory }).catch(() => null);
   // 記録を欠いたまま続けると、済んだ工程をもう一度流して PR を二重に作りうる
   if (result?.code !== 0 || !(await exists(file))) throw new CarryRefused("records", "耐久ワークフローの記録を書き出せない");
   await found.must("run_record", `${CARRY_DIR}/records.sqlite`, file);
@@ -250,7 +264,7 @@ async function collectNdf(found: Collection, work: string, places: readonly Repo
 async function collectState(found: Collection, work: string): Promise<void> {
   const planned = (await readdir(join(work, ".nd")).catch(() => [])).filter((name) => name.startsWith(ND_PLANNED));
   for (const name of [...ND_STATE, ...planned]) await found.add("state", `.nd/${name}`, join(work, ".nd", name));
-  for (const name of NDF_STATE) await found.add("state", `${HOME}/.local/state/ndf/${name}`, join(work, HOME, ".local/state/ndf", name));
+  for (const name of NDF_STATE) await found.add("state", `${CARRY_HOME}/.local/state/ndf/${name}`, join(work, CARRY_HOME, ".local/state/ndf", name));
 }
 
 /** `/work` の直下とホームの、ドットで始まらないもの。リポジトリと worktree の中はたどらない */
@@ -258,7 +272,7 @@ async function collectOutside(found: Collection, work: string, places: readonly 
   // GitHub から取り直せないリポジトリは、一部だけを運ぶと壊れるので、全体を外して名前を出す
   for (const directory of unsupported) found.omit("rest", directory.slice(work.length + 1), await sizeOf(directory), "unsupported");
   const apart = new Set([...unsupported, ...places.flatMap(({ directory, worktrees }) => [directory, ...worktrees.map(({ path }) => path)])]);
-  for (const folder of ["", HOME]) {
+  for (const folder of ["", CARRY_HOME]) {
     for (const name of (await readdir(join(work, folder)).catch(() => [])).sort()) {
       if (name.startsWith(".")) continue;
       await found.add("outside", folder === "" ? name : `${folder}/${name}`, join(work, folder, name), (source) => apart.has(source) || source.endsWith("/node_modules"));
@@ -410,4 +424,15 @@ export async function packSessionCarry(opts: CarryPackOptions): Promise<CarryPac
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** 一時のコンテナの中で `session-carry <事実の JSON>` を行い、答え（`carryReply`）を 1 行で出す。できた 2 つの分は、nd ランタイムが読んだ後にコンテナごと消える */
+export async function sessionCarryCommand(facts: string, places: { readonly work: string; readonly relayRoot: string }, out: (line: string) => void): Promise<number> {
+  const parsed = carryFacts.parse(JSON.parse(facts));
+  const reply = await packSessionCarry({ facts: parsed, work: places.work, relay: join(places.relayRoot, parsed.session_id), out: await mkdtemp(join(tmpdir(), "nd-carry-")) }).catch((error: unknown) => {
+    if (error instanceof CarryRefused) return { refused: error.code };
+    throw error;
+  });
+  out(JSON.stringify(reply));
+  return 0;
 }

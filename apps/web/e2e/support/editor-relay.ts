@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
-import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
 import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
@@ -11,6 +11,8 @@ import type { Page, WebSocketRoute } from "@playwright/test";
 export type FakeWorkspace = {
   /** 作業場所のファイル（作業場所からの相対の path と中身） */
   readonly files: Map<string, string>;
+  /** 作業場所の根に出す、外を指すリンクの名前 */
+  readonly outside: Set<string>;
   /** 受けた要求の並び */
   readonly requests: EditorFileRequest[];
   /** ブラウザーが中継へ開いた接続の数 */
@@ -23,8 +25,26 @@ export type FakeWorkspace = {
 
 export const sha256 = (content: string): string => createHash("sha256").update(content).digest("hex");
 
-function answer(files: Map<string, string>, request: EditorFileRequest): EditorFileReply {
+/** フォルダー 1 つの中の、ファイルとフォルダー */
+function entriesOf(files: Map<string, string>, folder: string): EditorFileEntry[] {
+  const prefix = folder === "" ? "" : `${folder}/`;
+  const kinds = new Map<string, EditorFileEntry["kind"]>();
+  for (const path of files.keys()) {
+    if (!path.startsWith(prefix)) continue;
+    const [name, ...rest] = path.slice(prefix.length).split("/");
+    kinds.set(name!, rest.length === 0 ? "file" : "directory");
+  }
+  return [...kinds].map(([name, kind]) => ({ name, kind }));
+}
+
+function answer(files: Map<string, string>, outside: Set<string>, request: EditorFileRequest): EditorFileReply {
   switch (request.op) {
+    case "list":
+      return { ok: true, entries: [...entriesOf(files, request.path), ...(request.path === "" ? [...outside].map((name) => ({ name, kind: "outside" as const })) : [])] };
+    case "find":
+      return { ok: true, paths: [...files.keys()].filter((path) => path.includes(request.query)) };
+    case "grep":
+      return { ok: true, matches: [...files].flatMap(([path, content]) => content.split("\n").flatMap((text, i) => (text.includes(request.query) ? [{ path, line: i + 1, text }] : []))) };
     case "read": {
       const content = files.get(request.path);
       return content === undefined ? { ok: false, error: "not_found" } : { ok: true, content, sha256: sha256(content) };
@@ -38,14 +58,13 @@ function answer(files: Map<string, string>, request: EditorFileRequest): EditorF
     }
     case "watch":
       return { ok: true };
-    default:
-      return { ok: false, error: "invalid" };
   }
 }
 
 /** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え */
 export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" })): Promise<FakeWorkspace> {
   const workspace = new Map(Object.entries(files));
+  const outside = new Set<string>();
   const requests: EditorFileRequest[] = [];
   const watched = new Set<string>();
   const endpoints: RelayEndpoint[] = [];
@@ -73,7 +92,7 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
           watched.clear();
           for (const path of request.paths) watched.add(path);
         }
-        const reply = answer(workspace, request);
+        const reply = answer(workspace, outside, request);
         if (request.op === "write" && dropWriteReply) {
           dropWriteReply = false;
           void socket.close();
@@ -90,6 +109,7 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
   });
   return {
     files: workspace,
+    outside,
     requests,
     connections: () => connections,
     dropNextWriteReply() {

@@ -36,12 +36,12 @@ import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
-import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
+import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf, SESSION_CONTAINER } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { ControlButtons, isProgressDocked, ProgressNotices, useSessionControl } from "./session-control.tsx";
 import { DockLoading, isWide, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
-import type { EditorRequest } from "./editor-panel.tsx";
+import { sessionFilesOf } from "./editor-connection.ts";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
@@ -55,8 +55,10 @@ import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { openDocks } from "../frame/dock-places.ts";
+import { FileSearchContext } from "../frame/panel-dock.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
+import { TalkRequestContext } from "../frame/talk-request.ts";
 import { dockKindOfPanel, STACKED_MEDIA } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
@@ -94,8 +96,6 @@ const BrowserBar = lazy(async () => ({ default: (await import("./browser-connect
 const POLL_MS = 2000;
 /** セッションのキューを読む間隔。nd ランタイムは 1 分ごとに読んで送る */
 const QUEUE_POLL_MS = 10_000;
-/** フロントから始めたセッションのコンテナの ID（セッションの ID と同じ）。キューはこのコンテナだけにある */
-const SESSION_CONTAINER = /^ses_/;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -645,7 +645,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const owner = tab?.owner ?? true;
   const location = usePlace();
   const navigate = useNavigate();
-  // パネルの配置で描く幅では、進捗・問い合わせ・エディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
+  // パネルの配置で描く幅では、進捗とエディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
   const dock = useContext(DockPanelsContext);
   const feed = useContext(SessionFeedContext);
   // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
@@ -727,6 +727,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [stopListed]);
   // 開始のページで選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
+  // 質問のカードと承認資料の「質問する」の下書きは、書きかけの後ろへ足す
+  const appendDraft = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })), []);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId })), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -740,10 +742,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       busy: action.busy,
       send: (questionId, values, onSent) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
-      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
+      draft: stopped ? null : appendDraft,
       kept,
     };
-  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept]);
+  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept, appendDraft]);
   // 守りの検査で止まった作り方の、別の道を選ぶ入口。問いに答えられる会話でだけ選べる
   const safetyChoices = useMemo<SafetyChoices | null>(() => {
     if (answers === null || stopped) return null;
@@ -842,7 +844,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const editorAllowed = isSession && container !== null && machine !== null;
   // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
   const browserOn = useContext(FeatureFlagsContext).get("local_browser") === true && editorAllowed && container.state === "running";
-  const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
+  // サイドバーの作業場所と同じ値から決め、分け合う接続を、読む時刻の違いで切らない
+  const editorMachine = feed.machines.find((one) => one.machine_id === machineId) ?? machine;
+  const fileSearch = useContext(FileSearchContext);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
   // 順番待ちの並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
@@ -894,7 +898,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   };
   const rememberClosedRef = useRef(rememberClosed);
   rememberClosedRef.current = rememberClosed;
+  // 作業場所のページから開いたエディター（スマートフォンの幅）は、閉じると作業場所へ戻る
+  const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
   const closePanel = () => {
+    if (isFromFiles) return void navigate(-1);
     rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   };
@@ -920,15 +927,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: editorPath, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
   }, [editorPath, location.search, editorSearch, navigate]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
+  const openInEditor = useCallback<EditorOpener>((target) => sessionFilesOf({ machine_id: machineId, session_id: containerId }).openFile({ target, preview: false }), [machineId, containerId]);
   const editorOpener = useMemo<EditorOpener | null>(
     () =>
       editorAllowed
         ? (target) => {
-            setEditorRequest((last) => ({ target, seq: (last?.seq ?? 0) + 1 }));
+            openInEditor(target);
             openEditorPanel();
           }
         : null,
-    [editorAllowed, openEditorPanel],
+    [editorAllowed, openInEditor, openEditorPanel],
   );
   // 「広げる」は履歴に積み、「戻す」とブラウザーの「戻る」で並べた形へ戻る
   const widen = () => void navigate({ pathname: editorPath, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
@@ -938,12 +946,19 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
-    setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
+    appendDraft(t("local.approval.askDraft", { title }));
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
     if (covering) closePanel();
-    // 会話のタブがほかの会話か、同じペインの資料のタブの後ろに隠れていれば、入力欄を見せる
-    else if (!owner || !shownTab) void navigate(location.pathname);
   };
+  // 会話のタブから離して描く承認待ちの詳細から頼まれたこと。会話を読み終えてから受け取る
+  const [talkRequest, setTalkRequest] = useContext(TalkRequestContext) ?? [null, null];
+  const received = session !== null && talkRequest !== null && ownPaths.has(talkRequest.path) ? talkRequest : null;
+  useEffect(() => {
+    if (received === null) return;
+    setTalkRequest?.(null);
+    if ("draft" in received) appendDraft(received.draft);
+    else openInEditor(received.file);
+  }, [received, setTalkRequest, appendDraft, openInEditor]);
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} ndf={session?.ndf_version ?? null} />;
   // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする
   const control = useSessionControl({
@@ -1151,7 +1166,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     editor: () =>
       container === null ? null : (
         <Suspense fallback={null}>
-          <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          <EditorPanel client={client} machine={editorMachine} container={container} working={session.state?.kind === "working"} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
     // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
@@ -1311,6 +1326,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           tabs={panelTabs(location.search, content)}
           onTab={openTab}
           onClose={closePanel}
+          goesBack={isFromFiles}
           wide={wide}
           actions={panel === "editor" ? editorWide(wide) : null}
         >

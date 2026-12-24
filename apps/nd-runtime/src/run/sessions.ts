@@ -1,4 +1,5 @@
 import type { CommandRunner } from "../command.ts";
+import { createIsolatedDockerExec } from "../docker-config.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
@@ -6,6 +7,7 @@ import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
+import { createCarryMaker } from "../session-carry-sender.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
 import { createSessionManager, sessionNames } from "../session-containers.ts";
 import { createSessionGenerations } from "../session-generations.ts";
@@ -28,7 +30,7 @@ export type SessionsDeps = {
   readonly beforeSidecar: (sessionId: string) => Promise<void>;
 };
 
-export function createSessions({ dir, io, initial, keep, log, logger, machineId, now, signal, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar }: SessionsDeps) {
+export function createSessions({ deps, dir, io, initial, keep, log, logger, machineId, now, signal, sleep, status, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar }: SessionsDeps) {
   /** 入れ替えるクラウドの証明の相手か期限が変わり、まだ状態ディレクトリへ書いていない */
   let cloudTokensChanged = false;
   const secretReceiver = createSecretReceiver(() => waker.wake());
@@ -52,6 +54,25 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
   keep(() => {
     cloudTokensChanged = false;
     return { cloud_tokens: cloudTokenKeeper.records(), session_generations: generations.records() };
+  });
+  /** 停止の後に、別の PC で再開するためのコピーを作って送る（session-carry-sender.ts） */
+  const carries = createCarryMaker({
+    dir,
+    machineId,
+    docker,
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    containerArgs: async (sessionId, seconds) => await sessionContainers.carryArgs(sessionId, seconds),
+    containerName: (sessionId) => sessionNames(sessionId, machineId).carry,
+    bundlePath: collector.bundlePath,
+    enabled: () => featureFlags.isOn("session_move") && !status.paused && !startsStopped(),
+    now,
+    sleep: async (ms) => await sleep(ms),
+    // eslint-disable-next-line no-restricted-globals -- 期限付きの送り先へ暗号文を送る。再送の方針は自分で持つ（送り直しは、新しい送り先を受け取ってから）
+    fetch: deps.fetch ?? fetch,
+    onDue: () => waker.wake(),
+    onSent: (facts) => logger.info("session_carry_sent", facts),
+    onProblem: log,
+    signal,
   });
   const sessionContainers = createSessionManager({
     dir,
@@ -80,6 +101,7 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
     onTmpNotCleared: (session_id, left, kilobytes) => logger.warn("session_tmp_not_cleared", { session_id, left, kilobytes }),
     startsStopped,
     beforeSidecar,
+    releaseCarry: carries.release,
   });
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
@@ -90,6 +112,7 @@ export function createSessions({ dir, io, initial, keep, log, logger, machineId,
     /** セッションのコンテナの名前 */
     containerOf: (sessionId: string): string => sessionNames(sessionId, machineId).container,
     generations,
+    carries,
     secretReceiver,
     handoffReceiver,
     cloudTokenKeeper,
