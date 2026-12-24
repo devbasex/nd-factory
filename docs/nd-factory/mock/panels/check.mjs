@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
 const base = process.argv[2];
-const SCENES = ["initial", "two", "inbox", "request", "answered", "notice", "run", "settings", "docs", "doc", "doclink", "docsplit", "terminal", "workspace", "search", "folded"];
+const SCENES = ["initial", "panes", "request", "moved", "reset", "two", "inbox", "answered", "notice", "run", "settings", "docs", "doc", "doclink", "docsub", "terminal", "workspace", "search", "folded"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -30,7 +30,10 @@ const visible = async (selector) => (await page.locator(selector).count()) > 0 &
 const tab = (name) => page.locator(".dock [role=tab]", { hasText: name === "進捗" ? /^進捗$/ : name });
 const inner = (name) => page.locator("[role=tab]", { hasText: new RegExp(`^${name}$`) });
 const groupWith = (name) => page.locator("[data-group]", { has: inner(name) });
-const bodyOf = (name) => groupWith(name).locator("[data-body]");
+const pane = (id) => page.locator(`[data-group=${id}]`);
+const tabsIn = (id) => pane(id).locator("[role=tab]").allInnerTexts();
+const paneMenu = async (id, op) => { await pane(id).locator("[data-menu]").click(); await page.click(`[data-op=${op}]`); };
+const dragTo = async (from, id, x, y) => { const box = await pane(id).boundingBox(); await from.dragTo(pane(id), { targetPosition: { x: box.width * x, y: box.height * y } }); };
 
 // 1. どの幅・配色・場面でも、横にはみ出さない
 for (const [width, height] of [[390, 844], [800, 1000], [1280, 800]]) {
@@ -55,7 +58,7 @@ for (const [width, height] of [[390, 844], [800, 1000], [1280, 800]]) {
 // 2. PC の幅: 初めの配置は今の並び（一覧・会話・進捗）と同じ
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("fresh");
-check("初めの配置は 3 つの組", (await groups()) === 3, String(await groups()));
+check("初めの配置は、サイドバー・メインペイン・サブペインの 3 つ", (await groups()) === 3, String(await groups()));
 check("初めの配置のタブ", JSON.stringify(await tabs()) === JSON.stringify(["nd-factory: パネルの設計", "進捗"]), JSON.stringify(await tabs()));
 check("初めのサイドバーはセッション", (await page.locator("[data-part=side-title]").innerText()) === "セッション");
 check("URL は会話を指す", (await url()).startsWith("/m/my-pc/c/devc/sessions/s1"), await url());
@@ -71,81 +74,92 @@ check("固定したタブは残り、新しいプレビューが足される", (
 await page.click("[data-session=s1]");
 check("開いているセッションを選ぶと、そのタブへ移る", (await tab("nd-factory: パネルの設計").getAttribute("aria-selected")) === "true" && (await tab("nd-factory: パネルの設計").count()) === 1);
 
-// 4. ドラッグで分ける・まとめる
-const target = bodyOf("nd-factory: パネルの設計");
-const box = await target.boundingBox();
-await tab("carte").locator("xpath=..").dragTo(target, { targetPosition: { x: box.width - 10, y: box.height / 2 } });
-check("タブを右端へドラッグすると右に分かれる", (await groups()) === 4, String(await groups()));
-await tab("carte").locator("xpath=..").dragTo(groupWith("nd-factory: パネルの設計").locator("[data-tabbar]"));
-check("タブを別の組のタブの列へドラッグするとまとまる", (await groups()) === 3, String(await groups()));
-await page.locator("[data-drag='session:s4']").dragTo(target, { targetPosition: { x: box.width / 2, y: box.height - 10 } });
-check("一覧のセッションを下端へドラッグすると下に分けて開く", (await groups()) === 4 && (await tab("進捗の直し").count()) === 1, String(await groups()));
+// 4. ドラッグと「⋯」で別のペインへ動かす。ペインは 4 つから増えない
+const dragged = (name) => tab(name).locator("xpath=..");
+await dragTo(dragged("carte"), "sub", 0.95, 0.5);
+check("タブをサブペインの端へ落としても分かれず、サブペインのタブになる", (await groups()) === 3 && (await tabsIn("sub")).join().includes("carte"), JSON.stringify(await tabsIn("sub")));
+await dragTo(dragged("ai-plugins"), "main", 0.5, 0.95);
+check("メインペインの下端へ落とすと、出ていなかったターミナルペインが現れる", (await groups()) === 4 && (await tabsIn("term")).join().includes("ai-plugins"));
+await dragTo(dragged("ai-plugins"), "main", 0.5, 0.95);
+check("4 つとも出ていれば、端へ落としても分かれず、そのペインのタブになる", (await groups()) === 3 && (await tabsIn("main")).length === 2, JSON.stringify(await tabs()));
+await dragTo(page.locator("[data-drag='session:s4']"), "sub", 0.5, 0.5);
+check("一覧のセッションをサブペインへ落とすと、そこに固定のタブで開く", (await tabsIn("sub")).join().includes("進捗の直し") && !(await dragged("進捗の直し").evaluate((el) => el.classList.contains("preview"))));
 
 // 5. 境目で大きさを変える
-const before = (await page.locator("[data-group]").first().boundingBox()).width;
-const sash = (await page.locator(".dock > .split > [data-sash]").first().boundingBox());
+const widthOf = async (id) => (await pane(id).boundingBox()).width;
+const before = await widthOf("side");
+const sash = await page.locator("[data-sash=side]").boundingBox();
 await page.mouse.move(sash.x + 3, sash.y + 100);
 await page.mouse.down();
 await page.mouse.move(sash.x + 103, sash.y + 100, { steps: 5 });
 await page.mouse.up();
-const after = (await page.locator("[data-group]").first().boundingBox()).width;
+const after = await widthOf("side");
 check("境目をドラッグすると幅が変わる", after > before + 50, `${before} → ${after}`);
-await page.locator(".dock > .split > [data-sash]").first().focus();
+await page.locator("[data-sash=side]").focus();
 await page.keyboard.press("ArrowLeft");
-check("境目は矢印キーでも動く", (await page.locator("[data-group]").first().boundingBox()).width < after);
+check("境目は矢印キーでも動く", (await widthOf("side")) < after);
 
-// 6. 最大化して戻す・閉じる・初めの配置に戻す
-await groupWith("進捗").locator("[data-menu]").click();
-await page.click("[data-op=max]");
-check("最大化すると 1 つの組だけになる", (await groups()) === 1);
-await page.locator("[data-menu]").click();
-await page.click("[data-op=max]");
-check("元の大きさに戻す", (await groups()) === 4);
+// 6. 最大化して戻す・閉じる・配置を覚える
+await paneMenu("sub", "max");
+check("最大化すると 1 つのペインだけになる", (await groups()) === 1);
+await paneMenu("sub", "max");
+check("元の大きさに戻す", (await groups()) === 3);
 await page.click(`[aria-label="nd-factory: 進捗の直し を閉じる"]`);
-check("× で閉じると、空いた組も消える", (await tab("進捗の直し").count()) === 0 && (await groups()) === 3);
+await page.click(`[aria-label="carte: 調べもの を閉じる"]`);
+await page.click(`[aria-label="進捗 を閉じる"]`);
+check("最後のパネルを閉じたペインは出さず、残りが場所を埋める", (await groups()) === 2 && (await pane("sub").count()) === 0);
+await page.click("[data-act=progress]");
+check("閉じたパネルを開くと、出現場所のペインが現れる", (await tabsIn("sub")).join() === "進捗");
 await page.goto(base);
-check("読み直しても配置を覚えている", (await groups()) === 3 && (await tab("carte").count()) === 1, JSON.stringify(await tabs()));
-await groupWith("進捗").locator("[data-menu]").click();
-await page.click("[data-op=reset]");
-check("初めの配置に戻す", (await groups()) === 3 && JSON.stringify(await tabs()) === JSON.stringify(["nd-factory: パネルの設計", "進捗"]), JSON.stringify(await tabs()));
+check("読み直しても配置を覚えている", (await groups()) === 3 && (await tab("ai-plugins").count()) === 1, JSON.stringify(await tabs()));
 await page.click("#broken");
-check("読めない配置は捨てて初めの配置にする", (await groups()) === 3);
+check("読めない配置は捨てて初めの配置にする", (await groups()) === 3 && (await tabs()).length === 2);
 
-// 7. キーボード: タブの列は左右の矢印で移る
-await groupWith("進捗").locator("[data-menu]").click();
+// 7. キーボード
+await pane("sub").locator("[data-menu]").click();
 await page.keyboard.press("Escape");
 check("Escape で「⋯」を閉じ、ボタンへフォーカスを戻す", (await page.locator("[data-part=menu]").count()) === 0 && (await page.evaluate(() => document.activeElement?.dataset.menu ?? "")) !== "");
 
-// 8. 会話の組のタブで、設定・共有文書を開く
+// 8. メインペインに、設定・共有文書を開く
 await open("fresh");
 await page.click(".top [data-act=settings]");
-check("設定は会話の組のタブで開く（#1679）", (await groupWith("設定").locator("[role=tab]", { hasText: "nd-factory: パネルの設計" }).count()) === 1 && (await visible("[data-setting=machines]")));
+check("設定はメインペインのタブで開く", (await tabsIn("main")).join() === "nd-factory: パネルの設計,設定" && (await visible("[data-setting=machines]")));
 check("設定は上に探す欄、左に分類、右に項目", (await visible("[aria-label=設定を探す]")) && (await visible("nav[aria-label=設定の分類]")) && (await visible("[data-part=setting-items]")));
 await page.click("[data-setting=machines]");
 check("設定の項目は URL に出る", (await url()) === "/me?item=machines", await url());
 await tab("nd-factory: パネルの設計").click();
 await page.click(".msg [data-doc=d1]");
-check("会話の共有文書の URL を押すと、会話の組のタブで開き、サイドバーは替わらない", (await groupWith("設定").locator("[role=tab][aria-selected=true]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await groups()) === 3 && (await page.locator("[data-part=side-title]").innerText()) === "セッション");
+check("会話の共有文書の URL を押すと、メインペインのタブで開き、サイドバーは替わらない", (await pane("main").locator("[role=tab][aria-selected=true]").innerText()) === "パネルの配置の比較" && (await groups()) === 3 && (await page.locator("[data-part=side-title]").innerText()) === "セッション");
 check("URL は共有文書を指す", (await url()) === "/p/acme/docs?doc=d1", await url());
 await page.click("#back");
 check("「戻る」で前に開いた中身へ戻る", (await url()).startsWith("/m/my-pc/c/devc/sessions/s1"), await url());
 
 // 9. 進捗は今見ている会話に合わせ、固定するとそのセッションに留まる
 await open("fresh&scene=two");
-check("2 つのセッションを並べられる", (await groups()) === 4 && (await page.locator(".composer textarea").count()) === 2);
+check("片方をサブペインへ動かすと、2 つの会話を並べられる", (await groups()) === 3 && (await page.locator(".composer textarea").count()) === 2);
 await page.locator(".composer textarea").nth(1).click();
+await inner("進捗").click();
 check("進捗は今見ている会話に合わせる", (await page.locator("[data-part=progress-of]").innerText()).includes("ai-plugins"));
 await page.click("[data-act=pin]");
+await inner("ai-plugins: リリースの準備").click();
 await page.locator(".composer textarea").nth(0).click();
+await page.locator("[role=tab]", { hasText: /^進捗: / }).click();
 check("固定した進捗は、ほかの会話を見ても変わらない", (await page.locator("[data-part=progress-of]").innerText()).includes("ai-plugins"));
 check("入力欄は送る先のセッションの名前を出す", (await page.locator(".composer textarea").nth(0).getAttribute("placeholder")).includes("nd-factory: パネルの設計"));
 
-// 10. 640 px 以上 1024 px 未満: 分けずに、セッションとほかの 1 組で出す
+// 10. 640 px 以上 1024 px 未満: サイドバーと、ほかをまとめた 1 つのペイン。出現場所の記憶は変えない
 await page.setViewportSize({ width: 800, height: 1000 });
-await open("fresh&scene=doc");
-check("800 px では 2 つの組だけ", (await groups()) === 2, String(await groups()));
-await page.locator("[data-menu]").nth(1).click();
-check("800 px では「右に分ける」を押せない", await page.locator("[data-op=right]").isDisabled());
+await open("fresh&scene=moved");
+check("800 px では、サイドバーと 1 つのペインだけ", (await groups()) === 2 && (await tabsIn("one")).length === 4, JSON.stringify(await tabs()));
+await page.click("[data-item=a3]");
+check("800 px では、出現場所に依らず同じペインのタブで開く", (await tabsIn("one")).join().includes("検証依頼"));
+await pane("one").locator("[data-menu]").click();
+check("800 px の「⋯」に、ほかのペインへ移す項目が無い", (await page.locator("[data-op^=move-]").count()) === 0 && (await visible("[data-op=reset]")));
+await page.click("[data-op=reset]");
+check("800 px で初めの配置に戻しても 1 つのペインのまま、会話を選ぶ", (await groups()) === 2 && (await visible(".composer textarea")));
+await page.setViewportSize({ width: 1280, height: 800 });
+await pane("sub").waitFor();
+check("1280 px へ広げると、800 px で開いたパネルは覚えた出現場所（サブペイン）にある", (await tabsIn("sub")).join().includes("検証依頼"), JSON.stringify(await tabsIn("sub")));
 
 // 11. スマートフォンの幅: 1 つずつ出す
 await page.setViewportSize({ width: 390, height: 844 });
@@ -171,7 +185,7 @@ await ab("workspace").click();
 check("アイコンで作業場所に替わり、今見ている会話のセッションを出す", (await sideTitle()) === "作業場所: nd-factory: パネルの設計" && (await ab("workspace").getAttribute("aria-pressed")) === "true");
 const sideWidth = (await page.locator(".group.side").boundingBox()).width;
 await ab("workspace").click();
-check("今の中身のアイコンをもう一度押すと畳む", !(await sideShown()) && (await groups()) === 3);
+check("今の中身のアイコンをもう一度押すと畳む", !(await sideShown()) && (await groups()) === 2);
 await ab("workspace").click();
 check("もう一度押すと同じ幅で開く", (await sideShown()) && Math.abs((await page.locator(".group.side").boundingBox()).width - sideWidth) < 2);
 await page.locator(".composer textarea").click();
@@ -187,7 +201,7 @@ await page.keyboard.press("Enter");
 check("矢印と Enter で検索を選べる", (await sideTitle()) === "検索");
 await ab("workspace").click();
 await page.click("[data-file='apps/web/src/panels.ts']");
-check("ツリーでファイルを押すと、そのセッションのエディターのパネルで開く", (await tab("エディター: nd-factory: パネルの設計").count()) === 1 && (await page.locator("[data-part=files] [aria-pressed=true]").innerText()) === "panels.ts");
+check("ツリーでファイルを押すと、そのセッションのエディターのパネルがメインペインに開く", (await tabsIn("main")).join().includes("エディター: nd-factory: パネルの設計") && (await page.locator("[data-part=files] [aria-pressed=true]").innerText()) === "panels.ts");
 check("1 回押しはプレビュー（斜体）", (await page.locator("[data-part=files] [aria-pressed=true]").getAttribute("style") ?? "").includes("italic"));
 await page.click("[data-file='README.md']");
 check("次のファイルでプレビューが入れ替わる", (await page.locator("[data-part=files] button").count()) === 1);
@@ -197,16 +211,13 @@ await page.click("[data-session=s2]");
 await ab("workspace").click();
 check("会話を替えると作業場所もそのセッションに替わる", (await sideTitle()) === "作業場所: ai-plugins: リリースの準備", await sideTitle());
 await page.locator(".group.side [data-menu]").click();
-await page.click("[data-op=detach]");
-check("作業場所を独立したパネルにできる", (await tab("作業場所").count()) === 1 && (await sideTitle()) !== (await tab("作業場所").innerText()));
-await ab("sessions").click();
-await ab("workspace").click();
-check("移した中身のアイコンでその組のタブへ移る", (await tab("作業場所").getAttribute("aria-selected")) === "true");
-await groupWith("作業場所: ai-plugins: リリースの準備").locator("[data-menu]").click();
-await page.click("[data-op=toside]");
-check("「サイドバーへ戻す」で戻る", (await tab("作業場所").count()) === 0 && (await sideTitle()).startsWith("作業場所"));
+check("サイドバーの「⋯」に、ほかのペインへ移す項目が無い", (await page.locator("[data-part=menu] button").allInnerTexts()).join() === "サイドバーを畳む,初めの配置に戻す");
+await page.keyboard.press("Escape");
+check("サイドバーの題はドラッグできない", (await page.locator(".group.side [draggable=true]:not([data-session])").count()) === 0);
+await dragTo(tab("ai-plugins").locator("xpath=.."), "side", 0.5, 0.5);
+check("サイドバーへは、ほかのパネルを落とせない", (await tabsIn("main")).join().includes("ai-plugins") && (await sideTitle()).startsWith("作業場所"));
 await ab("settings").click();
-check("歯車で設定のパネルを会話の組のタブで開く", (await tab("設定").count()) === 1 && (await groupWith("設定").locator("[role=tab]", { hasText: "ai-plugins" }).count()) === 1);
+check("歯車で設定のパネルをメインペインに開く", (await tabsIn("main")).join().includes("設定"));
 await page.goto(base);
 check("読み直しても選んだ中身を覚えている", (await sideTitle()).startsWith("作業場所"));
 await ab("workspace").click();
@@ -239,8 +250,6 @@ await open("fresh");
 const LIST = "承認待ち・問い合わせ";
 const row = (id) => page.locator(`.row[data-item=${id}]`);
 const isPreview = (name) => tab(name).locator("xpath=..").evaluate((el) => el.classList.contains("preview"));
-const groupHas = (text) => page.locator("[data-group]", { has: page.locator("[role=tab]", { hasText: text }) });
-const sameGroup = async (a, b) => (await groupWith(a).getAttribute("data-group")) === (await groupHas(b).getAttribute("data-group"));
 check("アイコンとベルに同じ件数を出す", (await page.locator("#abar [data-ab=waiting] .num").innerText()) === "3" && (await page.locator("#bellCount").innerText()) === "3");
 const urlBefore = await url();
 await ab("waiting").click();
@@ -252,8 +261,8 @@ check("ベルは畳んだサイドバーを開いて一覧を出す", (await sid
 await page.click(".top [data-act=inbox]");
 check("ベルをもう一度押しても畳まない", await sideShown());
 await row("a1").click();
-check("行を押すと、進捗と同じ組に詳細のプレビューのタブが開く", (await isPreview("承認: #1589")) && (await sameGroup("進捗", "承認: #1589")));
-check("会話と一覧を見たまま読める", (await visible(".composer textarea")) && (await row("a1").isVisible()));
+check("行を押すと、メインペインに詳細のプレビューのタブが開く", (await isPreview("承認: #1589")) && (await tabsIn("main")).join().includes("承認: #1589"));
+check("一覧と進捗を見たまま読める", (await visible("[data-part=progress-of]")) && (await row("a1").isVisible()));
 check("詳細の行に印が付く", (await row("a1").getAttribute("aria-current")) === "true" && (await row("a2").getAttribute("aria-current")) === null);
 check("URL は詳細の行を指す", (await url()) === "/approvals?item=approval:a1", await url());
 check("フォーカスが詳細の題へ移る", (await page.evaluate(() => document.activeElement?.dataset.part)) === "request-title");
@@ -270,13 +279,47 @@ check("答えた後も詳細は残り、結果を出す", (await page.locator("[
 check("答えた行は一覧から外れ、件数が減る", (await row("a1").count()) === 0 && (await page.locator("#bellCount").innerText()) === "2");
 await row("a3").dblclick();
 check("行のダブルクリックで固定する", (await tab("検証依頼").count()) === 1 && !(await isPreview("検証依頼")));
+await tab("nd-factory: パネルの設計").click();
+check("会話のタブを 1 回押すと会話へ戻る", await visible(".composer textarea"));
+// 出現場所の記憶（#2205）: 別のペインへ動かすと、次からそこに開く
+await open("fresh");
+await ab("waiting").click();
+await row("a1").click();
+await pane("main").locator("[data-menu]").click();
+check("「⋯」に、今の種類が開くペインを出す", (await page.locator("[data-part=home]").innerText()) === "承認待ちの詳細はメインペインに開きます");
+await page.click("[data-op=move-sub]");
+check("「サブペインへ移す」で詳細がサブペインのタブになり、会話が見える", (await tabsIn("sub")).join().includes("承認: #1589") && (await visible(".composer textarea")));
+await row("a2").click();
+check("次の詳細もサブペインに開く", (await tabsIn("sub")).join().includes("質問: リリース") && (await visible(".composer textarea")));
+await ab("doclist").click();
+await page.locator(".row[data-doc=d1]").click();
+check("ほかの種類の出現場所は変わらない", (await tabsIn("main")).join().includes("パネルの配置の比較"));
+await page.goto(base);
+await ab("waiting").click();
+await row("a3").click();
+check("読み直しても、出現場所を覚えている", (await tabsIn("sub")).join().includes("検証依頼"));
+await dragTo(tab("検証依頼").locator("xpath=.."), "main", 0.5, 0.5);
+await row("a1").click();
+await tab("承認: #1589").click();
+check("開いているパネルは、覚えた所と違うペインにあっても、そのタブへ移る", (await tabsIn("sub")).join().includes("承認: #1589") && (await tabsIn("main")).join().includes("検証依頼"));
+await row("a2").click();
+check("最後に動かしたペイン（メイン）に開く", (await tabsIn("main")).join().includes("質問: リリース"));
+await paneMenu("main", "reset");
+check("初めの配置に戻すと、開いているパネルを閉じずに初期値のペインへ戻す", (await tabsIn("sub")).join() === "進捗" && (await tabsIn("main")).length === 5 && (await visible(".composer textarea")), JSON.stringify(await tabs()));
+// 会話を 1 つだけサブペインへ動かした後
+await open("fresh&scene=two");
+await page.click("[data-session=s3]");
+check("次の会話はサブペインに開き、メインペインの会話は残る", (await tabsIn("sub")).join().includes("carte") && (await tabsIn("main")).join() === "nd-factory: パネルの設計");
+await paneMenu("sub", "move-main");
+await page.click("[data-session=s4]");
+check("会話をメインペインへ動かすと、次からメインペインに開く", (await tabsIn("main")).join().includes("進捗の直し"));
 await open("fresh&scene=notice");
-check("通知からは詳細を直に開き、畳んだサイドバーは畳んだまま", (await visible("[data-part=request-title]")) && !(await sideShown()) && (await visible(".composer textarea")));
+check("通知からは詳細を直に開き、畳んだサイドバーは畳んだまま", (await visible("[data-part=request-title]")) && !(await sideShown()));
 
 // 15. 進捗の一覧から実行の詳細（#2100）。PC の幅
 await open("fresh");
 await page.click(".row[data-run='1589']");
-check("実行の詳細は進捗の一覧と同じ組のプレビューのタブで開く", (await isPreview("#1589 パネルの配置")) && (await sameGroup("進捗", "#1589 パネルの配置")));
+check("実行の詳細はサブペインのプレビューのタブで開き、会話は見えたまま", (await isPreview("#1589 パネルの配置")) && (await tabsIn("sub")).join() === "進捗,#1589 パネルの配置" && (await visible(".composer textarea")));
 check("URL は実行の詳細を指す", (await url()).endsWith("?panel=run&repo=acme/app&issue=1589"), await url());
 await inner("進捗").click();
 check("進捗のタブで一覧へ戻り、行に印が付く", (await page.locator(".row[data-run='1589']").getAttribute("aria-current")) === "true");
@@ -285,47 +328,40 @@ check("次の行でプレビューが入れ替わる（実行）", (await tab("#
 await ab("waiting").click();
 await row("a1").click();
 check("承認待ちの詳細を開いても、実行の詳細は入れ替わらない", (await tab("#1590").count()) === 1 && (await tab("承認: #1589").count()) === 1);
-// 詳細を下へ分けると、一覧と並べて見られ、次の行はその組で入れ替わる
-await groupHas("#1590").locator("[data-menu]").click();
-await page.click("[data-op=down]");
-check("詳細を一覧と別の組に分けられる", !(await sameGroup("進捗", "承認: #1589")));
+// 進捗をメインペインへ動かしても、実行の詳細は自分の出現場所に開く
 await inner("進捗").click();
-const progressBody = await bodyOf("進捗").boundingBox();
-await tab("#1590").locator("xpath=..").dragTo(bodyOf("進捗"), { targetPosition: { x: progressBody.width / 2, y: 10 } });
-check("実行の詳細と進捗の一覧を並べられる", (await visible(".row[data-run='1589']")) && (await visible("[data-part=run-title]")));
+await paneMenu("sub", "move-main");
+await page.click(".row[data-run='1589']");
+check("進捗を動かすと、一覧と実行の詳細を並べられる", (await visible(".row[data-run='1589']")) && (await tabsIn("sub")).join() === "#1589 パネルの配置");
 
-// 16. 前の問い合わせのパネルを持つ配置は、そのパネルだけを外して引き継ぐ
-await open("fresh");
-await page.click("[data-session=s2]");
-await tab("ai-plugins").dblclick();
+// 16. 前の配置（版 2 の木）は、近いペインへ移す。サイドバーの中身はサイドバーへ戻し、やめた問い合わせのパネルと、文書の一覧のタブは外す
 await page.evaluate(() => {
-  const kept = JSON.parse(localStorage.getItem("nd-mock-panels"));
-  const right = kept.root.c[2];
-  kept.panels.old = { k: "inbox", p: { item: "a1" } };
-  kept.root.c[2] = { t: "col", s: [50, 50], c: [right, { t: "g", id: "gOld", tabs: ["old"], a: "old" }] };
-  kept.focus = "gOld";
-  delete kept.panels.p6; delete kept.answered; delete kept.cur;
-  kept.root.c[0].tabs = kept.root.c[0].tabs.filter((t) => t !== "p6");
-  localStorage.setItem("nd-mock-panels", JSON.stringify(kept));
+  const g = (id, tabs, side) => ({ t: "g", id, tabs, a: tabs[0], side });
+  const panels = {
+    p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} }, p4: { k: "workspace", p: {} }, p5: { k: "chat", p: { sid: "s2" } },
+    p6: { k: "inbox", p: { item: "a1" } }, p7: { k: "docs", p: { doc: "d1" } }, p8: { k: "docs", p: {} }, p9: { k: "editor", p: { sid: "s1" } },
+  };
+  const root = { t: "row", s: [20, 30, 25, 25], c: [g("gL", ["p1"], true), { t: "col", s: [50, 50], c: [g("gM", ["p2", "p5"]), g("gB", ["p9"])] }, g("gW", ["p4"]), { t: "col", s: [50, 50], c: [g("gR", ["p3", "p6"]), g("gD", ["p8", "p7"])] }] };
+  localStorage.setItem("nd-mock-panels", JSON.stringify({ v: 2, seq: 9, panels, root, focus: "gW", lastChat: "p2", side: { open: true }, hist: [] }));
 });
 await page.goto(base);
-check("前の配置の会話と進捗が残り、問い合わせのパネルだけが外れる", (await groups()) === 3 && (await tab("ai-plugins").count()) === 1 && (await inner("進捗").count()) === 1, JSON.stringify(await tabs()));
-await ab("waiting").click();
-check("引き継いだ配置でも一覧がサイドバーに出る", (await sideTitle()) === LIST);
+check("前の配置は、会話のあった所をメイン、その右をサブへ移す", (await tabsIn("main")).join() === "nd-factory: パネルの設計,ai-plugins: リリースの準備,エディター: nd-factory: パネルの設計" && (await tabsIn("sub")).join() === "進捗,パネルの配置の比較", JSON.stringify([await tabsIn("main"), await tabsIn("sub")]));
+await ab("workspace").click();
+check("前に動かした作業場所はサイドバーへ戻る", (await sideTitle()).startsWith("作業場所") && (await groups()) === 3);
 
-// 17. タブレットの幅: サイドバーの一覧と、右の組の詳細のタブ
+// 17. タブレットの幅: サイドバーの一覧と、1 つのペインの詳細のタブ
 await page.setViewportSize({ width: 800, height: 1000 });
 await open("fresh");
 await page.click(".top [data-act=inbox]");
 await row("a1").click();
-check("800 px は一覧と詳細の 2 つの組", (await groups()) === 2 && (await row("a1").isVisible()) && (await visible("[data-part=request-title]")));
+check("800 px は一覧と詳細の 2 列", (await groups()) === 2 && (await row("a1").isVisible()) && (await visible("[data-part=request-title]")));
 await page.locator(".detail textarea").fill("よい");
 check("800 px でも書き始めると固定する", !(await isPreview("承認: #1589")));
 await page.click("[data-answer=承認]");
 check("800 px でも答えた後に詳細が残る", await visible("[data-part=result]"));
 await inner("進捗").click();
 await page.click(".row[data-run='1589']");
-check("800 px で実行の詳細が同じ組のタブで開く", (await groups()) === 2 && (await visible("[data-part=run-title]")) && (await sameGroup("進捗", "#1589 パネルの配置")));
+check("800 px で実行の詳細が同じペインのタブで開く", (await groups()) === 2 && (await visible("[data-part=run-title]")));
 
 // 18. スマートフォンの幅: 1 つずつ。詳細に一覧へ戻る操作
 await page.setViewportSize({ width: 390, height: 844 });
@@ -345,6 +381,10 @@ check("390 px で実行の詳細を 1 つで出す", await visible("[data-single
 await page.click("[aria-label=進捗へ戻る]");
 check("「進捗へ戻る」で進捗の一覧へ戻る", await visible("[data-single=progress]"));
 
+check("390 px には、ペインの操作が無い", (await page.locator("[data-menu]").count()) === 0);
+await open("fresh&scene=moved");
+check("390 px では、出現場所に依らず、開いたものを 1 つで出す", (await page.locator("[data-single]").count()) === 1 && (await visible("[data-single=request]")));
+
 // 19. 文書の一覧（サイドバー）と文書のタブ（#2111）。PC の幅
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("fresh");
@@ -356,7 +396,7 @@ await ab("doclist").click();
 check("アイコンでサイドバーが文書の一覧に替わり、URL は変わらない", (await sideTitle()) === "文書" && (await url()) === urlOfChat && (await visible(".composer textarea")));
 check("一覧は今見ている会話のプロジェクトに合わせる", (await docRow("d1").isVisible()) && (await docRow("d3").count()) === 0);
 await docRow("d1").click();
-check("行を押すと、会話と同じ組のプレビューのタブで開く", (await isPreview("パネルの配置の比較")) && (await groupHas(CHAT).locator("[role=tab]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await groups()) === 3);
+check("行を押すと、メインペインのプレビューのタブで開く", (await isPreview("パネルの配置の比較")) && (await tabsIn("main")).join() === `${CHAT},パネルの配置の比較` && (await groups()) === 3);
 check("開いた行に印が付き、フォーカスが文書の題へ移る", (await docRow("d1").getAttribute("aria-current")) === "true" && (await page.evaluate(() => document.activeElement?.dataset.part)) === "docs-title");
 await docRow("r1").click();
 check("次の文書でプレビューが入れ替わる", (await tab("パネルの配置の比較").count()) === 0 && (await tab("全体の設計").count()) === 1 && (await docRow("d1").getAttribute("aria-current")) === null);
@@ -370,17 +410,15 @@ check("「戻る」で前の文書へ戻る", await visible("[data-part=docs-tit
 await docRow("r1").dblclick();
 await docRow("d2").click();
 check("ダブルクリックで固定した文書は残る", (await tab("全体の設計").count()) === 1 && !(await isPreview("全体の設計")) && (await isPreview("リリースの手順の案")));
-// タブを端へ動かすと会話と並び、次の文書もその組で開く
-const center = bodyOf("リリースの手順の案");
-const centerBox = await center.boundingBox();
-await tab("リリースの手順の案").locator("xpath=..").dragTo(center, { targetPosition: { x: centerBox.width - 10, y: centerBox.height / 2 } });
+// サブペインへ動かすと会話と並び、次の文書もサブペインに開く
+await dragTo(tab("リリースの手順の案").locator("xpath=.."), "sub", 0.5, 0.5);
 await tab(CHAT).click();
-check("文書のタブを右端へ動かすと、会話と並べて読める", (await groups()) === 4 && (await visible(".composer textarea")) && (await visible("[data-part=docs-title]")));
+check("文書のタブをサブペインへ動かすと、会話と並べて読める", (await groups()) === 3 && (await visible(".composer textarea")) && (await visible("[data-part=docs-title]")));
 await docRow("d1").click();
-check("文書を動かした後は、次の文書もその組で開く", (await groupHas("リリースの手順の案").locator("[role=tab]", { hasText: "パネルの配置の比較" }).count()) === 1 && (await visible(".composer textarea")));
+check("文書を動かした後は、次の文書もサブペインに開く", (await tabsIn("sub")).join().includes("パネルの配置の比較") && (await visible(".composer textarea")));
 await page.click(".top [data-act=inbox]");
 await row("a1").click();
-check("承認待ちの詳細を開いても、文書は入れ替わらない", (await tab("パネルの配置の比較").count()) === 1 && (await sameGroup("進捗", "承認: #1589")));
+check("承認待ちの詳細を開いても、文書は入れ替わらない", (await tab("パネルの配置の比較").count()) === 1);
 // 一覧のプロジェクト
 await open("fresh");
 await ab("doclist").click();
@@ -392,26 +430,12 @@ await pick("proj").selectOption("");
 check("「今見ている会話に合わせる」で元に戻る", await docRow("d1").isVisible());
 await page.click(`[aria-label="${CHAT} を閉じる"]`);
 check("会話が無いときは、プロジェクトを選ぶ文を出す", await visible("text=プロジェクトを選ぶと、その文書を出します"));
-// 前の配置: 文書のタブは残り、一覧のタブだけが外れる
-await open("fresh&scene=docsplit");
-await page.evaluate(() => {
-  const kept = JSON.parse(localStorage.getItem("nd-mock-panels"));
-  const group = kept.root.c.find((g) => g.tabs.some((t) => kept.panels[t].k === "docs"));
-  kept.panels.oldList = { k: "docs", p: {} };
-  group.tabs.unshift("oldList"); group.a = "oldList";
-  delete kept.panels.p7; delete kept.docsel;
-  kept.root.c[0].tabs = kept.root.c[0].tabs.filter((t) => t !== "p7");
-  localStorage.setItem("nd-mock-panels", JSON.stringify(kept));
-});
-await page.goto(base);
-check("前の配置の文書のタブは残り、一覧のタブだけが外れる", (await groups()) === 4 && (await tab("パネルの配置の比較").count()) === 1 && (await inner("文書").count()) === 0, JSON.stringify(await tabs()));
-
 // 20. 文書: タブレットの幅
 await page.setViewportSize({ width: 800, height: 1000 });
 await open("fresh");
 await ab("doclist").click();
 await docRow("d1").click();
-check("800 px はサイドバーの一覧と、右の組の文書のタブ", (await groups()) === 2 && (await docRow("d1").isVisible()) && (await visible("[data-part=docs-title]")));
+check("800 px はサイドバーの一覧と、1 つのペインの文書のタブ", (await groups()) === 2 && (await docRow("d1").isVisible()) && (await visible("[data-part=docs-title]")));
 await docRow("d2").click();
 check("800 px でも次の文書でプレビューが入れ替わる", (await tab("パネルの配置の比較").count()) === 0 && (await isPreview("リリースの手順の案")));
 await pick("proj").selectOption("plugins");

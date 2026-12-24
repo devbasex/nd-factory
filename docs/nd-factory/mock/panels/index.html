@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>パネルの配置のモック（#1589）</title>
+<title>パネルの配置のモック（#1589・#2205）</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる（layout/ のモックと同じ）。新しい色は足さない */
@@ -53,11 +53,11 @@ button { font: inherit; color: inherit }
 .split.col > .sash { cursor: row-resize }
 .sash:hover, .sash:focus-visible { background: var(--focus) }
 .group { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--ground) }
-/* 選ばれているタブは上の角を丸め、上と左右に細い枠を付け、下は中身とつなげる。フォーカスのある組は、選ばれているタブの上端の線で示す（apps/web/src/ui/ui.css の「タブの形」と同じ） */
+/* 選ばれているタブは上の角を丸め、上と左右に細い枠を付け、下は中身とつなげる。フォーカスのあるペインは、選ばれているタブの上端の線で示す（apps/web/src/ui/ui.css の「タブの形」と同じ） */
 .group.focus .tab.on { box-shadow: inset 0 2px 0 var(--focus), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
 .tabs { display: flex; align-items: stretch; box-sizing: border-box; min-height: 36px; padding-top: 4px; background: var(--selected) }
 .tablist { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin }
-.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); cursor: grab; white-space: nowrap }
+.tab { display: flex; align-items: center; min-width: 88px; max-width: 220px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); cursor: grab; white-space: nowrap }
 .tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 10px; border: 0; background: transparent; color: inherit; cursor: inherit; white-space: nowrap; overflow: hidden }
 .tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis }
 .tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
@@ -73,7 +73,7 @@ button { font: inherit; color: inherit }
 .dot.idle { background: var(--border) }
 .gmenu { flex: none; width: 36px; border: 0; background: transparent }
 .body { position: relative; flex: 1; overflow: auto; min-height: 0 }
-.drop { position: absolute; z-index: 5; background: color-mix(in srgb, var(--focus) 25%, transparent); border: 2px solid var(--focus); pointer-events: none }
+.drop { position: absolute; z-index: 5; background: color-mix(in srgb, var(--focus) 25%, transparent); border: 2px solid var(--focus); pointer-events: none; display: grid; place-content: center; font-weight: 700 }
 .menu { position: absolute; z-index: 10; right: 4px; top: 36px; display: grid; min-width: 15rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
 .menu button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; text-align: left }
 .menu button:hover, .menu button:focus-visible { background: var(--hover) }
@@ -93,7 +93,7 @@ button { font: inherit; color: inherit }
 .abar .badge { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pri) }
 .abar .num { position: absolute; top: 4px; right: 2px; min-width: 16px; padding: 0 3px; border-radius: 8px; background: var(--pri); color: var(--onpri); font-size: 11px; line-height: 16px; text-align: center }
 .phone .abar { display: none }
-.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); cursor: grab }
+.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted) }
 .shead > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .group.side { background: var(--side) }
 .tree { display: grid; font-size: 13px }
@@ -174,19 +174,22 @@ button { font: inherit; color: inherit }
   <label>プレビューのタブ <select id="preview"><option value="on">使う（推す案）</option><option value="off">使わない</option></select></label>
   <label>場面 <select id="scene">
     <option value="">選ぶ</option>
-    <option value="initial">初めの配置（今の並びと同じ）</option>
-    <option value="two">セッションを 2 つ並べる</option>
+    <option value="initial">初めの配置</option>
+    <option value="panes">4 つのペイン（#2205）</option>
+    <option value="request">一覧から承認待ちの詳細を開く。メインペインに出る（#2205）</option>
+    <option value="moved">詳細をサブペインへ動かし、次の詳細もそこに開く（#2205）</option>
+    <option value="reset">その後、初めの配置に戻す（#2205）</option>
+    <option value="two">会話を 2 つ並べる（片方をサブペインへ）</option>
     <option value="inbox">承認待ちの一覧をサイドバーに出す（#2100）</option>
-    <option value="request">一覧から承認待ちの詳細を開く（#2100）</option>
     <option value="answered">承認に答えた後（#2100）</option>
     <option value="notice">通知から詳細を直に開く（#2100）</option>
     <option value="run">進捗から実行の詳細を開く（#2100）</option>
-    <option value="settings">会話を見たまま設定を開く</option>
+    <option value="settings">設定を開く</option>
     <option value="docs">文書の一覧をサイドバーに出す（#2111）</option>
     <option value="doc">一覧から文書を開いて読む（#2111）</option>
     <option value="doclink">会話のリンクから文書を直に開く（#2111）</option>
-    <option value="docsplit">文書を会話と並べる（#2111）</option>
-    <option value="terminal">下にターミナル（#1591）</option>
+    <option value="docsub">文書を会話と並べる（サブペインへ動かす）</option>
+    <option value="terminal">ターミナルを開く（#1591）</option>
     <option value="workspace">作業場所からファイルを開く（#1679）</option>
     <option value="search">作業場所を検索する（#1679）</option>
     <option value="folded">サイドバーを畳む（#1679）</option>
@@ -254,7 +257,9 @@ const sessionOf = (id) => SESSIONS.find((s) => s.id === id);
 
 const FILES = ["apps/web/src/panels.ts", "apps/web/src/layout.ts", "apps/web/test/panels.test.ts", "README.md"];
 
-// ---- パネルの種類。足すときはここへ 1 行を足す（ターミナルは #1591）。side はサイドバーに置く種類で、アクティビティバーのアイコンになる ----
+// ---- ペイン（パネルを置く場所）。4 つだけで、増やせない（#2205） ----
+const PANES = { side: "サイドバー", main: "メインペイン", sub: "サブペイン", term: "ターミナルペイン" };
+// ---- パネルの種類。足すときは下の KINDS へ 1 行を足す。home は出現場所の初期値で、side の種類はほかのペインへ動かせず、アクティビティバーのアイコンになる ----
 const ICON = {
   waiting: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/>',
   sessions: '<path d="M4 5h16M4 12h16M4 19h10"/>',
@@ -267,110 +272,107 @@ const followed = () => S.panels[S.lastChat]?.p.sid;
 const docProject = () => S.docsel.proj ?? sessionOf(followed())?.proj ?? null;
 const docRepo = () => { const repos = projectOf(docProject())?.repos ?? []; return repos.includes(S.docsel.repo) ? S.docsel.repo : repos[0]; };
 const KINDS = {
-  sessions: { single: true, side: true, title: () => "セッション" },
-  workspace: { single: true, side: true, title: () => (followed() ? `作業場所: ${sessionOf(followed()).name}` : "作業場所") },
-  search: { single: true, side: true, title: () => "検索" },
-  chat: { single: false, title: (p) => sessionOf(p.sid).name },
-  progress: { single: true, title: (p) => (p.pin ? `進捗: ${sessionOf(p.pin).name}` : "進捗") },
-  waiting: { single: true, side: true, title: () => "承認待ち・問い合わせ" },
-  request: { single: false, title: (p) => INBOX.find((a) => a.id === p.item).title },
-  run: { single: false, title: (p) => runOf(p.run).title },
-  editor: { single: false, title: (p) => `エディター: ${sessionOf(p.sid).name}` },
-  settings: { single: true, title: () => "設定" },
-  doclist: { single: true, side: true, title: () => "文書" },
-  docs: { single: false, title: (p) => docOf(p.doc).title },
-  terminal: { single: true, title: () => "ターミナル" },
+  sessions: { single: true, home: "side", title: () => "セッション" },
+  waiting: { single: true, home: "side", title: () => "承認待ち・問い合わせ" },
+  workspace: { single: true, home: "side", title: () => (followed() ? `作業場所: ${sessionOf(followed()).name}` : "作業場所") },
+  search: { single: true, home: "side", title: () => "検索" },
+  doclist: { single: true, home: "side", title: () => "文書" },
+  chat: { home: "main", name: "会話", title: (p) => sessionOf(p.sid).name },
+  editor: { home: "main", name: "エディター", title: (p) => `エディター: ${sessionOf(p.sid).name}` },
+  docs: { home: "main", name: "文書", title: (p) => docOf(p.doc).title },
+  request: { home: "main", name: "承認待ちの詳細", title: (p) => INBOX.find((a) => a.id === p.item).title },
+  settings: { single: true, home: "main", name: "設定", title: () => "設定" },
+  progress: { single: true, home: "sub", name: "進捗", title: (p) => (p.pin ? `進捗: ${sessionOf(p.pin).name}` : "進捗") },
+  run: { home: "sub", name: "実行の詳細", title: (p) => runOf(p.run).title },
+  terminal: { single: true, home: "term", name: "ターミナル", title: () => "ターミナル" },
 };
+const isSide = (k) => KINDS[k].home === "side";
+const SIDE_KINDS = Object.keys(KINDS).filter(isSide);
 
-// ---- 配置の形（版 1）。木の葉が「組」で、組がタブを持つ ----
-const VERSION = 2; // 版 2 でサイドバー（side）を足した
+// ---- 配置の形（版 3）。ペインごとのタブと、動かした種類の出現場所（homes）を持つ ----
+const VERSION = 3; // 版 3 で、いくつにも分けられる木を 4 つのペインに替えた（#2205）
 const STORE = "nd-mock-panels";
+const SIZE = { side: 22, sub: 28, term: 35 }; // 幅と高さの割合。残りがメインペイン
 let seq = 0;
 const newId = (p) => `${p}${++seq}`;
 let S; // 状態
 
 function initial() {
-  seq = 7;
-  const panels = { p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} }, p4: { k: "workspace", p: {} }, p5: { k: "search", p: {} }, p6: { k: "waiting", p: {} }, p7: { k: "doclist", p: {} } };
+  const panels = { p1: { k: "chat", p: { sid: "s1" } }, p2: { k: "progress", p: {} } };
+  const side = SIDE_KINDS.map((k, i) => { panels[`p${i + 3}`] = { k, p: {} }; return `p${i + 3}`; });
+  seq = Object.keys(panels).length;
   return {
-    v: VERSION, panels, seq: 7,
-    root: { t: "row", s: [22, 50, 28], c: [{ t: "g", id: "gL", side: true, tabs: ["p1", "p6", "p4", "p5", "p7"], a: "p1" }, { t: "g", id: "gM", tabs: ["p2"], a: "p2" }, { t: "g", id: "gR", tabs: ["p3"], a: "p3" }] },
-    focus: "gM", max: null, lastChat: "p2", hist: [{ k: "chat", p: { sid: "s1" } }], phone: "p2", side: { open: true }, answered: {}, cur: {}, docsel: {},
+    v: VERSION, panels, seq, homes: {}, size: { ...SIZE },
+    g: { side: { id: "side", tabs: side, a: side[0] }, main: { id: "main", tabs: ["p1"], a: "p1" }, sub: { id: "sub", tabs: ["p2"], a: "p2" }, term: { id: "term", tabs: [], a: null } },
+    focus: "main", max: null, lastChat: "p1", hist: [{ k: "chat", p: { sid: "s1" } }], phone: "p1", side: { open: true }, answered: {}, cur: {}, docsel: {},
   };
 }
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? "null");
-    if (raw && raw.v === VERSION && raw.root && raw.panels) { seq = raw.seq ?? 0; return dropGone(raw); }
+    if (raw?.v === VERSION && raw.g && raw.panels) { seq = raw.seq ?? 0; return raw; }
+    if (raw?.v === 2 && raw.root && raw.panels) return fromTree(raw);
   } catch { /* 読めない配置は捨てて初めの配置にする */ }
   return initial();
 }
-// やめた種類（前の問い合わせのパネルと、文書のパネルの先頭にあった一覧のタブ）だけを外し、残りの配置をそのまま使う。空いた組は隣が埋める（#2100・#2111）
-const isGone = (x) => !(x.k in KINDS) || (x.k === "docs" && !x.p.doc);
-function dropGone(raw) {
-  S = { answered: {}, cur: {}, docsel: {}, ...raw };
-  for (const id of Object.keys(S.panels)) if (isGone(S.panels[id])) { detach(id); delete S.panels[id]; }
-  S.hist = S.hist.filter((h) => !isGone(h));
-  if (!groupById(S.focus)) S.focus = (groups().find((g) => !g.side) ?? groups()[0]).id;
-  return S;
+// 版 2（いくつにも分けられる木）を近いペインへ移す。会話のあった所はメイン、その右はサブ、ほかはメイン。サイドバーの中身はサイドバーへ戻し、やめた種類は外す。
+// 出現場所は、人が 4 つのペインの上で動かした記録ではないので、初期値から始める
+function fromTree(raw) {
+  const leaves = (n) => (n.t === "g" ? n.tabs : n.c.flatMap(leaves));
+  const all = leaves(raw.root);
+  const chat = all.includes(raw.lastChat) ? raw.lastChat : all.find((id) => raw.panels[id].k === "chat");
+  const right = new Set();
+  const walk = (n) => {
+    if (n.t === "g") return;
+    const at = n.c.findIndex((c) => leaves(c).includes(chat));
+    if (at < 0) return;
+    if (n.t === "row") n.c.slice(at + 1).flatMap(leaves).forEach((id) => right.add(id));
+    walk(n.c[at]);
+  };
+  walk(raw.root);
+  const next = initial();
+  seq = Math.max(seq, raw.seq ?? 0);
+  for (const id of ["p1", "p2"]) delete next.panels[id];
+  Object.assign(next.g, { main: { id: "main", tabs: [], a: null }, sub: { id: "sub", tabs: [], a: null } });
+  for (const id of all) {
+    const x = raw.panels[id];
+    if (!(x.k in KINDS) || isSide(x.k) || (x.k === "docs" && !x.p.doc)) continue;
+    const pid = newId("p");
+    next.panels[pid] = x;
+    const pane = next.g[right.has(id) ? "sub" : "main"];
+    pane.tabs.push(pid); pane.a ??= pid;
+    if (id === chat) { next.lastChat = pid; pane.a = pid; }
+  }
+  if (!next.panels[next.lastChat]) next.lastChat = null;
+  next.phone = next.lastChat; next.side = raw.side ?? next.side; next.hist = next.lastChat ? [{ k: "chat", p: next.panels[next.lastChat].p }] : [];
+  return next;
 }
 function save() { S.seq = seq; try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* 保存できない端末では、開いている間だけ保つ */ } }
 
-// ---- 木の操作 ----
-function groups(n = S.root, out = []) { if (n.t === "g") out.push(n); else n.c.forEach((c) => groups(c, out)); return out; }
-const groupOf = (pid) => groups().find((g) => g.tabs.includes(pid));
-const groupById = (id) => groups().find((g) => g.id === id);
-function parentOf(target, n = S.root) {
-  if (n.t === "g") return null;
-  for (const c of n.c) { if (c === target) return n; const f = parentOf(target, c); if (f) return f; }
-  return null;
-}
-function prune(n) {
-  if (n.t === "g") return n.tabs.length || n.side ? n : null; // サイドバーは中身が無くても残す
-  const keep = [];
-  n.c.forEach((c, i) => { const r = prune(c); if (r) keep.push([r, n.s[i]]); });
-  if (!keep.length) return null;
-  if (keep.length === 1) return keep[0][0];
-  n.c = keep.map((k) => k[0]);
-  const sum = keep.reduce((a, k) => a + k[1], 0);
-  n.s = keep.map((k) => (k[1] / sum) * 100);
-  return n;
-}
+// ---- ペインの操作 ----
+const groupById = (id) => S.g[id];
+const groupOf = (pid) => Object.values(S.g).find((g) => g.tabs.includes(pid));
+// パネルの無いペインは出さない。3 つとも無ければメインペインに「初めの配置に戻す」を出す
+const shown = (id) => S.g[id].tabs.length > 0 || (id === "main" && !S.g.sub.tabs.length && !S.g.term.tabs.length);
+// 出現場所: 動かした種類は最後に動かしたペイン、ほかは初期値
+const homeOf = (k) => (isSide(k) ? "side" : S.homes[k] ?? KINDS[k].home);
 function detach(pid) {
   const g = groupOf(pid);
   if (!g) return;
   g.tabs = g.tabs.filter((t) => t !== pid);
   if (g.a === pid) g.a = g.tabs[g.tabs.length - 1] ?? null;
-  const root = prune(S.root);
-  S.root = root ?? { t: "g", id: newId("g"), tabs: [], a: null };
-  if (S.max && !groupById(S.max)) S.max = null;
+  if (S.max && !shown(S.max)) S.max = null;
+  if (!shown(S.focus)) S.focus = ["main", "sub", "term"].find(shown);
 }
-function place(pid, gid, pos) {
-  const target = groupById(gid) ?? groups()[0];
-  if (pos === "center") { target.tabs.push(pid); target.a = pid; S.focus = target.id; return; }
-  const ng = { t: "g", id: newId("g"), tabs: [pid], a: pid };
-  const dir = pos === "left" || pos === "right" ? "row" : "col";
-  const before = pos === "left" || pos === "top";
-  const parent = parentOf(target);
-  if (parent && parent.t === dir) {
-    const i = parent.c.indexOf(target);
-    const half = parent.s[i] / 2;
-    parent.s[i] = half;
-    parent.c.splice(before ? i : i + 1, 0, ng);
-    parent.s.splice(before ? i : i + 1, 0, half);
-  } else {
-    const copy = { ...target };
-    const split = { t: dir, c: before ? [ng, copy] : [copy, ng], s: [50, 50] };
-    if (parent) parent.c[parent.c.indexOf(target)] = split; else S.root = split;
-  }
-  S.focus = ng.id;
-}
-function move(pid, gid, pos) {
-  if (pos === "center" && groupOf(pid)?.id === gid) return;
-  const alone = groupOf(pid)?.tabs.length === 1 && groupOf(pid).id === gid;
-  if (alone) return; // 1 枚だけの組を自分の端へ分けても形は変わらない
+// 別のペインへ動かす。出現場所を上書きし、プレビューのタブは固定にする
+function move(pid, to) {
+  const x = S.panels[pid];
+  if (isSide(x.k) || to === "side" || groupOf(pid)?.id === to) return;
   detach(pid);
-  place(pid, gid, pos);
+  S.g[to].tabs.push(pid);
+  S.homes[x.k] = to;
+  x.preview = false;
+  activate(pid);
 }
 
 // ---- 中身を開く ----
@@ -381,7 +383,8 @@ function activate(pid) {
   const g = groupOf(pid);
   if (!g) return;
   g.a = pid; S.focus = g.id;
-  if (g.side) S.side.open = true;
+  if (g.id === "side") S.side.open = true;
+  if (S.max && S.max !== g.id) S.max = null; // 最大化したほかのペインの後ろに開かない
   if (S.panels[pid].k === "chat") S.lastChat = pid;
   noteCurrent(pid);
   S.phone = pid;
@@ -394,35 +397,19 @@ function markCurrent() {
     dock.querySelectorAll(`.row[data-${attr}]`).forEach((el) => { if (el.dataset[attr] === cur) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); });
   }
 }
-// 新しく開くときの置き場。会話は主の組へ、ほかは右の組へ（無ければ会話の右に分ける）
-function homeGroup(k) {
-  const chatG = S.lastChat && groupOf(S.lastChat);
-  // 設定は VS Code の Settings と同じく、会話の組（中央の領域）のタブで開く（#1679）
-  if (k === "chat" || k === "settings") return chatG ?? groups().find((g) => !g.side) ?? null;
-  if (KINDS[k].side) return sideGroup();
-  // 文書は、最後に見た文書のある組へ。無ければ会話の組（#2111）
-  if (k === "docs") return groupOf(S.cur.docs) ?? groups().find((g) => g.tabs.some((t) => S.panels[t].k === "docs")) ?? homeGroup("chat");
-  // 実行の詳細は、進捗の一覧を動かしていても、一覧と同じ組に開く（#2100）
-  const list = k === "run" && find("progress") && groupOf(find("progress"));
-  if (list) return list;
-  const side = groups().find((g) => !g.side && g.tabs.some((t) => ["progress", "request", "run", "editor"].includes(S.panels[t].k)));
-  return side ?? null;
-}
+// 開く。開いていればそのタブへ移り、無ければ出現場所のペインに足す。どの種類も同じ決まりで、入口ごとに変えない（#2205）
 function open(k, p = {}, { push = true, preview = false } = {}) {
   let pid = KINDS[k].single ? find(k) : find(k, p);
   if (pid && KINDS[k].single) Object.assign(S.panels[pid].p, p);
   if (!pid) {
-    // プレビューのタブは同じ種類のプレビューを入れ替える。会話は同じ組の中だけ、詳細は動かした先でも入れ替える
-    const same = (t) => S.panels[t].preview && S.panels[t].k === k;
-    const pvG = preview && k !== "chat" ? groups().find((g) => g.tabs.some(same)) : null;
-    const g0 = pvG ?? homeGroup(k);
-    const pv = preview && g0 ? g0.tabs.find(same) : null;
+    const to = S.g[homeOf(k)];
+    // プレビューのタブは種類ごとに 1 つ。別のペインに残っていれば、そちらを閉じて出現場所に開く
+    const old = preview ? Object.keys(S.panels).find((id) => S.panels[id].k === k && S.panels[id].preview) : null;
     pid = newId("p");
     S.panels[pid] = { k, p, preview: preview && prefPreview() };
-    if (pv) { const i = g0.tabs.indexOf(pv); g0.tabs[i] = pid; delete S.panels[pv]; if (S.lastChat === pv) S.lastChat = null; }
-    else if (g0) place(pid, g0.id, "center");
-    else if (!KINDS[k].side) { const cg = (S.lastChat && groupOf(S.lastChat)) ?? groups()[groups().length - 1]; place(pid, cg.id, "right"); }
-    else { ensureSide().tabs.push(pid); }
+    if (old && to.tabs.includes(old)) to.tabs[to.tabs.indexOf(old)] = pid;
+    else { if (old) detach(old); to.tabs.push(pid); }
+    if (old) { delete S.panels[old]; if (S.lastChat === old) S.lastChat = null; }
   }
   activate(pid);
   if (push) S.hist.push({ k, p });
@@ -431,11 +418,9 @@ function open(k, p = {}, { push = true, preview = false } = {}) {
 }
 const prefPreview = () => document.getElementById("preview").value === "on";
 function close(pid) {
-  const wasFocus = groupOf(pid)?.id === S.focus;
   detach(pid);
   delete S.panels[pid];
   if (S.lastChat === pid) S.lastChat = find("chat") ?? null;
-  if (wasFocus || !groupById(S.focus)) S.focus = groups()[0].id;
   render();
 }
 function back() {
@@ -446,31 +431,18 @@ function back() {
 }
 
 // ---- サイドバー（#1679） ----
-const sideGroup = () => groups().find((g) => g.side) ?? null;
-function ensureSide() {
-  let g = sideGroup();
-  if (!g) { g = { t: "g", id: newId("g"), side: true, tabs: [], a: null }; S.root = { t: "row", s: [22, 78], c: [g, S.root] }; }
-  return g;
-}
-// アイコンを押す: 出ている中身なら畳む、ほかの中身なら替えて開く、別の組へ移した中身ならその組へ移る
+// アイコンを押す: 出ている中身なら畳む、ほかの中身なら替えて開く。中身はほかのペインへ動かせない（#2205）
 function abPress(k) {
   if (k === "settings") { open("settings", {}); return; }
-  let pid = find(k);
-  if (!pid) { pid = newId("p"); S.panels[pid] = { k, p: {} }; ensureSide().tabs.push(pid); }
-  const g = sideGroup();
-  if (g && g.tabs.includes(pid)) {
-    if (S.side.open && g.a === pid && mode() !== "phone") S.side.open = false;
-    else { g.a = pid; S.side.open = true; S.focus = g.id; S.phone = pid; }
-  } else activate(pid);
+  const pid = find(k);
+  if (S.side.open && S.g.side.a === pid && mode() !== "phone") S.side.open = false;
+  else activate(pid);
   if (mode() === "phone" && k === "doclist") S.hist.push({ k, p: {} }); // スマートフォンでは一覧が 1 つのページ
   render();
 }
-function toSide(pid) { detach(pid); const g = ensureSide(); g.tabs.push(pid); g.a = pid; S.side.open = true; S.focus = g.id; }
 // ベル: 一覧をサイドバーに出す。畳む動きは持たない。サイドバーの中身なので、スマートフォンのほかは「戻る」に積まない（#2100）
 function bellPress() {
-  const pid = find("waiting") ?? newId("p");
-  if (!S.panels[pid]) { S.panels[pid] = { k: "waiting", p: {} }; ensureSide().tabs.push(pid); }
-  activate(pid);
+  activate(find("waiting"));
   if (mode() === "phone") S.hist.push({ k: "waiting", p: {} });
   render();
 }
@@ -483,11 +455,9 @@ function openDoc(id, ref) {
 }
 const openDetail = (k, p) => { open(k, p, { preview: true }); dock.querySelector(`[data-part=${k}-title]`)?.focus(); };
 function abarHtml() {
-  const g = sideGroup();
   const need = SESSIONS.some((x) => x.state === "need");
   const btn = (k, label) => {
-    const pid = find(k);
-    const on = Boolean(pid && g && S.side.open && g.a === pid);
+    const on = S.side.open && S.g.side.a === find(k);
     return `<button type="button" data-ab="${k}" aria-label="${label}" title="${label}${k === "sessions" ? "（Ctrl B で開閉）" : ""}" aria-pressed="${on}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${k === "sessions" && need ? '<span class="badge" aria-hidden="true"></span>' : ""}${k === "waiting" && pending().length ? `<span class="num" aria-hidden="true">${pending().length}</span>` : ""}</button>`;
   };
   return `${btn("sessions", "セッション")}${btn("waiting", "承認待ち・問い合わせ")}${btn("workspace", "作業場所")}${btn("search", "検索")}${btn("doclist", "文書")}<span class="sep" aria-hidden="true"></span>
@@ -627,60 +597,61 @@ function tabHtml(g, pid) {
   const title = esc(KINDS[x.k].title(x.p));
   return `<div class="tab${sel ? " on" : ""}${x.preview ? " preview" : ""}" draggable="true" data-drag="panel:${pid}" role="presentation"><button type="button" role="tab" aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-tab="${pid}" title="${title}">${dot}<span>${title}</span></button><button type="button" class="x" aria-label="${title} を閉じる" data-close="${pid}">×</button></div>`;
 }
-function sideHtml(g) {
-  const x = g.a && S.panels[g.a];
-  return `<section class="group side${S.focus === g.id ? " focus" : ""}" data-group="${g.id}" aria-label="サイドバー">
-    <div class="shead" data-tabbar="${g.id}" ${x ? `draggable="true" data-drag="panel:${g.a}"` : ""}><span data-part="side-title">${x ? esc(KINDS[x.k].title(x.p)) : "サイドバー"}</span>
-      <button type="button" class="gmenu" aria-haspopup="menu" aria-label="サイドバーの操作" data-menu="${g.id}">⋯</button></div>
-    <div class="body" data-body="${g.id}">${x ? content(g.a) : `<div class="empty">中身がありません<button type="button" class="btn" data-op="side-back">サイドバーへ戻す</button></div>`}</div>
-    ${openMenu === g.id ? `<div class="menu" role="menu" data-part="menu">
-      <button type="button" role="menuitem" data-op="detach" ${x && mode() === "wide" ? "" : "disabled"}>独立したパネルにする</button>
-      <button type="button" role="menuitem" data-op="fold">サイドバーを畳む</button></div>` : ""}
+function sideHtml() {
+  const g = S.g.side;
+  return `<section class="group side${S.focus === "side" ? " focus" : ""}" data-group="side" aria-label="${PANES.side}">
+    <div class="shead"><span data-part="side-title">${esc(KINDS[S.panels[g.a].k].title({}))}</span>
+      <button type="button" class="gmenu" aria-haspopup="menu" aria-label="サイドバーの操作" data-menu="side">⋯</button></div>
+    <div class="body" data-body="side">${content(g.a)}</div>
+    ${openMenu === "side" ? `<div class="menu" role="menu" data-part="menu"><button type="button" role="menuitem" data-op="fold">サイドバーを畳む</button>
+      <button type="button" role="menuitem" data-op="reset">初めの配置に戻す</button></div>` : ""}
   </section>`;
 }
 function groupHtml(g) {
-  if (g.side) return sideHtml(g);
-  const m = mode();
-  const maxed = S.max === g.id;
-  return `<section class="group${S.focus === g.id ? " focus" : ""}" data-group="${g.id}">
+  return `<section class="group${S.focus === g.id || g.id === "one" ? " focus" : ""}" data-group="${g.id}" aria-label="${PANES[g.id] ?? "開いているパネル"}">
     <div class="tabs" data-tabbar="${g.id}"><div class="tablist" role="tablist">${g.tabs.map((t) => tabHtml(g, t)).join("")}</div>
       <button type="button" class="gmenu" aria-haspopup="menu" aria-label="パネルの操作" data-menu="${g.id}">⋯</button></div>
     <div class="body" data-body="${g.id}" role="tabpanel">${g.a ? content(g.a) : `<div class="empty">パネルがありません<button type="button" class="btn" data-act="reset">初めの配置に戻す</button></div>`}</div>
-    ${openMenu === g.id ? menuHtml(g, m, maxed) : ""}
+    ${openMenu === g.id ? menuHtml(g) : ""}
   </section>`;
 }
-function menuHtml(g, m, maxed) {
-  const can = m === "wide" && g.a;
+function menuHtml(g) {
+  const wide = mode() === "wide";
+  const k = g.a && S.panels[g.a].k;
   return `<div class="menu" role="menu" data-part="menu">
-    <button type="button" role="menuitem" data-op="right" ${can && g.tabs.length > 1 ? "" : "disabled"}>右に分ける</button>
-    <button type="button" role="menuitem" data-op="down" ${can && g.tabs.length > 1 ? "" : "disabled"}>下に分ける</button>
-    <button type="button" role="menuitem" data-op="max" ${m === "wide" ? "" : "disabled"}>${maxed ? "元の大きさに戻す" : "最大化する"}</button>
-    <button type="button" role="menuitem" data-op="close" ${g.a ? "" : "disabled"}>このパネルを閉じる</button>
-    ${g.a && KINDS[S.panels[g.a].k].side ? `<button type="button" role="menuitem" data-op="toside">サイドバーへ戻す</button>` : ""}
-    <hr><button type="button" role="menuitem" data-op="terminal">下にターミナルを開く（#1591）</button>
+    ${wide && k ? `<p class="note pad" data-part="home">${KINDS[k].name}は${PANES[homeOf(k)]}に開きます</p>
+    ${["main", "sub", "term"].filter((id) => id !== g.id).map((id) => `<button type="button" role="menuitem" data-op="move-${id}">${PANES[id]}へ移す</button>`).join("")}
+    <button type="button" role="menuitem" data-op="max">${S.max === g.id ? "元の大きさに戻す" : "最大化する"}</button>` : ""}
+    <button type="button" role="menuitem" data-op="close" ${k ? "" : "disabled"}>このパネルを閉じる</button>
+    <hr><button type="button" role="menuitem" data-op="terminal">ターミナルを開く（#1591）</button>
     <button type="button" role="menuitem" data-op="reset">初めの配置に戻す</button>
-    ${m === "wide" ? "" : `<p class="note pad">1024 px 未満では分けずに、同じ組のタブで開く</p>`}
+    ${wide ? "" : `<p class="note pad">1024 px 未満では、1 つのペインのタブで開く。出現場所の記憶は変えない</p>`}
   </div>`;
 }
-function nodeHtml(n) {
-  if (n.t === "g") return groupHtml(n);
-  // 畳んだサイドバーは、その列と隣の境目を隠す（覚えた幅は変えない）
-  const folded = (c) => c.t === "g" && c.side && !S.side.open;
-  return `<div class="split ${n.t === "col" ? "col" : ""}">${n.c.map((c, i) => `${i ? `<div class="sash" role="separator" tabindex="0" aria-orientation="${n.t === "row" ? "vertical" : "horizontal"}" aria-label="パネルの境目" data-sash="${i}"${folded(c) || folded(n.c[i - 1]) ? " hidden" : ""}></div>` : ""}<div class="cell" style="flex:${n.s[i]} 1 0"${folded(c) ? " hidden" : ""}>${nodeHtml(c)}</div>`).join("")}</div>`;
+const cell = (size, html) => `<div class="cell" style="flex:${size} 1 0">${html}</div>`;
+const sashHtml = (id) => `<div class="sash" role="separator" tabindex="0" aria-orientation="${id === "term" ? "horizontal" : "vertical"}" aria-label="ペインの境目" data-sash="${id}"></div>`;
+// 左からサイドバー・（上にメイン、下にターミナル）・サブ。パネルの無いペインは出さず、残りが場所を埋める
+function layoutHtml() {
+  const { side, sub, term } = S.size;
+  const col = ["main", "term"].filter(shown).map((id) => cell(id === "term" ? term : 100 - term, groupHtml(S.g[id])));
+  const cells = [
+    S.side.open && ["side", cell(side, sideHtml())],
+    col.length && ["mid", cell(100 - side - sub, `<div class="split col">${col.join(sashHtml("term"))}</div>`)],
+    shown("sub") && ["sub", cell(sub, groupHtml(S.g.sub))],
+  ].filter(Boolean);
+  return `<div class="split">${cells.map(([id, html], i) => (i ? sashHtml(id === "sub" && cells[i - 1][0] !== "side" ? "sub" : "side") : "") + html).join("")}</div>`;
 }
-// 1024 px 未満: セッションと、ほかのすべてを 1 つの組にまとめて描く（覚えた配置は変えない）
-function mediumRoot() {
-  const sg = sideGroup();
-  const rest = groups().filter((g) => !g.side).flatMap((g) => g.tabs);
-  const fg = groupById(S.focus);
-  const a = fg && rest.includes(fg.a) ? fg.a : rest.includes(S.mid) ? S.mid : rest.includes(S.lastChat) ? S.lastChat : rest[0] ?? null;
-  S.mid = a; // サイドバーを触っても、右の組で見ていたタブを替えない
-  const main = { t: "g", id: "gMedium", tabs: rest, a };
-  return sg ? { t: "row", s: [32, 68], c: [sg, main] } : main;
+// 640〜1023 px: サイドバーと、ほかの 3 つをまとめた 1 つのペイン。出現場所の記憶も、ペインごとのタブも変えない
+function mediumHtml() {
+  const tabs = ["main", "sub", "term"].flatMap((id) => S.g[id].tabs);
+  const now = S.focus === "side" ? null : S.g[S.focus].a;
+  const a = [now, S.mid, S.lastChat].find((id) => tabs.includes(id)) ?? tabs[0] ?? null;
+  S.mid = a; // サイドバーを触っても、右で見ていたタブを替えない
+  return `<div class="split">${S.side.open ? cell(32, sideHtml()) : ""}${cell(68, groupHtml({ id: "one", tabs, a }))}</div>`;
 }
 
 let openMenu = null;
-// 組のフォーカスだけを移す。描き直さないので、入力欄の文字とフォーカスを失わない
+// ペインのフォーカスだけを移す。描き直さないので、入力欄の文字とフォーカスを失わない
 function setFocus(el) {
   const g = groupById(el.dataset.group);
   if (!g || S.focus === g.id) return;
@@ -688,8 +659,8 @@ function setFocus(el) {
   if (S.panels[g.a]?.k === "chat" && S.lastChat !== g.a) {
     S.lastChat = g.a;
     // 作業場所・検索・文書の一覧も今見ている会話に合わせる
-    const sg = sideGroup();
-    if (sg?.a && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { const b = dock.querySelector(`[data-body="${sg.id}"]`); if (b) b.innerHTML = content(sg.a); const t = dock.querySelector("[data-part=side-title]"); if (t) t.textContent = KINDS[S.panels[sg.a].k].title({}); }
+    const sg = S.g.side;
+    if (S.side.open && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { dock.querySelector("[data-body=side]").innerHTML = content(sg.a); dock.querySelector("[data-part=side-title]").textContent = KINDS[S.panels[sg.a].k].title({}); }
     // 今見ている会話に合わせる進捗だけを描き直す
     const pg = groupOf(find("progress") ?? "");
     const body = pg && pg.a === find("progress") ? dock.querySelector(`[data-body="${pg.id}"]`) : null;
@@ -705,10 +676,9 @@ function render() {
   const m = mode();
   frame.classList.toggle("phone", m === "phone");
   if (m === "phone") renderPhone();
-  else if (S.max && m === "wide" && groupById(S.max)) dock.innerHTML = groupHtml(groupById(S.max));
-  else dock.innerHTML = nodeHtml(m === "medium" ? mediumRoot() : S.root);
-  const focused = groupById(S.focus);
-  const u = m === "phone" ? urlOf(S.phone) : focused && urlOf(focused.a);
+  else if (m === "medium") dock.innerHTML = mediumHtml();
+  else dock.innerHTML = S.max ? groupHtml(S.g[S.max]) : layoutHtml();
+  const u = urlOf(m === "phone" ? S.phone : m === "medium" && S.focus !== "side" ? S.mid : S.g[S.focus].a);
   if (u) document.getElementById("url").value = u;
   markCurrent();
   const count = document.getElementById("bellCount");
@@ -718,18 +688,20 @@ function render() {
 }
 function renderPhone() {
   const pid = S.panels[S.phone] && S.panels[S.phone].k !== "sessions" ? S.phone : null;
-  if (pid && KINDS[S.panels[pid].k].side) { dock.innerHTML = `<div class="single" data-single="${S.panels[pid].k}"><div class="title"><strong>${esc(KINDS[S.panels[pid].k].title({}))}</strong></div><div class="body">${content(pid)}</div></div>`; return; }
-  if (!pid) { dock.innerHTML = `<div class="single" data-single="list"><div class="body">${content(find("sessions") ?? ensureSessions())}</div></div>`; return; }
+  if (pid && isSide(S.panels[pid].k)) { dock.innerHTML = `<div class="single" data-single="${S.panels[pid].k}"><div class="title"><strong>${esc(KINDS[S.panels[pid].k].title({}))}</strong></div><div class="body">${content(pid)}</div></div>`; return; }
+  if (!pid) { dock.innerHTML = `<div class="single" data-single="list"><div class="body">${content(find("sessions"))}</div></div>`; return; }
   const x = S.panels[pid];
   const [label, text] = { request: ["一覧へ戻る", "← 一覧"], run: ["進捗へ戻る", "← 進捗"], docs: ["一覧へ戻る", "← 一覧"] }[x.k] ?? ["戻る", "←"];
   dock.innerHTML = `<div class="single" data-single="${x.k}"><div class="title"><button type="button" class="btn" data-act="phone-back" aria-label="${label}">${text}</button><strong>${esc(KINDS[x.k].title(x.p))}</strong></div><div class="body">${content(pid)}</div></div>`;
 }
-function ensureSessions() { const id = newId("p"); S.panels[id] = { k: "sessions", p: {} }; return id; }
 
 // ---- 操作 ----
 function scene(name) {
   S = initial();
-  if (name === "two") { const p = open("chat", { sid: "s2" }, { preview: false }); move(p, groupOf("p2").id, "right"); }
+  if (name === "panes") { open("terminal"); activate(S.lastChat); }
+  if (name === "two") move(open("chat", { sid: "s2" }), "sub");
+  if (name === "moved" || name === "reset") { bellPress(); move(open("request", { item: "a1" }, { preview: true }), "sub"); open("request", { item: "a2" }, { preview: true }); }
+  if (name === "reset") reset();
   if (name === "inbox") bellPress();
   if (name === "request" || name === "answered") { bellPress(); open("request", { item: "a1" }, { preview: true }); }
   if (name === "answered") S.answered.a1 = "承認";
@@ -738,20 +710,23 @@ function scene(name) {
   if (name === "settings") open("settings", { item: "account" });
   if (name === "docs" || name === "doc") abPress("doclist");
   if (name === "doc" || name === "doclink") openDoc("d1");
-  if (name === "docsplit") { openDoc("d1"); menuOp("right", find("docs")); }
-  if (name === "terminal") openTerminal();
+  if (name === "docsub") { openDoc("d1"); move(find("docs"), "sub"); }
+  if (name === "terminal") open("terminal");
   if (name === "workspace") { abPress("workspace"); openFile("apps/web/src/panels.ts"); }
   if (name === "search") abPress("search");
   if (name === "folded") { S.side.open = false; }
   render();
 }
-function openTerminal() {
-  if (find("terminal")) { activate(find("terminal")); render(); return; }
-  const id = newId("p");
-  S.panels[id] = { k: "terminal", p: {} };
-  const main = groupOf(S.lastChat) ?? groups()[0];
-  place(id, main.id, "bottom");
-  render();
+// 初めの配置に戻す: 出現場所の記憶を初期値に戻し、開いているパネルを閉じずに初期値のペインへ戻す。閉じていた進捗は開く。
+// サイドバーの開閉と中身は変えない。1024 px 未満では、出現場所の記憶とペインごとのタブを変えない
+function reset() {
+  if (mode() === "wide") {
+    S.homes = {}; S.size = { ...SIZE }; S.max = null;
+    const all = ["main", "sub", "term"].flatMap((id) => S.g[id].tabs);
+    for (const id of ["main", "sub", "term"]) { const tabs = all.filter((t) => KINDS[S.panels[t].k].home === id); S.g[id] = { id, tabs, a: tabs.includes(S.g[id].a) ? S.g[id].a : tabs[0] ?? null }; }
+  }
+  if (!find("progress")) open("progress", {}, { push: false });
+  if (S.lastChat) activate(S.lastChat); else S.focus = ["main", "sub", "term"].find(shown);
 }
 // 作業場所と検索でファイルを押すと、そのセッションのエディターのパネルでプレビューのタブとして開く
 function openFile(file, line) {
@@ -771,11 +746,10 @@ dock.addEventListener("click", (e) => {
   if (d.close) { e.stopPropagation(); close(d.close); return; }
   if (t.tagName === "A") e.preventDefault();
   const gEl = t.closest("[data-group]");
-  const gid = gEl && groupById(gEl.dataset.group) ? gEl.dataset.group : null;
-  if (d.tab && groupOf(d.tab)?.a === d.tab && S.focus === groupOf(d.tab).id) return; // 選び済みのタブは描き直さない（ダブルクリックを受けるため）
+  if (d.tab && t.getAttribute("aria-selected") === "true" && S.focus === groupOf(d.tab).id) return; // 選び済みのタブは描き直さない（ダブルクリックを受けるため）
   if (d.tab) { activate(d.tab); openMenu = null; const x = S.panels[d.tab]; S.hist.push({ k: x.k, p: x.p }); render(); return; }
   if (d.menu) { openMenu = openMenu === d.menu ? null : d.menu; render(); dock.querySelector("[data-part=menu] button:not(:disabled)")?.focus(); return; }
-  if (d.op) { menuOp(d.op, gEl?.querySelector("[role=tab][aria-selected=true]")?.dataset.tab ?? (gid && groupById(gid).a) ?? groupById(S.focus)?.a); return; }
+  if (d.op) { menuOp(d.op, gEl?.querySelector("[role=tab][aria-selected=true]")?.dataset.tab); return; }
   if (d.ab) { abPress(d.ab); return; }
   if (d.file) { openFile(d.file, d.line); return; }
   if (e.detail > 1 && (d.session || d.item || d.run || d.doc)) return; // 2 回目の押しで描き直さない（ダブルクリックを受けるため）
@@ -790,7 +764,7 @@ dock.addEventListener("click", (e) => {
   else if (act === "progress") open("progress", {});
   else if (act === "ask") open("chat", { sid: d.sid }, { preview: true });
   else if (act === "pin") { const pid = find("progress"); const x = S.panels[pid]; x.p.pin = x.p.pin ? undefined : S.panels[S.lastChat]?.p.sid; render(); }
-  else if (act === "reset") { S = initial(); render(); }
+  else if (act === "reset") { reset(); render(); }
   else if (act === "phone-back") { const to = { editor: "workspace", request: "waiting", run: "progress", docs: "doclist" }[S.panels[S.phone]?.k]; if (to === "waiting") bellPress(); else if (to === "progress") open("progress", {}); else if (to === "doclist") { const { proj } = docOf(S.panels[S.phone].p.doc); if (proj !== docProject()) S.docsel = { proj }; abPress("doclist"); } else { S.phone = (to && find(to)) ?? null; render(); } } // エディターからは作業場所へ、詳細からは一覧へ戻る
 });
 // 文書の一覧の上で選ぶ。版を替えると、印の付いている文書を同じタブでその版に替える。フォーカスは一覧に残す（#2111）
@@ -817,19 +791,16 @@ dock.addEventListener("dblclick", (e) => {
   if (row) { const { session, item, run, doc } = row.dataset; const pid = session ? find("chat", { sid: session }) : item ? find("request", { item }) : run ? find("run", { run }) : find("docs", { doc }); if (pid) { S.panels[pid].preview = false; render(); } }
 });
 dock.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") { const g = e.target.closest("[data-group]"); const pid = g ? g.querySelector("[role=tab][aria-selected=true]")?.dataset.tab : S.phone; if (pid && S.panels[pid].k === "request") { S.panels[pid].draft = e.target.value; save(); } if (g && pid && S.panels[pid].preview) { S.panels[pid].preview = false; save(); g.querySelector(".tab.preview")?.classList.remove("preview"); } } });
-// 「⋯」の項目。pid はその組で選んでいるパネル
+// 「⋯」の項目。pid はそのペインで選んでいるパネル
 function menuOp(op, pid) {
   openMenu = null;
-  const g = pid ? groupOf(pid) : groupById(S.focus);
-  if ((op === "right" || op === "down") && pid && g.tabs.length > 1) { move(pid, g.id, op === "right" ? "right" : "bottom");  S.panels[pid].preview = false; activate(pid); }
-  else if (op === "max" && g) S.max = S.max === g.id ? null : g.id;
+  const g = pid && groupOf(pid);
+  if (op.startsWith("move-") && pid) move(pid, op.slice(5));
+  else if (op === "max" && g) { S.max = S.max === g.id ? null : g.id; S.focus = g.id; }
   else if (op === "close" && pid) { close(pid); return; }
-  else if (op === "terminal") { openTerminal(); return; }
-  else if (op === "toside" && pid) toSide(pid);
-  else if (op === "detach" && pid) { const cg = (S.lastChat && groupOf(S.lastChat)) ?? groups().find((x) => !x.side); if (cg) { detach(pid); place(pid, cg.id, "right"); activate(pid); } }
+  else if (op === "terminal") { open("terminal"); return; }
   else if (op === "fold") S.side.open = false;
-  else if (op === "side-back") Object.keys(S.panels).filter((id) => KINDS[S.panels[id].k].side).forEach((id) => toSide(id));
-  else if (op === "reset") S = initial();
+  else if (op === "reset") reset();
   render();
 }
 document.addEventListener("click", (e) => { if (openMenu && !e.target.closest("[data-part=menu], [data-menu]")) { openMenu = null; render(); } });
@@ -851,75 +822,70 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && openMenu) { const g = openMenu; openMenu = null; render(); dock.querySelector(`[data-menu="${g}"]`)?.focus(); return; }
   const tab = e.target.closest?.("[data-tab]");
   if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
-    const g = groupOf(tab.dataset.tab); const i = g.tabs.indexOf(tab.dataset.tab);
-    const j = e.key === "Home" ? 0 : e.key === "End" ? g.tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + g.tabs.length) % g.tabs.length;
-    activate(g.tabs[j]); render(); dock.querySelector(`[data-tab="${g.tabs[j]}"]`)?.focus(); e.preventDefault();
+    const tabs = [...tab.closest("[role=tablist]").querySelectorAll("[data-tab]")].map((el) => el.dataset.tab); const i = tabs.indexOf(tab.dataset.tab);
+    const j = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    activate(tabs[j]); render(); dock.querySelector(`[data-tab="${tabs[j]}"]`)?.focus(); e.preventDefault();
   }
   const sash = e.target.closest?.("[data-sash]");
-  if (sash && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) { resizeBy(sash, e.key === "ArrowLeft" || e.key === "ArrowUp" ? -2 : 2); e.preventDefault(); }
+  if (sash && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) { const id = sash.dataset.sash; resize(id, e.key === "ArrowLeft" || e.key === "ArrowUp" ? -2 : 2); render(); dock.querySelector(`[data-sash=${id}]`)?.focus(); e.preventDefault(); }
 });
 
-// ---- ドラッグで分ける・まとめる ----
+// ---- ドラッグで別のペインへ動かす ----
 let dragging = null;
-dock.addEventListener("dragstart", (e) => { const el = e.target.closest("[data-drag]"); if (!el || mode() === "phone") return; dragging = el.dataset.drag; e.dataTransfer.setData("text/plain", dragging); e.dataTransfer.effectAllowed = "move"; });
+dock.addEventListener("dragstart", (e) => { const el = e.target.closest("[data-drag]"); if (!el || mode() !== "wide") return; dragging = el.dataset.drag; e.dataTransfer.setData("text/plain", dragging); e.dataTransfer.effectAllowed = "move"; });
 dock.addEventListener("dragend", () => { dragging = null; clearDrop(); });
-function zoneOf(e, el) {
-  if (el.matches("[data-tabbar]") || mode() !== "wide" || groupById(el.dataset.body ?? el.dataset.tabbar)?.side) return "center";
+// 落とす先のペイン。まだ出ていないペインは、接する側の端（25%）へ落とすと出る。出ているペインは、どこへ落としてもそのペインになり、分かれない
+function paneAt(e, el) {
+  const over = el.dataset.group;
   const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
-  const near = Math.min(x, 1 - x, y, 1 - y);
-  if (near > 0.25) return "center";
-  return near === x ? "left" : near === 1 - x ? "right" : near === y ? "top" : "bottom";
+  if (over !== "sub" && !shown("sub") && x > 0.75) return ["sub", "right"];
+  if (over !== "term" && !shown("term") && y > 0.75) return ["term", "bottom"];
+  if (over === "sub" && !shown("main") && x < 0.25) return ["main", "left"];
+  if (over === "term" && !shown("main") && y < 0.25) return ["main", "top"];
+  return [over, "all"];
 }
-function showDrop(el, zone) {
+function showDrop(el, [pane, edge]) {
   clearDrop();
-  const g = el.closest("[data-group]"); const r = g.getBoundingClientRect(); const d = dock.getBoundingClientRect();
+  const r = el.getBoundingClientRect(); const d = dock.getBoundingClientRect();
   const box = { left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height };
-  if (zone === "left" || zone === "right") { box.width /= 2; if (zone === "right") box.left += box.width; }
-  if (zone === "top" || zone === "bottom") { box.height /= 2; if (zone === "bottom") box.top += box.height; }
-  const o = document.createElement("div"); o.className = "drop"; o.dataset.zone = zone;
+  if (edge === "left" || edge === "right") { box.width /= 2; if (edge === "right") box.left += box.width; }
+  if (edge === "top" || edge === "bottom") { box.height /= 2; if (edge === "bottom") box.top += box.height; }
+  const o = document.createElement("div"); o.className = "drop"; o.dataset.pane = pane; o.textContent = PANES[pane];
   Object.assign(o.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
   dock.appendChild(o);
 }
 const clearDrop = () => dock.querySelectorAll(".drop").forEach((o) => o.remove());
-// サイドバーへは、サイドバーの種類のパネルだけを落とせる
-const sideRefuses = (el, what) => groupById(el.dataset.body ?? el.dataset.tabbar)?.side && !(what?.startsWith("panel:") && KINDS[S.panels[what.slice(6)]?.k]?.side);
-dock.addEventListener("dragover", (e) => { const el = e.target.closest("[data-body], [data-tabbar]"); if (!el || !dragging || sideRefuses(el, dragging)) { clearDrop(); return; } e.preventDefault(); showDrop(el, zoneOf(e, el)); });
+// サイドバーへは何も落とせない
+const dropTarget = (e) => { const el = e.target.closest("[data-group]"); return el && dragging && el.dataset.group !== "side" ? el : null; };
+dock.addEventListener("dragover", (e) => { const el = dropTarget(e); if (!el) { clearDrop(); return; } e.preventDefault(); showDrop(el, paneAt(e, el)); });
 dock.addEventListener("drop", (e) => {
-  const el = e.target.closest("[data-body], [data-tabbar]"); if (!el) return; e.preventDefault();
-  const zone = zoneOf(e, el); const gid = el.dataset.body ?? el.dataset.tabbar; const what = e.dataTransfer.getData("text/plain") || dragging;
+  const el = dropTarget(e); if (!el) return; e.preventDefault();
+  const [pane] = paneAt(e, el); const what = dragging;
   clearDrop(); dragging = null;
-  if (sideRefuses(el, what)) return;
-  if (what.startsWith("panel:") && groupById(gid)?.side) { toSide(what.slice(6)); render(); return; }
-  const real = groupById(gid) ? gid : null;
-  if (what.startsWith("panel:")) { const pid = what.slice(6); if (real) move(pid, real, zone); else activate(pid); S.panels[pid].preview = false; }
-  if (what.startsWith("session:")) { const sid = what.slice(8); let pid = find("chat", { sid }); if (pid) { if (real) move(pid, real, zone); } else { pid = newId("p"); S.panels[pid] = { k: "chat", p: { sid } }; place(pid, real ?? groups()[0].id, zone); } activate(pid); }
+  if (what.startsWith("panel:")) move(what.slice(6), pane);
+  // 一覧の行を落とすと、そのペインに固定のタブで開く。場所を選んだ操作なので、動かしたときと同じく覚える
+  if (what.startsWith("session:")) { const pid = open("chat", { sid: what.slice(8) }); S.panels[pid].preview = false; move(pid, pane); S.homes.chat = pane; }
   render();
 });
 
 // ---- 境目で大きさを変える（ポインターと矢印キー） ----
-function splitOfSash(sash) {
-  const path = []; let el = sash.parentElement; // .split
-  while (el && el !== dock) { if (el.classList.contains("cell")) path.unshift([...el.parentElement.children].filter((c) => c.classList.contains("cell")).indexOf(el)); el = el.parentElement; }
-  let n = mode() === "medium" ? mediumRoot() : S.root; for (const i of path) n = n.c[i];
-  return n;
-}
-function resizeBy(sash, delta) {
-  const n = splitOfSash(sash); const i = Number(sash.dataset.sash);
-  const min = 10; const a = n.s[i - 1] + delta; const b = n.s[i] - delta;
-  if (a < min || b < min || mode() === "medium") return;
-  n.s[i - 1] = a; n.s[i] = b; render(); dock.querySelectorAll("[data-sash]").forEach((s) => { if (s.dataset.sash === sash.dataset.sash && splitOfSash(s) === n) s.focus(); });
+function resize(id, delta) {
+  const next = { ...S.size, [id]: S.size[id] + (id === "side" ? delta : -delta) };
+  if (next.side < 10 || next.sub < 10 || next.term < 10 || next.term > 80 || next.side + next.sub > 75) return;
+  S.size = next;
 }
 dock.addEventListener("pointerdown", (e) => {
   const sash = e.target.closest("[data-sash]"); if (!sash) return;
-  const n = splitOfSash(sash); const i = Number(sash.dataset.sash); const box = sash.parentElement.getBoundingClientRect();
-  const row = n.t === "row"; const total = row ? box.width : box.height; let last = row ? e.clientX : e.clientY;
+  const id = sash.dataset.sash; const box = sash.parentElement.getBoundingClientRect();
+  const row = id !== "term"; const total = row ? box.width : box.height; let last = row ? e.clientX : e.clientY;
   sash.setPointerCapture(e.pointerId);
   const onMove = (ev) => {
-    const now = row ? ev.clientX : ev.clientY; const delta = ((now - last) / total) * n.s.reduce((x, y) => x + y, 0);
-    if (n.s[i - 1] + delta < 10 || n.s[i] - delta < 10) return;
-    n.s[i - 1] += delta; n.s[i] -= delta; last = now;
-    const cells = [...sash.parentElement.children].filter((c) => c.classList.contains("cell"));
-    cells[i - 1].style.flex = `${n.s[i - 1]} 1 0`; cells[i].style.flex = `${n.s[i]} 1 0`;
+    const now = row ? ev.clientX : ev.clientY;
+    resize(id, ((now - last) / total) * 100); last = now;
+    const [before, after] = [sash.previousElementSibling, sash.nextElementSibling];
+    const { side, sub, term } = S.size;
+    if (id === "term") { before.style.flexGrow = 100 - term; after.style.flexGrow = term; }
+    else { const mid = 100 - side - sub; before.style.flexGrow = id === "side" ? side : mid; after.style.flexGrow = id === "side" && shown("main") ? mid : sub; }
   };
   const onUp = () => { sash.removeEventListener("pointermove", onMove); sash.removeEventListener("pointerup", onUp); save(); };
   sash.addEventListener("pointermove", onMove); sash.addEventListener("pointerup", onUp);
