@@ -1,6 +1,6 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
-import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -15,6 +15,7 @@ import { authenticateMachine, machineAuditItem, type MachineAuthOk, type Machine
 import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
@@ -50,6 +51,8 @@ const SESSION_CARRY_CREATE_OPERATION = "machine.session_carries.create";
 const SESSION_CARRY_COMPLETE_OPERATION = "machine.session_carries.complete";
 const SESSION_CARRY_GET_OPERATION = "machine.session_carries.get";
 const SESSION_CARRY_SETTLE_OPERATION = "machine.session_carries.settle";
+const RECEIVING_KEYS_CREATE_OPERATION = "machine.receiving_keys.create";
+const RECEIVING_KEYS_LIST_OPERATION = "machine.receiving_keys.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
@@ -65,6 +68,7 @@ const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
+const BROWSER_CONNECTIONS_OPERATION = "machine.browser_connections.create";
 const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
 const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
@@ -214,7 +218,7 @@ type Exchange = {
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -330,11 +334,11 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, browsers, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
     const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
-    return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
+    return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}) };
   });
 }
 
@@ -443,6 +447,26 @@ const sessionCarryExchange =
       return body;
     });
   };
+
+// 受け取りキーの公開鍵の登録と読み出し（machine-security.md の「受け取りキー」）
+const movesSessions = async ({ auth, deps }: Exchange): Promise<boolean> => (await deps.featureFlags?.isOn("session_move", auth.userId)) === true;
+
+async function receivingKeysCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf, nowMs } = exchange;
+  const request = receivingKeysCreateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  const write = await receivingKeyWrite(deps.db, auth.row, request.data.signed_key, new Date(nowMs).toISOString());
+  if (write === null) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [write, auditOf()], async () => ({ result: "recorded" }));
+}
+
+async function receivingKeysList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf } = exchange;
+  if (!receivingKeysListRequest.safeParse(json).success) return problem(400, "body_invalid");
+  if (!(await movesSessions(exchange))) return problem(404, "feature_disabled");
+  return commitAndReply(exchange, [auditOf()], async () => ({ keys: await otherReceivingKeys(deps.db, auth.row) }));
+}
 
 // NDF の認証のログインの受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
 // 応答の暗号文はマシンだけが開ける。本文はログに出さない
@@ -559,6 +583,22 @@ async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> 
   });
 }
 
+// セッションの AI が手元の Chrome への接続を頼む（docs/nd-factory/detail/browser-connections.md）。行は、要求の照合と記録と 1 回のトランザクションで書く。
+// 目的の文とオリジンはログに出さず、操作の記録にはオリジンだけを残す
+async function browserConnectionCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = browserConnectionsCreateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id, origins } = request.data;
+  const requested = await local.browserConnectionsCreate(deps.db, auth.row, request.data, deps.clock);
+  if (!requested.ok) return problem(requested.status, requested.reason);
+  const { connectionId: connection_id, writes } = requested;
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id, connection_id }, browser: { event: "requested", origins, reason: null } })], async () => {
+    log.info("手元の Chrome への接続の頼みを受けた", { machine_id: auth.machineId, session_id, connection_id });
+    return { connection_id };
+  });
+}
+
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
@@ -650,6 +690,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_CARRY_COMPLETE_OPERATION, sessionCarryExchange(sessionCarryPartRequest, ({ local, deps, auth, nowMs }, request) => local.completeCarry(deps.db, auth.row, request, nowMs))],
   [SESSION_CARRY_GET_OPERATION, sessionCarryExchange(sessionCarryGetRequest, ({ local, deps, auth, nowMs }, request) => local.getCarry(deps.db, auth.row, request, nowMs))],
   [SESSION_CARRY_SETTLE_OPERATION, sessionCarryExchange(sessionCarrySettleRequest, ({ local, deps, auth }, request) => local.settleCarry(deps.db, auth.row, request))],
+  [RECEIVING_KEYS_CREATE_OPERATION, receivingKeysCreate],
+  [RECEIVING_KEYS_LIST_OPERATION, receivingKeysList],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, authReportsCreate],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],
@@ -664,6 +706,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
+  [BROWSER_CONNECTIONS_OPERATION, browserConnectionCreate],
   [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
   [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],

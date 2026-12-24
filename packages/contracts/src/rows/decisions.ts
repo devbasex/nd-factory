@@ -194,6 +194,8 @@ export const approvalMaterial = z.strictObject({
   recommendation: materialLine.optional(),
   // リリースの PR が出すバージョンの残りの確認（まとめの Issue の URL と、残りの件数の NDF の文）。知らせない NDF の資料には無い
   confirmations: materialLine.optional(),
+  // PR を作らないリリースが、選んだコミットの後に残す、まだ出さない変更（NDF の文）。ほかの承認の資料には無い
+  unreleased: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),

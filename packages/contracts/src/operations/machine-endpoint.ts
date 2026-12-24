@@ -99,6 +99,7 @@ import {
   githubRequestRow,
   githubSendProblem,
   SESSION_CARRY_RECIPIENTS_MAX,
+  signedReceivingKey,
   secretTransferResult,
   machineStopMark,
   machineStopOrder,
@@ -109,6 +110,7 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
@@ -144,7 +146,9 @@ const { self: selfGithub } = ownedBy("#1597");
 const { self: selfMessage } = ownedBy("#1983");
 const { self: selfBackup } = ownedBy("#2119");
 const { self: selfCarry } = ownedBy("#2256");
+const { self: selfBrowser } = ownedBy("#2261");
 const { self: selfCopy } = ownedBy("#2257");
+const { self: selfReceiving } = ownedBy("#2248");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -180,6 +184,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfCopy("machine", "machine.session_carries.complete", "write", { auditKeys: ["machine_id", "session_id"] }),
   selfCopy("machine", "machine.session_carries.get", "write", { auditKeys: ["machine_id", "session_id"] }),
   selfCopy("machine", "machine.session_carries.settle", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // 受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む
+  selfReceiving("machine", "machine.receiving_keys.create", "write"),
+  selfReceiving("machine", "machine.receiving_keys.list", "write"),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
@@ -199,6 +206,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
   // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。どのセッションからどのセッションへ送ったかを残し、文は残さない
   selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
+  // セッションの AI が、手元の Chrome への接続を頼む。どのセッションのどの接続を、どのオリジンで頼んだかを残し、目的の文は残さない
+  selfBrowser("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
@@ -610,8 +619,7 @@ export const SESSION_EDITORS_MAX = 16;
 
 // セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジンだけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
 // つないだ後にオリジンを足すときも、同じ操作で足す分だけを頼む
-export const BROWSER_PURPOSE_MAX = 200;
-export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: z.string().trim().min(1).max(BROWSER_PURPOSE_MAX), origins: localBrowserOrigins.min(1) });
+export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins.min(1) });
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
@@ -691,6 +699,19 @@ export const sessionCarryGetResponse = z.discriminatedUnion("result", [
 // 移す先の PC が、後の分まで受け取り終えた。サーバーはコピーの行と置き場の中身を消す。closed は、移す先でないか、後の分がまだ届いていない
 export const sessionCarrySettleRequest = z.strictObject(containerIdent);
 export const sessionCarrySettleResponse = z.strictObject({ result: z.enum(["settled", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
+// ---- 受け取りキー（#2248。docs/nd-factory/detail/machine-security.md の「受け取りキー」） ----
+
+// 端末キーで署名した公開鍵。署名が合わなければ 400 body_invalid。どちらの経路も、フィーチャートグル session_move が Off の間は 404 feature_disabled
+export const receivingKeysCreateRequest = z.strictObject({ signed_key: signedReceivingKey });
+export const receivingKeysCreateResponse = z.strictObject({ result: z.literal("recorded"), request_interval_seconds: requestIntervalSeconds });
+export const receivingKeysListRequest = z.strictObject({});
+// 同じ持ち主のほかの所有PC の分だけ。fingerprint は登録した端末キーのもので、nd ランタイムは signed_key の署名をこれと照らしてから使う
+export const receivingKeysListResponse = z.strictObject({
+  keys: z.array(z.strictObject({ machine_id: idOf("mch"), fingerprint: z.string().min(1).max(128), signed_key: signedReceivingKey })).max(SESSION_CARRY_RECIPIENTS_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type ReceivingKeysListResponse = z.infer<typeof receivingKeysListResponse>;
 
 // 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
 export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });

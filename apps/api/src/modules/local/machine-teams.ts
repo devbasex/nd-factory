@@ -3,9 +3,9 @@ import type { Id } from "@nd-factory/core/ids";
 import { machineWrite, teamEnabled } from "../machines/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { stopTeamContainers } from "./containers.ts";
-import { closeEditors } from "./editors.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
+import { closeLinks } from "./relay-links.ts";
 
 // 使用するチーム（#620）を 1 つずつ変える操作。マシンの持ち主本人のログインだけ（委任は操作の印 human_only で認可が断つ）。
 // 一覧を丸ごと受けず 1 つずつ変えるので、古いフロントで押しても、ほかのチームの設定を戻さない
@@ -25,12 +25,12 @@ export const machineTeamsUpdateHandler = (deps: LocalDeps): Handler => async (ra
       ...machineWrite(machine, [{ kind: "set", path: "enabled_team_ids", value: enabled }]),
       ...(item.use === "off_stop" ? await stopTeamContainers(ctx, machine.machine_id, item.team_id) : []),
     ],
-    // 使用するチームから外したら、そのチームのセッションのエディターを閉じる（session-editor.md の「切るとき」）
+    // 使用するチームから外したら、そのチームのセッションのエディターと手元の Chrome への接続を切る（session-editor.md の「切るとき」）
     ...(item.use === "on"
       ? {}
       : {
           afterCommit: async () => {
-            await closeEditors(deps.editors, ctx.db, machine.machine_id, (row) => row.team_id === item.team_id, deps.log);
+            await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, machine.machine_id, (opener) => opener.team_id === item.team_id, "team");
           },
         }),
   };

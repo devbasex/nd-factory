@@ -9,6 +9,8 @@ import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
+import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
 import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
 import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
@@ -200,7 +202,7 @@ export const TABLES = defineTables([
     rows: [{ name: "idempotency", skPattern: null, codec: idempotencyCodec, writes: "overwrite" }],
   }),
   table("local", {
-    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・設定の控えの状態・削除待ち・ストレージの見張り）が同居する。
+    // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・手元の Chrome への接続・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・設定の控えの状態・削除待ち・ストレージの見張り）が同居する。
     // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER、チームの削除待ちは PURGE_TEAM、ストレージの見張りは STORAGE_WATCH、再開用のコピーは CARRY#<セッション> で見分ける）
     ttl: true,
     // local-sessions は手元の会話の行だけが載る索引。起動の時刻は、マシンの区切りでは会話の行だけが持つ（チャンクの行は載らない）
@@ -229,8 +231,10 @@ export const TABLES = defineTables([
       { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },
+      { name: "browser_connection", skPattern: new RegExp(`^BROWSER#${ID}$`), codec: browserConnectionCodec, writes: "overwrite" },
       { name: "session_handoff", skPattern: new RegExp(`^HANDOFF#${ID}#${ID}$`), codec: sessionHandoffCodec, writes: "overwrite" },
       { name: "session_carry", skPattern: new RegExp(`^CARRY#${ID}$`), codec: sessionCarryCodec, writes: "overwrite" },
+      { name: "receiving_key", skPattern: /^RECEIVING_KEY$/, codec: receivingKeyCodec, writes: "overwrite" },
       { name: "consultation_diff", skPattern: new RegExp(`^DIFF#${ID}$`), codec: consultationDiffCodec, writes: "overwrite" },
       { name: "ndf_values", skPattern: new RegExp(`^NDF_VALUES#${ID}$`), codec: ndfValuesCodec, writes: "overwrite" },
       { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },

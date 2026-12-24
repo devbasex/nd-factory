@@ -1,0 +1,63 @@
+import { z } from "zod";
+import { browserChallenge, browserDisconnectReason } from "../../browser-extension.ts";
+import { idOf } from "../../ids.ts";
+import { rowCodec } from "../../row-codec.ts";
+import { utcDateTime } from "../../values.ts";
+import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { localBrowserOrigins } from "../users.ts";
+
+// 手元の Chrome への接続の行（docs/nd-factory/detail/browser-connections.md）
+
+/** セッションの AI がカードに出す目的 */
+export const BROWSER_PURPOSE_MAX = 200;
+export const browserPurpose = z.string().trim().min(1).max(BROWSER_PURPOSE_MAX);
+
+/** requested は AI が頼んだ、open は本人がつないだ、closed は切れたか断った */
+const browserConnectionState = z.enum(["requested", "open", "closed"]);
+
+/**
+ * 切れた理由。拡張機能が知らせる理由のほかは、API が切った理由。idle は 15 分の操作なし、max_duration は 8 時間、lost は中継の接続が切れた、
+ * unreachable は nd ランタイムが受け取らなかった、replaced は同じ接続をつなぎ直した、session は停止か削除、team は使用するチームから外れたか席を失った、
+ * sign_out はサインアウトかログインの連携の解除、machine はマシンの登録の解除、browser は Chrome の登録の削除
+ */
+export const browserEndReason = z.enum([...browserDisconnectReason.options, "idle", "max_duration", "lost", "unreachable", "replaced", "session", "team", "sign_out", "machine", "browser"]);
+export type BrowserEndReason = z.infer<typeof browserEndReason>;
+
+// 接続 1 つ（MACHINE#<マシン> / BROWSER#<接続の ID>）。上書き。チケットと中継の接続の ID は、エディターと同じチケットの表だけが持つ。
+// 開いた URL・タブの題・CDP の命令・ページの中身は持たない
+export const browserConnectionRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  connection_id: idOf("bcn"),
+  session_id: idOf("ses"),
+  team_id: idOf("team"),
+  user_id: idOf("usr"),
+  purpose: browserPurpose,
+  // AI が頼んだオリジン。許したオリジンは拡張機能だけが持つ
+  origins: localBrowserOrigins.min(1),
+  state: browserConnectionState,
+  // 拡張機能が署名する 1 回だけの値。つなぐたびに替える
+  challenge: browserChallenge,
+  // 最後につないだもの。まだつないでいなければ null。切れた後も残し、つなぎ直しで 8 時間を数え続ける
+  link: z
+    .strictObject({
+      // チケットの表で両端を結ぶ ID。つなぐたびに替える
+      editor_id: idOf("edt"),
+      local_browser_id: idOf("lbr"),
+      cognito_sub: z.string().min(1),
+      login_session_id: z.string().min(1),
+      runtime_ticket: z.enum(["pending", "issued"]),
+      // 8 時間を数え始めた時刻
+      opened_at: utcDateTime,
+      // 今のチケットを出した時刻
+      linked_at: utcDateTime,
+    })
+    .nullable(),
+  end_reason: browserEndReason.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type BrowserConnectionRow = z.infer<typeof browserConnectionRow>;
+export const BROWSER_CONNECTION_PREFIX = "BROWSER#";
+export const browserConnectionKey = (row: Pick<BrowserConnectionRow, "machine_id" | "connection_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${BROWSER_CONNECTION_PREFIX}${row.connection_id}` });
+export const browserConnectionCodec = rowCodec({ latest: { version: 1, schema: browserConnectionRow }, writeVersion: 1, keyOf: browserConnectionKey });

@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { snapshotCount } from "./support/device-db.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
-import { menuShape, smallTargets } from "./support/measure.ts";
+import { menuOutside, menuShape, smallTargets } from "./support/measure.ts";
 import { claudeAccounts, openNdfAuths } from "./support/mobile-screens.ts";
 import { CREATED_AT, goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 import { checkSecretEye } from "./support/secret-eye.ts";
@@ -519,6 +519,7 @@ test("アカウントの行の「⋯」も、会話の見出しの「⋯」と�
   const panel = row.locator(".nd-menu-panel");
   const groups = panel.locator(".nd-menu-group");
   await expect(groups).toHaveText(["ログインし直す", "削除"]);
+  expect(await menuOutside(panel)).toEqual([]);
   await expect(groups.last()).toHaveCSS("border-top-width", "1px");
   const shape = await menuShape(panel);
   expect([shape.heights, shape.icons, shape.names, shape.fonts].map((kinds) => kinds.length)).toEqual([1, 1, 1, 1]);

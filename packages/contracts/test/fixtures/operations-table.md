@@ -124,6 +124,10 @@
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
+| `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
+| `browser_connections.extend` | `/v1/browser_connections/extend` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
+| `browser_connections.close` | `/v1/browser_connections/close` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
 | `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
 | `github_requests.dismiss` | `/v1/github_requests/dismiss` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
@@ -210,6 +214,8 @@
 | `/v1/machine/session_carries/complete` |
 | `/v1/machine/session_carries/get` |
 | `/v1/machine/session_carries/settle` |
+| `/v1/machine/receiving_keys/create` |
+| `/v1/machine/receiving_keys/list` |
 | `/v1/machine/consultation_diffs/create` |
 | `/v1/machine/secret_scans/list` |
 | `/v1/machine/secret_scans/update` |
@@ -220,6 +226,7 @@
 | `/v1/machine/run_talk_messages/create` |
 | `/v1/machine/github_requests/update` |
 | `/v1/machine/session_messages/create` |
+| `/v1/machine/browser_connections/create` |
 | `/v1/machine/settings_backups/get` |
 | `/v1/machine/settings_backups/update` |
 | `/v1/machine/organizer_wipes/create` |
@@ -261,6 +268,7 @@
 | F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
+| F30 の手元の Chrome への接続（`browser_connections.*`）と、接続を頼むルート `/v1/machine/browser_connections/create` | #2261 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
@@ -271,6 +279,7 @@
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F30 の別の PC で再開するときに、起こしてよいかを確かめるルート `/v1/machine/session_carries/claim` | #2256 |
 | F30 の再開用のコピーを受け渡す 4 つのルート（`/v1/machine/session_carries/create`・`/v1/machine/session_carries/complete`・`/v1/machine/session_carries/get`・`/v1/machine/session_carries/settle`） | #2257 |
+| F30 の受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む 2 つのルート（`/v1/machine/receiving_keys/create`・`/v1/machine/receiving_keys/list`） | #2248 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

@@ -1,16 +1,16 @@
 import { SESSION_EDITORS_MAX, type SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
+import type { Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS, type EditorStore } from "@nd-factory/core/editor-tickets";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { stateOf } from "../machines/limits.ts";
-import { readOwnerMachines } from "../machines/rows.ts";
 import { allowedRepository, readContainer } from "./containers.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
@@ -52,6 +52,12 @@ export async function readEditors(db: Db, machineId: string): Promise<SessionEdi
   return rows;
 }
 
+/** チケットの表の行を閉じ、中継の両方の接続を切る（DeleteConnection）。もう閉じていれば何もしない */
+export async function cutLink(access: EditorAccess, editorId: Id<"edt">): Promise<void> {
+  const link = await access.store.close(editorId);
+  for (const connectionId of Object.values(link?.connections ?? {})) await access.relay.delete(connectionId);
+}
+
 /**
  * マシンの、条件に合うエディターを閉じる。チケットの表の行を閉じ、中継の両方の接続を切り（DeleteConnection）、表 local の行を消す。
  * 確定の後か、確定と関わらずに呼ぶ。障害は投げずにログへ残す（切れなかった接続も、結んだ接続の 15 分の期限で中継が止める）
@@ -61,8 +67,7 @@ export async function closeEditors(access: EditorAccess | undefined, db: Db, mac
   let closed = 0;
   try {
     for (const row of (await readEditors(db, machineId)).filter(match)) {
-      const link = await access.store.close(row.editor_id as Id<"edt">);
-      for (const connectionId of Object.values(link?.connections ?? {})) await access.relay.delete(connectionId);
+      await cutLink(access, row.editor_id as Id<"edt">);
       await writeAtomically(db, [{ table: "local", op: "delete", key: sessionEditorKey(row), condition: cond.exists("pk"), onConflict: "fail" }]);
       closed += 1;
     }
@@ -72,46 +77,39 @@ export async function closeEditors(access: EditorAccess | undefined, db: Db, mac
   return closed;
 }
 
-/** 開いたサインイン。session_id を省くと、その Cognito の主体のすべてのセッション（ログインの連携の解除） */
-export type EditorOpener = { readonly cognitoSub: string; readonly sessionId?: string };
-
-/** 持ち主のマシンのうち、そのサインインで開いたエディターを閉じる（サインアウト・ログインの連携の解除）。投げない */
-export async function closeLoginEditors(access: EditorAccess | undefined, db: Db, ownerId: Id<"usr">, opener: EditorOpener, log?: Logger): Promise<number> {
-  if (access === undefined) return 0;
-  const match = (row: SessionEditorRow): boolean => row.cognito_sub === opener.cognitoSub && (opener.sessionId === undefined || row.login_session_id === opener.sessionId);
-  let closed = 0;
-  try {
-    for (const machine of await readOwnerMachines(db, ownerId)) closed += await closeEditors(access, db, machine.machine_id, match, log);
-  } catch (error) {
-    log?.warn("エディターを閉じられない", { error: error instanceof Error ? error.name : "unknown" });
-  }
-  return closed;
-}
-
-/** セッションのエディターを閉じる（セッションの停止と削除） */
-export const closeSessionEditors = (deps: LocalDeps, db: Db, machineId: string, sessionId: string): Promise<number> => closeEditors(deps.editors, db, machineId, (row) => row.session_id === sessionId, deps.log);
-
 type Target = { readonly machine_id: string; readonly session_id: string };
+
+type Openable =
+  | { readonly ok: false; readonly refused: HandlerOutput }
+  | { readonly ok: true; readonly principal: Extract<Principal, { kind: "human" }>; readonly machine: MachineRow; readonly container: SessionContainerRow; readonly access: EditorAccess };
+
+/** 中継でつないでよいセッションか（エディターと、手元の Chrome への接続）。持ち主本人のサインインで、マシンとセッションが動いているときだけ通す。unavailable は、中継の無い設置で断る理由 */
+export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item: Target, unavailable: string): Promise<Openable> {
+  const refused = (output: HandlerOutput): Openable => ({ ok: false, refused: output });
+  // human_only なので、人のサインインだけが来る。つないだ人のサインインを行に残し、サインアウトと連携の解除で切る
+  const { principal } = ctx;
+  if (principal.kind !== "human") return refused(NOT_FOUND);
+  const machine = await ownMachine(ctx, item.machine_id);
+  const sessionId = parseId("ses", item.session_id);
+  const container = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
+  if (machine === null || container === null || (await hiddenContainers(ctx, [machine.machine_id])).has(container.session_id)) return refused(NOT_FOUND);
+  const access = deps.editors;
+  if (access === undefined) return refused(refuse(409, unavailable));
+  // 始めるときと同じに、持ち主がセッションのチームに今も席を持ち、そのチームをこのマシンで使用することを確かめる
+  const allowed = await allowedRepository(ctx.db, machine, container.project_id, container.repository);
+  if ("reason" in allowed) return refused(refuse(allowed.status, allowed.reason));
+  if (allowed.teamId !== container.team_id) return refused(NOT_FOUND);
+  if (container.state !== "running") return refused(refuse(409, "state_mismatch"));
+  if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refused(refuse(409, "containers_unavailable"));
+  return { ok: true, principal, machine, container, access };
+}
 
 /** 動いているセッションのエディターを開き、ブラウザー用のチケットを 1 回だけ返す */
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
-    const item = raw as Target;
-    // human_only なので、人のサインインだけが来る。開いた人のサインインを行に残し、サインアウトと連携の解除で切る
-    const { principal } = ctx;
-    if (principal.kind !== "human") return NOT_FOUND;
-    const machine = await ownMachine(ctx, item.machine_id);
-    const sessionId = parseId("ses", item.session_id);
-    const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
-    if (machine === null || row === null || (await hiddenContainers(ctx, [machine.machine_id])).has(row.session_id)) return NOT_FOUND;
-    const access = deps.editors;
-    if (access === undefined) return refuse(409, "editors_unavailable");
-    // 始めるときと同じに、持ち主がセッションのチームに今も席を持ち、そのチームをこのマシンで使用することを確かめる
-    const allowed = await allowedRepository(ctx.db, machine, row.project_id, row.repository);
-    if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
-    if (allowed.teamId !== row.team_id) return NOT_FOUND;
-    if (row.state !== "running") return refuse(409, "state_mismatch");
-    if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refuse(409, "containers_unavailable");
+    const session = await openableSession(deps, ctx, raw as Target, "editors_unavailable");
+    if (!session.ok) return session.refused;
+    const { principal, machine, container: row, access } = session;
     if (!supportsFeature(machine, "editor")) return refuse(409, "runtime_outdated");
     const nowMs = ctx.clock.epochMs();
     const editorId = newId("edt", ctx.clock);

@@ -149,6 +149,8 @@ sequenceDiagram
 | セッションの停止・削除 | そのセッションのもの |
 | フロントでパネルを閉じた・タブを閉じた | そのエディター。閉じる合図が届かなければ、15 分の期限で止まる |
 
+最後の行のほかは、[手元の Chrome への接続](browser-connections.md) も同じ条件で切る（`modules/local/relay-links.ts`）。
+
 ### コンテナの中
 
 - **ポートもソケットも開かない**。nd ランタイムは、エディターの接続ごとに `docker exec -i` を 1 本だけ打ち、`session.sh editor-files` が起こすプログラムと標準入出力でやり取りする。`docker run` の引数は変えず、ポートの公開なし・`--cap-drop ALL`・`no-new-privileges` の決まり（[I29](machine-security.md)）はそのまま守る。環境変数も渡さない

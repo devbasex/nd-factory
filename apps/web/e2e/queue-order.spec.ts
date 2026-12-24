@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { menuOutside } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { showChat } from "./support/panel.ts";
 
@@ -172,6 +173,18 @@ test.describe("タッチの端末", () => {
     await rowOf(page, "#11").locator(".nd-run-line").tap();
     await expect(page.locator('[data-part="run-detail"]')).toContainText("一覧を直す");
   });
+});
+
+test("PC と 390 px の幅で、順番待ちの先頭と末尾の行のメニューの面と項目が窓の中に収まる（#2274）", async ({ page }) => {
+  test.skip(!isWide(page) && !isPhone(page), "PC とスマートフォンの幅で確かめる");
+  if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
+  await open(page);
+  for (const name of ["#11", "#14"]) {
+    await handleOf(page, name).click();
+    expect(await menuOutside(rowOf(page, name).locator(".nd-menu-panel")), name).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(handleOf(page, name)).toBeFocused();
+  }
 });
 
 test("渡せなかったときは元の順へ戻り、理由が出る", async ({ page }) => {

@@ -96,7 +96,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 | 経路 | 出し方 |
 | --- | --- |
-| 所有PC の一覧と動作環境・セッション一覧・会話のページ（`data-notice="permission"`） | ハートビートの `docker_settings_blocked` が真の間、出し続ける。偽を受けたら消す |
+| 所有PC の一覧と動作環境・セッション一覧（`data-notice="permission"`）と、会話を開いた PC の [トースト](web-ui.md#システムメッセージとトースト) | ハートビートの `docker_settings_blocked` が真の間、出し続ける。偽を受けたら消す |
 | Web Push・Slack | 通知の種類 `storage` の `docker_settings_blocked`。マシンの行の値が偽から真に変わったときだけ、通知の行を 1 つ作る |
 | PC の OS の通知 | 前の版だけが、偽から真に変わったときに出す |
 

@@ -55,7 +55,9 @@ const place = (digests: string[]) => ({ container_id: SES, repository: "acme/web
 const shapeOf = (name: string) => OPERATIONS.find((op) => op.name === name)?.result as z.ZodType;
 const listed = async (w: World, item: object = { state: "waiting" }, principal = human(OWNER)) => (await w.read(principal, "approvals.list", item)).items;
 const detail = async (w: World, approval_id: unknown, principal = human(OWNER)) => (await w.read(principal, "approvals.get", { approval_id })).item;
-const answerTo = (w: World, approval_id: unknown, item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id, version: 1, material_digest: DIGEST, ...item });
+// フロントは、読んだ依頼の行の版を付けて答える
+const versionOf = (w: World, approval_id: unknown): unknown => w.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${String(approval_id)}`)?.["version"] ?? 1;
+const answerTo = (w: World, approval_id: unknown, item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id, version: versionOf(w, approval_id), material_digest: DIGEST, ...item });
 
 function sessionWorld(options: Parameters<typeof world>[0] = {}) {
   const w = world(options);
@@ -76,7 +78,8 @@ describe("承認の依頼を作る（F11）", () => {
     const pullRequest: GithubApp["pullRequest"] = async (_installation, repository, number) => ({ head_sha: HEAD, changed_files: repository === "acme/Web" && number === 80 ? 3 : 0, changed_lines: 40, ci: "success" });
     const { w, id } = await requested(sessionWorld({ pullRequest }));
     const rows = await listed(w);
-    expect(rows).toEqual([expect.objectContaining({ gate: "design", title: "設計の方針", issues: ["acme/web#12"], project_id: PRJ, state: "waiting", waiting_since: new Date(w.now.ms).toISOString(), organizer_id: null, version: 1 })]);
+    // 版は、作る書き込みと、知らせて印を消す書き込みの 2 回分
+    expect(rows).toEqual([expect.objectContaining({ gate: "design", title: "設計の方針", issues: ["acme/web#12"], project_id: PRJ, state: "waiting", waiting_since: new Date(w.now.ms).toISOString(), organizer_id: null, version: 2 })]);
     const item = await detail(w, id);
     expect(item).toMatchObject({ can_answer: true, material_digest: DIGEST, material: MATERIAL, delivery: null, answer: null, pull_request: { url: "https://github.com/acme/web/pull/80", github: { head_sha: HEAD, changed_files: 3, changed_lines: 40, ci: "success" } } });
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
@@ -565,6 +568,16 @@ describe("セッションの承認", () => {
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", issue: null, word: "approved" })]);
   });
 
+  it("PR を作らないリリースの承認は、出すコミットとまだ出さない変更を資料に残し、含む PR のタイトルを返す（#2306）", async () => {
+    const w = sessionWorld({ pullTitles: async () => new Map([[36, "請求の一覧を月で絞り込む"]]) });
+    const merge = { pulls: ["https://github.com/acme/web/pull/36"], head: HEAD, into: "タグを作る", deploys_checked: [], risks: [], reask: null };
+    const told = { version: "2026.12.24-1225", unreleased: "まだ出さない変更は PR 2 件", merge };
+    expect(await w.requestApproval(merging({ issue: null, pr: null, step: "release", what: "本番へ出すか", material: { ...MATERIAL, summary: null, design_review: null, diff: null, ...told } }))).toBe("recorded");
+    const [row] = await listed(w);
+    expect(row).toMatchObject({ gate: "release", answerable: true });
+    expect(await detail(w, row?.["approval_id"] as string)).toMatchObject({ material: told, pull_request: null, pull_titles: [{ number: 36, title: "請求の一覧を月で絞り込む" }] });
+  });
+
   it("リリースの PR の承認は、リリースの確認と別の区分にし、バージョンと GitHub ですること・PR を資料に残す", async () => {
     const w = sessionWorld();
     const told = { version: "2.4.0", on_github: "GitHub で人がマージするのを待っている" };
@@ -1015,6 +1028,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   it.each([
     ["設計の承認", { step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" as const }, triage({ action: "answer", word: "approved" as const })],
     ["リリースの承認", { step: "approve_merge", issue: 12, pr: null, material: MATERIAL, issuer: "worker" as const }, triage({ action: "answer", word: "approved" as const })],
+    ["PR を作らないリリースの承認（#2306）", { step: "release", issue: null, pr: null, material: MATERIAL, issuer: "referee" as const }, triage({ action: "answer", word: "approved" as const })],
     ["何を問うか分からない承認", { step: "unknown_step", issue: 12, pr: null, material: MATERIAL, issuer: "worker" as const }, triage({ action: "answer", word: "approved" as const })],
     ["取り返しのつかない操作（戻し方の無い質問）", { material: { ...materialOf({ ...ASK, reversible: null }) } }, triage({ action: "answer", word: "reply" as const, option: "足す" })],
   ])("%s は、オーガナイザーが答えると 403 human_only で拒み、人へ出せる", async (_name, over, answer) => {
@@ -1113,8 +1127,11 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
   });
 
-  it("設計の承認など organizerMayAnswer が許さないものは、バトラーが答えても 403 human_only で拒む", async () => {
-    const { w, id } = await held(asking({ step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" }), { butler: true });
+  it.each([
+    ["設計の承認", { step: "approve_design", issue: 12 }],
+    ["PR を作らないリリースの承認（#2306）", { step: "release", issue: null }],
+  ])("%s など organizerMayAnswer が許さないものは、バトラーが答えても 403 human_only で拒む", async (_name, over) => {
+    const { w, id } = await held(asking({ ...over, pr: null, material: MATERIAL, issuer: "referee" }), { butler: true });
     expect(await w.triages([triage({ action: "answer", word: "approved" as const })])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
     expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false });
   });

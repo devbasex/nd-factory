@@ -813,6 +813,34 @@
 
   {
     "method": "POST",
+    "path": "/v1/browser_connections/list",
+    "operation": "browser_connections.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/browser_connections/open",
+    "operation": "browser_connections.open",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/browser_connections/extend",
+    "operation": "browser_connections.extend",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/browser_connections/close",
+    "operation": "browser_connections.close",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/github_requests/list",
     "operation": "github_requests.list",
     "endpoint": "user"
@@ -1380,6 +1408,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/receiving_keys/create",
+    "operation": "machine.receiving_keys.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/receiving_keys/list",
+    "operation": "machine.receiving_keys.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/consultation_diffs/create",
     "operation": "machine.consultation_diffs.create",
     "endpoint": "machine"
@@ -1445,6 +1487,13 @@
     "method": "POST",
     "path": "/v1/machine/session_messages/create",
     "operation": "machine.session_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/browser_connections/create",
+    "operation": "machine.browser_connections.create",
     "endpoint": "machine"
   },
 

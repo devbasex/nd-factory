@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { BROWSER_PURPOSE_MAX, browserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { browserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { BROWSER_PURPOSE_MAX } from "@nd-factory/contracts/rows/local/browser-connections";
 import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";

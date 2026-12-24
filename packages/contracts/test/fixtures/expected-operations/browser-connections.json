@@ -1,0 +1,9 @@
+{
+  "operations": {
+    "browser_connections.list": {},
+    "browser_connections.open": { "sameTarget": ["connection_id"] },
+    "browser_connections.extend": { "sameTarget": ["connection_id"] },
+    "browser_connections.close": { "sameTarget": ["connection_id"] },
+    "machine.browser_connections.create": { "pending": true }
+  }
+}

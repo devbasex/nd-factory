@@ -112,6 +112,14 @@
     "owner": "#2257"
   },
   {
+    "operation": "machine.receiving_keys.create",
+    "owner": "#2248"
+  },
+  {
+    "operation": "machine.receiving_keys.list",
+    "owner": "#2248"
+  },
+  {
     "operation": "machine.consultation_diffs.create",
     "owner": "#819"
   },
@@ -150,6 +158,10 @@
   {
     "operation": "machine.session_messages.create",
     "owner": "#1983"
+  },
+  {
+    "operation": "machine.browser_connections.create",
+    "owner": "#2261"
   },
   {
     "operation": "machine.settings_backups.get",
