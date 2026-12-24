@@ -55,7 +55,9 @@ const place = (digests: string[]) => ({ container_id: SES, repository: "acme/web
 const shapeOf = (name: string) => OPERATIONS.find((op) => op.name === name)?.result as z.ZodType;
 const listed = async (w: World, item: object = { state: "waiting" }, principal = human(OWNER)) => (await w.read(principal, "approvals.list", item)).items;
 const detail = async (w: World, approval_id: unknown, principal = human(OWNER)) => (await w.read(principal, "approvals.get", { approval_id })).item;
-const answerTo = (w: World, approval_id: unknown, item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id, version: 1, material_digest: DIGEST, ...item });
+// フロントは、読んだ依頼の行の版を付けて答える
+const versionOf = (w: World, approval_id: unknown): unknown => w.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${String(approval_id)}`)?.["version"] ?? 1;
+const answerTo = (w: World, approval_id: unknown, item: object, principal = human(OWNER)) => w.call(principal, "approvals.answer", { approval_id, version: versionOf(w, approval_id), material_digest: DIGEST, ...item });
 
 function sessionWorld(options: Parameters<typeof world>[0] = {}) {
   const w = world(options);
@@ -76,7 +78,8 @@ describe("承認の依頼を作る（F11）", () => {
     const pullRequest: GithubApp["pullRequest"] = async (_installation, repository, number) => ({ head_sha: HEAD, changed_files: repository === "acme/Web" && number === 80 ? 3 : 0, changed_lines: 40, ci: "success" });
     const { w, id } = await requested(sessionWorld({ pullRequest }));
     const rows = await listed(w);
-    expect(rows).toEqual([expect.objectContaining({ gate: "design", title: "設計の方針", issues: ["acme/web#12"], project_id: PRJ, state: "waiting", waiting_since: new Date(w.now.ms).toISOString(), organizer_id: null, version: 1 })]);
+    // 版は、作る書き込みと、知らせて印を消す書き込みの 2 回分
+    expect(rows).toEqual([expect.objectContaining({ gate: "design", title: "設計の方針", issues: ["acme/web#12"], project_id: PRJ, state: "waiting", waiting_since: new Date(w.now.ms).toISOString(), organizer_id: null, version: 2 })]);
     const item = await detail(w, id);
     expect(item).toMatchObject({ can_answer: true, material_digest: DIGEST, material: MATERIAL, delivery: null, answer: null, pull_request: { url: "https://github.com/acme/web/pull/80", github: { head_sha: HEAD, changed_files: 3, changed_lines: 40, ci: "success" } } });
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();

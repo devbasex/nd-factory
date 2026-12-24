@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { BASE_SETTINGS, resources } from "../support.ts";
-import { type Built, type PolicyStatementJson, apiFunction, build, onlyResource, secretNamed, secretReads, soleResource, tableNamed } from "./support.ts";
+import { type Built, type PolicyStatementJson, apiFunction, build, functionNamed, onlyResource, secretNamed, secretReads, soleResource, statementsFor, tableNamed } from "./support.ts";
 
 describe("AppStack の通知（#286）", () => {
   const PRIVATE_KEY = "acme/test/web-push-private-key";
@@ -53,6 +53,25 @@ describe("AppStack の通知（#286）", () => {
     const saasId = tableNamed(built.template, "acme-test-db-saas").id;
     for (const id of [notifyFunction(built).id, digestId!]) {
       expect(statementsOf(roleOf(id)).filter((s) => JSON.stringify(s.Resource).includes(saasId)).map((s) => s.Action)).toEqual(["dynamodb:Query"]);
+    }
+  });
+
+  it("送る 2 つの関数は、送る直前に一覧と同じ判定をするため、待っている依頼の索引・承認資料・登録したリポジトリを引け、GitHub App は値と秘密鍵の器だけを読める（#2288）", () => {
+    const full = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
+    const arnOf = (name: string) => ({ "Fn::GetAtt": [tableNamed(full.template, name).id, "Arn"] });
+    const decisions = arnOf("acme-test-db-decisions");
+    const privateKey = { Ref: secretNamed(full.template, "acme/test/github-app-private-key").id };
+    const clientSecret = { Ref: secretNamed(full.template, "acme/test/github-app-client-secret").id };
+    for (const name of ["acme-test-notify-fn", "acme-test-notify-digest"]) {
+      const fn = functionNamed(full.template, name);
+      const queried = statementsFor(full.template, fn, "dynamodb:Query").flatMap((s) => [s["Resource"]].flat());
+      expect(queried, name).toEqual(expect.arrayContaining([decisions, { "Fn::Join": ["", [decisions, "/index/waiting"]] }, arnOf("acme-test-db-projects")]));
+      expect(variablesOf(fn.props), name).toMatchObject({ GITHUB_APP_ID: "1234", GITHUB_APP_PRIVATE_KEY_ID: privateKey });
+      const secrets = statementsFor(full.template, fn, "secretsmanager:GetSecretValue").flatMap((s) => [s["Resource"]].flat());
+      expect(secrets, name).toContainEqual(privateKey);
+      expect(secrets, name).not.toContainEqual(clientSecret);
+      // App を設定していない設置には渡さない
+      expect(Object.keys(variablesOf(functionNamed(built.template, name).props)).filter((k) => k.startsWith("GITHUB_APP_")), name).toEqual([]);
     }
   });
 

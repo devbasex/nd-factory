@@ -63,7 +63,7 @@ export const noticeRow = overwriteRow(1, {
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
   // 承認の通知の 1 行目に載せる、何を承認するか（区分とリリースの版）と、知らせた時点の CI（passed: PR の CI が通った・none: PR が無く CI を待たない）。
-  // behavior は承認資料の変わる動作の 1 文で、詳しい内容を出す通知先にだけ載せる。送る関数は承認資料を読めないので、行を作るときに書いておく。前の版の行と質問には無い
+  // behavior は承認資料の変わる動作の 1 文で、詳しい内容を出す通知先にだけ載せる。行を作るときに書いておく。前の版の行と質問には無い
   approval: z
     .strictObject({ gate: approvalGate, ci: z.enum(["passed", "none"]), version: z.string().min(1).max(NOTICE_VERSION_MAX).optional(), behavior: z.string().min(1).max(NOTICE_BEHAVIOR_MAX).optional() })
     .optional(),

@@ -80,7 +80,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   const section = page.locator('main [data-part="notification-targets"]');
   await expect(section.locator("[data-target]")).toHaveCount(2);
   const dialog = page.getByRole("dialog");
-  const risk = /プロジェクトの名前と Issue のタイトルと、依頼のタイトル（通知のタイトル）と、承認する変更の要約が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
+  const risk = /プロジェクトの名前と Issue のタイトルと、承認する変更の要約が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます.*端末の通知のタイトルには、どちらでも依頼のタイトルが入ります/;
 
   // 足す: 説明が選ぶ欄より前にあり、既定は切。キーボードだけでも選べる
   await section.getByRole("button", { name: "Slack を追加", exact: true }).click();
