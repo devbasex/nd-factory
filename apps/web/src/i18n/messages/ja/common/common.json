@@ -106,6 +106,7 @@
     "notice_slack": "Slack の通知を送る",
     "mission_scenarios": "ミッションのセッションで、設定の手順書（ミッションシナリオ）を使う",
     "local_browser": "PC の Chrome を AI から操作する",
-    "session_move": "停止中のセッションを別の PC で再開する"
+    "session_move": "停止中のセッションを別の PC で再開する",
+    "context_extension": "会話の量の上限に近づいたとき、延長するかを確認する"
   }
 }

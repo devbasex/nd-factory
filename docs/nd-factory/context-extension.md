@@ -1,6 +1,6 @@
 # 会話の量の上限を延長する
 
-会話の量が上限に近づいて新しい会話へ切り替わる前に、フロントのトーストで「延長しますか？」を 3 分出し、押したら同じ会話を続けられるようにする設計である。設計とモックだけがあり、製品のコードはまだ無い。この文書の動きは、どれもこれから作るものである（[作る順](#作る順)）。
+会話の量が上限に近づいて新しい会話へ切り替わる前に、フロントのトーストで「延長しますか？」を 3 分出し、押したら同じ会話を続けられるようにする設計である。できているのは契約と API だけで、フィーチャートグル `context_extension` の下にあり、nd ランタイムとフロントはまだ使わない。ほかの動きはこれから作る（[作る順](#作る順)）。
 
 nd-factory が回す開発（B）のための製品の機能である。Issue は [#2308](https://github.com/devbasex/nd-factory/issues/2308)、見た目は [モック](mock/context-extension/README.md) にある。上限を延ばす・3 分待つ・切り替えを始めるのは NDF（[devbasex/ai-plugins#7141](https://github.com/devbasex/ai-plugins/issues/7141)）で、nd-factory は待ちを見せ、人の答えを渡し、結果を出す。今の上限と切り替えは [自動要約より先に中継を切り替える](detail/session-handoffs.md#自動要約より先に中継を切り替える) にある。
 
@@ -98,8 +98,9 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 | --- | --- | --- |
 | 要求 | `context_extensions` | `{ session_id, wait: { wait_id, until } または null }` の配列。待ちが始まったときと終わったときに載せ、待つ間は毎回載せる。載せないセッションは前の値を保つ |
 | 要求 | `context_extension_results` | `{ session_id, wait_id, answer_id, result }` の配列。`result` は `extended`・`declined`・`late`。2xx を受けるまで載せる |
-| 応答 | `context_extension_answers` | `{ session_id, wait_id, answer_id, answer }` の配列。`answer` は `extend`・`decline`。結果を受けるまで毎回載せる |
+| 応答 | `context_extension_answers` | `{ session_id, wait_id, answer_id, answer }` の配列。`answer` は `extend`・`decline`。結果を受けるまで、期限の 60 秒後まで毎回載せる |
 
+- 送信の一時停止の間は、`context_extensions` と `context_extension_answers` を載せない。`context_extension_results` は載せる。止める前に渡した答えの結果を捨てないためである
 - `session_id` はセッションの ID（`ses_…`）、`wait_id` は 64 桁の 16 進数、`answer_id` は API が作る UUID、`until` は UTC の日時である
 - [使える機能の知らせ](detail/runtime-update.md#使える機能の知らせ) に `context_extension` を足す。API は、これを知らせた nd ランタイムにだけ、始める・再開する指示に `context_extension: true` を付ける。`session.sh` は、付いているときだけ名乗る
 
@@ -119,7 +120,7 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 | 委任・API のキー・MCP | 403 `human_only` |
 | ほかの人のセッション | 404 `not_found` |
 
-- **待ちはセッションのコンテナの行に、最新の 1 つだけを持つ**。新しい `wait_id` が届いたら置き換え、答えの無い待ちが終わったら消す。だれがいつ何と答えたかは、操作の記録（`machine_id`・`session_id`・`wait_id`・答え）に残す
+- **待ちはセッションのコンテナの行に、最新の 1 つだけを持つ**。新しい `wait_id` が届いたら置き換え、答えの無い待ちが終わったら消す。セッションが動いている状態でなくなったときも消し、再開した後の会話に前の会話の待ちを見せない。だれがいつ何と答えたかは、操作の記録（`machine_id`・`session_id`・`wait_id`・答え）に残す
 - **API の期限の判定は早めに断るためのもので、確定は NDF の結果である**。API が受けた答えも、NDF に届いた時に期限を過ぎていれば `late` になる
 - **`context_extension` を返すのは、持ち主本人のログイン・トグルがオン・セッションが動いている、の 3 つがそろうときだけ**。答えの無い待ちは期限まで、答えた待ちは結果を出せるよう期限の 60 秒後まで返す
 
@@ -173,6 +174,6 @@ NDF の口は `ndf relay context extension <名前>` で、名前はセッショ
 
 ## 作る順
 
-1. [#2333](https://github.com/devbasex/nd-factory/issues/2333): 契約と API。トグル・ハートビートの 3 つの項目・行の `context_extension`・`session_context_extensions.answer`
+1. [#2333](https://github.com/devbasex/nd-factory/issues/2333)（作った）: 契約と API。トグル・ハートビートの 3 つの項目・行の `context_extension`・`session_context_extensions.answer`
 2. [#2334](https://github.com/devbasex/nd-factory/issues/2334): nd ランタイム。名乗り・待ちを見ること・答えを渡すこと。延長の口の入った NDF が配布されてから始める
 3. [#2335](https://github.com/devbasex/nd-factory/issues/2335): フロント。2 と並べて作れる
