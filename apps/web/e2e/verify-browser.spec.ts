@@ -21,7 +21,9 @@ const NOW = Date.UTC(2026, 0, 1, 0, 0, 10);
 
 type Fake = {
   // GitHub の偽の画面の振る舞い
-  github?: { noPasswordField?: boolean; extraCheck?: boolean };
+  github?: { noPasswordField?: boolean; noForm?: boolean; extraCheck?: boolean };
+  // フロントからのサインインが、戻らずに止まるページ
+  stopsAt?: string;
   logins?: unknown[];
   // 操作ごとの、1 件の入力への答え。無い操作は見本で答える
   answers?: Record<string, (item: Record<string, unknown>) => unknown>;
@@ -41,6 +43,7 @@ async function fakeGitHub(target: Page, fake: Fake["github"], seen: Seen): Promi
     const path = new URL(req.url()).pathname;
     const form = new URLSearchParams(req.postData() ?? "");
     if (path === "/login") {
+      if (fake?.noForm === true) return route.fulfill(html("<p>github</p>"));
       const password = fake?.noPasswordField === true ? '<input id="password" type="checkbox">' : '<input id="password" name="password" type="password">';
       return route.fulfill(html(`<form method="post" action="/session"><input id="login_field" name="login">${password}<input type="submit" name="commit" value="Sign in"></form>`));
     }
@@ -65,8 +68,8 @@ async function fakeGitHub(target: Page, fake: Fake["github"], seen: Seen): Promi
   });
 }
 
-// サインアウトの終わり（/logout の戻りと、黙ったサインインが「サインインしていない」と答えること）を、利用者プールの偽物に足す
-async function fakeSignout(target: Page, seen: Seen): Promise<void> {
+// サインアウトの終わり（/logout の戻りと、黙ったサインインが「サインインしていない」と答えること）と、サインインが途中のページで止まることを、利用者プールの偽物に足す
+async function fakeUserPool(target: Page, stopsAt: string | undefined, seen: Seen): Promise<void> {
   await target.route(`${AUTH}/**`, (route) => {
     const url = new URL(route.request().url());
     const origin = route.request().headers()["origin"] ?? "*";
@@ -80,6 +83,8 @@ async function fakeSignout(target: Page, seen: Seen): Promise<void> {
       back.searchParams.set("state", url.searchParams.get("state") ?? "");
       return route.fulfill(redirect(back.toString()));
     }
+    if (stopsAt !== undefined && url.pathname === "/oauth2/authorize") return route.fulfill(redirect(stopsAt));
+    if (stopsAt === url.href) return route.fulfill(html("<p>stopped</p>"));
     if (url.pathname === "/oauth2/revoke") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": origin } });
     return route.fallback();
   });
@@ -108,7 +113,7 @@ function setup(fake: Fake = {}) {
         },
       });
       seen.api = rec.api;
-      await fakeSignout(target, seen);
+      await fakeUserPool(target, fake.stopsAt, seen);
       await fakeGitHub(target, fake.github, seen);
     },
   };
@@ -203,6 +208,27 @@ test("GitHub が追加の確認を求めたら、回避せずに止め、フロ�
   expect(ops()).not.toContain("/v1/sessions/create");
   expect(await profiles()).toEqual([]);
 });
+
+// サインインの時間切れと追加の確認の見分け（#2366）。待つ上限は、途中の段が通る長さに縮める
+const SHORT_MS = 5_000;
+for (const [name, fake, told, untold] of [
+  ["GitHub の端末の確認のページで止まった", { stopsAt: `${GITHUB}/sessions/verified-device?token=acme-query` }, ["追加の確認を求めた", "/sessions/verified-device"], "時間切れ"],
+  ["GitHub のほかのページで止まった", { stopsAt: `${GITHUB}/login/oauth/authorize?token=acme-query` }, ["時間切れ", "分けられない", "/login/oauth/authorize"], "追加の確認を求めた"],
+  ["GitHub の外で止まった", { stopsAt: `${AUTH}/oauth2/idpresponse?token=acme-query` }, ["時間切れ", "/oauth2/idpresponse"], "追加の確認"],
+  ["GitHub のサインインのページに入力の欄が出ない", { github: { noForm: true } }, ["時間切れ", "/login"], "追加の確認"],
+] as [string, Fake, string[], string][]) {
+  test(`${name}まま待ちが切れたら、時間切れと追加の確認を分けて報告し、開いていたページはパスだけを書く`, async () => {
+    const { deps } = setup(fake);
+    const error = await withVerifySession(LOGIN, async () => {}, { ...deps, timeoutMs: SHORT_MS }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VerifyStop);
+    const { message } = error as Error;
+    for (const part of told) expect(message).toContain(part);
+    expect(message).not.toContain(untold);
+    expect(message).not.toMatch(/https?:|acme-query/);
+    expect(leaks(message)).toEqual([]);
+    expect(await profiles()).toEqual([]);
+  });
+}
 
 // プロジェクトの一覧の確かめ（#970）が使うチームの決め方（#2337）。作る・アーカイブすると一覧が変わる偽の API で、確かめの手順をそのまま動かす
 const [TEAM_A, TEAM_B] = ["team_01935b4e-7c2a-7d10-8f3e-000000000001", "team_01935b4e-7c2a-7d10-8f3e-000000000002"];
