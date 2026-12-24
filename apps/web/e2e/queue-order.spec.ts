@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { showChat } from "./support/panel.ts";
 
 // 進捗のパネルの順番待ちの並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
 // コンテナの行に返す
@@ -210,8 +211,6 @@ test("確認の Issue と元の Issue はマージ後の確認に並び、番号
   await expect(verifyRow("#15").locator('[data-line="state"]')).toHaveText("確認 · 2 件");
   await expect(verifyRow("#20").locator('[data-line="state"]')).toHaveText("確認 · 1 件");
   await expect(verifyRow("#15").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
-  // 帯の順番待ちは、スロットの空きを待つ行だけを数える
-  await expect(page.locator(".nd-queue-band")).toContainText("順番待ち 4");
   // 添えた番号で行がはみ出さず、題も読める幅が残る
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const name of ["#15", "#20"]) expect((await verifyRow(name).locator('[data-line="title"]').boundingBox())!.width).toBeGreaterThanOrEqual(48);
@@ -228,4 +227,7 @@ test("確認の Issue と元の Issue はマージ後の確認に並び、番号
   // 元の Issue の番号は、実行の詳細から GitHub へのリンクでたどれる（行の名前の欄は実行の詳細を開くリンクなので、その中にリンクを置かない）
   await expect(detail.locator('[data-part="run-verifies"]').getByRole("link", { name: "#9" })).toHaveAttribute("href", "https://github.com/acme/web/issues/9");
   await expect(detail.locator('[data-part="run-conditions"] li')).toHaveText(["実機で確かめる"]);
+  // 帯の順番待ちは、スロットの空きを待つ行だけを数える
+  await showChat(page);
+  await expect(page.locator(".nd-queue-band")).toContainText("順番待ち 4");
 });

@@ -51,7 +51,7 @@ function Rows({ entries, current, documentTo }: { entries: readonly Entry[] } & 
 }
 
 /**
- * 文書の一覧。共有文書とリポジトリの文書を節に分けて 1 つに並べる。枠の左の列（1024 px 未満）と、文書のパネルの先頭のタブに出す。
+ * 文書の一覧。共有文書とリポジトリの文書を節に分けて 1 つに並べる。枠の左の列（640 px 未満）と、文書のパネルの先頭のタブに出す。
  * back は、一覧の上にセッションへ戻る道を置くか（左の列では、セッションの一覧の代わりに出すため）
  */
 export function DocumentIndex({ back = false, shared, repository }: { back?: boolean; shared: ReactNode; repository: ReactNode }) {

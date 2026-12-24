@@ -7,6 +7,10 @@
       "lead_one": "{{count}} step left before you can start developing. You can close this page and pick up where you left off.",
       "lead_other": "{{count}} steps left before you can start developing. You can close this page and pick up where you left off.",
       "doneLead": "Start developing at any time from \"New session\" on the left.",
+      "continue": {
+        "action": "Continue the remaining setup",
+        "lead": "A conversation walks you through what is left, such as notifications. Choose from \"Continue the setup\" on the next page."
+      },
       "progress": "{{done}} of {{total}} steps done",
       "blocked": "Available after \"{{step}}\"",
       "separator": ", ",

@@ -625,6 +625,8 @@ export function PanelLayout({
   const followTalk = (path: string, replace: boolean) => {
     const { location: now, panels: shown, navigate } = latest.current;
     if (now.pathname !== path || shown.places.talk !== path) void navigate(path, { replace });
+    // 2 列の形では、同じ会話の横のパネルから会話のタブへ移ると、パネルは隠れる。1 つずつ出す幅へ狭めても読み直しても会話が出るよう、URL も会話にする
+    else if (form === "tablet" && shown.places.url !== null) void navigate(path, { replace: true, state: BY_FOCUS });
   };
   const followDock = (kind: DockKind) => {
     const { panels: shown, navigate } = latest.current;
@@ -913,8 +915,10 @@ export function PanelLayout({
     sync(api, opened);
     const before = carried.current;
     carried.current = null;
-    const focused = before === null ? undefined : selectCarried(api, before, location.key);
-    if (focused !== undefined) focusCarried(focused, before!.focused);
+    const { focused } = dock.state;
+    dock.state.focused = null;
+    const panel = (before === null ? undefined : selectCarried(api, before, location.key)) ?? api.activePanel;
+    if (panel !== undefined) focusCarried(panel, focused);
     reportShown(api);
     quiet.current = false;
   }, [ready, urlKey, panels.places]);
@@ -941,7 +945,9 @@ export function PanelLayout({
   useLayoutEffect(
     () => () => {
       const { api } = dock.state;
-      if (api !== null) dock.state.carried = carriedFrom(api, form, latest.current.location.key, root.current);
+      if (api === null) return;
+      dock.state.carried = carriedFrom(api, form, latest.current.location.key, root.current);
+      dock.state.focused = dock.state.carried.focused;
     },
     [dock],
   );

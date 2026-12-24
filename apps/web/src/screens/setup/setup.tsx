@@ -1,6 +1,7 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { useContext, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -23,6 +24,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
+import { SetupContinue } from "./setup-continue.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
@@ -81,6 +83,7 @@ type StepsProps = {
 
 function Steps({ progress, setup, feed, frame, action, online, clients, io }: StepsProps) {
   const { t } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
   const { steps, remaining, path } = progress;
   const owned = (frame.teams ?? []).filter((team) => team.my_role === "owner");
   const heading =
@@ -91,6 +94,7 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
     <section className="nd-setup" data-state={state} data-setup-path={path}>
       <h2>{heading}</h2>
       <p className="nd-note">{remaining === 0 ? t("screens.setup.doneLead") : t("screens.setup.lead", { count: remaining })}</p>
+      {remaining === 0 && flags.get("mission_scenarios") === true ? <SetupContinue client={clients.session} io={io} online={online} /> : null}
       <ol className="nd-setup-steps" aria-label={t("screens.setup.progress", { total: steps.length, done: steps.length - remaining })}>
         {steps.map((step, index) => (
           <li key={step.id} data-setup-step={step.id} data-step-state={step.state}>

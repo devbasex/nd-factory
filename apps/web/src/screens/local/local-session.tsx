@@ -220,7 +220,8 @@ const UnitRow = memo(
 );
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null) {
+// docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -382,11 +383,14 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setInputs(items);
   }, [client, machineId, containerId, reader]);
 
+  // 最後に読めたときの、端末のキャッシュ。まだ読めていなければ undefined
+  const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
   const read = useCallback(async () => {
     const pos = position.current;
     if (pos.gone) return;
     await restore();
-    await cache.prepare(device.current);
+    const kept = device.current;
+    await cache.prepare(kept);
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
     // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
@@ -425,9 +429,10 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setStatus("ready");
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
+    setReadFor(kept);
   }, [addAgents, cache, client, machineId, containerId, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
-  const polling = useForegroundPolling(read, POLL_MS);
+  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
 
   // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
@@ -654,7 +659,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
   useEffect(() => (unlisted ? watchPast() : undefined), [unlisted, watchPast]);
-  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows);
+  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, DOCK_KINDS.some((kind) => placeOf(kind) !== null));
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
   const session = useMemo(() => {
@@ -816,6 +821,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const stacked = useMedia(STACKED_MEDIA);
   // 会話の中に描くパネルが、会話を覆うか。パネルの配置では、並ばない幅でもパネルはタブで、会話を覆わない
   const covering = dock === null && stacked;
+  // 会話のタブが見えているか。資料のタブの後ろに隠れている間は、下書きを入れた入力欄へのフォーカスを、見えるまで待つ
+  const shownTab = useContext(PollingShownContext);
   // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
   // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
@@ -1058,7 +1065,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
-      covered={panel !== null && covering}
+      covered={(panel !== null && covering) || !shownTab}
       statusLine={statusLine}
       resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}
       alert={alert}
@@ -1316,7 +1323,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 onClose={() => dock.close(id)}
                 wide={kind === "editor" && isWide(place.search)}
                 heading={id === "progress" ? <ProgressPin name={tab?.name ?? t("local.session.flow")} /> : null}
-                actions={id === "editor" ? editorWide(isWide(place.search)) : null}
+                // 会話の横に並べない幅では「広げる」を出さないので（ui.css）、空の見出しも出さない
+                actions={id === "editor" && !stacked ? editorWide(isWide(place.search)) : null}
               >
                 {panelBody(kind, place.search)}
               </SidePanel>

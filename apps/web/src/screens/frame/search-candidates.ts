@@ -42,7 +42,7 @@ export type CandidateSource = {
   sideOpen: boolean | null;
   // 会話へ移るときに残す URL の後ろの値
   search: string;
-  // パネルの配置を描いているか（1024 px 以上）。偽の間は「初めの配置に戻す」を出さない
+  // パネルの配置を描いているか（640 px 以上）。偽の間は「初めの配置に戻す」を出さない
   layout?: boolean;
 };
 

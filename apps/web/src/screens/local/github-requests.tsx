@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
+import { GithubRef } from "../../ui/github-ref.tsx";
 import { MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
@@ -12,6 +13,7 @@ import { usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "../shared/settings-parts.tsx";
+import { FoldedText } from "./tool-view.tsx";
 
 // ミッションのセッションが GitHub へ書く前の、本人への依頼のカード（docs/nd-factory/mission-work.md の「読み書きの範囲と守り」、I39・I45）。
 // 会話の末尾には、本人がすることの残る依頼だけを出す。効いている許可と済んだ依頼は、見出しの「⋯」から開くダイアログに出す（#2044）。
@@ -50,11 +52,18 @@ const PROBLEMS: Record<NonNullable<Request["problem"]>, MessageKey> = {
   unknown: "local.github.problems.unknown",
 };
 
-/** 出たかを確かめる先。Issue なら題で絞った一覧、コメントなら宛先 */
-function placeOf(repository: string, publication: GithubPublication): string {
-  const issues = `https://github.com/${repository}/issues`;
-  if (publication.action === "comment") return `${issues}/${publication.number}`;
-  return `${issues}?${new URLSearchParams({ q: `is:issue in:title "${publication.title.replaceAll('"', " ").slice(0, SEARCH_MAX)}"` })}`;
+/** 出せなかった文の本文を、畳んで見せる長さ */
+const BODY_FOLD = { lines: 5, chars: 400 };
+
+const repositoryUrl = (repository: string): string => `https://github.com/${repository}`;
+const issuesUrl = (repository: string): string => `${repositoryUrl(repository)}/issues`;
+
+/** 出せなかった理由ごとの、確かめる先。出せたか分からない Issue は、題で絞った一覧で探す */
+function placeOf(problem: NonNullable<Request["problem"]>, repository: string, publication: GithubPublication | null): string {
+  if (publication === null || problem === "repository_changed") return repositoryUrl(repository);
+  if (publication.action === "comment") return `${issuesUrl(repository)}/${publication.number}`;
+  if (problem === "failed") return repositoryUrl(repository);
+  return `${issuesUrl(repository)}?${new URLSearchParams({ q: `is:issue in:title "${publication.title.replaceAll('"', " ").slice(0, SEARCH_MAX)}"` })}`;
 }
 
 const isPublishing = (request: Request): request is Publishing => request.publication !== null;
@@ -273,26 +282,56 @@ function rowName(t: ReturnType<typeof useI18n>["t"], { repository, publication }
   return publication.action === "issue" ? t("local.github.issueRow", { repository, title: publication.title }) : t("local.github.commentRow", { repository, number: publication.number });
 }
 
-// 1 件の状態・宛先・GitHub のリンク・出せなかった理由。許した文は、PC が受け取る前も送信中と見せる。
-// 出せたか分からない文には、確かめる先のリンクと、確かめた後の 2 つの操作を付ける。閉じた後も、ダイアログから答えられる
+/** 行の名前の中の宛先を、リンクにする。コメントは番号から宛先を、新しい Issue はまだ番号が無いのでリポジトリの Issue の一覧を開く */
+function LinkedName({ name, repository, publication }: { name: string; repository: string; publication: GithubPublication }) {
+  const place = publication.action === "comment" ? `#${publication.number}` : repository;
+  // 題にも同じ文字があり得る。宛先は題より前にあるので、最初の 1 つだけを替える
+  const at = name.indexOf(place);
+  return (
+    <>
+      {name.slice(0, at)}
+      {publication.action === "comment" ? (
+        <GithubRef repo={repository} number={publication.number} />
+      ) : (
+        <a className="nd-inline" href={issuesUrl(repository)} target="_blank" rel="noopener noreferrer">
+          {repository}
+        </a>
+      )}
+      {name.slice(at + place.length)}
+    </>
+  );
+}
+
+// 1 件の状態・宛先・GitHub のリンク・出せなかった理由と、送る予定だった本文（題は行の名前にある）。許した文は、PC が受け取る前も送信中と見せる。
+// 出せたか分からない文には、確かめた後の 2 つの操作を付ける。閉じた後も、ダイアログから答えられる
 function RequestFace({ request, action, online, answer }: CardProps<Request>) {
   const { t } = useI18n();
   const { repository, state, url, problem, publication } = request;
   const name = rowName(t, request);
   return (
     <>
-      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state === "allowed" && isPublishing(request) ? "sending" : state])} /> <span className="nd-plain">{name}</span>{" "}
+      <StatusBadge {...(problem === "unknown" ? UNKNOWN : STATES[state === "allowed" && isPublishing(request) ? "sending" : state])} /> <span className="nd-plain">{publication === null ? name : <LinkedName name={name} repository={repository} publication={publication} />}</span>{" "}
       {url === null ? null : (
         <a href={url} target="_blank" rel="noopener noreferrer">
           {t("local.github.open")}
         </a>
       )}
-      {problem === null ? null : <p className="nd-error">{t(PROBLEMS[problem])}</p>}
+      {problem === null ? null : (
+        <p className="nd-error">
+          {t(PROBLEMS[problem])}{" "}
+          <a className="nd-inline" href={placeOf(problem, repository, publication)} target="_blank" rel="noopener noreferrer">
+            {t("local.github.check")}
+          </a>
+        </p>
+      )}
+      {problem === null || publication === null ? null : (
+        <div data-part="github-unsent">
+          <p className="nd-note">{t("local.github.unsentBody")}</p>
+          <FoldedText text={publication.body} limit={BODY_FOLD} variant="plain" />
+        </div>
+      )}
       {problem !== "unknown" || publication === null ? null : (
         <p>
-          <a href={placeOf(repository, publication)} target="_blank" rel="noopener noreferrer">
-            {t("local.github.check")}
-          </a>{" "}
           <Button needsConnection={!online} disabled={action.busy} aria-label={t("local.github.postedLabel", { name })} onClick={() => answer(request, "posted", null)}>
             {t("local.github.posted")}
           </Button>{" "}

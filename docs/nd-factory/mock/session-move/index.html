@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>停止中のセッションを別の PC で再開するのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../pc-stop/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+  --danger: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, p, ul, dd { margin: 0 }
+h1 { font-size: 16px } h2 { font-size: 14px }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger { color: var(--danger) }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+.mockop { border-style: dashed; font-size: 12px }
+main { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; display: grid; gap: 12px }
+main[data-view=phone] { max-width: 390px }
+.head { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.head .name { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { font-weight: 700; white-space: nowrap }
+.state[data-kind=running] { color: var(--ok) }
+.state[data-kind=stopped] { color: var(--mute) }
+.state[data-kind=failed] { color: var(--danger) }
+.card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.warn { background: var(--warnbg) }
+.talk { display: grid; gap: 8px }
+.msg { padding: 8px 12px; border-radius: 10px; background: var(--side) }
+.rows { list-style: none; padding: 0; display: grid; gap: 6px }
+.rows li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.pick label { display: flex; gap: 8px; align-items: center; flex: 1 1 240px }
+.pick select { flex: 1 }
+button:disabled { opacity: .55; cursor: default }
+.steps { list-style: none; padding: 0; display: grid; gap: 4px }
+.steps [aria-current] { font-weight: 700 }
+dialog { width: min(440px, 92vw); padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink) }
+main[data-view=phone] .pick > * { flex: 1 1 100% }
+summary { padding: 10px 0; cursor: pointer }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="stopped">1 停止中</option><option value="offline">2 元の PC が切れている</option><option value="nocopy">3 切れていてコピーも無い</option><option value="single">4 所有PC が 1 台</option><option value="moving">5 移している</option><option value="running">6 別の PC で再開した</option><option value="failed">7 失敗</option><option value="leftover">8 元の PC に残った分</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+for (const id of ["scene", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => { reset(); draw(); };
+}
+
+const SOURCE = "会社の MacBook";
+const TARGET = "家の Mac mini";
+const STEPS = ["コピーを受け取っています", "作業場所を戻しています", "会話を起こしています"];
+const LEFT = [
+  ["apps/web/.env.local", "1 KB", "Git で追わないファイル。元の PC にだけあります"],
+  ["data/sample.parquet", "180 MB", "1 ファイルの上限（50 MB）を超えました"],
+  [".worktrees/run/131 の rebase", "—", "途中の操作は引き継いでいません。変更は残っています"],
+];
+// S: 今の場面の状態。pc は再開する PC、step は移している段階、received は後の分を受け取り終えたか
+const S = {};
+const reset = () => Object.assign(S, { pc: $("scene").value === "offline" ? TARGET : SOURCE, step: 0, received: $("scene").value === "leftover", note: "", ask: false, deleted: false });
+
+const pcs = () => [
+  $("scene").value === "offline" ? [SOURCE, "つながっていません"] : [SOURCE, ""],
+  [TARGET, ""],
+  ["出張用の ThinkPad", "GitHub の認証が要ります"],
+];
+const state = (kind, text) => `<span class="state" data-kind="${kind}">${text}</span>`;
+const head = (kind, text) => `<div class="head"><span class="name">acme/web 2026-12-24 09:30</span><button aria-label="acme/web の操作">⋯</button></div><p data-head-state>${state(kind, text)}</p>`;
+const talk = `<div class="talk"><p class="msg">#128 の build を進めています。テストが 2 件落ちたので、直しています。</p></div>`;
+const note = () => S.note === "" ? "" : `<p role="status" class="state">${S.note}</p>`;
+
+const picker = () => `<div class="pick"><label>PC <select id="pc" aria-label="再開する PC">${pcs().map(([name, reason]) =>
+  `<option value="${name}" ${reason ? "disabled" : ""} ${name === S.pc ? "selected" : ""}>${name}${name === SOURCE ? "（元の PC）" : ""}${reason ? ` — ${reason}` : ""}</option>`).join("")}</select></label><button class="pri" data-resume>再開</button></div>`;
+
+const stopped = () => `${head("stopped", "■ 停止中（18:42 から）")}${talk}${note()}<section class="card" aria-label="再開">
+  ${picker()}
+  ${S.pc === SOURCE ? `<p class="mute">別の PC でも再開できます（コピーは 12/27 18:42 まで）</p>` : `<p class="mute">会話・コミットしていない変更・途中の実行を引き継ぎます。依存パッケージは入れ直します。</p>`}</section>`;
+
+const VIEWS = {
+  stopped,
+  offline: stopped,
+  nocopy: () => `${head("stopped", "■ 停止中（18:42 から）")}${talk}<section class="card warn" aria-label="再開できない理由"><p><b>${SOURCE} がつながると再開できます</b></p>
+    <p>停止したときのコピーが無いので、ほかの PC では途中から続けられません。</p></section>
+    <section class="card" aria-label="引継ぎ文書から始める"><h2>急ぐなら、引継ぎ文書から新しく始める</h2>
+    <p>続くもの: 引継ぎ文書（18:40 に届いた分）と、push 済みのブランチ</p><p data-lost>続かないもの: 会話の続き・push していない変更・途中の実行（#128）</p>
+    <div class="acts"><button data-handoff>引継ぎ文書から始める</button></div>${note()}</section>`,
+  single: () => `${head("stopped", "■ 停止中（18:42 から）")}${talk}<section class="card" aria-label="再開"><div class="acts"><button class="pri" data-resume>再開</button></div></section>`,
+  moving: () => `${head("running", `▶ ${TARGET} で再開しています`)}${talk}<section class="card" aria-label="移している段階"><ol class="steps">${STEPS.map((s, i) =>
+    `<li ${i === S.step ? `aria-current="step"` : ""}>${i < S.step ? "✓" : i === S.step ? "▶" : "・"} ${s}</li>`).join("")}</ol>
+    <div class="acts"><button data-cancel>取りやめる</button><button class="mockop" data-next>（モック）次の段へ進める</button></div></section>`,
+  running: () => `${head("running", "▶ 動いています")}<p class="mute">${TARGET}</p><section class="card" aria-label="再開の結果"><p role="status">${TARGET} で再開しました</p>
+    <details><summary>引き継がなかったもの ${LEFT.length} 件</summary><ul class="rows" aria-label="引き継がなかったもの">${LEFT.map(([name, size, why]) => `<li><span>${name}</span><span>${size}</span><small>${why}</small></li>`).join("")}</ul></details>
+    <p class="mute" data-later>${S.received ? "前の会話ログも受け取りました" : "前の会話ログを受け取っています。会話は続けられます"}</p>
+    ${S.received ? "" : `<div class="acts"><button class="mockop" data-receive>（モック）受け取り終える</button></div>`}</section>${talk}<p class="msg">続きから進めます。落ちていた 2 件のテストを直しました。</p>`,
+  failed: () => `${head("stopped", "■ 停止中（18:42 から）")}${talk}<section class="card warn" aria-label="失敗"><p class="state" data-kind="failed">${TARGET} で再開できませんでした</p>
+    <p>この PC の GitHub のログインでは、acme/web に push できません。</p><p class="mute">元の PC の作業はそのまま残っています。</p>
+    <div class="acts"><button class="pri" data-source>元の PC で再開する</button><button data-retry>もう一度試す</button></div></section>`,
+  leftover: () => `<h1>所有PC: ${SOURCE}</h1><section class="card" aria-label="停止したときのコピー"><label><input type="checkbox" checked> 停止したとき、別の PC で再開できるようにする</label>
+    <p class="mute">コピーは暗号化し、自分の PC（${TARGET}・出張用の ThinkPad）だけが開けます。長くても 4 日で消えます。</p></section>
+    <section class="card" aria-label="別の PC へ移したセッション"><h2>別の PC へ移したセッション</h2>${S.deleted ? `<p role="status">削除しました</p>` : `<ul class="rows"><li><span>acme/web 2026-12-24 09:30</span><span>${TARGET} で再開・4.2 GB</span>
+    <button class="danger" data-delete ${S.received ? "" : "disabled"}>元の PC の分を削除</button></li></ul>
+    ${S.received ? "" : `<p class="mute">${TARGET} が受け取り終えると削除できます</p>`}<div class="acts"><button class="mockop" data-toggle>（モック）受け取りの途中と切り替える</button></div>`}</section>
+    ${S.ask ? `<dialog aria-label="元の PC の分を削除"><p><b>${SOURCE} に残っている分を削除しますか</b></p><p>引き継がなかった ${LEFT.length} 件は、ここにしかありません。元に戻せません。</p>
+    <ul>${LEFT.map(([name]) => `<li>${name}</li>`).join("")}</ul><div class="acts"><button data-keep>やめる</button><button class="danger" data-sure>削除</button></div></dialog>` : ""}`,
+};
+
+const on = (selector, handle) => main.querySelectorAll(selector).forEach((el) => { el.onclick = () => { handle(); draw(); }; });
+const go = (scene) => { $("scene").value = scene; };
+function draw() {
+  main.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  main.innerHTML = VIEWS[$("scene").value]();
+  main.querySelector("dialog")?.showModal();
+  if ($("pc")) $("pc").onchange = () => { S.pc = $("pc").value; draw(); };
+  on("[data-resume]", () => { S.note = ""; if (S.pc === SOURCE) S.note = "再開しています"; else { S.step = 0; go("moving"); } });
+  on("[data-next]", () => { if (S.step < STEPS.length - 1) S.step += 1; else go("running"); });
+  on("[data-cancel]", () => { S.pc = SOURCE; S.note = "取りやめました。元の PC で再開できます"; go("stopped"); });
+  on("[data-receive]", () => { S.received = true; });
+  on("[data-handoff]", () => { S.note = "新しいセッションのダイアログを、引継ぎ文書を選んで開きます"; });
+  on("[data-source]", () => { S.pc = SOURCE; S.note = "再開しています"; go("stopped"); });
+  on("[data-retry]", () => { S.step = 0; go("moving"); });
+  on("[data-toggle]", () => { S.received = !S.received; });
+  on("[data-delete]", () => { S.ask = true; });
+  on("[data-keep]", () => { S.ask = false; });
+  on("[data-sure]", () => { S.ask = false; S.deleted = true; });
+}
+reset();
+draw();
+</script>
+</body>
+</html>

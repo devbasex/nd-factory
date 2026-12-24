@@ -1,9 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
-import { paneled } from "./support/panel.ts";
 
-// サイドバー（左ペイン）の開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
+// サイドバーの開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
 
 const DUMMY = "http://localhost:4174";
 // 前に開閉と幅を置いていたキー。今は配置と同じ値（nd-panel-layout）に覚え、無ければここから引き継ぐ
@@ -25,7 +24,7 @@ const sideWidth = async (page: Page) => ((await side(page).isVisible()) ? (await
 
 // サイドバーが幅 width で（畳んでいれば 0）アクティビティバーの右に出て、本文がその右端からページの右端まで続く
 async function expectSide(page: Page, width: number): Promise<void> {
-  // パネルの配置は、左ペインの幅が変わった次の描画で本文を並べ直すので、左ペインと本文がそろうまで一緒に見直す
+  // パネルの配置は、サイドバーの幅が変わった次の描画で本文を並べ直すので、サイドバーと本文がそろうまで一緒に見直す
   await expect
     .poll(async () => {
       const [pane, body] = [await sideWidth(page), await page.locator(".nd-body").boundingBox()];
@@ -85,7 +84,7 @@ test.describe("PC の幅", () => {
     await expectSide(page, 270);
   });
 
-  // パネルの配置（1024 px 以上）では、左ペインの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話の組の下限で止まる
+  // サイドバーの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話の組の下限で止まる
   test("配置の境目のドラッグと矢印キーで幅が変わって下限で止まる", async ({ page }) => {
     await openConversation(page);
     await expect(divider(page)).toHaveCount(0);
@@ -207,7 +206,7 @@ test("スマートフォンの幅では、「セッション」を画面の下�
   const field = await boxOf(page, ".nd-composer-box");
   expect(field.y + field.height).toBeLessThanOrEqual(box.y + 1);
 
-  // 補助パネルが画面を覆っている間は、資料に場所を譲る
+  // 進捗のパネルが画面を覆っている間は、資料に場所を譲る
   const url = new URL(page.url());
   await page.goto(`${url.href}?panel=queue`);
   await expect(page.locator(".nd-panel")).toBeVisible();
@@ -233,8 +232,8 @@ for (const [name, saved] of [
   ["最大の幅", { open: true, width: 480 }],
 ] as const) {
   for (const panel of ["queue", "approval"]) {
-    test(`左ペインが${name}でも、補助パネル（${panel}）と下端の帯が、左ペインにも会話にも重ならない`, async ({ page }) => {
-      test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
+    test(`サイドバーが${name}でも、会話の横のパネル（${panel}）と下端の帯が、サイドバーにも会話にも重ならない`, async ({ page }) => {
+      test.skip(page.viewportSize()!.width < 640, "サイドバーを横に並べる幅だけで見る");
       await openConversation(page);
       await page.addInitScript(([key, value]) => {
         localStorage.clear();
@@ -244,8 +243,8 @@ for (const [name, saved] of [
       url.searchParams.set("panel", panel);
       await page.goto(url.href);
       await expect(page.locator(".nd-panel")).toBeVisible();
-      // パネルの配置は窓を狭めると右の組から縮め、広げても左ペインを覚えた幅へは戻さないので、広い方から見る
-      for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [640, 768]) {
+      // パネルの配置は窓を狭めると右の組から縮め、広げてもサイドバーを覚えた幅へは戻さないので、広い方から見る
+      for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [768, 640]) {
         await page.setViewportSize({ width, height: 800 });
         // パネルの配置は、窓の大きさの変化を受けてから並べ直す
         await expect.poll(async () => Math.round(((await page.locator(".nd-panel").boundingBox())?.x ?? 0) + ((await page.locator(".nd-panel").boundingBox())?.width ?? 0))).toBe(width);
@@ -253,14 +252,13 @@ for (const [name, saved] of [
         const pane = await sideWidth(page);
         const left = BAR + pane;
         if (!saved.open) expect(pane).toBe(0);
-        // 1024 px では、アクティビティバー・会話・パネルの下限を残した幅まで、サイドバーを縮める（#955）。
-        // パネルの配置（1024 px 以上）では、覚えた幅のまま置き、足りなければ配置が左ペインの組を縮める
-        else expect(pane).toBeCloseTo(width === 1024 ? 1024 - BAR - 464 - 280 : paneled({ width }) ? saved.width : Math.min(480, Math.max(270, width * 0.4)), 1);
+        // 覚えた幅のまま置き、足りなければ、アクティビティバー・会話・パネルの下限を残した幅まで縮める（#955）。2 列の形では、会話とパネルは 1 つの組
+        else expect(pane).toBeCloseTo(Math.min(saved.width, width - BAR - (width < 1024 ? 280 : 464 + 280)), 1);
         expect(box.x).toBeGreaterThanOrEqual(left);
         expect(Math.round(box.x + box.width)).toBe(width);
         expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
         expect([bar.x, bar.width, bar.y + bar.height]).toEqual([0, width, 800]);
-        // 会話の横に並ばない幅（1024 px 未満）のパネルは、会話を隠して本文の場所の全体に出す
+        // 2 列の形（1024 px 未満）のパネルは、会話と同じ組のタブで、会話を隠して組の全体に出す
         if (width < 1024) {
           expect(Math.abs(box.x - left)).toBeLessThan(0.5);
           await expect(page.locator(".nd-local-main")).toBeHidden();
