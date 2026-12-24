@@ -12,6 +12,7 @@ import enCommonSecrets from "./messages/en/common/secrets.json";
 import enCommonSessions from "./messages/en/common/sessions.json";
 import enCommonSignin from "./messages/en/common/signin.json";
 import enCommonStorage from "./messages/en/common/storage.json";
+import enCommonSystemMessages from "./messages/en/common/system-messages.json";
 import enCommonTeam from "./messages/en/common/team.json";
 import enCommonWrite from "./messages/en/common/write.json";
 import enLocalApproval from "./messages/en/local/approval.json";
@@ -73,6 +74,7 @@ import jaCommonSecrets from "./messages/ja/common/secrets.json";
 import jaCommonSessions from "./messages/ja/common/sessions.json";
 import jaCommonSignin from "./messages/ja/common/signin.json";
 import jaCommonStorage from "./messages/ja/common/storage.json";
+import jaCommonSystemMessages from "./messages/ja/common/system-messages.json";
 import jaCommonTeam from "./messages/ja/common/team.json";
 import jaCommonWrite from "./messages/ja/common/write.json";
 import jaLocalApproval from "./messages/ja/local/approval.json";
@@ -136,6 +138,7 @@ export const en = {
   ...enCommonSessions,
   ...enCommonSignin,
   ...enCommonStorage,
+  ...enCommonSystemMessages,
   ...enCommonTeam,
   ...enCommonWrite,
   ...enLocalApproval,
@@ -295,6 +298,7 @@ export const ja = {
   ...jaCommonSessions,
   ...jaCommonSignin,
   ...jaCommonStorage,
+  ...jaCommonSystemMessages,
   ...jaCommonTeam,
   ...jaCommonWrite,
   ...jaLocalApproval,

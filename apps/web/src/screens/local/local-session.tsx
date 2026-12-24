@@ -3,12 +3,12 @@ import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
 import { lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
+import { routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
 import { readImagesOf, shownUnits } from "../../transcript/shown.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
@@ -26,12 +26,11 @@ import { DevContainerInputNote, isInputRefused } from "../shared/dev-container-i
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
-import { MachineAlerts } from "../shared/runtime-update.tsx";
+import { WatchMachine } from "../shared/machine-messages.tsx";
 import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
-import { machineNotices } from "./machine-notices.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
 import { withGivenName } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -629,7 +628,7 @@ function openedRun(search: string): { repo: string; issue: number } | null {
 
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
 
-/** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
+/** R17。見出し・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings }: LocalSessionProps) {
   const { t } = useI18n();
   // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む（screens/frame/panel-layout.tsx の ChatSlot）
@@ -1040,6 +1039,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </DockLine>
     );
   const full = !stopped && isCurrent && session.state?.kind !== "ended" && isContextFull(session);
+  // PC がオフラインになれば、入力欄の上の 1 行がそう言うか。言うなら、同じことをトーストにしない
+  const saysOffline = !full && machine !== null && activityOf({ ...activitySource, machine: { ...machine, state: "offline" } }, io.clock.epochMs())?.kind === "disconnected";
   const activityLine = full ? (
     <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />
   ) : (
@@ -1074,7 +1075,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       commands={session.commands ?? null}
     />
   );
-  const notices = machine === null ? [] : machineNotices(machine);
   const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
     <UnitRow
       unit={unit}
@@ -1189,22 +1189,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />
         </div>
-        {machine === null ? null : (
-          <MachineAlerts
-            machine={machine}
-            notices={notices}
-            client={client}
-            io={io}
-            returnTo={location.pathname}
-            reload={feed.reload}
-            steps={
-              <Link className="nd-link-block" to={machineSettingsPath(machine.machine_id)}>
-                {t("local.notices.updateSteps")}
-              </Link>
-            }
-            band
-          />
-        )}
+        {machine === null || !owner ? null : <WatchMachine machineId={machine.machine_id} saysOffline={saysOffline} />}
         {s.readAt !== null && (!io.online() || !s.polling.online) ? (
           <p className="nd-note">
             {t("local.session.lastRead")} <TimeText iso={new Date(s.readAt).toISOString()} mode="relative" />
