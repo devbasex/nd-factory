@@ -10,6 +10,7 @@ import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/l
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_PLACES } from "../src/screens/frame/dock-places.ts";
 import { DockPanelsContext, type PanelHosts, usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
+import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { connectCommand, shellCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
@@ -483,10 +484,24 @@ describe("LocalSession", () => {
     expect(text(host)).not.toContain("読むだけです");
   });
 
-  it("ハートビートが途絶えたマシンで「つながっていません」の添え書きが出る", async () => {
-    const { host } = await open(worldOf({ main: chunks([human(1)], 1), machine: machineRow({ state: "offline" }) }));
-    expect(text(host)).toContain("PC に接続できません");
-    expect(text(host)).toContain("止まったとは限りません");
+  it("PC の知らせを会話の本文に出さず、見ている PC と、入力欄の上の 1 行がオフラインを言うかを枠へ伝える（#2224）", async () => {
+    const watchedBy = async (session: Row) => {
+      const watch = vi.fn();
+      const client = clientOf(worldOf({ main: chunks([human(1)], 1), session: sessionRow(session), machine: machineRow({ state: "offline", collector_state: "docker_unavailable" }) }));
+      const { host } = render(
+        <WatchMachineContext value={watch}>
+          <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+        </WatchMachineContext>,
+      );
+      for (let i = 0; i < 6; i++) await advance(0);
+      expect(host.querySelector("[data-notice]")).toBeNull();
+      expect(text(host)).not.toContain("PC に接続できません");
+      unmountAll();
+      return watch.mock.lastCall;
+    };
+    // 状態を送らない版の会話には、上の 1 行が出ない
+    expect(await watchedBy({})).toEqual([MACHINE, false]);
+    expect(await watchedBy({ state: { kind: "working", at: "2026-01-02T00:00:00.000Z" } })).toEqual([MACHINE, true]);
   });
 
   it("登録を解除した後（404）は見つからない表示になり、読み出しを止める", async () => {

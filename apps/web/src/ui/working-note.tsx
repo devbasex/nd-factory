@@ -5,8 +5,8 @@ import { useI18n } from "../i18n/context.ts";
 // 読み上げには一文の変化だけを伝え、毎秒変わる経過時間と段の数は伝えない。動きを減らす設定では回転を止める（ui.css）
 
 export type WorkingNoteProps = {
-  /** 今していることの一文 */
-  label: string;
+  /** 今していることの一文。ほかの所で出していれば省く */
+  label?: string;
   /** 済んだ段と全体の段。分からなければ省くか null（割合を作らずに回るインジケーターを出す） */
   steps?: { readonly step: number; readonly total: number } | null;
   /** 始めた時刻（ISO 8601）。あれば経過時間を出す */
@@ -34,7 +34,7 @@ export function WorkingNote({ label, steps = null, since = null }: WorkingNotePr
   return (
     <div className="nd-working" data-part="working" data-indicator={steps === null ? "spinner" : "bar"}>
       {steps === null ? <span className="nd-spinner" aria-hidden="true" /> : <progress max={steps.total} value={Math.min(steps.step, steps.total)} aria-label={count ?? ""} />}
-      <p role="status">{label}</p>
+      {label === undefined ? null : <p role="status">{label}</p>}
       {count === null && elapsed === null ? null : (
         <p className="nd-note" data-part="working-detail">
           {count}

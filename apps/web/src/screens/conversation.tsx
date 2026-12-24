@@ -4,6 +4,7 @@ import { onTouched } from "../sw/kept-scroll.ts";
 import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
 import { Button } from "../ui/button.tsx";
 import { PANEL_BODY } from "../ui/panel-body.ts";
+import { keepClearOfToasts } from "../ui/toast-place.ts";
 
 // 会話の流れの入れ物。R17 が使う
 
@@ -377,6 +378,7 @@ function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<b
 export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, layoutKey = null, children, dock }: ConversationFlowProps) {
   const flowRef = useRef<HTMLOListElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (dockRef.current === null ? undefined : keepClearOfToasts(dockRef.current)), []);
   const run = useFrames();
   const hold = useMemo(() => holdWith(run), [run]);
   const keys = useMemo(() => items.map((item) => item.key), [items]);
