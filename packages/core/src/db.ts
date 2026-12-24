@@ -129,7 +129,7 @@ function transactItemOf(item: TransactItem, names: TableNames): TransactWriteIte
     }
     case "update": {
       if (item.update === undefined) throw new TypeError("update の書き込みに更新が無い");
-      return { Update: { TableName, Key, ...(expressionsOf(item.condition, item.update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string }) } };
+      return { Update: { TableName, Key, ...expressionsOf(item.condition, item.update) } };
     }
     case "delete":
       return { Delete: { TableName, Key, ...expressionsOf(item.condition) } };
@@ -239,7 +239,7 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async update(table, key, update, condition) {
       // 記録の表は追記だけ（I9）
       if (table === "audit") throw new AuditAppendOnlyError("記録の表の行を書き換えない（追記だけ）");
-      const expressions = expressionsOf(condition, update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string };
+      const expressions = expressionsOf(condition, update);
       try {
         await client.send(markConversion(new UpdateCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ...expressions })));
         return true;

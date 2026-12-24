@@ -192,6 +192,23 @@ test.describe("会話の横に並べる幅", () => {
     expectNothingInUrls(page, []);
   });
 
+  test("エディターは、サブペイン（右に上から下まで）に開き、「⋯」でメインペインへ動かしても書きかけを失わない", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { world } = await open(page);
+    await openList(page);
+    const pane = (kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
+    const [side, sub] = [(await pane("session").boundingBox())!, (await pane("editor").boundingBox())!];
+    expect([sub.y, sub.height]).toEqual([side.y, side.height]);
+    expect(Math.round(sub.x + sub.width)).toBe(1440);
+    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    await typeAtEnd(page, "// 書きかけ");
+    await pane("editor").locator(".nd-layout-menu > .nd-menu-button").click();
+    await pane("editor").locator('[data-control="move-to-main"]').click();
+    await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    await expect(code(page)).toContainText("// 書きかけ");
+    expect(opens(world)).toBe(1);
+  });
+
   test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない。セッションの一覧を読み直しても、中継へつなぎ直さない", async ({ page }) => {
     await page.clock.install();
     const { world, files } = await open(page);

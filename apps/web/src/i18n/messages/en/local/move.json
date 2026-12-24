@@ -1,0 +1,38 @@
+{
+  "local": {
+    "move": {
+      "pick": "Resume on",
+      "source": "{{name}} (original PC)",
+      "ready": "Available",
+      "copied": "You can also resume on another PC ({{names}}). The copy is kept until {{until}}",
+      "carries": "The conversation, uncommitted changes, and unfinished runs carry over. Dependencies are reinstalled.",
+      "omitted": "Items that will not carry over: {{count}}",
+      "sent": "Resuming on another PC was requested",
+      "cancelled": "Resuming on another PC was cancelled. You can resume on the original PC",
+      "moving": "Resuming on {{name}}",
+      "stage": {
+        "receive": "Receiving the copy",
+        "restore": "Restoring the workspace",
+        "wake": "Waking the conversation"
+      },
+      "cancel": "Cancel",
+      "failed": "Could not resume on {{name}}",
+      "kept": "Your work on the original PC is untouched",
+      "retry": "Try again",
+      "resumeSource": "Resume on the original PC",
+      "moved": "This session has moved to {{name}}",
+      "open": "Open it there",
+      "block": {
+        "moveUnsupported": "The nd runtime is too old to receive sessions from another PC",
+        "sessionsFull": "The limit of 64 sessions has been reached",
+        "carryMissing": "There is no copy for resuming yet, or it has expired",
+        "carryNotForMachine": "Cannot open the copy (for example, a PC added after the session stopped)"
+      },
+      "fix": {
+        "auth": "Sign in on {{name}}",
+        "update": "Update the nd runtime on {{name}}",
+        "team": "Set the teams {{name}} is used for"
+      }
+    }
+  }
+}

@@ -182,6 +182,52 @@ describe("移す先を選んだ再開の照らし", () => {
   });
 });
 
+describe("一覧に出す、別の PC で再開できるコピー", () => {
+  const listed = async (at: At, who = OWNER) => (await at.call(human(who), "session_containers.list", {}, false)) as unknown as { items: { machine_id: string; carry?: unknown }[] };
+  const carryIn = async (at: At) => (await listed(at)).items.find((row) => row.machine_id === MCH)?.carry;
+
+  it("期限・宛先・外した数を返し、期限のちょうどの時刻からと、前の停止のコピーは返さない", async () => {
+    const at = setup();
+    expect(await carryIn(at)).toBeUndefined();
+    const created = await uploaded(at);
+    expect(await carryIn(at)).toEqual({ expires_at: at.iso(Date.parse(created) + SESSION_CARRY_KEEP_MS), recipients: [MCH2], omitted: 2 });
+    at.now.ms += SESSION_CARRY_KEEP_MS - 1;
+    expect(await carryIn(at)).toBeDefined();
+    at.now.ms += 1;
+    expect(await carryIn(at)).toBeUndefined();
+
+    const again = setup();
+    await uploaded(again);
+    again.session({ state: "stopped", generation: 5 });
+    expect(await carryIn(again)).toBeUndefined();
+  });
+
+  it("フィーチャートグルを Off にした後は、残っているコピーも返さない", async () => {
+    const at = setup();
+    await uploaded(at);
+    at.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 2, incarnation: INC, name: "session_move", on: false, updated_at: at.iso() }));
+    expect(at.carryOf()).toBeDefined();
+    expect(await carryIn(at)).toBeUndefined();
+  });
+
+  it("ほかの人には、セッションもコピーも返さない", async () => {
+    const at = setup();
+    await uploaded(at);
+    expect((await listed(at, MEMBER)).items).toEqual([]);
+  });
+
+  it("移す準備の間は移す先を、移した後は移った先と元の PC を返す", async () => {
+    const at = setup();
+    await uploaded(at);
+    await at.move();
+    expect((await listed(at)).items).toEqual(expect.arrayContaining([expect.objectContaining({ machine_id: MCH, state: "stopped", moving_to: MCH2 }), expect.objectContaining({ machine_id: MCH2, state: "resuming", moved_from: MCH })]));
+    expect(await at.claim()).toBe("granted");
+    const source = (await listed(at)).items.find((row) => row.machine_id === MCH);
+    expect(source).toMatchObject({ state: "moved", moved_to: MCH2 });
+    expect(source).not.toHaveProperty("moving_to");
+  });
+});
+
 describe("移す先の PC が受け取る", () => {
   it("最初の分は起こす前から、後の分は届いてから受け取れる。移した後も、元の PC は後の分を置ける", async () => {
     const at = setup();

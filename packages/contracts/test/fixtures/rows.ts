@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
 import { auditKey, auditRow } from "../../src/rows/audit.ts";
 import { answeredDigestKey, answeredDigestRow, answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow, openApprovalKey, openApprovalRow } from "../../src/rows/decisions.ts";
+import { browserConnectionKey, browserConnectionRow } from "../../src/rows/local/browser-connections.ts";
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
@@ -505,6 +506,30 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       session_id: id("ses", 1),
       queue: { status_version: "1", state: "running", concurrency: 5, running: 1, items: [], runs: [] },
       received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  browser_connection: {
+    schema: browserConnectionRow,
+    keyOf: browserConnectionKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      connection_id: id("bcn", 1),
+      session_id: id("ses", 1),
+      team_id: id("team", 1),
+      user_id: USR,
+      purpose: "表示を確かめる",
+      origins: ["https://staging.example.com"],
+      state: "open",
+      challenge: "a".repeat(43),
+      link: { editor_id: id("edt", 1), local_browser_id: id("lbr", 1), cognito_sub: "sub-1", login_session_id: "session-1", runtime_ticket: "pending", opened_at: AT, linked_at: AT },
+      end_reason: null,
+      created_at: AT,
+      updated_at: AT,
       expire_at: 1_900_000_000,
     },
   },

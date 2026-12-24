@@ -62,7 +62,7 @@ const boxOf = async (page: Page, selector: string) => (await page.locator(select
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 for (const width of [1024, 1280]) {
-  test(`${width} px で、会話の共有文書の URL を押すと、会話が見えたまま、右の文書のパネルで開く。入力欄へ戻ると URL は会話に戻り、文書は開いたまま`, async ({ page, baseURL }) => {
+  test(`${width} px で、会話の共有文書の URL を押すと、会話が見えたまま、右のサブペインで開く。入力欄へ戻ると URL は会話に戻り、文書は開いたまま`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 800 });
     await serveLocal(page, worldOf(baseURL));
     await signIn(page, `${urlOf()}?panel=queue`);
@@ -128,7 +128,7 @@ test("文書を省いた R22 の URL は最初の文書を開き、一覧のタ�
   await expect(tabs(page)).toHaveCount(1);
 });
 
-test("一覧から選んだ 2 つの文書をタブで並べ、右に分けて同時に読める。読んでいた位置は、タブを移っても残る", async ({ page, baseURL }) => {
+test("一覧から選んだ 2 つの文書をタブで並べ、片方をメインペインへ動かして同時に読める。読んでいた位置は、タブを移っても残る", async ({ page, baseURL }) => {
   await serveLocal(page, worldOf(baseURL));
   await signIn(page, DESIGN);
   await expect(shownBody(page)).toContainText("設計の題");
@@ -143,11 +143,11 @@ test("一覧から選んだ 2 つの文書をタブで並べ、右に分けて�
   await expect(page).toHaveURL(new RegExp(`${DESIGN.replace("?", "\\?")}$`));
   await expect(shownBody(page)).toContainText("設計の題");
   await expect.poll(scrolled).toBe(500);
-  // 同じ組の「⋯」の「右に分ける」で、2 つを並べる
+  // 「⋯」の「メインペインへ移す」で、2 つを並べる
   const group = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="documents"])');
   await group.locator(".nd-layout-menu > .nd-menu-button").click();
-  await group.locator('[data-control="split-right"]').click();
-  // 分けた後も、一覧のある組では残った文書を選べる
+  await group.locator('[data-control="move-to-main"]').click();
+  // 動かした後も、一覧のあるペインでは残った文書を選べる
   await tabOf(page, "計画").click();
   await expect(shownBody(page)).toHaveCount(2);
   await expect(shownBody(page).filter({ hasText: "設計の題" })).toBeVisible();

@@ -45,7 +45,7 @@ export type ScheduledDeps = {
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
   readonly closeApprovals: (machineId: string) => Promise<void>;
-  // 手元の会話のモジュールの closeEditors。登録を解除したマシンのセッションのエディターを閉じ、中継の接続を切る
+  // 手元の会話のモジュールの closeLinks。登録を解除したマシンのセッションのエディターと手元の Chrome への接続を切る
   readonly closeEditors: (machineId: string) => Promise<void>;
   // 手元の会話のモジュールの removeMachineCarries。登録を解除したマシンが作った再開用のコピーを、置き場から消す
   readonly removeCarries: (machineId: string) => Promise<void>;

@@ -115,6 +115,10 @@
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
   "session_editors.extend": "session_editors.extend.json",
+  "browser_connections.list": "browser_connections.list.json",
+  "browser_connections.open": "browser_connections.open.json",
+  "browser_connections.extend": "browser_connections.extend.json",
+  "browser_connections.close": "browser_connections.close.json",
   "github_requests.list": "github_requests.list.json",
   "github_requests.answer": "github_requests.answer.json",
   "github_requests.dismiss": "github_requests.dismiss.json",
@@ -208,6 +212,7 @@
   "machine.run_talk_messages.create": null,
   "machine.github_requests.update": null,
   "machine.session_messages.create": null,
+  "machine.browser_connections.create": null,
   "machine.settings_backups.get": null,
   "machine.settings_backups.update": null,
   "machine.organizer_wipes.create": null

@@ -17,7 +17,7 @@ export type PanelDock = {
   reset: () => void;
   // その会話か、つながる会話のチャットのタブが開いていれば、そのタブへ移って真を返す（URL は置き換える）。開いていなければ偽
   focusSession: (ids: SessionIds) => boolean;
-  // サイドバーが最大化した組の後ろに隠れていれば、見せて真を返す
+  // サイドバーが最大化したペインの後ろに隠れていれば、見せて真を返す
   revealSide: () => boolean;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
@@ -58,17 +58,16 @@ export function createPanelDock(): PanelDock & { state: DockState } {
 /** パネルの配置を描いている間の口。描いていない幅では null */
 export const PanelDockContext = createContext<PanelDock | null>(null);
 
-/** サイドバーの中身を出す。最大化した組の後ろに隠れていれば見せる。もう出していても畳まない */
+/** サイドバーの中身を出す。最大化したペインの後ろに隠れていれば見せる。もう出していても畳まない */
 export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: Pick<SidePane, "show">, kind: SideKindId): void {
   dock?.revealSide();
   side.show(kind);
 }
 
-/** 会話の横のパネルを配置から外す。1 つだけの組なら、組を見えなくして場所と大きさを残す */
+/** 会話の横のパネルを配置から外す。最後のパネルなら、ペインごと消える */
 export function hidePanel(api: DockviewApi, kind: DockKind): void {
   const panel = api.getPanel(kind);
   if (panel === undefined) return;
   if (panel.group.api.isMaximized()) panel.group.api.exitMaximized();
-  if (panel.group.panels.length === 1) panel.group.api.setVisible(false);
-  else api.removePanel(panel);
+  api.removePanel(panel);
 }

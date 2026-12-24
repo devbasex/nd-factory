@@ -1,5 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
-import { delegationToken, machineToken } from "@nd-factory/contracts/tokens";
+import { DELEGATION_TOKEN_PREFIX, delegationToken, MACHINE_TOKEN_PREFIX, machineToken } from "@nd-factory/contracts/tokens";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import {
   CognitoJwtInvalidClientIdError,
@@ -49,11 +49,11 @@ function splitOpaque(token: string, head: string): OpaqueToken | null {
 }
 
 export function parseDelegationToken(token: string): OpaqueToken | null {
-  return delegationToken.safeParse(token).success ? splitOpaque(token, "ndfd_") : null;
+  return delegationToken.safeParse(token).success ? splitOpaque(token, DELEGATION_TOKEN_PREFIX) : null;
 }
 
 export function parseMachineToken(token: string): OpaqueToken | null {
-  return machineToken.safeParse(token).success ? splitOpaque(token, "ndfm_") : null;
+  return machineToken.safeParse(token).success ? splitOpaque(token, MACHINE_TOKEN_PREFIX) : null;
 }
 
 // SHA-256 の 16 進（64 字）の形

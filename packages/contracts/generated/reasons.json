@@ -3598,6 +3598,138 @@
       }
     ],
 
+    "browser_connections.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
+    "browser_connections.open": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "browser_relay_unavailable",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "local_browser_not_registered",
+        "status": 409
+      },
+      {
+        "code": "browser_challenge_used",
+        "status": 409
+      },
+      {
+        "code": "browser_signature_invalid",
+        "status": 409
+      }
+    ],
+
+    "browser_connections.extend": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "browser_connection_closed",
+        "status": 409
+      }
+    ],
+
+    "browser_connections.close": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "github_requests.list": [
       {
         "code": "item_invalid",
@@ -5947,6 +6079,29 @@
     ],
 
     "machine.session_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.browser_connections.create": [
       {
         "code": "item_invalid",
         "status": 400

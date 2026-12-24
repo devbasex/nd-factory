@@ -72,6 +72,8 @@ export type MessageComposerProps = {
   stopped: boolean;
   // フロントから再開できるセッションか。止まっている間の文は、再開した後に渡る
   resumable: boolean;
+  // 別の PC で再開している途中か、移した後。見出しか欄の上に様子を出しているので、再開の案内を出さない
+  movedAway?: boolean;
   // 同じセッションで動いている別の会話のパス。この会話は終わっているので、再開でなくそこへ案内する。無ければ null
   runningPath?: string | null;
   // 今の時刻と、渡っていない文に出す理由
@@ -114,7 +116,7 @@ const isFromSession = (input: LocalInput): boolean => input.origin === "session_
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -386,7 +388,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
       {line}
       {stopped ? (
         <>
-          {runningPath === null ? (
+          {movedAway ? null : runningPath === null ? (
             <div className="nd-composer-resume" data-part="composer-resume">
               <p className="nd-note">{t("local.message.stopped")}</p>
               {resume}

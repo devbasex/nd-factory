@@ -10,6 +10,8 @@ import {
   type IDockviewPanel,
   type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
+  type PositionResolverArgs,
+  type PositionResolverResult,
 } from "dockview-react";
 import {
   createContext,
@@ -30,25 +32,26 @@ import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
-import { DOCK_KINDS, type DockKind, type HostedKindId, initialLayout, type InitialWidths, isContentKind, isPanelKind, type LayoutForm, minWidthOf, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel, SIDE_KINDS, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
-import { clampWidth, PANEL_WIDTH, SIDE_WIDTH } from "../../ui/side-width.ts";
+import { DOCK_KINDS, type DockKind, type HostedKindId, type InitialWidths, isContentKind, isPaneId, isPanelKind, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelKindId, PANES, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
+import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, type DocumentUrl, documentUrlOf, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { isWide } from "../local/side-panel.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../shared/place.tsx";
-import { addCarried, type CarriedPanels, carriedFrom, dockGroup, focusCarried, focusedDock, holdsSide, isDockKind, selectCarried } from "./carried-panels.ts";
+import { addCarried, type CarriedPanels, carriedFrom, dockGroup, focusCarried, focusedDock, isDockKind, selectCarried } from "./carried-panels.ts";
 import { BY_FOCUS, type DockPanels, isSessionPath } from "./dock-places.ts";
-import { documentTabs, documentUrlOfPanel, hasRoom, showDocument } from "./document-tabs.ts";
-import { keepLayout, keptLayout } from "./kept-layout.ts";
+import { documentTabs, documentUrlOfPanel, showDocument } from "./document-tabs.ts";
+import { keepLayout, keepSizes, keptLayout, keptSizes } from "./kept-layout.ts";
 import { type DockState, hidePanel, type PanelDock } from "./panel-dock.ts";
 import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
+import { dropPosition, fitPanes, moveToPane, openPane, paneAt, type PaneSizes, sizesOf } from "./panes.ts";
 import { SessionTabContext } from "./session-tab.ts";
-import { chatTabs, type CurrentOf, dropPreviews, holdsTalk, isPreview, isSameTalk, mergeTabs, pinTab, removePage, restGroup, showPage, showSession, tabOfTalk, talkGroup } from "./session-tabs.ts";
+import { chatTabs, type CurrentOf, dropPreviews, holdsTalk, isPreview, isSameTalk, keepOnePreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk, talkGroup } from "./session-tabs.ts";
 
 // パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・問い合わせ・エディター・設定を Dockview のパネルに描き、
-// ドラッグ・「⋯」の項目・キーボードで分ける・まとめる・大きさを変える・閉じる・最大化する（「動かし方」）。サイドバーは動かさない。配置は端末に覚える（kept-layout.ts）。
-// 2 列の形（640〜1023 px）では、サイドバーと、ほかのすべてをまとめた 1 つの組だけにし、分ける・別の組へ移す操作を出さない（「幅ごとの形」）。どちらの形で描くかは枠が選ぶ（ui/app-frame.tsx）。
+// ドラッグ・「⋯」の項目・キーボードで別のペインへ動かす・大きさを変える・閉じる・最大化する（「動かし方」）。ペインは増やさず分けない（panes.ts）。サイドバーは動かさない。配置は端末に覚える（kept-layout.ts）。
+// 2 列の形（640〜1023 px）では、サイドバーと、ほかのすべてをまとめた 1 つのペインだけにし、別のペインへ移す操作を出さない（「幅ごとの形」）。どちらの形で描くかは枠が選ぶ（ui/app-frame.tsx）。
 // 会話はセッションごとの、文書は文書ごとのタブで開き、URL はフォーカスのあるパネルの中身を指す（「セッションのタブ」「文書のパネル」「URL と戻る」）
 
 // 色は ui/ui.css の .nd-panels が今のトークンへ当てる。Dockview の持つテーマの色は使わない
@@ -81,12 +84,12 @@ type TabBodies = {
   // list は、リポジトリの節に出すリポジトリと版の URL。gone は、プロジェクトが見つからないか、見る権限が無くなったときに呼ぶ
   documentList: (projectId: string, list: string, owner: boolean, gone: () => void) => ReactNode;
 };
-// talk は、会話の組で見ている会話のパス（PanelLayout の ownerTalk）。URL がページか文書を指す間は null。
+// talk は、会話のペインで見ている会話のパス（PanelLayout の ownerTalk）。URL がページか文書を指す間は null。
 // settings は、設定のパネルにフォーカスがあるか。その間は、帯と読み飛ばしの行き先を設定のパネルが持つ
 const TabBodiesContext = createContext<(TabBodies & { talk: string | null; settings: boolean }) | null>(null);
 
 /**
- * パネルの中に直に描く中身の、見え方と読んでいた位置。見えない間（組で選んでいないタブ）は Dockview が DOM から外し、本文の欄の位置が失われるので、
+ * パネルの中に直に描く中身の、見え方と読んでいた位置。見えない間（ペインで選んでいないタブ）は Dockview が DOM から外し、本文の欄の位置が失われるので、
  * 見えている間に覚え、見えるようになったら戻す（末尾にいたら末尾へ）
  */
 function useShownBody(api: IDockviewPanelProps["api"]) {
@@ -112,8 +115,8 @@ function useShownBody(api: IDockviewPanelProps["api"]) {
 }
 
 /**
- * ほかのタブの中のリンクで URL がこのタブへ移ったら、フォーカスもこのタブの本文へ移す。Dockview はフォーカスが組の外から入ったときだけ組を選び直すので、
- * 元の組に残すと、元の会話をもう一度押しても URL が戻らない
+ * ほかのタブの中のリンクで URL がこのタブへ移ったら、フォーカスもこのタブの本文へ移す。Dockview はフォーカスがペインの外から入ったときだけペインを選び直すので、
+ * 元のペインに残すと、元の会話をもう一度押しても URL が戻らない
  */
 function useFocusOnOpen(owner: boolean, shown: boolean, box: { readonly current: HTMLElement | null }, key: string): void {
   useEffect(() => {
@@ -124,7 +127,7 @@ function useFocusOnOpen(owner: boolean, shown: boolean, box: { readonly current:
 }
 
 /**
- * チャットのタブの中身。会話の部品をパネルの中に直に描く。見えない間（組で選んでいないタブ）は Dockview が DOM から外し、
+ * チャットのタブの中身。会話の部品をパネルの中に直に描く。見えない間（ペインで選んでいないタブ）は Dockview が DOM から外し、
  * 中の読み直しを止める（docs/nd-factory/panel-layout.md の「見えないパネル」）。部品は残すので、書きかけと会話の状態はタブを替えても残る。
  * 中で文字を入れると、プレビューのタブを固定する
  */
@@ -132,7 +135,7 @@ function ChatSlot({ api, containerApi }: IDockviewPanelProps) {
   const tabs = useContext(TabBodiesContext)!;
   const { placed } = useContext(HostsContext)!;
   const ids = sessionOfPanel(api.id)!;
-  // URL と会話の組は、つながる会話のどれで開いても、このタブを指す。中継が会話を切り替えても、開いたときの URL のまま続きを出す
+  // URL と会話のペインは、つながる会話のどれで開いても、このタブを指す。中継が会話を切り替えても、開いたときの URL のまま続きを出す
   const own = (path: string): boolean => {
     const at = idsOfPath(path);
     return at !== null && isSameTalk(at, ids, tabs.currentOf);
@@ -147,7 +150,7 @@ function ChatSlot({ api, containerApi }: IDockviewPanelProps) {
   const place = useMemo((): Place => (typeof here === "string" ? { pathname: here, search: "", state: null, key: "" } : here), [here]);
   const { shown, box, onScroll } = useShownBody(api);
   // 同じ会話の中の移動（進捗や問い合わせのパネルを開くなど）では動かさない。URL がこの会話を指していなければ（ページから問い合わせの一覧を開き、
-  // ページの後ろで隠れていたこのタブが見えるようになったときなど）フォーカスを移さない。移すと会話の組が選ばれ、URL が会話へ戻る
+  // ページの後ろで隠れていたこのタブが見えるようになったときなど）フォーカスを移さない。移すと会話のペインが選ばれ、URL が会話へ戻る
   useFocusOnOpen(owner && pointed, shown, box, api.id);
   useLayoutEffect(() => placed("chat"), []);
   const name = tabs.nameOf(ids);
@@ -223,10 +226,8 @@ function DocumentListSlot({ api, containerApi, params }: IDockviewPanelProps<{ t
   );
 }
 
-/** サイドバーの中身は、サイドバー（side）が描く。中身を別の組へ動かせた前の配置を開き直す間だけパネルになり、すぐに外す（onReady） */
-const NoSlot = () => null;
-
-const COMPONENTS: Record<PanelKindId, FunctionComponent<IDockviewPanelProps>> = { side: Slot, session: NoSlot, approvals: NoSlot, workspace: NoSlot, search: NoSlot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, waiting: Slot, editor: Slot, settings: Slot };
+// サイドバーの中身は、サイドバー（side）が描く
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, waiting: Slot, editor: Slot, settings: Slot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（サイドバーを畳む・横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -279,7 +280,7 @@ function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   );
 }
 
-/** 組を最大化するか、最大化していれば元の大きさに戻す。ほかに見えている組が無ければ何もしない */
+/** ペインを最大化するか、最大化していれば元の大きさに戻す。ほかに見えているペインが無ければ何もしない */
 function toggleMaximized(group: IDockviewPanel["group"]): void {
   if (group.api.isMaximized()) group.api.exitMaximized();
   else if (group.api.location.type === "grid" && group.api.isVisible) group.api.maximize();
@@ -300,10 +301,9 @@ const pinOf = (panel: Pick<IDockviewPanel, "params"> | undefined): string | null
   return typeof pin === "string" ? pin : null;
 };
 
-/** 組の名前。並んだタブの題をつなぐ */
-const groupName = (panels: readonly IDockviewPanel[]) => panels.map(titleOf).join("・");
+const isMovable = ({ api }: Pick<IDockviewPanel, "api">): boolean => isPanelKind(api.component) && PANEL_KINDS[api.component].movable;
 
-/** 組の右上の「⋯」。分ける・移す・最大化する・閉じる・初めの配置に戻すを、キーボードからも選べるようにする */
+/** ペインの右上の「⋯」。別のペインへ移す・最大化する・閉じる・初めの配置に戻すを、キーボードからも選べるようにする */
 function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActionsProps) {
   const { t } = useI18n();
   const close = useContext(CloseContext);
@@ -314,25 +314,26 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
   const others = containerApi.groups.filter((other) => other !== group && other.api.isVisible);
   const maximized = group.api.isMaximized();
   const title = titleOf(activePanel);
-  // サイドバーは動かさず、ほかの組の行き先にもしない。2 列の形では、分ける・別の組へ移す項目を出さない
-  const inSide = kind === "side";
-  const free = form === "desktop" && !inSide;
-  const targets = free ? others.filter((other) => !holdsSide(other)) : [];
+  // 出ていないペインも行き先に出す。2 列の形では、別のペインへ移す項目を出さない
+  const targets = form === "desktop" && isMovable(activePanel) ? MOVE_PANES.filter((pane) => pane !== group.id) : [];
   return (
     <Menu className="nd-layout-menu" label="⋯" name={t("frame.panels.menuOf", { name: title })}>
       {(done) => (
         <>
           <MenuGroup>
-            {free && group.panels.length > 1
-              ? (["right", "bottom"] as const).map((position) => (
-                  <MenuItem key={position} icon="split" onSelect={() => (done(), activePanel.api.moveTo({ group, position }))} data-control={`split-${position}`}>
-                    {t(position === "right" ? "frame.panels.splitRight" : "frame.panels.splitDown")}
-                  </MenuItem>
-                ))
-              : null}
-            {targets.map((other) => (
-              <MenuItem key={other.id} icon="move" onSelect={() => (done(), activePanel.api.moveTo({ group: other, position: "center" }))} data-control="move-to">
-                {t("frame.panels.moveTo", { name: groupName(other.panels) })}
+            {targets.map((pane) => (
+              <MenuItem
+                key={pane}
+                icon="move"
+                onSelect={() => {
+                  done();
+                  moveToPane(containerApi, [activePanel], pane);
+                  // 空いたペインは「⋯」ごと消えるので、キーボードで続けられるよう、動かしたタブへフォーカスを移す
+                  activePanel.group.element.querySelector<HTMLElement>(".dv-tab.dv-active-tab")?.focus();
+                }}
+                data-control={`move-to-${pane}`}
+              >
+                {t("frame.panels.moveTo", { pane: t(PANES[pane].title) })}
               </MenuItem>
             ))}
             {maximized ? (
@@ -346,7 +347,7 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
             ) : null}
             {isPanelKind(kind) && PANEL_KINDS[kind].closable ? (
               <MenuItem icon="close" onSelect={() => (done(), close(activePanel))} data-control="close">
-                {t(inSide ? "frame.side.close" : "frame.panels.close")}
+                {t(kind === "side" ? "frame.side.close" : "frame.panels.close")}
               </MenuItem>
             ) : null}
           </MenuGroup>
@@ -367,25 +368,20 @@ const ResetContext = createContext<() => void>(() => {});
 const SideKindContext = createContext<SideKindId>("session");
 
 /** サイドバーからか、サイドバーへのドラッグか。サイドバーは動かさず、ほかの種類も入れないので、枠を出さず、落としても動かさない */
-function touchesSide(api: DockviewApi, event: DockviewWillDropEvent | DockviewWillShowOverlayLocationEvent): boolean {
-  const side = api.getPanel("side")?.group.id;
-  return side !== undefined && (event.group?.id === side || event.getData()?.groupId === side);
+const touchesSide = (event: DockviewWillDropEvent | DockviewWillShowOverlayLocationEvent): boolean => event.group?.id === "side" || event.getData()?.groupId === "side";
+
+/** ポインターの下のペイン。落とす位置を決める口（dropPositionResolver）は、どのペインの上かを渡さない */
+function paneUnder(api: DockviewApi, { clientX: x, clientY: y }: { clientX: number; clientY: number }): string | undefined {
+  return api.groups.find((group) => {
+    const box = group.element.getBoundingClientRect();
+    return group.api.isVisible && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  })?.id;
 }
 
-/** 前の配置で別の組へ動かしていたサイドバーの中身を、そのタブだけ外す。中身はサイドバーに出る */
-function dropMovedSide(api: DockviewApi): void {
-  const moved = SIDE_KINDS.flatMap((kind) => api.getPanel(kind) ?? []);
-  if (moved.length === 0) return;
-  // 組が空いて無くなると、Dockview は残りの組を同じ幅に割り直す。サイドバーと横のパネルの幅を戻し、空いた幅を会話の側に渡す
-  const kept = [api.getPanel("side")?.group, dockGroup(api)].flatMap((group) => (group?.api.isVisible === true ? [{ group, width: group.width }] : []));
-  for (const panel of moved) api.removePanel(panel);
-  for (const { group, width } of kept) group.api.setSize({ width });
-}
-
-// 配置の形。2 列の形では、分ける・別の組へ移す項目を出さない
+// 配置の形。2 列の形では、別のペインへ移す項目を出さない
 const FormContext = createContext<LayoutForm>("desktop");
 
-/** 同じ組のタブの列へのドロップか。2 列の形では、タブの順を変えるこのドロップだけを受ける */
+/** 同じペインのタブの列へのドロップか。2 列の形では、タブの順を変えるこのドロップだけを受ける */
 const isReorder = (event: DockviewWillShowOverlayLocationEvent): boolean =>
   (event.kind === "tab" || event.kind === "header_space") && event.group !== undefined && event.getData()?.groupId === event.group.id;
 
@@ -415,7 +411,7 @@ function decorateSashes(root: HTMLElement, label: string): void {
         event.preventDefault();
         dragSash(sash, delta, across);
       });
-      // ダブルクリックで、両隣の組を半分ずつにする
+      // ダブルクリックで、両隣のペインを半分ずつにする
       sash.addEventListener("dblclick", () => {
         const views = container.querySelector(":scope > .dv-view-container")?.children;
         const at = [...sash.parentElement!.children].indexOf(sash);
@@ -463,7 +459,7 @@ export type PanelLayoutProps = {
   onCloseSide: () => void;
   // 進捗・問い合わせ・エディターのパネルが出している場所
   panels: DockPanels;
-  // 会話の組に出す会話。最後にフォーカスのあった会話で、まだ無ければ null
+  // 会話のペインに出す会話。最後にフォーカスのあった会話で、まだ無ければ null
   session: SessionIds | null;
   // 見ている文書か文書の一覧（R22）。ほかのルートでは null。設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   documentUrl: DocumentUrl | null;
@@ -473,9 +469,9 @@ export type PanelLayoutProps = {
   pageTitle: string;
   // チャットのタブと文書のパネルの中身と、チャットのタブの題にするセッションの名前（一覧にまだ無ければ null）
   bodies: TabBodies;
-  // サイドバーの組の幅を境目で変えたときに呼ぶ。閉じて開き直したときと、初めの配置に戻したときに同じ幅で出す
+  // サイドバーのペインの幅を境目で変えたときに呼ぶ。閉じて開き直したときと、初めの配置に戻したときに同じ幅で出す
   onSideWidth: (width: number) => void;
-  // 設定のパネルを開いているか。開いている間は会話の組のタブに置き、閉じている間は配置から外す
+  // 設定のパネルを開いているか。開いている間は会話のペインのタブに置き、閉じている間は配置から外す
   settingsOpen: boolean;
   // 今の URL が指すパネル。talk は設定のほかのパネル。変わったら、そのパネルのタブを選ぶ
   focus: "talk" | "settings";
@@ -483,15 +479,11 @@ export type PanelLayoutProps = {
   onFocus: (target: "page" | "settings") => void;
   // 人が設定のタブを閉じた。next は、その後に見るタブ
   onCloseSettings: (next: TalkTarget) => void;
-  // 設定のパネルが見えているか（組で選んでいるタブか）が変わった
+  // 設定のパネルが見えているか（ペインで選んでいるタブか）が変わった
   onSettingsShown: (shown: boolean) => void;
   // 中身の描き先をパネルへ付けた後に、付けるたびに 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
   onPlaced: (kind: PanelKindId) => void;
 };
-
-/** 会話の組の、フォーカスのあるパネル。会話の横のパネルをその右に足す */
-const talkPanel = (api: DockviewApi): IDockviewPanel | undefined =>
-  [api.activePanel, ...chatTabs(api), api.getPanel("page")].find((panel) => panel?.api.component === "chat" || panel?.api.component === "page");
 
 const idsOfPath = (pathname: string): SessionIds | null => {
   const params = matchPath(routePath("R17"), pathname)?.params;
@@ -538,7 +530,10 @@ export function PanelLayout({
     latest.current.onSettingsShown(shown);
   };
   const placed = (kind: PanelKindId) => latest.current.onPlaced(kind);
-  // 最後に会話にフォーカスのあった組。新しいチャットのタブとページをそこへ足す
+  // 人が決めたペインの大きさ。消えているペインを同じ大きさで戻すのに使う
+  const sizes = useRef<PaneSizes | null>(null);
+  sizes.current ??= keptSizes(storage);
+  // 最後に会話にフォーカスのあったペイン。新しいチャットのタブとページをそこへ足す
   const lastTalk = useRef<IDockviewPanel["group"] | null>(null);
   // 配置を URL に合わせて変えている間は真。その間のフォーカスの移動では URL を変えない。覚えた配置を開き直してから初めて URL に合わせるまでも真
   const quiet = useRef(true);
@@ -569,21 +564,19 @@ export function PanelLayout({
       if (panel.title !== title) panel.api.setTitle(title);
     }
   };
-  // 設定のパネルを、開閉に合わせて出し入れする。足すときは会話の組のタブに、会話の組が無ければ文書のパネルのタブにする（panel-layout.md の「設定のパネル」）
+  // 設定のパネルを、開閉に合わせて出し入れする。足すときは会話のペインのタブに、会話のペインが無ければ文書のパネルのタブに、それも無ければメインペインにする（panel-layout.md の「設定のパネル」）
   const syncSettings = (api: DockviewApi) => {
     const panel = api.getPanel("settings");
     if (!latest.current.settingsOpen) {
       if (panel !== undefined) api.removePanel(panel);
       return;
     }
-    const group = talkGroup(api, lastTalk.current, form) ?? documentTabs(api)[0]?.group ?? api.getPanel("documents")?.group;
     const shown =
       panel ??
       api.addPanel({
         id: "settings",
         component: "settings",
-        minimumWidth: minWidthOf("settings", form),
-        ...(group === undefined ? {} : { position: { referenceGroup: group } }),
+        position: { referenceGroup: talkGroup(api, lastTalk.current) ?? documentTabs(api)[0]?.group ?? api.getPanel("documents")?.group ?? openPane(api, "main", form) },
         title: latest.current.t(PANEL_KINDS.settings.title),
         inactive: true,
       });
@@ -591,31 +584,25 @@ export function PanelLayout({
     const content = shown.view.content.element;
     if (!content.contains(hosts.settings)) content.append(hosts.settings);
   };
-  // 会話の組に、最後にフォーカスのあった会話のチャットのタブか、URL が指すほかのルートのページのタブを開く。URL が文書を指していれば、文書のパネルに開く。
-  // URL が横のパネルを指していれば、会話は組の中で見せるだけにする。URL が設定を指す間は、会話の組と文書のパネルのタブをそのまま残し、どちらにもタブが無ければ、案内を出すページを置く
+  // 会話のペインに、最後にフォーカスのあった会話のチャットのタブか、URL が指すほかのルートのページのタブを開く。URL が文書を指していれば、文書のパネルに開く。
+  // URL が横のパネルを指していれば、会話はペインの中で見せるだけにする。URL が設定を指す間は、会話のペインと文書のパネルのタブをそのまま残し、どちらにもタブが無ければ、案内を出すページを置く
   const showTalk = (api: DockviewApi) => {
     const { session: ids, documentUrl: url, page: onPage, pageTitle: title, panels: shown, focus: target, t: text } = latest.current;
-    const alone = talkPanel(api) === undefined;
     if (target === "settings") {
       if (!api.panels.some(({ api: { component } }) => isContentKind(component) && !isDockKind(component))) showPage(api, lastTalk.current, title, form);
     } else if (onPage) showPage(api, lastTalk.current, title, form);
     else if (url !== null) {
-      showDocument(api, url, talkPanel(api), { list: text(PANEL_KINDS.documents.title), document: text(PANEL_KINDS.document.title) }, form);
+      showDocument(api, url, { list: text(PANEL_KINDS.documents.title), document: text(PANEL_KINDS.document.title) }, form);
       removePage(api);
     } else if (ids === null) removePage(api);
     else showSession(api, ids, lastTalk.current, latest.current.nameOf(ids) ?? latest.current.t(PANEL_KINDS.chat.title), shown.places.url === null, form, latest.current.currentOf, latest.current.linksKnown);
-    // 会話の組が無い所（問い合わせだけを開いていた）へ足したら、サイドバーと横のパネルを覚えた幅に戻し、残りを会話にする
-    if (alone && talkPanel(api) !== undefined) {
-      api.getPanel("side")?.group.api.setSize({ width: latest.current.widths.session });
-      dockGroup(api)?.api.setSize({ width: dockWidth(api) });
-    }
   };
   // 今の URL が、この文書のタブ（文書の一覧なら一覧）を指しているか
   const isDocumentOwner = (panel: IDockviewPanel): boolean => {
     const url = latest.current.documentUrl;
     return latest.current.focus !== "settings" && url !== null && (url.id ?? "documents") === panel.id;
   };
-  // チャットのタブが指す会話のパス。会話の組で見ている会話なら開いたときのまま、ほかは今の会話
+  // チャットのタブが指す会話のパス。会話のペインで見ている会話なら開いたときのまま、ほかは今の会話
   const pathOf = (panel: IDockviewPanel): string => {
     const { panels: shown, currentOf: current } = latest.current;
     const ids = sessionOfPanel(panel.id)!;
@@ -668,7 +655,7 @@ export function PanelLayout({
       if (ids !== null && tabOfTalk(api, ids, latest.current.currentOf) === undefined) leave(path!, nextTalk(api));
     }
   };
-  // 設定を見ている間に、会話の組と文書のパネルの最後のタブを閉じたら、案内のページを置き、設定のタブを選んだままにする
+  // 設定を見ている間に、会話のペインと文書のパネルの最後のタブを閉じたら、案内のページを置き、設定のタブを選んだままにする
   const keepTalk = (api: DockviewApi) => {
     if (latest.current.focus !== "settings") return;
     quietly(() => {
@@ -723,48 +710,23 @@ export function PanelLayout({
     } else if (kind === "side") onCloseSide();
     else if (isDockKind(kind)) panels.close(kind);
   };
-  const panelOptions = (id: "side" | "page") => initialLayout(latest.current.widths, form).find((panel) => panel.id === id)!;
-  // サイドバーを、開閉に合わせて出し入れする。足すときは左端に、覚えた幅で足す
+  // サイドバーを、開閉に合わせて出し入れする
   const syncSide = (api: DockviewApi) => {
     const panel = api.getPanel("side");
     if (latest.current.sideOpen && panel === undefined) {
-      api.addPanel({ ...panelOptions("side"), position: { direction: "left" }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
+      api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", form) }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
     } else if (!latest.current.sideOpen && panel !== undefined) api.removePanel(panel);
   };
-  // 会話の横のパネルの幅。覚えた幅が入らなければ、サイドバーの幅を保ち、会話と文書の下限を残した幅まで（横のパネルの下限より狭くはしない）縮める
-  const dockWidth = (api: DockviewApi) => {
-    const wanted = latest.current.widths.dock;
-    if (api.width <= 0) return wanted;
-    const side = api.getPanel("side")?.group;
-    const left = side !== undefined && side.api.isVisible ? side.width : 0;
-    const documents = api.getPanel("documents")?.group ?? documentTabs(api)[0]?.group;
-    const right = documents !== undefined && documents.api.isVisible ? documents.minimumWidth : 0;
-    return clampWidth({ min: PANEL_WIDTH.min, max: Math.floor(api.width - left - right - PANEL_KINDS.chat.minWidth) }, wanted);
-  };
-  // 横のパネルを足す。横のパネルの組があればそのタブに、無ければ会話の右に、会話も無ければ会話の場所に足す。
-  // 会話と文書を並べていて横のパネルの場所が無ければ、文書のある組のタブにする。2 列の形では、サイドバーのほかの組のタブにする
-  const addDock = (api: DockviewApi, kind: DockKind): IDockviewPanel => {
-    const group = form === "tablet" ? restGroup(api) : (dockGroup(api) ?? null);
-    // 会話の組にタブが無くても、設定のパネルがその場所にあれば、その右に足す
-    const talk = talkPanel(api) ?? api.getPanel("settings");
-    const options = { id: kind, component: kind, minimumWidth: minWidthOf(kind, form), title: latest.current.t(PANEL_KINDS[kind].title), inactive: true };
-    if (group !== null) return api.addPanel({ ...options, position: { referenceGroup: group } });
-    const documents = documentTabs(api)[0]?.group ?? api.getPanel("documents")?.group;
-    if (documents !== undefined && documents !== talk?.group && !hasRoom(api, PANEL_KINDS[kind].minWidth)) return api.addPanel({ ...options, position: { referenceGroup: documents } });
-    if (talk !== undefined) return api.addPanel({ ...options, initialWidth: dockWidth(api), position: { referenceGroup: talk.group, direction: "right" } });
-    const side = api.getPanel("side");
-    if (side === undefined) return api.addPanel(options);
-    const panel = api.addPanel({ ...options, position: { referencePanel: side, direction: "right" } });
-    side.group.api.setSize({ width: latest.current.widths.session });
-    return panel;
-  };
+  // 横のパネルを足す。横のパネルだけのペインがあればそのタブに、無ければサブペインに足す
+  const addDock = (api: DockviewApi, kind: DockKind): IDockviewPanel =>
+    api.addPanel({ id: kind, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), inactive: true, position: { referenceGroup: dockGroup(api) ?? openPane(api, "sub", form) } });
   // 横のパネルを、開いている場所に合わせて出し入れする
   const showDocks = (api: DockviewApi) => {
     const { places } = latest.current.panels;
     for (const kind of DOCK_KINDS) {
       if (places[kind] === null) continue;
       const panel = api.getPanel(kind) ?? addDock(api, kind);
-      if (!panel.group.api.isVisible) panel.group.api.setVisible(true);
+      if (!panel.group.api.isVisible) api.exitMaximizedGroup();
       // 中身が開いた直後にフォーカスを移せるよう、描き先をすぐにパネルへ付ける（Slot も同じ所へ付け直す）
       // 既にパネルの中（Slot の位置）にあれば動かさない。動かすと Slot の位置の外へ出て、Slot の箱の下にずれる
       const content = panel.view.content.element;
@@ -779,16 +741,6 @@ export function PanelLayout({
     const pinnedTab = pinnedIds === null ? undefined : tabOfTalk(api, pinnedIds, latest.current.currentOf);
     if (pinnedTab !== undefined) pinTab(pinnedTab);
   };
-  // 会話と文書を並べた所で、横のパネルが下限の幅で並ばない（窓の外へはみ出す）ときは、文書のある組のタブにする
-  const fitDocks = (api: DockviewApi) => {
-    const documents = documentTabs(api)[0]?.group ?? api.getPanel("documents")?.group;
-    if (documents === undefined || documents === talkPanel(api)?.group || !documents.api.isVisible) return;
-    for (const kind of DOCK_KINDS) {
-      const panel = api.getPanel(kind);
-      if (panel === undefined || panel.group === documents || !panel.group.api.isVisible || hasRoom(api, 0)) continue;
-      panel.api.moveTo({ group: documents, position: "center", skipSetActive: true });
-    }
-  };
   // 配置を、URL と横のパネルの場所に合わせる。opened は、URL か会話が替わった（中身を開いた）か
   const widened = useRef(false);
   const sync = (api: DockviewApi, opened: boolean) =>
@@ -797,11 +749,12 @@ export function PanelLayout({
       if (opened) showTalk(api);
       syncSettings(api);
       showDocks(api);
-      fitDocks(api);
       if (opened && url !== null) api.getPanel(url)?.api.setActive();
       const settings = api.getPanel("settings");
       if (opened && latest.current.focus === "settings" && settings !== undefined && !settings.api.isActive) settings.api.setActive();
-      // エディターを広げた形（&wide=1）は、エディターの組を最大化する
+      // 開いた中身を、最大化したほかのペインの後ろに隠さない
+      if (opened && api.activeGroup?.api.isVisible === false) api.exitMaximizedGroup();
+      // エディターを広げた形（&wide=1）は、エディターのペインを最大化する
       const wide = editor !== null && isWide(editor.search);
       const group = api.getPanel("editor")?.group;
       if (group !== undefined && wide !== widened.current && wide !== group.api.isMaximized()) {
@@ -811,13 +764,14 @@ export function PanelLayout({
       widened.current = wide;
       settle(api);
     });
-  // 初めの配置の土台（サイドバーと、空のページ）を置く。開いていたチャットのタブは閉じず、真ん中の組に並べる
+  // 初めの配置の土台（サイドバーと、空のページ）を置く。開いていたチャットのタブは閉じず、メインペインに並べる
   const place = (api: DockviewApi) => {
     const open = chatTabs(api).map((panel) => ({ id: panel.id, title: titleNow(panel), params: panel.params ?? {} }));
     api.clear();
     lastTalk.current = null;
-    api.addPanel({ ...panelOptions("page"), title: latest.current.pageTitle });
-    for (const tab of open) api.addPanel({ ...tab, component: "chat", minimumWidth: minWidthOf("chat", form), position: { referencePanel: "page" }, inactive: true });
+    const position = { referenceGroup: openPane(api, "main", form) };
+    api.addPanel({ id: "page", component: "page", position, title: latest.current.pageTitle });
+    for (const tab of open) api.addPanel({ ...tab, component: "chat", position, inactive: true });
     syncSide(api);
     api.getPanel("page")?.api.setActive();
   };
@@ -826,26 +780,44 @@ export function PanelLayout({
   dock.state.layout = (api) =>
     quietly(() => {
       const hadPage = api.getPanel("page") !== undefined;
+      sizes.current = {};
       place(api);
       // 設定を見ている間は、showTalk がページを外さない。前に無かったページは、並べる目印にしただけなので外す
       if (latest.current.focus === "settings" && !hadPage && chatTabs(api).length > 0) removePage(api);
       sync(api, true);
     });
 
+  // 出ていないペインの側の端へ落とすとそのペインを出し、ほかはどこへ落としてもそのペインのタブにする
+  const [dropResolver] = useState(() => ({
+    resolve: (args: PositionResolverArgs): PositionResolverResult => {
+      const { api } = dock.state;
+      const pane = api === null || form === "tablet" ? undefined : paneUnder(api, args.event);
+      return { position: api === null || pane === undefined || !isPaneId(pane) ? "center" : dropPosition(api, pane, args) };
+    },
+  }));
+
   const [ready, setReady] = useState(false);
   // 前に描いた形が違えば、そこで開いていたパネルを引き継ぐ。初めて URL に合わせるまで持つ
   const carried = useRef<CarriedPanels | null>(null);
   const onReady = ({ api }: DockviewReadyEvent) => {
+    // ペインが増えたか減ったら、残りのペインを覚えた大きさへ戻す。覚えた配置を開き直したとき（load）は、その大きさのまま使う
+    let panes = "";
+    api.onDidMutateLayout(({ kind }) => {
+      const before = panes;
+      panes = api.groups.map(({ id }) => id).sort().join(" ");
+      if (kind === "load" || panes === before) return;
+      const { widths: initial } = latest.current;
+      fitPanes(api, { side: initial.session, sub: sizes.current!.sub ?? initial.dock, terminal: sizes.current!.terminal });
+      sashMoved.current = false;
+    });
     carried.current = dock.state.carried?.form === form ? null : dock.state.carried;
     dock.state.carried = null;
     const kept = keptLayout(storage, form);
     let restored = false;
     if (kept !== null) {
       try {
-        quietly(() => {
-          api.fromJSON(kept);
-          dropMovedSide(api);
-        });
+        quietly(() => api.fromJSON(kept));
+        for (const group of api.groups) if (isPaneId(group.id)) group.api.setConstraints(paneLimits(group.id, form));
         restored = api.panels.some((panel) => panel.api.component !== "side");
       } catch {
         restored = false;
@@ -856,6 +828,7 @@ export function PanelLayout({
       else place(api);
       const { page: onPage, focus: target } = latest.current;
       if (carried.current !== null) addCarried(api, form, carried.current, { restored, places: panels.places, keepsPage: onPage || target === "settings" });
+      keepOnePreview(api);
       retitle(api);
       if (!restored && carried.current === null) return;
       const shown = (kind: DockKind) => api.getPanel(kind)?.group.api.isVisible === true;
@@ -870,17 +843,30 @@ export function PanelLayout({
       followFocus(panel);
     });
     // サイドバーは、題もタブの列もドラッグできない
-    const holdSide = (group: IDockviewPanel["group"], event: Event) => {
-      if (holdsSide(group)) event.preventDefault();
-    };
-    api.onWillDragPanel(({ panel, nativeEvent }) => holdSide(panel.group, nativeEvent));
-    api.onWillDragGroup(({ group, nativeEvent }) => holdSide(group, nativeEvent));
+    api.onWillDragPanel(({ panel, nativeEvent }) => {
+      if (!isMovable(panel)) nativeEvent.preventDefault();
+    });
+    api.onWillDragGroup(({ group, nativeEvent }) => {
+      if (!group.panels.every(isMovable)) nativeEvent.preventDefault();
+    });
     api.onWillShowOverlay((event) => {
-      // 2 列の形では、組の端・中身・別の組へのドロップも、重ねる枠を出さず、落としても動かさない
-      if (touchesSide(api, event) || (form === "tablet" && !isReorder(event))) event.preventDefault();
+      // 2 列の形では、ペインの中身・サイドバーへのドロップも、重ねる枠を出さず、落としても動かさない
+      if (touchesSide(event) || (form === "tablet" && !isReorder(event))) return event.preventDefault();
+      // 落ちるペインの名前を、重ねる枠に書く（ui/ui.css）
+      const pane = event.group?.id ?? "";
+      if (isPaneId(pane)) root.current?.style.setProperty("--nd-drop-pane", JSON.stringify(latest.current.t(PANES[paneAt(pane, event.position)].title)));
     });
     api.onWillDrop((event) => {
-      if (touchesSide(api, event)) event.preventDefault();
+      if (touchesSide(event)) return event.preventDefault();
+      const pane = event.group?.id ?? "";
+      if (event.kind !== "content" || !isPaneId(pane)) return;
+      const target = paneAt(pane, event.position);
+      if (target === pane) return;
+      // 出ていないペインの側の端へ落とした。Dockview には分けさせず、名前の付いたペインを出してそこへ移す
+      event.preventDefault();
+      const { groupId, panelId } = event.getData() ?? {};
+      const dragged = api.groups.find(({ id }) => id === groupId)?.panels.filter(({ id }) => panelId == null || id === panelId) ?? [];
+      if (dragged.length > 0) moveToPane(api, dragged, target);
     });
     // タブをドラッグか「⋯」で動かしたら、プレビューのタブを固定する
     api.onDidMovePanel(({ panel }) => pinTab(panel));
@@ -888,11 +874,16 @@ export function PanelLayout({
       reportShown(api);
       // 大きさを測る前（幅 0）の値は覚えない
       if (api.width > 0) keepLayout(storage, form, api.toJSON());
-      // 人が境目で変えたサイドバーの組の幅は、サイドバーの幅（side-pane.ts）にも覚える。窓の大きさで縮んだ幅は覚えない。上限は置かない
+      // 人が境目で変えたサイドバーのペインの幅は、サイドバーの幅（side-pane.ts）にも覚える。窓の大きさで縮んだ幅は覚えない。上限は置かない
       const side = api.getPanel("side")?.group;
       if (sashMoved.current && side !== undefined && side.api.isVisible && side.width > 0) {
         const width = clampWidth({ min: SIDE_WIDTH.min, max: Number.POSITIVE_INFINITY }, side.width);
         if (width !== latest.current.widths.session) latest.current.onSideWidth(width);
+      }
+      // 境目で変えたサブペインの幅とターミナルペインの高さも覚える
+      if (sashMoved.current && form === "desktop" && !api.hasMaximizedGroup()) {
+        const next = { ...sizes.current, ...sizesOf(api) };
+        if (next.sub !== sizes.current!.sub || next.terminal !== sizes.current!.terminal) keepSizes(storage, (sizes.current = next));
       }
       if (root.current !== null) decorateSashes(root.current, latest.current.t("frame.panels.resize"));
     });
@@ -961,7 +952,7 @@ export function PanelLayout({
       if (event.target instanceof Element && event.target.classList.contains("dv-sash")) sashMoved.current = true;
     };
     const onResize = () => void (sashMoved.current = false);
-    // 窓の大きさで組の幅が変わっても配置の変化（onDidLayoutChange）は来ないので、Dockview が並べ直した後に境目の読み上げの値を合わせる
+    // 窓の大きさでペインの幅が変わっても配置の変化（onDidLayoutChange）は来ないので、Dockview が並べ直した後に境目の読み上げの値を合わせる
     let frame = 0;
     const resized = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -1016,7 +1007,10 @@ export function PanelLayout({
                 rightHeaderActionsComponent={GroupActions}
                 // 浮かせる組と窓を分ける操作は使わない（panel-layout-build.md の「ライブラリ」）
                 disableFloatingGroups
-                // 窓の大きさが変わったときや組を見えなくしたときは、VS Code と同じく列の最後の組が差を受け、ほかの組の幅（サイドバーなど）を保つ
+                // 配置の端とペインの端へ落としても、分けない
+                dndEdges={false}
+                dropPositionResolver={dropResolver}
+                // 窓の大きさが変わったときやペインを増減したときは、VS Code と同じく列の最後のペインが差を受け、ほかのペインの幅（サイドバーなど）を保つ
                 proportionalLayout={false}
               />
             </div>

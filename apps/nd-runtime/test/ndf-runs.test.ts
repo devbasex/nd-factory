@@ -260,6 +260,42 @@ describe("承認資料", () => {
     expect(await releasePull(null)).toEqual([]);
   });
 
+  // NDF 12.10.0 の `ndf supervisor --status` の、版上げの PR を作らないリリースの承認待ちの形（#2306。中身は作り物）
+  const RELEASE_COMMIT = {
+    ...RELEASE_PULL,
+    version: "2026.12.24-1225",
+    pr: "",
+    into: "承認すると 0123456789ab に sample--v2026.12.24-1225 のタグと GitHub Release を作り、本番へ反映され得る",
+    recommend: { choice: "approve", reason: "直すコードは無い" },
+    confirmations: "まとめの Issue は無い",
+    commit: `https://github.com/acme/app/commit/${RELEASE_PULL.head}`,
+    unreleased: "main の先頭 fedcba987654 は選んだ 0123456789ab より進んでいて、まだ出さない変更は PR 2 件（コミット 3 件）",
+    links: [{ kind: "diff", url: `https://github.com/acme/app/commit/${RELEASE_PULL.head}`, label: "コミット 0123456789ab" }],
+  };
+
+  it("PR を作らないリリースの承認は、バージョンとコミットを題にした行を 1 つ作り、まだ出さない変更を資料に入れる（#2306）", async () => {
+    const { version, head, into, pulls, deploys_checked, risks, confirmations, unreleased } = RELEASE_COMMIT;
+    const releases = await releasePull(RELEASE_COMMIT);
+    expect(releases).toEqual([
+      {
+        issue: null,
+        step: "release",
+        what: "バージョン 2026.12.24-1225（コミット 0123456）を本番へ出すか",
+        pr: null,
+        reply: { approved: "2026.12.24-1225 で出す", rejected: "2026.12.24-1225 はまだ出さない。理由: " },
+        target: "release",
+        digest: releases[0]?.digest,
+        material: { summary: null, design_review: null, diff: null, version, recommendation: "承認してよい。直すコードは無い", confirmations, unreleased, merge: { pulls, head, into, deploys_checked, risks, reask: null }, unknown_fields: [], truncated: [] },
+      },
+    ]);
+    // 出すコミットが変われば別の承認になる
+    expect((await releasePull({ ...RELEASE_COMMIT, head: "f".repeat(40) }))[0]?.digest).not.toBe(releases[0]?.digest);
+  });
+
+  it.each([["commit"], ["head"], ["version"]])("PR も %s も無いリリースは、何を出すかを示せないので行を作らない（#2306）", async (name) => {
+    expect(await releasePull({ ...RELEASE_COMMIT, [name]: undefined })).toEqual([]);
+  });
+
   it("バージョンの無い PR（本番のブランチを戻す PR）は NDF の文を題にする", async () => {
     const { pr, head } = RELEASE_PULL;
     const [release] = await releasePull({ what: "main を develop へ戻す PR のマージ", pr, head });

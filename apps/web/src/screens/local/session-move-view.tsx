@@ -1,0 +1,165 @@
+import { useContext, useId, useState } from "react";
+import { Link } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
+import type { ListRow } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { formatDateTime } from "../../i18n/format.ts";
+import { reasonKey } from "../../i18n/translate.ts";
+import { machineSettingsPath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import { NewSessionWriterContext, useMachineAuths } from "./new-session-dialog.tsx";
+import type { SessionFeed } from "./session-feed.ts";
+import { chosenOf, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase } from "./session-move.ts";
+import { containerPath } from "./session-nav.tsx";
+
+// 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗。
+// 会話（R17）の停止・再開・削除の口（session-control.tsx）が使う
+
+type ContainerRow = ListRow<"session_containers.list">;
+
+/** 会話の見出しと入力欄の場所で共有する、PC の選択と移している様子 */
+export type SessionMove = {
+  /** 選択肢。選ばせないとき（所有PC が 1 台・停止中でない・移している）は空 */
+  readonly choices: readonly MoveChoice[];
+  readonly chosen: MoveChoice | null;
+  readonly choose: (machineId: string) => void;
+  readonly phase: MovePhase | null;
+  readonly carry: ContainerRow["carry"];
+  readonly nameOf: (machineId: string) => string;
+  /** 移した先のセッションの URL。行が無ければ null */
+  readonly targetPath: string | null;
+};
+
+/** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
+export function useSessionMove(feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, online: boolean): SessionMove | null {
+  const isOn = useContext(FeatureFlagsContext).get("session_move") === true;
+  const writer = useContext(NewSessionWriterContext);
+  const [picked, setPicked] = useState<string | null>(null);
+  const facts = feed === null || container === null || !isOn ? null : { container, machines: feed.machines, containers: feed.containers, teamId };
+  // 選ばせるときだけ、ほかの PC の NDF の認証を読む
+  const others = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" }).flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
+  const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
+  if (feed === null || facts === null) return null;
+  const choices = moveChoices({ ...facts, authOf });
+  const phase = movePhase(facts.container, feed.containers);
+  return {
+    choices,
+    chosen: chosenOf(choices, picked),
+    choose: setPicked,
+    phase,
+    carry: facts.container.carry,
+    nameOf: (machineId) => feed.machines.find((m) => m.machine_id === machineId)?.name ?? machineId,
+    targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
+  };
+}
+
+/** 「再開」の横の PC の選択と、選んだ PC で引き継ぐもの・理由を直すページへのリンク */
+export function MovePicker({ move, disabled }: { move: SessionMove; disabled: boolean }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const id = useId();
+  const { choices, chosen, carry } = move;
+  if (chosen === null) return null;
+  // 登録を解除した PC もコピーの宛先に残るので、今ある所有PC だけを出す
+  const names = choices.flatMap(({ machine, isSource }) => (!isSource && carry?.recipients.includes(machine.machine_id) ? [machine.name] : []));
+  return (
+    <div className="nd-move-pick" data-part="move-pick">
+      <label htmlFor={id}>{t("local.move.pick")}</label>
+      <select id={id} value={chosen.machine.machine_id} disabled={disabled} onChange={(event) => move.choose(event.target.value)}>
+        {choices.map(({ machine, isSource, block }) => (
+          <option key={machine.machine_id} value={machine.machine_id} disabled={block !== null}>
+            {[isSource ? t("local.move.source", { name: machine.name }) : machine.name, block === null ? t("local.move.ready") : t(MOVE_BLOCK_KEYS[block])].join(" ・ ")}
+          </option>
+        ))}
+      </select>
+      {carry === undefined ? null : chosen.isSource ? (
+        names.length === 0 ? null : (
+          <p className="nd-note" data-part="move-ready">
+            {t("local.move.copied", { names: names.join(" ・ "), until: formatDateTime(carry.expires_at, i18n) })}
+          </p>
+        )
+      ) : (
+        <p className="nd-note" data-part="move-carries">
+          {t("local.move.carries")} {carry.omitted === 0 ? null : t("local.move.omitted", { count: carry.omitted })}
+        </p>
+      )}
+      {choices.map(({ machine, isSource, block }) => {
+        const fix = block === null || isSource ? undefined : MOVE_FIXES[block];
+        return fix === undefined ? null : (
+          <Link key={machine.machine_id} className="nd-link-block" data-move-fix={block} to={machineSettingsPath(machine.machine_id, fix.item)}>
+            {t(fix.labelKey, { name: machine.name })}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+type NoticeProps = {
+  move: SessionMove;
+  disabled: boolean;
+  onCancel: () => void;
+  onResume: (machineId: string | null) => void;
+  /** 元の PC で再開できない理由があるか */
+  sourceBlocked: boolean;
+};
+
+/** 移している段階と取りやめ・失敗の理由と次の操作・移した先への案内 */
+export function MoveNotice({ move, disabled, onCancel, onResume, sourceBlocked }: NoticeProps) {
+  const { t } = useI18n();
+  const { phase } = move;
+  if (phase === null) return null;
+  const name = move.nameOf(phase.machineId);
+  if (phase.kind === "moved") {
+    return (
+      <p role="status" data-part="move-done">
+        {t("local.move.moved", { name })} {move.targetPath === null ? null : <Link to={move.targetPath}>{t("local.move.open")}</Link>}
+      </p>
+    );
+  }
+  if (phase.kind === "failed") {
+    const target = move.choices.find((c) => c.machine.machine_id === phase.machineId);
+    const block = target?.block ?? null;
+    return (
+      <div role="alert" data-part="move-failed" data-code={phase.code}>
+        <p>
+          <strong>{t("local.move.failed", { name })}</strong>
+        </p>
+        <p>{t(reasonKey(phase.code))}</p>
+        <p className="nd-note">{t("local.move.kept")}</p>
+        {block === null ? null : (
+          <p className="nd-note" data-part="move-retry-block">
+            {name}: {t(MOVE_BLOCK_KEYS[block])}
+          </p>
+        )}
+        <div className="nd-move-actions">
+          <Button data-control="move-retry" disabled={disabled || target === undefined || block !== null} onClick={() => onResume(phase.machineId)}>
+            {t("local.move.retry")}
+          </Button>
+          <Button data-control="move-source" disabled={disabled || sourceBlocked} onClick={() => onResume(null)}>
+            {t("local.move.resumeSource")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const at = MOVE_STAGES.indexOf(phase.stage);
+  return (
+    <section data-part="move-stages" data-stage={phase.stage} aria-label={t("local.move.moving", { name })}>
+      <p role="status">{t("local.move.moving", { name })}</p>
+      <ol className="nd-prep-steps">
+        {MOVE_STAGES.map((stage, i) => (
+          <li key={stage} aria-current={i === at ? "step" : undefined}>
+            <StatusBadge tone={i < at ? "done" : i === at ? "running" : "pending"} labelKey={i < at ? "local.start.prep.done" : i === at ? "local.start.prep.current" : "local.start.prep.waiting"} /> {t(`local.move.stage.${stage}`)}
+          </li>
+        ))}
+      </ol>
+      {phase.cancellable ? (
+        <Button data-control="move-cancel" disabled={disabled} onClick={onCancel}>
+          {t("local.move.cancel")}
+        </Button>
+      ) : null}
+    </section>
+  );
+}

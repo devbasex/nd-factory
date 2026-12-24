@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 export const PANELS_MIN_WIDTH = 640;
 
 /**
- * パネルの配置で描く幅か。会話の横にパネルが並ぶ幅か・組を分けられる幅かは、これでなく 1024 px と比べる
+ * パネルの配置で描く幅か。会話の横にパネルが並ぶ幅か・別のペインへ動かせる幅かは、これでなく 1024 px と比べる
  * （docs/nd-factory/panel-layout.md の「幅ごとの形」）
  */
 export const paneled = ({ width }: { width: number }): boolean => width >= PANELS_MIN_WIDTH;

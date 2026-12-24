@@ -1,0 +1,4 @@
+{
+  "reason": "手元の Chrome への接続の操作は、会話のカードを作るまで（#2207）、どのページからも呼ばない",
+  "operations": ["browser_connections.list", "browser_connections.open", "browser_connections.extend", "browser_connections.close"]
+}

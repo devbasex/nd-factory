@@ -310,6 +310,8 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
   const APPROVAL = { kind: "issue", name: "#7", repo: CLONE, result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", approval: MERGE };
   const QUESTION = { kind: "issue", name: "#8", repo: CLONE, result: "asking", reason: "閉じてよいか", title: "古い" };
   const PULL = { kind: "release", name: "minor", repo: CLONE, result: "asking", reason: "版上げの PR を本番へマージするか", approval: { ...MERGE, what: "本番へのリリース", version: "2.4.0", pr: "https://github.com/acme/web/pull/31" } };
+  // NDF 12.10.0 の、版上げの PR を作らないリリースの項目（#2306）
+  const COMMIT = { ...PULL, reason: "本番へ出すか", approval: { ...PULL.approval, version: "2026.12.24-1225", pr: "", commit: `https://github.com/acme/web/commit/${MERGE.head}`, unreleased: "まだ出さない変更は 0 件", links: [] } };
   const answerOf = (digest: string, issue: number | null, over: Partial<RunAnswer> = {}): RunAnswer => ({ kind: "approval", container_id: SESSION, repository: "acme/web", issue, answer_id: ANSWER, digest, word: "approved", reason: null, ...over });
   type RunAnswer = Extract<ApprovalAnswer, { kind: "approval" }>;
   const digestOf = async (ndf: ReturnType<typeof fakeNdf>, name: string) => (await readSupervisorApprovals(ndf.runner, CLONE))?.find((a) => (a.issue === null ? name === "release" : `#${a.issue}` === name))?.digest as string;
@@ -331,6 +333,8 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     ["#7", APPROVAL, 7, "request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
     ["release", PULL, null, "approved", null, ["--approve=release", `--head=${MERGE.head}`]],
     ["release", PULL, null, "request_changes", "--approve", ["--reject=release", `--head=${MERGE.head}`, "--reason=--approve"]],
+    ["release", COMMIT, null, "approved", null, ["--approve=release", `--head=${MERGE.head}`]],
+    ["release", COMMIT, null, "request_changes", "まだ早い", ["--reject=release", `--head=${MERGE.head}`, "--reason=まだ早い"]],
   ] as const)("新しい NDF では、%s の承認・却下を文でなく、対象とフロントが見せた資料の先頭のコミットを持つ決まった形で 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, args) => {
     const ndf = fakeNdf([item]);
     const { process, clock } = await setup(ndf.runner);

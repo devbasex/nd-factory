@@ -52,20 +52,20 @@ export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
 
-// ダイアログを開いている間に 1 回、自分のマシンの NDF の認証を読む
-function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
+/** 自分のマシンの NDF の認証を、選ばせている間に 1 回読む。machineIds が空なら読まない */
+export function useMachineAuths(client: RouteClient<"R2"> | null, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
   const [read, setRead] = useState<{ key: string; auths: ReadonlyMap<string, MachineAuth> } | null>(null);
   // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
   const key = machineIds.join(",");
   useEffect(() => {
-    if (!online || key === "") return;
+    if (client === null || !online || key === "") return;
     return untilCleanup(
       readNdfAuths(client, key.split(",")),
       (found) => setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
       () => setRead({ key, auths: new Map() }),
     );
   }, [client, key, online]);
-  if (!online) return () => "unknown";
+  if (client === null || !online) return () => "unknown";
   return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
 }
 

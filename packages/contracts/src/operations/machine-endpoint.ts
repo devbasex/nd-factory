@@ -110,6 +110,7 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
@@ -145,6 +146,7 @@ const { self: selfGithub } = ownedBy("#1597");
 const { self: selfMessage } = ownedBy("#1983");
 const { self: selfBackup } = ownedBy("#2119");
 const { self: selfCarry } = ownedBy("#2256");
+const { self: selfBrowser } = ownedBy("#2261");
 const { self: selfCopy } = ownedBy("#2257");
 const { self: selfReceiving } = ownedBy("#2248");
 
@@ -204,6 +206,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfGithub("machine", "machine.github_requests.update", "write", { auditKeys: ["machine_id", "session_id"] }),
   // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。どのセッションからどのセッションへ送ったかを残し、文は残さない
   selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
+  // セッションの AI が、手元の Chrome への接続を頼む。どのセッションのどの接続を、どのオリジンで頼んだかを残し、目的の文は残さない
+  selfBrowser("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
@@ -615,8 +619,7 @@ export const SESSION_EDITORS_MAX = 16;
 
 // セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジンだけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
 // つないだ後にオリジンを足すときも、同じ操作で足す分だけを頼む
-export const BROWSER_PURPOSE_MAX = 200;
-export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: z.string().trim().min(1).max(BROWSER_PURPOSE_MAX), origins: localBrowserOrigins.min(1) });
+export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins.min(1) });
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
