@@ -1,0 +1,101 @@
+import { z } from "zod";
+import { browserChallenge, browserDisconnectReason, browserSignature } from "../browser-extension.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
+import { idOf } from "../ids.ts";
+import { okItem, okList } from "../operation.ts";
+import { browserConnectionRow } from "../rows/local/browser-connections.ts";
+import { at } from "./fields.ts";
+import { ownedBy } from "./marks.ts";
+import { list, MACHINE, one, uuid } from "./samples.ts";
+
+// F30: セッションの AI が頼んだ、手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）。頼むのは nd ランタイム（machine.browser_connections.create）で、
+// 見えるのも、つなぐ・延ばす・切るのも、マシンの持ち主本人のログインだけ。フィーチャートグル local_browser が Off の間は、どの操作も 404 feature_disabled で断る
+const { read, human } = ownedBy("#2261");
+
+const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
+const CONNECTION = { ...TARGET, connection_id: idOf("bcn") };
+const AUDIT = { auditKeys: ["machine_id", "session_id", "connection_id", "local_browser_id"] };
+const reasons = [FEATURE_DISABLED];
+
+const connection = z.strictObject({
+  ...browserConnectionRow.pick({ machine_id: true, session_id: true, connection_id: true, purpose: true, origins: true, state: true, challenge: true, end_reason: true, created_at: true, updated_at: true }).shape,
+  // 最後につないだ Chrome と、8 時間を数え始めた時刻。まだつないでいなければ null
+  local_browser_id: idOf("lbr").nullable(),
+  opened_at: at.nullable(),
+});
+type Connection = z.infer<typeof connection>;
+
+const ID = `bcn_${uuid(0xbc01)}`;
+const SESSION = `ses_${uuid(0xe401)}`;
+const BROWSER = `lbr_${uuid(0xf801)}`;
+const connectionOf = (over: Partial<Connection>): Connection => ({
+  machine_id: MACHINE,
+  session_id: SESSION,
+  connection_id: ID,
+  purpose: "検証環境のログインの後の表示を確かめる",
+  origins: ["https://staging.example.com"],
+  state: "requested",
+  challenge: "EXAMPLE-challenge-EXAMPLE-challenge-EXAMPLE",
+  end_reason: null,
+  created_at: "2026-01-03T00:00:00.000Z",
+  updated_at: "2026-01-03T00:00:00.000Z",
+  local_browser_id: null,
+  opened_at: null,
+  ...over,
+});
+const OPENED = { local_browser_id: BROWSER, opened_at: "2026-01-03T00:01:00.000Z" };
+
+// どの接続も、委任には在ることも見せない（オリジンには社内のホスト名が入り得る）
+export const BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION = ["browser_connections.list"] as const;
+
+export const BROWSER_CONNECTION_OPERATIONS = [
+  // セッション 1 つの接続（新しい順）。カードに出す
+  read("browser_connections.list", ["F30"], {
+    item: z.strictObject(TARGET),
+    result: okList(connection),
+    rowId: "connection_id",
+    reasons,
+    examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "idle" })]), list([])] },
+  }),
+  // つなぐ。challenge は一覧の値、signature はそれへの拡張機能の署名。ticket は 1 回だけ渡し、60 秒で切れる。冪等キーを持たない（応答のチケットを残さない）。
+  // browser_challenge_used は使い終わった値、browser_signature_invalid は登録した鍵と合わない署名、local_browser_not_registered は登録していない Chrome
+  human("browser_connections.open", ["F30"], "browser_connections.list", AUDIT, {
+    item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr"), challenge: browserChallenge, signature: browserSignature }),
+    sameTarget: ["connection_id"],
+    result: okItem(
+      z.strictObject({
+        connection_id: idOf("bcn"),
+        session_id: idOf("ses"),
+        origins: browserConnectionRow.shape.origins,
+        relay_url: z.url({ protocol: /^wss$/ }),
+        ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        ticket_expires_at: at,
+        link_expires_at: at,
+      }),
+    ),
+    reasons: [
+      ...reasons,
+      ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+    ],
+    examples: {
+      normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z" })],
+      edge: [],
+    },
+  }),
+  // 期限を今から 15 分へ延ばす。フロントは、Chrome の操作があったときだけ呼ぶ。つないでから 8 時間より先へは延びない
+  human("browser_connections.extend", ["F30"], "browser_connections.list", AUDIT, {
+    item: z.strictObject(CONNECTION),
+    sameTarget: ["connection_id"],
+    result: okItem(z.strictObject({ connection_id: idOf("bcn"), link_expires_at: at })),
+    reasons: [...reasons, { code: "browser_connection_closed", status: 409, when: "always" }],
+    examples: { normal: [one({ connection_id: ID, link_expires_at: "2026-01-03T00:26:00.000Z" })], edge: [] },
+  }),
+  // 切るか、頼みを断る。中継の両方の接続を切る。もう切れた接続も同じ結果を返す
+  human("browser_connections.close", ["F30"], "browser_connections.list", AUDIT, {
+    item: z.strictObject({ ...CONNECTION, reason: browserDisconnectReason }),
+    sameTarget: ["connection_id"],
+    result: okItem(z.strictObject({ connection_id: idOf("bcn") })),
+    reasons,
+    examples: { normal: [one({ connection_id: ID })], edge: [] },
+  }),
+] as const;

@@ -42,10 +42,10 @@ export function fakeEditorStore(): EditorStore & { readonly rows: Map<string, un
       const row = rows.get(`EDITOR#${editorId}`) as EditorRow | undefined;
       return row === undefined ? null : link(row);
     },
-    async extend(editorId, nowMs) {
+    async extend(editorId, nowMs, untilMs = nowMs + EDITOR_LINK_TTL_MS) {
       const row = rows.get(`EDITOR#${editorId}`) as EditorRow | undefined;
       if (row === undefined || row.linkExpiresAtMs <= nowMs) return false;
-      row.linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
+      row.linkExpiresAtMs = untilMs;
       return true;
     },
     async close(editorId) {

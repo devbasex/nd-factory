@@ -44,7 +44,7 @@ export type ScheduledDeps = {
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
   readonly closeApprovals: (machineId: string) => Promise<void>;
-  // 手元の会話のモジュールの closeEditors。登録を解除したマシンのセッションのエディターを閉じ、中継の接続を切る
+  // 手元の会話のモジュールの closeLinks。登録を解除したマシンのセッションのエディターと手元の Chrome への接続を切る
   readonly closeEditors: (machineId: string) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly noticeSilentMachines: (watched: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;

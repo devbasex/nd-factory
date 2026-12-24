@@ -41,7 +41,7 @@ type LinkPorts = {
 
 // log は結果の種類だけを info で出す（token・sub・メールアドレス・IdP の主体は出さない）。api-fn.ts の配線が渡す
 // releaseSeats は退会（users.delete）が席を外す件を組む、チームのモジュールの関数。modules/users は modules/teams を読まないので、api-fn の配線が渡す
-// closeEditors は、そのサインインで開いたセッションのエディターを閉じて中継の接続を切る、手元の会話のモジュールの関数（closeLoginEditors）。
+// closeEditors は、そのサインインで開いたセッションのエディターと手元の Chrome への接続を切る、手元の会話のモジュールの関数（closeLoginLinks）。
 // サインアウトと連携の解除が確定の後に呼ぶ。sessionId を省くと、その Cognito の主体のすべてのセッション。投げない。api-fn の配線が渡す
 type EditorCloser = (db: Db, userId: Id<"usr">, opener: { readonly cognitoSub: string; readonly sessionId?: string }) => Promise<unknown>;
 // SaaS オーナーの件を組む、SaaS 管理のモジュールの関数（modules/users は modules/saas を読まないので、api-fn の配線が渡す）。

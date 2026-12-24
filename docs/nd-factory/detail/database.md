@@ -42,7 +42,7 @@ covers:
 | --- | --- | --- |
 | `users` | 利用者・ログイン・セッションの取り消し・委任・[許可されたドメイン](users-and-teams.md#許可されたドメイン)・[手元の Chrome](../local-browser.md#登録の-api) の登録。メールアドレス（`account_label`）を持つ行だけが索引 `account-labels` に載り、SaaS 管理ページが [利用者を指す](saas-admin.md#利用者を指す) ときの候補を引く | 利用者 |
 | `teams` | チーム・席・招待 | チーム |
-| `local` | マシン・手元の会話・[NDF の設定の写しと、ユーザーの設定の正本](ndf-settings.md#保存するもの)・[渡したことのあるシークレットの名前](secrets.md#消す移す外れる)・[設定の案](api.md#設定の案)・[設定の控えの状態](settings-backup.md#控えの状態) | 利用者とマシン |
+| `local` | マシン・手元の会話・[NDF の設定の写しと、ユーザーの設定の正本](ndf-settings.md#保存するもの)・[渡したことのあるシークレットの名前](secrets.md#消す移す外れる)・[設定の案](api.md#設定の案)・[設定の控えの状態](settings-backup.md#控えの状態)・[手元の Chrome への頼みと接続](browser-connections.md) | 利用者とマシン |
 | `audit` | 操作の記録。追記だけ | プロジェクト・チーム・利用者・日付 |
 | `idempotency` | 冪等キー。24 時間で消える | 主体・操作・キー |
 | `projects` | プロジェクト・リポジトリ・割り当て・[メインの控え](projects.md#メインの重なり)・GitHub App の導入。導入を結ぶ取引は 30 分で消える | プロジェクト。メインの控え・導入・取引はチーム |
@@ -94,7 +94,7 @@ covers:
 | --- | --- | --- |
 | `users` | 利用者・ログイン・委任・許可されたドメイン・手元の Chrome の登録は退会まで。つなぐ流れ・セッションの取り消し・使った認可コードの印は、行ごとの短い期限まで | 退会の定期ジョブ（削除待ちの行 `PURGE_USER`）。期限のある行は TTL |
 | `teams` | チームの削除まで | チームの削除の定期ジョブ（`PURGE_TEAM`） |
-| `local` | 会話は最後の項目を受けてから 30 日（ndf-home のリポジトリの相談は 7 日）。相談の [書く前の差分](work-repository.md#書く前の差分) は受けてから 7 日。登録・接続・状態などの一時の行は行ごとの期限まで。[ストレージの記録](storage-notices.md#記録)（`STORAGE_LOG`）は 90 日。[再開用のコピー](../session-move.md#サービスの側) の行（`CARRY`。まだ書かない）は 72 時間。マシンは登録の解除か退会まで | TTL と、登録の解除・退会の定期ジョブ（`PURGE`・`PURGE_USER`） |
+| `local` | 会話は最後の項目を受けてから 30 日（ndf-home のリポジトリの相談は 7 日）。相談の [書く前の差分](work-repository.md#書く前の差分) は受けてから 7 日。登録・接続・状態などの一時の行は行ごとの期限まで。[ストレージの記録](storage-notices.md#記録)（`STORAGE_LOG`）は 90 日。[手元の Chrome への頼みと接続](browser-connections.md)（`BROWSER#`）は最後に変わってから 7 日。[再開用のコピー](../session-move.md#サービスの側) の行（`CARRY`。まだ書かない）は 72 時間。マシンは登録の解除か退会まで | TTL と、登録の解除・退会の定期ジョブ（`PURGE`・`PURGE_USER`） |
 | `audit` | 書いてから 1 年（`AUDIT_RETENTION_DAYS`） | TTL |
 | `idempotency` | 24 時間 | TTL |
 | `projects` | プロジェクトの行と割り当ての履歴は消さない。永久にアーカイブした後も残す。GitHub App の導入を結ぶ取引は 30 分 | 導入の取引は TTL。進行テーブルの DB の列は [プロジェクトの片付け](#永久にアーカイブしたプロジェクトの片付け) が書き換える |

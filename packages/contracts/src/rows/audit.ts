@@ -4,6 +4,7 @@ import { rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
+import { browserConnectionRow, browserEndReason } from "./local/browser-connections.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
 // db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
@@ -36,6 +37,9 @@ export const auditGithub = z.strictObject({
   outcome: z.enum(["done", "failed", "asked", "refused", "allowed", "denied"]),
 });
 export type AuditGithub = z.infer<typeof auditGithub>;
+// 手元の Chrome への接続（docs/nd-factory/local-browser.md の「記録の残り方」）。頼んだ・つないだ・切ったときのオリジンと、切れた理由だけで、目的の文・URL・命令・ページの中身は書かない
+export const auditBrowser = z.strictObject({ event: z.enum(["requested", "connected", "disconnected"]), origins: browserConnectionRow.shape.origins, reason: browserEndReason.nullable() });
+export type AuditBrowser = z.infer<typeof auditBrowser>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
@@ -66,6 +70,8 @@ export const auditRow = auditRecordRow(1, {
   settings: z.array(auditSetting).max(NDF_PULL_CHANGES_MAX).optional(),
   // 仲立ちが通したか拒んだ GitHub への書き込みの要素だけが持つ
   github: auditGithub.optional(),
+  // 手元の Chrome への接続を頼んだ・つないだ・切った行だけが持つ
+  browser: auditBrowser.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
   result: auditResult,

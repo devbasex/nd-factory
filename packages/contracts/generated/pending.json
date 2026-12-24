@@ -136,6 +136,10 @@
     "owner": "#1983"
   },
   {
+    "operation": "machine.browser_connections.create",
+    "owner": "#2261"
+  },
+  {
     "operation": "machine.settings_backups.get",
     "owner": "#2119"
   },

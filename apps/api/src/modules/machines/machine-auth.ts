@@ -6,7 +6,7 @@ import { verifyDpopRequest, type DpopNotice, type DpopPort, type DpopRejectReaso
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import type { LogContext, Logger } from "@nd-factory/core/log";
-import type { AuditGithub } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { operationByName } from "@nd-factory/contracts/operations";
 import { machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -136,7 +136,7 @@ function subjectOf(row: MachineRow): DpopSubject {
 // system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
 export function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
-  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub },
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser },
 ): AuditEntry {
   const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
@@ -151,6 +151,7 @@ export function machineAuditEntry(
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
     itemIndex: input.itemIndex ?? null,
     ...(input.github === undefined ? {} : { github: input.github }),
+    ...(input.browser === undefined ? {} : { browser: input.browser }),
   };
 }
 
