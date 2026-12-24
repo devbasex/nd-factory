@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext } from "react";
 
 // PR と Issue の参照（`#番号`・`owner/name#番号`・GitHub の URL）を、どのページでも同じ形の GitHub へのリンクにする部品（#1153。
 // docs/nd-factory/detail/web-panels.md の「補助パネル」）。Issue と PR の行き先は `/issues/<番号>` にそろえる（GitHub が PR へ転送する）。
+// チケットの管理先が Redmine のリポジトリでは、チケットの番号を `#R番号` と出して Redmine へリンクする（#2357）。PR は GitHub のまま。
 // 新しいタブで開き、押しても親の行の押し先（実行の詳細を開くなど）を起こさない。リポジトリが分からなければ、文字だけで出す
 
 // GitHub の owner/name（packages/contracts の githubRepo と同じ形）
@@ -41,29 +42,66 @@ export function GithubRef({ repo, number, children }: GithubRefProps) {
   );
 }
 
-/** 文の 1 片。参照なら、見せる文と行き先のリポジトリと番号 */
-export type RefPart = string | { text: string; repo: string; number: number };
+/** チケットの管理先の Redmine。url が null なら（設定に無いか形が外れている）、リンクにせず番号だけを出す */
+export type Redmine = { url: string | null };
+
+/** Issue の番号の書き方。Redmine のチケットは、GitHub の同じ番号と見分けられるよう `#R番号` にする */
+export const issueRefText = (number: number, redmine: Redmine | null): string => `${redmine === null ? "#" : "#R"}${number}`;
+
+type IssueRefProps = GithubRefProps & {
+  /** 管理先が Redmine ならその値。null なら GitHub */
+  redmine: Redmine | null;
+};
+
+/** Issue 1 つへのリンク。行き先はリポジトリの管理先で決める */
+export function IssueRef({ repo, redmine, number, children }: IssueRefProps) {
+  if (redmine === null) {
+    return (
+      <GithubRef repo={repo} number={number}>
+        {children}
+      </GithubRef>
+    );
+  }
+  const text = children ?? issueRefText(number, redmine);
+  if (redmine.url === null || !/^https?:\/\//.test(redmine.url)) return <>{text}</>;
+  return (
+    <a className="nd-inline" href={`${redmine.url}/issues/${number}`} target="_blank" rel="noopener noreferrer" data-redmine-ref={number} onClick={(event) => event.stopPropagation()}>
+      {text}
+    </a>
+  );
+}
+
+/** 文の 1 片。参照なら、見せる文と番号と、行き先（GitHub のリポジトリか Redmine） */
+export type RefPart = string | { text: string; repo: string; number: number } | { text: string; redmine: Redmine; number: number };
 
 // GitHub の Issue か PR の URL・`owner/name#番号`・`#番号` の順に当てる。`#番号` は前が語の字・`&`・`#`・`/` でなく、後ろが語の字でないもの（session-links.ts と同じ）
-const PATTERN = new RegExp(
-  [`https:\\/\\/github\\.com\\/(${REPO})\\/(?:issues|pull)\\/(\\d{1,9})(?![\\w/])`, `(?<![\\w./-])(${REPO})#(\\d{1,9})(?!\\w)`, `(?<![\\w&#/])#(\\d{1,9})(?!\\w)`].join("|"),
-  "g",
-);
+const GITHUB_PATTERNS = [
+  `https:\\/\\/github\\.com\\/(${REPO})\\/(?:issues|pull)\\/(\\d{1,9})(?![\\w/])`, `(?<![\\w./-])(${REPO})#(\\d{1,9})(?!\\w)`, `(?<![\\w&#/])#(\\d{1,9})(?!\\w)`,
+];
+const PATTERN = new RegExp(GITHUB_PATTERNS.join("|"), "g");
+/** Redmine の URL の文字を、正規表現の中でそのままの字として当てる */
+const literal = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+/** 管理先が Redmine の文に当てる形。`#R番号`・`redmine#番号`・`R#番号` と、Redmine の URL を足す */
+const redminePattern = ({ url }: Redmine): RegExp =>
+  new RegExp([...GITHUB_PATTERNS, "(?<![\\w&#/])(?:#R|redmine#|R#)(\\d{1,9})(?!\\w)", ...(url === null ? [] : [`${literal(url)}\\/issues\\/(\\d{1,9})(?![\\w/])`])].join("|"), "g");
 
 /**
- * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま
+ * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま。
+ * 管理先が Redmine なら、`#番号` は PR かチケットかが決まらないので文字のまま残し、チケットの参照は `#R番号` にそろえる（URL は書かれたまま）
  * @internal
  */
-export function refParts(text: string, repo: string | null): RefPart[] {
+export function refParts(text: string, repo: string | null, redmine: Redmine | null = null): RefPart[] {
   const parts: RefPart[] = [];
   let last = 0;
-  for (const match of text.matchAll(PATTERN)) {
-    const [whole, urlRepo, urlNumber, refRepo, refNumber, bare] = match;
-    const target = urlRepo ?? refRepo ?? repo;
-    const number = Number(urlNumber ?? refNumber ?? bare);
-    if (target === null || !isGithubRepo(target) || number < 1) continue;
+  for (const match of text.matchAll(redmine === null ? PATTERN : redminePattern(redmine))) {
+    const [whole, urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl] = match;
+    const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl);
+    const isTicket = redmine !== null && (ticket !== undefined || ticketUrl !== undefined);
+    const target = urlRepo ?? refRepo ?? (redmine === null ? repo : null);
+    if (number < 1 || (!isTicket && (target === null || !isGithubRepo(target)))) continue;
     if (match.index > last) parts.push(text.slice(last, match.index));
-    parts.push({ text: whole, repo: target, number });
+    if (isTicket) parts.push({ text: ticket === undefined ? whole : issueRefText(number, redmine), redmine, number });
+    else if (target !== null) parts.push({ text: whole, repo: target, number });
     last = match.index + whole.length;
   }
   if (last < text.length) parts.push(text.slice(last));
@@ -73,18 +111,18 @@ export function refParts(text: string, repo: string | null): RefPart[] {
 /** 文の `#番号` が指すリポジトリ（owner/name）。承認資料と判断資料が、承認の PR か課題のリポジトリを渡す */
 export const GithubRepoContext = createContext<string | null>(null);
 
-/** 自由な文。中の参照だけを GithubRef にする。repo を渡さなければ GithubRepoContext のリポジトリ */
-export function RefText({ text, repo }: { text: string; repo?: string | null }) {
+/** 自由な文。中の参照だけをリンクにする。repo を渡さなければ GithubRepoContext のリポジトリ。redmine は、その文のリポジトリの管理先が Redmine のときの値 */
+export function RefText({ text, repo, redmine = null }: { text: string; repo?: string | null; redmine?: Redmine | null }) {
   const around = useContext(GithubRepoContext);
   return (
     <>
-      {refParts(text, repo === undefined ? around : repo).map((part, index) =>
+      {refParts(text, repo === undefined ? around : repo, redmine).map((part, index) =>
         typeof part === "string" ? (
           part
         ) : (
-          <GithubRef key={index} repo={part.repo} number={part.number}>
+          <IssueRef key={index} repo={"repo" in part ? part.repo : null} redmine={"redmine" in part ? part.redmine : null} number={part.number}>
             {part.text}
-          </GithubRef>
+          </IssueRef>
         ),
       )}
     </>

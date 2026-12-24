@@ -971,15 +971,19 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
   return { ...queue, items, runs };
 }
 
-/** 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277） */
+/**
+ * 題の無い項目と実行に、前に届いたキューの同じ Issue の題を引き継ぐ。nd ランタイムが題を読めない間も、番号だけの行にしない（#2277）。
+ * 管理先の種類が違う値の題は、番号が同じでも別の Issue のものなので引き継がない（#2357）
+ */
 function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQueue {
   if (before === null) return queue;
-  const known = new Map([...before.runs.map((run) => [`${run.repo}/#${run.issue}`, run.title ?? null] as const), ...before.items.map((item) => [`${item.repo}/${item.name}`, item.title] as const)].filter(([, title]) => title !== null));
+  const keyOf = ({ repo, tracker }: Pick<SessionQueue["items"][number], "repo" | "tracker">, name: string): string => `${tracker?.kind ?? "github"}:${repo}/${name}`;
+  const known = new Map([...before.runs.map((run) => [keyOf(run, `#${run.issue}`), run.title ?? null] as const), ...before.items.map((item) => [keyOf(item, item.name), item.title] as const)].filter(([, title]) => title !== null));
   const runs = queue.runs.map((run) => {
-    const title = run.title ?? known.get(`${run.repo}/#${run.issue}`);
+    const title = run.title ?? known.get(keyOf(run, `#${run.issue}`));
     return title == null ? run : { ...run, title };
   });
-  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(`${item.repo}/${item.name}`) ?? null })), runs };
+  return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(keyOf(item, item.name)) ?? null })), runs };
 }
 
 /**
