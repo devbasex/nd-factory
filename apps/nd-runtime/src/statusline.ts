@@ -98,7 +98,7 @@ export function statusLineText(status: LocalSessionStatus): string {
 }
 
 // フロントは GitHub へのリンクに使うので、ほかのホストは名乗らない。手元のパスを指す取得元も、ここで外れる
-const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
+export const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
 
 async function readWorkspace(io: Io, cwd: unknown): Promise<Workspace> {
   if (typeof cwd !== "string") return {};

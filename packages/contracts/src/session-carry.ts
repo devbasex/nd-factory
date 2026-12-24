@@ -6,7 +6,7 @@ import { commitSha, gitBranch, githubRepo, repoPath, utcDateTime } from "./value
 
 // 再開用のコピーの中身の形（docs/nd-factory/session-move.md の「コピーの中身の形」）。まとめる元の PC と、戻す移す先の PC が同じ形を使う。
 // 最初の分と後の分は、それぞれ 1 つの tar を zstd で圧縮し、age で暗号化したもの。tar の先頭は一覧の JSON で、後ろにファイルの中身が一覧の files の順に並ぶ。
-// 一覧も暗号文の中にだけ置き、API へ送らない。まとめる処理と戻す処理はまだ無い
+// 一覧も暗号文の中にだけ置き、API へ送らない。戻す処理はまだ無い
 
 export const CARRY_PARTS = ["first", "rest"] as const;
 export type CarryPart = (typeof CARRY_PARTS)[number];
