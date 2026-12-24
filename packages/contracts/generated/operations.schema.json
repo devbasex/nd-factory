@@ -32006,7 +32006,8 @@
                       "stopped",
                       "resuming",
                       "deleting",
-                      "failed"
+                      "failed",
+                      "moved"
                     ]
                   },
 
@@ -34030,7 +34031,8 @@
                       "stopped",
                       "resuming",
                       "deleting",
-                      "failed"
+                      "failed",
+                      "moved"
                     ]
                   },
                   "repository": {
@@ -34299,7 +34301,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -34835,7 +34838,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -35067,7 +35071,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -35545,7 +35550,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -35996,7 +36002,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -36243,7 +36250,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -36468,7 +36476,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -36896,7 +36905,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -37134,7 +37144,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -37658,7 +37669,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -38224,7 +38236,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -38843,7 +38856,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },
@@ -48566,7 +48580,8 @@
                     "stopped",
                     "resuming",
                     "deleting",
-                    "failed"
+                    "failed",
+                    "moved"
                   ]
                 }
               },

@@ -84,6 +84,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
@@ -542,6 +543,25 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       body: "# 引継ぎ\n",
       sha256: "0".repeat(64),
       received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  session_carry: {
+    schema: sessionCarryRow,
+    keyOf: sessionCarryKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      session_id: id("ses", 1),
+      generation: 3,
+      first_bytes: 7_000_000,
+      rest_bytes: null,
+      omitted: 3,
+      recipients: [id("mch", 8)],
+      created_at: AT,
       expire_at: 1_900_000_000,
     },
   },
