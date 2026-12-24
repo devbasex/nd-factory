@@ -52,10 +52,34 @@ describe("パネルの配置を覚える", () => {
   it("チャットのタブは会話を指す id、ほかの種類は種類と同じ id のときだけ読む。前の版の 1 つだけの会話のパネル（id が chat）は読まない", () => {
     const of = (panels: Record<string, unknown>) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels } }) }).storage, "desktop");
     expect(of({ page: { id: "page", contentComponent: "page" } })).not.toBeNull();
-    // 会話を閉じて問い合わせだけを開いた配置も、開き直せる
-    expect(of({ waiting: { id: "waiting", contentComponent: "waiting" } })).not.toBeNull();
+    // 会話を閉じて承認待ちの詳細だけを開いた配置も、開き直せる
+    expect(of({ "waiting:approval:a1": { id: "waiting:approval:a1", contentComponent: "waiting" } })).not.toBeNull();
     expect(of({ chat: { id: "chat", contentComponent: "chat" } })).toBeNull();
     expect(of({ [CHAT]: LAYOUT.panels[CHAT], "progress:2": { id: "progress:2", contentComponent: "progress" } })).toBeNull();
+  });
+
+  it("やめた 1 つだけの承認待ちのパネルだけを外し、ほかのタブ・ペイン・幅と、出現場所を引き継ぐ", () => {
+    const leaf = (id: string, size: number, views: string[], activeView = views[0]) => ({ type: "leaf", size, data: { id, views, activeView } });
+    const branch = (size: number, data: object[]) => ({ type: "branch", size, data });
+    const of = (data: object[], ids: string[]) => {
+      const panels = Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id.startsWith("chat:") ? "chat" : id }]));
+      const desktop = { ...LAYOUT, grid: { ...LAYOUT.grid, root: branch(700, data) }, panels, activeGroup: "main" };
+      const { storage } = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop, homes: { waiting: "sub" } }) });
+      expect(keptHomes(storage)).toEqual({ waiting: "sub" });
+      const layout = keptLayout(storage, "desktop");
+      return layout === null ? null : { data: layout.grid.root.data as unknown, ids: Object.keys(layout.panels) };
+    };
+    // 会話と同じペインの選んでいたタブ
+    expect(of([leaf("side", 270, ["side"]), leaf("main", 650, [CHAT, "waiting"], "waiting"), leaf("sub", 360, ["progress"])], ["side", CHAT, "waiting", "progress"])).toEqual({
+      data: [leaf("side", 270, ["side"]), leaf("main", 650, [CHAT]), leaf("sub", 360, ["progress"])],
+      ids: ["side", CHAT, "progress"],
+    });
+    // 1 つだけで置いていたペインは無くし、その幅をメインペインへ足す
+    expect(of([leaf("side", 270, ["side"]), leaf("main", 650, [CHAT]), leaf("sub", 360, ["waiting"])], ["side", CHAT, "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])]);
+    // ターミナルペインに置いていたら、上のメインペインだけにする
+    expect(of([leaf("side", 270, ["side"]), branch(1010, [leaf("main", 400, [CHAT]), leaf("terminal", 300, ["waiting"])])], ["side", CHAT, "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])]);
+    // 会話も文書も残らなければ、初めの配置にする
+    expect(of([leaf("side", 270, ["side"]), leaf("main", 1010, ["waiting"])], ["side", "waiting"])).toBeNull();
   });
 
   it("文書のパネルは、id の指す文書の URL を持つときだけ読む。ほかの行き先の URL は読まない", () => {
@@ -171,11 +195,11 @@ describe("前の版の配置を、近いペインへ移す", () => {
     expect(keptSide(storage)).toEqual({ open: true, width: 300, kind: "search" });
   });
 
-  it("左・上・下の組はメインペインに、右に分けた組はどれもサブペインにまとめる", () => {
+  it("左・上・下の組はメインペインに、右に分けた組はどれもサブペインにまとめ、やめた承認待ちのパネルは外す", () => {
     const root = [leaf("1", ["side"], 200), leaf("5", ["documents"], 200), branch(400, leaf("2", [CHAT], 350), leaf("4", ["progress"], 350)), leaf("3", [OTHER], 232), leaf("6", ["waiting"], 200)];
-    expect(read(root).panes).toEqual([["side", ["side"], 200], ["main", [CHAT, "documents", "progress"], 800], ["sub", [OTHER, "waiting"], 232]]);
+    expect(read(root).panes).toEqual([["side", ["side"], 200], ["main", [CHAT, "documents", "progress"], 800], ["sub", [OTHER], 232]]);
     // 右の会話を最後に見ていたら、そちらがメインペインになる
-    expect(read(root, { active: "3" }).panes!.map(([, views]) => views)).toEqual([["side"], [OTHER, "documents", CHAT, "progress"], ["waiting"]]);
+    expect(read(root, { active: "3" }).panes!.map(([, views]) => views)).toEqual([["side"], [OTHER, "documents", CHAT, "progress"]]);
   });
 
   it("会話が無ければいちばん左の組をメインペインにする。ほかへ動かしていたサイドバーの中身と、閉じて見えない組は外す", () => {

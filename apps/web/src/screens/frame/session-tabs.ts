@@ -11,20 +11,20 @@ export type CurrentOf = (ids: SessionIds) => SessionIds;
 /** 2 つの会話が、つながる 1 本の会話のものか */
 export const isSameTalk = (a: SessionIds, b: SessionIds, currentOf: CurrentOf): boolean => chatPanelId(currentOf(a)) === chatPanelId(currentOf(b));
 
-/** チャットのタブのパラメーター。preview が真のタブは、次に開いた会話と入れ替わる */
-type ChatParams = { preview?: boolean };
+/** チャットのタブと承認待ちの詳細のタブのパラメーター。preview が真のタブは、次に開いた同じ種類の中身と入れ替わる */
+type PreviewParams = { preview?: boolean };
 
 /** プレビューのタブか */
-export const isPreview = (panel: Pick<IDockviewPanel, "params">): boolean => (panel.params as ChatParams | undefined)?.preview === true;
+export const isPreview = (panel: Pick<IDockviewPanel, "params">): boolean => (panel.params as PreviewParams | undefined)?.preview === true;
 
-/** プレビューのタブを固定する。固定したタブは、次に開いた会話と入れ替わらない */
+/** プレビューのタブを固定する。固定したタブは、次に開いた中身と入れ替わらない */
 export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
-  if (isPreview(panel)) panel.api.updateParameters({ preview: false } satisfies ChatParams);
+  if (isPreview(panel)) panel.api.updateParameters({ preview: false } satisfies PreviewParams);
 }
 
-/** 次に開いた会話と入れ替わるプレビューのタブを 1 つだけにし、ほかは閉じずに固定する。前の配置か前の形から引き継いだタブが重なったときに当たる */
+/** 次に開いた中身と入れ替わるプレビューのタブを種類ごとに 1 つだけにし、ほかは閉じずに固定する。前の配置か前の形から引き継いだタブが重なったときに当たる */
 export function keepOnePreview(api: DockviewApi): void {
-  for (const panel of chatTabs(api).filter(isPreview).slice(1)) pinTab(panel);
+  for (const tabs of [chatTabs(api), detailTabs(api)]) for (const panel of tabs.filter(isPreview).slice(1)) pinTab(panel);
 }
 
 /** 会話のペイン（チャットのタブかページを持つペイン）か */
@@ -89,7 +89,7 @@ export function showSession(api: DockviewApi, ids: SessionIds, title: string, sh
     id: chatPanelId(ids),
     component: "chat",
     title,
-    params: { preview: replaced === undefined ? true : isPreview(replaced) } satisfies ChatParams,
+    params: { preview: replaced === undefined ? true : isPreview(replaced) } satisfies PreviewParams,
     position: { referenceGroup: group, ...(replaced?.group !== group ? {} : { index: group.panels.indexOf(replaced) }) },
   });
   if (replaced !== undefined) api.removePanel(replaced);
@@ -114,7 +114,7 @@ export function showPage(api: DockviewApi, title: string, openHome: OpenHome): v
   api.addPanel({ id: "page", component: "page", title, position: { referenceGroup: openHome("page") } });
 }
 
-/** ページのタブを外す。会話・文書・問い合わせのパネルを開いている間は、ページに描く中身が無い */
+/** ページのタブを外す。会話・文書・承認待ちの詳細を開いている間は、ページに描く中身が無い */
 export function removePage(api: DockviewApi): void {
   const page = api.getPanel("page");
   if (page !== undefined) api.removePanel(page);
@@ -122,3 +122,6 @@ export function removePage(api: DockviewApi): void {
 
 /** 開いているチャットのタブ（左上のペインから順に） */
 export const chatTabs = (api: DockviewApi): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === "chat");
+
+/** 開いている承認待ちの詳細のタブ（左上のペインから順に） */
+export const detailTabs = (api: DockviewApi): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === "waiting");

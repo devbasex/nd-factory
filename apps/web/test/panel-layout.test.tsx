@@ -18,6 +18,7 @@ import { click, render, unmountAll } from "./support/render.tsx";
 const SESSION = { machine_id: "mch_1", container_id: "dev-0", session_id: "organizer-1" };
 const TALK = "/m/mch_1/c/dev-0/sessions/organizer-1";
 const CHAT = "chat:mch_1/dev-0/organizer-1";
+const DETAIL = "waiting:approval:a1";
 const at = (pathname: string) => ({ pathname, search: "", state: null, key: "" });
 
 beforeEach(() => {
@@ -48,7 +49,7 @@ function open(first: LayoutForm, start = TALK) {
     const documentUrl = documentUrlOf(urlTextOf(location));
     const talk = isSessionPath(location.pathname);
     const onWaiting = location.pathname === "/approvals";
-    const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? "waiting" : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, waiting: waiting ? at("/approvals") : null };
+    const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? DETAIL : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, details: waiting ? { [DETAIL]: at("/approvals") } : {} };
     const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
     return (
       <>
@@ -66,16 +67,17 @@ function open(first: LayoutForm, start = TALK) {
         documentUrl={documentUrl}
         page={!talk && !onWaiting && documentUrl === null}
         pageTitle="ホーム"
-        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null }}
+        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null, detailTitleOf: () => null }}
         onSideWidth={() => {}}
         settingsOpen={settings}
         focus="talk"
         onFocus={() => {}}
         onCloseSettings={() => {}}
         onSettingsShown={() => {}}
+        onDetailShown={() => {}}
         onPlaced={() => {}}
       />
-      {createPortal(<input name="answer" />, hosts.waiting)}
+      {createPortal(<input name="answer" />, hosts.dock(DETAIL))}
       </>
     );
   }
@@ -111,10 +113,10 @@ describe("2 列の形", () => {
     expect(api.getPanel(CHAT)!.api.isVisible).toBe(true);
   });
 
-  it("問い合わせ・設定・文書を開くと、右のペインのタブに足し、ペインを増やさない", () => {
+  it("承認待ちの詳細・設定・文書を開くと、右のペインのタブに足し、ペインを増やさない", () => {
     const { groups, show, go } = open("tablet");
     show({ waiting: true, settings: true });
-    expect(groups()).toEqual([["side"], [CHAT, "progress", "settings", "waiting"]]);
+    expect(groups()).toEqual([["side"], [CHAT, "progress", "settings", DETAIL]]);
     go("/p/prj_1/docs?doc=doc_1");
     expect(groups()).toHaveLength(2);
     expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1"]));
@@ -246,6 +248,7 @@ describe("つながる会話のタブ", () => {
             hasDraft: (ids) => drafts.includes(ids.session_id),
             document: () => null,
             documentList: () => null,
+            detailTitleOf: () => null,
           }}
           onSideWidth={() => {}}
           settingsOpen={false}
@@ -253,6 +256,7 @@ describe("つながる会話のタブ", () => {
           onFocus={() => {}}
           onCloseSettings={() => {}}
           onSettingsShown={() => {}}
+          onDetailShown={() => {}}
           onPlaced={() => {}}
         />
       );
@@ -436,7 +440,7 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     shown.show({ form: "tablet", waiting: true });
     expect(shown.groups()).toHaveLength(2);
     expect(shown.groups()[0]).toEqual(["side"]);
-    expect([...shown.groups()[1]!].sort()).toEqual([CHAT, OTHER_CHAT, "progress", "waiting"].sort());
+    expect([...shown.groups()[1]!].sort()).toEqual([CHAT, OTHER_CHAT, "progress", DETAIL].sort());
     expect(shown.api.activePanel?.id).toBe(OTHER_CHAT);
   });
 
@@ -460,7 +464,7 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     shown.show({ form: "tablet", waiting: true });
     shown.show({ form: "desktop", waiting: true });
     expect(shown.groups()).toHaveLength(2);
-    expect(shown.groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1", "waiting"]));
+    expect(shown.groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1", DETAIL]));
   });
 
   it("1024 px 以上で閉じた会話は、2 列の形に前に覚えた配置があっても開き直さない", async () => {
@@ -482,17 +486,17 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     expect(shown.isPinned()).toBe(true);
   });
 
-  it("問い合わせの欄にあったフォーカスは、どちらの形でも同じ欄に残す", () => {
+  it("承認待ちの詳細の欄にあったフォーカスは、どちらの形でも同じ欄に残す", () => {
     const shown = open("desktop");
     shown.show({ waiting: true });
-    act(() => shown.api.getPanel("waiting")!.api.setActive());
+    act(() => shown.api.getPanel(DETAIL)!.api.setActive());
     // 選んでいないタブの中身は文書の外にあるので、選んだ後に探す
     const field = document.querySelector<HTMLInputElement>('[name="answer"]')!;
     act(() => field.focus());
     for (const form of ["tablet", "desktop"] as const) {
       shown.show({ form, waiting: true });
       expect(document.activeElement, form).toBe(field);
-      expect(shown.api.activePanel?.id, form).toBe("waiting");
+      expect(shown.api.activePanel?.id, form).toBe(DETAIL);
     }
   });
 

@@ -78,7 +78,7 @@ const reset = async (page: Page, tab: string) => {
   await paneOf(page, tab).locator('[data-control="reset"]').click();
 };
 
-test("会話・文書・問い合わせのパネル・設定はメインペインに、進捗はサブペインに開く。開いている中身は、どのペインにあってもそのタブへ移る", async ({ page }) => {
+test("会話・文書・承認待ちの詳細・設定はメインペインに、進捗はサブペインに開く。開いている中身は、どのペインにあってもそのタブへ移る", async ({ page }) => {
   await openTalk(page);
   await page.goto(`${DUMMY}${DESIGN}`);
   await expect(page.locator(".nd-docs-body")).toBeVisible();
@@ -113,10 +113,33 @@ test("文書をサブペインへ動かすと、次の文書もサブペイン�
   await expect(layoutTab(page, "document")).toHaveCount(0);
   await page.goto(`${DUMMY}${API}`);
   await expect.poll(() => panes(page)).toEqual([["session"], ["chat", "documents"], ["progress", "document"]]);
-  // 会話・設定・問い合わせは、メインペインのまま
+  // 会話・設定・承認待ちの詳細は、メインペインのまま
   await openSettings(page);
   await openMaterial(page);
   await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "documents", "settings", "waiting"], ["progress", "document"]]);
+});
+
+test("承認待ちの詳細はメインペインに開き、会話のタブを 1 回押すと会話へ戻る。サブペインへ動かすと会話と並び、次の詳細もそこに開く", async ({ page }) => {
+  await openTalk(page);
+  await openMaterial(page);
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "waiting"], ["progress"]]);
+  await expect(flow(page)).toHaveCount(0);
+  await layoutTab(page, "chat").click();
+  await expect(flow(page)).toBeVisible();
+
+  await moveTo(page, kindTab("waiting"), "sub");
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat"], ["progress", "waiting"]]);
+  const material = page.locator('[data-panel-host="waiting"] [data-material]');
+  await expect(flow(page)).toBeVisible();
+  await expect(material).toBeVisible();
+  // 狭いペインでも、資料は横へはみ出さない
+  expect(await page.locator('.nd-panels [data-panel-host="waiting"] .nd-body').evaluate((body) => body.scrollWidth - body.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await homeText(page, kindTab("waiting"))).toBe("承認待ちの詳細はサブペインに開きます");
+  expect(await homes(page)).toEqual({ waiting: "sub" });
+  // 動かしたタブは固定され、次の詳細はその隣に開く
+  await page.locator('.nd-side-approvals [data-section="waiting"] [data-row] a').nth(1).click();
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat"], ["progress", "waiting", "waiting"]]);
+  await expect(flow(page)).toBeVisible();
 });
 
 test("会話をサブペインへ動かすと、次の会話はサブペインに開き、メインペインに残ったプレビューのタブは閉じる。タブの順を変えただけでは出現場所を変えない", async ({ page }) => {
@@ -218,7 +241,7 @@ test("別のペインの、隠れているタブを押すと、1 回でそのタ
   const [first] = await openTalk(page);
   await openMaterial(page);
   await openSettings(page);
-  // メインペインは会話・問い合わせ・設定の 3 つのタブ。サブペインの進捗へ移っても、メインペインで見ていたタブは替わらない
+  // メインペインは会話・承認待ちの詳細・設定の 3 つのタブ。サブペインの進捗へ移っても、メインペインで見ていたタブは替わらない
   for (const [shown, url, body] of [
     ["settings", /\/me$/, '[data-panel-host="settings"] .nd-settings'],
     ["waiting", /\/approvals\?item=/, '[data-panel-host="waiting"] [data-material]'],
@@ -235,9 +258,11 @@ test("別のペインの、隠れているタブを押すと、1 回でそのタ
   await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "waiting", "settings"], ["progress"]]);
 });
 
-test("英語でも、「⋯」に今の出現場所が出る", async ({ browser }) => {
+test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細の名前も英語で出る", async ({ browser }) => {
   const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 800 } });
   await openTalk(page);
   expect(await homeText(page, kindTab("chat"))).toBe("Conversation opens in Main pane");
+  await openMaterial(page);
+  expect(await homeText(page, kindTab("waiting"))).toBe("Request detail opens in Main pane");
   await page.close();
 });

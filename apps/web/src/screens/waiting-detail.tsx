@@ -71,16 +71,22 @@ type ApprovalWaitingProps = DetailProps & {
   onSettled: () => void;
   // 依頼が見つからないときに出すもの。無ければ「見つからない」を出す
   missing?: ReactNode;
+  // 読めた依頼の題（まだ読めていなければ null）と、見つからないか見られないか
+  onRead?: (read: { title: string | null; missing: boolean }) => void;
 };
 
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
-export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing }: ApprovalWaitingProps) {
+export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead }: ApprovalWaitingProps) {
   const { t } = useI18n();
   const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
   const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
   const title = open.approval?.title;
-  if (missing !== undefined && (open.read.kind === "notFound" || open.read.kind === "empty")) return missing;
+  const notFound = open.read.kind === "notFound" || open.read.kind === "empty";
+  useEffect(() => {
+    onRead?.({ title: title ?? null, missing: notFound });
+  }, [title, notFound]);
+  if (missing !== undefined && notFound) return missing;
   return (
     <EditorOpenerContext value={openFile}>
       <ApprovalBody

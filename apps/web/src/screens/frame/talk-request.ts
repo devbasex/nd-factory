@@ -11,7 +11,7 @@ import { listedAtPlace } from "../local/session-place.ts";
 import { withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
-// 承認待ちの詳細から会話へ頼むこと（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）。詳細は会話のタブから離して描くので、
+// 承認待ちの詳細から会話へ頼むこと（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）。詳細は会話のタブから離して描くので、
 // 会話の部品を直に呼べない。枠が 1 つだけ持ち、会話の部品（local-session.tsx）が受け取ったら消す。会話のタブが無ければ、開いて読み終えるまで残る
 
 /** path は頼む会話のパス。draft は入力欄へ足す下書き、file はエディターのパネルで開くファイル */

@@ -34,7 +34,7 @@
       "close": "Close this panel",
       "reset": "Reset to the initial layout",
       "resize": "Panel border",
-      "waiting": "Inquiries",
+      "waiting": "Request detail",
       "editorOf": "Editor: {{name}}",
       "workspace": "Workspace",
       "workspaceOf": "Workspace: {{name}}",

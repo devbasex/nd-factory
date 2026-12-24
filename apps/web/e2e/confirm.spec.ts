@@ -72,16 +72,20 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(banner(page)).not.toContainText("確定待ち");
 
   // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる。
-  // 理由は 1 度だけ出す。パネルの配置（640 px 以上）では最後に開いた依頼の材料が残るので、開き直さなくてもそこに出る
+  // 理由は 1 度だけ出す。パネルの配置（640 px 以上）では、理由を書いた詳細のタブがどれも残るので、開き直さなくてもそこに出る
   const kept = paneled(page.viewportSize()!);
   const changed = async () => {
     await expect(main(page)).toContainText("承認資料が変わりました");
     await expect(button(page, "承認")).toBeEnabled();
   };
-  if (kept) await changed();
-  await waitingRow(page, OPEN).getByRole("link").click();
+  if (kept) {
+    await changed();
+    // 確定した依頼の行は一覧から消え、結果はその詳細のタブに残る
+    await expect(waitingRow(page, OPEN)).toHaveCount(0);
+    await page.locator(`.nd-panels [data-layout-panel="waiting:approval:${OPEN}"]`).click();
+  } else await waitingRow(page, OPEN).getByRole("link").click();
   await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
-  await page.goBack();
+  if (!kept) await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
   await expect(main(page)).toContainText("この依頼はもう回答を待っていません");
   await expect(main(page).locator("[data-answered]")).toHaveCount(0);

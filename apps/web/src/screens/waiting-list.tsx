@@ -9,8 +9,10 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
+import { detailPanelId } from "../ui/panels.ts";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, kindOfGate } from "./frame/bell-items.ts";
+import { PanelDockContext } from "./frame/panel-dock.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
@@ -21,7 +23,7 @@ import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
-import { useReloadOnMark, useVisibleReload } from "./shared/visible-reload.ts";
+import { useReloadOnMark, useShownReload } from "./shared/visible-reload.ts";
 import { useAskedQuestions } from "./waiting-detail.tsx";
 
 // 承認待ちの一覧（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。640 px 以上ではサイドバーに、640 px 未満ではページ（approvals.tsx）に描く。
@@ -333,7 +335,7 @@ type WaitingListInput = {
 
 type Answered = ReadonlyMap<string, string>;
 
-/** 答えた行。問い合わせのパネルで答えた行を、サイドバーの一覧が読み直しを待たずに外すよう、枠が 1 つ持つ */
+/** 答えた行。承認待ちの詳細で答えた行を、サイドバーの一覧が読み直しを待たずに外すよう、枠が 1 つ持つ */
 export const AnsweredContext = createContext<[Answered, (next: Answered) => void] | null>(null);
 
 /** 承認待ちの一覧の読み出し・並び・絞り込み。選んだ行の材料と 640 px 未満の一覧（approvals.tsx）と、サイドバー（WaitingSide）が同じものを使う */
@@ -366,8 +368,8 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
 
   const read = useScreenRead(spec, client, io);
   const noticeRead = useScreenRead(noticeSpec, client, io);
-  useVisibleReload(read.reload, io);
-  useVisibleReload(noticeRead.reload, io);
+  useShownReload(read.reload, io);
+  useShownReload(noticeRead.reload, io);
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
   const unread = unreadOf(valueOf(noticeRead) ?? []);
@@ -458,7 +460,7 @@ export function WaitingList({ list, onOpen }: WaitingListProps) {
   );
 }
 
-/** サイドバーに出す承認待ちの一覧。行を押すと、材料を問い合わせのパネル（640 px 未満ではページ）に開く。題はサイドバーが出す */
+/** サイドバーに出す承認待ちの一覧。行を押すと、材料を承認待ちの詳細（640 px 未満ではページ）に開く。題はサイドバーが出す */
 export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   const list = useWaitingList({ ...props, keep: "approvals-side" });
   const empty = list.stateBody(true) !== null;
@@ -477,14 +479,15 @@ export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
 
 type WaitingRowProps = { entry: Entry; text: string; names: Names; unread: boolean; pending: boolean; answered: boolean; nowMs: number; to: string; current: boolean; onOpen: () => void };
 
-// 行の全体をリンクにする。行のどこを押しても、右に材料と答えの欄を開く
+// 行の全体をリンクにする。行のどこを押しても、材料と答えの欄を開く。ダブルクリックでは、開いた詳細のタブを固定する
 function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, current, onOpen }: WaitingRowProps) {
   const { t, locale, timeZone } = useI18n();
   const { item } = entry;
+  const dock = useContext(PanelDockContext);
   const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
-      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} aria-current={current ? "true" : undefined}>
+      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} onDoubleClick={() => dock?.pinDetail(detailPanelId(entry.key))} aria-current={current ? "true" : undefined}>
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>

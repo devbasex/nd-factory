@@ -23,7 +23,7 @@ import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
-import { useVisibleReload } from "./visible-reload.ts";
+import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
 // （web-screens.md の「承認の流れ」）
@@ -103,7 +103,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
     [approvalId, projectId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  useVisibleReload(read.reload, io);
+  useShownReload(read.reload, io);
   const approval = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   // 読み直しの間に書き込みの口を作り直さないよう、読めたプロジェクトを覚えておく
   const known = useRef(projectId ?? "");
