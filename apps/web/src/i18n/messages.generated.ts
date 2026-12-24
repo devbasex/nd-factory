@@ -17,6 +17,7 @@ import enCommonTeam from "./messages/en/common/team.json";
 import enCommonWrite from "./messages/en/common/write.json";
 import enLocalApproval from "./messages/en/local/approval.json";
 import enLocalAsk from "./messages/en/local/ask.json";
+import enLocalBrowser from "./messages/en/local/browser.json";
 import enLocalControl from "./messages/en/local/control.json";
 import enLocalEditor from "./messages/en/local/editor.json";
 import enLocalGithub from "./messages/en/local/github.json";
@@ -81,6 +82,7 @@ import jaCommonTeam from "./messages/ja/common/team.json";
 import jaCommonWrite from "./messages/ja/common/write.json";
 import jaLocalApproval from "./messages/ja/local/approval.json";
 import jaLocalAsk from "./messages/ja/local/ask.json";
+import jaLocalBrowser from "./messages/ja/local/browser.json";
 import jaLocalControl from "./messages/ja/local/control.json";
 import jaLocalEditor from "./messages/ja/local/editor.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
@@ -147,6 +149,7 @@ export const en = {
   ...enCommonWrite,
   ...enLocalApproval,
   ...enLocalAsk,
+  ...enLocalBrowser,
   ...enLocalControl,
   ...enLocalEditor,
   ...enLocalGithub,
@@ -239,6 +242,7 @@ export const en = {
   "local": {
     ...enLocalApproval["local"],
     ...enLocalAsk["local"],
+    ...enLocalBrowser["local"],
     ...enLocalControl["local"],
     ...enLocalEditor["local"],
     ...enLocalGithub["local"],
@@ -311,6 +315,7 @@ export const ja = {
   ...jaCommonWrite,
   ...jaLocalApproval,
   ...jaLocalAsk,
+  ...jaLocalBrowser,
   ...jaLocalControl,
   ...jaLocalEditor,
   ...jaLocalGithub,
@@ -403,6 +408,7 @@ export const ja = {
   "local": {
     ...jaLocalApproval["local"],
     ...jaLocalAsk["local"],
+    ...jaLocalBrowser["local"],
     ...jaLocalControl["local"],
     ...jaLocalEditor["local"],
     ...jaLocalGithub["local"],

@@ -29,6 +29,8 @@
       // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む。
       "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!"],
       "includeEntryExports": true,
+      // e2e が中継の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/support/browser-relay.ts）
+      "ignoreBinaries": ["openssl"],
       // production の検査は配る src を対象にし、生成のスクリプト・e2e・テストの部品を数えない（#12）
       "project": [
         "**/*.{ts,tsx}!",

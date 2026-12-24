@@ -5,6 +5,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -82,6 +83,9 @@ import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
 // エディターのパネル（CodeMirror 6）は、開いたときだけ読み込む。会話を開くまでに読む JS を増やさない（web-foundation.md の「性能の目標」）
 const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.tsx")).EditorPanel }));
+// 手元の Chrome への接続のカードと帯。フィーチャートグル local_browser が On の人だけが読み込む
+const BrowserCard = lazy(async () => ({ default: (await import("./browser-connection.tsx")).BrowserCard }));
+const BrowserBar = lazy(async () => ({ default: (await import("./browser-connection.tsx")).BrowserBar }));
 
 // R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、このページは単位を受けて描くだけにする
@@ -753,6 +757,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [answers, stopped, s.inputs, online, action, machineId, containerId, currentId]);
   // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
   const [planKey, setPlanKey] = useState("");
+  const [browserKey, setBrowserKey] = useState("");
   const hasOlder = transcript.hasOlder || s.olderMore;
   // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
   const loadsOlder = movedFrom === undefined ? hasOlder : s.olderMore || transcript.trimmedBefore !== null;
@@ -835,6 +840,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
+  // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
+  const browserOn = useContext(FeatureFlagsContext).get("local_browser") === true && editorAllowed && container.state === "running";
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
@@ -1201,6 +1208,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
             standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />
+          {browserOn ? (
+            <Suspense fallback={null}>
+              <BrowserBar sessionId={containerId} />
+            </Suspense>
+          ) : null}
         </div>
         {machine === null || !owner ? null : <WatchMachine machineId={machine.machine_id} saysOffline={saysOffline} />}
         {s.readAt !== null && (!io.online() || !s.polling.online) ? (
@@ -1222,7 +1234,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
                 dataState="messages"
-                followKey={tailKeys === "" && planKey === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys} ${planKey}`}
+                followKey={tailKeys === "" && planKey === "" && browserKey === "" ? followKeyOf(shown) : `${followKeyOf(shown) ?? ""} ${tailKeys} ${planKey} ${browserKey}`}
                 onLoadOlder={loadsOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
@@ -1275,6 +1287,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
                 {/* 別のセッションへ送った指示。送れるのはミッションのセッションだけ（#1983） */}
                 {container?.consultation?.mission === true ? <SessionMessages client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
+                {browserOn ? (
+                  <Suspense fallback={null}>
+                    <BrowserCard client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} onShown={setBrowserKey} />
+                  </Suspense>
+                ) : null}
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>
