@@ -1,0 +1,7 @@
+{
+  "term": "選んだ要素",
+  "identifier": "element_pick",
+  "context": "local",
+  "meaning": "利用者が共有文書の HTML の中で押して指し、会話の指示に添えるもの。文書の URL と版・場所を示すセレクター・見えている文・大きさを、AI には指示でなく資料として渡す（英語は Picked element）。まだ作っていない（#1835）",
+  "source": "docs/nd-factory/element-pick.md"
+}
