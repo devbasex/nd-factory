@@ -28,6 +28,13 @@
       "unsupported": "This version cannot be updated from the screen. Update it once on the machine with the steps below. After that, you can update from the screen and it also updates automatically",
       "offline": "The update starts when the machine connects",
       "done": "nd runtime was updated to {{version}}",
+      "group": {
+        "underway_one": "Updating {{count}} PC",
+        "underway_other": "Updating {{count}} PCs",
+        "done_one": "Updated {{count}} PC",
+        "done_other": "Updated {{count}} PCs",
+        "row": "{{name}}: {{stage}}"
+      },
       "phase": {
         "requested": "Telling the machine to update to {{version}}",
         "fetching": "Downloading {{version}}",
