@@ -84,7 +84,7 @@ test.describe("PC の幅", () => {
     await expectSide(page, 270);
   });
 
-  // サイドバーの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話の組の下限で止まる
+  // サイドバーの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話のペインの下限で止まる
   test("配置の境目のドラッグと矢印キーで幅が変わって下限で止まる", async ({ page }) => {
     await openConversation(page);
     await expect(divider(page)).toHaveCount(0);
@@ -100,7 +100,7 @@ test.describe("PC の幅", () => {
     await page.keyboard.press("ArrowLeft");
     await expectSide(page, 200);
     await page.keyboard.press("End");
-    // 会話の組を下限（欄の 400 px と余白）まで狭めた所で止まる
+    // 会話のペインを下限（欄の 400 px と余白）まで狭めた所で止まる
     await expectSide(page, 1280 - BAR - 464);
   });
 

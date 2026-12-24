@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetLayout, keepLayout, keepSide, keptLayout, keptSide, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
+import { forgetLayout, keepLayout, keepSide, keepSizes, keptLayout, keptSide, keptSizes, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -40,8 +40,12 @@ describe("パネルの配置を覚える", () => {
     expect(of("{")).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, terminal: { id: "terminal", contentComponent: "terminal" } } } }))).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { progress: LAYOUT.panels.progress } } }))).toBeNull();
-    // サイドバーの中身を動かした前の配置も読む（そのタブは、配置を開くときに外す）
-    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).not.toBeNull();
+    // サイドバーの中身は、パネルとして配置に置かない
+    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).toBeNull();
+    // 名前の決まったペインでない組を持つ値も読まない
+    const inGroup = (id: string) => ({ ...LAYOUT, grid: { ...LAYOUT.grid, root: { type: "branch", data: [{ type: "leaf", size: 1280, data: { id, views: [CHAT, "progress"], activeView: CHAT } }] } } });
+    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: inGroup("1") }))).toBeNull();
+    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: inGroup("main") }))).not.toBeNull();
     expect(keptLayout(memoryStorage().storage, "desktop")).toBeNull();
   });
 
@@ -115,6 +119,79 @@ describe("1024 px 以上と 640〜1023 px の配置を分けて覚える", () =>
     const { storage, values } = both();
     forgetLayout(storage());
     expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toEqual({ version: PANEL_LAYOUT_VERSION, side: SIDE });
+  });
+});
+
+describe("ペインの大きさを覚える", () => {
+  it("配置を書いても残り、読めない欄は持たない。1024 px 以上を初めの配置に戻すと消える", () => {
+    const { storage } = memoryStorage();
+    keepSizes(storage, { sub: 420, terminal: 200 });
+    keepLayout(storage, "desktop", LAYOUT);
+    forgetLayout(storage(), "tablet");
+    expect(keptSizes(storage)).toEqual({ sub: 420, terminal: 200 });
+    forgetLayout(storage(), "desktop");
+    expect(keptSizes(storage)).toEqual({});
+    expect(keptSizes(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, sizes: { sub: "wide", terminal: 200 } }) }).storage)).toEqual({ terminal: 200 });
+  });
+});
+
+// 前の版（4）は、名前の無い組を上下左右に分けられた（docs/nd-factory/panel-layout.md の「前の配置の移し方」）
+describe("前の版の配置を、近いペインへ移す", () => {
+  const OTHER = "chat:mch_1/dev-0/organizer-2";
+  const leaf = (id: string, views: string[], size: number, over: object = {}) => ({ type: "leaf", size, data: { id, views, activeView: views[0] }, ...over });
+  const branch = (size: number, ...data: object[]) => ({ type: "branch", size, data });
+  type Shown = { form?: "desktop" | "tablet"; active?: string; version?: number };
+  /** root を並べた前の版の配置を読んだ、ペインごとの名前・タブ・大きさ */
+  const read = (root: object[], { form = "desktop", active = "2", version = 4 }: Shown = {}) => {
+    const ids = [...new Set(JSON.stringify(root).match(/"(chat:[^"]+|side|session|search|progress|waiting|page|documents)"/g)!.map((id) => id.slice(1, -1)))];
+    const panels = Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id.startsWith("chat:") ? "chat" : id, minimumWidth: 464, ...(id === "documents" ? { params: { to: "/p/prj_1/docs" } } : {}) }]));
+    const kept = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version, side: { open: true, width: 300, kind: "search" }, [form]: { grid: { root: branch(700, ...root), width: 1232, height: 700, orientation: "HORIZONTAL" }, panels, activeGroup: active } }) });
+    const layout = keptLayout(kept.storage, form);
+    return { ...kept, layout, panes: (layout?.grid.root.data as unknown as ReturnType<typeof leaf>[] | undefined)?.map(({ data, size }) => [data.id, data.views, size]) };
+  };
+
+  it("最後に見た会話のある組をメインペインに、その右をサブペインにし、サイドバーと右の組の幅を保つ", () => {
+    const { storage, layout, panes } = read([leaf("1", ["side"], 300), leaf("2", [CHAT], 500), leaf("3", ["progress"], 432)]);
+    expect(panes).toEqual([["side", ["side"], 300], ["main", [CHAT], 500], ["sub", ["progress"], 432]]);
+    expect(layout!.activeGroup).toBe("main");
+    // 種類ごとの下限は、ペインの下限に代わる
+    expect(JSON.stringify(layout)).not.toContain("minimumWidth");
+    expect(keptSizes(storage)).toEqual({ sub: 432 });
+    expect(keptSide(storage)).toEqual({ open: true, width: 300, kind: "search" });
+  });
+
+  it("左・上・下の組はメインペインに、右に分けた組はどれもサブペインにまとめる", () => {
+    const root = [leaf("1", ["side"], 200), leaf("5", ["documents"], 200), branch(400, leaf("2", [CHAT], 350), leaf("4", ["progress"], 350)), leaf("3", [OTHER], 232), leaf("6", ["waiting"], 200)];
+    expect(read(root).panes).toEqual([["side", ["side"], 200], ["main", [CHAT, "documents", "progress"], 800], ["sub", [OTHER, "waiting"], 232]]);
+    // 右の会話を最後に見ていたら、そちらがメインペインになる
+    expect(read(root, { active: "3" }).panes!.map(([, views]) => views)).toEqual([["side"], [OTHER, "documents", CHAT, "progress"], ["waiting"]]);
+  });
+
+  it("会話が無ければいちばん左の組をメインペインにする。ほかへ動かしていたサイドバーの中身と、閉じて見えない組は外す", () => {
+    const root = [leaf("1", ["side"], 200), leaf("2", ["session"], 200), leaf("3", ["documents", "search"], 500), leaf("4", ["progress"], 332, { visible: false })];
+    const { layout, panes } = read(root);
+    expect(panes).toEqual([["side", ["side"], 200], ["main", ["documents"], 1032]]);
+    expect(Object.keys(layout!.panels)).toEqual(["side", "documents"]);
+  });
+
+  it("640〜1023 px の配置は、1 つのペインのまま使う", () => {
+    expect(read([leaf("1", ["side"], 300), leaf("2", [CHAT, "progress"], 932)], { form: "tablet" }).panes).toEqual([["side", ["side"], 300], ["main", [CHAT, "progress"], 932]]);
+  });
+
+  it("書いた後は今の版だけになる", () => {
+    const { storage, values, layout } = read([leaf("1", ["side"], 300), leaf("2", [CHAT], 932)]);
+    keepSide(storage, { open: false, width: 300, kind: "search" });
+    expect(JSON.parse(values.get(PANEL_LAYOUT_KEY)!)).toMatchObject({ version: PANEL_LAYOUT_VERSION, desktop: { activeGroup: "main" } });
+    expect(keptLayout(storage, "desktop")).toEqual(JSON.parse(JSON.stringify(layout)));
+  });
+
+  it("2 つ以上前の版・読めない値・会話も文書も無い値は、初めの配置にする（null）", () => {
+    expect(read([leaf("1", ["side"], 300), leaf("2", [CHAT], 932)], { version: 3 }).layout).toBeNull();
+    expect(read([leaf("1", ["side"], 300), leaf("2", ["progress"], 932)]).layout).toBeNull();
+    expect(read([leaf("1", ["side"], 1232)]).layout).toBeNull();
+    for (const desktop of [1, null, {}, { grid: {} }, { grid: { root: { type: "leaf" } }, panels: {} }]) {
+      expect(keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: 4, desktop }) }).storage, "desktop")).toBeNull();
+    }
   });
 });
 
