@@ -30,7 +30,6 @@ import { settingsBackupGet, type SettingsBackupGiven, settingsBackupUpdate, sett
 import { type PlanAudit, settingPlanHandlers, settingPlansCreate } from "./setting-plans.ts";
 import { settingPlanImportHandler } from "./setting-plans-import.ts";
 import type { Operate } from "../operate.ts";
-import type { FeatureFlags } from "../saas/flags.ts";
 import type { TransferRegister } from "../secrets/index.ts";
 import type { Clock } from "@nd-factory/core/clock";
 import type { SecretTransferDeliverRequest, SessionMessageRequest, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
@@ -60,8 +59,6 @@ export type LocalDeps = {
   readonly registerTransferred?: TransferRegister;
   // 設定の案から、フロントがふだん呼ぶ操作を呼ぶ（operate.ts）。無ければ、案を受けるか確定するときに投げる
   readonly operate?: Operate;
-  // フィーチャートグル。無ければ、設定の控えの取り込みの案の作成と確定を断る
-  readonly flags?: Pick<FeatureFlags, "isOn">;
   // クラウドの 1 時間の証明の発行者と署名。設定のファイルに cloud_federation を書かない設置では無く、証明を出さない
   readonly cloudSigner?: CloudSigner;
   // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。名前を変えたリポジトリは、導入の一覧で今の名前を引く。無ければ、相談と push を断る

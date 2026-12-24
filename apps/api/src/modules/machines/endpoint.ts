@@ -477,19 +477,18 @@ async function githubRequestsUpdate(exchange: Exchange): Promise<HttpResponse> {
   });
 }
 
-// 設定の控えの中身の受け渡し（detail/settings-backup.md の「控えの状態」）。トグルが Off なら、中身を組まずに null を返す。中身は、ログにも操作の記録にも出さない
+// 設定の控えの中身の受け渡し（detail/settings-backup.md の「控えの状態」）。中身は、ログにも操作の記録にも出さない
 async function settingsBackupsGet(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   if (!settingsBackupGetRequest.safeParse(json).success) return problem(400, "body_invalid");
   return commitAndReply(exchange, [auditOf()], async () => {
-    if ((await deps.featureFlags?.isOn("settings_backup", auth.userId)) !== true) return { backup: null };
     const given = await local.settingsBackupGet(deps.db, auth.row, nowMs);
     log.info("設定の控えの中身を求められた", { machine_id: auth.machineId, given: given.backup !== null, ...(given.backup === null ? { reason: given.reason } : { skipped: given.skipped }) });
     return { backup: given.backup };
   });
 }
 
-// 控えを書いた結果の受け取り。渡した後にトグルを Off にしても受ける。捨てると、On に戻したときに、自分の書いた控えをほかの変更と取り違える
+// 控えを書いた結果の受け取り
 async function settingsBackupsUpdate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   const request = settingsBackupUpdateRequest.safeParse(json);

@@ -5,8 +5,7 @@ import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /**
- * 設定の控えを ndf-home に書く（docs/nd-factory/detail/settings-backup.md の「控えの書き出し」）。書けなければ何も送らず、サーバーが 10 分の後に出し直す指示で試し直す。
- * フィーチャートグル settings_backup が Off の間は、サーバーが指示を出さない
+ * 設定の控えを ndf-home に書く（docs/nd-factory/detail/settings-backup.md の「控えの書き出し」）。書けなければ何も送らず、サーバーが 10 分の後に出し直す指示で試し直す
  */
 export function createArea({ base: { log, signal, waker }, link: { exchange, finish, handleFailure }, collector, sessions }: RunContext): RunArea {
   let isWanted = false;

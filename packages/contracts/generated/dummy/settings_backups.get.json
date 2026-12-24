@@ -242,11 +242,6 @@
     },
     {
       "ok": false,
-      "status": 404,
-      "reason": "feature_disabled"
-    },
-    {
-      "ok": false,
       "status": 409,
       "reason": "repository_not_private"
     },

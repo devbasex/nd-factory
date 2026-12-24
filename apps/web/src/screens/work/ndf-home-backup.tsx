@@ -15,8 +15,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { hasRemaining, NdfHomeImport } from "./ndf-home-import.tsx";
 
-// 登録した後の「ndf-home」に出す、設定の控えの状態と、「取り込む」「こちらで上書きする」（docs/nd-factory/detail/settings-backup.md の「フロントの表示」）。
-// 呼び手は、トグル settings_backup が On のときだけ描く
+// 登録した後の「ndf-home」に出す、設定の控えの状態と、「取り込む」「こちらで上書きする」（docs/nd-factory/detail/settings-backup.md の「フロントの表示」）
 
 type Backup = OneItem<"settings_backups.get">;
 type State = Backup["backup"]["state"];
@@ -63,7 +62,7 @@ export function NdfHomeBackup({ client, io, frame, projectId, onSettings }: Prop
   );
   const read = useScreenRead(spec, client, io);
   const value = valueOf(read);
-  // 読む間にトグルが Off になった
+  // 読む間に登録を解除したか、別のリポジトリに変えた
   if (read.kind === "notFound") return null;
 
   const overwrite = (commit: string) => {

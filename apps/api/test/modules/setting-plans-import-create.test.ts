@@ -3,7 +3,6 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type NdfSettingDefinition, ndfUserSettingsCodec } from "@nd-factory/contracts/rows/local";
 import { destinationCodec, type DestinationRow } from "@nd-factory/contracts/rows/notices";
 import { githubInstallationCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { secretCodec } from "@nd-factory/contracts/rows/secrets";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
@@ -32,7 +31,7 @@ const DEFINITIONS = [definition("run.repairs", ["user"], "integer"), definition(
 type Ref = { readonly file: SettingsBackupFile; readonly index: number };
 type Planned = { change: Record<string, unknown> & { kind: string }; before: object; state: string };
 
-async function server(files: BackupFiles | null, { isOn = true, visibility = "PRIVATE" } = {}) {
+async function server(files: BackupFiles | null, { visibility = "PRIVATE" } = {}) {
   const logs: string[] = [];
   const held = { files };
   const w = world({ github: fakeBackupGithub(() => held.files, { visibility, allowed: ["acme/new-site", "acme/extra", "acme/shared"] }), logSink: (line) => logs.push(line), notices: { send: async () => "sent", secrets: {} as never } });
@@ -40,7 +39,6 @@ async function server(files: BackupFiles | null, { isOn = true, visibility = "PR
   w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x30), project_id: HOME, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("projects", writeRow(githubInstallationCodec, { ...base, team_id: TEAM, user_id: OWNER, installation_id: 1001, repository_ids: [1, 2, 3], linked_at: AT }));
   w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: AT, work_project_id: HOME }));
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "settings_backup", on: true, updated_at: AT }));
   await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
   const destination = (destination_id: string, kind: DestinationRow["kind"]) => w.table.seed("notices", writeRow(destinationCodec, { ...base, destination_id, user_id: OWNER, kind, secret_name: "acme/notify/x", fingerprint: "a".repeat(64), last4: "abcd", state: "active", created_at: AT } as DestinationRow));
   const importItems = async (items: readonly Ref[], { me = ME, commit = COMMIT } = {}) => {
@@ -243,17 +241,15 @@ describe("守り", () => {
     expect(await s.plans()).toEqual([]);
   });
 
-  it("トグルが Off の間・ndf-home が private でないとき・ndf-home の無い人・委任は断り、案を書かない", async () => {
+  it("ndf-home が private でないとき・ndf-home の無い人・委任は断り、案を書かない", async () => {
     const files = { ndf_user: [{ key: "run.repairs", value: "4" }] };
     const items = at("ndf_user", 0);
-    const off = await server(files, { isOn: false });
-    expect(await off.importItems(items)).toEqual(refusal(404, "feature_disabled"));
     const open = await server(files, { visibility: "PUBLIC" });
     expect(await open.importItems(items)).toEqual(refusal(409, "repository_not_private"));
     const s = await server(files);
     expect(await s.importItems(items, { me: human(MEMBER) })).toEqual(refusal(404, "not_found"));
     expect(await s.importItems(items, { me: delegation(OWNER) })).toMatchObject({ status: 403, reason: "human_only" });
-    for (const w of [off, open, s]) expect(JSON.stringify(w.table.rows("local"))).not.toContain("SETTING_PLAN#");
+    for (const w of [open, s]) expect(JSON.stringify(w.table.rows("local"))).not.toContain("SETTING_PLAN#");
   });
 
   it("本人が持ち主でないチームのプロジェクトは、同じリポジトリでも変更の対象にしない", async () => {

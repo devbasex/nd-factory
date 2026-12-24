@@ -856,7 +856,7 @@ export const heartbeatResponse = z.object({
   has_github_requests: z.literal(true).optional(),
   // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
   has_secret_transfers: z.literal(true).optional(),
-  // 設定の控えをまだ書いていない（#2119）。トグル settings_backup が On の持ち主にだけ載せる。nd ランタイムは machine.settings_backups.get を呼ぶ
+  // 設定の控えをまだ書いていない（#2119）。nd ランタイムは machine.settings_backups.get を呼ぶ
   has_settings_backup: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),

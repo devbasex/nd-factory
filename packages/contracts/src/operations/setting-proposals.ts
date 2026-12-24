@@ -1,7 +1,6 @@
 // 設定の案（docs/nd-factory/detail/api.md の「設定の案」）の操作の形。ファイルの名前に plan を使わない。packages/contracts で名前に plan を含むファイルは、料金プランの値とみなされる（.dependency-cruiser.cjs の PLAN_VALUE_FILES）
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
@@ -87,8 +86,6 @@ export const SETTING_PLAN_OPERATIONS = [
     reasons: [
       ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "containers_unavailable", "machine_stopped", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "too_many_secrets", "session_containers_full", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
       { code: "not_copyable", status: 400, when: "always" },
-      // トグル settings_backup が Off の間の、取り込みの案の確定
-      FEATURE_DISABLED,
     ],
     // team_id などは、作ったか変えた対象の ID（無ければ無い）
     result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: idOf("stf").optional(), destination_id: idOf("dst").optional() })),
@@ -101,7 +98,6 @@ export const SETTING_PLAN_OPERATIONS = [
     // 新しい案は前の案を置き換えるので、1 つの要求では 1 件だけ
     sameTarget: ["commit"],
     reasons: [
-      FEATURE_DISABLED,
       { code: "repository_not_private", status: 409, when: "always" },
       { code: "documents_unreadable", status: 409, when: "always" },
       { code: "github_rate_limited", status: 503, when: "always" },

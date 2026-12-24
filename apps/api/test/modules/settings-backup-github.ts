@@ -10,8 +10,8 @@ export const COMMIT = "a".repeat(40);
 /** ファイルごとの項目の並びか、ファイルの文 */
 export type BackupFiles = Partial<Record<SettingsBackupFile, readonly unknown[] | string>>;
 
-/** files が null を返すと、コミットの無いリポジトリになる。allowed は、導入で許したリポジトリの名前 */
-export function fakeBackupGithub(files: () => BackupFiles | null, { visibility = "PRIVATE", asked = [] as string[], allowed = [] as readonly string[] } = {}): GithubApp {
+/** files が null を返すと、コミットの無いリポジトリになる。commit は既定のブランチの先頭、allowed は導入で許したリポジトリの名前 */
+export function fakeBackupGithub(files: () => BackupFiles | null | Promise<BackupFiles | null>, { visibility = "PRIVATE", asked = [] as string[], allowed = [] as readonly string[], commit = (): string | Promise<string> => COMMIT } = {}): GithubApp {
   const text = (given: readonly unknown[] | string) => (typeof given === "string" ? given : JSON.stringify({ ...BY, items: given }));
   const blob = (given: readonly unknown[] | string | undefined) => (given === undefined ? null : { object: { oid: "b".repeat(40), byteSize: 1, isBinary: false, isTruncated: false, text: text(given) } });
   return {
@@ -20,8 +20,8 @@ export function fakeBackupGithub(files: () => BackupFiles | null, { visibility =
       query: async (selection: string) => {
         asked.push(selection);
         if (selection === "visibility") return { visibility };
-        const now = files();
-        return { home: now === null ? null : { target: { oid: COMMIT, ...Object.fromEntries((Object.keys(SETTINGS_BACKUP_PATHS) as SettingsBackupFile[]).map((file) => [file, blob(now[file])])) } } };
+        const now = await files();
+        return { home: now === null ? null : { target: { oid: await commit(), ...Object.fromEntries((Object.keys(SETTINGS_BACKUP_PATHS) as SettingsBackupFile[]).map((file) => [file, blob(now[file])])) } } };
       },
     }),
   } as unknown as GithubApp;

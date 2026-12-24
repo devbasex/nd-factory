@@ -57,7 +57,7 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?
   };
   const machineDb = grantedDb(w.db);
   // マシンの API の関数に許した表だけに触れる、マシンの経路。GitHub App の値はこの関数に渡らない（packages/contracts/test/fixtures/machine-env.ts の userOnly）
-  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, flags: { isOn: async () => false }, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
+  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
   const operate = createOperate({ scope: createApiScope(machineDb), handlers: () => machineHandlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
   const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, false);
