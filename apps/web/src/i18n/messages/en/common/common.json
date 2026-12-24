@@ -105,6 +105,7 @@
     "notice_web_push": "Send Web Push notifications",
     "notice_slack": "Send Slack notifications",
     "mission_scenarios": "Use guided setup scenarios in mission sessions",
-    "local_browser": "Let AI operate Chrome on your PC"
+    "local_browser": "Let AI operate Chrome on your PC",
+    "session_move": "Resume a stopped session on another PC"
   }
 }
