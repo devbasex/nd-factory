@@ -5,6 +5,7 @@ import { handedToHuman } from "./support/handed.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { showChat } from "./support/panel.ts";
 
 // 進捗パネルの整理（#1674）。「実行中 n / 上限」の n を NDF のスロットを使っている ndf run の数とそろえ、CI とマージを待つ実行を別の組に置く。
 // 行は id・名前・ラベルの 3 つだけで、リポジトリは枝の見出しにだけ出す。値はどれも作り物
@@ -84,11 +85,12 @@ test("「実行中 n / 上限」の n と開発の行の数と帯の数が、ス
   expect(await card(page, "ci_merge").locator("[data-entry]").evaluateAll((all) => all.map((e) => e.getAttribute("data-entry")))).toEqual(["web/#1403", "web/#1404"]);
   expect(await card(page, "release").locator("[data-entry]").evaluateAll((all) => all.map((e) => e.getAttribute("data-entry")))).toEqual(["web/patch"]);
   await expect(card(page, "ci_merge").locator('[data-part="group-note"]')).toContainText("同時実行の上限に数えません");
-  // 見出しの帯も同じ数
-  await expect(band(page).locator('[data-group="running"]')).toHaveText("実行中 2");
   // 並び順の持ち手（#1580）は、dnd-kit が持ち手に role="button" を付け、中のメニューのボタンと重なる（nested-interactive）。この Issue の範囲の外なので除いて見る
   const found = await new AxeBuilder({ page }).include(".nd-panel").exclude('[data-part="order-handle"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(found.violations.map((v) => v.id)).toEqual([]);
+  // 会話の見出しの帯も同じ数
+  await showChat(page);
+  await expect(band(page).locator('[data-group="running"]')).toHaveText("実行中 2");
 });
 
 for (const [form, repos] of [

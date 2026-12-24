@@ -67,7 +67,7 @@ export function usePaneFocus(pane: string | null) {
     if (pane !== null) {
       const title = box.current?.querySelector<HTMLElement>("[data-pane-title]");
       title?.focus();
-      // パネルの配置（1024 px 以上）では、本文をパネルの中で送り、タブの列の分だけ見える高さが減る。開いた欄の入力が見えるよう、見出しをパネルの上端へ送る
+      // パネルの配置（640 px 以上）では、本文をパネルの中で送り、タブの列の分だけ見える高さが減る。開いた欄の入力が見えるよう、見出しをパネルの上端へ送る
       if (title?.closest(PANEL_BODY) != null) title.scrollIntoView?.({ block: "start" });
       return;
     }

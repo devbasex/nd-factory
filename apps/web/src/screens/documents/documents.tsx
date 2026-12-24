@@ -21,8 +21,8 @@ import { githubFileUrl } from "./links.ts";
 import { SharedDocuments, SharedSection } from "./shared-documents.tsx";
 import { DocumentSideContext } from "./side-slot.ts";
 
-// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。1024 px 未満では、文書の一覧を枠の左の列に、本文をページに描く。
-// 1024 px 以上では文書のパネルに描き、一覧は先頭のタブ（DocumentListScreen）、文書は 1 つずつのタブ（DocumentsScreen）になる
+// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。640 px 未満では、文書の一覧を枠の左の列に、本文をページに描く。
+// 640 px 以上では文書のパネルに描き、一覧は先頭のタブ（DocumentListScreen）、文書は 1 つずつのタブ（DocumentsScreen）になる
 
 type Repository = ListRow<"repositories.list">;
 type Body = Extract<ResultOf<OpNamed<"documents.get">>, { ok: true }>["item"];
@@ -237,7 +237,7 @@ function Gone({ tell }: { tell: () => void }) {
 
 type BodyProps = Reading & { source: RepositorySource; asked: string | null; sharedSection: ReactNode };
 
-// リポジトリの文書の本文。枠の左の列があれば（1024 px 未満）、一覧も出す
+// リポジトリの文書の本文。枠の左の列があれば（640 px 未満）、一覧も出す
 function RepositoryBody({ client, io, projectId, source, asked, sharedSection }: BodyProps) {
   const { t } = useI18n();
   const side = useContext(DocumentSideContext);
@@ -271,7 +271,7 @@ const readOf = ({ search }: { search: string }) => {
   return { id: params.get("doc"), shared: params.has("doc") || params.get("repo") === SHARED_DOCUMENTS, path: params.get("path") };
 };
 
-/** 1 つの文書。1024 px 未満の R22 と、文書のパネルの文書のタブが使う */
+/** 1 つの文書。640 px 未満の R22 と、文書のパネルの文書のタブが使う */
 export function DocumentsScreen({ client, io, params, frame }: ScreenProps) {
   const { t } = useI18n();
   const projectId = params["projectId"] ?? "";

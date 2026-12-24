@@ -23,7 +23,7 @@ export function onTouched(stop: () => void): () => void {
   };
 }
 
-// 頁の位置。パネルの配置（1024 px 以上）では、本文のパネルの中の欄がスクロールする
+// 頁の位置。パネルの配置（640 px 以上）では、本文のパネルの中の欄がスクロールする
 const boxOf = (name: string): Element | null => (name === PAGE ? (document.querySelector(CHAT) === null ? (document.querySelector(PANEL_BODY) ?? document.scrollingElement) : null) : document.querySelector(name));
 
 const positions = (): Record<string, number> =>
