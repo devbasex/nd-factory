@@ -1,6 +1,6 @@
 # 手元の Chrome のモック
 
-会話の AI が、利用者の PC の Chrome を操作するときの見え方。会話のカードから、拡張機能を入れる・範囲を選ぶ・つなぐ・切るまでと、設定の「手元の Chrome」、SaaS 管理の「開発者モード」を押して試せる。設計は [手元の Chrome](../../local-browser.md) にある。
+会話の AI が、利用者の PC の Chrome を操作するときの見え方。会話のカードから、拡張機能を入れる・範囲を選ぶ・つなぐ・切るまでと、設定の「PC の Chrome」、SaaS 管理の「開発者モード」を押して試せる。設計は [手元の Chrome](../../local-browser.md) にある。
 
 ## 見方と直した後の確かめ
 
@@ -10,7 +10,7 @@
 
 | 選ぶもの | 値（URL の末尾） |
 | --- | --- |
-| 場面 | `?scene=` の後に、`first`（初めて。拡張機能が無い）・`pick`（範囲を選ぶ窓）・`saved`（保存した Chrome でつなぐ）・`on`（つないでいる間）・`settings`（設定の「手元の Chrome」）・`admin`（SaaS 管理の「開発者モード」） |
+| 場面 | `?scene=` の後に、`first`（初めて。拡張機能が無い）・`pick`（範囲を選ぶ窓）・`saved`（保存した Chrome でつなぐ）・`on`（つないでいる間）・`settings`（設定の「PC の Chrome」）・`admin`（SaaS 管理の「開発者モード」） |
 | 開発者モード | `&dev=` の後に、`off`・`on` |
 | 幅 | `&view=` の後に、`phone`（390 px）・`pc` |
 | 配色 | `&color=` の後に、`light`・`dark` |

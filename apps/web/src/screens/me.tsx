@@ -20,6 +20,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
+import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
@@ -37,7 +38,7 @@ import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -214,6 +215,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
   const [notices, setNotices] = useState<number | null>(null);
   const [domains, setDomains] = useState<number | null>(null);
+  const [browsers, setBrowsers] = useState<number | null>(null);
   const [secrets, setSecrets] = useState<number | null>(null);
   const [delegations, setDelegations] = useState<number | null>(null);
 
@@ -294,6 +296,12 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             title: "settings.me.domains",
             ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
             body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
+          },
+          {
+            id: "browsers",
+            title: "settings.me.browsers",
+            ...countItem(browsers, t("settings.me.browsersNone"), (count) => t("settings.me.browsersCount", { count })),
+            body: <LocalBrowserList {...{ client, io }} onCount={setBrowsers} />,
           },
           {
             id: "secrets",

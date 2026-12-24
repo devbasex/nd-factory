@@ -8,6 +8,7 @@ import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
+import { itemOn } from "../settings/served-items.ts";
 import { ME_ITEMS, TEAM_ITEMS } from "../settings/settings-index.ts";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 
@@ -38,6 +39,8 @@ export type CandidateSource = {
   teamId: string | null;
   // 持ち主のチーム
   owned: readonly Team[];
+  // 自分に効くフィーチャートグル。Off の機能の設定の項目を出さない
+  flags: ReadonlyMap<string, boolean>;
   // サイドバーを開いているか。横に並べない幅では null で、開閉と中身の切り替えの操作を出さない
   sideOpen: boolean | null;
   // 会話へ移るときに残す URL の後ろの値
@@ -51,7 +54,7 @@ const withQuery = (path: string, query: Readonly<Record<string, string>>): strin
 const join = (parts: readonly (string | null)[]): string => parts.filter((part) => part !== null && part !== "").join(" ・ ");
 
 /** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話は「すべてのチーム」のときだけ入れる */
-export function candidatesOf({ feed, teamId, owned, sideOpen, search, layout = false }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
+export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, layout = false }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
   const chosen = (id: string | null) => teamId === null || id === teamId;
   const teams = [...(feed.teams ?? [])].filter((team) => chosen(team.team_id)).sort(byNameOrder);
   const teamNames = new Map(teams.map((team) => [team.team_id, team.name]));
@@ -92,7 +95,7 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search, layout = f
       { id: `shared-documents:${project_id}`, kind: "project", label: t("frame.search.sharedDocuments", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, { repo: SHARED_DOCUMENTS }) } },
     ]),
     setting(me, meTitle, ""),
-    ...ME_ITEMS.map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
+    ...ME_ITEMS.filter(({ id }) => itemOn(id, flags)).map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
     setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [
