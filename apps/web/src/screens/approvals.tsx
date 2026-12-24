@@ -9,6 +9,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { useMedia } from "./documents/media.ts";
 import { isWaitingList } from "./frame/dock-places.ts";
+import { approvalIdOf } from "./frame/bell-items.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
@@ -75,7 +76,18 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
     detail.current?.scrollIntoView?.({ block: "start" });
   }, [opened]);
 
-  let body = list.stateBody(selectedKey === null);
+  // 一覧に無い依頼（答え済みの依頼など）も、会話の資料の URL から開けるので、640 px 以上では、一覧を読み終えたら依頼を 1 件読んで出す
+  const listed = read.kind !== "loading" && (feed.bell !== null || feed.kind !== "loading");
+  const unlistedId = paned && selected === null && selectedKey !== null && listed ? approvalIdOf(selectedKey) : null;
+  const unlisted =
+    unlistedId === null ? (
+      // 読めていない間は、もう待っていないと言わない
+      <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
+    ) : (
+      <ApprovalWaiting key={unlistedId} client={client} io={io} frame={frame} approvalId={unlistedId} onSettled={read.reload} missing={<p>{t("screens.approvals.detail.gone")}</p>} />
+    );
+
+  let body = unlistedId === null ? list.stateBody(selectedKey === null) : null;
   if (body === null) {
     body = (
       <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
@@ -85,7 +97,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
           </div>
         )}
         {selectedKey === null ? null : (
-          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected === null ? t("screens.approvals.detail.gone") : textOf(selected)} data-part="detail">
+          <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected !== null ? textOf(selected) : t(unlistedId === null ? "screens.approvals.detail.gone" : "routes.approvals.title")} data-part="detail">
             {paned ? null : (
               <p>
                 <SearchLink className="nd-link-block" search={hrefOf(null)}>
@@ -94,8 +106,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               </p>
             )}
             {selected === null ? (
-              // 読めていない間は、もう待っていないと言わない
-              <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
+              unlisted
             ) : (
               <div key={selected.key}>
                 <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => advance(selected, message)} />

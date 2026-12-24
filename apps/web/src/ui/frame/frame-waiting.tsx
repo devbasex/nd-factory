@@ -14,7 +14,7 @@ type FrameWaitingProps = {
   children: ReactNode;
 };
 
-// 問い合わせのパネルの中身。会話の資料（R17 の ?panel=approval など）は、その会話の部品が同じ描き先へ描く
+// 問い合わせのパネルの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く
 export function FrameWaiting({ place, owner, titled, banner, children }: FrameWaitingProps) {
   return (
     <PlaceContext value={place}>

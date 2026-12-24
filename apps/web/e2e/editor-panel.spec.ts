@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { showChat } from "./support/panel.ts";
+import { materialPanel, showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // メインペインと広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
@@ -262,7 +262,7 @@ test.describe("4 つのペインを並べる幅", () => {
 
   test("判断資料の根拠のファイルの名前から、パネルでその行を開く", async ({ page }) => {
     const { files } = await open(page, { path: `${SESSION}?panel=question&id=${String(ASK["approval_id"])}&tab=evidence` });
-    await page.getByRole("complementary", { name: "判断資料" }).getByRole("button", { name: "src/env.ts:10-12" }).click();
+    await materialPanel(page, "判断資料").getByRole("button", { name: "src/env.ts:10-12" }).click();
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator(".cm-activeLine")).toHaveText("export const VALUE_10 = 10;");
     expect(reads(files)).toEqual(["src/env.ts"]);
@@ -271,7 +271,7 @@ test.describe("4 つのペインを並べる幅", () => {
 
   test("承認資料の差分のファイルの名前から、実行の Issue の作業場所を求めて開き、メインの作業場所を開いたら差分の版と違いうることを出す", async ({ page }) => {
     const { files } = await open(page, { path: `${SESSION}?panel=approval&id=${String(DESIGN["approval_id"])}` });
-    const material = page.getByRole("complementary", { name: "承認資料" });
+    const material = materialPanel(page, "承認資料");
     await material.getByRole("button", { name: /^差分/ }).click();
     await material.getByRole("button", { name: "+++ b/docs/design.md" }).click();
     await expect(panel(page)).toBeVisible();

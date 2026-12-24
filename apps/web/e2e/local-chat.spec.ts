@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
-import { closePanel, paneled } from "./support/panel.ts";
+import { closePanel, materialPanel, paneled } from "./support/panel.ts";
 
 // 会話のページの読み方と入力（#618）。Enter での送信・変換中の Enter・会話の横のパネルの開閉と読んでいた位置・下へ戻るボタン
 
@@ -122,11 +122,11 @@ test("会話の横のパネルを開いても閉じても、会話の読んで�
     history.pushState({ key: "approval" }, "", `${location.pathname}?panel=approval&id=apr_1`);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
   });
-  await expect(page.getByRole("complementary", { name: "承認資料" })).toBeVisible();
+  await expect(materialPanel(page, "承認資料")).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/panel=/);
   // 承認資料は会話と同じペインに開くので、「戻る」で会話が選ばれ、資料は後ろに隠れる（panel-layout.md の「URL と戻る」）
-  await expect(page.getByRole("complementary", { name: "承認資料" })).toHaveCount(0);
+  await expect(materialPanel(page, "承認資料")).toHaveCount(0);
   await page.waitForTimeout(400);
   expect(Math.abs((await top()) - before)).toBeLessThan(2);
 });

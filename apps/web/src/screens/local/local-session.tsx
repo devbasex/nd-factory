@@ -54,6 +54,7 @@ import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
+import { TalkRequestContext } from "../frame/talk-request.ts";
 import { DOCK_KINDS, STACKED_MEDIA } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
@@ -636,7 +637,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const owner = tab?.owner ?? true;
   const location = usePlace();
   const navigate = useNavigate();
-  // パネルの配置で描く幅では、進捗・問い合わせ・エディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
+  // パネルの配置で描く幅では、進捗とエディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
   const dock = useContext(DockPanelsContext);
   const feed = useContext(SessionFeedContext);
   // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
@@ -716,6 +717,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [stopListed]);
   // 開始のページで選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
+  // 質問のカードと承認資料の「質問する」の下書きは、書きかけの後ろへ足す
+  const appendDraft = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })), []);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId })), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -729,10 +732,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       busy: action.busy,
       send: (questionId, values, onSent) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
-      draft: stopped ? null : (text) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })),
+      draft: stopped ? null : appendDraft,
       kept,
     };
-  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept]);
+  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept, appendDraft]);
   // 守りの検査で止まった作り方の、別の道を選ぶ入口。問いに答えられる会話でだけ選べる
   const safetyChoices = useMemo<SafetyChoices | null>(() => {
     if (answers === null || stopped) return null;
@@ -902,15 +905,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: location.pathname, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
   }, [location.pathname, location.search, editorSearch, navigate]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
+  const openInEditor = useCallback<EditorOpener>((target) => setEditorRequest((last) => ({ target, seq: (last?.seq ?? 0) + 1 })), []);
   const editorOpener = useMemo<EditorOpener | null>(
     () =>
       editorAllowed
         ? (target) => {
-            setEditorRequest((last) => ({ target, seq: (last?.seq ?? 0) + 1 }));
+            openInEditor(target);
             openEditorPanel();
           }
         : null,
-    [editorAllowed, openEditorPanel],
+    [editorAllowed, openInEditor, openEditorPanel],
   );
   // 「広げる」は履歴に積み、「戻す」とブラウザーの「戻る」で並べた形へ戻る
   const widen = () => void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
@@ -920,12 +924,19 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
-    setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
+    appendDraft(t("local.approval.askDraft", { title }));
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
     if (covering) closePanel();
-    // 会話のタブがほかの会話か、同じペインの資料のタブの後ろに隠れていれば、入力欄を見せる
-    else if (!owner || !shownTab) void navigate(location.pathname);
   };
+  // 会話のタブから離して描く承認待ちの詳細から頼まれたこと。会話を読み終えてから受け取る
+  const [talkRequest, setTalkRequest] = useContext(TalkRequestContext) ?? [null, null];
+  const received = session !== null && talkRequest !== null && ownPaths.has(talkRequest.path) ? talkRequest : null;
+  useEffect(() => {
+    if (received === null) return;
+    setTalkRequest?.(null);
+    if ("draft" in received) appendDraft(received.draft);
+    else openInEditor(received.file);
+  }, [received, setTalkRequest, appendDraft, openInEditor]);
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} ndf={session?.ndf_version ?? null} />;
   // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする
   const control = useSessionControl({

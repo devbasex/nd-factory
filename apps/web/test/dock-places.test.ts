@@ -26,7 +26,8 @@ describe("URL が指すパネル", () => {
   ] as const)("%s は %s", (path, kind) => {
     const places = visit(path);
     expect(places.url).toBe(kind);
-    if (kind !== null) expect(shown(places, kind)).toBe(path);
+    // 会話の資料は、承認待ちの詳細の場所にそろう
+    if (kind !== null) expect(shown(places, kind)).toBe(kind === "waiting" && path.startsWith(A) ? `/approvals?${new URLSearchParams({ item: `approval:${new URLSearchParams(path.split("?")[1]).get("id")}` })}` : path);
   });
 
   it("問い合わせを開いても、見ている会話と進捗は残る", () => {
@@ -108,10 +109,11 @@ describe("会話を閉じた後の場所", () => {
     expect([places.talk, places.pinned, shown(places, "progress")]).toEqual([B, false, `${B}?panel=queue`]);
   });
 
-  it("閉じた会話の承認資料は、一覧の同じ行に替える", () => {
-    const places = withoutSession(visit(`${A}?panel=approval&id=acme-app%2F1`), A, null);
-    expect(places.waiting?.pathname).toBe("/approvals");
-    expect(new URLSearchParams(places.waiting?.search).get("item")).toBe("approval:acme-app/1");
+  it("会話の資料の URL で開いた詳細は、その会話を閉じても、資料のタブと根拠と通知のまま残る", () => {
+    const opened = visit(`${A}?panel=question&id=acme-app%2F1&tab=evidence&ev=0&notice=ntc_1`);
+    expect(shown(opened, "waiting")).toBe("/approvals?item=approval%3Aacme-app%2F1&tab=evidence&ev=0&notice=ntc_1");
+    const left = withoutSession(opened, A, null);
+    expect([left.talk, shown(left, "waiting")]).toEqual([null, shown(opened, "waiting")]);
   });
 });
 
@@ -147,7 +149,6 @@ describe("サイドバーの承認待ちの一覧で選んだ行", () => {
   it.each([
     ["/approvals?item=approval%3Aa1&tab=diff", "?item=approval%3Aa1&tab=diff"],
     ["/p/prj_1/approvals/a1", "?item=approval%3Aa1"],
-    [`${A}?panel=approval&id=a1`, "?item=approval%3Aa1"],
     [`${A}?panel=queue&id=a1`, ""],
     [A, ""],
     ["/me?item=secrets", ""],

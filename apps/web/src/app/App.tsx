@@ -29,6 +29,7 @@ import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceOf } from "../screens/local/session-chain.ts";
 import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { isSameTalk } from "../screens/frame/session-tabs.ts";
+import { type TalkRequest, TalkRequestContext } from "../screens/frame/talk-request.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
@@ -698,6 +699,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
   const heldPlaces = { projectNames, projectTeams };
   const answered = useState<ReadonlyMap<string, string>>(new Map());
+  const talkRequest = useState<TalkRequest | null>(null);
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
   // パネルの配置で描く幅では、設定を設定のパネルに開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
@@ -763,6 +765,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
     <NewSessionWriterContext value={writer}>
     <AnsweredContext value={answered}>
+    <TalkRequestContext value={paneled ? talkRequest : null}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
       view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
@@ -839,6 +842,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     </AppFrame>
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
     <ToastStack />
+    </TalkRequestContext>
     </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
