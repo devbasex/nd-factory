@@ -3,7 +3,7 @@ import { parseShortSessionId, shortSessionId } from "@nd-factory/contracts/rows/
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { documentsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
+import { documentsPath, projectSettingsPath, projectsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
@@ -100,11 +100,13 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
     setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [
       setting(teamPath(team.team_id), t(titleKeyOf("R9")), team.name),
-      ...TEAM_ITEMS.map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
+      // 「プロジェクト」は、チームの項目でなく一覧のページ（R27）を開く
+      setting(projectsPath(team.team_id), t(titleKeyOf("R27")), team.name),
+      ...TEAM_ITEMS.filter(({ id }) => id !== "projects").map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
     ]),
     ...projects
       .filter(({ team_id }) => ownedIds.has(team_id))
-      .map(({ project_id, team_id, name }) => setting(withQuery(teamPath(team_id), { item: "projects", project: project_id }), t("routes.projectSettings.title"), name)),
+      .map(({ project_id, name }) => setting(projectSettingsPath(project_id), t(titleKeyOf("R28")), name)),
     { id: "action:new-session", kind: "action", label: t("local.list.new.action"), detail: "", go: { open: "newSession" } },
     ...teams
       .filter((team) => ownedIds.has(team.team_id))
@@ -114,7 +116,7 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
           kind: "action",
           label: t("frame.teams.createProject", { team: team.name }),
           detail: "",
-          go: { to: withQuery(teamPath(team.team_id), { item: "projects", new: "1" }) },
+          go: { to: projectsPath(team.team_id, true) },
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
