@@ -28,8 +28,8 @@ type PanelKind = {
   movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
   closable: boolean;
-  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ
-  one: "panel" | "session" | "document";
+  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、container はセッションのコンテナごと
+  one: "panel" | "session" | "container" | "document";
   // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
@@ -63,7 +63,7 @@ export const PANEL_KINDS = {
   document: { title: "routes.documents.title", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
-  editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "container", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
@@ -121,6 +121,20 @@ export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unkn
 export const DOCK_KINDS = ["progress", "waiting", "editor"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
+/** エディターのパネルの id。セッションのコンテナごとに 1 つ */
+export type EditorPanelId = `editor:${string}/${string}`;
+/** 会話とは別の場所を覚えて開くパネルの id。進捗と問い合わせは 1 つだけで、種類の id と同じ */
+export type DockPanelId = Exclude<DockKind, "editor"> | EditorPanelId;
+
+export const editorPanelId = ({ machine_id, container_id }: Pick<SessionIds, "machine_id" | "container_id">): EditorPanelId => `editor:${machine_id}/${container_id}`;
+
+const isEditorPanelId = (id: string): id is EditorPanelId => /^editor:[^/]+\/[^/]+$/.test(id);
+
+export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || id === "waiting" || isEditorPanelId(id);
+
+/** そのパネルの種類 */
+export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" || id === "waiting" ? id : "editor");
+
 /** ペインをこれより小さくしない大きさ（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話を置くペインもほかのパネルの下限にする */
 export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number; minimumHeight: number } {
   const { minWidth, minHeight } = PANES[id];
@@ -162,11 +176,14 @@ export function sessionOfPanel(id: string): SessionIds | null {
 /** 会話のペインか文書のパネルとして、URL が指す中身を描くパネルの種類か */
 export const isContentKind = (kind: string): boolean => isPanelKind(kind) && PANEL_KINDS[kind].content;
 
-/** パネルの id が、その種類の id として正しいか。セッションごとの種類は会話を、文書ごとの種類は文書を指す id、ほかは種類の id と同じ */
+/** パネルの id が、その種類の id として正しいか。会話ごと・セッションのコンテナごと・文書ごとの種類はそれを指す id、ほかは種類の id と同じ */
 export function isPanelOf(kind: PanelKindId, id: string): boolean {
   switch (PANEL_KINDS[kind].one) {
     case "session":
       return sessionOfPanel(id) !== null;
+    case "container":
+      // 前にフロント全体で 1 つだったエディターの id（種類の id と同じ）も受ける。受けないと、それを含む配置がまるごと初めの配置になる。中身の場所は覚えていないので、開き直した後に外れる
+      return isEditorPanelId(id) || id === kind;
     case "document":
       return id.startsWith("document:");
     case "panel":
@@ -174,8 +191,8 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
   }
 }
 
-/** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類 */
-export type HostedKindId = "side" | "page" | DockKind | "session" | "approvals" | "settings";
+/** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類のうち、1 つだけ開くもの */
+export type HostedKindId = "side" | "page" | Exclude<DockKind, "editor"> | "session" | "approvals" | "settings";
 
 /** 初めの大きさ。サイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗。サブペインの幅にする） */
 export type InitialWidths = { session: number; dock: number };

@@ -52,9 +52,10 @@ import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
+import { openDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
-import { DOCK_KINDS, STACKED_MEDIA } from "../../ui/panels.ts";
+import { dockKindOfPanel, STACKED_MEDIA } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { GithubRequests } from "./github-requests.tsx";
@@ -219,8 +220,9 @@ const UnitRow = memo(
 );
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
-// docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean) {
+// docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
+// editing は、この会話のエディターを開いているか。開いている間は、会話のタブが見えていなくても読み続ける
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean, editing: boolean) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -431,7 +433,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setReadFor(kept);
   }, [addAgents, cache, client, machineId, containerId, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
-  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
+  const polling = useForegroundPolling(read, POLL_MS, editing || (docked && readFor !== io.device));
 
   // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
@@ -644,12 +646,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
   // 横のパネルは、切り替わる前の会話の URL で開いたままのことがあるので、つながるどの会話を指していても、この会話のものとして描く
   const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
-  const placeOf = (kind: (typeof DOCK_KINDS)[number]) => {
-    const place = dock?.places[kind] ?? null;
-    return place !== null && ownPaths.has(place.pathname) ? place : null;
-  };
-  const progressPlace = placeOf("progress");
-  const editorPlace = placeOf("editor");
+  const ownDocks = dock === null ? [] : openDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
+  const progressPlace = ownDocks.find(({ id }) => id === "progress")?.place ?? null;
+  const ownEditor = ownDocks.find(({ id }) => dockKindOfPanel(id) === "editor");
+  const editorPlace = ownEditor?.place ?? null;
   const requested = dock === null ? panelOf(location.search) : null;
   // 進捗と実行の詳細の、URL の後ろの値
   const progressSearch = dock === null ? location.search : (progressPlace?.search ?? "");
@@ -658,7 +658,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
   useEffect(() => (unlisted ? watchPast() : undefined), [unlisted, watchPast]);
-  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, DOCK_KINDS.some((kind) => placeOf(kind) !== null));
+  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0, ownEditor !== undefined);
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
   const session = useMemo(() => {
@@ -852,11 +852,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (gone) leave?.(location.pathname, null);
   }, [gone, leave, location.pathname]);
-  const editorRefused = editorPlace !== null && feed.kind === "ready" && session !== null && !editorAllowed && s.polling.lastReadAt !== null;
+  // 開けないと分かったエディターのパネル
+  const refusedEditor = feed.kind === "ready" && session !== null && !editorAllowed && s.polling.lastReadAt !== null ? ownEditor?.id : undefined;
   const close = dock?.close;
   useEffect(() => {
-    if (editorRefused) close?.("editor");
-  }, [editorRefused, close]);
+    if (refusedEditor !== undefined) close?.(refusedEditor);
+  }, [refusedEditor, close]);
   const wide = panel === "editor" && isWide(location.search);
   const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
@@ -896,11 +897,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   };
   // エディターのパネルを開く。開いていれば URL を変えない。パネルの配置では、開いている中身のままそのパネルへ移る
   const editorSearch = editorPlace?.search;
+  const editorPath = editorPlace?.pathname ?? location.pathname;
   const openEditorPanel = useCallback(() => {
     if (panelOf(location.search) === "editor") return;
     rememberClosedRef.current(false);
-    void navigate({ pathname: location.pathname, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
-  }, [location.pathname, location.search, editorSearch, navigate]);
+    void navigate({ pathname: editorPath, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
+  }, [editorPath, location.search, editorSearch, navigate]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
   const editorOpener = useMemo<EditorOpener | null>(
     () =>
@@ -913,10 +915,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     [editorAllowed, openEditorPanel],
   );
   // 「広げる」は履歴に積み、「戻す」とブラウザーの「戻る」で並べた形へ戻る
-  const widen = () => void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
+  const widen = () => void navigate({ pathname: editorPath, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
   const unwiden = () => {
     if (((editorPlace ?? location).state as { widened?: unknown } | null)?.widened === true) void navigate(-1);
-    else void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor" }) }, { replace: true, state: { stay: true } });
+    else void navigate({ pathname: editorPath, search: withPanel(location.search, { panel: "editor" }) }, { replace: true, state: { stay: true } });
   };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
@@ -1215,7 +1217,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 onLoadOlder={hasOlder ? () => void s.loadOlder() : null}
                 unseenLabel={(count) => t("local.session.unseen", { count })}
                 toEndLabel={t("local.session.toEnd")}
-                layoutKey={dock === null ? panel : DOCK_KINDS.filter((id) => dock.places[id] !== null).join(" ")}
+                layoutKey={dock === null ? panel : openDocks(dock.places).map(({ id }) => id).join(" ")}
                 items={!hasOlder && linked?.expired === true && units.length > 0 ? [expiredNote, ...items] : items}
                 dock={
                   <>
@@ -1289,10 +1291,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           {panelBody(panel, location.search)}
         </SidePanel>
       )}
-      {dock === null ? null : DOCK_KINDS.map((id) => {
-        const place = placeOf(id);
-        const kind = place === null ? null : panelOf(place.search);
-        if (place === null || kind === null || (kind === "editor" && !editorAllowed)) return null;
+      {dock === null ? null : ownDocks.map(({ id, place }) => {
+        const kind = panelOf(place.search);
+        if (kind === null || (kind === "editor" && !editorAllowed)) return null;
         const state = place.state as { stay?: unknown; tab?: unknown } | null;
         return (
           <PlaceContext key={id} value={place}>
@@ -1311,7 +1312,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 wide={kind === "editor" && isWide(place.search)}
                 heading={id === "progress" ? <ProgressPin name={tab?.name ?? t("local.session.flow")} /> : null}
                 // 会話の横に並べない幅では「広げる」を出さないので（ui.css）、空の見出しも出さない
-                actions={id === "editor" && !stacked ? editorWide(isWide(place.search)) : null}
+                actions={kind === "editor" && !stacked ? editorWide(isWide(place.search)) : null}
               >
                 {panelBody(kind, place.search)}
               </SidePanel>
