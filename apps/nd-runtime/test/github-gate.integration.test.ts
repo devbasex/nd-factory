@@ -86,6 +86,7 @@ const github: typeof fetch = async (input, init) => {
     if (repo === undefined) return json({ data: { repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"], message: "Could not resolve to a Repository" }] });
     return json({ data: { repository: { id: repo.node, name: repo.name.split("/")[1], owner: { login: "acme" }, hasIssuesEnabled: true, viewerPermission: "WRITE", defaultBranchRef: { name: "main" }, issue: ISSUE, issues: { nodes: [ISSUE], totalCount: 1, pageInfo: {} }, pullRequests: { nodes: [], totalCount: 0 } } } });
   }
+  if (url.pathname === "/user") return json({ login: "acme-dev" });
   const byId = /^\/repositories\/(\d+)$/.exec(url.pathname);
   const repo = byId === null ? REPOS.find((one) => `${url.pathname}/`.startsWith(`/repos/${one.name}/`)) : REPOS.find((one) => one.id === Number(byId[1]));
   if (repo === undefined) return json({ message: "Not Found" }, 404);
@@ -185,7 +186,7 @@ describe("書く", () => {
     expect((await inside("cd w && git commit -q --allow-empty -m more && git push origin fix")).code).not.toBe(0);
   });
 
-  it("公開のリポジトリへは、本人が確定した文だけが、1 文字も変わらずに 1 回だけ出る", async () => {
+  it("公開のリポジトリへは、本人が確定した文だけが、1 文字も変わらずに、本人を担当者にして 1 回だけ出る（#2235）", async () => {
     const body = "手順 2 の `run` が無い  \n\n- 「引用」 \u3000 & <b> \\n そのまま\n";
     await outside(`cat > draft.md <<'EOF'\n${body}EOF`);
     const asked = await inside(`gh issue create -R https://github.com/acme/oss-kit --title "README が古い" --body-file draft.md`);
@@ -201,7 +202,7 @@ describe("書く", () => {
     expect(publication).not.toBeNull();
     await exchange([], [{ ...target, publication: read }]);
     const posts = sent.filter(({ method, url }) => method === "POST" && url === "https://api.github.com/repos/acme/oss-kit/issues");
-    expect(posts.map((post) => JSON.parse(post.body) as unknown)).toEqual([{ title: read.title, body: read.body }]);
+    expect(posts.map((post) => JSON.parse(post.body) as unknown)).toEqual([{ title: read.title, body: read.body, assignees: ["acme-dev"] }]);
     expect((await exchange()).results).toEqual([{ session_id: SES, request_id: target.request_id, url: "https://github.com/acme/oss-kit/issues/12", problem: null }]);
   });
 

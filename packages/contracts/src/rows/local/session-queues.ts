@@ -190,6 +190,9 @@ export const sessionQueue = z.strictObject({
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).optional(),
   // コンテナの NDF が順番待ちの並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
   order: z.literal(true).optional(),
+  // 担当者のために計画から外れた開いている Issue の数（計画のリポジトリの合計。#2235）。none は担当者がいない、others はほかの人が担当している。
+  // どちらも 0 のときと、理由を分けて返さない前の NDF・前の nd ランタイムでは無い
+  outside_assignee: z.strictObject({ none: z.int().min(0), others: z.int().min(0) }).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 

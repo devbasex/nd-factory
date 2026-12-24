@@ -1,3 +1,4 @@
+import { NO_ASSIGNEE } from "@nd-factory/contracts/values";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -13,7 +14,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { fillOf } from "../work/mission-start.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
-import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
+import { type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { controlBlock } from "./session-control.tsx";
 import { useResume } from "./session-secrets.tsx";
@@ -37,6 +38,33 @@ const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readon
   const first = reply.result.results[0] as { ok: boolean; items?: readonly T[] } | undefined;
   return first?.ok === true ? (first.items ?? []) : null;
 };
+
+type IssueFilter = { project_id: string; repository: string; assignee?: string };
+
+/** 条件に合う開いている Issue の数。次のページがある間は読み続ける。読めなければ null */
+async function countIssues(client: LocalClient, filter: IssueFilter): Promise<number | null> {
+  let count = 0;
+  let cursor: string | null = null;
+  do {
+    const reply = await client.call("issue_candidates.list", [{ ...filter, ...(cursor === null ? {} : { cursor }) } as never]);
+    if (reply.kind !== "response" || !reply.result.ok) return null;
+    const page = reply.result.results[0] as { ok: boolean; items?: readonly unknown[]; next_cursor?: string | null } | undefined;
+    if (page?.ok !== true) return null;
+    count += page.items?.length ?? 0;
+    cursor = page.next_cursor ?? null;
+  } while (cursor !== null);
+  return count;
+}
+
+/** 本人の担当と、担当者のいない Issue の数。本人の GitHub の名前を知らせない前の nd ランタイムでは、担当者で分けずに数える（#2235） */
+async function readIssueCounts(client: LocalClient, place: Omit<IssueFilter, "assignee">, login: string | undefined): Promise<IssueCounts | null> {
+  if (login === undefined) {
+    const all = await countIssues(client, place);
+    return all === null ? null : { mine: all, unassigned: 0 };
+  }
+  const [mine, unassigned] = await Promise.all([login, NO_ASSIGNEE].map((assignee) => countIssues(client, { ...place, assignee })));
+  return mine == null || unassigned == null ? null : { mine, unassigned };
+}
 
 type PrepareProps = { client: LocalClient; io: ScreenIo; machineId: string; sessionId: string };
 
@@ -145,27 +173,27 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill, 
   }, [fill, onFill, navigate, location.pathname, location.search]);
   const feed = useContext(SessionFeedContext);
   const self = feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId);
-  const [openIssues, setOpenIssues] = useState<number | null>(null);
+  const [openIssues, setOpenIssues] = useState<IssueCounts | null>(null);
   const { discard, cancel } = useContext(SessionCleanupContext);
   // 元のセッションが動く前にここへ戻ってきたら、使い続けるものとして片付けない
   useEffect(() => cancel({ machine_id: machineId, session_id: containerId } as Parameters<typeof cancel>[0]), [cancel, machineId, containerId]);
   const projectId = self?.project_id;
   const repository = self?.repository;
+  const login = self?.repository_facts?.github_login;
   const consulting = self?.consultation != null;
   useEffect(() => {
     if (projectId === undefined || repository === undefined || consulting) return;
     let alive = true;
-    void client.call("issue_candidates.list", [{ project_id: projectId as never, repository }]).then(
-      (reply) => {
-        const items = firstItems<unknown>(reply);
-        if (alive && items !== null) setOpenIssues(items.length);
+    void readIssueCounts(client, { project_id: projectId, repository }, login).then(
+      (counts) => {
+        if (alive && counts !== null) setOpenIssues(counts);
       },
       () => {},
     );
     return () => {
       alive = false;
     };
-  }, [client, projectId, repository, consulting]);
+  }, [client, projectId, repository, login, consulting]);
 
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, containerId), failed: "local.answer.actionFailed", reload: feed.reload });
   // 押したときの元のセッション。確かめている間に一覧が変わっても、押したものを再開する
@@ -246,6 +274,14 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill, 
           {t(block)}
         </p>
       )}
+      {situation.kind === "openIssues" && situation.unassigned > 0 ? (
+        <p className="nd-note" data-part="unassigned">
+          {t("local.start.unassigned.note", { n: String(situation.unassigned) })}{" "}
+          <Button data-suggestion="unassigned" onClick={() => onFill(t("local.start.suggest.unassigned.prompt"))}>
+            {t("local.start.suggest.unassigned.title")}
+          </Button>
+        </p>
+      ) : null}
       {resumeParts}
       <h3>{t("local.start.others")}</h3>
       <div className="nd-other-work">

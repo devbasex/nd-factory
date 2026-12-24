@@ -99,6 +99,12 @@
         "label": "Add by number (repository#number)",
         "required": "Enter an issue like acme/web#12",
         "invalid": "Enter an issue like acme/web#12"
+      },
+      "assignee": {
+        "label": "Filter by assignee",
+        "required": "Enter the GitHub name of the assignee",
+        "tooLong": "The assignee name is too long",
+        "invalid": "Rewrite the GitHub name of the assignee"
       }
     }
   }

@@ -78,18 +78,23 @@ export function unregisteredRepos(candidates: readonly string[], registered: rea
 // ---- 開始のページ ----
 
 /**
- * リポジトリの状態。continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、
+ * リポジトリの状態。openIssues は本人が担当者の Issue があること（unassigned は、ほかに担当者のいない Issue の数）、unassigned は本人の担当が無く、
+ * 担当者のいない Issue だけがあること（#2235）、continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、
  * stopped は停止中のセッションがあること、interrupted はそこに中断したキューか実行もあること、unknown は判定できないこと
  */
 export type RepoSituation =
   | { kind: "continued"; label: string; name: string }
   | { kind: "ndfMissing" }
   | { kind: "noIssues" }
-  | { kind: "openIssues"; count: number }
+  | { kind: "openIssues"; count: number; unassigned: number }
+  | { kind: "unassigned"; count: number }
   | { kind: "stopped"; container: ContainerRow }
   | { kind: "interrupted"; container: ContainerRow }
   | { kind: "runningElsewhere"; container: ContainerRow }
   | { kind: "unknown" };
+
+/** 開いている Issue の数。mine は本人が担当者のもの（本人の GitHub の名前が分からなければ、担当者によらない全部）、unassigned は担当者のいないもの（分からなければ 0） */
+export type IssueCounts = { mine: number; unassigned: number };
 
 export type SituationFacts = {
   // 開いているセッションのコンテナ
@@ -101,7 +106,7 @@ export type SituationFacts = {
   // NDF の設定がリポジトリにあるか。読めなければ null
   ndf: boolean | null;
   // 開いている Issue の数。読めなければ null
-  openIssues: number | null;
+  openIssues: IssueCounts | null;
 };
 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -143,7 +148,9 @@ export function repoSituation({ self, containers, interrupted, ndf, openIssues }
   if (existing !== null) return existing;
   if (ndf === false) return { kind: "ndfMissing" };
   if (openIssues === null) return { kind: "unknown" };
-  return openIssues === 0 ? { kind: "noIssues" } : { kind: "openIssues", count: openIssues };
+  const { mine, unassigned } = openIssues;
+  if (mine > 0) return { kind: "openIssues", count: mine, unassigned };
+  return unassigned > 0 ? { kind: "unassigned", count: unassigned } : { kind: "noIssues" };
 }
 
 /** 勧める作業。prompt は入力欄に入れる文、open はほかのセッションへ移ること、resume は止めたセッションを再開すること */
@@ -161,7 +168,7 @@ export function suggestionFor(situation: RepoSituation): { heading: MessageKey; 
   else if (situation.kind === "runningElsewhere") action = { open: situation.container };
   else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
   // 続ける文はフロントで組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
-  const params: Record<string, string> = situation.kind === "openIssues" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
+  const params: Record<string, string> = situation.kind === "openIssues" || situation.kind === "unassigned" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
   return { heading, suggestion: { title, note, action }, params };
 }
 

@@ -232,6 +232,17 @@ describe("始める・停止・再開・削除", () => {
     expect(facts?.branches.slice(0, 2)).toEqual(["main", "feature/0"]);
   });
 
+  it.each([
+    ["読めた", "login: acme-dev", { github_login: "acme-dev" }],
+    ["GitHub の名前の形でない", "login: a b", {}],
+    ["前の版のコンテナ", "docker: no", {}],
+  ])("クローンのときに読んだ本人の GitHub の名前を知らせる: %s（#2235）", async (_name, line, expected) => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok(["docker: no", "ndf: yes", line, "branch: main"].join("\n"));
+    const [report] = await process(manager(docker), instruction());
+    expect(report?.kind === "running" ? report.repository : undefined).toEqual({ ndf: true, branches: ["main"], ...expected });
+  });
+
   it("コンテナの名前・ホスト名・NDF_MACHINE を、セッションごとに固定する", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3864,6 +3875,17 @@ esac
     for (const part of [/再起動を頼んだら、自分では止めない/, /ndf ask open/, /「再起動」を押したときだけ/, /押されるまで、このセッションは止まらない/]) expect(line).toMatch(part);
   });
 
+  it("start: オーガナイザーとバトラーに、計画に入れるのは本人の担当だけで、番号の依頼・付け替え・棚卸しは制約を受けないことを案内する（#2235）", async () => {
+    await mkdir(join(root, ".claude"), { recursive: true });
+    await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+    const organizer = await spawned();
+    const butler = (await spawnedAs("butler")) as Spawned;
+    for (const { args } of [organizer, butler]) {
+      const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+      for (const part of [/計画.*入れる課題は、本人.*が担当者の Issue だけ/, /番号を挙げて頼んだ Issue は、担当者に関わらず/, /担当の付け替えにも、この制約は無い/, /棚卸しは、利用者の指示があれば担当者の制約を外して/, /本人を担当者に付ける.*--assignee @me/]) expect(guide).toMatch(part);
+    }
+  });
+
   it.each([
     ["GOOGLE_APPLICATION_CREDENTIALS", "/run/adc.json", {}, "/run/adc.json"],
     ["自分で決めた gcloud の設定が勝つ", "/run/adc.json", { CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: "/run/own.json" }, "/run/own.json"],
@@ -4564,16 +4586,16 @@ echo "{\\"status\\":\\"$2\\"}"
     });
   });
 
-  it("clone: 本物の git のリポジトリから、NDF の設定の有無とリモートのブランチを答える", async () => {
+  it("clone: 本物の git のリポジトリから、NDF の設定の有無・本人の GitHub の名前・リモートのブランチを答える", async () => {
     const sh = async (command: string): Promise<string> =>
       await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ...gitConfigEnv(), ND_WORK: root, ND_PROJECT: join(root, "project.json"), PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
     await mkdir(join(root, "bin"));
-    await writeFile(join(root, "bin", "gh"), "#!/bin/sh\necho true\n", { mode: 0o755 });
+    await writeFile(join(root, "bin", "gh"), "#!/bin/sh\ncase \"$*\" in \"api user \"*) echo acme-dev ;; *) echo true ;; esac\n", { mode: 0o755 });
     const commit = "git -c user.name=acme -c user.email=ops@example.com commit -q --allow-empty";
     await sh(`git init -q -b main origin && cd origin && ${commit} -m 1 && git branch feature/login && cd .. && git clone -q origin web`);
     const script = `bash ${fileURLToPath(new URL("../session/session.sh", import.meta.url))} clone acme/web`;
     const lines = async () => (await sh(script)).trim().split("\n").sort();
-    expect(await lines()).toEqual(["branch: feature/login", "branch: main", "docker: no", "ndf: no"]);
+    expect(await lines()).toEqual(["branch: feature/login", "branch: main", "docker: no", "login: acme-dev", "ndf: no"]);
     await sh(`cd web && mkdir .ndf && echo '{}' > .ndf/release.json && git add .ndf`);
     expect(await lines()).toContain("ndf: yes");
   });
