@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { storeCount } from "./support/device-db.ts";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
+import { materialPanel } from "./support/panel.ts";
 
 // 応答だけを失った承認の回答を、フロントが自分で確かめ直す（#1840）。届いた回答は「送れなかった操作」に残さない。
 // 届いていなければ、何への回答か（依頼の題・プロジェクト・項目の名前つきの内容）と「対象を開く」を出し、内部の値（reply）は出さない
@@ -54,7 +55,7 @@ async function loseAnswerReplies(page: Page, world: LocalWorld, arrived: boolean
 }
 
 async function answerInPanel(page: Page, sent: { keys: unknown[] }, locale: "ja" | "en" = "ja") {
-  const panel = page.getByRole("complementary", { name: locale === "ja" ? "判断資料" : "Decision material" });
+  const panel = materialPanel(page, locale === "ja" ? "判断資料" : "Decision material");
   // サインインの戻りの移動が終わり、資料を出してから、端末のデータを開き終えるのを待って押す
   await expect(panel.getByRole("radio", { name: /足さない/ })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => storeCount(page, "keys"), { timeout: 10_000 }).toBeGreaterThan(0);
@@ -112,7 +113,7 @@ test("まだ待っている依頼では、届いていないことと、依頼�
   await expect(held).not.toContainText("reply");
   await held.getByRole("link", { name: "対象を開く" }).click();
   // 依頼を開くと、回答し直せる
-  await expect(page.getByRole("complementary", { name: "判断資料" }).getByRole("button", { name: "回答する", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(materialPanel(page, "判断資料").getByRole("button", { name: "回答する", exact: true })).toBeVisible({ timeout: 15_000 });
   // 確かめ直しでも、新しいキーを作って送らない
   expect(new Set(sent.keys).size).toBe(1);
 });

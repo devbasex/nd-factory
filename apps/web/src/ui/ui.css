@@ -3897,7 +3897,7 @@ input.nd-head-name {
 .nd-panel [data-material] {
   overflow-wrap: anywhere;
 }
-.nd-panel .nd-approval-foot {
+:is(.nd-panel, [data-panel-host="waiting"]) .nd-approval-foot {
   position: sticky;
   inset-block-end: 0;
   max-block-size: 60%;

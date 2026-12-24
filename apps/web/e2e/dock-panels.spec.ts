@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { layoutTab, paneled, showChat, waitingRows } from "./support/panel.ts";
+import { layoutTab, paneled, waitingRows } from "./support/panel.ts";
 
 // 進捗のパネルと問い合わせのパネル（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」、#1645）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、進捗がフォーカスした会話に合わせ、固定すると変わらない。
@@ -68,6 +68,7 @@ async function open(page: Page, path: string, world = twoSessions()): Promise<vo
 
 const host = (page: Page, kind: string) => page.locator(`.nd-panels [data-panel-host="${kind}"]`);
 const flow = (page: Page) => page.locator("main .nd-chat-flow");
+const detailOf = (page: Page) => host(page, "waiting").locator('[data-part="detail"]');
 const progressOf = (page: Page) => page.locator('[data-part="progress-of"]');
 const pin = (page: Page) => page.locator('[data-part="progress-pin"]');
 const listed = (page: Page, id: Id) => page.locator(`.nd-sessions [data-local-session="${id}"]`).getByRole("link");
@@ -86,20 +87,16 @@ const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-ta
 test.describe("会話の横にパネルが並ぶ幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上の幅だけで見る");
 
-  for (const [search, kind, name] of [
-    ["?panel=queue", "progress", "進捗"],
-    ["?panel=run&repo=-&issue=569", "progress", "実行の詳細"],
-    [`?panel=approval&id=${IDS.approval}`, "waiting", "承認資料"],
-    [`?panel=question&id=${IDS.question}`, "waiting", "判断資料"],
-    [`?panel=verification&id=${IDS.verification}`, "waiting", "検証依頼"],
+  for (const [search, name] of [
+    ["?panel=queue", "進捗"],
+    ["?panel=run&repo=-&issue=569", "実行の詳細"],
   ] as const) {
-    test(`会話の URL の ${search.split("&")[0]} は、${kind === "progress" ? "進捗" : "問い合わせ"}のパネルで開き、${kind === "progress" ? "会話も見えたまま" : "会話は同じペインのタブに残る"}`, async ({ page }) => {
+    test(`会話の URL の ${search.split("&")[0]} は、進捗のパネルで開き、会話も見えたまま`, async ({ page }) => {
       await open(page, `${FIRST}${search}`);
-      await expect(host(page, kind).getByRole("complementary", { name, exact: true })).toBeVisible();
-      await expect(layoutTab(page, kind)).toHaveClass(/dv-active-tab/);
+      await expect(host(page, "progress").getByRole("complementary", { name, exact: true })).toBeVisible();
+      await expect(layoutTab(page, "progress")).toHaveClass(/dv-active-tab/);
       expect(new URL(page.url()).search).toBe(search);
-      await expect(groupOf(page, kind).locator('[data-layout-tab="chat"]')).toHaveCount(kind === "progress" ? 0 : 1);
-      await showChat(page);
+      await expect(groupOf(page, "progress").locator('[data-layout-tab="chat"]')).toHaveCount(0);
       await expect(flow(page)).toContainText("発言 1");
     });
   }
@@ -291,6 +288,86 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page.locator('[data-guide="choose"]')).toBeVisible();
     await expect(layoutTab(page, "settings")).toHaveCount(0);
   });
+});
+
+for (const [search, id, shown] of [
+  [`?panel=approval&id=${IDS.approval}`, IDS.approval, "請求の一覧を、月で絞り込める"],
+  [`?panel=question&id=${IDS.question}&tab=evidence&ev=0`, IDS.question, "src/env.ts:10-12"],
+  [`?panel=verification&id=${IDS.verification}`, IDS.verification, "こうなれば正しい"],
+] as const) {
+  test(`会話の URL の ${search.split("&")[0]} は、メインペインの承認待ちの詳細で開く。会話のタブを 1 回押すと会話へ戻り、会話のタブを閉じても詳細は残る`, async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+    await open(page, `${FIRST}${search}`);
+    await expect(detailOf(page)).toContainText(shown);
+    await expect(page.locator('main [data-part="detail"]')).toHaveCount(1);
+    await expect(layoutTab(page, "waiting")).toHaveClass(/dv-active-tab/);
+    // 会話と同じメインペイン。資料のタブと根拠も、詳細の URL に引き継ぐ
+    await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    const rest = search.split("&").slice(2).map((part) => `&${part}`).join("");
+    await expect(page).toHaveURL(`/approvals?item=approval%3A${id}${rest}`);
+    if (rest !== "") await expect(detailOf(page).locator('[data-evidence="0"]')).toHaveAttribute("aria-current", "true");
+
+    await layoutTab(page, "chat").click();
+    await expect(flow(page)).toContainText("発言 1");
+    await expect(page).toHaveURL(FIRST);
+    await layoutTab(page, "waiting").click();
+    await expect(detailOf(page)).toContainText(shown);
+
+    // 会話のタブを選ばずに閉じる
+    await layoutTab(page, "chat").click({ button: "middle" });
+    await expect(layoutTab(page, "chat")).toHaveCount(0);
+    await expect(detailOf(page)).toContainText(shown);
+    await expect(page).toHaveURL(`/approvals?item=approval%3A${id}${rest}`);
+  });
+}
+
+test("会話のタブを閉じても、書きかけの理由が残る。「質問する」は会話のタブを開き直して移り、下書きを入力欄に入れて、送らない", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  const world = twoSessions();
+  await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
+  await detailOf(page).getByRole("button", { name: "却下", exact: true }).click();
+  const reason = detailOf(page).getByLabel("理由", { exact: true });
+  await reason.fill("書きかけの理由");
+  await layoutTab(page, "chat").click({ button: "middle" });
+  await expect(layoutTab(page, "chat")).toHaveCount(0);
+  await expect(reason).toHaveValue("書きかけの理由");
+
+  const composer = page.locator(".nd-composer textarea");
+  const draft = `「${MERGE_TITLE}」の承認資料について質問です。`;
+  await detailOf(page).getByRole("button", { name: "質問する", exact: true }).click();
+  await expect(page).toHaveURL(FIRST);
+  await expect(layoutTab(page, "chat")).toHaveClass(/dv-active-tab/);
+  await expect(composer).toHaveValue(draft);
+  await expect(composer).toBeFocused();
+  // 会話のタブが開いていれば、そのタブへ移り、書きかけの後ろに足す
+  await layoutTab(page, "waiting").click();
+  await expect(reason).toHaveValue("書きかけの理由");
+  await detailOf(page).getByRole("button", { name: "質問する", exact: true }).click();
+  await expect(composer).toBeFocused();
+  expect((await composer.inputValue()).split(draft)).toHaveLength(3);
+  await expect(layoutTab(page, "chat")).toHaveCount(1);
+  expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+});
+
+test("答え済みで一覧に無い依頼も、会話の資料の URL から開くと、答えを出す", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  const world = twoSessions();
+  world.replies["approvals.list"] = listOf([]);
+  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+  Object.defineProperty(world.replies, "approvals.get", { enumerable: true, value: { ok: true, item: { ...MERGE, state: "answered", delivery: "delivered", answer } } });
+  await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
+  await expect(detailOf(page).locator("[data-answered]")).toContainText("acme");
+  await expect(detailOf(page)).toContainText(MERGE_TITLE);
+});
+
+test("見られない依頼の URL では、題も材料も出さず、もう待っていないとだけ出す", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  const world = twoSessions();
+  world.replies["approvals.list"] = listOf([]);
+  Object.defineProperty(world.replies, "approvals.get", { enumerable: true, value: { ok: false, status: 404, reason: "not_found" } });
+  await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
+  await expect(detailOf(page)).toHaveText("もう回答や対処を待っていません");
+  await expect(page.locator(".nd-frame")).not.toContainText(MERGE_TITLE);
 });
 
 test("アイコンで会話を見たまま承認待ちの一覧をサイドバーに出し、行を押すと材料を開く。もう一度押すと畳む", async ({ page }, testInfo) => {

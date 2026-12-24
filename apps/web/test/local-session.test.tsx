@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
-import { act, useEffect } from "react";
-import { useLocation } from "react-router";
+import { act, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
-import { NO_PLACES } from "../src/screens/frame/dock-places.ts";
-import { PollingShownContext } from "../src/screens/shared/foreground-polling.ts";
-import { DockPanelsContext, type PanelHosts, usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
+import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { connectCommand, shellCommand } from "../src/screens/local/session-head.tsx";
@@ -265,36 +262,34 @@ describe("LocalSession", () => {
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
   });
 
-  it("会話が同じペインの資料のタブに隠れていれば、「質問する」で会話のタブへ移り、入力欄に下書きを入れる", async () => {
-    const own = { ...(approvalsGetDoc as unknown as { normal: { item: Row }[] }).normal[2]!.item, place: { machine_id: MACHINE, container_id: "dev-0", repository: "acme/api" }, answerable: true } as Row;
-    const base = clientOf(worldOf({ main: chunks([human(1)], 1) }));
-    const client = {
-      call: async (name: string, items: readonly Row[]) =>
-        name === "approvals.list" ? reply({ ok: true, items: [own], next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
-    } as unknown as RouteClient<"R17">;
+  it("承認待ちの詳細から頼まれた下書きは、自分の会話宛てのものだけを受け取り、書きかけの後ろに足して、送らない", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
     const talk = "/m/mch_1/c/dev-0/sessions/organizer-1";
-    let hosts: PanelHosts | null = null;
-    let url = "";
-    function Docked() {
-      hosts = usePanelHosts();
-      const location = useLocation();
-      url = `${location.pathname}${location.search}`;
-      const waiting = { pathname: talk, search: `?panel=approval&id=${own["approval_id"] as string}`, state: null, key: "" };
-      const none = () => {};
+    let send!: (next: TalkRequest | null) => void;
+    let left: TalkRequest | null = null;
+    function Framed() {
+      const request = useState<TalkRequest | null>(null);
+      [left, send] = request;
       return (
-        <DockPanelsContext value={{ places: { ...NO_PLACES, talk, waiting }, hosts, offer: none, reopen: none, close: none, togglePin: none, leave: none, restore: none }}>
-          <PollingShownContext value={false}>
-            <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
-          </PollingShownContext>
-        </DockPanelsContext>
+        <TalkRequestContext value={request}>
+          <LocalSession client={clientOf(world)} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+        </TalkRequestContext>
       );
     }
-    const { host } = render(<Docked />, {}, `${talk}?panel=approval&id=${own["approval_id"] as string}`);
+    const { host } = render(<Framed />, {}, talk);
     for (let i = 0; i < 6; i++) await advance(0);
-    click(buttonNamed(hosts!.waiting, "質問する"));
+    const field = () => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value;
+    const other = { path: "/m/mch_1/c/dev-9/sessions/organizer-9", draft: "ほかの会話への質問" };
+    act(() => send(other));
     await advance(0);
-    expect(url).toBe(talk);
-    expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).not.toBe("");
+    expect([field(), left]).toEqual(["", other]);
+    for (const draft of ["1 つ目の質問", "2 つ目の質問"]) {
+      act(() => send({ path: talk, draft }));
+      await advance(0);
+    }
+    expect(field()).toMatch(/^1 つ目の質問\s+2 つ目の質問$/);
+    expect(left).toBeNull();
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
   });
 
   it("既定では内部の行と思考を出さず、見出しの「⋯」の切り替えで出す。切り替えは端末に覚える（#1010・#1197）", async () => {

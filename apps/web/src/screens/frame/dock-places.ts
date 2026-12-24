@@ -71,6 +71,15 @@ function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): Doc
   return { ...places, editors: place === null ? others : { ...places.editors, [id]: place } };
 }
 
+/** 会話の資料の URL（R17 の ?panel=approval など）が指す、承認待ちの詳細の場所（R16 の ?item=）。資料のタブと根拠・通知は引き継ぐ。ほかの URL はそのまま返す */
+function detailPlace(at: Place): Place {
+  if (!isSessionPath(at.pathname)) return at;
+  const from = new URLSearchParams(at.search);
+  const params = new URLSearchParams({ item: approvalKey(from.get("id") ?? "") });
+  for (const name of ["tab", "ev", "notice"]) if (from.has(name)) params.set(name, from.get(name)!);
+  return { ...at, pathname: routePath("R16"), search: `?${params}` };
+}
+
 /** フォーカスの移動で URL を合わせたときの、履歴の状態。中身を開き直したのではないので、会話もフォーカスも動かさない */
 export const BY_FOCUS = { stay: true, byFocus: true } as const;
 /** フォーカスの移動で合わせた URL か */
@@ -103,7 +112,7 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   // 固定した進捗の中を進むときと、フォーカスが資料へ移っただけのときは、見ている会話を替えない
   const keepsTalk = places.talk !== null && (byFocus || (url === "progress" && pinned));
   const talk = isSessionPath(at.pathname) && !keepsTalk ? at.pathname : places.talk;
-  const next = { ...(url === null ? places : withDock(places, url, at)), url, talk, pinned };
+  const next = { ...(url === null ? places : withDock(places, url, url === "waiting" ? detailPlace(at) : at)), url, talk, pinned };
   return keepsProgress(places, next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
@@ -113,22 +122,20 @@ const listPlace = (id: string | null): Place => {
   return { pathname: pathname!, search: search === undefined ? "" : `?${search}`, state: { stay: true }, key: "" };
 };
 
-/** サイドバーの承認待ちの一覧が読む場所。at（問い合わせのパネルか URL の場所）が材料を出していれば、その行を選ぶ。どの入口で開いた材料でも同じにする */
+/** サイドバーの承認待ちの一覧が読む場所。at（問い合わせのパネルか URL の場所）が材料を出していれば、その行を選ぶ */
 export function sideListPlace(at: Place | null): Place {
   if (at !== null && matchPath(routePath("R16"), at.pathname) !== null) return at;
-  if (at === null || dockPanelOf(at) !== "waiting") return listPlace(null);
-  return listPlace(matchPath(routePath("R6"), at.pathname)?.params["approvalId"] ?? new URLSearchParams(at.search).get("id"));
+  return listPlace((at === null ? null : matchPath(routePath("R6"), at.pathname)?.params["approvalId"]) ?? null);
 }
 
-/** 会話 pathname を閉じたか見つからない後の場所。その会話の資料は一覧の同じ行に替え、固定は外し、エディターは閉じる。next は、代わりに見る会話 @internal */
+/** 会話 pathname を閉じたか見つからない後の場所。固定は外し、その会話のエディターは閉じる。next は、代わりに見る会話 @internal */
 export function withoutSession(places: DockPlaces, pathname: string, next: string | null): DockPlaces {
   const talk = places.talk === pathname ? next : places.talk;
-  const { progress, waiting, editors } = places;
+  const { progress, editors } = places;
   return {
     ...places,
     talk,
     ...(progress?.pathname === pathname ? { progress: following(talk), pinned: false } : {}),
-    ...(waiting?.pathname === pathname ? { waiting: listPlace(new URLSearchParams(waiting.search).get("id")) } : {}),
     editors: Object.fromEntries(Object.entries(editors).filter(([, place]) => place.pathname !== pathname)),
   };
 }
@@ -203,7 +210,7 @@ export function useDockPanels(enabled: boolean): DockPanels {
   }, [setClosed, setPlaces]);
   const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
   const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
-  const { talk, url, progress } = now;
+  const { talk, url, progress, waiting } = now;
   const close = useCallback(
     (id: DockPanelId) => {
       setPlaces((p) => ({ ...withDock(p, id, null), ...(id === "progress" ? { pinned: false } : {}) }));
@@ -223,5 +230,10 @@ export function useDockPanels(enabled: boolean): DockPanels {
   useEffect(() => {
     if (moved !== null) void navigate({ pathname: moved.pathname, search: moved.search }, { replace: true, state: BY_FOCUS });
   }, [moved, navigate]);
+  // 会話の資料の URL で開いたら、承認待ちの詳細の URL にそろえる。会話のタブを閉じても、読み直しても、同じ詳細を指し続ける
+  const aligned = enabled && url === "waiting" && waiting !== null && waiting.pathname !== location.pathname ? waiting : null;
+  useEffect(() => {
+    if (aligned !== null) void navigate({ pathname: aligned.pathname, search: aligned.search }, { replace: true, state: aligned.state });
+  }, [aligned, navigate]);
   return useMemo(() => ({ places: now, offer, reopen, close, togglePin, leave, restore }), [now, offer, reopen, close, togglePin, leave, restore]);
 }
