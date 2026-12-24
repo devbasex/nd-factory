@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
+import { waitingList } from "./support/panel.ts";
 
 // 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能のページから通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
 // 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts の見本と同じ。
@@ -21,7 +22,7 @@ const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 const main = (page: Page) => page.locator("main");
 const banner = (page: Page) => page.getByRole("status").first();
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const waitingRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`);
+const waitingRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`);
 const sentWith = async (page: Page, prefix: string) => (await sentIds(page)).filter((id) => id.startsWith(prefix));
 
 test.beforeEach(async ({ page }) => {
@@ -70,7 +71,14 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(banner(page)).toContainText("送れなかった操作が 2 件あります");
   await expect(banner(page)).not.toContainText("確定待ち");
 
-  // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる
+  // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる。
+  // 理由は 1 度だけ出す。1024 px 以上では最後に開いた依頼の材料が残るので、開き直さなくてもそこに出る
+  const kept = page.viewportSize()!.width >= 1024;
+  const changed = async () => {
+    await expect(main(page)).toContainText("承認資料が変わりました");
+    await expect(button(page, "承認")).toBeEnabled();
+  };
+  if (kept) await changed();
   await waitingRow(page, OPEN).getByRole("link").click();
   await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
   await page.goBack();
@@ -78,9 +86,10 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(main(page)).toContainText("この依頼はもう回答を待っていません");
   await expect(main(page).locator("[data-answered]")).toHaveCount(0);
   await page.goBack();
-  await waitingRow(page, CHANGED).getByRole("link").click();
-  await expect(main(page)).toContainText("承認資料が変わりました");
-  await expect(button(page, "承認")).toBeEnabled();
+  if (!kept) {
+    await waitingRow(page, CHANGED).getByRole("link").click();
+    await changed();
+  }
 
   // 拒まれた件は、再読み込みの後も入力した文を読め、確認の後に破棄できる
   await page.reload();
@@ -98,7 +107,7 @@ test("つながっていないとき、つながってから押す操作は押�
   // 承認待ちの一覧は、「承認待ち・問い合わせ」の入口からページを読み直さずに開く。640 px 以上ではサイドバーに出て、会話を見たまま。640 px 未満ではページ（R16）へ移る
   const paned = page.viewportSize()!.width >= 640;
   const bell = page.locator('[data-nav="waiting"]:visible');
-  const row = page.locator(`${paned ? ".nd-side-approvals" : "main"} [data-row="${OPEN}"]`);
+  const row = waitingRow(page, OPEN);
   const unread = row.locator("[data-unread]");
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);

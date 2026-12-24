@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { matchPath, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
@@ -6,8 +6,8 @@ import { routePath } from "../routes/route-table.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { isSessionPath, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
-import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
+import { isSessionPath, isWaitingList, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { createPanelDock, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
 import { PlaceContext } from "../screens/shared/place.tsx";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
@@ -87,7 +87,9 @@ export function AppFrame(props: AppFrameProps) {
   const drawn = !paneled || placed;
   // パネルの配置では、会話はチャットのタブが、文書は文書のパネルが、承認待ち・問い合わせは問い合わせのパネルが描くので、ページにはほかのルートだけを描く
   const documentUrl = paneled && documents !== undefined && documents.current !== null ? documentUrlOf(documents.current) : null;
-  const page = !tabbed || sessions.page;
+  const waitingList = isWaitingList(location);
+  // 承認待ちの一覧の URL は、覚えた配置のままサイドバーに出す。会話も問い合わせのパネルも開いていなければ、ページに一覧から選ぶ案内を出す
+  const page = !tabbed || sessions.page || (waitingList && panels.places.talk === null && panels.places.waiting === null);
   const talk = panels.places.talk === null ? undefined : matchPath(routePath("R17"), panels.places.talk)?.params;
   // ページの描き先が、パネルの配置に付いているか。会話・文書・問い合わせを開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
   // 設定のパネルにフォーカスがある間は、会話の組も文書のパネルも空なら案内のページを置くので、付いていれば描く
@@ -100,7 +102,12 @@ export function AppFrame(props: AppFrameProps) {
   const waitingPlace = tabbed && panels.places.waiting !== null && !isSessionPath(panels.places.waiting.pathname) ? panels.places.waiting : null;
   // 承認待ちの一覧は、サイドバーか動かした先のパネルに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && (moved.includes("approvals") || (sidePane.open && sideKind === "approvals"));
-  const listPlace = sideListPlace(tabbed ? panels.places.waiting : location);
+  const listPlace = sideListPlace(tabbed ? (panels.places.waiting ?? location) : location);
+  // 承認待ちの一覧の URL を開くたびに、サイドバーをその一覧に替える。配置を描く幅では、動かした先のタブへ移れるよう、配置を結んでから替える
+  const opensList = activity !== null && waitingList && drawn;
+  useEffect(() => {
+    if (opensList) showSideKind(dockContext, sidePane, "approvals");
+  }, [opensList, location.key]);
   return (
     <PanelDockContext value={dockContext}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>

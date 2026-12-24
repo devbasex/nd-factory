@@ -91,7 +91,7 @@ export type PaneDividerProps = {
   save: (width: number | null) => void;
 };
 
-// 右に並ぶペイン（会話の横の補助パネル・「承認待ち・問い合わせ」の右のパネル）の左端の分割線。幅は CSS の変数へ渡し、隣を描き直さない。
+// 右に並ぶペイン（会話の横の補助パネル）の左端の分割線。幅は CSS の変数へ渡し、隣を描き直さない。
 // 既定と下限と上限は ui.css が決め、描いた幅とともに測る
 export function PaneDivider({ controls, labelKey, widthVar, saved, save }: PaneDividerProps) {
   const [dragging, setDragging] = useState<number | null>(null);

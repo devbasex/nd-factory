@@ -1960,7 +1960,7 @@ a.nd-settings-head {
   border-block-start: 1px solid var(--color-border);
 }
 
-/* 「承認待ち・問い合わせ」。問い合わせのパネルが広ければ一覧の右に材料と答えの欄を並べ、狭いパネルと狭い画面では選ぶと入れ替える */
+/* 「承認待ち・問い合わせ」。640 px 以上では一覧をサイドバーに出し、640 px 未満では一覧と、選んだ行の材料と答えの欄を入れ替える */
 .nd-waiting-blocks {
   flex-basis: 100%;
 }
@@ -1985,40 +1985,6 @@ a.nd-settings-head {
 }
 .nd-waiting[data-selected="true"] > .nd-waiting-list {
   display: none;
-}
-/* 入れ物 nd-panel-body は、パネルの配置（1024 px 以上）の本文の欄だけが持つ */
-@container nd-panel-body (min-width: 40rem) {
-  .nd-waiting[data-selected="true"] > .nd-waiting-list {
-    display: block;
-  }
-  /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
-     一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
-  .nd-waiting[data-selected="true"] {
-    --nd-waiting-gap: var(--space-6);
-    container-type: inline-size;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--nd-waiting-gap) auto;
-    align-items: start;
-  }
-  .nd-waiting-detail {
-    --nd-waiting-min: min(var(--size-panel-min), (100cqi - var(--nd-waiting-gap)) / 2);
-    inline-size: var(--nd-waiting-width, calc((100cqi - var(--nd-waiting-gap)) * 0.6));
-    min-inline-size: var(--nd-waiting-min);
-    max-inline-size: calc(100cqi - var(--nd-waiting-gap) - var(--nd-waiting-min));
-  }
-  .nd-waiting > .nd-side-divider[data-side="right"] {
-    position: relative;
-    inset: auto;
-    align-self: stretch;
-    inline-size: auto;
-    z-index: auto;
-  }
-  .nd-waiting > .nd-side-divider[data-side="right"]::after {
-    inset-inline: calc(50% - 1px) auto;
-  }
-  .nd-waiting-back {
-    display: none;
-  }
 }
 
 .nd-chat-flow {

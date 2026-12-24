@@ -3,6 +3,7 @@ import { createPath, type Location, matchPath, type Params, useLocation, useNavi
 import { type RouteDef, routePath } from "../../routes/route-table.ts";
 import { SETTINGS_ROUTES, TAB_ROUTES, type TalkTarget } from "../../ui/panels.ts";
 import { sessionPath } from "../local/session-nav.tsx";
+import { isWaitingList } from "./dock-places.ts";
 
 // 会話の組と設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
 // URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23・R26）を開くと、設定のパネルを会話の組のタブで開き、
@@ -56,7 +57,7 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
   const focusTalk = (target: TalkTarget) => {
     if (target !== "page" && "to" in target) void navigate(target.to, { replace: true, state: target.state });
     else if (target !== "page") void navigate(sessionPath(target), { replace: true });
-    else if (chat !== null && !TAB_ROUTES.has(chat.route.id)) focusOn(chat);
+    else if (chat !== null && (!TAB_ROUTES.has(chat.route.id) || isWaitingList(chat.location))) focusOn(chat);
     // 残した中身が無ければ、最初のページ（最後に開いた会話）へ移る。残した会話か文書のタブを閉じた後なら、それを開き直さず一覧の案内を出す
     else void navigate(routePath("R2"), { replace: true, state: chat === null ? null : { showList: true } });
   };

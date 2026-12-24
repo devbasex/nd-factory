@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ROUTES, type RouteDef, type RouteId } from "../src/routes/route-table.ts";
 import { CONNECTIONS, type Connection, comboUrl, releaseSlow, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
+import { waitingList } from "./support/panel.ts";
 
 // 描き分けの組。1 本のルートと 1 つの幅ごとに 1 つのテストにし、同じページで 15 の組の URL を順に開く（#28 の決定 8）
 
@@ -149,21 +150,24 @@ const outboxCount = (page: Page) =>
     });
   });
 
-function viewLocator(page: Page, view: View) {
+// フロントの表示を出す入れ物。R16 の一覧は、640 px 以上ではサイドバーに出る
+const placeOf = (page: Page, route: RouteDef) => (route.id === "R16" ? waitingList(page) : page.locator("main"));
+
+function viewLocator(page: Page, route: RouteDef, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
   // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。フロントの状態は、外側の最初の 1 つで見る
-  return page.locator(`main [data-state="${view}"]`).first();
+  return placeOf(page, route).locator(`[data-state="${view}"]`).first();
 }
 
-async function expectCombo(page: Page, url: string, expected: Expectation): Promise<void> {
+async function expectCombo(page: Page, route: RouteDef, url: string, expected: Expectation): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 }), url).toBeVisible();
   // 確定待ちの数を見てから、フロントの表示を見る
   await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
   // 文書の一覧（R22）は、共有文書とリポジトリの文書の節がそれぞれ読み込み中を出す。最初の 1 つで見る
-  if (expected.loadingFirst) await expect(page.locator('main [data-state="loading"]').first(), `読み込み中 ${url}`).toBeVisible();
+  if (expected.loadingFirst) await expect(placeOf(page, route).locator('[data-state="loading"]').first(), `読み込み中 ${url}`).toBeVisible();
   if (expected.loadingFirst) await releaseSlow(page, `読み込み中を終える ${url}`);
   await settled(page, url);
-  const target = viewLocator(page, expected.view);
+  const target = viewLocator(page, route, expected.view);
   await expect(target, `${expected.view} ${url}`).toBeVisible();
   if (expected.view === "error") await expect(target.getByRole("button", { name: "もう一度" }), url).toBeVisible();
   if (expected.view === "notFound") await expect(target, url).toContainText("見つからないか、見る権限がありません");
@@ -193,7 +197,7 @@ for (const route of ROUTES) {
       await test.step(url, async () => {
         await prepareCombo(page, route, combo);
         await page.goto(url);
-        await expectCombo(page, url, expectedFor(route, combo));
+        await expectCombo(page, route, url, expectedFor(route, combo));
       });
     }
   });

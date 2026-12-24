@@ -1313,15 +1313,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 onClose={() => dock.close(id)}
                 wide={kind === "editor" && isWide(place.search)}
                 heading={id === "progress" ? <ProgressPin name={tab?.name ?? t("local.session.flow")} /> : null}
-                actions={
-                  id === "editor" ? (
-                    editorWide(isWide(place.search))
-                  ) : id === "waiting" ? (
-                    <Link className="nd-link-block" to={waitingPath()} data-part="waiting-list">
-                      {t("screens.approvals.detail.back")}
-                    </Link>
-                  ) : null
-                }
+                actions={id === "editor" ? editorWide(isWide(place.search)) : null}
               >
                 {panelBody(kind, place.search)}
               </SidePanel>

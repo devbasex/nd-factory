@@ -23,6 +23,7 @@ import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type U
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
+import { isWaitingList } from "../screens/frame/dock-places.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceOf } from "../screens/local/session-chain.ts";
@@ -60,7 +61,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -619,9 +620,6 @@ function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps
   );
 }
 
-// サイドバーを横に並べる幅（ui.css の区切りと同じ）
-const PANED = "(min-width: 640px)";
-
 // 移っても残す、枠の選び方（一覧の並べ方・選んだチーム・サイドバーの開閉・幅・選んだ中身）
 type FrameChoice = { mode: ListMode; setMode: (mode: ListMode) => void; teamId: string | null; setTeam: (teamId: string | null) => void; side: SidePane };
 const FrameChoiceContext = createContext<FrameChoice>({ mode: "state", setMode: () => {}, teamId: null, setTeam: () => {}, side: { open: true, width: SIDE_WIDTH.default, kind: "session", toggle: () => {}, setWidth: () => {}, show: () => {} } });
@@ -662,7 +660,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
-  const paned = useMedia(PANED);
+  const paned = useMedia(PANED_MEDIA);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
   const deviceOpening = useContext(DeviceOpeningContext);
@@ -709,8 +707,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const currentOf = (ids: SessionIds) => currentPlaceOf(feed.rows, ids);
   // 会話の組で見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
-  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない
-  const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) ? null : panels.chat;
+  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない。
+  // 承認待ちの一覧の URL では、サイドバーの一覧から選ぶ案内を描く
+  const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) && !isWaitingList(panels.chat.location) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
