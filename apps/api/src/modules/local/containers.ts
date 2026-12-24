@@ -65,7 +65,7 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
-import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry } from "./session-carries.ts";
+import { type CarryAccess, carryMachinesOf, carryRefusal, discardCarry, usableCarries } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -169,7 +169,8 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, carry: carries[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, carry, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -197,6 +198,10 @@ function listHandler(deps: LocalDeps): Handler {
       problem,
       unsaved,
       ...(stop_left === undefined ? {} : { stop_left }),
+      ...(moving_to === undefined ? {} : { moving_to }),
+      ...(moved_to === undefined ? {} : { moved_to }),
+      ...(moved_from === undefined ? {} : { moved_from }),
+      ...(carry === undefined ? {} : { carry }),
       created_at,
       updated_at,
     }));

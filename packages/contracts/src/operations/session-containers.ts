@@ -4,7 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -85,6 +85,15 @@ const sessionContainer = z.strictObject({
   unsaved: unsavedWork.nullable(),
   // 最後に止めたときに、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無ければ無い
   stop_left: stopLeft.optional(),
+  // 別の PC で再開する（docs/nd-factory/session-move.md）。移していなければ、どれも無い。
+  // moving_to は移す準備中の元の行が持つ移す先の PC、moved_to は移動済みの行が持つ今そのセッションのある PC、moved_from は移した先の行が持つ元の PC。
+  // 移す準備の間と移した後は、同じ session_id の行が PC ごとにある
+  moving_to: idOf("mch").optional(),
+  moved_to: idOf("mch").optional(),
+  moved_from: idOf("mch").optional(),
+  // 停止中のセッションを別の PC で再開できるコピー。今の停止のもので、期限の前のものだけを出す。無ければ無い。フィーチャートグル session_move が Off の間も無い。
+  // expires_at は期限、recipients はコピーを開ける自分のほかの PC、omitted は引き継がないものの数（名前は API が知らない）
+  carry: z.strictObject({ expires_at: at, recipients: z.array(idOf("mch")).min(1).max(SESSION_CARRY_RECIPIENTS_MAX), omitted: z.int().min(0) }).optional(),
   created_at: at,
   updated_at: at,
 });
@@ -137,6 +146,13 @@ const DIFF: z.infer<typeof consultationDiffView> = {
   ],
   received_at: "2026-01-03T00:00:00.000Z",
 };
+// 別の PC（2 台目）で再開できる停止中のセッションと、2 台目へ移した後の 1 台目と 2 台目の行
+const OTHER_MACHINE = `mch_${uuid(0xe202)}`;
+const MOVABLE: SessionContainer[] = [
+  container(6, { state: "stopped", carry: { expires_at: "2026-01-05T23:59:00.000Z", recipients: [OTHER_MACHINE], omitted: 3 } }),
+  container(7, { state: "moved", moved_to: OTHER_MACHINE }),
+  container(7, { machine_id: OTHER_MACHINE, moved_from: MACHINE }),
+];
 const CONSULTING = container(5, {
   repository: "acme/notes",
   consultation: {
@@ -322,7 +338,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING])], after: { "session_containers.create": CREATED } },
+    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE)], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、フロントが詳細を開いている実行で、人が読むと、
   // nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）

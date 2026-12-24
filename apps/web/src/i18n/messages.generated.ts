@@ -22,6 +22,7 @@ import enLocalGithub from "./messages/en/local/github.json";
 import enLocalList from "./messages/en/local/list.json";
 import enLocalMachines from "./messages/en/local/machines.json";
 import enLocalMessage from "./messages/en/local/message.json";
+import enLocalMove from "./messages/en/local/move.json";
 import enLocalOutline from "./messages/en/local/outline.json";
 import enLocalPanel from "./messages/en/local/panel.json";
 import enLocalQueue from "./messages/en/local/queue.json";
@@ -83,6 +84,7 @@ import jaLocalGithub from "./messages/ja/local/github.json";
 import jaLocalList from "./messages/ja/local/list.json";
 import jaLocalMachines from "./messages/ja/local/machines.json";
 import jaLocalMessage from "./messages/ja/local/message.json";
+import jaLocalMove from "./messages/ja/local/move.json";
 import jaLocalOutline from "./messages/ja/local/outline.json";
 import jaLocalPanel from "./messages/ja/local/panel.json";
 import jaLocalQueue from "./messages/ja/local/queue.json";
@@ -146,6 +148,7 @@ export const en = {
   ...enLocalList,
   ...enLocalMachines,
   ...enLocalMessage,
+  ...enLocalMove,
   ...enLocalOutline,
   ...enLocalPanel,
   ...enLocalQueue,
@@ -236,6 +239,7 @@ export const en = {
     ...enLocalList["local"],
     ...enLocalMachines["local"],
     ...enLocalMessage["local"],
+    ...enLocalMove["local"],
     ...enLocalOutline["local"],
     ...enLocalPanel["local"],
     ...enLocalQueue["local"],
@@ -305,6 +309,7 @@ export const ja = {
   ...jaLocalList,
   ...jaLocalMachines,
   ...jaLocalMessage,
+  ...jaLocalMove,
   ...jaLocalOutline,
   ...jaLocalPanel,
   ...jaLocalQueue,
@@ -395,6 +400,7 @@ export const ja = {
     ...jaLocalList["local"],
     ...jaLocalMachines["local"],
     ...jaLocalMessage["local"],
+    ...jaLocalMove["local"],
     ...jaLocalOutline["local"],
     ...jaLocalPanel["local"],
     ...jaLocalQueue["local"],

@@ -80,10 +80,27 @@ export async function discardCarry(access: CarryAccess | undefined, db: Db, mach
 /** セッションを削除するときに、コピーを消す PC。移してきて動かしている行なら、まだ受け取り終えていない元の PC のコピーも消す */
 export const carryMachinesOf = (row: SessionContainerRow): readonly string[] => [row.machine_id, ...(row.moved_from === undefined || row.moved_to !== undefined ? [] : [row.moved_from])];
 
+// 今の停止のコピーで、期限の前のものか
+const isUsable = (carry: SessionCarryRow, source: SessionContainerRow, nowMs: number): boolean => carry.generation === source.generation && !isExpired(carry, nowMs);
+
+/** 一覧に出す、別の PC で再開できるコピー（セッションの ID ごと）。rows は 1 台のマシンの行。停止中のセッションが無いか、フィーチャートグルが Off の間は読まない */
+export async function usableCarries(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, { readonly expires_at: string; readonly recipients: SessionCarryRow["recipients"]; readonly omitted: number }>> {
+  const stopped = new Map<string, SessionContainerRow>(rows.filter((row) => row.state === "stopped").map((row) => [row.session_id, row]));
+  if (stopped.size === 0 || !(await isOn(deps, machine))) return new Map();
+  const carries = await loadAll<SessionCarryRow>(db, sessionCarryCodec, `MACHINE#${machine.machine_id}`, "CARRY#", "local");
+  return new Map(
+    carries.flatMap(({ row: carry }) => {
+      const source = stopped.get(carry.session_id);
+      if (source === undefined || !isUsable(carry, source, nowMs)) return [];
+      return [[carry.session_id, { expires_at: new Date(sessionCarryDeadlineMs(carry)).toISOString(), recipients: carry.recipients, omitted: carry.omitted }] as const];
+    }),
+  );
+}
+
 /** 停止中のセッションを、コピーで target の PC に移せない理由。移せれば null */
 export async function carryRefusal(db: Db, source: SessionContainerRow, target: MachineRow, nowMs: number): Promise<"carry_missing" | "carry_not_for_machine" | null> {
   const carry = (await readCarry(db, source.machine_id, source.session_id))?.row;
-  if (carry === undefined || carry.generation !== source.generation || isExpired(carry, nowMs)) return "carry_missing";
+  if (carry === undefined || !isUsable(carry, source, nowMs)) return "carry_missing";
   return carry.recipients.includes(target.machine_id) ? null : "carry_not_for_machine";
 }
 
