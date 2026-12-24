@@ -13,6 +13,7 @@ import {
   type KeyStoreProbe,
 } from "./keystore.ts";
 import type { Io } from "./io.ts";
+import { RECEIVING_KEY_FILE } from "./receiving-keys.ts";
 import { readState, writeState, type RuntimeState } from "./state.ts";
 
 // `init`: 端末キーを OS の鍵の保管庫に作る。キーの作り直しは machine-security.md の決定 163 の条件に従う
@@ -128,6 +129,8 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   for (const kind of Object.keys(KEY_FILES) as KeyStoreKind[]) {
     if (kind !== store) await rm(join(dir, KEY_FILES[kind]), { force: true });
   }
+  // 受け取りキーの公開鍵は、前の端末キーと前のマシンの ID で署名してある。次の登録で作り直す
+  await rm(join(dir, RECEIVING_KEY_FILE), { force: true });
   if (rekeyedWithForce !== null) {
     await appendFile(
       join(dir, REKEY_LOG),

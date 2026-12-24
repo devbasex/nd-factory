@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { menuOutside } from "./support/measure.ts";
 import { paneled } from "./support/panel.ts";
 
 // パネルの配置の初めの配置（docs/nd-factory/panel-layout.md、#1642）。1024 px 以上では、サイドバー・会話・進捗を
@@ -508,7 +509,7 @@ test.describe("パネルを動かす", () => {
     await expect.poll(() => widthOf(page, "session")).toBe(200);
   });
 
-  test("低い窓でターミナルペインの「⋯」を開くと、メニューは下端の状態の行の手前に出る（#2221）", async ({ page }) => {
+  test("低い窓でターミナルペインの「⋯」を開くと、メニューは下端の状態の行の手前に出て、下に入らない高さでは上へ開く（#2221・#2274）", async ({ page }) => {
     await openConversation(page);
     const content = group(page, "chat").locator(".dv-content-container");
     const box = (await content.boundingBox())!;
@@ -516,12 +517,23 @@ test.describe("パネルを動かす", () => {
     await expect.poll(async () => (await group(page, "progress").boundingBox())!.y).toBeGreaterThan(box.y + 100);
     await page.setViewportSize({ width: 1280, height: 400 });
     await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeLessThan(400);
+    const panel = group(page, "progress").locator(".nd-layout-menu > .nd-menu-panel");
     await menuOf(page, "progress").click();
-    const menu = (await group(page, "progress").locator(".nd-layout-menu > .nd-menu-panel").boundingBox())!;
+    const [button, above] = [(await menuOf(page, "progress").boundingBox())!, (await panel.boundingBox())!];
+    expect(above.y + above.height).toBeLessThanOrEqual(button.y + 1);
+    expect(await menuOutside(panel)).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    // 広げた分はメインペインに付かずターミナルペインが伸びるので、面が窓の下端までに入り、状態の行に重なる高さになる
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await expect.poll(async () => (await page.locator(".nd-bar").boundingBox())!.y).toBeGreaterThan(400);
+    await menuOf(page, "progress").click();
+    const menu = (await panel.boundingBox())!;
     const bar = (await page.locator(".nd-bar").boundingBox())!;
     expect(menu.y + menu.height).toBeGreaterThan(bar.y + 8);
     const front = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest(".nd-layout-menu, .nd-bar")?.className, [menu.x + 16, bar.y + 4]);
     expect(front).toContain("nd-layout-menu");
+    expect(await menuOutside(panel)).toEqual([]);
   });
 
   test("最大化して戻す・閉じる・初めの配置に戻す", async ({ page }) => {

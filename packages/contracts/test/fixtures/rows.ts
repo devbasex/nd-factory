@@ -84,6 +84,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
@@ -564,6 +565,19 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       created_at: AT,
       purge_pending: "1",
       expire_at: 1_900_000_000,
+    },
+  },
+  receiving_key: {
+    schema: receivingKeyRow,
+    keyOf: receivingKeyKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      signed_key: "header.payload.signature",
+      updated_at: AT,
     },
   },
   github_request: {

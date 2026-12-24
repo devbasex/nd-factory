@@ -921,6 +921,10 @@ textarea {
   background: var(--color-header-bg);
   color: var(--color-header-text);
 }
+/* ヘッダーのボタンは帯の高さより低いので、開いた面を帯の下端まで離し、帯に重ねない */
+.nd-header .nd-menu-panel {
+  margin-block-start: var(--space-1);
+}
 .nd-header > :focus-visible,
 .nd-header .nd-menu-button:focus-visible {
   outline-color: var(--color-header-text);
@@ -1040,12 +1044,17 @@ textarea {
   outline-offset: -2px;
 }
 
-/* 押すと開く面（チームの切り替えとアカウントのメニュー） */
+/*
+ * 押すと開く面（menu.tsx）。面の位置と向きは、どのメニューもここの 1 つの決まりで決め、呼び手ごとに書かない（web-ui.md の「⋯」のメニューの項目）。
+ * ボタンの左端にそろえて下へ開き、窓に入らなければ、左へ・上へ・左上への順に向きを変える。
+ * 左右のどちらにも入らなければ窓の中へずらし、上下のどちらにも入らなければ下の空きの高さに縮めて中をスクロールさせる
+ */
 .nd-menu {
-  position: relative;
   min-inline-size: 0;
+  anchor-scope: --nd-menu;
 }
 .nd-menu-button {
+  anchor-name: --nd-menu;
   inline-size: 100%;
   text-align: start;
 }
@@ -1058,8 +1067,21 @@ textarea {
 .nd-menu-text > small {
   display: block;
 }
+@position-try --nd-menu-below {
+  position-area: block-end span-all;
+}
+@position-try --nd-menu-above {
+  position-area: block-start span-all;
+}
+@position-try --nd-menu-shrink {
+  position-area: block-end span-all;
+  max-block-size: 100%;
+}
 .nd-menu-panel {
-  position: absolute;
+  position: fixed;
+  position-anchor: --nd-menu;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --nd-menu-below, --nd-menu-above, --nd-menu-shrink;
   z-index: 3;
   inline-size: min(20rem, 90vw);
   max-block-size: 70vh;
@@ -1069,6 +1091,12 @@ textarea {
   color: var(--color-text);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
+}
+/* 上の決まりを知らないブラウザーでは、窓の右下の隅に出す */
+@supports not (anchor-scope: --nd-menu) {
+  .nd-menu-panel {
+    inset: auto var(--space-2) var(--space-2) auto;
+  }
 }
 .nd-menu-panel ul {
   list-style: none;
@@ -1159,11 +1187,6 @@ textarea {
   background: none;
   border-color: var(--color-header-border);
   color: inherit;
-}
-.nd-teams > .nd-menu-panel {
-  position: fixed;
-  inset-block-start: var(--nd-top-space);
-  inset-inline-start: var(--space-2);
 }
 /* スマートフォンの幅では、チームの名前の幅だけを取る（「すべてのチーム」は短い名前にする。team-switch.tsx） */
 @media (max-width: 639px) {
@@ -1267,7 +1290,7 @@ textarea {
   background: var(--color-selected);
   box-shadow: inset 3px 0 0 var(--color-primary-bg);
 }
-/* 行の操作。一覧の列は狭く、重ねると端が切れるので、開いた中身は行の下に並べる */
+/* 行の操作。名前の右に「⋯」を置く */
 .nd-sessions li:has(> .nd-session-menu) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1291,18 +1314,10 @@ textarea {
   align-items: center;
   gap: var(--space-2);
 }
-.nd-session-menu {
-  display: contents;
-}
 .nd-session-menu > .nd-menu-button {
   inline-size: auto;
   border-color: transparent;
   background: none;
-}
-.nd-session-menu > .nd-menu-panel {
-  position: static;
-  grid-column: 1 / -1;
-  inline-size: auto;
 }
 .nd-session-name {
   font-weight: 600;
@@ -1399,7 +1414,7 @@ textarea {
   font-weight: 700;
   border-block-end: 1px solid var(--color-border);
 }
-/* スマートフォンの幅では、ヘッダーに人のマークを置く。開いた面はヘッダーの下の右に出す */
+/* スマートフォンの幅では、ヘッダーに人のマークを置く */
 .nd-header > .nd-account {
   flex: none;
 }
@@ -1412,11 +1427,6 @@ textarea {
   background: none;
   border: 0;
   color: inherit;
-}
-.nd-header > .nd-account > .nd-menu-panel {
-  position: fixed;
-  inset-block: var(--nd-top-space) auto;
-  inset-inline: auto var(--space-2);
 }
 
 /* 設定の区分のタブと項目の行 */
@@ -1834,11 +1844,9 @@ a.nd-settings-head {
     flex: none;
     margin-block-start: auto;
   }
-  /* 人のマークの横から上へ開く。列は中身を切るので、画面に固定して出す */
+  /* 縦の列なので、人のマークの下でなく横から上へ開く。空きが無いときの向きは、ほかのメニューと同じ決まりに従う */
   .nd-activity-bar .nd-account > .nd-menu-panel {
-    position: fixed;
-    inset-block-end: calc(var(--nd-bar-height) + var(--space-1));
-    inset-inline-start: calc(var(--size-activity) + var(--space-1));
+    position-area: inline-end span-block-start;
   }
   /* 開いている間だけ、列をサイドバーと本文の上に重ねる */
   .nd-activity-bar:has(.nd-account > .nd-menu-panel:not([hidden])) {
@@ -3083,13 +3091,9 @@ summary.nd-run-line::after {
 .nd-account-table td.nd-account-pin {
   text-align: center;
 }
-/* 操作のメニューは、ボタンの右端にそろえて左へ開く */
 .nd-account-menu .nd-menu-button {
   min-inline-size: 44px;
   text-align: center;
-}
-.nd-account-menu .nd-menu-panel {
-  inset-inline-end: 0;
 }
 .nd-account-below > td {
   white-space: normal;
@@ -3230,16 +3234,9 @@ summary.nd-run-line::after {
   gap: var(--space-1);
   margin-inline-start: auto;
 }
-.nd-local-actions > .nd-menu {
-  position: static;
-}
 /* 「⋯」は見出しの端にあると分かるよう、枠を出す */
 .nd-local-actions .nd-menu-button {
   background: none;
-}
-.nd-local-actions > .nd-menu > .nd-menu-panel {
-  inset-block-start: 100%;
-  inset-inline-end: 0;
 }
 /* 見出しの名前。見た目は見出しの文字のまま、押すと同じ位置・同じ大きさの文字のまま欄になる（枠を目立たせない） */
 .nd-head-name {
@@ -4382,6 +4379,10 @@ li[data-step-state="done"] .nd-setup-no {
     min-block-size: 0;
     block-size: 100%;
   }
+  /* 配置の中のメニューを開いている間だけ、配置をヘッダーの手前に出す。低い窓で上へ開いた面の上端を隠さない */
+  .nd-panels-root:has(.nd-menu-panel:not([hidden])) {
+    z-index: 3;
+  }
   .nd-frame:has(> .nd-panels-root) > .nd-activity-bar {
     position: static;
     block-size: 100%;
@@ -4502,7 +4503,6 @@ li[data-step-state="done"] .nd-setup-no {
     background: var(--color-focus);
   }
   .nd-panels .nd-layout-menu {
-    position: relative;
     align-self: center;
   }
   .nd-panels .nd-layout-menu > .nd-menu-button {
@@ -4521,11 +4521,6 @@ li[data-step-state="done"] .nd-setup-no {
       min-inline-size: var(--size-target-min);
       min-block-size: var(--size-target-min);
     }
-  }
-  .nd-panels .nd-layout-menu > .nd-menu-panel {
-    position: fixed;
-    inset-inline-end: auto;
-    z-index: 3;
   }
 }
 

@@ -19,6 +19,8 @@
     "machine.session_carries.create": { "pending": true },
     "machine.session_carries.complete": { "pending": true },
     "machine.session_carries.get": { "pending": true },
-    "machine.session_carries.settle": { "pending": true }
+    "machine.session_carries.settle": { "pending": true },
+    "machine.receiving_keys.create": { "pending": true },
+    "machine.receiving_keys.list": { "pending": true }
   }
 }
