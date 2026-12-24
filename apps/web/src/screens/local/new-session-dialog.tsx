@@ -30,8 +30,8 @@ import { useSecretChoice } from "./session-secrets.tsx";
 /** プロジェクトの欄で、ミッションモードを指す値（プロジェクトの ID は prj_ で始まるので重ならない） */
 const MISSION_CHOICE = "mission";
 
-// ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null
-function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
+/** ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null */
+export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
   const spec = useMemo(
     (): ReadSpec<"R2", { work_project_id?: string } | null> => ({
       reads: [{ op: "users.get", item: {} }],
@@ -142,7 +142,7 @@ function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps
 }
 
 /** ミッションモードの説明。ndf-home がまだ無ければ、作る案内を出す */
-function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
+export function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
   const { t } = useI18n();
   if (workProjectId === undefined) return <p className="nd-note">{t("local.start.missionReading")}</p>;
   if (workProjectId === null) {

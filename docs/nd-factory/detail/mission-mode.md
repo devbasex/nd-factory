@@ -17,7 +17,7 @@ covers:
 | キューの値 | `summary.ts` | キューの進み（順調・今進められる数・終わっていない Issue・最後に動いた時刻）と、見えるチームのキューだけへの絞り込み。考える材料が使う |
 | 考える材料 | `material.ts`・`material-line.tsx` | 開始のページの、ほかのテーマの下に出す 1 行（[考える材料](../mission-work.md#考える材料)）。AI を使わず、決まった規則で 1 つを選ぶ |
 
-テーマのページ（R24）と、設定の「ndf-home」のテーマの一覧からミッションのセッションを始める所は、`screens/work/mission-start.tsx`（[ndf-home のリポジトリとテーマ](work-repository.md#テーマからミッションのセッションを始める)）が持つ。
+テーマのページ（R24）と、設定の「ndf-home」のテーマの一覧と、セットアップの終わりのページからミッションのセッションを始める所は、`screens/work/mission-start.tsx`（[ndf-home のリポジトリとテーマ](work-repository.md#テーマからミッションのセッションを始める)）が持つ。
 
 ## 値の出所
 
