@@ -1,0 +1,5 @@
+{
+  "language": { "message": "en", "description": "The language of these messages, used as the HTML lang" },
+  "name": { "message": "nd-factory Chrome Connector" },
+  "description": { "message": "Lets the AI in your nd-factory session operate Chrome on this PC. Not ready yet: it cannot connect." }
+}
