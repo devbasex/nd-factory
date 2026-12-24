@@ -6,7 +6,7 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { BROWSER_STATE_FILE, type BrowserState, readBrowserState } from "./browser-port.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
@@ -138,9 +138,9 @@ export async function ndBrowserCommand(args: readonly string[], io: Io, deps: Nd
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、まだ結果の無い頼み。頼んだセッションは、頼みを読んだコンテナにする。読めなければ空 */
-export async function readBrowserConnectionAsks(place: SessionPlace, signal?: AbortSignal): Promise<BrowserConnectionAsk[]> {
-  return (await readRelayRequests(place, REQUESTS_DIR, requestFile, signal)).map((item) => ({ ...item, session_id: place.container_id }));
+/** 読んだもののうち、まだ結果の無い頼み。頼んだセッションは、頼みを読んだコンテナにする */
+export function browserConnectionAsksOf(reading: RelayReading): BrowserConnectionAsk[] {
+  return relayRequestsOf(reading, REQUESTS_DIR, requestFile).map((item) => ({ ...item, session_id: reading.container_id }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */

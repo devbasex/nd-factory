@@ -8,7 +8,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { secretShapeIn } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
@@ -200,9 +200,9 @@ export async function ndSettingsCommand(args: readonly string[], io: Io, deps: R
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、まだ結果の無い依頼。読めなければ空 */
-export async function readSettingPlanRequests(place: SessionPlace, signal?: AbortSignal): Promise<PlacedSettingPlan[]> {
-  return (await readRelayRequests(place, PLANS_DIR, requestFile, signal)).map((item) => ({ ...item, container_id: place.container_id }));
+/** 読んだもののうち、まだ結果の無い依頼 */
+export function settingPlanRequestsOf(reading: RelayReading): PlacedSettingPlan[] {
+  return relayRequestsOf(reading, PLANS_DIR, requestFile).map((item) => ({ ...item, container_id: reading.container_id }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */

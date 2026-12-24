@@ -1,4 +1,4 @@
-import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import {
   answerCodec,
@@ -32,7 +32,7 @@ import { answerableNow, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
-import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, triageOnCreate } from "./triage.ts";
+import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
 import { cleanText } from "./urls.ts";
 import { loadApproval, waitingApprovals } from "./waiting.ts";
 
@@ -232,19 +232,20 @@ function resentAnswer(previous: AnswerRow, answerId: string, ownerId: string, no
   return { ...kept, version: 1, answer_id: answerId, answered_by: { kind: "system", user_id: ownerId }, answered_at: now };
 }
 
-/** 作ったばかりの依頼を、行を読み直して一覧と同じ判定で知らせる。知らせられなくても依頼は作れているので止めない（印が残り、次のハートビートが続ける） */
-async function noticeCreated(github: Github, db: Db, { project_id, approval_id }: Pick<ApprovalRow, "project_id" | "approval_id">, now: string, log: Logger): Promise<void> {
+/** 作ったばかりの依頼か、捌く者が人へ出したばかりの依頼を、行を読み直して一覧と同じ判定で知らせる。知らせられなくても元の書き込みは済んでいるので止めない（印が残り、次のハートビートが続ける） */
+async function noticeNow(github: Github, db: Db, key: Parameters<typeof openApprovalKey>[0], now: string, log: Logger): Promise<void> {
   try {
-    const approval = await loadApproval(db, project_id, approval_id);
+    const open = await load(db, openApprovalCodec, openApprovalKey(key), "decisions");
+    const approval = open === null ? null : await loadApproval(db, open.row.project_id, open.row.approval_id);
     if (approval !== null) await noticeWhenAnswerable(db, github, approval, (projectId) => waitingApprovals(db, projectId), now, log);
   } catch (error) {
-    log.error("作った承認を知らせられない", { approval_id, error: error instanceof Error ? error.name : "unknown" });
+    log.error("人へ出した承認を知らせられない", { machine_id: key.machine_id, container_id: key.container_id, error: error instanceof Error ? error.name : "unknown" });
   }
 }
 
 /**
  * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す。
- * どの依頼も知らせる印を付けて作り、人が今答えられる依頼はすぐ知らせて印を消す。ほかは、答えられるようになったときにハートビートが知らせる。
+ * どの依頼も知らせる印を付けて作り、人が今答えられる依頼はすぐ知らせて印を消す。捌く者を待つ依頼は、捌く者が人へ出したときに知らせる（triagesNoticed）。ほかは、答えられるようになったときにハートビートが知らせる。
  * 同じ出所と要約値の問いに 24 時間以内の答え（人・バトラー・オーガナイザー）があれば、人に限るものを除き、その答えを主体 system で 1 回だけ送り直す。
  * 送り直した後にまた来たら、経緯の印（repeated）を付けて、ふつうの依頼と同じく捌く者へ回す
  */
@@ -277,7 +278,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
       resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, reasons: [REPEATED_QUESTION] }),
     ];
   } else {
-    // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときにハートビートが知らせる。#1385・#1445）
+    // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
     const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
     // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
     const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
@@ -291,7 +292,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
   // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
   if (written.ok) await cancelUnwaited(db, project_id, log);
-  if (written.ok) await noticeCreated(github, db, about, now, log);
+  if (written.ok) await noticeNow(github, db, openKey, now, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
   if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");
@@ -376,6 +377,16 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
 }
 
 
+/** 捌く者の返しを当て、人へ出した依頼は、次のハートビートを待たずに知らせるかを決める（#2289） */
+async function triagesNoticed(github: Github, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext): Promise<ApprovalTriageResult[]> {
+  const results = await applyTriages(db, machine, items, context);
+  for (const [index, { action, container_id, digest }] of items.entries()) {
+    if (action !== "escalate" || results[index]?.result !== "recorded") continue;
+    await noticeNow(github, db, { machine_id: machine.machine_id, container_id, digest }, context.clock.iso(), context.log);
+  }
+  return results;
+}
+
 /** 登録を解除したマシンの、待っている依頼を取り消す */
 export async function closeMachineApprovals(db: Db, machineId: string, log: Logger): Promise<void> {
   for (const found of await openApprovals(db, machineId)) await close(db, found, false, log);
@@ -388,6 +399,6 @@ export const createApprovalMachineRoutes = ({ github }: { readonly github: Githu
   answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
   answerFailed,
   // バトラーかオーガナイザーの返し（#1385・#1445）
-  triages: applyTriages,
+  triages: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext) => triagesNoticed(github, db, machine, items, context),
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

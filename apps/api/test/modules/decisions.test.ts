@@ -953,6 +953,8 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect((item["relay"] as { summary: string }).summary).not.toContain(secret);
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
     expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
+    // 次のハートビートを待たずに知らせ、その後のハートビートは重ねて知らせない（#2289）
+    expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
     await w.waits([place([DIGEST])]);
     await w.waits([place([DIGEST])]);
     expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
@@ -961,6 +963,24 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: null })]);
     // 人へ出した後のオーガナイザーの返しは断る
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "refused", status: 409, reason: "state_mismatch" }]);
+  });
+
+  it("人へ出しても、断られた取り次ぎと、CI の終わっていない PR の承認は、その場では知らせない（#2289）", async () => {
+    const refused = await held();
+    await refused.w.triages([triage({ action: "escalate", relay: { ...RELAY, language: "en" } })]);
+    expect(refused.w.table.rows("notices")).toEqual([]);
+
+    let ci: "pending" | "success" = "pending";
+    const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci }) });
+    w.table.seed("local", conversationRow(w, "organizer"));
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval({ ...requestOf(), ...asking({ step: "approve_merge", issue: 12, pr: 80, material: MATERIAL }) })).toBe("recorded");
+    const options = RELAY.options.map(({ label, description }, i) => ({ label, description, word: i === 0 ? ("approved" as const) : ("request_changes" as const) }));
+    expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, options, recommendation: { ...RELAY.recommendation, option: options[0]!.label } } })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(w.table.rows("notices")).toEqual([]);
+    ci = "success";
+    await w.waits([place([DIGEST])]);
+    expect(w.table.rows("notices")).toHaveLength(1);
   });
 
   // 現状固定: 応答を失って送り直した取り次ぎは、もう人へ出ていれば受けたと返す（#1503 のリファクタリングの前に置く）

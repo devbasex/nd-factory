@@ -44,10 +44,13 @@ export type Harness = {
   stop(): Promise<number>;
   /** `run` が自分で終わるのを待つ */
   finished(): Promise<number>;
-  /** 条件が成り立つまで、時計を次の待ちの時刻へ飛ばして進める。成り立たなければ投げる */
-  runUntil(condition: () => boolean, maxSteps?: number): Promise<void>;
-  /** 時計を `ms` だけ進める（間の待ちを順に解く） */
-  runFor(ms: number): Promise<void>;
+  /** 条件が成り立つまで、時計を次の待ちの時刻へ飛ばして進める。成り立たなければ投げる。`strideMs` は `runFor` と同じ */
+  runUntil(condition: () => boolean, maxSteps?: number, strideMs?: number): Promise<void>;
+  /**
+   * 時計を `ms` だけ進める（間の待ちを順に解く）。1 歩ごとに本物の時間で落ち着きを待つので、`run` が数秒ごとに起きる長い区間は歩数だけ遅くなる。
+   * 途中の 1 回ごとを見ない区間は、`strideMs` で 1 歩に進める長さの下限を渡して歩数を減らす。時計の飛び（スリープ）とみなされない 180 秒未満にする
+   */
+  runFor(ms: number, strideMs?: number): Promise<void>;
   /** 要求が落ち着く（`run` が待ちに入る）まで、本物の時間で待つ */
   settle(): Promise<void>;
   /** これから `run` を起こす通知（`wake`）を送る印。届いた `run` が次の待ちに入るまで、時計を進めない。待ちに入っている間に、送る直前で呼ぶ */
@@ -174,22 +177,22 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
     expectWake: () => {
       busy = true;
     },
-    runUntil: async (condition, maxSteps = 3_000) => {
+    runUntil: async (condition, maxSteps = 3_000, strideMs = 1) => {
       for (let step = 0; step < maxSteps; step += 1) {
         await settle();
         if (condition()) return;
         const next = clock.nextAt();
         if (next === null) throw new Error("待ちが無く、条件が成り立たない");
-        clock.advanceTo(Math.max(next, clock.now() + 1));
+        clock.advanceTo(Math.max(next, clock.now() + strideMs));
       }
       throw new Error("条件が成り立たなかった");
     },
-    runFor: async (ms) => {
+    runFor: async (ms, strideMs = 1) => {
       const target = clock.now() + ms;
       for (let step = 0; step < 3_000 && clock.now() < target; step += 1) {
         await settle();
         const next = clock.nextAt();
-        clock.advanceTo(next === null ? target : Math.min(Math.max(next, clock.now() + 1), target));
+        clock.advanceTo(next === null ? target : Math.min(Math.max(next, clock.now() + strideMs), target));
       }
       await settle();
     },

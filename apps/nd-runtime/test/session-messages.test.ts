@@ -6,8 +6,9 @@ import type { SessionMessageRequest } from "@nd-factory/contracts/machine-endpoi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCommandRunner, type CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
+import { readRelay } from "../src/approval-triages.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { createWithdrawableQueue, ndSessionMessageCommand, readSessionMessages, type SessionMessageOutcome } from "../src/session-messages.ts";
+import { createWithdrawableQueue, ndSessionMessageCommand, type SessionMessageOutcome, sessionMessagesOf } from "../src/session-messages.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。コンテナの中の `nd-session-message` が共有の場所へ依頼を書き、
@@ -107,9 +108,9 @@ describe("nd ランタイムが依頼を読む", () => {
   it("送り元は依頼を読んだコンテナにし、送り元を書いた依頼は読まない", async () => {
     const { session_id: _session, ...plain } = item(1);
     const forged = item(2, "ses_01890a5d-ac96-774b-bcce-000000000009");
-    const stdout = [plain, forged].map((request) => `${request.request_id}.request\t${JSON.stringify(request)}`).join("\n");
+    const stdout = [plain, forged].map((request) => `session-messages/${request.request_id}.request\t${JSON.stringify(request)}`).join("\n");
     const place: SessionPlace = { container_id: SESSION, run: () => async () => ({ code: 0, stdout, stderr: "" }) };
-    expect(await readSessionMessages(place)).toEqual([item(1)]);
+    expect(sessionMessagesOf(await readRelay(place))).toEqual([item(1)]);
   });
 
   it("コマンドが待つのをやめて消した依頼は、後から送らない。結果を書いた依頼も、もう一度送らない", () => {

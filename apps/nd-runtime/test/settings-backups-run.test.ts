@@ -118,7 +118,7 @@ describe("runCommand: 設定の控え", () => {
 
   it("指示が無ければ（トグルが Off のとき）、中身を受け取りに行かず、何も書かない", async () => {
     start();
-    await h.runFor(180_000);
+    await h.runFor(180_000, 10_000);
     expect(h.server.heartbeats.length).toBeGreaterThan(1);
     expect(h.server.paths.filter((path) => path.includes("settings_backups"))).toEqual([]);
     expect(writes).toEqual([]);
