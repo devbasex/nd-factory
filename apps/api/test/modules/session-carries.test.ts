@@ -318,6 +318,16 @@ describe("置き場と消える時の表", () => {
     expect(await at.settle()).toEqual({ result: "settled" });
   });
 
+  it("起こしてよいと確かめる前は、受け取り終えた知らせを受けずに残す。取りやめた後も、もう一度移せる", async () => {
+    const at = setup();
+    await uploaded(at);
+    await at.move();
+    expect(await at.settle()).toEqual({ result: "closed" });
+    expect(at.objects.size).toBe(2);
+    await at.change("stop", MCH);
+    expect(await at.move()).toMatchObject({ ok: true });
+  });
+
   it("元の PC で再開したら、全部を消す", async () => {
     const at = setup();
     await uploaded(at);

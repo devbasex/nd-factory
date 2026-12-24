@@ -22,6 +22,8 @@ import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
 import { COLLECTOR_IMAGE, contentTag, SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, parsePublishedImage, PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
+import { CarryRefused } from "./session-carry-git.ts";
+import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -103,7 +105,7 @@ const projectDockerfileAnswer = z.object({ commit: commitSha, dockerfile: z.stri
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
-const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
+export const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
 /** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 /** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
@@ -151,6 +153,8 @@ export function sidecarMemory(dockerMemory: number | null): number {
 }
 /** 相談の受け渡しの一時のコンテナで、session.sh の手順を 1 つ打つ */
 type ExchangeStep = (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>;
+/** 作業場所を作り直す一時のコンテナで、作業場所のボリュームを置く場所。イメージの /work を写せるよう、別の場所にする */
+const FRESH_WORK = "/nd-fresh-work";
 /** 相談の材料に入れる、閉じた Issue の日数（work-repository.md の「材料を足す」） */
 const MATERIAL_CLOSED_DAYS = 30;
 
@@ -211,6 +215,8 @@ export type SessionManagerDeps = {
   beforeSidecar?: (sessionId: string) => Promise<void>;
   /** 指示を処理する前に呼ぶ。再開用のコピーを作っている途中なら捨て、作業場所を使う一時のコンテナが無くなるまで待つ */
   releaseCarry?: (sessionId: string) => Promise<void>;
+  /** 別の PC から移ってくるセッションの、再開用のコピーの受け取りと、会話を起こす直前の確かめ（session-carry-receiver.ts）。無ければ、移ってくるセッションを始めず、確かめずに起こす */
+  carryIn?: Pick<CarryReceiver, "receive" | "restore" | "claim" | "release" | "forget">;
 };
 
 export type SessionManager = {
@@ -1534,6 +1540,33 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return null;
   };
 
+  /**
+   * 別の PC から戻す前に、作業場所を始めの中身にする。この PC に前の作業場所が残っていれば、使わずに中へよけて残す（session-move.md の「移した先での戻し方」）。
+   * 出力にはファイルの名前が混ざりうるので、失敗の文に入れない
+   */
+  const freshenWork = async (i: SessionInstruction, names: Names, tag: string): Promise<void> => {
+    for (const name of [names.sidecar, names.container]) if ((await inspectContainer(name, i.session_id)) !== null) await must("container_failed", ["rm", "--force", name]);
+    await ensureVolume(names.work, i.session_id);
+    const made = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.work, FRESH_WORK)], ["fresh-work", FRESH_WORK]), START_MS);
+    if (made.code !== 0) throw new SessionFailure("carry_failed", "");
+  };
+
+  /** 受け取った再開用のコピーを戻す。戻す処理と NDF を先に今の版にし、元の PC より古い NDF に記録を読ませない */
+  const restoreCarry = async (i: SessionInstruction, container: string, step: Step): Promise<void> => {
+    if (i.carry !== true) return;
+    step("carry");
+    await refreshFiles(container);
+    await updateNdf(container);
+    await deps.carryIn?.restore(i).catch((error: unknown) => {
+      throw new SessionFailure(error instanceof CarryRefused && error.code === "invalid" ? "carry_invalid" : "carry_failed", "");
+    });
+  };
+
+  /** Claude Code とスーパーバイザーを起こす直前に、この PC で起こしてよいかを確かめる（session-move.md の「2 台で動かさない守り」）。確かめられなければ起こさない */
+  const mustBeGranted = async (i: SessionInstruction): Promise<void> => {
+    if (deps.carryIn !== undefined && !(await deps.carryIn.claim(i))) throw new SessionFailure("claim_failed", "");
+  };
+
   const createContainer = async (i: SessionInstruction, names: Names, { image, dockerfile }: ProjectChoice): Promise<void> => {
     await ensureVolume(names.work, i.session_id);
     const made = await launch([
@@ -1579,7 +1612,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const refreshContainer = async (i: SessionInstruction, container: string): Promise<void> => {
     await refreshFiles(container);
     await updateClis(container, i.clis ?? []);
-    await updateNdf(container);
+    // 移ってきたときは、コピーを戻す前に新しくしてある
+    if (i.carry !== true) await updateNdf(container);
     await deliverSettings(i, container);
     if (!(await writeRootFile(container, SESSION_LANGUAGE_FILE, sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
   };
@@ -1634,6 +1668,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await refreshUpstream(github, workplace, i);
       return await copyMaterials(i, github, workplace);
     });
+    await restoreCarry(i, names.container, step);
     step("claude");
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
@@ -1645,6 +1680,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
+    await mustBeGranted(i);
     await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
     await refreshHook(i.session_id);
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
@@ -1709,6 +1745,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (usable !== "ready") throw new SessionFailure(usable, "");
     // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
     if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
+    if (i.carry === true) {
+      if (deps.carryIn === undefined) throw new SessionFailure("carry_failed", "");
+      // 前に移ってきたときの残りを捨て、イメージとコンテナの用意と並べて受け取る
+      await deps.carryIn.forget(i.session_id);
+      deps.carryIn.receive(i);
+    }
     const tag = await ensureImage();
 
     step("access");
@@ -1722,12 +1764,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
 
     step("container");
+    if (i.carry === true) await freshenWork(i, names, tag);
     const { running, keepsValues } = await bringUpContainer(i, names, chosen);
 
     step("repository");
     await placeReceivedProject(i.session_id);
     if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
-    const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
+    // 移ってきたときは既定のブランチを取る。元のブランチは、GitHub に無いことがある。戻す処理が、元のブランチにする
+    const cloned = await script(await execIn(names, ["clone", i.repository, i.carry === true ? "" : (i.branch ?? "")], LONG_MS), "clone_failed");
+    await restoreCarry(i, names.container, step);
     if (cloned.includes("docker: yes")) {
       step("sidecar");
       await shareWork(tag, names.work);
@@ -1741,6 +1786,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshContainer(i, names.container);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+    await mustBeGranted(i);
     await script(await execIn(names, ["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
@@ -1863,6 +1909,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 相談の会話は、サーバーからも消える。残りを送り直さないよう、受け渡しの場所を先に消す
     if (i.consultation !== undefined) await script(await launch(oneOff(container?.image ?? (await ensureImage()), ["--user", "0", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT)], ["forget", i.session_id])), "delete_failed");
     if (work !== null) await must("delete_failed", ["volume", "rm", names.work]);
+    await deps.carryIn?.forget(i.session_id);
     return { ...ident, kind: "deleted" };
   };
 
@@ -1886,10 +1933,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
       await deps.releaseCarry?.(i.session_id);
+      // コンテナを止めるか作り直す指示の間は、後の分を戻さない
+      if (i.kind === "start" || i.kind === "stop" || i.kind === "delete") await deps.carryIn?.release(i.session_id);
       // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
       if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
       report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
     } catch (error) {
+      if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
       const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : i.kind === "hand" ? "hand_failed" : i.kind === "run" ? "run_not_started" : "delete_failed";
       if (!(error instanceof SessionFailure)) deps.onProblem("session_error");

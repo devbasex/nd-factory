@@ -48,6 +48,11 @@ export const sessionProblemCode = z.enum([
   "storage_reserving",
   // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
   "storage_low",
+  // 別の PC から移すときの失敗（docs/nd-factory/session-move.md の「移した先での戻し方」）。コピーが壊れているか、/work の外を指す中身がある・
+  // コピーを受け取れないか戻せない・会話を起こしてよいかを確かめられない。text は、ファイルの名前が混ざらないよう、いつも空にする
+  "carry_invalid",
+  "carry_failed",
+  "claim_failed",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;

@@ -31847,7 +31847,10 @@
                                               "repository_broken",
                                               "machine_stopped",
                                               "storage_reserving",
-                                              "storage_low"
+                                              "storage_low",
+                                              "carry_invalid",
+                                              "carry_failed",
+                                              "claim_failed"
                                             ]
                                           },
                                           "text": {
@@ -31957,7 +31960,10 @@
                                               "repository_broken",
                                               "machine_stopped",
                                               "storage_reserving",
-                                              "storage_low"
+                                              "storage_low",
+                                              "carry_invalid",
+                                              "carry_failed",
+                                              "claim_failed"
                                             ]
                                           },
                                           "text": {
@@ -32105,7 +32111,10 @@
                                       "repository_broken",
                                       "machine_stopped",
                                       "storage_reserving",
-                                      "storage_low"
+                                      "storage_low",
+                                      "carry_invalid",
+                                      "carry_failed",
+                                      "claim_failed"
                                     ]
                                   },
                                   "text": {
@@ -32371,6 +32380,7 @@
                           "project_image",
                           "container",
                           "repository",
+                          "carry",
                           "sidecar",
                           "handoff",
                           "secrets",
@@ -32428,7 +32438,10 @@
                               "repository_broken",
                               "machine_stopped",
                               "storage_reserving",
-                              "storage_low"
+                              "storage_low",
+                              "carry_invalid",
+                              "carry_failed",
+                              "claim_failed"
                             ]
                           },
                           "text": {

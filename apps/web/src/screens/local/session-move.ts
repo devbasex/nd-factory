@@ -81,7 +81,7 @@ export const MOVE_STAGES = ["receive", "restore", "wake"] as const;
 type MoveStage = (typeof MOVE_STAGES)[number];
 
 // 移す先の PC が進める段階と、フロントに出す段階。ほかの段階は、移している間には通らない
-const STAGE_OF: Partial<Record<SessionStep, MoveStage>> = { image: "receive", access: "receive", project_image: "receive", container: "receive", repository: "restore", sidecar: "restore", handoff: "restore", secrets: "restore", claude: "wake" };
+const STAGE_OF: Partial<Record<SessionStep, MoveStage>> = { image: "receive", access: "receive", project_image: "receive", container: "receive", repository: "restore", carry: "restore", sidecar: "restore", handoff: "restore", secrets: "restore", claude: "wake" };
 
 /** 移している様子。machineId は移す先の PC。cancellable は、まだ取りやめられるか（会話を起こしてよいと API が確かめる前） */
 export type MovePhase =

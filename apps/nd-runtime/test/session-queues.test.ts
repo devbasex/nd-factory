@@ -562,6 +562,23 @@ describe("readSessionQueue", () => {
       expect(queue?.runs.map((r) => [r.issue, r.result, r.interrupted === true, r.continue_problem])).toEqual([[3, "stopped", false, "tmux がない"]]);
     });
 
+    it("別の PC から移したときに記録を戻せず、一覧に無い実行を、始め直しが要る止まった実行として出す。始め直したら出さない（#2349）", async () => {
+      const marks = ["#1", "#7"].map((name) => JSON.stringify({ name, updated_at: FIRST, problem: "始め直しが必要です", restart: true })).join("\n");
+      const { docker } = fakeDocker(
+        (_c, command) => {
+          if (command.some((part) => part.includes("runs-interrupted"))) return { code: 0, stdout: marks, stderr: "" };
+          if (isQueue(command) || command.includes("queue")) return refused;
+          return ok({ items: [{ ...stopped("#1", LAST), result: "running" }] });
+        },
+        { issue: (n) => ({ title: `題 ${n}` }) },
+      );
+      const facts = newIssueFacts();
+      const read = async (at: number) => (await readSessionQueue(docker, "nd-ses_a", at, facts, AS_IS, ignore))?.runs.map((r) => [r.issue, r.result, r.continue_problem, r.title, r.settled]);
+      expect(await read(NOW)).toEqual([[1, "running", undefined, "題 1", undefined], [7, "stopped", "始め直しが必要です", null, undefined]]);
+      // 題と、Issue が片付いたかは、次に読む回で付く
+      expect((await read(NOW + 60_000))?.[1]).toEqual([7, "stopped", "始め直しが必要です", "題 7", false]);
+    });
+
     it("印を読む前にコンテナが止まれば送らず、前の値（実行中）を保つ", async () => {
       expect(await read({ code: 1, stdout: "", stderr: "container is not running" })).toBeNull();
     });
