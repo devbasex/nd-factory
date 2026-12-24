@@ -13,7 +13,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
+import { movedPath, movedProjectsPath, type RouteDef, type RouteId, ROUTES, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -44,6 +44,7 @@ import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
+import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
@@ -336,6 +337,9 @@ function openConversationOf(route: RouteId, params: RouteParams): { machine_id: 
 
 // Ready が読んだ枠の操作の結果を、ルートごとのページへ渡す
 const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
+
+// 設定の「プロジェクト」で開く path。Ready が決め、区分のタブとアカウントのメニューが同じ値を使う
+const ProjectsEntryContext = createContext(routePath("R27"));
 
 type ScreenProps = { route: RouteDef; deps: AppDeps; state: ReadyState; frame: FrameState; online: boolean; io: ScreenIo; params: RouteParams };
 
@@ -677,8 +681,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { search, state: visit } = useLocation();
+  const { pathname, search, hash, state: visit } = useLocation();
   const source = useContext(FrameSourceContext);
+  const projectsEntry = useContext(ProjectsEntryContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED_MEDIA);
@@ -706,6 +711,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-navigation.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
+  // 「チーム」の中にあったプロジェクトの前の URL。R9 と同じ path なので、ルートを開いた後に移す
+  const moved = movedProjectsPath(pathname, search);
+  if (moved !== null) return <Navigate to={`${moved}${hash}`} replace state={visit} />;
   // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
   const screenOf = (shown: Shown, kept: boolean) => {
     const Body = SCREENS[shown.route.id as Exclude<RouteId, "R1">];
@@ -755,7 +763,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
       team={settingsTeam}
-      projects={source.projects}
+      projects={projectsEntry}
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
       focusSettings={paneled && panels.settings !== null ? () => panels.onFocus("settings") : null}
@@ -763,7 +771,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     />
   );
   return (
-    <SettingsPlaceContext value={{ attention, teamId: settingsTeam, header }}>
+    <SettingsPlaceContext value={{ attention, teamId: settingsTeam, projects: projectsEntry, header }}>
     <NewSessionWriterContext value={writer}>
     <AnsweredContext value={answered}>
     <AppFrame
@@ -935,6 +943,8 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     () => router.state.location.key,
   );
   const frameSource = useFrameData(frameClient, routeId === "R1", online);
+  const [projectsClient] = useState(() => routeClientOf("R27", deps.sender(state.api)));
+  const projectsEntry = useProjectsEntry(projectsClient, frameSource.teams, frameSource.projects, online);
   const [clock] = useState(() => deps.clock ?? createClock());
   const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const allowed = useAllowedDomains(linkClient, routeId === "R1", online, clock);
@@ -997,6 +1007,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
       <DeviceOpeningContext value={deviceOpening}>
         <DeviceProblemContext value={deviceProblem}>
         <FrameSourceContext value={frameSource}>
+        <ProjectsEntryContext value={projectsEntry}>
           <LinkContext value={linkLogin}>
             {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
@@ -1029,6 +1040,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
               </SetupContext>
             </SessionFeedContext>
           </LinkContext>
+        </ProjectsEntryContext>
         </FrameSourceContext>
         </DeviceProblemContext>
       </DeviceOpeningContext>

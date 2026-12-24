@@ -200,15 +200,16 @@ test("R14 の退会は、消すものの一覧と確認のダイアログを出�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-// 設定の「チーム」の「プロジェクト」の項目の、プロジェクトの設定と作る欄（旧 R8・R10。#28 の受け入れ条件 20）。
+// 設定の「プロジェクト」の、プロジェクトの設定（R28）と作る欄（R27）（旧 R8・R10。#28 の受け入れ条件 20）。
 // 見本のプロジェクトとチーム（packages/contracts/src/operations/projects.ts・teams.ts）
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
-const settingsUrl = `${DUMMY}/t/${TEAM_A}?item=projects&project=${PROJECT_A}`;
-const newUrl = `${DUMMY}/t/${TEAM_A}?item=projects&new=1`;
+const settingsUrl = `${DUMMY}/p/${PROJECT_A}/settings`;
+const newUrl = `${DUMMY}/projects?team=${TEAM_A}&new=1`;
 const item = (page: Page, id: string) => main(page).locator(`[data-item="${id}"] .nd-settings-body`);
-const assignment = (page: Page) => item(page, "projects").locator('[data-section="assignment"]');
+const projectPane = (page: Page) => main(page).locator('[data-settings="projects"]');
+const assignment = (page: Page) => projectPane(page).locator('[data-section="assignment"]');
 const note = (page: Page) => main(page).locator('[data-part="note"]:visible');
 
 for (const [reason, text] of [
@@ -216,13 +217,13 @@ for (const [reason, text] of [
   ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
 ] as const) {
   test(`プロジェクトの設定で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
-    await page.goto(`${settingsUrl}&failure=${reason}`);
+    await page.goto(`${settingsUrl}?failure=${reason}`);
     await assignment(page).getByLabel("移管先のチーム").selectOption(TEAM_B);
     await assignment(page).getByRole("button", { name: "移管", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("動いているセッション 2 件を止めます");
     await dialog.getByRole("button", { name: "移管", exact: true }).click();
-    await expect(item(page, "projects").getByRole("alert")).toHaveText(text);
+    await expect(projectPane(page).getByRole("alert")).toHaveText(text);
     // 確定していないので、移す先は無いままで、もう一度移せる
     await expect(assignment(page)).toContainText("移管していません");
     await expect(assignment(page).getByRole("button", { name: "移管", exact: true })).toBeEnabled();
@@ -258,7 +259,7 @@ test("プロジェクトの設定で割り当てを移すと、移す先と状�
 
 test("プロジェクトの設定の最後に「危険な操作」の枠を赤で分けて出し、名前を打って確定すると永久にアーカイブする（#730）", async ({ page }, testInfo) => {
   await page.goto(settingsUrl);
-  const project = item(page, "projects");
+  const project = projectPane(page);
   const danger = project.locator("[data-section]").last();
   await expect(danger).toHaveAttribute("data-section", "danger");
   await expect(danger.getByRole("heading", { name: "危険な操作", exact: true })).toBeVisible();
@@ -286,17 +287,17 @@ test("プロジェクトの設定の最後に「危険な操作」の枠を赤�
 });
 
 test("プロジェクトの設定はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
-  await page.goto(`${settingsUrl}&role=member`);
-  const project = item(page, "projects");
+  await page.goto(`${settingsUrl}?role=member`);
+  const project = projectPane(page);
   await expect(project.locator('[data-section="name"]')).toContainText("acme-web");
   await expect(project.locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
   await expect(assignment(page)).toContainText("移管していません");
-  await expect(project.locator("button, select, input, textarea")).toHaveCount(0);
+  await expect(project.locator("[data-section]").locator("button, select, input, textarea")).toHaveCount(0);
 });
 
 test("プロジェクトを作る欄で主のリポジトリを選ばずに作ると理由を出し、選んで作るとプロジェクトの設定へ移る", async ({ page }) => {
   await page.goto(newUrl);
-  const project = item(page, "projects");
+  const project = projectPane(page);
   await project.getByLabel("名前").fill("acme-new");
   // ほかのプロジェクトのメイン（acme/web）はメインに選べず、サブには選べる。サブ（acme/ui）はメインに選べる（#775）
   await expect(project.locator("[data-candidate]")).toHaveCount(4);
@@ -312,20 +313,20 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
 
   await project.locator('[data-candidate="acme/ui"] input[type="radio"]').check();
   await button(page, "作成").click();
-  await expect(page).toHaveURL(new RegExp(`/t/${TEAM_A}\\?item=projects&project=prj_[^&]+$`));
+  await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
   await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作成しました");
   await expect(project.locator('[data-section="name"] input')).toHaveValue("acme-new-1");
 });
 
 // 中身を入れ替えて開く欄の戻り方（#776）
-const projectsUrl = `${DUMMY}/t/${TEAM_A}?item=projects`;
-const opener = (page: Page, pane: string) => item(page, "projects").locator(`[data-opens="${pane}"]`);
+const projectsUrl = `${DUMMY}/projects?team=${TEAM_A}`;
+const opener = (page: Page, pane: string) => projectPane(page).locator(`[data-opens="${pane === "new" ? `new-${TEAM_A}` : pane}"]`);
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test("作成の欄は「作成」と「キャンセル」を並べ、入力の途中でも確かめずに開く前に押したリンクへ戻り、「入力に戻る」で書きかけが戻る（#776・#1545）", async ({ page }, testInfo) => {
   await page.goto(projectsUrl);
   await opener(page, "new").click();
-  const project = item(page, "projects");
+  const project = projectPane(page);
   const actions = project.locator(".nd-pane-actions");
   await expect(actions.getByRole("button")).toHaveText(["作成", "キャンセル"]);
   const [create, cancel] = [await button(page, "作成").boundingBox(), await button(page, "キャンセル").boundingBox()];
@@ -369,7 +370,7 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
 
 test("キーボードだけで、作成の欄と設定を開き、Esc と見出しから開く前の場所へ戻る。書きかけでも Esc で確かめずに戻る（#776・#1545）", async ({ page }) => {
   await page.goto(projectsUrl);
-  const project = item(page, "projects");
+  const project = projectPane(page);
   await opener(page, "new").focus();
   await page.keyboard.press("Enter");
   await expect(project.getByRole("heading", { name: "プロジェクトを作成", exact: true })).toBeFocused();
@@ -403,7 +404,7 @@ test("キーボードだけで、作成の欄と設定を開き、Esc と見出�
 test("プロジェクトの設定は見出しの「‹ プロジェクト」とブラウザーの「戻る」で一覧へ戻り、「キャンセル」を出さない（#776）", async ({ page }, testInfo) => {
   // URL から直に開いても、見出しから一覧へ戻れる
   await page.goto(settingsUrl);
-  const project = item(page, "projects");
+  const project = projectPane(page);
   const heading = project.locator(".nd-pane-heading");
   await expect(heading).toHaveText("‹ プロジェクト/acme-web");
   await expect(button(page, "キャンセル")).toHaveCount(0);
@@ -427,7 +428,7 @@ test("プロジェクトの設定は見出しの「‹ プロジェクト」と�
 test("プロジェクトを作った後は、ブラウザーの「戻る」で作成の欄でなく一覧へ戻る（#776）", async ({ page }) => {
   await page.goto(projectsUrl);
   await opener(page, "new").click();
-  const project = item(page, "projects");
+  const project = projectPane(page);
   await project.getByLabel("名前").fill("acme-new");
   await project.locator('[data-candidate="acme/ui"] input[type="radio"]').check();
   await button(page, "作成").click();
@@ -464,7 +465,7 @@ test("チームの GitHub との接続から GitHub へ移って App を入れ�
 
 test("プロジェクトを作る欄をメンバーが直に開くと、作る操作を出さずに持ち主に頼むよう案内する", async ({ page }) => {
   await page.goto(`${newUrl}&role=member`);
-  await expect(item(page, "projects").locator("[data-member]")).toHaveText("チームのオーナーに作成を依頼してください");
+  await expect(projectPane(page).locator("[data-member]")).toHaveText("チームのオーナーに作成を依頼してください");
   await expect(button(page, "作成")).toHaveCount(0);
 });
 
@@ -489,7 +490,7 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
   await page.locator(`.nd-teams [data-team="${INVITED_TEAM}"]`).click();
   await page.locator(".nd-account:visible > button").click();
   await page.locator(".nd-account:visible a", { hasText: "チーム" }).click();
-  await expect(page).toHaveURL(new RegExp(`/t/${INVITED_TEAM}\\?item=projects`));
+  await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
   for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
 });
@@ -517,16 +518,6 @@ test("R9 の持ち主は項目の中の欄で招き、1 つのボタンで招待
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(3);
   await expect(teamSection(page, "invitations")).toContainText("invited-1@example.com");
   expect(await smallTargets(page)).toEqual([]);
-});
-
-test("R9 で受け入れ待ちの割り当てを受け入れると、確認の後に確定する", async ({ page }) => {
-  await page.goto(`${teamUrl}?item=projects`);
-  const row = teamSection(page, "transfers").locator("[data-transfer]", { hasText: "acme-api" });
-  await row.getByRole("button", { name: "受け入れる", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("acme-lab の「acme-api」");
-  await dialog.getByRole("button", { name: "受け入れる", exact: true }).click();
-  await expect(note(page)).toHaveText("移管を受け入れました");
 });
 
 // 設定の「チーム」の一番上のチームの切り替えと、ヘッダーとのそろえ方（#684）
@@ -713,7 +704,7 @@ for (const url of SETTINGS_TABS) {
       await page.setViewportSize({ width, height: size.height });
       await page.goto(url);
       await expect(main(page).locator("[data-item]").first()).toBeVisible();
-      const ids = await main(page).locator("[data-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-item")!));
+      const ids = await main(page).locator("[data-item]").evaluateAll((rows) => rows.filter((row) => row.querySelector(".nd-settings-body") !== null).map((row) => row.getAttribute("data-item")!));
       for (const id of ids) {
         await page.goto(`${url}?item=${id}`);
         const body = main(page).locator(`[data-item="${id}"] .nd-settings-body`);
@@ -907,7 +898,7 @@ test("共有文書の置き場は、非公開のリポジトリだけを、GitHu
       return reply({ ok: true, item: { project_id: PROJECT_A, version: project.version } });
     },
   });
-  await signIn(page, `/t/${TEAM_A}?item=projects&project=${PROJECT_A}`);
+  await signIn(page, `/p/${PROJECT_A}/settings`);
   const section = main(page).locator('[data-section="shared-documents"]');
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -952,7 +943,7 @@ test("共有文書の置き場は、作成とサブの追加で選べず、断�
     expect(await overflowingLabels(page)).toEqual([]);
     expect(await smallTargets(page)).toEqual([]);
   };
-  await signIn(page, `/t/${TEAM_A}?item=projects&new=1`);
+  await signIn(page, `/projects?team=${TEAM_A}&new=1`);
   const candidate = (repo: string) => main(page).locator(`[data-candidate="${repo}"]`);
   await expect(candidate(long).getByRole("radio")).toBeDisabled();
   await expect(candidate(long).getByRole("checkbox")).toBeDisabled();

@@ -13,8 +13,11 @@ export function useFromList(): boolean {
   return (useLocation().state as { fromList?: unknown } | null)?.fromList === true;
 }
 
-/** 欄を閉じて一覧（to）へ戻る。URL から直に開いた欄には戻る先の履歴が無いので、一覧に置き換える */
-export function useBackToList(to: string): { back: () => void } {
+/**
+ * 欄を閉じて一覧（to）へ戻る。URL から直に開いた欄には戻る先の履歴が無いので、一覧に置き換える。
+ * 一覧と欄が別のルートなら、開いていたものの名前（data-opens の値）を opened に渡し、置き換えた一覧がその行へフォーカスを移せるようにする
+ */
+export function useBackToList(to: string, opened?: string): { back: () => void } {
   const { key } = useLocation();
   const fromList = useFromList();
   const navigate = useNavigate();
@@ -24,14 +27,14 @@ export function useBackToList(to: string): { back: () => void } {
     if (left.current === key) return;
     left.current = key;
     if (fromList) void navigate(-1);
-    else void navigate(to, { replace: true });
+    else void navigate(to, { replace: true, ...(opened === undefined ? {} : { state: { opened } }) });
   };
   return { back };
 }
 
-/** その場で保存する欄の見出し。「‹ 一覧の名前 / いま開いているもの」の形にする。to は一覧の path */
-export function PaneHeading({ to, list, children }: { to: string; list: string; children: ReactNode }) {
-  const { back } = useBackToList(to);
+/** その場で保存する欄の見出し。「‹ 一覧の名前 / いま開いているもの」の形にする。to は一覧の path、opened は useBackToList に渡す値 */
+export function PaneHeading({ to, list, opened, children }: { to: string; list: string; opened?: string; children: ReactNode }) {
+  const { back } = useBackToList(to, opened);
   const onClick = (event: MouseEvent) => {
     // 新しいタブで開くなどは、ブラウザーに任せる
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -458,10 +458,10 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    // アカウントのメニューは所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    // アカウントのメニューは所属チームを一覧にせず、読んだチームから「チーム」の 1 行の行き先を決める（#1558）
     const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`));
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
@@ -474,7 +474,7 @@ describe("useFrameData", () => {
     await settle();
     expect(window.location.pathname).toBe(`/t/${TEAM_A}`);
     open("nd-account");
-    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`);
+    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`);
     open("nd-teams");
     expect([...host.querySelectorAll(".nd-teams li button")].map((e) => e.textContent)).toEqual(["すべてのチーム", "acme", "acme-lab"]);
     expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);

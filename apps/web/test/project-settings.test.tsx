@@ -12,7 +12,7 @@ import { autoLinked, GithubConnect } from "../src/screens/project-new-github.tsx
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { BLIND_KEY } from "../src/screens/shared/write.ts";
 import { nameOfRepository, type ProjectDraft, ProjectNewScreen } from "../src/screens/project-new.tsx";
-import { teamProjectPaths } from "../src/routes/route-table.ts";
+import { projectsPath } from "../src/routes/route-table.ts";
 import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 
@@ -140,7 +140,7 @@ function settingsScreen(handler: Handler, options: { role?: Role; device?: Scree
         frame={frameOf(options.role ?? "owner")}
         self={null}
         params={{ projectId: PROJECT_ID }}
-        paths={teamProjectPaths(TEAM_A)}
+        list={projectsPath(TEAM_A)}
       />
       <Where />
     </>,
@@ -154,7 +154,7 @@ function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameS
   // 端末のデータを使える口。送信中の記録を置けるので、照合できない間の印のダイアログを通さずに作れる
   const view = render(
     <SessionFeedContext value={feed}>
-      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} paths={teamProjectPaths(TEAM_A)} {...keep} />
+      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} list={projectsPath(TEAM_A)} {...keep} />
       <Where />
     </SessionFeedContext>,
   );
@@ -573,7 +573,7 @@ describe("プロジェクトの設定（R8）", () => {
   });
 });
 
-describe("プロジェクトを作る（設定の「チーム」。旧 R10）", () => {
+describe("プロジェクトを作る（R27。旧 R10）", () => {
   const radio = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="radio"]`)!;
   const sub = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="checkbox"]`)!;
   const typeName = (host: HTMLElement, value: string) => {
@@ -619,7 +619,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect(sub(host, "acme/web").disabled).toBe(true);
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "作成"));
-    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects&project=${CREATED}`));
+    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/p/${CREATED}/settings`));
     expect(host.querySelector("[data-path]")?.getAttribute("data-created")).toBe("true");
     expect(named("projects.create")[0]!.item).toMatchObject({ team_id: TEAM_A, name: "acme-new", primary_repository: "acme/web", sub_repositories: ["acme/ui"] });
     expect(named("projects.create")[0]!.item["idempotency_key"]).toEqual(expect.any(String));
@@ -651,7 +651,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     act(() => void field.dispatchEvent(taken));
     expect(path()).toBe(start);
     act(() => void field.dispatchEvent(escape()));
-    expect(path()).toBe(`/t/${TEAM_A}?item=projects`);
+    expect(path()).toBe(`/projects?team=${TEAM_A}`);
   });
 
   it("リポジトリを選んだだけでも、キャンセルで確かめずに一覧へ戻り、書きかけを渡す。渡した書きかけで開き直せる（#1545）", async () => {
@@ -661,7 +661,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "キャンセル"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects`);
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/projects?team=${TEAM_A}`);
     expect(onKeep).toHaveBeenCalledWith({ name: null, primary: "", subs: ["acme/ui"] });
     unmountAll();
     const again = newScreen(handlerOf(), "owner", {}, NO_FEED, { initial: { name: "acme-kept", primary: "acme/docs", subs: ["acme/ui"] } });
@@ -745,15 +745,15 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     const teams = [...frameOf("owner").teams!, { team_id: "team_c", name: "acme-own", my_role: "owner" }];
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list(installations) }), "owner", { teams }, feedOf(["acme/web", "acme/ui", "acme/docs", "acme/api"]));
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain(reason));
-    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/t/team_c?item=projects&new=1"]);
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/projects?team=team_c&new=1"]);
     // 取り消すものが無いので「閉じる」だけを出し、一覧へ戻る（#776）
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects`);
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/projects?team=${TEAM_A}`);
   });
 
   describe("共有文書の置き場にしているリポジトリ（#1064）", () => {
-    const settingsOf = (id: string, team = TEAM_A) => `/t/${team}?item=projects&project=${id}`;
+    const settingsOf = (id: string) => `/p/${id}/settings`;
     const placeOf = (repo: string, id: string, name: string, team_id = TEAM_A) => ({ project_id: id, team_id, name, shared_document_repository: repo });
     const candidate = (host: HTMLElement, repo: string) => host.querySelector(`[data-candidate="${repo}"]`);
     const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));

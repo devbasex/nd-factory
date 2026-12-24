@@ -4,6 +4,7 @@
       "label": "設定の区分",
       "me": "アカウント",
       "machines": "所有PC",
+      "projects": "プロジェクト",
       "team": "チーム",
       "ndf": "ndf設定",
       "saas": "SaaS 管理"

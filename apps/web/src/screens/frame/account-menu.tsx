@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { projectsPath, routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import type { Attention } from "../settings/attention.ts";
@@ -16,8 +16,8 @@ export type AccountMenuProps = {
   teams: readonly { team_id: string; name: string }[] | null;
   // 「チーム」で開くチーム。ヘッダーで選んだチームか、設定の「チーム」のタブと同じ決め方のチーム。席のあるチームが無ければ null
   team?: string | null;
-  // 見られるプロジェクト。「チーム」で開くチームのプロジェクトが 1 つなら、その設定まで開く。読めていなければ null
-  projects?: readonly { project_id: string; team_id: string }[] | null;
+  // 「プロジェクト」で開く path（projects-entry.ts）。設定の「プロジェクト」のタブと同じ
+  projects?: string;
   // 設定の要対応（web-settings.md の「設定」）。件数を出し、先頭の 1 件を名前の下に出す
   attention: readonly Attention[];
   // サインアウトの操作。見本のデータでは null
@@ -28,30 +28,22 @@ export type AccountMenuProps = {
   stop?: BarStop;
 };
 
-/** 「チーム」で開く URL。チームの設定を「プロジェクト」の項目を開いた形で出し、プロジェクトが 1 つならその設定まで開く（team.tsx の項目の値と同じ）。チームが無ければ null @internal */
-export function teamSettingsPath(teamId: string | null, projects: readonly { project_id: string; team_id: string }[] | null): string | null {
-  if (teamId === null) return null;
-  const owned = (projects ?? []).filter((project) => project.team_id === teamId);
-  const query = new URLSearchParams(owned.length === 1 ? { item: "projects", project: owned[0]!.project_id } : { item: "projects" });
-  return `${generatePath(routePath("R9"), { teamId })}?${query}`;
-}
-
 /** 「設定」の下に並べる、項目を開いた形で出す行（fewer-actions.md の「設定の入口」）。値の期限や端末の入れ替えのたびに開く項目だけを置く */
 const DIRECT_ITEMS = [
   { item: "secrets", key: "frame.account.secrets" },
   { item: "notifications", key: "frame.account.notifications" },
 ] as const;
 
-// アカウントのメニュー。人のマークから開く。設定（とその下のシークレット・通知）・マシン・ndf設定・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
+// アカウントのメニュー。人のマークから開く。設定（とその下のシークレット・通知）・マシン・ndf設定・プロジェクト・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
 // 一番上に名前と所属チームの数を出す。要対応があれば、その下に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
 // 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-navigation.md の「ナビゲーション」、#1558）
-export function AccountMenu({ name, teams, team = null, projects = null, attention, signout, focusSettings = null, stop }: AccountMenuProps) {
+export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, stop }: AccountMenuProps) {
   const { t } = useI18n();
   const { pathname, search } = useLocation();
   const me = routePath("R14");
   const machines = routePath("R19");
   const ndf = routePath("R23");
-  const teamPath = teamSettingsPath(team, projects);
+  const teamPath = team === null ? null : generatePath(routePath("R9"), { teamId: team });
   const count = <AttentionCount count={attention.length} at="settings" />;
   const first = attention[0];
   const here = (to: string) => (pathname === to ? "page" : undefined);
@@ -129,9 +121,14 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
                 {t("frame.account.ndf")}
               </Link>
             </li>
+            <li>
+              <Link to={projects} aria-current={here(projects)} onClick={close} data-account="projects">
+                {t("frame.account.projects")}
+              </Link>
+            </li>
             {teamPath === null ? null : (
               <li>
-                <Link to={teamPath} aria-current={hereWith(teamPath)} onClick={close} data-account="team">
+                <Link to={teamPath} aria-current={here(teamPath)} onClick={close} data-account="team">
                   {t("frame.account.team")}
                 </Link>
               </li>
