@@ -9,8 +9,17 @@ type Row = Record<string, unknown>;
 // 値を入れ替えた時刻。登録した時刻（CREATED_AT）と見分ける
 const SWAPPED_AT = "2026-01-05T01:15:00.000Z";
 
-/** 変更が入った後の行。送った項目だけを変え、値は「入れ替えた」ことだけを残す */
-const updated = (row: Row, { version: _version, ...fields }: Row, withValue: boolean): Row => ({ ...row, ...fields, ...(withValue ? { has_value: true, value_updated_at: SWAPPED_AT } : {}), updated_at: SWAPPED_AT, version: Number(row["version"]) + 1 });
+/** 行に残る SSO のリージョン。AWS の開始 URL とリージョンの組で送ったものだけにあり、開始 URL だけの変更では前のまま */
+const regionOf = (value: unknown, before: unknown = null): unknown => (typeof value === "object" && value !== null ? ((value as Row)["region"] ?? before) : null);
+
+/** 変更が入った後の行。送った項目だけを変え、値は「入れ替えた」ことと SSO のリージョンだけを残す */
+const updated = (row: Row, { version: _version, ...fields }: Row, value: unknown): Row => ({
+  ...row,
+  ...fields,
+  ...(value === undefined ? {} : { has_value: true, value_updated_at: SWAPPED_AT, sso_region: regionOf(value, row["sso_region"]) }),
+  updated_at: SWAPPED_AT,
+  version: Number(row["version"]) + 1,
+});
 
 /** 呼ばれた操作の記録から、今の行を作る */
 function serverSecrets(world: LocalWorld): Row[] {
@@ -20,9 +29,9 @@ function serverSecrets(world: LocalWorld): Row[] {
     const { value, idempotency_key: _key, holder: _holder, project_id, team_id, ...fields } = item as Row;
     if (name === "secrets.create") {
       const holder_id = project_id ?? team_id ?? USER_ID;
-      rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id, description: null, project_ids: null, has_value: value !== undefined, tool: null, value_updated_at: null, sso_region: null, updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
+      rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id, description: null, project_ids: null, has_value: value !== undefined, tool: null, value_updated_at: null, sso_region: regionOf(value), updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
     }
-    if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? updated(row, fields, value !== undefined) : row));
+    if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? updated(row, fields, value) : row));
     if (name === "secrets.delete") rows = rows.filter((row) => row["secret_id"] !== fields["secret_id"]);
   }
   return rows;
@@ -117,7 +126,7 @@ export function secretRowsWorld({ project = false, role = "owner", locale = "ja"
     /** 変更を行に入れ、入れた後の行を返す */
     apply(item: Row): Row {
       const { value, holder: _holder, project_id: _project, team_id: _team, ...fields } = item;
-      server.rows = server.rows.map((one) => (one["secret_id"] === fields["secret_id"] ? updated(one, fields, value !== undefined) : one));
+      server.rows = server.rows.map((one) => (one["secret_id"] === fields["secret_id"] ? updated(one, fields, value) : one));
       return server.rows.find((one) => one["secret_id"] === fields["secret_id"])!;
     },
     /** 次の変更を断る理由と、応答を待たせるもの */

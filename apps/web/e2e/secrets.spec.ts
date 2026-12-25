@@ -184,7 +184,7 @@ for (const [width, columns] of [[1280, 2], [800, 1], [390, 1]] as const) {
       await signIn(page, "/me?item=secrets");
       await section(page).getByRole("button", { name: locale === "ja" ? "シークレットを登録" : "Register a secret" }).click();
       await expect(search(page)).toBeInViewport();
-      await expect(section(page).locator('[data-tool="aws_sso"] > .nd-note')).toHaveText(locale === "ja" ? "SSO の設定ファイル" : "SSO configuration file");
+      await expect(section(page).locator('[data-tool="aws_sso"] > .nd-note')).toHaveText(locale === "ja" ? "SSO の開始 URL とリージョン" : "SSO start URL and region");
 
       // 初めに見えるのは登録できるものと「その他」だけ。「その他」は後ろにある
       const visible = () => section(page).locator("[data-tool]:visible").evaluateAll((rows) => rows.map((element) => (element as HTMLElement).dataset["tool"]));
@@ -210,6 +210,100 @@ for (const [width, columns] of [[1280, 2], [800, 1], [390, 1]] as const) {
     });
   }
 }
+
+const START_URL = "https://acme.awsapps.example/start";
+const REGION = "us-west-2";
+const AWS_WORDS = {
+  ja: { add: "シークレットを登録", url: "開始 URL（start URL）", region: "SSO のリージョン", register: "登録", paste: "設定ファイルを貼る", file: "SSO の設定ファイル", badUrl: "https:// で始まる URL を入力してください", badRegion: "us-west-2 のような形で入力してください", noRegion: "SSO のリージョンを入力してください" },
+  en: { add: "Register a secret", url: "Start URL", region: "SSO region", register: "Register", paste: "Paste a configuration file", file: "SSO configuration file", badUrl: "Enter a URL that starts with https://", badRegion: "Enter a region in a form like us-west-2", noRegion: "Enter the SSO region" },
+} as const;
+
+/** 「AWS」の登録の欄を開く */
+async function openAws(page: Page, locale: "ja" | "en" = "ja"): Promise<LocalWorld> {
+  const world = secretsWorld();
+  (world.replies["users.get"] as { item: Row }).item["locale"] = locale;
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, "/me?item=secrets");
+  await section(page).getByRole("button", { name: AWS_WORDS[locale].add }).click();
+  await toolRow(page, "aws_sso").click();
+  return world;
+}
+
+for (const width of [1280, 390]) {
+  for (const locale of ["ja", "en"] as const) {
+    test(`AWS は、${width} px の ${locale} で、開始 URL とリージョンの 2 つだけで登録でき、形が外れていれば欄の下に理由を出して送らない`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const world = await openAws(page, locale);
+      const words = AWS_WORDS[locale];
+      const field = (label: string) => section(page).getByLabel(label, { exact: true });
+      const button = (name: string) => section(page).getByRole("button", { name, exact: true });
+      const reasonOf = async (label: string) => section(page).locator(`[id="${await field(label).getAttribute("aria-describedby")}"]`);
+      await expect(field(words.url)).toBeVisible();
+      await expect(field(words.region)).toBeVisible();
+      await expect(section(page).locator("[data-entry] textarea")).toHaveCount(0);
+      const noOldGuide = async () => {
+        await expect(section(page)).not.toContainText("aws configure sso");
+        await expect(section(page)).not.toContainText("~/.aws/config");
+      };
+      await noOldGuide();
+      const sound = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(await smallTargets(page)).toEqual([]);
+        expect(await overflowingLabels(page)).toEqual([]);
+        expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
+      };
+      await sound();
+
+      // 開始 URL が https の URL でない・リージョンが空
+      await field(words.url).fill("http://acme.awsapps.example/start");
+      await button(words.register).click();
+      await expect(await reasonOf(words.url)).toContainText(words.badUrl);
+      await expect(await reasonOf(words.region)).toHaveText(words.noRegion);
+      await expect(field(words.url)).toBeFocused();
+      // リージョンの形が違う
+      await field(words.url).fill(START_URL);
+      await field(words.region).fill("Oregon");
+      await button(words.register).click();
+      await expect(await reasonOf(words.region)).toHaveText(words.badRegion);
+      await expect(field(words.url)).toHaveAttribute("aria-invalid", "false");
+      await sound();
+      expect(callsOf(world, "secrets.create")).toEqual([]);
+
+      // 設定ファイルを貼る欄は、2 つの欄の後ろのボタンで開く
+      const [region, paste] = [(await field(words.region).boundingBox())!, (await button(words.paste).boundingBox())!];
+      expect(paste.y).toBeGreaterThan(region.y + region.height);
+      await button(words.paste).click();
+      await expect(field(words.file)).toBeVisible();
+      await expect(field(words.url)).toHaveCount(0);
+      await noOldGuide();
+      await section(page).getByRole("button", { name: locale === "ja" ? "開始 URL とリージョンを入力" : "Enter the start URL and region" }).click();
+
+      // 前後の空白は除いて送る
+      await expect(field(words.url)).toHaveValue(START_URL);
+      await field(words.region).fill(` ${REGION} `);
+      expect(await placesOf(page, START_URL)).toEqual([]);
+      await button(words.register).click();
+      await expect(section(page).locator('[data-secret="AWS_CONFIG_FILE"]')).toBeVisible();
+      expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso", value: { start_url: START_URL, region: REGION } })]);
+      expect(await placesOf(page, START_URL)).toEqual([]);
+    });
+  }
+}
+
+test("AWS は、設定ファイルを貼っても登録でき、その詳細は値の入れ替えのまま", async ({ page }) => {
+  const world = await openAws(page);
+  const config = "[profile acme]\nregion = us-west-2\n";
+  await section(page).getByRole("button", { name: "設定ファイルを貼る" }).click();
+  await section(page).getByLabel("SSO の設定ファイル", { exact: true }).fill(config);
+  await register(page).click();
+  const aws = section(page).locator('[data-secret="AWS_CONFIG_FILE"]');
+  await aws.locator("[data-open]").click();
+  expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ value: config })]);
+  await expect(aws.locator('[data-save-part="start_url"]')).toHaveCount(0);
+  await aws.getByRole("button", { name: "値を入れ替える" }).click();
+  await expect(section(page).getByLabel("新しい値")).toBeFocused();
+});
 
 test("ツールを選んだだけで用途が入り、「登録」は送る欄のすべての後に 1 組だけあり、そのまま登録した用途が AI に渡す文に載る", async ({ page }) => {
   const world = await serve(page);
