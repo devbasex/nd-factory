@@ -78,20 +78,12 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toBeUndefined();
   });
 
-  it("エディターのオリジンの資源（配信・ヘッダーの関数・出力）は合成の結果に無く、置き場には何も載せない（#1740）", () => {
+  it("エディターのオリジンの資源（配信・ヘッダーの関数・置き場・出力）は合成の結果に無い（#1740・#1982）", () => {
     const all = Object.entries(resources(built.template));
     expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Distribution").map(([id]) => id)).toEqual([webDistribution(built.template).id]);
-    expect(all.filter(([id]) => id.startsWith("EditorOriginAccess") || id.startsWith("EditorHeaders") || id.startsWith("EditorDistribution"))).toEqual([]);
+    expect(all.filter(([id]) => id.startsWith("EditorBucket") || id.startsWith("EditorOriginAccess") || id.startsWith("EditorHeaders") || id.startsWith("EditorDistribution"))).toEqual([]);
     expect(all.filter(([, r]) => r.Type === "AWS::CloudFront::Function" && String(r.Properties?.["Name"]).endsWith("-editor-headers"))).toEqual([]);
     expect(Object.keys((built.template.toJSON() as { Outputs?: Record<string, unknown> }).Outputs ?? {}).filter((key) => key.startsWith("EditorOrigin"))).toEqual([]);
-    const deployments = all.filter(([, r]) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments.length).toBeGreaterThan(0);
-    expect(deployments.filter(([, r]) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
-  });
-
-  it("空の置き場は、定義を外した反映で AWS からも消えるよう、消す方針を持つ（#1982）", () => {
-    const [bucket] = Object.entries(resources(built.template)).filter(([id, r]) => id.startsWith("EditorBucket") && r.Type === "AWS::S3::Bucket");
-    expect(bucket?.[1]).toMatchObject({ DeletionPolicy: "Delete", UpdateReplacePolicy: "Delete" });
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {
