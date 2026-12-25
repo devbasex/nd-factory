@@ -74,7 +74,6 @@ const KINDS = [
   ["slack", "Slack", "メッセージの検索と投稿", { type: "oauth", app: "team", who: "Acme のワークスペース" }],
   ["google-workspace", "Google Workspace", "Gmail・ドライブ・ドキュメント・カレンダー", { type: "oauth", app: "team", who: "taro@example.com" }],
   ["google-cloud", "Google Cloud", "BigQuery・ログなど。gcloud コマンドにも使える", { type: "oauth", app: "team", who: "taro@example.com" }],
-  ["aws-sso", "AWS SSO", "AWS の状態とログ。aws コマンドにも使える", { type: "oauth", app: "auto", who: "開発アカウントの ReadOnly" }],
   ["figma", "Figma", "デザインとコメントの読み取り", { type: "oauth", app: "team", who: "taro@example.com" }],
   ["kaonavi", "カオナビ", "本人の情報と勤怠を見る", { type: "login", app: "auto", who: "本人のログイン" }],
   ["bakuraku", "バクラク", "申請と勤怠の一覧・下書き・提出", { type: "login", app: "auto", who: "本人のログイン" }],
@@ -89,7 +88,7 @@ const GUIDE = {
 // サービスの名前から探したときの、使える方法。先頭が勧める方
 const WAYS = {
   slack: [["connectors", "AI がメッセージを探す・投稿する"], ["secrets", "自作のスクリプトが Bot の token で投稿する"]],
-  aws: [["connectors", "本人の権限で、AI と aws コマンドが使う"], ["cloud-federation", "プロジェクトの全員が、同じロールで aws コマンドを使う"], ["secrets", "上の 2 つを使えないとき、SSO の設定ファイルを渡す"]],
+  aws: [["secrets", "本人の権限で、SSO の設定ファイルを渡して aws コマンドを使う"], ["cloud-federation", "プロジェクトの全員が、同じロールで aws コマンドを使う"]],
   "google cloud": [["connectors", "本人の権限で、AI と gcloud コマンドが使う"], ["cloud-federation", "プロジェクトの全員が、同じ権限で SDK を使う"], ["secrets", "上の 2 つを使えないとき、ログインのファイルを渡す"]],
   openai: [["secrets", "API キーを、コマンドとスクリプトが使う"]],
 };

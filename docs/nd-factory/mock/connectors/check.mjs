@@ -64,7 +64,7 @@ for (const [scene, slack] of [["none", "none"], ["ready", "ready"], ["reauth", "
   for (const url of [PLACES.me, PLACES.team]) {
     await open({ scene, url: `${url}?item=connectors` });
     same(`様子 ${scene} ${url}`, await stateOf("slack"), slack);
-    same(`9 種類が並ぶ ${scene} ${url}`, await app.locator("[data-svc]").count(), 9);
+    same(`8 種類が並ぶ ${scene} ${url}`, await app.locator("[data-svc]").count(), 8);
   }
 }
 await open({ scene: "stopped", url: "/me?item=connectors" });
@@ -91,7 +91,7 @@ await press("シークレット");
 same("シークレットのページは今と同じ 2 回で開く", [await count(), await page.locator("#url").innerText()], [2, "/me?item=secrets"]);
 
 // 4. サービスの名前から、使える方法と勧める方へ着ける
-for (const [word, ways] of [["slack", ["コネクタ", "シークレット"]], ["aws", ["コネクタ", "クラウドの連携", "シークレット"]], ["openai", ["シークレット"]]]) {
+for (const [word, ways] of [["slack", ["コネクタ", "シークレット"]], ["aws", ["シークレット", "クラウドの連携"]], ["openai", ["シークレット"]]]) {
   await open({ scene: "none", url: "/me" });
   await page.locator("#find").fill(word);
   const rows = app.locator('[data-part="ways"] > li');
