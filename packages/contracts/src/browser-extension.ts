@@ -80,7 +80,7 @@ export const browserChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const browserSignature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
 const channel = z.int().min(1).max(0xffff_ffff);
 
-/** 切れた理由。refused は拡張機能の窓で断った、busy は別のページがつないでいる、page はフロントから終わりにした（「切断」・別の会話からの接続）、finished は AI が使い終わった（`nd-browser close`。前の版のフロントは page と知らせる）、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
+/** 切れた理由。refused は拡張機能の窓で断った、busy は別のページか別の会話がこの Chrome を使う、page は本人がフロントから終わりにした（「切断」）、finished は AI が使い終わった（`nd-browser close`。前の版のフロントは page と知らせる）、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
 export const browserDisconnectReason = z.enum(["refused", "busy", "page", "finished", "icon", "banner", "failed"]);
 
 /** ページから拡張機能へ。connect は、つなぐときと、つないだ後に頼みが増えたときに送る。origins は AI が開くと言ったサイトで、空でもよく、操作できる範囲を決めない。操作を許すのは拡張機能の窓である */

@@ -568,7 +568,7 @@ describe("セッションのイメージの段（#1263）", () => {
 
   it("取る段と準備の間に段を置き、arm64 と x86_64 を並べて組み立ててから、2 つをまとめる", () => {
     const s = stages(built.template);
-    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImage", "Prepare", "Deploy"]);
+    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImage", "Prepare", "Deploy", "SessionImagePrune"]);
     const actions = s[1]!.Actions.map((a) => [a.Name, a.RunOrder, (a.Configuration as { ProjectName: unknown }).ProjectName]);
     expect(actions).toEqual([
       ["Build-arm64", 1, { Ref: expect.stringMatching(/^SessionImageArm64Project/) }],
@@ -602,15 +602,30 @@ describe("セッションのイメージの段（#1263）", () => {
     expect(JSON.parse(prepare.EnvironmentVariables)).toEqual([{ name: "ND_SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
   });
 
-  it("組み立ての役割は、ECR Public の認証と、設定の置き場へ置くことだけを持つ", () => {
-    for (const step of ["arm64", "amd64", "publish"]) {
+  it("反映の後の段で、反映した nd ランタイムに書いたイメージの名前を渡して、古いイメージを消す（#2028）", () => {
+    const [prune, ...others] = stages(built.template).at(-1)!.Actions;
+    expect(others).toEqual([]);
+    const configuration = prune!.Configuration as { ProjectName: unknown; EnvironmentVariables: string };
+    expect(configuration.ProjectName).toEqual({ Ref: expect.stringMatching(/^SessionImagePruneProject/) });
+    expect(JSON.parse(configuration.EnvironmentVariables)).toEqual([{ name: "SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
+    expect(projectBuildSpec(built.template, "acme-test-image-prune")).toContain('node apps/nd-runtime/scripts/session-image.ts prune \\"$SESSION_IMAGE_REPOSITORY\\" \\"$SESSION_IMAGE\\"');
+  });
+
+  it("イメージの段の役割は、ECR Public の認証と、設定の置き場 1 つを読むことと、置く（組み立てとまとめ）か消す（片付け）ことだけを持つ", () => {
+    const PUSH = ["ecr-public:DescribeImages", "ecr-public:BatchCheckLayerAvailability", "ecr-public:InitiateLayerUpload", "ecr-public:UploadLayerPart", "ecr-public:CompleteLayerUpload", "ecr-public:PutImage"];
+    for (const [step, actions] of [
+      ["arm64", PUSH],
+      ["amd64", PUSH],
+      ["publish", PUSH],
+      ["prune", ["ecr-public:DescribeImages", "ecr-public:BatchDeleteImage"]],
+    ] as const) {
       const statements = (JSON.parse(rolePolicyFor(built.template, `acme-test-image-${step}`)) as { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] }[]).flatMap((d) => d.Statement);
       const own = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("ecr-public:") || a.startsWith("sts:")));
       expect(own).toEqual([
         expect.objectContaining({ Action: "ecr-public:GetAuthorizationToken", Resource: "*" }),
         expect.objectContaining({ Action: "sts:GetServiceBearerToken", Resource: "*", Condition: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } } }),
         expect.objectContaining({
-          Action: ["ecr-public:BatchCheckLayerAvailability", "ecr-public:InitiateLayerUpload", "ecr-public:UploadLayerPart", "ecr-public:CompleteLayerUpload", "ecr-public:PutImage"],
+          Action: actions,
           Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ecr-public::123456789012:repository/nd-session"]] },
         }),
       ]);
@@ -625,7 +640,7 @@ describe("セッションのイメージの段（#1263）", () => {
 
 describe("Docker Hub の認証情報（#2217）", () => {
   const SECRET = "example/dockerhub";
-  const PROJECTS = ["prepare", "image-arm64", "image-amd64", "image-publish", "deploy"].map((name) => `acme-test-${name}`);
+  const PROJECTS = ["prepare", "image-arm64", "image-amd64", "image-publish", "image-prune", "deploy"].map((name) => `acme-test-${name}`);
   const READERS = ["acme-test-prepare", "acme-test-image-arm64", "acme-test-image-amd64"];
   const withSecret = (dockerhub_secret?: string) =>
     build({ ...PIPELINE_SETTINGS, pipeline: { ...PIPELINE_SETTINGS.pipeline!, session_image: { repository: "public.ecr.aws/example/nd-session" }, ...(dockerhub_secret === undefined ? {} : { dockerhub_secret }) } }).template;

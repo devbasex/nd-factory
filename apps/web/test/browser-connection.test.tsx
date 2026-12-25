@@ -40,12 +40,14 @@ const TABS = { op: "tabs" } as const;
 /** 中継の端の Worker の代わり */
 class FakeWorker {
   static all: FakeWorker[] = [];
+  /** 裏のタブで読み直しを刻む Worker */
+  static clocks: FakeWorker[] = [];
   onmessage: ((event: { data: RelayWorkerOutput }) => void) | null = null;
   onerror: (() => void) | null = null;
   readonly got: RelayWorkerInput[] = [];
   terminated = false;
-  constructor() {
-    FakeWorker.all.push(this);
+  constructor(url: URL) {
+    (url.href.includes("interval") ? FakeWorker.clocks : FakeWorker.all).push(this);
   }
   postMessage(message: RelayWorkerInput) {
     this.got.push(message);
@@ -62,10 +64,13 @@ const worker = () => FakeWorker.all.at(-1)!;
 /** 拡張機能の代わり。公開鍵と署名には自分で答え、ほかの通はためる */
 let toExtension: Row[] = [];
 let signs = true;
+/** 「すべてのサイト」を許し済みか。null は、この問いを知らない前の版 */
+let allowed: boolean | null = false;
 const say = (data: Row, source: Window = window) => act(() => void window.dispatchEvent(new MessageEvent("message", { source, data })));
 const extension = ({ data }: MessageEvent<Row>) => {
   const type = String(data?.["type"]);
   if (type === "nd-extension:public-key-request") say({ type: "nd-extension:public-key", public_key: KEY });
+  else if (type === "nd-extension:allowed-request" && allowed !== null) say({ type: "nd-extension:allowed", all_sites: allowed });
   else if (type === "nd-extension:signature-request") {
     toExtension.push(data);
     if (signs) say({ type: "nd-extension:signature", connection_id: data["connection_id"], signature: SIGNATURE });
@@ -80,8 +85,10 @@ beforeEach(() => {
   PLACE = { ...PLACE, connection_id: CONNECTION };
   installLocks();
   FakeWorker.all = [];
+  FakeWorker.clocks = [];
   toExtension = [];
   signs = true;
+  allowed = false;
   vi.stubGlobal("Worker", FakeWorker);
   window.addEventListener("message", extension);
   document.documentElement.setAttribute(MARK, "1.0.0");
@@ -101,7 +108,7 @@ const until = (check: () => void) =>
     check();
   });
 
-function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true }: { locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
+function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true, past = [] as Row[] }: { past?: Row[]; locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
   const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, ...over };
   const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY }] : [];
   const calls: { name: string; item: Row }[] = [];
@@ -113,7 +120,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     if (refuse[name] !== undefined) return { ok: false, status: ["not_found", "feature_disabled"].includes(refuse[name]) ? 404 : 409, reason: refuse[name] };
     switch (name) {
       case "browser_connections.list":
-        return { ok: true, items: request.asked ? [{ ...row }] : [], next_cursor: null };
+        return { ok: true, items: [...(request.asked ? [{ ...row }] : []), ...past], next_cursor: null };
       case "browser_connections.get_session":
         return { ok: true, item: { session_id: SES, name: SESSION_NAME } };
       case "local_browsers.list":
@@ -123,8 +130,8 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
         return { ok: true, item: browsers[0] };
       case "browser_connections.open":
         opened += 1;
-        Object.assign(row, { state: "open", challenge: String(opened).padStart(43, "d"), end_reason: null });
-        return { ok: true, item: { connection_id: CONNECTION, session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET } };
+        Object.assign(row, { state: "open", challenge: String(opened).padStart(43, "d"), end_reason: null, local_browser_id: item["local_browser_id"] });
+        return { ok: true, item: { connection_id: row["connection_id"], session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET } };
       case "browser_connections.close":
         Object.assign(row, { state: "closed", end_reason: item["reason"] });
     }
@@ -200,7 +207,12 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     scoped();
     await until(() => expect(bars()).toHaveLength(1));
   };
-  return { host, row, request, calls, time, refuse, sent, status, card, bars, toasts, reread, press, connect };
+  /** AI がもう一度頼む。新しい接続になり、前のものは一覧の後ろへ下がる */
+  const askAgain = () => {
+    past.unshift({ ...row });
+    Object.assign(row, { connection_id: OTHER_CONNECTION, state: "requested", challenge: CHALLENGE, end_reason: null, local_browser_id: null });
+  };
+  return { host, row, askAgain, request, calls, time, refuse, sent, status, card, bars, toasts, reread, press, connect };
 }
 
 describe("カードから接続する", () => {
@@ -633,28 +645,202 @@ describe("中継が途切れたとき", () => {
   });
 });
 
-describe("AI が後からオリジンを頼む", () => {
+it("つないだ後に AI の頼みにサイトが増えても、カードを出さず、増えた分だけを拡張機能へ知らせる", async () => {
+  const { row, card, reread, connect } = open();
+  await connect();
+  row["origins"] = [SITE, MORE];
+  for (let i = 0; i < 2; i++) await reread();
+  expect(card()).toBeNull();
+  expect(got("connect").map((one) => one["origins"])).toEqual([[SITE], [MORE]]);
+});
+
+describe("「すべてのサイト」を許し済みの Chrome", () => {
+  const LOST = { state: "closed", end_reason: "lost", local_browser_id: BROWSER };
+  beforeEach(() => void (allowed = true));
+  /** 押さずにつながり、範囲が届くまで進める */
+  const joined = async ({ bars }: ReturnType<typeof open>, connection_id = CONNECTION, times = 1) => {
+    await until(() => expect(got("connect")).toHaveLength(times));
+    scoped({ connection_id });
+    await until(() => expect(bars()[0]?.textContent).toContain("AI が Chrome を操作できます"));
+  };
+  const resumes = ({ sent }: ReturnType<typeof open>) => sent("browser_connections.open").map((item) => item["resume"] ?? false);
+  const quiet = ({ card, bars, toasts }: ReturnType<typeof open>) => expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
+
+  it("AI の頼みに、カードを出さず、何も押さずにつなぐ", async () => {
+    const at = open();
+    const shown: unknown[] = [];
+    const watching = new MutationObserver(() => shown.push(at.card()));
+    watching.observe(at.host, { childList: true, subtree: true });
+    await joined(at);
+    watching.disconnect();
+    expect(shown.filter((one) => one !== null)).toEqual([]);
+    expect(at.sent("browser_connections.open")).toEqual([{ ...PLACE, local_browser_id: BROWSER, challenge: CHALLENGE, signature: SIGNATURE }]);
+  });
+
+  it("許し済みかの問いに答えない前の版の拡張機能では、カードを出し、押すまでつながない", async () => {
+    allowed = null;
+    const { card, sent } = open();
+    await vi.waitFor(async () => {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(card()).not.toBeNull();
+    }, 5_000);
+    expect(sent("browser_connections.open")).toEqual([]);
+  }, 10_000);
+
+  it("登録していない Chrome では、登録もせずにカードを出す", async () => {
+    const { card, sent } = open({}, { registered: false });
+    await until(() => expect(card()).not.toBeNull());
+    expect([sent("local_browsers.create"), sent("browser_connections.open")]).toEqual([[], []]);
+  });
+
+  it.each(["page", "icon", "banner", "refused"])("前の接続を本人が終わらせたセッション（%s）では、カードを出して待つ", async (end_reason) => {
+    const { card, sent, reread } = open({}, { past: [{ ...PLACE, connection_id: OTHER_CONNECTION, state: "closed", end_reason }] });
+    await until(() => expect(card()).not.toBeNull());
+    await reread();
+    expect(sent("browser_connections.open")).toEqual([]);
+  });
+
+  it("本人が「切断」を押した後は、次の頼みでもつながず、「接続」を押すとつながる", async () => {
+    const at = open();
+    await joined(at);
+    click(buttonNamed(at.host, "切断"));
+    await until(() => expect(at.row["end_reason"]).toBe("page"));
+    for (let i = 0; i < 2; i++) await at.reread();
+    quiet(at);
+    at.askAgain();
+    await at.reread();
+    expect(at.card()).not.toBeNull();
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+    await at.press();
+    await joined(at, OTHER_CONNECTION, 2);
+  });
+
+  it("本人の「切断」が API に届く前の一覧が、途切れただけと返しても、つなぎ直さない", async () => {
+    const at = open();
+    await joined(at);
+    at.refuse["browser_connections.close"] = "not_found";
+    click(buttonNamed(at.host, "切断"));
+    Object.assign(at.row, LOST);
+    for (let i = 0; i < 2; i++) await at.reread();
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+    quiet(at);
+  });
+
+  it("AI が使い終わった後は、次の頼みに何も押さずにつなぐ", async () => {
+    const at = open();
+    await joined(at);
+    worker().say({ type: "request", channel: 9, request: { op: "finish" } });
+    await until(() => expect(at.row["end_reason"]).toBe("finished"));
+    await at.reread();
+    quiet(at);
+    at.askAgain();
+    await at.reread();
+    await joined(at, OTHER_CONNECTION, 2);
+  });
+
+  it.each(["lost", "unreachable"])("読み直した後（途切れた接続: %s）は、つなぎ直しとして、何も押さずにつなぐ", async (end_reason) => {
+    const at = open({ ...LOST, end_reason });
+    await joined(at);
+    expect(resumes(at)).toEqual([true]);
+    expect(at.toasts()).toEqual([]);
+  });
+
   it.each([
-    { button: "追加", asked: [[SITE], [MORE]] },
-    { button: "追加しない", asked: [[SITE]] },
-  ])("「$button」で 1 回だけ答え、本人が押すまで拡張機能へ頼まない", async ({ button, asked }) => {
-    const { host, row, card, bars, connect } = open();
-    await connect();
-    row["origins"] = [SITE, MORE];
-    window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(
-      async () => {
-        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-        expect(card()?.textContent).toContain(MORE);
-      },
-      { timeout: 8_000 },
-    );
-    expect(got("connect")).toHaveLength(1);
-    click(buttonNamed(host, button));
-    await until(() => expect(card()).toBeNull());
-    expect(got("connect").map((one) => one["origins"])).toEqual(asked);
-    expect(bars()).toHaveLength(1);
-  }, 15_000);
+    ["ほかの PC の Chrome でつないでいた", { ...LOST, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802" }],
+    ["本人が切断した", { ...LOST, end_reason: "page" }],
+    ["AI が使い終わった", { ...LOST, end_reason: "finished" }],
+    ["セッションが止まった", { ...LOST, end_reason: "session" }],
+    ["サインアウトした", { ...LOST, end_reason: "sign_out" }],
+    ["別のページでつながっている", { ...LOST, state: "open", end_reason: null }],
+  ])("%s接続は、つなぎ直さない", async (_name, over) => {
+    const at = open(over);
+    for (let i = 0; i < 3; i++) await at.reread();
+    expect([at.card(), at.sent("browser_connections.open")]).toEqual([null, []]);
+  });
+
+  it("同じ Chrome の別のページが接続を持っている間は、取り合わず、放すとつなぐ", async () => {
+    let release = () => {};
+    void navigator.locks.request("nd-browser-link", () => new Promise<void>((resolve) => (release = resolve)));
+    const at = open();
+    await until(() => expect(at.card()).not.toBeNull());
+    expect(at.sent("browser_connections.open")).toEqual([]);
+    release();
+    await at.reread();
+    await joined(at);
+  });
+
+  it("別の PC が先につないだら、つながず、そのことだけを出す", async () => {
+    const at = open();
+    signs = false;
+    await until(() => expect(got("signature-request")).toHaveLength(1));
+    Object.assign(at.row, { state: "open", challenge: "z".repeat(43) });
+    at.refuse["browser_connections.open"] = "browser_challenge_used";
+    say({ type: "nd-extension:signature", connection_id: CONNECTION, signature: SIGNATURE });
+    await until(() => expect(at.bars()[0]?.textContent).toContain("別のページで Chrome に接続しています"));
+    expect([FakeWorker.all.length, at.card(), at.toasts().length]).toEqual([0, null, 0]);
+  });
+
+  it("nd ランタイムが更新で替わったら、何も押さずにつなぎ直し、AI の次の頼みが拡張機能へ届き、切れたとは出さない", async () => {
+    const at = open();
+    await joined(at);
+    worker().say({ type: "linked" });
+    await at.reread();
+    Object.assign(at.row, { state: "closed", end_reason: "lost" });
+    worker().say({ type: "replaced" });
+    worker().say({ type: "closed" });
+    await joined(at, CONNECTION, 2);
+    expect(FakeWorker.all).toHaveLength(2);
+    expect(resumes(at)).toEqual([false, true]);
+    expect(at.toasts()).toEqual([]);
+    worker().say({ type: "request", channel: 1, request: TABS });
+    await until(() => expect(got("command")).toHaveLength(1));
+  });
+
+  it("自動でつなぎ直せなければ 1 回だけ知らせ、15 秒おきに試し続け、戻るとトーストを消す", async () => {
+    const at = open();
+    await joined(at);
+    worker().say({ type: "linked" });
+    await at.reread();
+    at.refuse["browser_connections.open"] = "containers_unavailable";
+    Object.assign(at.row, { state: "closed", end_reason: "lost" });
+    worker().say({ type: "replaced" });
+    worker().say({ type: "closed" });
+    await until(() => expect(at.toasts()).toHaveLength(1));
+    const tried = at.sent("browser_connections.open").length;
+    await at.reread();
+    expect(at.sent("browser_connections.open")).toHaveLength(tried);
+    delete at.refuse["browser_connections.open"];
+    at.time.now += 15_000;
+    await at.reread();
+    await joined(at, CONNECTION, 2);
+    expect(at.toasts()).toEqual([]);
+  });
+
+  it("相手の nd ランタイムと一度もつながらずに切れたら、つないでは切れるのを繰り返さない", async () => {
+    const at = open();
+    await joined(at);
+    Object.assign(at.row, { state: "closed", end_reason: "lost" });
+    worker().say({ type: "closed" });
+    at.time.now += 60 * 60_000;
+    for (let i = 0; i < 3; i++) await at.reread();
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+    expect(at.toasts()).toHaveLength(1);
+  });
+
+  it("ページが裏にあっても、AI の頼みを読み、何も押さずにつなぐ", async () => {
+    const at = open({}, { page: true, asks: false });
+    await until(() => expect(FakeWorker.clocks).toHaveLength(1));
+    const clock = FakeWorker.clocks[0]!;
+    expect(clock.got).toEqual([15_000]);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    at.request.asked = true;
+    clock.say(null as never);
+    await until(() => expect(got("connect")).toHaveLength(1));
+    expect(at.status()).toBe("Chrome に接続しています");
+    scoped();
+    expect(at.status()).toBe("AI が Chrome を操作できます");
+    await until(() => expect(clock.terminated).toBe(true));
+  });
 });
 
 describe("別のページでつながっている間", () => {
@@ -868,18 +1054,6 @@ describe("接続専用のページ", () => {
     act(() => document.documentElement.setAttribute(MARK, latest));
     await until(() => expect(buttonNamed(host, "接続")?.disabled).toBe(false));
     expect(guide()).toBeNull();
-  });
-
-  it("つながっている間に AI がサイトを足すよう頼んだら、このページで答えられる", async () => {
-    const { host, row, card, reread, press } = open({}, { page: true });
-    await press();
-    await until(() => expect(got("connect")).toHaveLength(1));
-    scoped();
-    row["origins"] = [SITE, MORE];
-    await reread();
-    expect(card()!.textContent).toContain(MORE);
-    click(buttonNamed(host, "追加"));
-    await until(() => expect(got("connect").map((one) => one["origins"])).toEqual([[SITE], [MORE]]));
   });
 
   it("会話の帯から切られたら、途中で切れたとは出さない", async () => {

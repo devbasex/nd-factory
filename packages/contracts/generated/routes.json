@@ -1065,6 +1065,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/secret_checks/list",
+    "operation": "secret_checks.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secret_checks/create",
+    "operation": "secret_checks.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/setting_plans/list",
     "operation": "setting_plans.list",
     "endpoint": "user"
@@ -1487,6 +1501,20 @@
     "method": "POST",
     "path": "/v1/machine/secret_transfer_plans/create",
     "operation": "machine.secret_transfer_plans.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_checks/list",
+    "operation": "machine.secret_checks.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_checks/update",
+    "operation": "machine.secret_checks.update",
     "endpoint": "machine"
   },
 

@@ -25,16 +25,18 @@ export const itemError = (status: number, reason: string): Reply => ({ status: 2
 export const sessionEnded = (): Reply => requestProblem("session_ended");
 type Call = { name: string; item: Record<string, unknown> };
 
-/** Web Locks の作り物。updateFlag が錠を持つかを query で確かめる */
+/** Web Locks の作り物。updateFlag が錠を持つかを query で確かめる。待たずに取る頼み（ifAvailable）だけは、空いていなければ null を渡す */
 export function installLocks(target: Navigator | Record<string, unknown> = navigator): void {
   const held: { name: string }[] = [];
   const locks = {
     request: async (name: string, ...rest: unknown[]) => {
-      const fn = rest.at(-1) as () => Promise<unknown>;
+      const fn = rest.at(-1) as (lock: { name: string } | null) => Promise<unknown>;
+      const { ifAvailable = false } = (rest.length > 1 ? rest[0] : {}) as LockOptions;
+      if (ifAvailable && held.some((one) => one.name === name)) return await fn(null);
       const mine = { name };
       held.push(mine);
       try {
-        return await fn();
+        return await fn(mine);
       } finally {
         // 放す順は取った順と限らない（開いているダイアログの共有のロックなど）
         held.splice(held.indexOf(mine), 1);

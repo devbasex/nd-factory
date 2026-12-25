@@ -231,6 +231,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   // 設定の控えを書かせるか（#2119）。一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
   const hasSettingsBackup = !request.paused && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
+  // この PC で今打てる接続の確認があるか（#2186）。前の版と一時停止の間は読まず、読めなければ載せない
+  const hasSecretChecks = !request.paused && supportsFeature(context.runtime, "secret_check") && (await settle("接続の確認の依頼を読めない", false, () => local.hasSecretChecks(deps.db, row, nowMs)));
   // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
   const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
   // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
@@ -274,6 +276,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_secret_scans", hasSecretScans),
       ...flagged("has_github_requests", hasGithubRequests),
       ...flagged("has_secret_transfers", hasSecretTransfers),
+      ...flagged("has_secret_checks", hasSecretChecks),
       ...flagged("has_settings_backup", hasSettingsBackup),
       ...activeReply,
       ...flagged("storage_log_seen", request.storage_log !== undefined),

@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SESSION_IMAGE_ARG } from "@nd-factory/core/session-dockerfile";
 
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 土台（OS と道具）と、その上に重ねる層（Claude Code・Codex・NDF・Kiro の入口・コンテナの中の手順）の 2 段で、どちらもタグに組み立てのファイルの要約値を入れる。
 // クラウドの CLI はイメージに入れず、要るセッションのコンテナへ clis.sh で入れる。道具とイメージの版は固定せず、組み立てた時点の最新を使う。
 // タグは版を含まないので、反映のパイプラインと PC が同じファイルから同じタグを数え、パイプラインが前もって組み立てて置いたもの（PUBLISHED_SESSION_IMAGE）を取って使える。
 // 古くならないよう、nd ランタイムが古くなったイメージを裏で組み立て直す（session-containers.ts）
+// 反映のパイプラインは npm ci をせずに、このファイルを scripts/session-image.ts から読む。Node の組み込みのほかを import しない
 
 /** イメージの組み立てに使うファイル（`session/` と、会話ログの置き場を用意する手順）。束ねるときに文字列として埋める */
 const SESSION_FILES = {
@@ -38,6 +38,8 @@ export const SIDECAR_DOCKER_CONFIG_VERSION = "1";
 export const COLLECTOR_IMAGE = "node:alpine";
 /** nd ランタイムが組み立てたセッションのイメージに付けるラベル。組み立て直して名前の外れた前のイメージを、このラベルで選んで片付ける */
 export const SESSION_IMAGE_LABEL = "dev.nd-factory.session-image";
+/** セッションのイメージを、組み立ててからこの長さが過ぎたら、最新から組み立て直す。nd ランタイムと反映のパイプラインが同じ値を使う */
+export const IMAGE_MAX_AGE_MS = 24 * 60 * 60_000;
 
 declare const __ND_SESSION_FILES__: SessionFiles | undefined;
 declare const __ND_SESSION_IMAGE__: string | undefined;
@@ -65,7 +67,8 @@ export async function readSessionFiles(root = join(dirname(fileURLToPath(import.
   return Object.fromEntries(await Promise.all(Object.entries(SESSION_FILES).map(async ([name, path]) => [name, await readFile(join(root, path), "utf8")]))) as SessionFiles;
 }
 
-const digest = (parts: readonly (string | Uint8Array)[]): string => {
+/** 中身の要約値（12 桁）。タグとラベルに使う */
+export const digest = (parts: readonly (string | Uint8Array)[]): string => {
   const hash = createHash("sha256");
   for (const part of parts) hash.update(part).update("\0");
   return hash.digest("hex").slice(0, 12);
@@ -84,7 +87,7 @@ export function sessionImageTags(files: SessionFiles): { base: string; session: 
 const freshArgs = (pull: boolean): string[] => [...(pull ? ["--pull"] : []), "--no-cache", "--label", `${SESSION_IMAGE_LABEL}=1`];
 
 /** `docker build` に渡す `--build-arg` の並び */
-const buildArgs = (values: Readonly<Record<string, string>>): string[] => Object.entries(values).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
+export const buildArgs = (values: Readonly<Record<string, string>>): string[] => Object.entries(values).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
 
 /** 組み立ての文脈の置き場 `dir` を空から作り、組み立てに使うファイルを置く */
 export async function writeImageContext(dir: string, files: SessionFiles): Promise<void> {
@@ -98,37 +101,5 @@ export function sessionBuildArgs(context: string, tags: { readonly base: string;
   return {
     base: ["--tag", tags.base, ...freshArgs(true), "--file", join(context, "base.Dockerfile"), context],
     session: ["--tag", tags.session, ...freshArgs(false), ...buildArgs({ BASE: tags.base }), "--file", join(context, "Dockerfile"), context],
-  };
-}
-
-// ---- プロジェクトのイメージ（project-images.md の「プロジェクトのイメージ」） ----
-
-/** プロジェクトのイメージの名前。nd ランタイムだけが付け、片付けでは、この名前のタグのうち今のものでも使われているものでもないものを消す */
-export const PROJECT_IMAGE_NAME = "nd-project";
-/** セッションのコンテナに付ける、使ったプロジェクトの Dockerfile の要約値のラベル。共通のイメージで始めたときは PROJECT_DOCKERFILE_NONE */
-export const PROJECT_DOCKERFILE_LABEL = "dev.nd-factory.project-dockerfile";
-export const PROJECT_DOCKERFILE_NONE = "none";
-/** 仕上げの段が文脈から写すファイル */
-const FINISHING_FILES = ["project.Dockerfile", "clis.sh", "kiro.sh", "session.sh", "tmux.conf", "nd-relay-container-setup.sh"] as const;
-
-/** プロジェクトの Dockerfile の要約値。コンテナのラベルに付け、再開のときに今の Dockerfile と照らす */
-export const projectDockerfileDigest = (dockerfile: string): string => digest([dockerfile]);
-
-/**
- * プロジェクトのイメージのタグ（`nd-project:<要約値>`）。共通のイメージの ID・プロジェクトの Dockerfile・仕上げの段のファイルから数える。
- * 共通のイメージの ID を入れるので、共通のイメージを同じタグのまま組み立て直しても、プロジェクトのイメージのタグが替わる
- */
-export function projectImageTag(commonImageId: string, dockerfile: string, files: SessionFiles): string {
-  return `${PROJECT_IMAGE_NAME}:${digest([commonImageId, dockerfile, ...FINISHING_FILES.map((name) => files[name])])}`;
-}
-
-/**
- * プロジェクトのイメージを 2 回に分けて組み立てる `docker build` の引数。1 回目（project）は文脈を持たず、Dockerfile を標準入力から受け、
- * 組み立ての引数は共通のイメージのタグだけにする。2 回目（finish）は、1 回目のイメージ（`stage`）の上に、文脈の置き場 `context` の仕上げの段を重ねる
- */
-export function projectBuildArgs(context: string, common: string, stage: string, tag: string): { project: string[]; finish: string[] } {
-  return {
-    project: ["--tag", stage, "--label", `${SESSION_IMAGE_LABEL}=1`, ...buildArgs({ [SESSION_IMAGE_ARG]: common }), "-"],
-    finish: ["--tag", tag, "--label", `${SESSION_IMAGE_LABEL}=1`, ...buildArgs({ PROJECT: stage }), "--file", join(context, "project.Dockerfile"), context],
   };
 }

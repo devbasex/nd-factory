@@ -1,6 +1,6 @@
 {
   "term": "ミッションの証明",
   "context": "local",
-  "meaning": "ミッションのセッションの AI が、本人の権限で nd-factory の API と MCP を呼ぶための 1 時間の token。承認には答えられない。動いている間は nd ランタイムが期限の前に差し替える。フィーチャートグルで切ってある",
+  "meaning": "ミッションのセッションの AI が、本人の権限で nd-factory の API と MCP を呼ぶための 1 時間の token。承認には答えられない。動いている間は nd ランタイムが期限の前に差し替える",
   "source": "docs/nd-factory/mission-freedom.md"
 }
