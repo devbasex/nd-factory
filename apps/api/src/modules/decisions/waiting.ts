@@ -1,7 +1,7 @@
-import { approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import { sha256Hex } from "../machines/rows.ts";
-import { load, loadAll, type Loaded } from "../projects/rows.ts";
+import { load, loadAll, type Loaded, parsed, projectPk } from "../projects/rows.ts";
 
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
 
@@ -19,6 +19,26 @@ export async function waitingApprovals(db: Db, projectId: string): Promise<Appro
     startKey = page.lastKey;
   } while (startKey !== null);
   return out;
+}
+
+/** プロジェクトの依頼の行だけを読む。同じ区切りの答えの行（APPROVAL#<依頼>#ANSWER#…）は飛ばす */
+export async function approvalsOf(db: Db, projectId: string): Promise<ApprovalRow[]> {
+  const out: ApprovalRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("decisions", { partition: { column: "pk", value: projectPk(projectId) }, sort: { column: "sk", op: "begins_with", value: "APPROVAL#" } }, { consistent: true, startKey });
+    out.push(...page.items.filter((raw) => !String(raw["sk"]).slice("APPROVAL#".length).includes("#")).map((raw) => parsed(approvalCodec, raw).row));
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return out;
+}
+
+/** 人が承認と答えた依頼の、その答え。却下・取り消し・人でない者の答えと、まだ答えていない依頼は null */
+export async function humanApprovalOf(db: Db, row: ApprovalRow): Promise<AnswerRow | null> {
+  const { project_id, approval_id, answer_id } = row;
+  if (row.state !== "answered" || answer_id === undefined) return null;
+  const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
+  return answer?.row.word === "approved" && answer.row.answered_by.kind === "human" ? answer.row : null;
 }
 
 /** まだその承認を待っているか。印の行が今も同じ依頼を指している */

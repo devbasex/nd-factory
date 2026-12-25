@@ -140,6 +140,39 @@ describe("承認の依頼を作る（F11）", () => {
     expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
   });
 
+  describe("要求の承認の取り直し（#2560）", () => {
+    // 要求の承認を 1 件出し、answer があれば人が答えて、待ちが解けるまで進める。答えが無ければ取り消しになる
+    async function requirement(w: World, digest: string, material: Partial<ApprovalMaterial>, answer: object | null, over: Partial<ApprovalRequest> = {}) {
+      w.now.ms += 60_000;
+      const { id } = await requested(w, { step: "approve_requirement", pr: null, digest, material: { ...MATERIAL, ...material }, ...over });
+      const read = (await detail(w, id))["material"];
+      if (answer !== null) expect(await answerTo(w, id, { material_digest: digest, ...answer })).toMatchObject({ ok: true });
+      await w.answers();
+      await w.waits([place([])]);
+      expect(await detail(w, id)).toMatchObject({ state: answer === null ? "canceled" : "answered" });
+      return read;
+    }
+    const digestOf = (n: number) => String(n).repeat(64);
+    const approved = { answer: "approved" };
+
+    it("人が最後に承認した要求の承認の受け入れ条件を、資料に入れて返す。却下と取り消しの依頼は使わない", async () => {
+      const w = sessionWorld();
+      expect(await requirement(w, digestOf(1), { acceptance_criteria: ["年で絞れる"] }, approved)).not.toHaveProperty("approved_criteria");
+      await requirement(w, digestOf(2), { acceptance_criteria: ["月で絞れる"], truncated: ["acceptance_criteria"] }, approved);
+      await requirement(w, digestOf(3), { acceptance_criteria: ["日で絞れる"] }, { answer: "request_changes", reason: "細かすぎる" });
+      await requirement(w, digestOf(4), { acceptance_criteria: ["週で絞れる"] }, null);
+      // NDF が知らせた値より、承認の記録を採る
+      expect(await requirement(w, digestOf(5), { acceptance_criteria: ["月と店で絞れる"], approved_criteria: ["週で絞れる"] }, null)).toMatchObject({ acceptance_criteria: ["月と店で絞れる"], approved_criteria: ["月で絞れる"], truncated: ["approved_criteria"] });
+    });
+
+    it("別の Issue の要求の承認と、同じ Issue の設計の承認は、前の承認として扱わない", async () => {
+      const w = sessionWorld();
+      await requirement(w, digestOf(1), { acceptance_criteria: ["年で絞れる"] }, approved, { issue: 13 });
+      await requirement(w, digestOf(2), { acceptance_criteria: ["月で絞れる"] }, approved, { step: "approve_design" });
+      expect(await requirement(w, digestOf(3), { acceptance_criteria: ["日で絞れる"] }, null)).not.toHaveProperty("approved_criteria");
+    });
+  });
+
   it("GitHub から読めなくても、資料は読める", async () => {
     for (const pullRequest of [async () => "unreadable" as const, async () => Promise.reject(new Error("届かない"))]) {
       const { w, id } = await requested(sessionWorld({ pullRequest }));
@@ -1064,6 +1097,16 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await detail(w, id)).toMatchObject({ gate: "design", relay: { evidence: [{ kind: "mock", ref: mock(PRJ).ref }, { kind: "issue" }] } });
   });
 
+  it("要求の承認は、モックのリンクも無い理由も無い資料を断り、無い理由を書いた資料を受ける（#2560）", async () => {
+    const { w, id } = await held(asking({ step: "approve_requirement", issue: 12, pr: null, material: MATERIAL }));
+    const options = [{ label: "承認する", description: "実装が始まる", word: "approved" as const }, { label: "直す", description: "条件が直される", word: "request_changes" as const }];
+    const relay = { ...RELAY, options, recommendation: { option: "承認する", reason: "条件のとおり" } };
+    expect(await w.triages([triage({ action: "escalate", relay })])).toEqual([{ result: "refused", status: 400, reason: "item_invalid" }]);
+    expect(await detail(w, id)).toMatchObject({ gate: "requirement", state: "waiting", relay: null });
+    expect(await w.triages([triage({ action: "escalate", relay: { ...relay, no_mock: "見た目を変えない" } })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ answerable: true, relay: { no_mock: "見た目を変えない" } });
+  });
+
   it("質問の取り次ぎの資料は、元の質問の選択肢に当たらない選択肢があれば断り、名前が元の選択肢と同じなら当たる先を省ける（#1489）", async () => {
     const { w, id } = await held();
     const unmatched = { ...RELAY, options: [RELAY.options[0]!, { label: "待つ", description: "1 週間遅れる", option: "あとで" }] };
@@ -1099,6 +1142,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   });
 
   it.each([
+    ["要求の承認", { step: "approve_requirement", issue: 12, pr: null, material: MATERIAL, issuer: "worker" as const }, triage({ action: "answer", word: "approved" as const })],
     ["設計の承認", { step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" as const }, triage({ action: "answer", word: "approved" as const })],
     ["リリースの承認", { step: "approve_merge", issue: 12, pr: null, material: MATERIAL, issuer: "worker" as const }, triage({ action: "answer", word: "approved" as const })],
     ["PR を作らないリリースの承認（#2306）", { step: "release", issue: null, pr: null, material: MATERIAL, issuer: "referee" as const }, triage({ action: "answer", word: "approved" as const })],
