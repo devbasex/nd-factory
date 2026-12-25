@@ -19,7 +19,7 @@ type Scene = { role?: "owner" | "member"; missing?: boolean; locale?: "ja" | "en
 /** 項目がそろったプロジェクトか、missing なら足りないもののあるプロジェクトを開く */
 async function open(page: Page, { role = "owner", missing = false, locale = "ja" }: Scene = {}, path = URL) {
   const world = await serveNdfSettings(page);
-  const secret = (n: number, name: string, has_value = true): Row => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f41${n}`, holder_id: PROJECT, name, kind: "env", delivery: "always", description: "見本の用途", project_ids: null, has_value, tool: null, value_updated_at: null, updated_by: USER_ID, updated_at: "2026-01-02T00:00:00.000Z", version: 1 });
+  const secret = (n: number, name: string, has_value = true): Row => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f41${n}`, holder_id: PROJECT, name, kind: "env", delivery: "always", description: "見本の用途", project_ids: null, has_value, tool: null, value_updated_at: null, sso_region: null, updated_by: USER_ID, updated_at: "2026-01-02T00:00:00.000Z", version: 1 });
   const cloud = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM}:${PROJECT}`, aws: missing ? null : { role_arn: ROLE_ARN, delivery: "ask" }, gcp: null };
   Object.assign(world.replies, {
     "teams.list": listOf([
