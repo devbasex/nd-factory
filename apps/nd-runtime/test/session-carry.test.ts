@@ -293,7 +293,7 @@ describe("上限", () => {
     const [first, rest] = [await open<First>(packed.first.file), await open(packed.rest.file)];
     expect([pathsOf(rest.manifest), rest.manifest.omitted]).toEqual([["draft/zeros.bin"], [{ path: "draft/random.bin", bytes: 200_000, reason: "file_limit" }]]);
     expect(first.manifest.omitted).toEqual([{ path: "web/huge.bin", bytes: 200_000, reason: "file_limit" }]);
-    expect(packed).toMatchObject({ first: { omitted: 1 }, rest: { omitted: 1 } });
+    expect(packed).toMatchObject({ first: { omitted: first.manifest.omitted }, rest: { omitted: rest.manifest.omitted } });
   });
 
   it("後の分は、古い会話ログから外し、足りなければ外のファイルを外す", async () => {
@@ -359,12 +359,12 @@ describe("一時のコンテナの中のコマンド（session-carry）", () => 
     return carryReply.parse(JSON.parse(lines[0]!));
   };
 
-  it("2 つの分のファイル・大きさ・外した数だけを 1 行で答える", async () => {
+  it("2 つの分のファイル・大きさ・外したものだけを 1 行で答える", async () => {
     const reply = await run();
     if ("refused" in reply) throw new Error(reply.refused);
     const { manifest } = await open<First>(reply.first.file);
     expect(manifest).toMatchObject({ ...FACTS, part: "first" });
-    expect(reply.first).toMatchObject({ bytes: (await readFile(reply.first.file)).length, omitted: manifest.omitted.length });
+    expect(reply.first).toMatchObject({ bytes: (await readFile(reply.first.file)).length, omitted: manifest.omitted });
     await rm(dirname(reply.first.file), { recursive: true });
   });
 

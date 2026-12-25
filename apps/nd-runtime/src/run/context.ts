@@ -8,6 +8,7 @@ import type { Queues } from "./queues.ts";
 import type { Readings } from "./readings.ts";
 import type { Sessions } from "./sessions.ts";
 import type { Stops } from "./stops.ts";
+import type { Storage } from "./storage.ts";
 
 /** run/areas/ の領域が使えるもの */
 export type RunContext = {
@@ -22,6 +23,7 @@ export type RunContext = {
   readonly sessions: Sessions;
   readonly queues: Queues;
   readonly stops: Stops;
+  readonly storage: Storage;
   /** マシンの持ち主に効くフィーチャートグル。トグルで絞る機能を足すときに isOn で引く（#1750） */
   readonly featureFlags: FeatureFlagHolder;
 };

@@ -153,6 +153,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     keeper,
     resumes,
     stage: () => storage.stage(),
+    sessionBytes: storage.sessionBytes,
     release: (sessionId: string): Promise<void> => storageCleaner.release(sessionId),
     /** 繰り返しの 1 回ごと。空きを測って渡し、片付けを進める。終わりは待たない */
     tick: (): void => {
