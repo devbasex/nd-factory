@@ -3,6 +3,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { acceptsScreenInput, type InputImage, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
@@ -35,18 +36,21 @@ const INPUT_CLOSED = { ok: false, status: 409, reason: "input_closed" } as const
 
 const keyOf = (machineId: string, inputId: string): { pk: string; sk: string } => ({ pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` });
 
-// 呼んだ人のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
-export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
-  const { principal } = ctx;
-  if (!readsOwnLocal(principal)) return null;
+// 利用者のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
+async function machineOf(db: Db, userId: Id<"usr">, value: unknown): Promise<MachineRow | null> {
   const machineId = parseId("mch", String(value));
-  const machine = machineId === null ? null : await readMachine(ctx.db, principal.userId, machineId);
+  const machine = machineId === null ? null : await readMachine(db, userId, machineId);
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
-// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
+// 呼んだ人のマシン。会話とセッションの操作が使い、ミッションの証明はまだ通さない（#2497）
+export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+  return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
+}
+
+// 持ち主本人（ログインとミッションの証明）のマシン。委任からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
 export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
-  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
+  return isSelf(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
 
 // 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）

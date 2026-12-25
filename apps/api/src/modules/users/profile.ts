@@ -2,12 +2,12 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { loginCodec, loginDeleteCodec, userCodec, type LoginDeleteRow, type LoginRow, type UserRow } from "@nd-factory/contracts/rows/users";
 import { replaceIfVersion } from "@nd-factory/core/conditional-write";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
-import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import type { Handler } from "@nd-factory/core/dispatch";
 import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
 import { isPlanning } from "../operate.ts";
-import { load, workProjectOf } from "../projects/rows.ts";
+import { load, personOf, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
 // users.get・users.update（詳細設計「利用者のモジュール」）。
@@ -48,13 +48,6 @@ export async function timeZoneOfUser(db: Db, userId: string): Promise<string> {
 
 const failure = (status: number, reason: string) => ({ ok: false, status, reason }) as const;
 
-// 呼び手は人か委任の主体。どちらも利用者の ID を持つ（users.update は委任の管理の範囲からも呼べる）
-function selfOf(ctx: HandlerContext): Id<"usr"> {
-  const { principal } = ctx;
-  if (principal.kind === "human" || principal.kind === "delegation") return principal.userId;
-  throw new Error("人か委任の主体だけが呼べる操作");
-}
-
 // 利用者のパーティションの全行を強い整合で読む（1 回の読み。続きの頁があればたどる）
 async function partitionOf(db: Db, userId: string): Promise<StoredRow[]> {
   const rows: StoredRow[] = [];
@@ -76,7 +69,7 @@ function mustRead<L>(codec: Parameters<typeof readRow<L>>[0], raw: StoredRow) {
 export const usersGetHandler =
   (deps: UserModuleDeps): Handler =>
   async (_item, ctx) => {
-    const userId = selfOf(ctx);
+    const userId = personOf(ctx);
     const rows = await partitionOf(ctx.db, userId);
     let user: UserRow | null = null;
     let reservation: LoginDeleteRow | null = null;
@@ -89,8 +82,9 @@ export const usersGetHandler =
     }
     if (user === null || logins.length === 0) throw new Error("利用者の行かログインの組が無い");
     // 委任には、選んだ範囲の外にあるかもしれない仕事のリポジトリを知らせない（I36）
-    const work = ctx.principal.kind === "human" && user.work_project_id !== undefined ? await workProjectOf(ctx.db, userId) : null;
+    const work = isSelf(ctx.principal) && user.work_project_id !== undefined ? await workProjectOf(ctx.db, userId) : null;
     const saasAdmin = (await deps.saasOwners?.admin(ctx.db, userId)) ?? null;
+    // ミッションの証明は、サインインのログインを持たない
     const currentSub = ctx.principal.kind === "human" ? ctx.principal.cognitoSub : null;
     logins.sort((a, b) => (a.linked_at < b.linked_at ? -1 : a.linked_at > b.linked_at ? 1 : a.subject < b.subject ? -1 : 1));
     return {
@@ -141,7 +135,7 @@ export const usersUpdateHandler =
   (deps: UserModuleDeps): Handler =>
   async (item, ctx) => {
     const input = item as UpdateItem;
-    const userId = selfOf(ctx);
+    const userId = personOf(ctx);
     if (!isKnownTimeZone(input.time_zone)) return { result: failure(400, "item_invalid"), writes: [] };
     const raw = await ctx.db.get("users", { pk: `USER#${userId}`, sk: "USER" }, true);
     if (raw === null) return { result: failure(404, "not_found"), writes: [] };

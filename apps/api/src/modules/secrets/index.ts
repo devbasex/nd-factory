@@ -18,6 +18,7 @@ import {
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -57,7 +58,7 @@ const NOT_FOUND = refuse(404, "not_found");
 async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place | null> {
   if (item.holder === "team") return { holderId: item.team_id, guards: [] };
   // 利用者の置き場は、委任には見せない
-  if (item.holder === "user") return ctx.principal.kind === "human" ? { holderId: ctx.principal.userId, guards: [] } : null;
+  if (item.holder === "user") return isSelf(ctx.principal) ? { holderId: ctx.principal.userId, guards: [] } : null;
   const teamId = (await loadProject(ctx.db, item.project_id))?.row.current_team_id as Id<"team"> | undefined;
   if (teamId === undefined || (await seatOf(ctx.db, teamId, personOf(ctx))) === null) return null;
   return { holderId: item.project_id, teamId, guards: [] };
@@ -299,7 +300,7 @@ const sessionSecretsHandler =
     if (place?.teamId === undefined) return NOT_FOUND;
     const repository = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
     if (repository === undefined) return NOT_FOUND;
-    const owner = { userId: ctx.principal.kind === "human" ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
+    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
     const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
     const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
     const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));

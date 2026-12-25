@@ -104,6 +104,8 @@ export const sessionsDeleteHandler =
   async (_item, ctx) => {
     if (ctx.sessionRevokedAt !== null) return { result: { ok: true, item: { revoked_at: ctx.sessionRevokedAt } }, writes: [] };
     const { principal } = ctx;
+    // ミッションの証明は、サインインのセッションを持たない。取り消すものが無いのに、成功と答えない
+    if (principal.kind === "mission") return reject();
     if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     const revokedAt = deps.clock.iso();
     const write = putIfAbsent({

@@ -2,12 +2,13 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { teamCodec, seatCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
+import { isSelf, selfIdOf } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed, ownersRemainAfter, pageOf, type SeatChange } from "./rules.ts";
 import { loginsOf } from "./invitations.ts";
-import { humanId, readTeam } from "./teams.ts";
+import { readTeam } from "./teams.ts";
 import { ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
 import type { TeamModuleDeps } from "./index.ts";
 
@@ -26,14 +27,14 @@ export async function displayNameOf(db: Db, userId: Id<"usr">): Promise<string> 
 // サインインのアカウントの表示。表示を持つ最初のログインの値で、どのログインも持たなければ undefined
 const accountLabelOf = async (db: Db, userId: Id<"usr">): Promise<string | undefined> => (await loginsOf(db, userId)).find((l) => l.accountLabel !== undefined)?.accountLabel;
 
-// アカウントの表示は、持ち主本人が読むときだけ、呼び名の無い席に入れる。メンバーと委任（AI）には返さない
+// アカウントの表示は、持ち主本人（ミッションの証明を含む）が読むときだけ、呼び名の無い席に入れる。メンバーと委任（AI）には返さない
 export const seatsListHandler =
   (_deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as ListItem;
     const seats = await readTeamSeats(ctx.db, item.team_id);
     const { principal } = ctx;
-    const byOwner = principal.kind === "human" && seats.some((s) => s.row.user_id === principal.userId && s.row.role === "owner");
+    const byOwner = isSelf(principal) && seats.some((s) => s.row.user_id === principal.userId && s.row.role === "owner");
     const page = pageOf(seats, (s) => s.row.user_id, item);
     const items = [];
     for (const { row } of page.items) {
@@ -90,12 +91,12 @@ async function changeSeat(item: ChangeItem, requester: Id<"usr">, db: Db, kind: 
 export const seatsUpdateHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
-    changeSeat(raw as ChangeItem, humanId(ctx), ctx.db, "role");
+    changeSeat(raw as ChangeItem, selfIdOf(ctx.principal), ctx.db, "role");
 
 export const seatsDeleteHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
-    changeSeat(raw as ChangeItem, humanId(ctx), ctx.db, "delete");
+    changeSeat(raw as ChangeItem, selfIdOf(ctx.principal), ctx.db, "delete");
 
 // 自分の席を外す（チームから抜ける）。役割を問わず本人が呼べる。持ち主が抜けるときは、ほかの持ち主が残ることを照らし、
 // 残らなければ 409 last_owner で断る。席が無ければ 404（認可と同じ断り方）
@@ -122,4 +123,4 @@ async function leaveTeam(teamId: Id<"team">, requester: Id<"usr">, db: Db): Retu
 export const seatsLeaveHandler =
   (_deps: TeamModuleDeps): Handler =>
   (raw, ctx) =>
-    leaveTeam((raw as { readonly team_id: Id<"team"> }).team_id, humanId(ctx), ctx.db);
+    leaveTeam((raw as { readonly team_id: Id<"team"> }).team_id, selfIdOf(ctx.principal), ctx.db);

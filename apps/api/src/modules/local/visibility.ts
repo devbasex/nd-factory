@@ -1,4 +1,4 @@
-import type { Principal } from "@nd-factory/core/auth";
+import { isSelf, type Principal } from "@nd-factory/core/auth";
 import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 
@@ -22,6 +22,11 @@ export function localReadAllowed(principal: Principal & OrganizerOnlyMark, owner
 /** 主体が、自分のマシンとその会話を読めるか。読めるのは本人のログインと、範囲に「自分の手元のマシン」を選んだふつうの委任だけ */
 export function readsOwnLocal<P extends Principal & OrganizerOnlyMark>(principal: P): principal is P & Extract<Principal, { kind: "human" | "delegation" }> {
   return (principal.kind === "human" || principal.kind === "delegation") && localReadAllowed(principal, principal.userId);
+}
+
+/** 主体が、自分のマシンそのもの（一覧と NDF の定義）を読めるか。会話を読める主体に、ミッションの証明を足したもの */
+export function readsOwnMachines(principal: Principal): principal is Extract<Principal, { kind: "human" | "mission" | "delegation" }> {
+  return isSelf(principal) || readsOwnLocal(principal);
 }
 
 /** 読めないときも、無いときと同じに返す空の一覧 */
