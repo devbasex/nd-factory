@@ -1,0 +1,7 @@
+{
+  "term": "受け入れテスト",
+  "identifier": "acceptance_tests",
+  "context": "platform",
+  "meaning": "作りが済んだ Issue に残る、人にしかできない確認（NDF の `human:` の行）。進捗のパネルのカードに並べ、「テスト開始」を押すと、オーガナイザーが AI でできる手順を進めてから人の番を案内する。人が OK と答えると Issue を完了にし、一覧から外す。「承認待ち・問い合わせ」とは別の一覧で、件数とベルに含めない（#2045 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/human-checks.md"
+}
