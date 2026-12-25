@@ -44,7 +44,7 @@ const inputImages = z
 // secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）。
 // secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）。
 // machine_added は、会話の案内で登録した PC が最初につながったことの知らせ（machine-setup.md の「会話の案内で PC を追加する」）。
-// session_message は、持ち主のミッションのセッションのオーガナイザーが書いて送った文（session-messages.md）。送り元を from_session に持つ
+// session_message は、同じ持ち主の別のセッションのオーガナイザーが書いて送った文（session-messages.md）。送り元を from_session に持つ
 export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "machine_added", "session_message"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;

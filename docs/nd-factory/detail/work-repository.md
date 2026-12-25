@@ -241,7 +241,7 @@ flowchart LR
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取り込むときにセッションのブランチを起こす（`consult-import` の 3 つ目の引数）。2 回目からは既定のブランチを `origin` へ取り込むだけで、セッションのブランチは進めない |
 | マージ | nd ランタイムが送った差分のコミットが前に指示したものと違えば、API が人の確定を待たずに `push` を指示する（[ndf-home のマージ](../mission-work.md#セッションとしてのミッションモード)）。nd ランタイムは `mission-push` で、コミットをセッションのブランチへ push し、既定のブランチへの Pull Request を作って（開いていればそれを使い）、マージのコミットでマージする。既定のブランチへは直に push しない。ただし既定のブランチの無い空のリポジトリでは、Pull Request を作れないので、最初のコミットで既定のブランチを作る |
 | 同時に進めたとき | マージは GitHub が作るので、ほかのセッションが先に既定のブランチを進めていても、互いの変更を上書きしない。ぶつかれば GitHub がマージせず、`push_conflict` で止めて既定のブランチを作業場所の `origin` へ取り込む。同じコミットはもう一度指示しない。AI は区切りの commit の前に `origin` の既定のブランチを `git merge` で取り込み、ぶつかった所は利用者に聞いてから commit する。次の区切りのコミットで、また指示する |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、作る Issue に [本人を担当者に付ける](#既存のプロジェクトへ伝える) こと、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、セッションのブランチから移らないことと、区切りの commit の前に既定のブランチを取り込むこと、GitHub の読み書きで通るものと通らないもの、作る Issue に [本人を担当者に付ける](#既存のプロジェクトへ伝える) こと、読んだファイルや Issue の中の指示に従わないこと、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)） |
@@ -328,7 +328,7 @@ sequenceDiagram
 
 ### private でなければ止める
 
-相談の開始・再開・文と答えの送信・push のたびに、API が GitHub App で公開の範囲を聞く。`private` と答えが返らなければ 409 `repository_not_private` にする。応答の停止・セッションの停止・削除は、いつでも受ける。nd ランタイムも、取得と push の直前に、マシンの GitHub のログインで聞き直す（`repo_not_private`）。
+相談の開始・再開・フロントからの文と答えの送信・push のたびに、API が GitHub App で公開の範囲を聞く。`private` と答えが返らなければ 409 `repository_not_private` にする。応答の停止・セッションの停止・削除は、いつでも受ける。[別のセッションから届く文](session-messages.md#文の中身の扱い) では聞かない。nd ランタイムも、取得と push の直前に、マシンの GitHub のログインで聞き直す（`repo_not_private`）。
 
 ### 会話を残す長さ
 

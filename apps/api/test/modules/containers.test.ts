@@ -1088,7 +1088,7 @@ describe("ハートビート", () => {
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([{ session_id: own, numbers: { short_id: 1, sessions: [] } }]);
   });
 
-  it("ミッションのセッションには、持ち主の席のあるすべてのチームのセッションを載せ、開発のセッションと、ミッションでない相談の一覧は変えない（#2080）", async () => {
+  it("ミッションのセッションには、持ち主の席のあるすべてのチームのセッションを載せ、開発のセッションと相談には、同じ組のほかにミッションのセッションだけを載せる（#2080・#2426）", async () => {
     const at = setup();
     const MINE = `ses_${uuid(0x87)}` as Id<"ses">;
     const CONSULT = `ses_${uuid(0x88)}` as Id<"ses">;
@@ -1103,9 +1103,12 @@ describe("ハートビート", () => {
     // 席の無いチームのものは、止まっていても載せない
     at.session({ session_id: `ses_${uuid(0x8d)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, state: "stopped", short_id: 7 });
     const listed = async () => Object.fromEntries((await sessionNumberLists(at.db, OWNED)).map(({ session_id, numbers }) => [session_id, numbers.sessions.map(({ short_id, state }) => [short_id, state])]));
-    expect(await listed()).toEqual({ [MINE]: [[4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"]] });
+    expect(await listed()).toEqual({ [MINE]: [[4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"], [1, "running"]] });
+    // 席の無いチームのミッションは、開発のセッションにも載せない
+    at.session({ session_id: `ses_${uuid(0x8e)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, consultation: { ...consultation, mission: true } as never, state: "stopped", short_id: 8 });
+    expect((await listed())[DEV]).toEqual([[4, "stopped"], [1, "running"]]);
     at.seat(OTHER_TEAM, OWNER, "member");
-    expect(await listed()).toEqual({ [MINE]: [[7, "stopped"], [4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"]] });
+    expect(await listed()).toEqual({ [MINE]: [[8, "stopped"], [7, "stopped"], [4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[8, "stopped"], [1, "running"]], [DEV]: [[8, "stopped"], [4, "stopped"], [1, "running"]] });
   });
 
   it("止まっているセッションと、持ち主の席が無いチームのセッションには、短いセッション ID の一覧を返さない（#989）", async () => {

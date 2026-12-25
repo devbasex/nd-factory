@@ -6,7 +6,7 @@ import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
 import { list, MACHINE, uuid } from "./samples.ts";
 
-// F43: ミッションのセッションから別のセッションへ送った指示の、送り元の側の読み出し（#1983。docs/nd-factory/detail/session-messages.md）。
+// F43: セッションから別のセッションへ送った指示の、送り元の側の読み出し（#1983。docs/nd-factory/detail/session-messages.md）。
 // 読めるのは本人のログインだけ。取り下げは、送り先の会話と同じ local_inputs.withdraw を machine_id と input_id で呼ぶ
 const { read } = ownedBy("#1983");
 

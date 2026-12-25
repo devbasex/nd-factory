@@ -568,7 +568,7 @@ async function settingsBackupsUpdate(exchange: Exchange): Promise<HttpResponse> 
   });
 }
 
-// ミッションのセッションから別のセッションへ送る文の受け取り（detail/session-messages.md）。文の行は、要求の照合と記録と 1 回のトランザクションで書く。
+// 別のセッションへ送る文の受け取り（detail/session-messages.md）。文の行は、要求の照合と記録と 1 回のトランザクションで書く。
 // 同じマシンの要求はマシンの行の版で 1 つずつ確定するので、送り直した依頼が並んでも二重に残らない。文はログにも操作の記録にも出さない
 async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log } = exchange;

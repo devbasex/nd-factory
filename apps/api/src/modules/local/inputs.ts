@@ -135,7 +135,7 @@ async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSess
 }
 
 // 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）
-export async function refusesConsultation(deps: LocalDeps, ctx: Pick<HandlerContext, "db">, { machine, session }: { readonly machine: MachineRow; readonly session: Pick<LocalSessionRow, "container_id"> }): Promise<boolean> {
+async function refusesConsultation(deps: LocalDeps, ctx: Pick<HandlerContext, "db">, { machine, session }: { readonly machine: MachineRow; readonly session: Pick<LocalSessionRow, "container_id"> }): Promise<boolean> {
   const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
   return container?.consultation !== undefined && !(await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id));
 }

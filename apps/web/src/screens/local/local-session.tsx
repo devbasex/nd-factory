@@ -1348,8 +1348,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} ready={frame.deviceOpening !== true} kept={kept} onShown={setPlanKey} onSettings={onSettings} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
-                {/* 別のセッションへ送った指示。送れるのはミッションのセッションだけ（#1983） */}
-                {container?.consultation?.mission === true ? <SessionMessages client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
+                {/* 別のセッションへ送った指示。開発のセッションからも、ミッションのセッションへ送れる（#2426） */}
+                {container !== null ? <SessionMessages client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
                 {browserOn ? (
                   <Suspense fallback={null}>
                     <BrowserCard client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} onShown={setBrowserKey} onElsewhere={setBrowserElsewhere} />
