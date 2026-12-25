@@ -16,7 +16,7 @@ const common = {
 };
 
 // 登録するツール。names の値は、同じ型と渡し方で 1 つの欄からまとめて登録する。url は発行の場所か、その手順。
-// labels は names と同じ順の「何の値か」、description は用途の欄に初めから入れる文。summary は、labels を並べると一覧の 1 行に収まらないツールだけが持つまとめ
+// labels は names と同じ順の「何の値か」、description は用途の欄に初めから入れる文。summary は、labels を並べると一覧の 1 行に収まらないか、登録で入力するものが labels と違うツールだけが持つまとめ
 const registered = z.strictObject({
   ...common,
   group: z.enum(["cloud", "ai", "package", "work", "connection"]),

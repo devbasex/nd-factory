@@ -408,6 +408,8 @@ describe("登録で選ぶツール", () => {
     expect([...host.querySelectorAll("[data-entry] > code")].map((code) => code.textContent)).toEqual(tool.names);
     expect(field(host, "何に使うか")!.value).toBe(tool.description.ja);
     expect([field(host, "渡し方")!.value, field(host, "渡すとき")!.value]).toEqual([tool.kind, tool.delivery]);
+    // 設定ファイルを貼る欄は、開始 URL とリージョンの欄の後ろのボタンで開く
+    if (tool.id === "aws_sso") click(exact(host, "設定ファイルを貼る"));
     for (const { ja } of tool.labels) typeInto(field(host, ja), VALUE);
     click(exact(host, "登録"));
     await until(() => expect(sent("secrets.create")).toHaveLength(tool.names.length));
@@ -476,7 +478,7 @@ describe("登録で選ぶツール", () => {
   });
 
   it.each([
-    ["aws_access_key", "SSO の設定ファイル"],
+    ["aws_access_key", "SSO の開始 URL とリージョン"],
     ["gcp_service_account_key", "Workload Identity 連携"],
   ])("%s は値の欄を出さず、断る理由と代わりの方法を出す", async (name, instead) => {
     const { host } = screen(USER, [[]]);
@@ -551,9 +553,34 @@ describe("登録で選ぶツール", () => {
     expect(field(host, "新しい値")).not.toBeNull();
   });
 
+  it.each([
+    ["プロジェクトの置き場では、2 つとも空なら名前だけを登録する", PROJECT, "", "", [undefined]],
+    ["プロジェクトの置き場でも、片方だけなら送らない", PROJECT, "https://acme.awsapps.example/start", "", []],
+    ["ほかの置き場では、2 つとも空なら送らない", TEAM, "", "", []],
+  ] as const)("AWS の開始 URL とリージョン: %s", async (_label, holder, url, region, values) => {
+    const { host, sent } = screen(holder, [[]]);
+    await openNew(host, "aws_sso");
+    typeInto(field(host, "開始 URL（start URL）"), url);
+    typeInto(field(host, "SSO のリージョン"), region);
+    click(exact(host, "登録"));
+    await until(() => expect(values.length === 0 ? field(host, "SSO のリージョン")!.getAttribute("aria-invalid") : buttonNamed(host, "シークレットを登録")).toBeTruthy());
+    expect(sent("secrets.create").map((item) => item["value"])).toEqual(values);
+    if (values.length === 0) expect(field(host, "SSO のリージョン")!.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("書きかけの開始 URL とリージョンも、キャンセルした後に「入力に戻る」で戻せる", async () => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host, "aws_sso");
+    typeInto(field(host, "SSO のリージョン"), "us-west-2");
+    click(exact(host, "キャンセル"));
+    click(exact(host, "入力に戻る"));
+    expect(field(host, "SSO のリージョン")!.value).toBe("us-west-2");
+  });
+
   it("ファイルの大きさをバイトで示し、上限を超えたら減らすよう案内して送らない", async () => {
     const { host, sent } = screen(PROJECT, [[]]);
     await openNew(host, "aws_sso");
+    click(exact(host, "設定ファイルを貼る"));
     typeInto(field(host, "SSO の設定ファイル"), "あ".repeat(10_922));
     expect(host.textContent).toContain("値の大きさ: 32,766 / 32,768 バイト");
     expect(host.querySelector('[data-part="too-big"]')).toBeNull();

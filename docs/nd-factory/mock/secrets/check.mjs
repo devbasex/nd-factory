@@ -8,7 +8,7 @@ const fromWeb = createRequire(new URL("../../../../apps/web/package.json", impor
 const { chromium } = fromWeb("@playwright/test");
 const { default: AxeBuilder } = fromWeb("@axe-core/playwright");
 const [, , base, shots] = process.argv;
-const SCENES = ["list", "detail", "replace", "projects", "pick", "form", "free", "failed", "conflict", "unread", "offline", "lost", "member", "empty", "list&holder=project", "form&holder=project", "replace&holder=project"];
+const SCENES = ["list", "detail", "replace", "projects", "pick", "form", "free", "aws", "aws-detail", "failed", "conflict", "unread", "offline", "lost", "member", "empty", "list&holder=project", "form&holder=project", "replace&holder=project"];
 
 const browser = await chromium.launch();
 const errors = [];
@@ -257,6 +257,35 @@ await open("scene=form");
 await box("acme-web").check();
 await byName("登録").click();
 check("ほかの置き場では、値が空なら登録しない", (await text()).includes("値を入れてください"));
+
+// 14. AWS は、開始 URL とリージョンの 2 つで登録し、登録の後に 1 つずつ直す。設定ファイルを貼る欄は後ろのボタンで開く
+await open("scene=aws");
+check("AWS の登録に 2 つの欄を出す", (await page.getByLabel("開始 URL（start URL）").count()) === 1 && (await page.getByLabel("SSO のリージョン").count()) === 1 && (await page.locator("[data-form] #value-0").getAttribute("type")) === "password");
+await box("acme-web").check();
+await page.locator("#value-0").fill("http://acme.awsapps.example/start");
+await page.locator("#value-1").fill("Oregon");
+await byName("登録").click();
+check("形が外れていれば、登録せずに欄の下に理由を出す", (await page.locator("#value-0-error").innerText()).includes("https://") && (await page.locator("#value-1-error").innerText()).includes("us-west-2"));
+await byName("設定ファイルを貼る").click();
+check("設定ファイルを貼る欄に替わる", (await page.locator("textarea#value-0").count()) === 1);
+await byName("開始 URL とリージョンを入力").click();
+await page.locator("#value-0").fill("https://acme.awsapps.example/start");
+await page.locator("#value-1").fill("us-east-1");
+await byName("登録").click();
+await secret("AWS_CONFIG_FILE").locator("[data-open]").click();
+await byName("リージョンを直す").click();
+check("リージョンは今の値から直す", (await page.locator("#text").inputValue()) === "us-east-1");
+await page.locator("#text").fill("us-west-2");
+await byName("保存").click();
+await result("region").waitFor();
+await page.getByText("SSO のリージョンを変更しました").waitFor();
+check("リージョンに「元に戻す」を出す", (await byName("元に戻す").count()) === 1);
+await byName("開始 URL を直す").click();
+check("今の開始 URL は出さない", (await page.locator("#text").inputValue()) === "");
+await page.locator("#text").fill("https://acme.awsapps.example/start");
+await byName("保存").click();
+await page.getByText("開始 URL を変更しました").waitFor();
+check("開始 URL に「元に戻す」を出さない", (await byName("元に戻す").count()) === 0);
 
 await browser.close();
 if (errors.length > 0) failed += 1;

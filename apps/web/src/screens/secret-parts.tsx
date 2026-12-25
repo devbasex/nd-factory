@@ -1,3 +1,4 @@
+import { AWS_CONFIG_NAME, ssoRegion, ssoStartUrl } from "@nd-factory/contracts/aws-sso";
 import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { secretValueBytes } from "@nd-factory/contracts/secret-rules";
 import { type RegisteredTool, SECRET_TOOLS, toolOfName } from "@nd-factory/contracts/secret-tools";
@@ -66,6 +67,37 @@ export function ValueField({ label, kind, value, onChange, errorKey, busy }: Val
       ) : null}
     </>
   );
+}
+
+/** AWS の開始 URL とリージョン。欄に入力した形で持つ */
+export type SsoValues = { start_url: string; region: string };
+type SsoKey = keyof SsoValues;
+
+/** 設定ファイルの中身の代わりに、開始 URL とリージョンの 2 つで登録できるか。API が 2 つの値を受ける名前と渡し方と同じ */
+export const takesSso = (name: string, kind: Secret["kind"]) => name === AWS_CONFIG_NAME && kind === "file";
+
+const SSO_FIELDS = {
+  start_url: { shape: ssoStartUrl, label: "screens.secrets.sso.startUrl", required: "screens.secrets.sso.startUrlRequired", invalid: "screens.secrets.sso.startUrlInvalid" },
+  region: { shape: ssoRegion, label: "screens.secrets.sso.region", required: "screens.secrets.sso.regionRequired", invalid: "screens.secrets.sso.regionInvalid" },
+} as const;
+
+/** 外れた欄の理由。操作の検査は 2 つをまとめて「値」の誤りにするので、欄ごとに照らす */
+export function ssoErrors(values: Partial<SsoValues>): FieldErrors {
+  const errors: Record<string, MessageKey> = {};
+  for (const [key, text] of Object.entries(values) as [SsoKey, string][]) {
+    const { shape, required, invalid } = SSO_FIELDS[key];
+    if (text === "") errors[key] = required;
+    else if (!shape.safeParse(text).success) errors[key] = invalid;
+  }
+  return errors;
+}
+
+type SsoFieldProps = { of: SsoKey; value: string; saved?: string; onChange: (value: string) => void; errors: FieldErrors; busy: boolean };
+
+/** 開始 URL かリージョンの欄。開始 URL は、ほかのシークレットの値と同じく伏せる */
+export function SsoField({ of, value, saved, onChange, errors, busy }: SsoFieldProps) {
+  const { t } = useI18n();
+  return <TextField label={t(SSO_FIELDS[of].label)} value={value} saved={saved} onChange={onChange} errorKey={errors[of]} secret={of === "start_url" ? { sending: busy } : undefined} />;
 }
 
 type PassingProps = { kind: Secret["kind"]; delivery: Secret["delivery"]; onKind: (kind: Secret["kind"]) => void; onDelivery: (delivery: Secret["delivery"]) => void };

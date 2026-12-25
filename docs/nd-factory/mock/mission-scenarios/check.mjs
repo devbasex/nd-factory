@@ -87,10 +87,18 @@ for (const [result, title] of [["invalid", "値が違うか、無効になって
 
 // 5. 種類ごとの違い
 await open("scenario=secret");
-await pick("AWS");
+await pick("Kubernetes");
 await pick("acme-web");
 check("ファイルの値は、複数行の欄とファイルの選択で受ける", (await page.locator("textarea#secretValue").count()) === 1 && (await page.locator("#secretFile").count()) === 1);
 await page.locator("#secretFile").setInputFiles({ name: "config", mimeType: "text/plain", buffer: Buffer.from(VALUE) });
+await page.locator("[data-act=register]:enabled").click();
+check("ファイルの値も、登録して接続を確認する", (await text()).includes("KUBECONFIG: 登録済み・接続できました") && !(await left()));
+await open("scenario=secret");
+await pick("AWS");
+await pick("acme-web");
+await page.locator("#secretValue").fill(VALUE);
+check("AWS は、開始 URL とリージョンの 2 つがそろうまで登録できない", await page.locator("[data-act=register]").isDisabled());
+await page.locator("#secretRegion").fill("us-west-2");
 await page.locator("[data-act=register]:enabled").click();
 await press("セッションを開いてログイン");
 check("AWS は、ログインの後に確認する", (await text()).includes("AWS_CONFIG_FILE: 登録済み・接続できました") && !(await left()));
