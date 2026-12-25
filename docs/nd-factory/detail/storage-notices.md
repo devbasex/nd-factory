@@ -34,7 +34,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | --- | --- |
 | ハートビートの要求 | `reserve_missing`（予備タンクが無い）・`offline_reason`（`user_stopped`・`sleep`・`shutdown`）・`storage_log`（届いていない推移の記録。1 回に 300 行まで）・`owner_wanted`（知らせの文の言語と PC の名前を求める）。どれも省けて、前の版の API は読み飛ばす |
 | ハートビートの応答 | `storage_log_seen`（受けた。PC は送り終えた所を進める）・`storage_acknowledged`（利用者が確認した段階）・`owner`（言語と PC の名前） |
-| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched`・`docker_settings_blocked`（前の版の nd ランタイムが、[macOS の許可](#macos-の許可の案内) を待っている） |
+| マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched` |
 | 見張りの行 `MACHINE#<マシン>` / `STORAGE_WATCH` | 知らせが注意以上の間だけ置き、索引 `purge-pending` に載せる。定期の処理が全体を走査せずに見張るマシンを引く |
 | 記録の行 `MACHINE#<マシン>` / `STORAGE_LOG#<時刻>#<元>` | 追記だけ。元は `machine`（PC が送った推移と出来事）・`owner`（確認。だれが・人か委任か）・`server`（途絶えの理由が分かった）。90 日で消す（TTL） |
 | 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は、[通知のトグル](saas-admin.md#通知のトグル) が On の Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
@@ -44,6 +44,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 - **連絡の途絶え**: 10 分ごとの定期の処理 `local-purge` が、見張りの行のマシンのうち、状態が `online` のまま 15 分ハートビートが無く、`offline_reason` が無く、知らせが注意以上のものに、途絶えの知らせを 1 回作る。同じ途絶えには 2 回作らない。利用者の停止・スリープ・シャットダウンを送ってきたマシンと、15 分より短い途絶えには作らない
 - **つながり直した後**: 途絶えの間の推移の記録から理由を決める。段階が停止になった・予備タンクが無い行があれば `storage`、スリープの行があれば `sleep`、PC が送れずに測った行があれば `connection`、どれも無ければ `unknown`。`storage` に変わったときだけ「ストレージ不足で止まっていました」を新しく知らせる。理由は `server` の記録に残す
 - 途絶えの知らせは、つながり直してから 24 時間で一覧の表示から外す
+- **知らせの種類 `docker_settings_blocked`（macOS の許可の案内）は、読むためだけに残す**。前の版が書いた通知と記録の行があり、前の版の nd ランタイムは今も `storage_log` の出来事 `os_notice` に載せて送るので、種類を消すと、行の読み取りとハートビートが失敗する。この種類の通知の行は送らず、出来事は記録に残すだけにする。同じ名前のハートビートの項目は読み飛ばす。今の nd ランタイムは許可を求めない（[macOS の Docker.raw の場所](storage-measurement.md#macos-の-dockerraw-の場所)）
 
 ## PC の側
 
@@ -85,24 +86,8 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | どのページでも本文の上の帯（`data-part="storage-banner"`） | 知らせのある自分の PC ごとに 1 行。PC の名前・空き・理由・見込み・利用者にできること 1 つ・「確認した」・「内訳を見る」（所有PC の動作環境）。注意と抑制は確認すると外れ、閉じられる。停止と予備タンクが無いは閉じられず、確認しても「確認済み」を付けて出し続ける。閉じた印は端末に残し、段階が上がれば出し直す。通知先が 1 つも無ければ、通知先の追加を勧める |
 | 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID は出さない）・測った時刻・予備タンクが無いこと・利用者にできること |
 
-- 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、[macOS の許可](#macos-の許可の案内) を待っている → 許可の窓に答える、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
+- 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
 - e2e（`apps/web/e2e/storage-notices.spec.ts`）が、スマートフォン・タブレット・PC の幅で、帯の文・確認・閉じられないこと・所有PC の欄と、横にはみ出さないことを確かめる
-
-## macOS の許可の案内
-
-今の nd ランタイムは Docker Desktop の設定のファイルを開かず（[macOS の Docker.raw の場所](storage-measurement.md#macos-の-dockerraw-の場所)）、許可を求めない。ハートビートの `docker_settings_blocked` にはいつも偽を載せ、前の版が知らせた待ちを消す。
-
-設定を開いていた前の版の PC が残る間は、サービスは真も受け、次の案内を出す。どのページにも出る帯には出さない。
-
-| 経路 | 出し方 |
-| --- | --- |
-| 所有PC の一覧と動作環境・セッション一覧（`data-notice="permission"`）と、会話を開いた PC の [トースト](web-ui.md#システムメッセージとトースト) | ハートビートの `docker_settings_blocked` が真の間、出し続ける。偽を受けたら消す |
-| Web Push・Slack | 通知の種類 `storage` の `docker_settings_blocked`。マシンの行の値が偽から真に変わったときだけ、通知の行を 1 つ作る |
-| PC の OS の通知 | 前の版だけが、偽から真に変わったときに出す |
-
-- 値が載らなければ、サービスは前の値を保つ
-- ストレージの段階とは別に扱い、繰り返しも「確認した」も持たない。許可しないまま使い続けてもよいためである
-- 前の版の PC が残らなくなったら、この案内と `docker_settings_blocked` を外す
 
 ## 記録
 

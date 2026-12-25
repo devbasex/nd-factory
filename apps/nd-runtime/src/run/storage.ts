@@ -120,7 +120,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     await storage.tick();
     // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
     const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
-    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, dockerSettingsBlocked: false, report: storage.report() });
+    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
     if (key === hostDiskDelivered) return;
@@ -177,8 +177,6 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       return {
         ...(storageReport === null ? {} : { storage: storageReport }),
         ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
-        // この版は許可を求めない（#1965）。載せないとサーバーが前の値を保つので、前の版が知らせた待ちを偽で消す
-        docker_settings_blocked: false,
       };
     },
     /** スリープ・シャットダウンの見張りを始める。受けたら、理由を載せたハートビートをすぐ送り、送り終えるまで待つ */

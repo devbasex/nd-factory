@@ -2,7 +2,7 @@ import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { sessionQueueCodec } from "@nd-factory/contracts/rows/local";
-import { noticeCodec, noticeKind, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { noticeCodec, noticeKind, type NoticeRow, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
 import { globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { userCodec } from "@nd-factory/contracts/rows/users";
@@ -107,8 +107,8 @@ function setup() {
 
 describe("所有PC のストレージの通知（#1763）", () => {
   const FACTS: StorageNoticeFacts = { notice: "stop", machine_name: "acme-pc", free_bytes: 3_000_000_000, forecast_seconds: null, top: [{ name: "outside", bytes: 300_000_000_000 }] };
-  const seedStorageNotice = (s: ReturnType<typeof setup>) =>
-    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5701)}`, user_id: OWNER, kind: "storage", target_id: MCH, storage: FACTS, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+  const seedStorageNotice = (s: ReturnType<typeof setup>, notice: NonNullable<NoticeRow["storage"]>["notice"] = FACTS.notice) =>
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5701)}`, user_id: OWNER, kind: "storage", target_id: MCH, storage: { ...FACTS, notice }, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
 
   it("まとめて受け取る通知先にも待たせずに送り、Web Push と Slack に同じ文を出し、押すと所有PC を開く。通知の一覧には並べない", async () => {
     const s = setup();
@@ -123,6 +123,15 @@ describe("所有PC のストレージの通知（#1763）", () => {
     expect(phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer)).toEqual({ title: "acme-pc のストレージ", body: text.body, url, tag: MCH, kind: "storage" });
     expect(JSON.parse(s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "")).toEqual({ text: `${slackPlain(text.title)}\n${slackPlain(text.body)}\n${url}` });
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+
+  it("前の版が書いた macOS の許可の案内の行は、送らず、通知の一覧の読み取りも止めない（#1912）", async () => {
+    const s = setup();
+    await s.add(device().item);
+    seedStorageNotice(s, "docker_settings_blocked");
+    await s.deliver();
+    expect(s.sent).toEqual([]);
     expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
   });
 });

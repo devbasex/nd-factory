@@ -174,27 +174,6 @@ test("ディスクの空きを測れていなければ、マシン別の一覧�
   expect(await fits(page)).toBe(true);
 });
 
-test("macOS の許可を待つ PC には、所有PC の一覧と動作環境に案内を出し、許可されたら消え、横にはみ出さない（#1907）", async ({ page }) => {
-  const world = threePlaces({ docker_settings_blocked: true });
-  await serveLocal(page, world);
-  await signIn(page, "/");
-  await byMachine(page);
-  const inList = page.locator('.nd-sessions [data-machine] [data-notice="permission"]');
-  const inEnvironment = page.locator('[data-part="local-machines"] [data-notice="permission"]');
-  const shows = async (notice: typeof inList) => {
-    // PC の名前と押すボタン・何のための許可か・許可しないとどうなるか・窓を閉じた後の手順
-    for (const text of ["acme-pc で「許可」を押してください", "ディスクの空きを正しく測るために使います", "許可しない場合は、既定の保存場所の空きを測ります", "フルディスクアクセス"]) await expect(notice).toContainText(text);
-    expect(await fits(page)).toBe(true);
-  };
-  await shows(inList);
-  await page.goto("/me/machines?item=environment");
-  await shows(inEnvironment);
-  world.machine["docker_settings_blocked"] = false;
-  await page.reload();
-  await expect(page.locator('[data-part="local-machines"]').getByText(/一時停止中です/).first()).toBeVisible();
-  await expect(inEnvironment).toHaveCount(0);
-});
-
 test("同梱の Node.js へ移れていない PC には、動作環境に理由と次にすることを出し、移れたら消え、横にはみ出さない（#2114）", async ({ page }) => {
   const world = threePlaces({ node_switch_problem: "rolled_back" });
   await serveLocal(page, world);

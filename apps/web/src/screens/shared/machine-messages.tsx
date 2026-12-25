@@ -41,7 +41,6 @@ const NOTICE_STYLES: Readonly<Record<Exclude<MachineNotice["kind"], "outdated">,
   quota: "action",
   collector: "action",
   storage: "action",
-  permission: "action",
   node: "action",
 };
 

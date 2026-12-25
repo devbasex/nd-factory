@@ -32,8 +32,7 @@
       "clean_outside": "Clean up files or containers outside nd-factory",
       "delete_sessions": "Delete sessions you no longer need",
       "clean_docker": "Clean up unused Docker images and containers",
-      "check_pc": "Check the power, the network, and the free space of the PC",
-      "allow_access": "Click \"Allow\" in the prompt shown on the PC"
+      "check_pc": "Check the power, the network, and the free space of the PC"
     },
     "acknowledge": "Acknowledge",
     "acknowledgedDone": "Acknowledged. This level will not be repeated",

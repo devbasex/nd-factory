@@ -86,13 +86,6 @@ function silencePart(row: MachineRow, request: HeartbeatRequest, nowMs: number):
   return { set: { storage_silence: silence }, writes };
 }
 
-/** macOS の許可の待ち。待ち始めた 1 回だけ知らせる。載らない回は、まだ分からないので前の値を保つ（#1907） */
-function blockedPart(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
-  const blocked = request.docker_settings_blocked;
-  if (blocked === undefined || blocked === (row.docker_settings_blocked ?? false)) return { set: {}, writes: [] };
-  return { set: { docker_settings_blocked: blocked }, writes: blocked ? [noticeWrite(row, "docker_settings_blocked", request.storage ?? row.storage, nowMs)] : [] };
-}
-
 /** 見張りの行を置くか消す */
 const watchWrite = (row: MachineRow, watched: boolean): TransactItem =>
   watched
@@ -123,7 +116,7 @@ function levelPart(row: MachineRow, request: HeartbeatRequest, nowMs: number): H
 /** ハートビート 1 回の、マシンの行に重ねる列と、同じトランザクションに入れる書き込み */
 export function storageHeartbeat(row: MachineRow, request: HeartbeatRequest, nowMs: number): HeartbeatPart {
   const reason = request.offline_reason ?? null;
-  const parts = [silencePart(row, request, nowMs), blockedPart(row, request, nowMs), levelPart(row, request, nowMs)];
+  const parts = [silencePart(row, request, nowMs), levelPart(row, request, nowMs)];
   return {
     set: Object.assign(reason === (row.offline_reason ?? null) ? {} : { offline_reason: reason }, ...parts.map((part) => part.set)) as Record<string, unknown>,
     writes: parts.flatMap((part) => part.writes),
