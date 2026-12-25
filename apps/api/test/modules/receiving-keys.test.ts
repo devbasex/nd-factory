@@ -16,7 +16,7 @@ const sign = (key: KeyPair, machine: string, publicKey = PUBLIC) => signReceivin
 
 async function setup({ on = true }: { on?: boolean } = {}) {
   const e = await newEnv();
-  if (on) e.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, name: "session_move", on: true, updated_at: AT }));
+  e.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, name: "session_move", on, updated_at: AT }));
   const { token, nonce: first } = await register(e);
   let nonce = first;
   const post = async (name: "create" | "list", body: object) => {

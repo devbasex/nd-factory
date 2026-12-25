@@ -20,7 +20,7 @@ type Who = Parameters<ReturnType<typeof world>["call"]>[0];
 
 const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<SessionContainerRow> } = {}) => {
   const w = world();
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: true, updated_at: AT }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: isOn, updated_at: AT }));
   for (const machine of [MCH, MCH2, MCH3]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["session_move"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
   w.session({ state: "stopped", generation: 4, short_id: 7, name: "ログインの改善", ...row });

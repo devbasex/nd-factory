@@ -1,3 +1,4 @@
+import { FEATURE_FLAG_NAMES } from "@nd-factory/contracts/feature-flags";
 import { describe, expect, it } from "vitest";
 import { decideFlag, type FlagSettings } from "../src/feature-flags.ts";
 
@@ -11,22 +12,16 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("利用者の段に値が無ければ、全体の値で決まる", () => {
-    expect(decideFlag(FLAG, { user: values({}), global: values({ [FLAG]: true }) })).toBe(true);
-    expect(decideFlag(FLAG, { global: values({ [FLAG]: true }) })).toBe(true);
+    expect(decideFlag(FLAG, { user: values({}), global: values({ [FLAG]: false }) })).toBe(false);
+    expect(decideFlag(FLAG, { global: values({ [FLAG]: false }) })).toBe(false);
   });
 
-  it("どの段にも値が無ければ、既定値の Off", () => {
-    expect(decideFlag(FLAG, { user: values({}), global: values({}) })).toBe(false);
-    expect(decideFlag(FLAG, {})).toBe(false);
+  it("どの段にも値が無ければ、どのフラグも既定値の On", () => {
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: values({}), global: values({}) }))).toEqual([]);
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, {}))).toEqual([]);
   });
 
-  it("導入の段は、ほかのどの段にも値が無いときだけ効く", () => {
-    const introduction = values({ [FLAG]: true });
-    expect(decideFlag(FLAG, { global: values({}), introduction })).toBe(true);
-    expect(decideFlag(FLAG, { global: values({ [FLAG]: false }), introduction })).toBe(false);
-  });
-
-  it("値を読めなかったとき（null）は Off", () => {
+  it("値を読めなかったとき（null）は、既定値が On でも Off", () => {
     expect(decideFlag(FLAG, null)).toBe(false);
   });
 
@@ -36,8 +31,8 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("真偽でない値は、その段に値が無いのと同じに扱う", () => {
-    expect(decideFlag(FLAG, { user: values({ [FLAG]: "yes" }), global: values({ [FLAG]: true }) })).toBe(true);
-    expect(decideFlag(FLAG, { user: values({ [FLAG]: 1 }) })).toBe(false);
+    expect(decideFlag(FLAG, { user: values({ [FLAG]: "yes" }), global: values({ [FLAG]: false }) })).toBe(false);
+    expect(decideFlag(FLAG, { user: values({ [FLAG]: 0 }) })).toBe(true);
   });
 
   it("チームの段は利用者の段の後、全体の段の前に見る（形だけを空けた段）", () => {

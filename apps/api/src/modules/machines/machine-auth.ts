@@ -30,7 +30,7 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly webOrigin: string | null;
   // 応答に署名する関数。無ければ署名しない
   readonly signResponse?: ResponseSigner;
-  // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは既定値を使う
+  // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは Off として扱う
   readonly featureFlags?: FeatureFlags;
 };
 

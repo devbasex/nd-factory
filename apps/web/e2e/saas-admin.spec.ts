@@ -105,12 +105,19 @@ test("フィーチャートグル: 全体の On/Off を確認なしで変え、�
 
   // 確認のダイアログを出さずに、押すとすぐ変わる
   const toggle = row.getByRole("switch", { name: "Web Push の通知を送る（全体）" });
+  // 値を決めていないトグルは、実際に効く On で出る。1 回押すと Off になり、もう 1 回で On に戻る
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(page.getByRole("status").filter({ hasText: "Web Push の通知を送るを全体で Off にしました。" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(page.getByRole("status").filter({ hasText: "Web Push の通知を送るを全体で On にしました。" })).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(toggle).toBeChecked();
-  expect(world.calls.filter((c) => c.name === "saas_flags.update").map((c) => c.item)).toEqual([{ name: "notice.web_push", level: "global", value: "on", version: null }]);
+  expect(world.calls.filter((c) => c.name === "saas_flags.update").map((c) => c.item)).toEqual([
+    { name: "notice.web_push", level: "global", value: "off", version: null },
+    { name: "notice.web_push", level: "global", value: "on", version: 1 },
+  ]);
 
   await row.getByRole("button", { name: "利用者ごとの設定" }).click();
   await expect(row.getByText("ありません。全体の値が効きます。")).toBeVisible();

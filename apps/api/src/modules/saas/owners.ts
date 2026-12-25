@@ -3,14 +3,14 @@ import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { FLAGS_PK, OWNERS_PK, SAAS_OWNER_MARK_SK, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec, userFlagCodec, type SaasOwnerMarkRow, type SaasOwnerRow } from "@nd-factory/contracts/rows/saas";
 import { loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { EnvironmentKind } from "@nd-factory/contracts/values";
+import { auditItem } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, writeAtomically, type ConflictRule, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import { newId, type Id } from "@nd-factory/core/ids";
 import { load, loadAll, personOf, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
-import { migrationAudit, noticeFlagMarkWrites } from "./notice-introduction.ts";
 
 // SaaS オーナー（docs/nd-factory/detail/saas-admin.md の「SaaS オーナー」）。行は db-saas の区切り OWNERS に、利用者ごとの行と「付けた」印の行を置く。
 // 印の行は SaaS オーナーの数と版を持ち、足す・外すたびに版を条件に数を変える。並んだ足し・外しは印の行で取り合い、負けた方は読み直して組み直す
@@ -109,7 +109,6 @@ const createMark = (owners: 0 | 1, nowIso: string): TransactItem =>
 // 印の行の owners が 0（導入の時の移行が「利用者が居ない」と確かめて開けた）ときだけ、版を条件に owners を 1 にし、SaaS オーナーの行を書く。
 // 同時に 2 人が初めてサインインすると、負けた方は印の行の版で外れて組み直し、読み直した owners が 1 なので何も足さない。
 // 印の行が無い（移行をまだ流していない）ときは付けず、利用者だけを作る。その環境の最初の SaaS オーナーは、後の移行が作った時刻の最も早い利用者に付ける。
-// 移行が開けた環境は止める通知を持たないので、通知のトグルの導入を終えた印がまだ無ければ（移行がその前に止まったとき）同じトランザクションで書き、初めから既定の Off にする
 export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
   const mark = await readMark(db);
   if (mark === null || mark.row.owners > 0) return NO_WRITES;
@@ -117,7 +116,6 @@ export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: 
     writes: [
       replaceRead({ table: "saas", codec: saasOwnerMarkCodec, read: mark, next: { ...mark.row, owners: 1, assigned_at: nowIso }, onConflict: "rebuild" }),
       createOwner(userId, nowIso, "rebuild"),
-      ...(await noticeFlagMarkWrites(db, nowIso)),
     ],
     changes: [firstOwnerChange(userId)],
   };
@@ -179,6 +177,26 @@ export async function removeSaasOwner(ctx: HandlerContext, me: Extract<SaasOwner
   // 自分を外すときは、自分の行を消す件の条件が呼び出し元の照らしを兼ねる
   return userId === me.person ? out : withOwnerCheck(me, out);
 }
+
+// 導入の時の移行が変えたことの、主体「移行」の操作の記録
+const migrationAudit = (clock: Clock, migrateId: string, changes: readonly AuditSaasChange[]): TransactItem =>
+  auditItem(
+    {
+      auditId: newId("aud", clock),
+      requestId: migrateId,
+      at: clock.iso(),
+      actor: { principal: { kind: "migration" }, mcpClientName: null },
+      channel: "migration",
+      operation: null,
+      targetIds: {},
+      projectId: null,
+      result: { outcome: "ok", status: 200, reasons: [] },
+      itemIndex: null,
+      saas: changes,
+    },
+    null,
+    clock,
+  );
 
 // 導入の時の 1 回の移行（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）。印の行がすでにあれば何もしない（何度流しても結果が変わらない）。
 // 利用者が居れば（userId）、作った時刻の最も早い利用者を最初の SaaS オーナーにし、印の行と SaaS オーナーの行と、主体「移行」の操作の記録を 1 つのトランザクションで書く。

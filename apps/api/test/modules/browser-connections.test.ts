@@ -57,7 +57,7 @@ async function setup({ isOn = true, hasRelay = true, canReadConnections = true }
     };
     Object.assign(w.db, { query: refusing });
   }
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, FLAG_ON));
+  w.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, on: isOn }));
   w.machine(MCH, OWNER, { containers: "ready" });
   w.session();
   const chrome = await extension();
