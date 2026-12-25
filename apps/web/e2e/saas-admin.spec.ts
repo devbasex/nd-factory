@@ -208,8 +208,11 @@ test("SaaS オーナー: 一覧に自分の印を出し、利用者を足し、�
   await expect(page.getByRole("navigation", { name: "設定の区分" }).getByRole("link", { name: "SaaS 管理" })).toHaveCount(0);
 });
 
-test("操作の記録: 本番の種類を出し、新しい順に、何を・前と後の値・誰が（移行と人）を出す", async ({ page }) => {
+test("操作の記録: 本番の種類を出し、新しい順に、何を・前と後の値・誰が（移行・人・ミッションのセッションの AI）を出す", async ({ page }) => {
   const server = serverOf([USER_ID]);
+  const change = { kind: "owner", user_id: ALICE, display_name: "Alice", action: "add" };
+  for (const [n, session_short_id] of [[1, 12], [2, null]] as const)
+    server.records.push({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-00000000c00${n + 1}`, occurred_at: CREATED_AT, actor: { kind: "mission", user_id: USER_ID, display_name: "acme", session_short_id }, operation: "saas_owners.add", changes: [change] });
   await open(page, "/admin", server, "production");
   await expect(page.locator('[data-part="environment"]')).toHaveText("この環境: 本番");
   await page.locator('[data-flag="notice.slack"]').getByRole("switch").click();
@@ -217,11 +220,13 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await page.getByRole("button", { name: "監査ログ", exact: true }).click();
   await expect(page).toHaveURL(/item=history/);
   const rows = page.locator('[data-part="history"] li');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(4);
   await expect(rows.nth(0)).toContainText("notice.slack: 全体を On → Off");
   await expect(rows.nth(0)).toContainText("acme");
   await expect(rows.nth(1)).toContainText("acme を SaaS オーナーにした");
   await expect(rows.nth(1)).toContainText("初回の自動設定");
+  await expect(rows.nth(2)).toContainText("acme（ミッションのセッション S12 の AI）");
+  await expect(rows.nth(3)).toContainText("acme（ミッションのセッションの AI）");
   await expectFits(page);
 });
 

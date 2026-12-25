@@ -5,6 +5,24 @@
       "ok": true,
       "items": [
         {
+          "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f105",
+          "occurred_at": "2026-01-02T05:00:00.000Z",
+          "actor": {
+            "kind": "mission",
+            "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "display_name": "acme",
+            "session_short_id": 12
+          },
+          "entry": "mcp",
+          "operation": "projects.update",
+          "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "result": {
+            "outcome": "ok",
+            "status": 200,
+            "reasons": []
+          }
+        },
+        {
           "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f104",
           "occurred_at": "2026-01-02T04:00:00.000Z",
           "actor": {
@@ -88,8 +106,8 @@
       "ok": true,
       "items": [
         {
-          "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f105",
-          "occurred_at": "2026-01-02T05:00:00.000Z",
+          "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f107",
+          "occurred_at": "2026-01-02T07:00:00.000Z",
           "actor": {
             "kind": "human",
             "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -98,6 +116,24 @@
           "entry": "screen",
           "operation": "organizers.create",
           "target": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "result": {
+            "outcome": "ok",
+            "status": 200,
+            "reasons": []
+          }
+        },
+        {
+          "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f106",
+          "occurred_at": "2026-01-02T06:00:00.000Z",
+          "actor": {
+            "kind": "mission",
+            "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "display_name": "oooooooooooooooooooooooooooooooo",
+            "session_short_id": null
+          },
+          "entry": "screen",
+          "operation": "projects.update",
+          "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
           "result": {
             "outcome": "ok",
             "status": 200,
@@ -130,6 +166,24 @@
       {
         "ok": true,
         "items": [
+          {
+            "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f105",
+            "occurred_at": "2026-01-02T05:00:00.000Z",
+            "actor": {
+              "kind": "mission",
+              "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "display_name": "acme",
+              "session_short_id": 12
+            },
+            "entry": "mcp",
+            "operation": "projects.update",
+            "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "result": {
+              "outcome": "ok",
+              "status": 200,
+              "reasons": []
+            }
+          },
           {
             "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f104",
             "occurred_at": "2026-01-02T04:00:00.000Z",
@@ -208,6 +262,24 @@
       {
         "ok": true,
         "items": [
+          {
+            "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f105",
+            "occurred_at": "2026-01-02T05:00:00.000Z",
+            "actor": {
+              "kind": "mission",
+              "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "display_name": "acme",
+              "session_short_id": 12
+            },
+            "entry": "mcp",
+            "operation": "projects.update",
+            "target": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "result": {
+              "outcome": "ok",
+              "status": 200,
+              "reasons": []
+            }
+          },
           {
             "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f104",
             "occurred_at": "2026-01-02T04:00:00.000Z",
