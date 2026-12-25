@@ -14,6 +14,14 @@ export async function sessionOfRequest(db: Db, machine: MachineRow, request: { r
   return session?.generation === request.generation ? session : null;
 }
 
+/** 始める途中か動いているか。止めている途中のセッションには渡さない */
+export const isLive = (session: SessionContainerRow): boolean => session.instruction === "start" || session.state === "running";
+
+export const startedAt = (session: SessionContainerRow): string => session.resumed_at ?? session.created_at;
+
+/** 発行したときの控えが、今動いている回のセッションのものか */
+export const isSameRun = (issued: Pick<SessionContainerRow, "machine_id"> & { readonly session_started_at: string }, session: SessionContainerRow): boolean => issued.machine_id === session.machine_id && issued.session_started_at === startedAt(session);
+
 type Seated = { readonly ok: true; readonly teamId: string; readonly project: ProjectRow } | { readonly ok: false; readonly refusal: "assignment_changed" | "no_seat" };
 
 /** セッションを始めたときの割り当てが今も続き、マシンの持ち主がそのチームの席を今も持つか */

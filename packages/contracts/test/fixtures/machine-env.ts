@@ -32,7 +32,10 @@ const required: readonly string[] = [
 ];
 
 /** 設定か反映の経路によって渡す。無いことが正しい設置がある */
-const optional: readonly string[] = ["ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion];
+const optional: readonly string[] = [
+  // コネクタの表。まだスタックに無い。足す Issue（#2539）が TABLE_PURPOSES に入れ、ここから外す
+  "CONNECTORS_TABLE",
+  "ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion];
 
 /** スタックは渡すが、起点がまだ読まない。読むコードを足すときに required へ移す（移さないと apps/api のテストが落ちる） */
 const unread: readonly string[] = [];

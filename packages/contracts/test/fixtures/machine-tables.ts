@@ -4,7 +4,7 @@ import type { TablePurpose } from "../../src/tables.ts";
 // apps/api のテストがこの外を触ると拒む Db（packages/core/test/fakes/granted-db.ts）を使う。QueryIndex は索引を引くこと
 
 type TableAction = "GetItem" | "BatchGetItem" | "Query" | "QueryIndex" | "PutItem" | "UpdateItem" | "DeleteItem" | "ConditionCheckItem";
-export type TableGrants = Readonly<Partial<Record<TablePurpose, readonly TableAction[]>>>;
+export type TableGrants = Readonly<Partial<Record<TablePurpose | "connectors", readonly TableAction[]>>>;
 
 const READ_WRITE: readonly TableAction[] = ["GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"];
 
@@ -23,6 +23,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
   users: ["GetItem", "PutItem"],
   // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
   saas: ["Query"],
+  // コネクタの証明の発行（#2537）。表はまだスタックに無く、足す Issue（#2539）が同じ許可を渡す
+  connectors: ["PutItem"],
 };
 
 // PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、

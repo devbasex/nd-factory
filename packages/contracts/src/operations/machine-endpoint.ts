@@ -121,6 +121,7 @@ import { CARRY_LIMITS, CARRY_PARTS, type CarryPart } from "../session-carry.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { colorTheme, commitSha, conversationLanguage, githubRepo, issueTracker, timeZone, utcDateTime } from "../values.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { missionToken } from "../tokens.ts";
 import { ownedBy } from "./marks.ts";
 
@@ -152,6 +153,7 @@ const { self: selfBrowser } = ownedBy("#2261");
 const { self: selfCopy } = ownedBy("#2257");
 const { self: selfReceiving } = ownedBy("#2248");
 const { self: selfMission } = ownedBy("#2498");
+const { self: selfConnector } = ownedBy("#2537");
 const { self: selfCheck } = ownedBy("#2186");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
@@ -180,6 +182,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfCloud("machine", "machine.cloud_tokens.list", "write", { auditKeys: ["machine_id", "session_id", "project_id", "token_ids"] }),
   // どのセッションへミッションの証明を発行したかを、操作の記録に残す
   selfMission("machine", "machine.mission_tokens.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // どのセッションへコネクタの証明を発行したかを、操作の記録に残す
+  selfConnector("machine", "machine.connector_proofs.create", "write", { auditKeys: ["machine_id", "session_id"], reasons: [FEATURE_DISABLED] }),
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
@@ -772,6 +776,14 @@ export const missionTokensResponse = z.strictObject(sealedResponse);
 // 包む前の平文（JSON）。証明はこの中にだけある
 export const missionTokenPlain = z.strictObject({ token: missionToken, expires_at: utcDateTime });
 export type MissionToken = z.infer<typeof missionTokenPlain>;
+
+// 始める途中か動いているセッション 1 つに渡す、コネクタの証明の発行（docs/nd-factory/connectors.md の「コネクタの証明」）。
+// 要求と応答はクラウドの証明の受け取りと同じ形で、包む用途だけを分ける。フィーチャートグル connectors が Off の間は 404 feature_disabled
+export const connectorProofsRequest = z.strictObject(sealedRequest);
+export const connectorProofsResponse = z.strictObject(sealedResponse);
+// 包む前の平文（JSON）。証明はこの中にだけある。証明は意味の無い 32 バイトの乱数（base64url）
+export const connectorProofPlain = z.strictObject({ proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/), expires_at: utcDateTime });
+export type ConnectorProof = z.infer<typeof connectorProofPlain>;
 
 // ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
 

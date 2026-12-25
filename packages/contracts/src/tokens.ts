@@ -11,6 +11,7 @@ export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
 
 // ミッションの証明の寿命（ミリ秒）
 export const MISSION_TOKEN_LIFETIME_MS = 3_600_000; // 1 時間
+export const CONNECTOR_PROOF_LIFETIME_MS = 3_600_000; // 1 時間
 
 const SECRET_PART = "[A-Za-z0-9_-]{43}";
 
