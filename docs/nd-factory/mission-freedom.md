@@ -113,7 +113,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 
 | # | 外すもの | 今の場所 | 外し方と直すテスト |
 | --- | --- | --- | --- |
-| 15 | 取得と push を別のコンテナが行い、AI は commit しかできない | `session.sh` の `consult-fetch`・`consult-import`・`consult-export`・`consult-push`・`mission-push`・`consult-pushed`、nd の `refreshUpstream`・`push`、API の `missionPushWrites` | `clone` と AI の push に替えて消す。nd: `consultation-git` は消し、`mission-git` は直の push のテストへ書き直す |
+| 15 | 取得と push を別のコンテナが行い、AI は commit しかできない | `session.sh` の `consult-fetch`・`consult-import`・`consult-export`・`consult-push`・`mission-push`・`consult-pushed`、nd の `refreshUpstream`・`push`、API の `missionPushWrites` | `clone` と AI の push に替えて消す。nd: `consultation-git` は書く前の差分のテストだけを残し、`mission-git` は直の push のテストへ書き直す |
 | 16 | 書く前の差分と、人が読んだコミットだけを書く決まり | `consultation-diffs.ts`（API・nd）・`consult-diff`・`consultations.push` | 消す。api: `consultations`、nd: `consultation-diffs`。差分は、開発のセッションと同じ差分の欄で読める |
 | 17 | 人が読んだ文だけを Issue にする「既存のプロジェクトへ伝える」 | `handovers.ts`・`handover-check.ts`・`consult-issue`・`consultations.hand` | 消す。AI が `gh` で直に作る。api: `handovers`、nd: `consultation-issue`、pkg: `core/handover-check` は消す |
 | 18 | 選んだプロジェクトの写しだけを読む | `consultation-materials.ts`・`consult-material`・`consult-materials`・`consult-notes` | 消す。どのリポジトリも直に読める。nd: `consultation-materials` は消す |

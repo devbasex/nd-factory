@@ -77,6 +77,22 @@ describe("PC のシステムメッセージ", () => {
     expect(calls.map(({ name }) => name)).toEqual(["machine_runtime.update"]);
   });
 
+  it("「更新する」の結果を待つ間は、フォーカスを外さずに押せなくし、続けて押しても 1 回だけ送る", async () => {
+    Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
+    const { host, calls } = open(machineOf(updateOf("failed", "fetch_failed", "0.5.0")));
+    const button = buttonNamed(host, "更新する")!;
+    act(() => button.focus());
+    click(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    // disabled にすると、ブラウザーがフォーカスを外す
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    click(button);
+    await settle();
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
+    expect(calls.map(({ name }) => name)).toEqual(["machine_runtime.update"]);
+  });
+
   it("終わって 10 分を過ぎた更新と、急がない更新は出さない", () => {
     const old = updateOf("succeeded").runtime_update;
     const at = new Date(NOW - 10 * 60_000).toISOString();

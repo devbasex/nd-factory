@@ -106,7 +106,7 @@ textarea {
   background: var(--color-danger-bg);
   color: var(--color-danger-text);
 }
-.nd-button:disabled {
+.nd-button:is(:disabled, [aria-disabled="true"]) {
   background: var(--color-tone-neutral-bg);
   color: var(--color-muted);
 }

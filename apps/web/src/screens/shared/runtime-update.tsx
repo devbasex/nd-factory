@@ -113,7 +113,7 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
   return (
     <>
       <ActionNotes action={action} online={online} />
-      <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => action.run("machine_runtime.update", {}, { ids: { machine_id: machine.machine_id } }, "local.runtimeUpdate.requested")}>
+      <Button variant="primary" needsConnection={!online} busy={action.busy} onClick={() => action.run("machine_runtime.update", {}, { ids: { machine_id: machine.machine_id } }, "local.runtimeUpdate.requested")}>
         {t("local.runtimeUpdate.action")}
       </Button>
       <AskDialog action={action} />
