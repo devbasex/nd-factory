@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // ルートマップの 17 本のルートと戻り先
 
@@ -56,8 +57,11 @@ test("本番の mode でも、サインインを挟んで 17 本の path がそ�
   for (const route of ROUTES.filter((r) => r.id !== "R1")) {
     const shown = ROUTES.find((r) => r.id === shownAs(route.id, page))!;
     await page.goto(concrete(route.path));
+    // 640 px 以上では、文書を指さない R22 はサイドバーに一覧を出し、前の R17 で開いた会話をページに残す（docs/nd-factory/detail/side-documents.md）
+    const listed = route.id === "R22" && paneled(page.viewportSize()!);
     // パネルの配置では、開いたままの承認待ちの詳細の見出しも並ぶ
-    await expect(page.getByRole("heading", { level: 1, name: TITLES[shown.id]!, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: TITLES[listed ? "R17" : shown.id]!, exact: true })).toBeVisible();
+    if (listed) await expect(page.getByRole("navigation", { name: "文書の一覧", exact: true })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(concrete(shown.path));
   }
 });
