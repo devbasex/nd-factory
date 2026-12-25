@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
+import { CurrentTalkContext } from "../src/screens/documents/attach-target.ts";
 import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）
@@ -55,7 +57,19 @@ function Frame({ client }: { client: RouteClient<"R22"> }) {
   );
 }
 
-async function open(query: string, over: Record<string, (item: Row) => unknown> = {}, flags: ReadonlyMap<string, boolean> = new Map()) {
+// 今見ている会話と、そのセッション
+const TALK = { machine_id: "mch_1", container_id: `ses_${uuid(21)}`, session_id: "organizer-1" };
+type Talk = { project_id?: string; state?: string; role?: string; kind?: string };
+const feedOf = ({ project_id = PROJECT_ID, state = "running", role = "organizer", kind = "ready" }: Talk): SessionFeed =>
+  ({
+    ...NO_FEED,
+    kind,
+    machines: [{ machine_id: TALK.machine_id, places: [] }],
+    rows: [{ row: { ...TALK, role, name: "S4 acme/web", agent_id: null, state: null, status: null, place: { name: "dev-0" } }, earlier: [], isCurrent: true }],
+    containers: [{ machine_id: TALK.machine_id, session_id: TALK.container_id, project_id, state, name: "S4 acme/web", short_id: 4, repository: "acme/web" }],
+  }) as unknown as SessionFeed;
+
+async function open(query: string, over: Record<string, (item: Row) => unknown> = {}, flags: ReadonlyMap<string, boolean> = new Map(), talk: Talk | null = {}) {
   vi.stubGlobal("scrollTo", () => {});
   const calls: { name: string; item: Row }[] = [];
   const handlers: Record<string, (item: Row) => unknown> = {
@@ -72,7 +86,12 @@ async function open(query: string, over: Record<string, (item: Row) => unknown> 
       return { kind: "response", status: 200, result: { ok: true, results: [handlers[name]!(items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R22">;
-  const { host } = render(<FeatureFlagsContext value={flags}><Frame client={client} /></FeatureFlagsContext>, {}, docs(query));
+  const { host } = render(
+    <FeatureFlagsContext value={flags}>
+      <SessionFeedContext value={talk === null ? NO_FEED : feedOf(talk)}>
+        <CurrentTalkContext value={talk === null ? null : TALK}><Frame client={client} /></CurrentTalkContext>
+      </SessionFeedContext>
+    </FeatureFlagsContext>, {}, docs(query));
   await settle();
   const version = () => [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === PAST));
   return { host, calls, side: host.querySelector("aside")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
@@ -150,6 +169,19 @@ describe("共有文書のページ", () => {
     expect(sandbox()).toBe(reading);
     expect(host.querySelector(".nd-docs-pick")).toBeNull();
     expect(document.activeElement).toBe(button(host, "要素を選ぶ"));
+  });
+
+  it.each<[string, Talk | null, string]>([
+    ["会話を開いていない", null, "添える会話がありません"],
+    ["違うプロジェクトの会話", { project_id: `prj_${uuid(9)}` }, "添える会話がありません"],
+    ["読むだけの会話", { role: "conductor" }, "添える会話がありません"],
+    ["停止中のセッション", { state: "stopped" }, "停止中です"],
+  ])("%sなら、選び始めずに理由を出す", async (_name, talk, reason) => {
+    const { host } = await open(`doc=${REPORT}`, {}, new Map([["element_pick", true]]), talk);
+    expect(host.textContent).not.toContain(reason);
+    click(button(host, "要素を選ぶ"));
+    expect(host.querySelector('.nd-docs [role="alert"]')?.textContent).toContain(reason);
+    expect(host.querySelector(".nd-docs-pick")).toBeNull();
   });
 
   it("前の版では「要素を選ぶ」を出さない", async () => {

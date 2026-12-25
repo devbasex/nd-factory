@@ -7,6 +7,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
 import type { ScreenReadView } from "../shared/read.ts";
+import type { PickSource } from "./attach-target.ts";
 import { useDocumentLocation } from "./document-url.ts";
 import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX, type OpenDocument } from "./links.ts";
@@ -81,10 +82,10 @@ export function ViewSwitch({ source, onChange }: { source: boolean; onChange: (s
 
 export type DocumentTo = (path: string, hash?: string, view?: "source") => string;
 
-type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean; pickable?: boolean };
+type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean; pickSource?: PickSource | null };
 
-/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか。pickable は、その HTML の要素を選べる版か */
-export function DocumentView({ text, format, title, source, open, documentTo, runnable = false, pickable = false }: ViewProps) {
+/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか。pickSource は、その HTML の要素を選べる版なら、その文書 */
+export function DocumentView({ text, format, title, source, open, documentTo, runnable = false, pickSource = null }: ViewProps) {
   const { t } = useI18n();
   const location = useDocumentLocation();
   const { path } = open;
@@ -115,7 +116,7 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />
         ) : format === "html" && !source ? (
-          runnable ? <RunnableHtmlFrame key={frameKey} {...frame} pickable={pickable} /> : <HtmlFrame key={frameKey} {...frame} />
+          runnable ? <RunnableHtmlFrame key={frameKey} {...frame} source={pickSource} /> : <HtmlFrame key={frameKey} {...frame} />
         ) : (
           <p className="nd-plain">{text}</p>
         )}

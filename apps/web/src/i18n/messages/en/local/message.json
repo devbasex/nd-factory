@@ -38,6 +38,11 @@
       "placeholderToQueued": "Send to {{name}} (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
+      "element": {
+        "list": "Added elements",
+        "remove": "Remove {{name}}",
+        "tooLong": "The message is too long with the added elements. Remove an element or shorten the message"
+      },
       "image": {
         "attach": "Attach images",
         "list": "Attached images",

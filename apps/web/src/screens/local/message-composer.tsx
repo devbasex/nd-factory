@@ -12,6 +12,8 @@ import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { SessionTabContext } from "../frame/session-tab.ts";
 import { checkFields } from "../shared/form.ts";
+import { AttachedElements } from "./attached-elements-view.tsx";
+import { type AttachedElement, type ElementStore, messageWith, NO_ELEMENTS } from "./attached-elements.ts";
 import { caretLine } from "./caret-line.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { DockLine } from "./dock-line.tsx";
@@ -40,8 +42,8 @@ const stateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
 const shortStateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
   input.state === "failed" ? ({ tone: "failed", labelKey: input.failure === "not_delivered" ? "local.message.failedShort" : "local.message.unconfirmedShort" } as const) : STATES[input.state];
 
-/** 書きかけの文を消さずに、その後ろへ足す */
-const appendTo = (draft: string, text: string): string => (draft.trim() === "" ? text : `${draft}\n${text}`);
+/** 書きかけの文を消さずに、その後ろへ足す。足す文が空なら変えない */
+const appendTo = (draft: string, text: string): string => (text === "" ? draft : draft.trim() === "" ? text : `${draft}\n${text}`);
 
 // 外から入れる下書き。変わるたびに欄へ入れて、欄へ移る。送らない。
 // append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始のページ（#627）で、欄の文と入れ替える
@@ -50,10 +52,11 @@ export type ComposerPreset = { text: string; count: number; mode: "append" | "re
 /** 空の案内を出しておく時間（ミリ秒） */
 const REQUIRED_SHOWN_MS = 4_000;
 
-// 空でない 1 つの文が外れるのは、長さの上限だけ
-function problemOf(text: string, images: number): "local.message.required" | "local.message.tooLong" | null {
-  if (text.trim() === "") return images > 0 ? null : "local.message.required";
-  return checkFields("local_inputs.create", { question_id: null, answers: [text] }).ok ? null : "local.message.tooLong";
+// 空でない 1 つの文が外れるのは、長さの上限だけ。要素は、どう直すかの文が無いと AI に伝わらないので、画像と違って文を求める
+function problemOf(text: string, images: number, elements: readonly AttachedElement[]): "local.message.required" | "local.message.tooLong" | "local.message.element.tooLong" | null {
+  if (text.trim() === "") return images > 0 && elements.length === 0 ? null : "local.message.required";
+  if (checkFields("local_inputs.create", { question_id: null, answers: [messageWith(text, elements)] }).ok) return null;
+  return elements.length === 0 ? "local.message.tooLong" : "local.message.element.tooLong";
 }
 
 export type MessageComposerProps = {
@@ -106,6 +109,8 @@ export type MessageComposerProps = {
   activity?: ReactNode;
   // この会話の書きかけの置き場。欄が外れても、戻ったときに同じ文を出す（#1040）
   kept?: KeptDrafts;
+  // 共有文書で選んで添えた要素（docs/nd-factory/element-pick.md）
+  attached?: ElementStore;
   /** 音声入力の認識を作る。ブラウザーが対応しなければ null。e2e とテストは作り物に替える */
   recognizer?: RecognizerMaker;
   // この会話で使える命令（欄の先頭の / で出す候補）。一覧を受け取れない版の nd ランタイムの会話は null で、候補を出さない
@@ -120,7 +125,7 @@ const isFromSession = (input: LocalInput): boolean => input.origin === "session_
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, sending = null, withdraw, cancelHanded = null, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, sending = null, withdraw, cancelHanded = null, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, attached = NO_ELEMENTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -131,9 +136,10 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const picker = useRef<HTMLInputElement>(null);
   const attachments = useAttachments(takesImages);
   const { images } = attachments;
+  const { elements } = attached;
   // 画像は端末に残さないので、添えている間は読み直しで捨てない
   useUnsaved(images.length > 0);
-  const empty = text.trim() === "" && images.length === 0;
+  const empty = text.trim() === "" && (images.length === 0 || elements.length > 0);
   useVisibleHeight();
   // 話した文字は欄に入れるだけで、送るのは人である（voice-input.md の「送り方」）
   const voice = useVoice({ make: recognizer, text, setText, box, online });
@@ -168,8 +174,12 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   }, [error]);
   // 文が変わったら案内を消す。「長すぎる」は、上限に収まるまで残す
   useEffect(() => {
-    setError((last) => (last === "local.message.tooLong" && problemOf(text, 0) === last ? last : null));
-  }, [text, images]);
+    setError((last) => {
+      if (last === null || last === "local.message.required") return null;
+      const left = problemOf(text, 0, elements);
+      return left === "local.message.required" ? null : left;
+    });
+  }, [text, images, elements]);
   // 取り消しを頼んでから、送信か取り下げが終わるまで
   const [withdrawing, setWithdrawing] = useState(false);
   useEffect(() => {
@@ -187,14 +197,18 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     // 録音中の Enter では送らない
     if (!online || busy || attachments.checking || voice.recording) return;
     voice.clear();
-    const invalid = problemOf(text, images.length);
+    const invalid = problemOf(text, images.length, elements);
     setError(invalid);
     if (invalid !== null) return;
     // 押した時点で欄を空にする。履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
     setText(draftOf(recall));
     setRecall(null);
     attachments.clear();
-    send(text, images, () => putBack(text, images));
+    attached.put(() => []);
+    send(messageWith(text, elements), images, () => {
+      putBack(text, images);
+      attached.put((last) => [...elements, ...last]);
+    });
   };
   // 文も一緒に写したとき（表計算のセルなど）は、文の貼り付けとして扱う
   const onPaste = (event: ClipboardEvent) => {
@@ -398,7 +412,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const line = alert ?? own() ?? (last === undefined ? activity : sentLine(last));
   const escHint = takesEsc && !touch;
   // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
-  const described = [...(error === "local.message.tooLong" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
+  const described = [...(error !== null && error !== "local.message.required" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
   return (
     <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} onDragOver={stopped ? undefined : onDragOver} onDrop={stopped ? undefined : onDrop} noValidate>
       {line}
@@ -445,6 +459,14 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
       ) : (
         <>
           <AttachedImages attachments={attachments} />
+          <AttachedElements
+            elements={elements}
+            remove={(index) => {
+              attached.put((last) => last.filter((_, i) => i !== index));
+              // 押したボタンが消えるので、フォーカスを欄へ移す
+              box.current?.focus({ preventScroll: true });
+            }}
+          />
           <div className="nd-composer-box">
             {menu.list}
             {takesImages ? (

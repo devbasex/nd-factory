@@ -103,7 +103,7 @@ export function AppFrame(props: AppFrameProps) {
   // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
   const [detailTitles, setDetailTitles] = useState<Readonly<Partial<Record<DetailTabId, string | null>>>>({});
   const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailTabId, boolean>>>>({});
-  const bodies = { ...chatBodies(sessions, banner, dockPanels, detailTitles), ...documentBodies(documents, banner) };
+  const bodies = { ...chatBodies(sessions, banner, dockPanels, detailTitles), ...documentBodies(documents, banner, talk) };
   // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
   const listPlace = sideListPlace(panels.places);

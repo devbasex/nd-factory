@@ -295,7 +295,7 @@ const readOf = ({ search }: { search: string }) => {
 };
 
 /** 1 つの文書。640 px 未満の R22 と、文書のパネルの文書のタブが使う */
-export function DocumentsScreen({ client, io, params }: ScreenProps) {
+export function DocumentsScreen({ client, io, frame, self, params }: ScreenProps) {
   const { t } = useI18n();
   const projectId = params["projectId"] ?? "";
   const location = useDocumentLocation();
@@ -305,7 +305,7 @@ export function DocumentsScreen({ client, io, params }: ScreenProps) {
   list.current = documentUrlOf(urlTextOf(location))?.list ?? list.current;
   const choice = choiceOf(list.current);
   const reading = { client, io, projectId };
-  if (shared) return <SharedDocuments {...reading} id={id} repositorySection={<OwnRepositorySection {...reading} choice={choice} />} />;
+  if (shared) return <SharedDocuments {...reading} self={self} deviceOpening={frame.deviceOpening === true} id={id} repositorySection={<OwnRepositorySection {...reading} choice={choice} />} />;
   return (
     <>
       <TopBar title={t("routes.documents.title")} />

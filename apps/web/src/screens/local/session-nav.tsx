@@ -296,6 +296,10 @@ export const nameOf = (session: ListedSession, options: FormatOpts): string => (
 type SessionPlace = { machine_id: string; container_id: string; session_id: string };
 
 /** 会話（R17 の 3 つの値）の、一覧と同じ名前。中継で切り替わる前の会話も、今の会話の名前にする。一覧に無ければ null */
+/** 会話の URL へ移るときに履歴の値に付ける印。会話の入力欄へフォーカスを移す */
+export const TO_COMPOSER = { toComposer: true } as const;
+export const goesToComposer = (state: unknown): boolean => (state as Partial<typeof TO_COMPOSER> | null)?.toComposer === true;
+
 export function sessionNameOf(rows: readonly ListedSession[], ids: SessionPlace, options: FormatOpts): string | null {
   const same = (one: SessionPlace) => one.machine_id === ids.machine_id && one.container_id === ids.container_id && one.session_id === ids.session_id;
   const listed = rows.find(({ row, earlier }) => same(row) || earlier.some(same));

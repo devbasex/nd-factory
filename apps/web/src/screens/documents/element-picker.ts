@@ -110,6 +110,9 @@ const KEYS: Readonly<Record<string, () => void>> = {
   ArrowDown: () => go(now ?? document.body, "firstElementChild"),
   ArrowRight: () => go(now, "nextElementSibling"),
   ArrowLeft: () => go(now, "previousElementSibling"),
+  Enter: () => {
+    if (now !== null) send({ nd: "element-pick", kind: "done" });
+  },
   Escape: () => send({ nd: "element-pick", kind: "cancel" }),
 };
 

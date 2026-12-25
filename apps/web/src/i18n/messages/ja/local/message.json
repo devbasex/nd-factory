@@ -38,6 +38,11 @@
       "placeholderToQueued": "{{name}} へ送る（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
+      "element": {
+        "list": "添えた要素",
+        "remove": "{{name}} を削除",
+        "tooLong": "添えた要素と合わせて長すぎます。要素を削除するか、メッセージを短くしてください"
+      },
       "image": {
         "attach": "画像を添える",
         "list": "添えた画像",
