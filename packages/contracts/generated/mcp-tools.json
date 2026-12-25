@@ -19911,7 +19911,6 @@
                       "maxLength": 200
                     },
                     "origins": {
-                      "minItems": 1,
                       "maxItems": 100,
                       "type": "array",
                       "items": {

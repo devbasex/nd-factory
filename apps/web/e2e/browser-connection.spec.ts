@@ -241,6 +241,8 @@ test.describe("拡張機能を入れた Chromium", () => {
     await tab.getByRole("button").click();
     await expect(tab.getByRole("button")).toHaveText("clicked");
     expect((await tab.screenshot({ type: "jpeg" })).subarray(0, 2).toString("hex")).toBe("ffd8");
+    await tab.context().addCookies([{ name: "from-container", value: "1", url: other.origin }]);
+    expect(await tab.context().cookies(other.origin)).toMatchObject([{ name: "from-container", value: "1" }]);
     await expect(bar(page)).toContainText("タブ 1");
     await sound(page, "browser-bar");
 

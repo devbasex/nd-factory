@@ -638,9 +638,9 @@ export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 export const SESSION_EDITORS_MAX = 16;
 // ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----
 
-// セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジンだけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
+// セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジン（無ければ空）だけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
 // つないだ後にオリジンを足すときも、同じ操作で足す分だけを頼む
-export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins.min(1) });
+export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins });
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
 // セッションの、直前の接続が切れた理由と時刻（machine.browser_connections.get）。切れた接続が無ければ null。waiting は、本人の許可を待っている頼みがあること。

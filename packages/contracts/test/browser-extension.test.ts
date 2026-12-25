@@ -57,6 +57,12 @@ describe("ページと拡張機能のやり取り", () => {
     for (const url of ["about:blank", "https://staging.example.com/a"]) expect(accepts(browserRequest, { op: "open", url })).toBe(true);
   });
 
+  it("命令は、`<領域>.<命令>` の形なら名前を問わず受ける", () => {
+    const command = (method: string) => ({ op: "command", tab: 1, session: null, method, params: {} });
+    for (const method of ["Page.navigate", "Storage.getCookies", "Fetch.enable", "WebAuthn.addVirtualAuthenticator"]) expect(accepts(browserRequest, command(method))).toBe(true);
+    for (const method of ["", "Page", "Page.navigate.x", "Page.navigate "]) expect(accepts(browserRequest, command(method))).toBe(false);
+  });
+
   it("署名する文は、オリジン・接続・1 回だけの値のどれが違っても変わる", () => {
     const challenge = "c".repeat(43);
     const other = "d".repeat(43);
@@ -74,9 +80,9 @@ describe("nd ランタイムとの間の形", () => {
   const create = { session_id, generation: 1, purpose: "表示の崩れを見る", origins };
   const instruction = { session_id, connection_id, relay_url: "wss://relay.example.com/ws", ticket: "t".repeat(43) };
 
-  it("接続の頼みは、目的とオリジンを 1 つ以上持ち、ほかの項目を断る", () => {
-    expect(accepts(browserConnectionsCreateRequest, create)).toBe(true);
-    for (const over of [{ origins: [] }, { purpose: " " }, { developer_mode: true }]) expect(accepts(browserConnectionsCreateRequest, { ...create, ...over })).toBe(false);
+  it("接続の頼みは、目的を持ち、オリジンは空でもよく、ほかの項目を断る", () => {
+    for (const asked of [origins, []]) expect(accepts(browserConnectionsCreateRequest, { ...create, origins: asked })).toBe(true);
+    for (const over of [{ purpose: " " }, { developer_mode: true }]) expect(accepts(browserConnectionsCreateRequest, { ...create, ...over })).toBe(false);
   });
 
   it("接続の指示は、暗号化した WebSocket の URL だけを受ける", () => {

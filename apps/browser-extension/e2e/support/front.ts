@@ -65,6 +65,12 @@ export class Front {
     return reply.tab;
   }
   command = (tab: number, method: string, params: object = {}, session: string | null = null) => this.ask({ op: "command", tab, session, method, params });
+  /** 命令 1 つを送り、Chrome の答えの中身を返す。断られたら投げる */
+  async result<T>(tab: number, method: string, params: object = {}): Promise<T> {
+    const reply = await this.command(tab, method, params);
+    if (!("result" in reply)) throw new Error(JSON.stringify(reply));
+    return reply.result as T;
+  }
   /** タブの中で式を評価し、値を返す。タブが操作の外なら undefined */
   async run(tab: number, expression: string, session: string | null = null): Promise<unknown> {
     const reply = await this.command(tab, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, session);

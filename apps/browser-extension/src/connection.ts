@@ -1,6 +1,6 @@
 import { type BrowserEvent, type BrowserReply, type BrowserRequest, type ConnectionAnswer, type ConnectionRequest } from "@nd-factory/contracts/browser-extension";
 import { showOperating } from "./badge.ts";
-import { canOpen, holdsLocked, isLocked, type Look, LOOK, rulesOf } from "./guard.ts";
+import { canOpen, GUARD_REMOVERS, holdsLocked, isLocked, type Look, LOOK, opensRefused, rulesOf } from "./guard.ts";
 import { addedOrigins } from "./origin.ts";
 import { allow, isAllowed } from "./ranges.ts";
 import { askScope } from "./scope-window.ts";
@@ -272,7 +272,7 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   }
   const { session, method, params } = request;
   if (!isKnown(tab, session)) return refusal("tab");
-  if (method === "Page.navigate" && !canOpen(params["url"], lockedOf(connection))) return refusal("origin");
+  if (opensRefused(method, params, lockedOf(connection))) return refusal("origin");
   if (method === "Target.setAutoAttach") {
     watchChildren(connection, request.tab, tab, session, params);
     return { ok: true, result: {} };
@@ -280,6 +280,8 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   const [domain = "", action] = method.split(".");
   // 有効にした直後の知らせは、答えより先に来る
   if (action === "enable") tab.enabled.set(session, new Set(tab.enabled.get(session)).add(domain));
+  if (action === "disable") tab.enabled.get(session)?.delete(domain);
+  if (GUARD_REMOVERS.has(method)) return { ok: true, result: {} };
   const result = await cdp(request.tab, session, method, params);
   // 待つ間に操作の外に出たタブの中身は渡さない
   return tabs.get(request.tab) === tab ? { ok: true, result } : refusal("tab");

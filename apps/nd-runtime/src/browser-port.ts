@@ -86,7 +86,7 @@ export async function browserPortCommand(connectionId: string, input: Readable, 
     });
   };
   const ask: BrowserAsk = (request) => {
-    // 一覧に無い命令は、中継へ出さずにここで断る。拡張機能も同じ一覧で断る
+    // 形の違う頼みは、中継へ出さずにここで断る
     const checked = browserRequest.safeParse(request);
     return checked.success ? send(checked.data) : Promise.resolve({ ok: false, error: "invalid" });
   };

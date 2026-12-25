@@ -367,6 +367,14 @@ describe("AI の頼み", () => {
     expect(at.store.rows.size).toBe(0);
   });
 
+  it("オリジンを挙げない頼みでもつなげ、後の頼みで足せる", async () => {
+    const at = await setup();
+    const connection_id = await at.linked(await at.asked([]));
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", origins: [] });
+    expect(await at.asked([ORIGIN])).toBe(connection_id);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", origins: [ORIGIN] });
+  });
+
   it("つないだ後の頼みは同じ接続に足し、切れた後の頼みは新しい接続になる", async () => {
     const at = await setup();
     const connection_id = await at.linked();
@@ -655,6 +663,12 @@ describe("エンドポイント machine", () => {
     };
     return { e, lines, post };
   };
+
+  it("オリジンの無い頼みも受け、操作の記録を残す", async () => {
+    const { e, post } = await environment();
+    expect(await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [] })).toMatchObject({ status: 200 });
+    expect(e.table.rows("audit").filter((row) => row["operation"] === "machine.browser_connections.create")).toMatchObject([{ browser: { event: "requested", origins: [], reason: null } }]);
+  });
 
   it("頼みを受けて接続の ID を返し、操作の記録にはオリジンだけを、ログにはどちらも残さない", async () => {
     const { e, lines, post } = await environment();
