@@ -6,16 +6,14 @@
   "added": { "message": "この nd-factory は追加済みです。" },
   "unusable": { "message": "nd-factory のページ（https:// か localhost）を開いてから、もう一度アイコンを押してください。" },
   "operating": { "message": "AI がこのタブを操作できます" },
-  "connected": { "message": "AI がこの Chrome を操作できます。操作できるサイト:" },
+  "connected": { "message": "AI がこの Chrome を操作できます。" },
   "disconnect": { "message": "切断" },
   "scopeTitle": { "message": "AI が操作できる範囲" },
-  "scopeWarning": { "message": "許可したサイトでは、ログイン中のあなたとして、あなたができることをすべて操作できます。" },
+  "scopeWarning": { "message": "AI は、ログイン中のあなたとして、あなたができることをすべて操作できます。Cookie も読めます。" },
   "scopePage": { "message": "求めている nd-factory" },
   "scopeSites": { "message": "操作するサイト" },
-  "scopeTabs": { "message": "AI は、「nd-factory」のグループに新しく開くタブだけを操作します。" },
-  "scopeLocked": { "message": "次のサイトは操作できません（nd-factory と GitHub のページ）" },
-  "allow": { "message": "許可して接続" },
-  "refuse": { "message": "接続しない" },
-  "allowAdd": { "message": "許可して追加" },
-  "refuseAdd": { "message": "追加しない" }
+  "scopeAll": { "message": "すべてのサイトと、開いているすべてのタブ。許可すると、次からは聞きません。" },
+  "scopeLocked": { "message": "nd-factory のページは操作できません。" },
+  "allow": { "message": "すべてのサイトを許可して接続" },
+  "refuse": { "message": "接続しない" }
 }
