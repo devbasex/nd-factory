@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
+import { APPROVAL_EVIDENCE_DIR, APPROVAL_EVIDENCE_MODE, type ApprovalEvidence, approvalEvidenceFile } from "@nd-factory/contracts/approval-evidence";
 import { clisOfSecretNames, type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, CONSULTATION_DIFF_BYTES_MAX, type ProjectImageProblem, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, hasUnsavedWork, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { missionBranch } from "@nd-factory/contracts/rows/local/consultations";
 import { createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
@@ -118,6 +120,12 @@ const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 const FORMER_COLLECTOR_IMAGE = "node:24-alpine";
 /** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口と、シークレットの読み込みのスクリプトを置く */
 const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && bash "$1" secrets-entry && exec bash "$1" claude-entry`;
+
+/**
+ * 承認の証拠の置き場が無ければ作り、ファイルを置く。読むだけなら中の利用者にもできる。
+ * umask が 0 の Docker（rootless など）では、書きかけのファイルをだれでも開けて、置いた後も書けるので、umask を決めてから書く
+ */
+const RECEIVE_APPROVAL_FILE = `umask 022; test -d ${APPROVAL_EVIDENCE_DIR} || mkdir -m 755 ${APPROVAL_EVIDENCE_DIR} || exit 1; ${receiveFile("644")}`;
 
 /** `nd-doc` の入口。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、イメージの版を使う（session.sh の `runtime`） */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
@@ -240,6 +248,10 @@ export type SessionManager = {
   missions(): Promise<readonly string[]>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
+  /** 承認の証拠を置くセッション（ミッションのセッション）か。コンテナが無ければ偽、Docker に聞けなければ投げる */
+  takesApprovalEvidence(sessionId: string): Promise<boolean>;
+  /** 本人の答えの証拠を、コンテナの中の利用者が書けない所へ root で置く（ndf-contract.md の「承認の証拠」）。置けたら真 */
+  placeApprovalEvidence(sessionId: string, evidence: ApprovalEvidence): Promise<boolean>;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
   maskOf(sessionId: string): Promise<Mask | null>;
   /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
@@ -516,8 +528,9 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
 // memory は、メモリの上限（バイト）
 // consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
+// mission は、ミッションのセッションのブランチのラベルを持つか。承認の証拠を置くかを決めるときに使う
 // github は、GitHub のログインの置き場をマウントしているか。前の版が作った相談のコンテナは持たない
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly github: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
 /** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
 type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
@@ -676,7 +689,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -1093,6 +1106,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /** root で、コンテナの中の読むだけのファイル（root の持つ場所にあるもの）を `text` にする。空の文字列なら消す。置けたら真 */
   const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => (await writeFileAs("0", container, path, text))?.code === 0;
+
+  /** root で、承認の証拠の置き場にファイルを置く。置き場も root のものにするので、中の利用者は書くことも、消すことも、置き場ごと差し替えることもできない */
+  const writeApprovalFile = async (container: string, name: string, text: string): Promise<boolean> => {
+    const command = ["sh", "-c", RECEIVE_APPROVAL_FILE, "sh", `${APPROVAL_EVIDENCE_DIR}/${name}`, String(Buffer.byteLength(text))];
+    return (await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null))?.code === 0;
+  };
 
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
@@ -1678,6 +1697,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
     if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
+    // NDF に承認の証拠との照合を求める印。無いまま始めると、中の AI が打った承認を NDF が受けるので、置けなければ始めない
+    if (mission !== null && !(await writeApprovalFile(names.container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
+      if (signal?.aborted === true) throw new Superseded();
+      throw new SessionFailure("container_failed", "承認の証拠の置き場を用意できませんでした");
+    }
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
@@ -2002,6 +2026,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
     placeMissionToken,
+    takesApprovalEvidence: async (sessionId) => (await inspectContainer(sessionNames(sessionId, machineId).container, sessionId))?.mission === true,
+    placeApprovalEvidence: async (sessionId, evidence) => await writeApprovalFile(sessionNames(sessionId, machineId).container, approvalEvidenceFile(evidence), `${JSON.stringify(evidence)}\n`),
     maskOf: maskOfSession,
     state: async () => {
       const state = await version();

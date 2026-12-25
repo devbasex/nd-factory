@@ -446,6 +446,8 @@ describe("セッションの承認", () => {
     const told = await w.answers();
     expect(told).toEqual([{ kind: "approval", answer_id: expect.any(String) as string, container_id: SES, repository: "acme/web", issue: 12, digest: DIGEST, word: "request_changes", reason: "直して" }]);
     expect(await w.answers()).toEqual(told);
+    // 答えた時刻は、読める nd ランタイムにだけ付ける。前の版は、知らない項目で応答の全体を読めない（#2418）
+    expect(await w.answers(true)).toEqual([{ ...told[0], answered_at: expect.stringMatching(/^20.*Z$/) as string }]);
     await w.waits([place([])]);
     expect(await detail(w, id)).toMatchObject({ state: "answered", delivery: "delivered", answer: { word: "request_changes", answered_by_name: "acme-dev" } });
     expect(await w.answers()).toEqual([]);
@@ -843,6 +845,10 @@ describe("エンドポイント machine の承認資料の経路", () => {
     e.table.seed("users", { ...e.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), display_name: "変えた後の名前" });
     const sent = await send(e, { path: "/v1/machine/approval_answers/list", body: {}, token, nonce });
     expect([sent.statusCode, bodyOf(sent)["answers"]]).toEqual([200, [expect.objectContaining({ kind: "ask", answer_id, question_id: QUESTION, option: "足す", by: "acme-owner" })]]);
+    expect((bodyOf(sent)["answers"] as object[])[0]).not.toHaveProperty("answered_at");
+    // 使える機能 approval_evidence を知らせる nd ランタイムには、答えた時刻を付ける（#2418）
+    const timed = await send(e, { path: "/v1/machine/approval_answers/list", body: {}, token, nonce: serverNonceOf(sent), features: "approval_evidence", version: "2026.1225.1200" });
+    expect(bodyOf(timed)["answers"]).toEqual([expect.objectContaining({ answer_id, answered_at: "2026-12-11T03:00:00.000Z" })]);
   });
 });
 
