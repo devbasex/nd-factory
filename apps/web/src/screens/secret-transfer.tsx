@@ -9,7 +9,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { ProjectChoices } from "./secrets.tsx";
+import { ProjectChoices } from "./secret-parts.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
