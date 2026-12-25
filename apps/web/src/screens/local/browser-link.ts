@@ -2,7 +2,7 @@ import type { BrowserRequest, ConnectionAnswer } from "@nd-factory/contracts/bro
 import type { BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
 import { BROWSER_EVENT_CHANNEL, BROWSER_IN_USE_MS, BROWSER_RESUME_MS, isBrowserOperation } from "@nd-factory/core/browser-relay";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { holdLock, holdSwitch, READING_LOCK } from "../../ui/draft.ts";
@@ -15,6 +15,7 @@ import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker
 // 中継の端の Worker と拡張機能の間で頼みと答えを運び、操作してよいかは決めない。ほかの会話へ移っても続け、ページを閉じるか読み直すと切れる。
 // 中継だけが途切れたら、拡張機能の接続を保ったまま、新しいチケットでつなぎ直す。
 // 1 回許した Chrome では、AI の頼みと途切れた接続に、本人が押すのを待たずにつなぐ（connectAutomatically）。
+// 本人の「切断」は、API に届くまで端末に控えて送り直す（sendStops）。
 // 命令・URL・ページの中身・チケット・署名は、ログにも端末にも残さない
 
 /** 接続を持てるページのルート。会話（R17）と、接続専用のページ（R29） */
@@ -57,6 +58,13 @@ export const STOPPED_REASONS: ReadonlySet<BrowserEndReason | null> = new Set(["r
 /** 途切れただけの切れ方。つないでいた Chrome が、押さずにつなぎ直せる */
 export const RESUMABLE_REASONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "unreachable"]);
 
+/** 送り終えていない「切断」を置く、端末の localStorage のキー。ID と理由だけで秘密を含まないので平文で置き、サインアウトでも消さない */
+const STOPS_KEY = "nd-browser-stops";
+/** 控える数。古いものから捨てる */
+const STOPS_KEPT = 20;
+/** 「切断」を送る間と、本人が押してつなぐ間に持つロック。遅れて届いた「切断」で、つなぎ直した接続を切らない */
+const STOP_LOCK = "nd-browser-stop";
+
 /** つなぐ先の接続 */
 export type ConnectionPlace = Pick<BrowserConnection, "machine_id" | "session_id" | "connection_id">;
 type EndReason = Extract<BrowserEndReason, Disconnected | "lost">;
@@ -88,6 +96,91 @@ export const useBrowserLink = (): BrowserLink | null => useSyncExternalStore(sub
 
 /** このページで最後に切れた接続。無ければ null */
 export const useLastEnd = (): BrowserEnd | null => useSyncExternalStore(subscribe, () => lastEnd);
+
+// ---- 送り終えていない「切断」 ----
+
+/** 本人が終わらせたのに、API に届いたと分かっていない接続。local_browser_id は、つないでいた Chrome */
+export type BrowserStop = ConnectionPlace & { readonly reason: Disconnected; readonly local_browser_id: string };
+
+/** 端末に保存できないときの、ページを開いている間の控え */
+let unsaved: string | null = null;
+function stopsText(): string {
+  try {
+    return unsaved ?? window.localStorage.getItem(STOPS_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+}
+const isStop = (value: unknown): value is BrowserStop => {
+  const stop = value as Partial<Record<keyof BrowserStop, unknown>> | null;
+  return typeof stop?.machine_id === "string" && typeof stop.session_id === "string" && typeof stop.connection_id === "string" && typeof stop.local_browser_id === "string" && STOPPED_REASONS.has(stop.reason as BrowserEndReason);
+};
+function stopsIn(text: string): readonly BrowserStop[] {
+  try {
+    const kept: unknown = JSON.parse(text);
+    return Array.isArray(kept) ? kept.filter(isStop) : [];
+  } catch {
+    return [];
+  }
+}
+const keptStops = (): readonly BrowserStop[] => stopsIn(stopsText());
+
+/** その接続の控えを `stop` に替える。null なら消す */
+function keepStop(connection_id: string, stop: BrowserStop | null): void {
+  const text = JSON.stringify([...keptStops().filter((one) => one.connection_id !== connection_id), ...(stop === null ? [] : [stop])].slice(-STOPS_KEPT));
+  refusedStops.delete(connection_id);
+  try {
+    window.localStorage.setItem(STOPS_KEY, text);
+    unsaved = null;
+  } catch {
+    unsaved = text;
+  }
+  for (const listener of [...listeners]) listener();
+}
+
+/** 送り終えていない「切断」。同じ Chrome のほかのページが控えたものも入る */
+export function useBrowserStops(): readonly BrowserStop[] {
+  const text = useSyncExternalStore(subscribe, stopsText);
+  return useMemo(() => stopsIn(text), [text]);
+}
+
+/** API が断った「切断」。このページでは送り直さない。控えは残し、自動ではつながない */
+const refusedStops = new Set<string>();
+
+/** 控えた「切断」を 1 つ送り、届いたら控えを消す。`isResent` は、押したすぐ後でない送り直しか */
+const sendStop = (client: Client, { local_browser_id, ...stop }: BrowserStop, isResent: boolean): Promise<void> =>
+  navigator.locks.request(STOP_LOCK, async () => {
+    // 待つ間に、ほかのページが送り終えたか、本人がつなぎ直した
+    if (!keptStops().some((one) => one.connection_id === stop.connection_id)) return;
+    try {
+      const row = isResent ? (await connectionsOf(client, stop)).find((one) => one.connection_id === stop.connection_id) : undefined;
+      // 押した後に、ほかの PC でつなぎ直していたら、そちらは切らない
+      const isTaken = row?.state === "open" && row.local_browser_id !== local_browser_id;
+      if (!isTaken) await call(client, "browser_connections.close", stop);
+      keepStop(stop.connection_id, null);
+    } catch (error) {
+      if (error instanceof ConnectError && error.reason !== null) refusedStops.add(stop.connection_id);
+    }
+  });
+
+let resend: number | undefined;
+let resends = 0;
+/** 控えた「切断」が残っていれば、間を空けて送り直す */
+function resendLater(client: Client): void {
+  window.clearTimeout(resend);
+  if (keptStops().every((stop) => refusedStops.has(stop.connection_id))) {
+    resends = 0;
+    return;
+  }
+  resend = window.setTimeout(() => void sendStops(client), RETRY_MS[Math.min(resends, RETRY_MS.length - 1)]);
+  resends += 1;
+}
+
+/** 控えた「切断」をすべて送る。通信の失敗なら、届くまで送り直す */
+export async function sendStops(client: Client): Promise<void> {
+  for (const stop of keptStops()) if (!refusedStops.has(stop.connection_id)) await sendStop(client, stop, true);
+  resendLater(client);
+}
 
 /** 切る。確認は挟まない */
 export const disconnectBrowser = (reason: Disconnected): void => live?.end(reason);
@@ -156,7 +249,7 @@ async function open(client: Client, place: ConnectionPlace, local_browser_id: st
   const { item } = await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...proof, ...resume });
   // 途切れたら、同じ Chrome のまま、新しいチケットを受ける。登録はし直さない
   const reopen = async (): Promise<Opened> => (await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...(await signed(client, place)), resume: true })).item;
-  start(client, place, item, reopen, how.isAutomatic);
+  start(client, { ...place, local_browser_id }, item, reopen, how.isAutomatic);
   announceWritten("browser_connections.open");
 }
 
@@ -179,7 +272,11 @@ export function connectBrowser(client: Client, io: ScreenIo, { machine_id, sessi
     const proof = await signed(client, place);
     // 拡張機能が相手にする接続は、同時に 1 つだけ。前のセッションは、本人が「切断」を押したことにしない
     live?.end("busy");
-    await open(client, place, local_browser_id, proof, { isAutomatic: false });
+    await navigator.locks.request(STOP_LOCK, async () => {
+      await open(client, place, local_browser_id, proof, { isAutomatic: false });
+      // 前の「切断」は、つなぎ直せたので取り消す
+      keepStop(connection_id, null);
+    });
   });
 }
 
@@ -189,10 +286,14 @@ export function connectBrowser(client: Client, io: ScreenIo, { machine_id, sessi
 const notBefore = new Map<string, number>();
 const automatic = new Map<string, Promise<boolean>>();
 
-/** 押さずにつないでよい、新しい頼みか、途切れた接続。無ければ null。`rows` は新しい順、`end` はこのページで最後に切れた接続 */
-export function automaticOf([latest, before]: readonly BrowserConnection[], end: BrowserEnd | null): BrowserConnection | null {
-  // このページで終わらせた理由は、API の一覧に載る前から分かる。載る前の一覧は、途切れたと返すことがある
-  const reasonOf = (row: BrowserConnection) => (end?.connection_id === row.connection_id && (row.end_reason === null || RESUMABLE_REASONS.has(row.end_reason)) ? end.reason : row.end_reason);
+/** 押さずにつないでよい、新しい頼みか、途切れた接続。無ければ null。`rows` は新しい順、`end` はこのページで最後に切れた接続、`stops` は送り終えていない「切断」 */
+export function automaticOf([latest, before]: readonly BrowserConnection[], end: BrowserEnd | null, stops: readonly BrowserStop[]): BrowserConnection | null {
+  // このページで終わらせた理由と、送り終えていない「切断」は、API の一覧に載る前から分かる。載る前の一覧は、途切れたと返すことがある
+  const reasonOf = (row: BrowserConnection) => {
+    if (row.end_reason !== null && !RESUMABLE_REASONS.has(row.end_reason)) return row.end_reason;
+    const known = [...stops, ...(end === null ? [] : [end])].find((one) => one.connection_id === row.connection_id);
+    return known?.reason ?? row.end_reason;
+  };
   if (latest === undefined) return null;
   if (latest.state === "requested") return reasonOf(latest) !== null || (before !== undefined && STOPPED_REASONS.has(reasonOf(before))) ? null : latest;
   return latest.state === "closed" && RESUMABLE_REASONS.has(reasonOf(latest)) ? latest : null;
@@ -211,7 +312,9 @@ export function connectAutomatically(client: Client, io: ScreenIo, wanted: Brows
   const attempt = async (): Promise<boolean> => {
     const { registered } = await findOwn(client);
     if (registered === undefined) throw new ConnectError(null);
-    const row = automaticOf(await connectionsOf(client, place), lastEnd);
+    // 一覧より先に読む。間に送り終えた「切断」は、一覧の理由に載っている
+    const stops = keptStops();
+    const row = automaticOf(await connectionsOf(client, place), lastEnd, stops);
     // 待つ間に、ほかのページがつないだか、終わった。次の読み直しが今の状態を出す
     if (row?.connection_id !== connection_id) return true;
     // 途切れた接続をつなぎ直すのは、つないでいた Chrome だけ
@@ -333,7 +436,7 @@ function createResuming({ relink, isBusy, canResume, giveUp }: ResumeUse): Resum
   };
 }
 
-function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: () => Promise<Opened>, isAutomatic: boolean): void {
+function start(client: Client, { local_browser_id, ...place }: ConnectionPlace & { readonly local_browser_id: string }, opened: Opened, reopen: () => Promise<Opened>, isAutomatic: boolean): void {
   const { session_id, connection_id } = place;
   const worker = new Worker(new URL("./browser-relay.worker.ts", import.meta.url), { type: "module" });
   const toRelay = (message: RelayWorkerInput) => worker.postMessage(message);
@@ -423,6 +526,8 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
       extension.stop();
       rest();
       lastEnd = { ...place, reason, wasLinked };
+      // 送る前に控える。送り終える前に読み直しても、本人が切ったことを失わない
+      if (reason !== "lost" && STOPPED_REASONS.has(reason)) keepStop(connection_id, { ...place, local_browser_id, reason });
       // 続きを運べる相手と一度もつながらずに切れた。自動で繰り返すと、つながっては切れ続ける
       if (reason === "lost" && !wasLinked) notBefore.set(connection_id, Infinity);
       show(null);
@@ -439,13 +544,18 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
   };
   const leave = (reason: EndReason): void => {
     worker.terminate();
-    // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
-    const closing = reason === "lost" ? Promise.resolve() : call(client, "browser_connections.close", { ...place, reason });
-    // 知らせが届かなくても、中継が切れたことを API が次のハートビートで片付ける
-    void closing.catch(() => undefined).then(() => {
-      // API に終わりが載るまで持つ。先に放すと、ほかのページが途切れただけと見てつなぎ直す
+    const close = async (): Promise<void> => {
+      // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
+      if (reason === "lost") return;
+      if (STOPPED_REASONS.has(reason)) return await sendStop(client, { ...place, local_browser_id, reason }, false);
+      // 本人の「切断」でなければ、届かなくても、中継が切れたことを API が次のハートビートで片付ける
+      await call(client, "browser_connections.close", { ...place, reason }).catch(() => undefined);
+    };
+    void close().then(() => {
+      // API に終わりが載るまで持つ。先に放すと、ほかのページが途切れただけと見てつなぎ直す。届かなかった「切断」は、控えが止める
       releaseLink();
       announceWritten("browser_connections.close");
+      resendLater(client);
     });
   };
   worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {

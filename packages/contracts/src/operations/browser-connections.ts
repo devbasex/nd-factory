@@ -100,7 +100,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     reasons: [...reasons, { code: "browser_connection_closed", status: 409, when: "always" }],
     examples: { normal: [one({ connection_id: ID, link_expires_at: "2026-01-03T00:26:00.000Z" })], edge: [] },
   }),
-  // 切るか、頼みを断る。中継の両方の接続を切る。もう切れた接続も同じ結果を返す
+  // 切るか、頼みを断る。中継の両方の接続を切る。もう切れた接続も同じ結果を返し、途切れただけの接続なら、本人が終わらせた理由に書き替える
   human("browser_connections.close", ["F30"], "browser_connections.list", AUDIT, {
     item: z.strictObject({ ...CONNECTION, reason: browserDisconnectReason }),
     sameTarget: ["connection_id"],
