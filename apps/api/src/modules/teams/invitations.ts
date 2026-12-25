@@ -2,6 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { invitationCodec, seatCodec, type InvitationRow } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import { putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import { selfIdOf } from "@nd-factory/core/auth";
 import type { Db, KeyCondition, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -109,7 +110,7 @@ export const invitationsAcceptHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as AcceptItem;
-    const userId = humanId(ctx);
+    const userId = selfIdOf(ctx.principal);
     const invitation = await readInvitation(ctx.db, item.team_id, item.invitation_id);
     // 1 人だけのチームへは招けないので、招待の行があっても、無いときと同じに扱う（I37）
     const matched = invitation !== null && !(await isSolo(ctx.db, item.team_id)) && emailMatches(invitation.row.email, await loginsOf(ctx.db, userId));
@@ -146,7 +147,7 @@ export const invitationsDeleteHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as DeleteItem;
-    const owner = requireOwner(await seatOf(ctx.db, item.team_id, humanId(ctx)));
+    const owner = requireOwner(await seatOf(ctx.db, item.team_id, selfIdOf(ctx.principal)));
     if (!owner.ok) return owner.refused;
     const invitation = await readInvitation(ctx.db, item.team_id, item.invitation_id);
     if (invitation === null) return { result: failed(404, "not_found"), writes: [] };
