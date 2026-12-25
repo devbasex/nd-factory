@@ -32,8 +32,9 @@ function jwt(claims: Record<string, unknown>): string {
   return `${part({ alg: "none" })}.${part(claims)}.sig`;
 }
 
-const tokenOf = (session: string, serial = 1) =>
-  jwt({ sub: "sub-1", origin_jti: session, auth_time: Math.floor(Date.now() / 1000), serial });
+// サインインの時刻。呼ぶたびに今の時刻を読むと、秒をまたいだときに同じセッションの token が別の値になる
+const AUTH_TIME = Math.floor(Date.now() / 1000);
+const tokenOf = (session: string, serial = 1) => jwt({ sub: "sub-1", origin_jti: session, auth_time: AUTH_TIME, serial });
 const fingerprintOf = (session: string) => sessionFingerprint("sub-1", session);
 
 // oidc-client-ts が userStore へ渡す、利用者の値の直列化

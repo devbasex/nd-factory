@@ -442,7 +442,7 @@ describe("本人のほかに見せない（I36）", () => {
       expect((await w.read(who, "session_queues.list", { machine_id: MCH, session_id })).items).toEqual([]);
       // 書く前の差分（#819）。本人には見える差分があっても、ほかには空を返す
       if (session_id === consulting) {
-        await consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit: COMMIT, base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] } }, w.now.ms);
+        await consultationDiffsCreate(w.db, { machine_id: MCH }, { session_id, diff: { commit: COMMIT, base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] } }, w.now.ms);
         expect((await w.read(me, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toHaveLength(1);
       }
       expect((await w.read(who, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toEqual([]);

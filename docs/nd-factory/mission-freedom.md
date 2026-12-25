@@ -5,6 +5,7 @@
 **できているのは、次の 3 つだけである。** 残りの今の動きは [ndf-home のリポジトリとテーマ](detail/work-repository.md) にある。[作りの Issue](#作りの-issue-の分け方) が終わるごとに、そちらを書き直す。開発のセッション（チャットモード）の決まりは変えない。
 
 - 順 1: [アカウントのシークレットをすべて渡す](#アカウントのシークレットをすべて渡す) 所
+- 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](#外すものの一覧) の 1・3・4・15・19 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](#外すものの一覧) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
 - 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、API の [発行](#証明の発行)。発行はフィーチャートグルで切ってあり、nd ランタイムもまだ頼まないので、まだ使えない
 
@@ -58,9 +59,9 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 
 | 比べること | 今 | これから |
 | --- | --- | --- |
-| ログイン | Claude だけ | Claude・GitHub・Codex・Kiro（開発のセッションと同じマウント） |
-| GitHub | [仲立ち](detail/work-repository.md#github-の仲立ち) が規則で通す | 本人のログインで直に使う。止めるのは GitHub だけ |
-| ndf-home | 別のコンテナが取得と push を行い、AI は commit だけ | 開発のセッションと同じ `clone`。AI が push・マージする |
+| ログイン | Claude・GitHub・Codex・Kiro（開発のセッションと同じマウント） | 変えない |
+| GitHub | 本人のログインで直に使う。止めるのは GitHub だけ | 変えない |
+| ndf-home | 開発のセッションと同じ `clone`。AI が push・マージする | 変えない |
 | Web・MCP・コネクタ・claude.ai の道具 | 断つ | 何も断たない |
 | Docker・`ndf supervisor`・`ndf run` | 無し | 有り |
 | nd-factory の操作 | 案を書き、本人が確定する | AI が本人の権限で直に行う。K6〜K8 だけが残る |
@@ -88,6 +89,8 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 
 「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
 
+**1・3・4・5・15・19 の行はできた。** この 6 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
+
 ### Issue の表の行
 
 | # | 外すもの | 外し方 | 変えるファイル | 消すコード | 直すテスト |
@@ -111,7 +114,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 
 | # | 外すもの | 今の場所 | 外し方と直すテスト |
 | --- | --- | --- | --- |
-| 15 | 取得と push を別のコンテナが行い、AI は commit しかできない | `session.sh` の `consult-fetch`・`consult-import`・`consult-export`・`consult-push`・`mission-push`・`consult-pushed`、nd の `refreshUpstream`・`push`、API の `missionPushWrites` | `clone` と AI の push に替えて消す。nd: `consultation-git` は消し、`mission-git` は直の push のテストへ書き直す |
+| 15 | 取得と push を別のコンテナが行い、AI は commit しかできない | `session.sh` の `consult-fetch`・`consult-import`・`consult-export`・`consult-push`・`mission-push`・`consult-pushed`、nd の `refreshUpstream`・`push`、API の `missionPushWrites` | `clone` と AI の push に替えて消す。nd: `consultation-git` は書く前の差分のテストだけを残し、`mission-git` は直の push のテストへ書き直す |
 | 16 | 書く前の差分と、人が読んだコミットだけを書く決まり | `consultation-diffs.ts`（API・nd）・`consult-diff`・`consultations.push` | 消す。api: `consultations`、nd: `consultation-diffs`。差分は、開発のセッションと同じ差分の欄で読める |
 | 17 | 人が読んだ文だけを Issue にする「既存のプロジェクトへ伝える」 | `handovers.ts`・`handover-check.ts`・`consult-issue`・`consultations.hand` | 消す。AI が `gh` で直に作る。api: `handovers`、nd: `consultation-issue`、pkg: `core/handover-check` は消す |
 | 18 | 選んだプロジェクトの写しだけを読む | `consultation-materials.ts`・`consult-material`・`consult-materials`・`consult-notes` | 消す。どのリポジトリも直に読める。nd: `consultation-materials` は消す |
@@ -342,7 +345,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | 3 | MCP・コネクタ・claude.ai の道具を断たない | 6 | 無し（#2381 とは、先に終わった方に合わせる） | 管理の設定が無く、本人のコネクタが動く |
 | 4 | 承認の証拠を nd ランタイムが置く | K1 | 無し | 証拠が root の持ち物で、中の利用者が書けない |
 | 5 | NDF が証拠と照らす（ai-plugins の A） | 14 | 4 の証拠の形 | [確かめの表](#承認に答えられないことの確かめ) の NDF の行のテストが通る |
-| 6 | GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする | 1・3・4・15・19 | 4・5 | 仲立ちを通さず、既定のブランチへも push できる |
+| 6 | GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする | 1・3・4・15・19 | 無し | 仲立ちを通さず、既定のブランチへも push できる |
 | 7 | Docker・`ndf supervisor`・`ndf run`・キュー・待機などを開発のセッションと同じにする | 8・20〜24 | 6 | ミッションのセッションで `ndf run` が最後まで流れ、承認はフロントで待つ |
 | 8 | 案内を書き直し、`private` でなくても止めない | 11・13・26 | 6 | 案内に「しない」が無い。公開に変えても会話が続く |
 | 9 | 別のセッションと両方向にやり取りする | 12 | 無し | 開発のセッションからミッションへ送れる |
@@ -353,8 +356,8 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | 14 | NDF の hook と Skill の縛りを外す（ai-plugins の B） | 14 | 無し | ミッションのセッションで、下の表の hook が止めない |
 | 15 | 使わなくなったコード・操作・行・テスト・文書を消す | 2・16〜18・30 | 6〜13 | `npm run knip` が通り、`consult-` の手順が 0 件になる |
 
-- 早く効くものを先にした。1〜3 は互いを待たない。6（GitHub）は、承認の守り（4・5）の直後に置いた。先に渡すと、AI が Issue のチェックで設計の承認を済ませられるためである
-- 6 が終わるまで、公開の宛先の確定などの今の動きは残る
+- 早く効くものを先にした。1〜3 は互いを待たない。6（GitHub）は、承認の守り（4・5）を待たない。オーナーが、GitHub の印の確かめを取りやめると決めたためである。ミッションのセッションの AI も、開発のセッションの AI と同じく、Issue のチェックを本人の名前で付けられる
+- 15 が終わるまで、前の版の nd ランタイムのための操作・カードと、書く前の差分の送りは残る
 - 各 Issue は、自分の行の不変条件と「直すテスト」を同じ Pull Request で直す。守りを外すテストは消すだけにせず、できることを確かめるテストに替える
 - 前の nd ランタイムには、これまでの形で始めさせる。新しい形は [使える機能](detail/runtime-update.md#使える機能の知らせ) に 1 つ足して見分ける
 

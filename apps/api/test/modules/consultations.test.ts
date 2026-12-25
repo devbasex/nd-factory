@@ -55,7 +55,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     return session;
   };
   // nd ランタイムが送る、push していない差分。既定は、コミット COMMIT の 1 ファイルの差分
-  const diff = (session_id: string, over: object = {}) => consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit: COMMIT, base: BASE, behind: false, complete: true, files: [{ path: "support/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # 問い合わせ\n+- 請求から始める\n" }], ...over } }, w.now.ms);
+  const diff = (session_id: string, over: object = {}) => consultationDiffsCreate(w.db, { machine_id: MCH }, { session_id, diff: { commit: COMMIT, base: BASE, behind: false, complete: true, files: [{ path: "support/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # 問い合わせ\n+- 請求から始める\n" }], ...over } }, w.now.ms);
   // 人が差分を読んでから押す。read が偽なら、差分の届く前に押す
   const push = async (session_id: string, commit = COMMIT, read = true) => {
     if (read) await diff(session_id, { commit });
@@ -237,7 +237,7 @@ describe("書く前の差分（#819）", () => {
     const session = await at.running();
     const read = async () => (await at.read(ME, "consultation_diffs.list", { machine_id: MCH, session_id: session })).items;
     await at.diff(session);
-    expect(await consultationDiffsCreate(at.db, MCH, { session_id: session, diff: null }, at.now.ms)).toBe("recorded");
+    expect(await consultationDiffsCreate(at.db, { machine_id: MCH }, { session_id: session, diff: null }, at.now.ms)).toBe("recorded");
     expect(await read()).toEqual([]);
     await at.diff(session);
     await at.change("delete", session);

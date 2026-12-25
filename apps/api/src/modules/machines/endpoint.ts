@@ -417,7 +417,7 @@ async function consultationDiffsCreate(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const request = consultationDiffsRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.consultationDiffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.consultationDiffsCreate(deps.db, auth.row, request.data, nowMs) }));
 }
 
 // 始める途中のセッションへ、選ばれた引継ぎ文書を渡す。どのセッションの文書をどのセッションへ渡したかを記録に残し、本文は残さない。
