@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>人の確認の一覧のモック</title>
+<title>受け入れテストの一覧のモック</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* 色は ../panels/index.html と同じ値にそろえる */
@@ -42,26 +42,33 @@ small, .mute { color: var(--muted); font-size: 13px }
 .abar button { position: relative; height: 44px; border: 0; border-left: 2px solid transparent; background: transparent; color: var(--muted) }
 .abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
 .abar .num { position: absolute; top: 2px; right: 2px; font-size: 11px; line-height: 16px; min-width: 16px }
-.list { flex: 0 0 330px; overflow: auto; background: var(--side); border-right: 1px solid var(--border) }
 .main { flex: 1; overflow: auto }
 .phone .abar { display: none }
-.phone .list { flex: 1; border: 0 }
+.side { flex: 0 0 400px; overflow: auto; background: var(--side); border-left: 1px solid var(--border) }
+.phone .side { flex: 1; border: 0 }
 .bottom { display: none; border-top: 1px solid var(--border); background: var(--side) }
 .phone .bottom { display: flex }
 .bottom button { flex: 1; min-height: 48px; border: 0; background: transparent }
-/* 切り替え・絞り込み・行 */
-.place { padding: 8px 12px 4px; font-size: 13px; font-weight: 600 }
-.switch { display: flex; gap: 4px; margin: 0 8px 6px; padding: 3px; border: 1px solid var(--border); border-radius: 10px }
-.switch button { flex: 1; min-height: 40px; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--muted) }
-.switch button[aria-selected=true] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 0 0 1px var(--border) }
-.note { padding: 0 12px 6px }
-.filter { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px }
+/* 会話・進捗・カード */
+.talk { display: grid; gap: 12px; align-content: start; max-width: 760px; padding: 14px 16px 20px }
+.band { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-align: left }
+.said { padding: 10px 12px; border-radius: 10px; background: var(--selected); white-space: pre-wrap }
+.tabs { display: flex; min-height: 40px; border-bottom: 1px solid var(--border) }
+.tabs button { min-height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted) }
+.tabs button[aria-selected=true] { border-bottom-color: var(--pri); color: var(--text); font-weight: 600 }
+.queue { display: grid; gap: 10px; padding: 10px }
+.group { border: 1px solid var(--border); border-radius: 8px; background: var(--ground); overflow: hidden }
+.group summary { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 12px; background: var(--selected); font-weight: 600; cursor: pointer }
+.group > p { padding: 8px 12px }
+.filter { display: flex; align-items: center; gap: 8px; padding: 8px 12px }
 .filter select { flex: 1; min-height: 44px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
-.rows button { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 8px 12px; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--border); background: transparent; text-align: left }
+.rows button { display: grid; gap: 2px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-left: 3px solid transparent; border-top: 1px solid var(--border); background: transparent; text-align: left }
 .rows button[aria-current=true] { border-left-color: var(--pri); background: var(--selected) }
 .tag { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px }
 .tag.none { border-style: dashed }
-.more { display: grid; gap: 4px; margin: 8px 12px 16px; padding: 10px; border: 1px solid var(--border); border-radius: 8px }
+.tag.turn { background: var(--pri); border-color: var(--pri); color: var(--onpri) }
+.all { width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--focus) }
+.more { display: grid; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--border) }
 /* 詳細 */
 .detail { display: grid; gap: 14px; max-width: 760px; padding: 14px 16px 20px }
 .back { justify-self: start; min-height: 44px; padding: 0 8px 0 0; border: 0; background: transparent; color: var(--focus) }
@@ -77,150 +84,226 @@ small, .mute { color: var(--muted); font-size: 13px }
 .acts .grow { flex: 1 0 auto }
 .pri, .acts .pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
 button:disabled { opacity: .5 }
+.manual { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface) }
+.manual ol { padding-left: 20px }
+.shot { display: grid; place-items: center; min-height: 90px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); font-size: 12px }
 textarea { width: 100%; min-height: 76px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 16px }
 .box { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px }
 .box.ok { background: var(--ok) } .box.ng { background: var(--ng) }
 .mockop { border-style: dashed !important; font-size: 12px }
-.card { margin: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); display: grid; gap: 6px }
 </style>
 </head>
 <body>
 <div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
-<label>場面 <select id="scene"><option value="start">1 会話を見ている</option><option value="list">2 人の確認の一覧</option><option value="detail">3 手順を読む</option><option value="noguide">4 手順の無い行</option><option value="different">5 だめ</option><option value="done">6 反映した後</option><option value="failed">7 反映できない</option><option value="stopped">8 セッションが停止中</option><option value="many">9 上限を超えた</option><option value="empty">10 残りが無い</option></select></label>
+<label>場面 <select id="scene"><option value="start">1 会話と進捗のカード</option><option value="all">2 カードを全部開く</option><option value="detail">3 手順を読む</option><option value="manual">4 テスト手順書がある</option><option value="noguide">5 手順書なし</option><option value="mismatch">6 この環境に合わない</option><option value="sending">7 応答の途中に送った</option><option value="failed">8 届かなかった</option><option value="stopped">9 セッションが停止中</option><option value="other">10 別のセッションで始めている</option><option value="running">11 AI が進めている</option><option value="turn">12 あなたの番（URL）</option><option value="front">13 あなたの番（Chrome を前面に）</option><option value="middle">14 人の操作の後に AI が続ける</option><option value="different">15 だめ</option><option value="done">16 OK の後</option><option value="many">17 上限を超えた</option><option value="empty">18 残りが無い</option></select></label>
+<label>今のブラウザー <select id="env"><option value="mac">macOS の Chrome</option><option value="windows">Windows の Chrome</option><option value="iphone">iPhone の Safari</option><option value="unknown">見分けられない</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
 <div class="stage"><div class="frame">
   <header class="top"><b>nd-factory</b><button type="button" id="bell" aria-label="承認待ち・問い合わせ 2 件"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg> <span class="num">2</span></button></header>
   <div class="work">
-    <nav class="abar" aria-label="アクティビティバー"><button type="button" aria-label="セッション" data-go="sessions">☰</button><button type="button" id="inbox" aria-label="承認待ち・問い合わせ 2 件"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg><span class="num" aria-hidden="true">2</span></button></nav>
-    <section class="list" id="list"></section>
-    <main class="main" id="main"></main>
+    <nav class="abar" aria-label="アクティビティバー"><button type="button" aria-label="セッション" aria-pressed="true">☰</button><button type="button" aria-label="承認待ち・問い合わせ 2 件"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg><span class="num" aria-hidden="true">2</span></button></nav>
+    <main class="main" id="main" aria-label="会話"></main>
+    <aside class="side" id="side" aria-label="サブペイン"></aside>
   </div>
-  <nav class="bottom" aria-label="下端の帯"><button type="button" data-go="sessions">セッション</button><button type="button">作業場所</button><button type="button">＋ 新しいセッション</button></nav>
+  <nav class="bottom" aria-label="下端の帯"><button type="button" data-go="talk">セッション</button><button type="button">作業場所</button><button type="button">＋ 新しいセッション</button></nav>
 </div></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 // 行える場所の値と順は NDF の human_rows.schema.json の place と同じ
 const PLACES = ["スマートフォン", "PC のブラウザー", "特定の OS の実機", "権限の要る設定", "場面が来たとき"];
-const NONE = "手順なし";
+const NONE = "手順書なし";
 const REPO = "acme/web";
-const row = (id, issue, what, place, detail, open, doing, good) => ({ id, issue, what, guide: place === null ? null : { place, detail, open, do: doing, good } });
+const SESSION = "一覧の並びを直す";
+const FIRST = 5; // カードに初めに出す数
+// 実物では navigator.userAgentData と navigator.userAgent から決める
+const ENVS = { mac: { name: "macOS の Chrome", os: "macOS", phone: false }, windows: { name: "Windows の Chrome", os: "Windows", phone: false }, iphone: { name: "iPhone の Safari", os: "iOS", phone: true }, unknown: null };
+const row = (id, issue, what, place, detail, open, doing, good, more = {}) => ({ id, issue, what, guide: place === null ? null : { place, detail, open, do: doing, good }, ...more });
 const ROWS = [
   row("h1", 2051, "スマートフォンの通知を押すと、その承認待ちが開くこと", PLACES[0], null, "スマートフォンのホームに置いた nd-factory のアイコン", "届いた通知を 1 件押す", "通知に書かれた承認待ちの詳細が開く"),
   row("h2", 2051, "音声で書いた文が、入力欄に残ること", PLACES[0], null, "スマートフォンで開いたセッションの会話", "マイクを押して「一覧を直して」と話し、もう一度押す", "話した文が入力欄に入り、まだ送られていない"),
   row("h3", 2052, "本人の GitHub のログインで連携を外せること", PLACES[1], null, "https://github.com/settings/applications", "nd-factory の行の「Revoke」を押す", "一覧から nd-factory の行が消える"),
-  row("h4", 2053, "PC を再起動した後に、常駐が自動で始まること", PLACES[2], "Windows の WSL2", "PC の電源のメニュー", "再起動して、サインインだけをする", "フロントの「所有PC」が、2 分以内に「オンライン」になる"),
+  row("h8", 2057, "請求書を PDF で保存し、印刷できること", PLACES[1], null, "https://staging.example.com/invoices", "請求書を開き、「PDF で保存」を押す", "宛名と金額が切れずに出る", { manual: true }),
+  row("h4", 2053, "PC を再起動した後に、常駐が自動で始まること", PLACES[2], "Windows の WSL2", "PC の電源のメニュー", "再起動して、サインインだけをする", "フロントの「所有PC」が、2 分以内に「オンライン」になる", { os: "Windows" }),
   row("h5", 2054, "公開の設定が「非公開」のままであること", PLACES[3], "組織の管理者の権限", "拡張機能の配布元の管理ページ", "公開の範囲の欄を見る", "「非公開」と出ている"),
   row("h6", 2055, "認証が切れたときに、再ログインの案内が 1 回だけ届くこと", PLACES[4], "認証が切れたとき", "フロントの承認待ち・問い合わせ", "再ログインの行の数を見る", "同じ PC の行が 1 件だけ出ている"),
   row("h7", 2056, "古い設定のファイルを移しても困らないか", null),
 ];
 const S = {};
-const reset = () => Object.assign(S, { rows: structuredClone(ROWS), pane: "sessions", list: "waiting", item: null, place: "", form: null, answers: {}, limited: false, stopped: false, shown: "list" });
+const reset = () => Object.assign(S, { rows: structuredClone(ROWS), shown: "talk", item: null, all: false, place: "", ask: false, form: null, runs: {}, limited: false, stopped: false, copied: false });
 const placeOf = (r) => (r.guide ? r.guide.place : NONE);
-const left = () => S.rows.filter((r) => S.answers[r.id]?.state !== "done");
+const env = () => ENVS[$("env").value];
+const envName = () => env()?.name ?? "見分けられないブラウザー";
+// true は合う、false は聞く（合わないか、見分けられない）
+function fits(r) {
+  const place = placeOf(r), now = env();
+  if (![PLACES[0], PLACES[1], PLACES[2]].includes(place)) return true;
+  if (now === null) return false;
+  if (place === PLACES[0]) return now.phone;
+  return place === PLACES[1] ? !now.phone : now.os === r.os;
+}
+const need = (r) => (placeOf(r) === PLACES[2] ? `${r.guide.detail} の実機` : placeOf(r));
+const runOf = (r) => S.runs[r.id];
+const left = () => S.rows.filter((r) => !["done", "bug", "gone"].includes(runOf(r)?.state));
 const total = () => left().length + (S.limited ? 40 : 0);
-const matching = () => left().filter((r) => S.place === "" || placeOf(r) === S.place);
+const LABELS = { sending: "送っています", failed: "届きませんでした", running: "テスト中", turn: "あなたの番", middle: "あなたの番", saving: "反映中", other: "S12 でテスト中" };
+const RANK = ["turn", "middle", "failed", "running", "sending", "other", "saving"];
+const rank = (r) => { const at = RANK.indexOf(runOf(r)?.state); return at < 0 ? RANK.length + [...PLACES, NONE].indexOf(placeOf(r)) : at; };
+const matching = () => left().filter((r) => S.place === "" || placeOf(r) === S.place).toSorted((a, b) => rank(a) - rank(b) || a.issue - b.issue);
 
-function listHtml() {
-  if (S.pane === "sessions") return `<h2 class="place">セッション</h2><ul class="rows"><li><button type="button" aria-current="true"><span>一覧の並びを直す</span><small>${REPO}・動いています</small></button></li></ul>`;
-  const tab = (id, name, count) => `<button type="button" role="tab" data-list="${id}" aria-selected="${S.list === id}">${name} ${count}</button>`;
-  const head = `<h2 class="place">承認待ち・問い合わせ</h2><div class="switch" role="tablist" aria-label="一覧の切り替え">${tab("waiting", "答え待ち", 2)}${tab("human", "人の確認", total())}</div>`;
-  if (S.list === "waiting") return `${head}<ul class="rows"><li><button type="button"><span>承認: 一覧の並びを直す設計</span><small>#2101・12 分前・答えるまで実装が止まります</small></button></li><li><button type="button"><span>検証依頼: 本人のログインで接続する</span><small>#2102・30 分前・目安 3 分</small></button></li></ul>`;
-  if (total() === 0) return `${head}<p class="note">人の確認は残っていません。</p>`;
-  const choices = [...PLACES, NONE].map((p) => `<option value="${p}" ${S.place === p ? "selected" : ""}>${p}（${left().filter((r) => placeOf(r) === p).length}）</option>`).join("");
-  const items = matching().map((r) => {
-    const a = S.answers[r.id];
-    const state = a?.state === "pending" ? "・反映中" : a?.state === "failed" ? "・反映できませんでした" : "";
-    return `<li><button type="button" data-item="${r.id}" ${S.item === r.id ? 'aria-current="true"' : ""}><span>${r.what}</span><small><span class="tag ${r.guide ? "" : "none"}">${placeOf(r)}</span> #${r.issue}${state}</small></button></li>`;
+function cardHtml() {
+  if (total() === 0) return "";
+  const found = matching(), shown = S.all ? found : found.slice(0, FIRST);
+  const items = shown.map((r) => {
+    const state = runOf(r)?.state, label = LABELS[state] ?? placeOf(r);
+    const look = ["turn", "middle"].includes(state) ? "turn" : r.guide ? "" : "none";
+    return `<li><button type="button" data-item="${r.id}" ${S.item === r.id ? 'aria-current="true"' : ""}><span>${r.what}</span><small><span class="tag ${look}">${label}</span> #${r.issue}</small></button></li>`;
   }).join("");
-  const more = S.limited ? `<div class="more" role="note"><b>ほかに 40 件あります</b><small>1 つのリポジトリで出せるのは 200 件までです。答えると、残りが順に出ます。</small><a href="https://github.com/${REPO}/issues" data-more>GitHub で全部を読む</a></div>` : "";
-  return `${head}<p class="note mute">急ぎません。手の空いたときに 1 件ずつ進められます。</p>
-    <div class="filter"><label for="place">行える場所</label><select id="place"><option value="">すべて（${left().length}）</option>${choices}</select></div>
-    <ul class="rows" aria-label="人の確認">${items || '<li class="note">この場所で行える確認はありません。</li>'}</ul>${more}`;
+  const choices = [...PLACES, NONE].map((p) => `<option value="${p}" ${S.place === p ? "selected" : ""}>${p}（${left().filter((r) => placeOf(r) === p).length}）</option>`).join("");
+  const filter = S.all ? `<div class="filter"><label for="place">行える場所</label><select id="place"><option value="">すべて（${left().length}）</option>${choices}</select></div>` : "";
+  const rest = !S.all && total() > FIRST ? `<button type="button" class="all" data-all>ほかの ${total() - FIRST} 件を表示</button>` : "";
+  const more = S.all && S.limited ? `<div class="more" role="note"><b>ほかに 40 件あります</b><small>1 つのリポジトリで出せるのは 200 件までです。終えると、残りが順に出ます。</small><a href="https://github.com/${REPO}/issues" data-more>GitHub で全部を読む</a></div>` : "";
+  return `<details class="group" id="card" open><summary><span>受け入れテスト</span><span class="count">${total()}</span></summary>${filter}<ul class="rows" aria-label="受け入れテスト">${items || "<li><p>この場所で行えるテストはありません。</p></li>"}</ul>${rest}${more}</details>`;
+}
+const progressHtml = () => `<div class="queue">
+  <details class="group"><summary><span>マージ後の確認</span><span>1</span></summary><p>#2060 検証環境での確認・AI が確認します</p></details>
+  ${cardHtml()}
+  <details class="group" open><summary><span>開発</span><span>1</span></summary><p>#2101 一覧の並びを直す・build 3/10</p></details>
+  <details class="group" open><summary><span>着手前</span><span>0</span></summary><p>順番を待つ Issue はありません</p></details></div>`;
+
+const chosen = () => S.rows.find((r) => r.id === S.item);
+// 会話に届く文。形の正本は設計書の「送る文」
+const message = (r, run) => `（nd-factory が送った依頼。人が書いた文ではない。出所: 「テスト開始」を サンプル が押した）
+受け入れテストを始めてください。
+- テスト: ${r.what}（${REPO} #${r.issue}）
+- 手順書: ${r.manual ? "docs/billing/test-guide.md「PDF で保存」" : r.guide ? `開く所: ${r.guide.open} / すること: ${r.guide.do} / よい状態: ${r.guide.good}` : "無い。先に作る"}
+- 要る環境: ${need(r)}。今のブラウザー: ${envName()}${run.instead ? "（実機の代わりに、この環境で行う）" : ""}
+進め方: AI ができる手順を先に全部済ませ、人の番になったら案内する…`;
+function talkHtml() {
+  const r = chosen(), run = r && runOf(r);
+  const delivered = run && ["running", "turn", "middle", "saving", "done", "bug"].includes(run.state) && run.word !== "unneeded";
+  const asked = delivered && run.state !== "running";
+  return `<div class="talk"><h1 style="font-size:16px">${SESSION}</h1>
+    <button type="button" class="band" data-go="progress"><span>進捗</span><small>実行中 1${S.stopped ? "・停止中" : ""}</small></button>
+    <p>並びを直しました。テストを流しています。</p>
+    ${delivered ? `<div class="said" data-said>${message(r, run)}</div><p>テストを始めます。AI でできる手順から進めます。</p>` : ""}
+    ${asked ? "<p>人の番です。受け入れテストの詳細に、開く所とすることを出しました。</p>" : ""}</div>`;
 }
 
-const talk = () => `<div class="detail"><h2>一覧の並びを直す</h2><p>並びを直しました。テストを流しています。</p></div>
-  <section class="card" aria-label="進捗のマージ後の確認"><h3>マージ後の確認</h3><p>#2051 スマートフォンでの確認・人の確認 2 件</p><button type="button" class="btn" data-toall>人の確認をすべて見る（${total()} 件）</button></section>`;
-
-const RESULT = {
-  good: (r, closed) => `「よい」を #${r.issue} に反映しました。${closed ? `残りの条件が無いので、#${r.issue} を閉じました。` : `#${r.issue} の残りは ${left().filter((x) => x.issue === r.issue).length} 件です。`}`,
-  different: (r) => `不具合 #2190 を起票し、#${r.issue} につなぎました。直ると、この確認がもう一度一覧に出ます。`,
-  unneeded: (r, closed) => `「もう要らない」を #${r.issue} に反映しました。${closed ? `残りの条件が無いので、#${r.issue} を閉じました。` : ""}`,
-};
-function answerHtml(r) {
-  const a = S.answers[r.id];
-  const next = matching().find((x) => x.id !== r.id && !S.answers[x.id]);
-  const onward = next ? `<button type="button" class="grow pri" data-item="${next.id}">次の 1 件へ</button>` : "";
-  if (a?.state === "pending") return `<p class="box" role="status">${S.stopped ? `答えを受け取りました。${REPO} のセッションが停止中です。再開すると反映します。` : `答えを #${r.issue} に反映しています…`}</p><div class="acts">${onward}${S.stopped ? "" : '<button type="button" class="mockop" data-settle>（モック）反映を終える</button>'}</div>`;
-  if (a?.state === "done") return `<p class="box ok" role="status">${RESULT[a.word](r, !left().some((x) => x.issue === r.issue))} <a href="https://github.com/${REPO}/issues/${r.issue}">#${r.issue} を開く</a></p><div class="acts">${onward}</div>`;
-  const failed = a?.state === "failed" ? `<p class="box ng" role="alert">反映できませんでした: #${r.issue} のこの行が、読んだ後に書き換わっていました。今の行を読み直したので、もう一度答えてください。</p>` : "";
-  if (S.form === "different") return `${failed}<label for="seen">見えたこと（何が違ったか）</label><textarea id="seen" placeholder="例: 通知を押すと、承認待ちでなく一覧が開いた"></textarea><small>このまま Issue に書きます。秘密の値は書かないでください。</small><div class="acts"><button type="button" data-cancel>戻る</button><button type="button" class="pri grow" data-word="different" disabled>だめと答える</button></div>`;
-  return `${failed}<div class="acts"><button type="button" class="pri grow" data-word="good">よい</button><button type="button" class="grow" data-form="different">だめ</button><button type="button" class="grow" data-word="unneeded">もう要らない</button></div>`;
+const link = (url) => (url.startsWith("https://") ? `<a href="${url}" target="_blank" rel="noreferrer">${url}</a>` : url);
+function guideHtml(r) {
+  const g = r.guide;
+  if (r.manual) return `<section class="manual" aria-label="テスト手順書"><h3>テスト手順書: PDF で保存</h3><small>docs/billing/test-guide.md</small><p>請求書を PDF で保存し、紙に印刷しても読めることを確認します。</p><ol><li>請求書の一覧を開きます。</li><li>いちばん上の請求書を押します。</li><li>右上の「PDF で保存」を押します。</li><li>保存した PDF を開き、印刷します。</li></ol><div class="shot">キャプチャ: 「PDF で保存」のボタン</div><p><b>よい状態</b>: 宛名と金額が切れずに出ます。</p></section>`;
+  if (!g) return `<div class="box" role="note"><b>手順書がありません</b><p>始めると、オーガナイザーが手順を作ってから進めます。</p></div>`;
+  return `<dl class="steps" aria-label="手順書"><div><dt>開く所</dt><dd>${link(g.open)}</dd></div><div><dt>すること</dt><dd>${g.do}</dd></div><div class="good"><dt>よい状態</dt><dd>${g.good}</dd></div></dl>`;
+}
+const mock = (step, text) => `<button type="button" class="mockop" data-step="${step}">（モック）${text}</button>`;
+function turnHtml(r, run) {
+  if (S.form === "different") return `<label for="seen">見えたこと（何が違ったか）</label><textarea id="seen" placeholder="例: 通知を押すと、承認待ちでなく一覧が開いた"></textarea><small>このまま Issue に書きます。秘密の値は書かないでください。</small>${run.instead ? "<small>環境が違うせいなら、「後で」を選ぶと実機でやり直せます。</small>" : ""}<div class="acts"><button type="button" data-cancel>戻る</button><button type="button" class="pri grow" data-word="different" disabled>だめと答える</button></div>`;
+  if (run.state === "middle") return `<div class="box" role="status"><b>あなたの番です（続きは AI が進めます）</b><p>GitHub にログインしてください。パスワードは AI に見せずに入力できます。</p><p>開く所: ${link("https://github.com/login")}</p></div><div class="acts"><button type="button" class="pri grow" data-step="resume">済んだ</button><button type="button" class="grow" data-word="later">できない</button></div>`;
+  const front = run.front ? "<p>続きのページを Chrome の前面に出しました。</p>" : "";
+  const url = r.guide?.open.startsWith("https://") ? r.guide.open : "https://staging.example.com/approvals";
+  return `<div class="box" role="status"><b>あなたの番です</b><p>AI が、始める前の準備を済ませました。</p>${front}<p>開く所: ${link(url)}</p><p>すること: ${r.guide?.do ?? "設定のページを開き、前の値が残っているかを見る"}</p></div>
+    ${run.instead ? `<small>${need(r)}の代わりに、${envName()} で確認します。OK と答えると完了です。</small>` : ""}
+    <div class="acts"><button type="button" class="pri grow" data-word="ok">OK</button><button type="button" class="grow" data-form="different">だめ</button><button type="button" class="grow" data-word="later">後で</button></div>`;
+}
+function resultHtml(r, run) {
+  const rest = left().filter((x) => x.issue === r.issue).length;
+  const next = matching().find((x) => x.id !== r.id && !runOf(x));
+  const onward = next ? `<div class="acts"><button type="button" class="grow pri" data-item="${next.id}">次のテストへ</button></div>` : "";
+  const instead = run.instead ? `${need(r)}の代わりに ${envName()} で確認したことを、結果に残しました。` : "";
+  const text = run.state === "gone" ? `オーガナイザーが #${r.issue} からこのテストを外しました。`
+    : run.state === "bug" ? `不具合 #2190 を起票し、#${r.issue} につなぎました。直ると、このテストがもう一度出ます。`
+    : `OK を #${r.issue} に反映しました。${instead}${rest === 0 ? `残りの条件が無いので、#${r.issue} を完了にしました。` : `#${r.issue} の残りは ${rest} 件です。`}`;
+  return `<p class="box ok" role="status">${text} <a href="https://github.com/${REPO}/issues/${r.issue}">#${r.issue} を開く</a></p>${onward}`;
+}
+function actionHtml(r) {
+  const run = runOf(r), state = run?.state;
+  const talk = '<button type="button" class="grow" data-go="talk">会話を開く</button>';
+  if (state === "sending") return `<p class="box" role="status">${run.word === "unneeded" ? "要らないことを、" : ""}「${SESSION}」のオーガナイザーに送っています。応答の途中なので、次の切れ目で届きます。</p><div class="acts"><button type="button" data-withdraw>取り下げる</button>${mock(run.word === "unneeded" ? "gone" : "running", "届く")}</div>`;
+  if (state === "failed") return `<p class="box ng" role="alert">オーガナイザーに届きませんでした: 会話が終わっています。</p><div class="acts"><button type="button" class="pri grow" data-send>もう一度送る</button>${talk}</div>`;
+  if (state === "other") return `<p class="box" role="status">S12「通知を直す」でテスト中です。</p><div class="acts"><button type="button" class="grow">S12 の会話を開く</button></div>`;
+  if (state === "running") return `<p class="box" role="status">AI が進めています。あなたの番になったら、ここに出します。</p><div class="acts">${talk}<button type="button" class="grow" data-send>もう一度送る</button>${mock("turn", "人の番になる")}</div>`;
+  if (state === "turn" || state === "middle") return turnHtml(r, run);
+  if (state === "saving") return `<p class="box" role="status">答えを #${r.issue} に反映しています…</p><div class="acts">${mock(run.word === "different" ? "bug" : "done", "反映を終える")}</div>`;
+  if (state) return resultHtml(r, run);
+  if (S.ask) return `<div class="box" role="group" aria-label="環境の確認"><p>このテストは <b>${need(r)}</b> で行う想定です。${env() ? `今は <b>${envName()}</b> です。` : "今の環境は見分けられませんでした。"}実機を用意できないときは、この環境で代えられます。</p></div><div class="acts"><button type="button" class="pri grow" data-instead>この環境で代えて始める</button><button type="button" class="grow" data-copy>実機で開く（リンクをコピー）</button></div>${S.copied ? '<p role="status"><small>コピーしました。実機で開いて「テスト開始」を押してください。</small></p>' : ""}`;
+  return `<small>「${SESSION}」のオーガナイザーに送ります。${S.stopped ? "セッションは停止中です。" : ""}</small><div class="acts"><button type="button" class="pri grow" data-start>${S.stopped ? "セッションを再開して始める" : "テスト開始"}</button><button type="button" data-unneeded>このテストは要らない</button></div>`;
 }
 function detailHtml(r) {
-  const g = r.guide;
-  const openAt = g?.open.startsWith("https://") ? `<a href="${g.open}" target="_blank" rel="noreferrer">${g.open}</a>` : g?.open;
-  const steps = g
-    ? `<dl class="steps"><div><dt>開く所</dt><dd>${openAt}</dd></div><div><dt>すること</dt><dd>${g.do}</dd></div><div class="good"><dt>よい状態</dt><dd>${g.good}</dd></div></dl>`
-    : `<div class="box" role="note"><b>この行には手順がありません</b><p>何を開き、何が出ればよいかが書かれていません。元の Issue を読むか、要らなければ「もう要らない」を選んでください。</p></div>`;
-  return `<article class="detail" aria-label="人の確認の詳細"><button type="button" class="back" data-back ${document.body.classList.contains("phone") ? "" : "hidden"} aria-label="一覧へ戻る">← 一覧</button>
+  const phone = document.body.classList.contains("phone"), g = r.guide;
+  return `<article class="detail" aria-label="受け入れテストの詳細">${phone ? '<button type="button" class="back" data-go="progress" aria-label="進捗へ戻る">← 進捗</button>' : ""}
     <h2>${r.what}</h2><p><span class="tag ${g ? "" : "none"}">${placeOf(r)}</span>${g?.detail ? ` ${g.detail}` : ""} <small>${REPO} <a href="https://github.com/${REPO}/issues/${r.issue}">#${r.issue}</a></small></p>
-    ${steps}<section class="answer" aria-label="答え">${answerHtml(r)}</section></article>`;
+    ${guideHtml(r)}<section class="answer" aria-label="テストの進行">${actionHtml(r)}</section></article>`;
+}
+function sideHtml() {
+  const r = chosen(), detail = S.shown === "detail" && r;
+  const tabs = document.body.classList.contains("phone") ? "" : `<div class="tabs" role="tablist" aria-label="サブペイン"><button type="button" role="tab" data-go="progress" aria-selected="${!detail}">進捗</button>${r ? `<button type="button" role="tab" data-go="detail" aria-selected="${Boolean(detail)}"><i>受け入れテスト #${r.issue}</i></button>` : ""}</div>`;
+  return tabs + (detail ? detailHtml(r) : progressHtml());
 }
 
-const answer = (id, word) => { S.answers[id] = { word, state: "pending" }; S.form = null; };
-const settle = () => { S.answers[S.item].state = "done"; };
-const select = (id) => { S.item = id; S.form = null; S.shown = "main"; };
-const human = () => { S.pane = "waiting"; S.list = "human"; S.shown = "list"; };
-const bell = () => { S.pane = "waiting"; S.list = "waiting"; S.shown = "list"; draw(); };
+const select = (id) => Object.assign(S, { item: id, shown: "detail", ask: false, form: null, copied: false });
+const send = (r, more = {}) => { S.runs[r.id] = { state: "sending", ...more }; S.ask = false; S.stopped = false; };
+const put = (id, state, more = {}) => { select(id); S.runs[id] = { state, ...more }; };
 const SCENES = {
-  start: () => { S.shown = "main"; },
-  list: human,
-  detail: () => { human(); select("h1"); },
-  noguide: () => { human(); select("h7"); },
-  different: () => { human(); select("h1"); S.form = "different"; },
-  done: () => { human(); select("h3"); answer("h3", "good"); settle(); },
-  failed: () => { human(); select("h1"); S.answers.h1 = { word: "good", state: "failed" }; },
-  stopped: () => { human(); S.stopped = true; select("h1"); answer("h1", "good"); },
-  many: () => { human(); S.limited = true; S.rows = Array.from({ length: 200 }, (_, i) => ({ ...ROWS[i % ROWS.length], id: `m${i}`, issue: 2051 + Math.floor(i / 7) })); },
-  empty: () => { human(); S.rows = []; },
+  start: () => {},
+  all: () => { S.shown = "progress"; S.all = true; },
+  detail: () => select("h3"),
+  manual: () => select("h8"),
+  noguide: () => select("h7"),
+  mismatch: () => { select("h1"); S.ask = !fits(chosen()); },
+  sending: () => put("h3", "sending"),
+  failed: () => put("h3", "failed"),
+  stopped: () => { select("h3"); S.stopped = true; },
+  other: () => put("h3", "other"),
+  running: () => put("h3", "running"),
+  turn: () => put("h1", "turn", { instead: !fits(ROWS[0]) }),
+  front: () => put("h3", "turn", { front: true }),
+  middle: () => put("h3", "middle", { front: true }),
+  different: () => { put("h1", "turn", { instead: !fits(ROWS[0]) }); S.form = "different"; },
+  done: () => put("h3", "done"),
+  many: () => { S.shown = "progress"; S.all = true; S.limited = true; S.rows = Array.from({ length: 200 }, (_, i) => ({ ...ROWS[i % ROWS.length], id: `m${i}`, issue: 2051 + Math.floor(i / 8) })); },
+  empty: () => { S.shown = "progress"; S.rows = []; },
 };
 function draw() {
   const phone = $("view").value === "phone" || innerWidth < 640;
   document.body.classList.toggle("phone", phone);
   document.documentElement.dataset.color = $("color").value;
-  const seen = S.rows.find((r) => r.id === S.item);
-  $("list").innerHTML = listHtml();
-  $("main").innerHTML = seen ? detailHtml(seen) : talk();
-  $("list").hidden = phone && S.shown !== "list";
-  $("main").hidden = phone && S.shown !== "main";
-  $("inbox").setAttribute("aria-pressed", String(S.pane === "waiting"));
+  $("main").innerHTML = talkHtml();
+  $("side").innerHTML = sideHtml();
+  $("main").hidden = phone && S.shown !== "talk";
+  $("side").hidden = phone && S.shown === "talk";
 }
 const play = () => { reset(); SCENES[$("scene").value](); draw(); };
 document.querySelector(".frame").addEventListener("click", (e) => {
-  const link = e.target.closest("a");
-  if (link) { e.preventDefault(); return; } // 作り物の行き先なので開かない
+  if (e.target.closest("a")) { e.preventDefault(); return; } // 作り物の行き先なので開かない
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
-  if (el.id === "bell" || el.id === "inbox") { bell(); return; }
-  const d = el.dataset;
-  if (d.go) { S.pane = "sessions"; S.shown = "list"; }
-  else if (d.list) S.list = d.list;
-  else if ("toall" in d) human();
+  const d = el.dataset, r = chosen(), run = r && runOf(r);
+  if (d.go) S.shown = d.go;
   else if (d.item) select(d.item);
-  else if ("back" in d) S.shown = "list";
+  else if ("all" in d) S.all = true;
+  else if ("start" in d) { if (fits(r)) send(r); else S.ask = true; }
+  else if ("instead" in d) send(r, { instead: true });
+  else if ("copy" in d) S.copied = true;
+  else if ("unneeded" in d) send(r, { word: "unneeded" });
+  else if ("send" in d) send(r, { instead: run.instead });
+  else if ("withdraw" in d) delete S.runs[r.id];
+  else if (d.step === "resume") run.state = "running";
+  else if (d.step === "turn") Object.assign(run, { state: "turn", front: placeOf(r) === PLACES[1] && env() !== null && !env().phone });
+  else if (d.step) run.state = d.step;
   else if (d.form) S.form = d.form;
   else if ("cancel" in d) S.form = null;
-  else if (d.word) answer(S.item, d.word);
-  else if ("settle" in d) settle();
+  else if (d.word === "later") delete S.runs[r.id];
+  else if (d.word) { Object.assign(run, { state: "saving", word: d.word }); S.form = null; }
   else return;
   draw();
   if (d.form) $("seen").focus();
 });
-$("list").addEventListener("change", (e) => { if (e.target.id === "place") { S.place = e.target.value; draw(); $("place").focus(); } });
-$("main").addEventListener("input", (e) => { if (e.target.id === "seen") document.querySelector("[data-word=different]").disabled = e.target.value.trim() === ""; });
-for (const id of ["scene", "view", "color"]) {
+$("side").addEventListener("change", (e) => { if (e.target.id === "place") { S.place = e.target.value; draw(); $("place").focus(); } });
+$("side").addEventListener("input", (e) => { if (e.target.id === "seen") document.querySelector("[data-word=different]").disabled = e.target.value.trim() === ""; });
+for (const id of ["scene", "env", "view", "color"]) {
   if (query.has(id)) $(id).value = query.get(id);
   $(id).onchange = id === "scene" ? play : draw;
 }
