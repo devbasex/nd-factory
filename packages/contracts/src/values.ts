@@ -60,6 +60,13 @@ const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 export const githubRepo = z.string().regex(new RegExp(`^${GITHUB_REPO}$`));
 export const githubIssueRef = z.string().regex(new RegExp(`^${GITHUB_REPO}#[1-9]\\d*$`));
 
+// Redmine の URL。後ろに `/issues/<番号>` を足してリンクにするので、資格情報・問い合わせ・断片を持つものは受けない
+export const redmineUrl = z.url({ protocol: /^https?$/ }).max(256).regex(/^[^\s?#@\\]+$/);
+// リポジトリのチケットの管理先。GitHub でないときだけ付き、無ければ GitHub とみなす（前の nd ランタイムも送らない）。url は設定に無いか形が外れていれば null で、
+// フロントは番号をリンクにしない（#2357）
+export const issueTracker = z.strictObject({ kind: z.literal("redmine"), url: redmineUrl.nullable() });
+export type IssueTracker = z.infer<typeof issueTracker>;
+
 // Git のブランチの名前。Git が許さない文字（空白・~ ^ : ? * [ \）を含まない
 export const gitBranch = z.string().max(255).regex(/^[^\s~^:?*[\\]+$/);
 

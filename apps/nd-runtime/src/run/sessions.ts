@@ -7,9 +7,12 @@ import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
+import { createCarryAsks } from "../session-carry-asks.ts";
+import { createCarryOmittedStore } from "../session-carry-omitted.ts";
+import { createCarryReceiver } from "../session-carry-receiver.ts";
 import { createCarryMaker } from "../session-carry-sender.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
-import { createSessionManager, sessionNames } from "../session-containers.ts";
+import { createSessionManager, IMAGE_RUNTIME, sessionNames } from "../session-containers.ts";
 import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
@@ -55,22 +58,47 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     cloudTokensChanged = false;
     return { cloud_tokens: cloudTokenKeeper.records(), session_generations: generations.records() };
   });
+  const containerOf = (sessionId: string): string => sessionNames(sessionId, machineId).container;
+  // 再開用のコピーを、作って送る側と受け取る側が同じものを使う
+  const carryAsks = createCarryAsks(() => waker.wake());
+  const carryExec = deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home);
+  // eslint-disable-next-line no-restricted-globals -- 期限付きの URL へ暗号文を送り、受け取る。再送の方針は自分で持つ（やり直しは、新しい URL を受け取ってから）
+  const carryFetch = deps.fetch ?? fetch;
+  /** 引き継がなかったものの一覧（session-carry-omitted.ts） */
+  const carryOmitted = createCarryOmittedStore(dir);
   /** 停止の後に、別の PC で再開するためのコピーを作って送る（session-carry-sender.ts） */
   const carries = createCarryMaker({
     dir,
     machineId,
     docker,
-    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    exec: carryExec,
     containerArgs: async (sessionId, seconds) => await sessionContainers.carryArgs(sessionId, seconds),
     containerName: (sessionId) => sessionNames(sessionId, machineId).carry,
     bundlePath: collector.bundlePath,
     enabled: () => featureFlags.isOn("session_move") && !status.paused && !startsStopped(),
     now,
     sleep: async (ms) => await sleep(ms),
-    // eslint-disable-next-line no-restricted-globals -- 期限付きの送り先へ暗号文を送る。再送の方針は自分で持つ（送り直しは、新しい送り先を受け取ってから）
-    fetch: deps.fetch ?? fetch,
-    onDue: () => waker.wake(),
+    fetch: carryFetch,
+    asks: carryAsks,
     onSent: (facts) => logger.info("session_carry_sent", facts),
+    onProblem: log,
+    signal,
+  });
+  /** 別の PC から移ってきたセッションの、再開用のコピーを受け取る（session-carry-receiver.ts） */
+  const arrivals = createCarryReceiver({
+    dir,
+    docker,
+    exec: carryExec,
+    runtime: IMAGE_RUNTIME,
+    containerOf,
+    asks: carryAsks,
+    generationOf: generations.of,
+    omitted: carryOmitted,
+    enabled: () => featureFlags.isOn("session_move"),
+    now,
+    sleep: async (ms) => await sleep(ms),
+    fetch: carryFetch,
+    onReceived: (facts) => logger.info("session_carry_received", facts),
     onProblem: log,
     signal,
   });
@@ -102,6 +130,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     startsStopped,
     beforeSidecar,
     releaseCarry: carries.release,
+    carryIn: arrivals,
   });
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
@@ -110,9 +139,12 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     manager: sessionContainers,
     places: sessionPlaces,
     /** セッションのコンテナの名前 */
-    containerOf: (sessionId: string): string => sessionNames(sessionId, machineId).container,
+    containerOf,
     generations,
     carries,
+    carryAsks,
+    carryOmitted,
+    arrivals,
     secretReceiver,
     handoffReceiver,
     cloudTokenKeeper,

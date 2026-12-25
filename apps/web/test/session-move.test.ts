@@ -73,7 +73,7 @@ describe("選んでおく PC", () => {
 
 describe("移している様子", () => {
   const target = (over: Record<string, unknown>) => container({ machine_id: "b", carry: undefined, ...over });
-  it.each([["image", "receive"], ["container", "receive"], ["repository", "restore"], ["secrets", "restore"], ["claude", "wake"]])("移す先の段階 %s を %s と出す", (step, stage) => {
+  it.each([["image", "receive"], ["container", "receive"], ["repository", "restore"], ["carry", "restore"], ["secrets", "restore"], ["claude", "wake"]])("移す先の段階 %s を %s と出す", (step, stage) => {
     expect(movePhase(container({ moving_to: "b" }), [target({ state: "resuming", step })])).toEqual({ kind: "moving", machineId: "b", stage, cancellable: true });
   });
   it("移す先の行がまだ読めていなければ、初めの段階にする", () => {

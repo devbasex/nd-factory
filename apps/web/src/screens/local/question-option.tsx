@@ -22,7 +22,7 @@ export function LinkedText({ markdown, copyCode = false }: { markdown: string; c
         ? part
         : { text: part.text, url: part.url, label: t("local.editor.github"), lead: <EditorFileButton target={{ ...part.file, issue: null }}>{part.text}</EditorFileButton> },
     );
-  return <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode={copyCode} autolink={autolink} />;
+  return <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode={copyCode} autolink={autolink} trackerUrl={repo?.redmine?.url ?? null} />;
 }
 
 export function OptionDetails({ option, id }: { option: LocalOption; id?: string }) {

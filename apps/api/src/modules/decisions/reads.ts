@@ -142,6 +142,7 @@ export const approvalsGetHandler =
         item: {
           // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
           ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null, isHeld(row, nowMs))),
+          ...(row.tracker === undefined ? {} : { tracker: row.tracker }),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,
           // 置き場は、持ち主本人のログインにだけ返る

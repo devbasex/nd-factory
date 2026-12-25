@@ -38,6 +38,7 @@ function worldOf(): { world: LocalWorld; container: Row } {
 const stack = (page: Page) => page.getByRole("region", { name: "システムメッセージ" });
 const ask = (page: Page) => stack(page).locator(`[data-message="extension:${SES}"]`);
 const result = (page: Page) => stack(page).locator(`[data-message="extension-result:${SES}"]`);
+// 送っている途中の表示は、API へ届く前に出る。届いた答えは expect.poll で待って読む
 const answers = (world: LocalWorld) => world.calls.filter(({ name }) => name === "session_context_extensions.answer").map(({ item }) => item["answer"]);
 const finish = (container: Row, value: string) => {
   container["context_extension"] = { ...(container["context_extension"] as Row), result: value };
@@ -53,6 +54,8 @@ async function open(page: Page, path: string) {
 }
 
 test("トーストで「延長する」を押すと送られ、延ばせたことが出て消える。待つ間は、上限で止まっているとは言わない", async ({ page }) => {
+  // 現れる動きの途中の薄い色を、コントラストの不足として測らない
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const { world, container } = await open(page, SESSION);
   await expect(ask(page)).toContainText("請求の直し");
   await expect(ask(page)).toContainText("10 万トークン延長しますか？");
@@ -69,7 +72,7 @@ test("トーストで「延長する」を押すと送られ、延ばせたこ�
   await ask(page).getByRole("button", { name: "延長する" }).click();
   await expect(ask(page)).toContainText("延長しています…");
   await expect(ask(page).getByRole("button", { name: "延長しない" })).toBeDisabled();
-  expect(answers(world)).toEqual(["extend"]);
+  await expect.poll(() => answers(world)).toEqual(["extend"]);
   finish(container, "extended");
   await expect(result(page)).toContainText("10 万トークン延長しました。会話はこのまま続きます");
   await expect(ask(page)).toHaveCount(0);
@@ -86,7 +89,7 @@ test("キーボードだけで「延長しない」に答えられ、再起動�
   await expect(decline).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(ask(page)).toContainText("再起動の用意をしています…");
-  expect(answers(world)).toEqual(["decline"]);
+  await expect.poll(() => answers(world)).toEqual(["decline"]);
   finish(container, "declined");
   await expect(result(page)).toContainText("引継ぎと再起動を始めました");
   await expect(result(page).getByRole("button", { name: "閉じる" })).toBeFocused();

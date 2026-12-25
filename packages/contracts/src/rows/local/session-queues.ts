@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { NDF_SUPERVISOR_NAMES } from "../../ndf-run.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { githubRepo, utcDateTime } from "../../values.ts";
+import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, uuid } from "../common.ts";
 import { sessionProblem } from "./session-problems.ts";
 
@@ -77,12 +77,6 @@ export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.str
 // マージの工程の中で何をしているか（merge_phase。resolving_conflict・fixing・waiting_slot・waiting_others・waiting_ci）。NDF の語を訳さずに通す。
 // 流していない項目と、返さない前の NDF（devbasex/ai-plugins#6766 より前）・前の nd ランタイムでは無い（#1734）
 const queueSlotShape = { slot: queueWord.optional(), merge_phase: queueWord.optional() };
-// Redmine の URL。後ろに `/issues/<番号>` を足してリンクにするので、資格情報・問い合わせ・断片を持つものは受けない
-export const redmineUrl = z.url({ protocol: /^https?$/ }).max(256).regex(/^[^\s?#@\\]+$/);
-// リポジトリのチケットの管理先。GitHub でないときだけ付き、無ければ GitHub とみなす（前の nd ランタイムも送らない）。url は設定に無いか形が外れていれば null で、
-// フロントは番号をリンクにしない（#2357）
-export const issueTracker = z.strictObject({ kind: z.literal("redmine"), url: redmineUrl.nullable() });
-export type IssueTracker = z.infer<typeof issueTracker>;
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
 export const queueItem = z.strictObject({
   kind: queueWord,

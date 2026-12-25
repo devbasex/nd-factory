@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { afterEach, describe, expect, it } from "vitest";
 import { KnownReposContext, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
 import type { QueueItem, QueueRun, SessionQueue } from "../src/screens/local/queue-view.ts";
+import { type Approval, Material } from "../src/screens/shared/approval-material.tsx";
+import { DecisionOutline } from "../src/screens/shared/decision-outline.tsx";
 import { GithubRef, IssueRef, refParts, RefText } from "../src/ui/github-ref.tsx";
 import { render, unmountAll } from "./support/render.tsx";
 
@@ -175,5 +178,50 @@ describe("管理先が Redmine のリポジトリ（#2357）", () => {
       ["#R3", `${URL_OF}/issues/3`],
       ["#R2", `${URL_OF}/issues/2`],
     ]);
+  });
+});
+
+describe("承認資料と判断資料の文の番号（#2359）", () => {
+  const URL_OF = "https://redmine.example.com/r";
+  const TEXT = "#R1 と redmine#2 と acme/tools#3 と #4";
+  const SAMPLES = (approvalsGetDoc as unknown as { normal: { item: Approval }[] }).normal.map((s) => s.item);
+  const sample = (gate: Approval["gate"]): Approval => SAMPLES.find((a) => a.gate === gate && a.relay === null)!;
+  const design = sample("design");
+  const ask = sample("ask");
+  const inDesign: Approval = { ...design, issues: ["acme/web#12"], material: { ...design.material!, summary: null, unreleased: TEXT, unverified: { state: "known", items: [{ what: TEXT, impact: "なし" }] } } };
+  const inAsk: Approval = { ...ask, material: { ...ask.material!, ask: { ...ask.material!.ask!, blocked: TEXT, changes_if: TEXT, evidence: [{ ...ask.material!.ask!.evidence[0]!, kind: "issue", ref: "#4", url: null }] } } };
+  /** 資料の全体の、Redmine へのリンクと、GitHub の Issue へのリンク */
+  const linksIn = (approval: Approval) => {
+    const { host } = render(<><DecisionOutline approval={approval} /><Material approval={approval} /></>);
+    const all = [...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href") ?? ""] as const);
+    const under = (base: RegExp) => [...new Map(all.filter(([, href]) => base.test(href))).entries()];
+    return { text: host.textContent, redmine: under(/^https?:\/\/redmine\./), github: under(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\//) };
+  };
+
+  it.each([["承認資料", inDesign], ["判断資料", inAsk]])("%s の `#R番号` と `redmine#番号` は Redmine、`owner/name#番号` は GitHub を開き、裸の `#番号` はリンクにしない", (_name, approval) => {
+    const { redmine, github } = linksIn({ ...approval, tracker: { kind: "redmine", url: URL_OF } });
+    expect(redmine).toEqual(expect.arrayContaining([["#R1", `${URL_OF}/issues/1`], ["#R2", `${URL_OF}/issues/2`]]));
+    expect(github).toEqual([["acme/tools#3", "https://github.com/acme/tools/issues/3"]]);
+  });
+
+  it("依頼の Issue と検証依頼の対象は、`#R番号` で Redmine を開く", () => {
+    const tracker = { kind: "redmine" as const, url: URL_OF };
+    expect(linksIn({ ...inDesign, tracker }).redmine).toContainEqual(["Issue #R12", `${URL_OF}/issues/12`]);
+    const verify = linksIn({ ...sample("verify"), tracker });
+    expect(verify.redmine.map(([, href]) => href)).toContain(`${URL_OF}/issues/123`);
+    expect(verify.github).toEqual([]);
+  });
+
+  it.each([["承認資料", inDesign], ["判断資料", inAsk]])("%s で管理先の URL が無ければ、リンクにせず番号だけを出す", (_name, approval) => {
+    const { text, redmine, github } = linksIn({ ...approval, tracker: { kind: "redmine", url: null } });
+    expect(text).toContain("#R1 と #R2 と acme/tools#3 と #4");
+    expect([redmine, github]).toEqual([[], [["acme/tools#3", "https://github.com/acme/tools/issues/3"]]]);
+  });
+
+  it.each([["承認資料", inDesign, "acme/web"], ["判断資料", inAsk, "acme/api"]])("%s に管理先が届かなければ（GitHub と前の nd ランタイム）、裸の `#番号` は今までどおり GitHub を開く", (_name, approval, repo) => {
+    const { text, redmine, github } = linksIn(approval);
+    expect(text).toContain("#R1 と redmine#2 と");
+    expect(redmine).toEqual([]);
+    expect(github).toContainEqual(["#4", `https://github.com/${repo}/issues/4`]);
   });
 });

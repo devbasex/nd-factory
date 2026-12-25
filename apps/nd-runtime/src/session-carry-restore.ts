@@ -1,19 +1,20 @@
 import { spawn } from "node:child_process";
 import { constants, createWriteStream } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { appendFile, chmod, copyFile, lstat, mkdir, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
-import { CARRY_MANIFEST_ENTRY, CARRY_PARTS, type CarryFile, carryFileEntry, type CarryManifest, carryManifest } from "@nd-factory/contracts/session-carry";
+import { CARRY_MANIFEST_ENTRY, CARRY_PARTS, type CarryFile, carryFileEntry, type CarryManifest, carryManifest, carryOmitted } from "@nd-factory/contracts/session-carry";
 import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
 import { CARRY_HOME, CARRY_RELAY, carryFacts, inParallel, installedNdf, sha256Of } from "./session-carry.ts";
 import { CARRY_REFUSALS, carryGitEnv, CarryRefused, isWithin } from "./session-carry-git.ts";
 import { restoreRepository } from "./session-carry-restore-git.ts";
+import { readTextOrNull } from "./state.ts";
 
 // 受け取った再開用のコピーを、移す先の作業場所へ戻す処理（docs/nd-factory/session-move.md の「移した先での戻し方」）。コンテナの中で動き、復号した中身を標準入力で受ける。
-// 復号してここへ流すのは session-carry-open.ts。まだどこからも呼ばない。宛先の公開鍵は秘密でないので、開けたことは元の PC が作った証しにならない。
+// 復号してここへ流すのは session-carry-open.ts。宛先の公開鍵は秘密でないので、開けたことは元の PC が作った証しにならない。
 // 一覧と中身をすべて確かめ終えるまで、一時の置き場の外へは何も書かない。ファイルの名前と中身を、投げる誤りの文に出さない
 
 /** 受け取る分と、その復号した後の大きさ。事実は API から受けた値で、一覧と照らす */
@@ -27,6 +28,8 @@ const restored = z.strictObject({
   interrupted: z.array(z.string()),
   /** 移した先に違う中身が既にあり、置かなかったファイルとリンクの数（後の分だけ） */
   kept: z.int().min(0),
+  /** この分で引き継がなかったもの。名前に仕事の中身が出るので、ログにも API への要求にも出さない */
+  omitted: z.array(carryOmitted),
 });
 export type CarryRestored = z.infer<typeof restored>;
 /** `session-carry-restore` の答え。戻せなければ、理由の種類だけ */
@@ -42,7 +45,26 @@ export type CarryRestoreOptions = {
   readonly ndf?: string;
 };
 
+/** 会話への案内（session.sh の moved_guide）が読む、戻したことの記録と、まだ済んでいないことの印。`/work` からのパス */
+const CARRIED_FILE = ".nd/carried.json";
+export const CARRY_REST_MARK = ".nd/carry-rest";
+const CARRY_DEPS_MARK = ".nd/carry-deps";
+/** 停止で止めた、続けるはずの実行の番号（session.sh）。スロットの空きを待っていた実行（runs-queued）は、まだ始めていないので再開が待ちに戻す */
+const TO_CONTINUE = [".nd/runs-to-continue", ".nd/runs-stopping"];
+/** 続けられない実行の記録（session.sh）。session-queues.ts が読んで、進捗に出す */
+const NOT_CONTINUED = ".nd/runs-interrupted";
+const RESTART_TEXT = "別の PC から移したときに、途中の記録を戻せませんでした。始め直しが必要です";
 const IMPORT_MS = 10 * 60_000;
+/** 止めた実行の記録の 1 行 */
+const stoppedRun = z.looseObject({ name: z.string().regex(/^#[1-9]\d*$/) });
+/** JSON でない行は null */
+const parseLine = (line: string): unknown => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+};
 const invalid = (message: string): CarryRefused => new CarryRefused("invalid", message);
 
 /** 標準入力の中身を展開して `file` に書く。大きさが違えば断る */
@@ -190,12 +212,26 @@ async function importRecords({ files, repositories }: First, work: string, stage
   return result?.code === 0 ? "continue" : "restart";
 }
 
+/** 記録を戻せず、続けるはずだった実行を「始め直しが要る」と残す。その実行の Issue の名前（`#<番号>`）を返す */
+async function noteRestarts(places: Places, updated_at: string): Promise<string[]> {
+  const files = await Promise.all(TO_CONTINUE.map(async (path) => await places.prepare(path)));
+  const texts = await Promise.all(files.map(async (file) => (await readTextOrNull(file)) ?? ""));
+  const names = [...new Set(texts.flatMap((text) => text.split("\n").flatMap((line) => stoppedRun.safeParse(parseLine(line)).data?.name ?? [])))];
+  await appendFile(await places.prepare(NOT_CONTINUED), names.map((name) => `${JSON.stringify({ name, updated_at, problem: RESTART_TEXT, restart: true })}\n`).join(""));
+  await Promise.all(files.map(async (file) => await rm(file, { force: true })));
+  return names;
+}
+
 async function restore({ request, work: at, relay: relayAt, ndf }: CarryRestoreOptions, input: Readable, stage: string): Promise<CarryRestored> {
   const manifest = await openPart(input, request, stage);
   const work = await realpath(at);
   await mkdir(relayAt, { recursive: true });
   const places = new Places(work, await realpath(relayAt));
-  if (manifest.part === "rest") return { runs: "none", interrupted: [], kept: await placeFiles(manifest, stage, places) };
+  if (manifest.part === "rest") {
+    const kept = await placeFiles(manifest, stage, places);
+    await rm(await places.prepare(CARRY_REST_MARK), { force: true });
+    return { runs: "none", interrupted: [], kept, omitted: manifest.omitted };
+  }
 
   const place = async (path: string): Promise<string> => {
     const target = await places.prepare(path);
@@ -210,7 +246,12 @@ async function restore({ request, work: at, relay: relayAt, ndf }: CarryRestoreO
   // 始める手順（session.sh の start）は、中継の記録が無いとき、ここにある会話を続ける
   const organizer = manifest.conversations.find(({ role }) => role === "organizer");
   if (organizer !== undefined) await writeFile(await places.prepare(".nd/conversation"), `${organizer.conversation_id}\n`);
-  return { runs: await importRecords(manifest, work, stage, ndf), interrupted: manifest.repositories.flatMap(({ worktrees }) => worktrees.flatMap(({ path, interrupted }) => (interrupted ? [path] : []))), kept };
+  const runs = await importRecords(manifest, work, stage, ndf);
+  const interrupted = manifest.repositories.flatMap(({ worktrees }) => worktrees.flatMap((one) => (one.interrupted ? [one.path] : [])));
+  const restarts = runs === "restart" ? await noteRestarts(places, request.facts.created_at) : [];
+  await writeFile(await places.prepare(CARRIED_FILE), JSON.stringify({ restart: runs === "restart", runs: restarts, interrupted }));
+  for (const mark of [CARRY_REST_MARK, CARRY_DEPS_MARK]) await writeFile(await places.prepare(mark), "");
+  return { runs, interrupted, kept, omitted: manifest.omitted };
 }
 
 /** 復号した中身を `input` で受け、確かめてから作業場所へ戻す。戻せなければ、理由を `CarryRefused` で投げる。同じコピーでもう一度打てる */

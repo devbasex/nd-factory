@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { contextUsage, type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import type { IssueTracker } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -9,6 +10,7 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace, NO_RELAY_ENV } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { exists } from "./questions.ts";
+import { trackerOfProject } from "./session-queues.ts";
 import { statusPath, thresholdsPath } from "./sessions.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
@@ -16,7 +18,7 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 // 会話の中身・フルパス・メールアドレスは書かない。取れない値は、書きも出しもしない
 
 /** リポジトリの値。どれも、分からなければ無い */
-type Workspace = { repository?: string; branch?: string; commit?: string };
+type Workspace = { repository?: string; branch?: string; commit?: string; tracker?: IssueTracker };
 
 /** NDF が会話を切り替える量。`decide_from` は判断開始の値、`limit` は運用上限 */
 const thresholdsSchema = z.object({ decide_from: z.int().min(1), limit: z.int().min(1) });
@@ -106,13 +108,16 @@ async function readWorkspace(io: Io, cwd: unknown): Promise<Workspace> {
     const result = await io.exec("git", ["-C", cwd, ...args]).catch(() => null);
     return result?.code === 0 ? result.output.trim().split("\n") : [];
   };
-  const [[commit, branch], [remote]] = await Promise.all([git("rev-parse", "HEAD", "--abbrev-ref", "HEAD"), git("remote", "get-url", "origin")]);
+  const [[commit, branch, root], [remote]] = await Promise.all([git("rev-parse", "HEAD", "--abbrev-ref", "HEAD", "--show-toplevel"), git("remote", "get-url", "origin")]);
   const repository = GITHUB_REMOTE.exec(remote ?? "")?.[1];
+  // 設定を読めなければ、NDF と同じく管理先を GitHub とみなす
+  const tracker = root === undefined ? null : trackerOfProject((await readTextOrNull(join(root, ".ndf", "project.json")).catch(() => null)) ?? "");
   return {
     ...(repository === undefined ? {} : { repository }),
     // ブランチの上にいなければ HEAD と返る
     ...(branch === undefined || branch === "HEAD" ? {} : { branch }),
     ...(commit === undefined ? {} : { commit }),
+    ...(tracker === null ? {} : { tracker }),
   };
 }
 

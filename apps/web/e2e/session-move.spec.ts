@@ -121,7 +121,7 @@ test("「再開」の横で PC を選んで押すと、確認を出さずに段�
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 
-  become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "repository", moved_from: OFFICE }));
+  become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "carry", moved_from: OFFICE }));
   await expect(stages.locator('[aria-current="step"]')).toContainText("作業場所を戻しています", { timeout: 10_000 });
   // 会話を起こしてよいと API が確かめた後は、取りやめられない
   become(world, container({ state: "moved", moved_to: HOME }), target({ state: "resuming", step: "claude", moved_from: OFFICE }));
@@ -149,12 +149,12 @@ test("移している途中に「キャンセル」を押すと、確認を出�
 });
 
 test("失敗したら理由を出し、「もう一度試す」は同じ PC へ、「元の PC で再開する」は元の PC へ、確認を出さずに送る", async ({ page }) => {
-  const problem = { code: "repo_not_writable", text: "" };
-  const fail = (w: LocalWorld) => become(w, container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "access", problem }));
+  const problem = { code: "carry_invalid", text: "" };
+  const fail = (w: LocalWorld) => become(w, container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "carry", problem }));
   const world = await openTalk(page, fail);
   const failed = notices(page).locator('[data-part="move-failed"]');
   await expect(failed).toContainText("家の Mac mini で再開できませんでした", { timeout: 10_000 });
-  await expect(failed).toHaveAttribute("data-code", "repo_not_writable");
+  await expect(failed).toHaveAttribute("data-code", "carry_invalid");
   await expect(failed).toContainText("元の PC の作業はそのまま残っています");
   // 同じ理由を 2 か所に出さない
   await expect(page.locator('[data-part="control-problem"]')).toHaveCount(0);
