@@ -16,7 +16,7 @@ export type PanelDock = {
   focusSession: (ids: SessionIds) => boolean;
   // サイドバーが最大化したペインの後ろに隠れていれば、見せて真を返す
   revealSide: () => boolean;
-  // その承認待ちの詳細か文書のタブを固定する。まだ開いていなければ、次に開いたときに固定する（一覧の行のダブルクリックは、開くのを待たずに届く）
+  // その詳細（承認待ちの詳細・実行の詳細）か文書のタブを固定する。まだ開いていなければ、次に開いたときに固定する（一覧の行のダブルクリックは、開くのを待たずに届く）
   pinPanel: (id: string) => void;
   // 開いている文書のタブを、前に出さずに URL（to）の版に替える
   retargetDocument: (id: string, to: string) => void;
@@ -25,7 +25,7 @@ export type PanelDock = {
 };
 
 // carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口。
-// pinning は、開いたら固定する承認待ちの詳細か文書のタブの id。
+// pinning は、開いたら固定する詳細（承認待ちの詳細・実行の詳細）か文書のタブの id。
 // focused は、1 つずつ出す幅（パネルの配置で描かない幅）との間を移るときに、前の並べ方の本文にあったフォーカス
 export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; pinning: string | null; layout: (api: DockviewApi) => void };
 

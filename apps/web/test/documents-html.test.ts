@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameHtml, liveHtml } from "../src/screens/documents/html-frame.tsx";
+import { frameHtml, liveHtml, pickHtml } from "../src/screens/documents/html-frame.tsx";
 import type { OpenDocument } from "../src/screens/documents/links.ts";
 
 // 枠に渡す HTML（docs/nd-factory/detail/documents.md の「HTML の描き方」）。届かないことは e2e が本物のブラウザーで確かめる
@@ -57,5 +57,33 @@ describe("動かす枠に渡す HTML", () => {
     const outer = parse(liveHtml('<a href="#top">上</a><a href="https://example.com/">外</a><a href="b.html">隣</a>', "題"));
     const links = parse(outer.querySelector("iframe")!.getAttribute("srcdoc")!).querySelectorAll("a");
     expect([...links].map((link) => link.getAttribute("href"))).toEqual(["#top", null, null]);
+  });
+
+  it("要素を選べるときだけ、選ぶ部品を文書のスクリプトより前に入れる", () => {
+    const scripts = (canPick: boolean) => [...parse(parse(liveHtml("<head><script>run()</script></head>", "題", canPick)).querySelector("iframe")!.getAttribute("srcdoc")!).querySelectorAll("script")].map((script) => script.textContent);
+    expect(scripts(false)).toEqual(["run()"]);
+    expect(scripts(true)).toEqual([expect.stringContaining("element-pick"), "run()"]);
+  });
+});
+
+describe("止めたまま選ぶ枠に渡す HTML", () => {
+  const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+  const opened = () => {
+    const outer = parse(pickHtml("<h1>題</h1><script>run()</script>", "題"));
+    const frame = outer.querySelector("iframe")!;
+    return { policy: outer.querySelector("meta")!.content, sandbox: frame.getAttribute("sandbox"), inner: parse(frame.getAttribute("srcdoc")!) };
+  };
+
+  it("外と中の枠に、選ぶ部品の nonce だけを許す同じ CSP を付ける", () => {
+    const { policy, sandbox, inner } = opened();
+    const [picker, script] = inner.querySelectorAll("script");
+    expect(sandbox).toBe("allow-scripts");
+    expect(policy.split("; ").filter((part) => part.startsWith("script-src"))).toEqual([`script-src 'nonce-${picker!.getAttribute("nonce")}'`]);
+    expect(inner.head.firstElementChild).toHaveProperty("content", policy);
+    expect([script!.textContent, script!.hasAttribute("nonce")]).toEqual(["run()", false]);
+  });
+
+  it("nonce は開くたびに変える", () => {
+    expect(opened().policy).not.toBe(opened().policy);
   });
 });

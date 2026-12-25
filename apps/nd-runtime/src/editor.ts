@@ -5,6 +5,7 @@ import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/ses
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest } from "@nd-factory/core/editor-files";
 import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
 import { openRelayLink, type RelayLinkDeps } from "./relay-link.ts";
+import type { CarryOmittedFrom } from "./session-carry-omitted.ts";
 import { SCRIPT } from "./session-containers.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md）の、nd ランタイムの側。docker の引数を組むことと、中継へのつなぎを持つ。
@@ -29,8 +30,8 @@ export type EditorLinkDeps = RelayLinkDeps & {
   readonly exec: (args: readonly string[]) => Promise<EditorExec>;
   /** セッションのコンテナの名前 */
   readonly container: (sessionId: string) => string;
-  /** セッションの、引き継がなかったものの一覧。投げない */
-  readonly omitted: (sessionId: string) => Promise<CarryListReply>;
+  /** セッションの、引き継がなかったものの一覧。投げない。from は、受け取ったコピーの一覧（received）か、移動済みのセッションの元の PC に残した一覧（left）か */
+  readonly omitted: (sessionId: string, from: CarryOmittedFrom) => Promise<CarryListReply>;
 };
 
 export type EditorLinks = {
@@ -119,15 +120,15 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
 
     // 引き継がなかったものの一覧。要求にセッションを書かせず、この接続を開いたセッションの一覧だけを答える
     const carryOp = async (channel: number, data: Uint8Array): Promise<void> => {
-      const reply: CarryListReply = carryListRequest.safeParse(parseJson(data)).success ? await deps.omitted(editor.session_id) : { ok: false, error: "failed" };
+      const reply: CarryListReply = carryListRequest.safeParse(parseJson(data)).success ? await deps.omitted(editor.session_id, editor.carry_only === true ? "left" : "received") : { ok: false, error: "failed" };
       relay.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(reply)) });
     };
 
-    // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）は捨てる
+    // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）と、一覧だけの接続（carry_only）に来たファイルの操作は捨てる
     const onItems = (items: RelayItem[]): void => {
       for (const item of items) {
-        if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
-        else if (item.kind === RELAY_KINDS.carry) void carryOp(item.channel, item.data);
+        if (item.kind === RELAY_KINDS.carry) void carryOp(item.channel, item.data);
+        else if (item.kind === RELAY_KINDS.files && editor.carry_only !== true) fileOp(item.channel, item.data);
       }
     };
 

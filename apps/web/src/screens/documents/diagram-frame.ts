@@ -1,4 +1,5 @@
 import mermaidUrl from "mermaid/dist/mermaid.min.js?url";
+import { newNonce } from "./frame-nonce.ts";
 
 // mermaid の図を、フロントと別の origin の枠の中で描き、できた SVG だけを受け取る（docs/nd-factory/detail/documents.md の「mermaid の図」）。
 // 文書の文字から SVG を作るので、mermaid の欠陥があっても、フロントの Cookie・ストレージ・API に届かないようにする
@@ -100,8 +101,7 @@ export function createDiagramRenderer(): DiagramRenderer {
     element.setAttribute("aria-hidden", "true");
     element.tabIndex = -1;
     element.className = "nd-docs-frame";
-    // eslint-disable-next-line no-restricted-properties -- CSP の nonce は ID でないため、横断の部品を通さない
-    element.srcdoc = frameDocument(crypto.getRandomValues(new Uint32Array(4)).join(""));
+    element.srcdoc = frameDocument(newNonce());
     const ready = waitFor(element, (reply) => reply.ready !== undefined, LOAD_TIMEOUT_MS).then((reply) => reply?.ready === true);
     document.body.append(element);
     frame = { element, ready };

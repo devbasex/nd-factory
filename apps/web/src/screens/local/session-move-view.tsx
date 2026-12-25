@@ -1,5 +1,5 @@
 import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
-import { useCallback, useContext, useEffect, useId, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
@@ -10,10 +10,11 @@ import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { editorBlockOf } from "./editor-state.ts";
-import { NewSessionWriterContext, useMachineAuths } from "./new-session-dialog.tsx";
+import { NewSessionDialog, NewSessionWriterContext, useMachineAuths } from "./new-session-dialog.tsx";
 import { useRememberedFlag } from "./remembered-flag.ts";
 import type { SessionFeed } from "./session-feed.ts";
-import { chosenOf, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase } from "./session-move.ts";
+import { type HandoffStart, useHandoffs } from "./session-handoffs.tsx";
+import { chosenOf, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase, needsHandoff } from "./session-move.ts";
 import { containerPath } from "./session-nav.tsx";
 
 // 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗と、再開した後に引き継がなかったもの。
@@ -36,6 +37,10 @@ export type SessionMove = {
   readonly closeArrival: () => void;
   /** 移した先のセッションの URL。行が無ければ null */
   readonly targetPath: string | null;
+  /** 再開できないときに勧める、このセッションの引継ぎ文書。勧めないか、届いた文書が無ければ null */
+  readonly handoff: { readonly document: string; readonly receivedAt: string; readonly sourceName: string; readonly start: () => void } | null;
+  /** 引継ぎ文書を選んだ「新しいセッション」のダイアログ */
+  readonly handoffDialog: ReactNode;
 };
 
 /** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
@@ -45,9 +50,15 @@ export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, f
   const [picked, setPicked] = useState<string | null>(null);
   const facts = feed === null || container === null || !isOn ? null : { container, machines: feed.machines, containers: feed.containers, teamId };
   // 選ばせるときだけ、ほかの PC の NDF の認証を読む
-  const others = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" }).flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
+  const listed = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" });
+  const others = listed.flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
   const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
   const { machine_id, session_id } = container ?? {};
+  // 引継ぎ文書を勧めるときだけ、一覧を読む
+  const stranded = container !== null && needsHandoff(container, listed) ? container : null;
+  const document = useHandoffs(writer?.client ?? null, stranded?.project_id, stranded?.repository ?? "", online).find((row) => row.session_id === session_id);
+  // 開いている間に元の PC がつながっても、選んだまま閉じない
+  const [starting, setStarting] = useState<HandoffStart | null>(null);
   // 閉じたことは、移すたびに分けて端末に覚える
   const [closed, setClosed] = useRememberedFlag(`nd-move-closed:${session_id}:${container?.carried?.created_at}`);
   const readOmitted = useCallback(async () => {
@@ -61,16 +72,27 @@ export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, f
   const found = movePhase(facts.container, feed.containers);
   const phase = found?.kind === "arrived" && closed ? null : found;
   const machine = feed.machines.find((m) => m.machine_id === facts.container.machine_id) ?? null;
+  const nameOf = (machineId: string) => feed.machines.find((m) => m.machine_id === machineId)?.name ?? machineId;
   return {
     choices,
     chosen: chosenOf(choices, picked),
     choose: setPicked,
     phase,
     carry: facts.container.carry,
-    nameOf: (machineId) => feed.machines.find((m) => m.machine_id === machineId)?.name ?? machineId,
+    nameOf,
     readOmitted: online && editorBlockOf(facts.container, machine, true) === null ? readOmitted : null,
     closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
+    handoff:
+      stranded === null || document === undefined
+        ? null
+        : {
+            document: document.purpose ?? document.name,
+            receivedAt: document.received_at,
+            sourceName: nameOf(stranded.machine_id),
+            start: () => setStarting({ project_id: stranded.project_id, repository: stranded.repository, continue_from: { session_id: document.session_id, name: document.name } }),
+          },
+    handoffDialog: starting === null ? null : <NewSessionDialog open onClose={() => setStarting(null)} feed={feed} teamId={teamId} owned={[]} from={starting} />,
   };
 }
 
@@ -113,6 +135,30 @@ export function MovePicker({ move, disabled }: { move: SessionMove; disabled: bo
         );
       })}
     </div>
+  );
+}
+
+/** 元の PC が切れていて再開用のコピーも無いときの、引継ぎ文書から新しく始める案内。続くものと続かないものを、押す前に並べる */
+export function HandoffOffer({ handoff, disabled }: { handoff: NonNullable<SessionMove["handoff"]>; disabled: boolean }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { document, receivedAt, sourceName, start } = handoff;
+  return (
+    <section className="nd-move-handoff" data-part="move-handoff" aria-label={t("local.move.handoff.start")}>
+      <p>{t("local.move.handoff.lead", { name: sourceName })}</p>
+      <dl>
+        <dt>{t("local.move.handoff.keeps")}</dt>
+        <dd>{t("local.move.handoff.kept", { document, at: formatDateTime(receivedAt, i18n) })}</dd>
+        <dt>{t("local.move.handoff.loses")}</dt>
+        <dd>{t("local.move.handoff.lost")}</dd>
+      </dl>
+      <p className="nd-note">{t("local.move.handoff.note", { name: sourceName })}</p>
+      <div className="nd-move-actions">
+        <Button data-control="move-handoff" disabled={disabled} onClick={start}>
+          {t("local.move.handoff.start")}
+        </Button>
+      </div>
+    </section>
   );
 }
 

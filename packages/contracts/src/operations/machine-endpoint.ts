@@ -274,9 +274,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。
 // session_move は別の PC で再開するときの、再開用のコピーの受け渡し（#2247。知らせない版のマシンは、移す先に選べない）。
 // context_extension は会話の量の上限の延長の待ちと答えの受け渡し（#2333。知らせない版には、始める指示に context_extension を付けない）。
+// carry_list は移動済みのセッションの、引き継がなかったものの一覧だけに答える中継の接続（#2386。知らせない版は carry_only を知らず、応答の全体を読めない）。
+// message_cancel は、渡し始めた後の文の取り消しを添えた応答の停止の受け取り（#2375。知らせない版は message_id を知らず、応答の全体を読めないので渡さない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -614,9 +616,9 @@ export const sessionInstruction = z.strictObject({ materials: z.array(consultati
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
-// repository は、ファイルを開くセッションのリポジトリ
+// repository は、ファイルを開くセッションのリポジトリ。carry_only は移動済みのセッションの接続で、引き継がなかったものの一覧だけに答え、ファイルの操作には答えない
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
+export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN), carry_only: z.literal(true).optional() });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
@@ -1298,6 +1300,8 @@ export const machineInput = z.strictObject({
   images: z.array(z.strictObject({ image_id: idOf("img"), ...inputImageFacts, url: z.string().min(1) })).min(1).max(INPUT_IMAGES_MAX).optional(),
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 応答の停止にだけ付く、先に取り消す会話の文の ID。会話に渡っていなければその文だけを外し、渡っていれば、その文を読んだ応答を止める
+  message_id: idOf("inp").optional(),
   // 許す命令の文にだけ付く。nd ランタイムは hook へ置かず、端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」）
   command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
@@ -1317,8 +1321,9 @@ export const inputsResponse = z.strictObject({
 
 // claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていたか、会話が受け取れない。
 // pending は会話の文だけが使い、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
+// withdrawn も会話の文だけが使い、フロントで取り消した文を、会話に渡る前に外したときに記す
 // failure は、渡せなかった会話の文にだけ付ける
-export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending"]), failure: inputFailure.optional() });
+export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending", "withdrawn"]), failure: inputFailure.optional() });
 export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
 
@@ -1407,8 +1412,8 @@ export const collectRequest = z.discriminatedUnion("op", [
     question_id: questionId,
     answer: z.strictObject({ input_id: idOf("inp"), answers: questionAnswers }).nullable(),
   }),
-  // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
-  z.strictObject({ op: z.literal("message"), container_id: containerId, session_id: wrapperId, message: sessionMessage.nullable() }),
+  // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする。cancel があれば、置いてあるその文だけを、hook が受け取る前なら外す
+  z.strictObject({ op: z.literal("message"), container_id: containerId, session_id: wrapperId, message: sessionMessage.nullable(), cancel: idOf("inp").optional() }),
   // 会話の文に添える画像 1 枚を、共有ディレクトリの images/<入力の ID>/ に書かせる。body は base64
   z.strictObject({
     op: z.literal("image"),

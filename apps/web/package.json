@@ -25,6 +25,7 @@
     "@headless-tree/core": "1.8.1",
     "@headless-tree/react": "1.8.1",
     "@lezer/highlight": "1.2.5",
+    "@medv/finder": "4.0.2",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
     "buffer": "6.0.3",

@@ -81,16 +81,17 @@ export function ViewSwitch({ source, onChange }: { source: boolean; onChange: (s
 
 export type DocumentTo = (path: string, hash?: string, view?: "source") => string;
 
-type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean };
+type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean; pickable?: boolean };
 
-/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか */
-export function DocumentView({ text, format, title, source, open, documentTo, runnable = false }: ViewProps) {
+/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか。pickable は、その HTML の要素を選べる版か */
+export function DocumentView({ text, format, title, source, open, documentTo, runnable = false, pickable = false }: ViewProps) {
   const { t } = useI18n();
   const location = useDocumentLocation();
   const { path } = open;
   const columns = useRef<HTMLDivElement>(null);
   const wide = useWideBody(columns);
-  const Frame = runnable ? RunnableHtmlFrame : HtmlFrame;
+  const frame = { html: text, title, open, documentTo };
+  const frameKey = `${open.commit} ${path}`;
   const tree = useMemo(() => (format === "html" ? null : markdownTree(text, t("screens.documents.footnotes"))), [text, format, t]);
 
   // 見出しを指す URL ならその見出しへ、そうでなければ文書の先頭へ送る
@@ -114,7 +115,7 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />
         ) : format === "html" && !source ? (
-          <Frame key={`${open.commit} ${path}`} html={text} title={title} open={open} documentTo={documentTo} />
+          runnable ? <RunnableHtmlFrame key={frameKey} {...frame} pickable={pickable} /> : <HtmlFrame key={frameKey} {...frame} />
         ) : (
           <p className="nd-plain">{text}</p>
         )}

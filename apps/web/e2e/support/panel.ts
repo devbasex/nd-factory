@@ -24,7 +24,7 @@ export async function showChat(page: Page): Promise<void> {
 
 /** 会話の横に開いたパネルを閉じる。パネルの配置で描く幅では選んでいるタブの「×」、ほかの幅ではパネルの「閉じる」を押す */
 export async function closePanel(page: Page): Promise<void> {
-  if (paneled(page.viewportSize()!)) await page.locator('.nd-panels .dv-active-tab :is([data-layout-tab="progress"], [data-layout-tab="waiting"], [data-layout-tab="editor"]) .dv-default-tab-action').click();
+  if (paneled(page.viewportSize()!)) await page.locator('.nd-panels .dv-active-tab :is([data-layout-tab="progress"], [data-layout-tab="run"], [data-layout-tab="waiting"], [data-layout-tab="editor"]) .dv-default-tab-action').click();
   else await page.locator(".nd-panel-head").getByRole("button", { name: "閉じる" }).click();
 }
 

@@ -15,6 +15,7 @@ import { allowedRepository, readContainer } from "./containers.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
+import { isMoveOn } from "./session-carries.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）の、API の側。
@@ -83,8 +84,8 @@ type Openable =
   | { readonly ok: false; readonly refused: HandlerOutput }
   | { readonly ok: true; readonly principal: Extract<Principal, { kind: "human" }>; readonly machine: MachineRow; readonly container: SessionContainerRow; readonly access: EditorAccess };
 
-/** 中継でつないでよいセッションか（エディターと、手元の Chrome への接続）。持ち主本人のサインインで、マシンとセッションが動いているときだけ通す。unavailable は、中継の無い設置で断る理由 */
-export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item: Target, unavailable: string): Promise<Openable> {
+/** 中継でつないでよいセッションか（エディターと、手元の Chrome への接続）。持ち主本人のサインインで、マシンが動いていて、セッションが states のどれかのときだけ通す。unavailable は、中継の無い設置で断る理由 */
+export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item: Target, unavailable: string, states: readonly SessionContainerRow["state"][] = ["running"]): Promise<Openable> {
   const refused = (output: HandlerOutput): Openable => ({ ok: false, refused: output });
   // human_only なので、人のサインインだけが来る。つないだ人のサインインを行に残し、サインアウトと連携の解除で切る
   const { principal } = ctx;
@@ -99,18 +100,20 @@ export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item
   const allowed = await allowedRepository(ctx.db, machine, container.project_id, container.repository);
   if ("reason" in allowed) return refused(refuse(allowed.status, allowed.reason));
   if (allowed.teamId !== container.team_id) return refused(NOT_FOUND);
-  if (container.state !== "running") return refused(refuse(409, "state_mismatch"));
+  if (!states.includes(container.state)) return refused(refuse(409, "state_mismatch"));
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refused(refuse(409, "containers_unavailable"));
   return { ok: true, principal, machine, container, access };
 }
 
-/** 動いているセッションのエディターを開き、ブラウザー用のチケットを 1 回だけ返す */
+/** 動いているセッションのエディターか、移動済みのセッションの一覧だけの接続を開き、ブラウザー用のチケットを 1 回だけ返す */
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
-    const session = await openableSession(deps, ctx, raw as Target, "editors_unavailable");
+    const session = await openableSession(deps, ctx, raw as Target, "editors_unavailable", ["running", "moved"]);
     if (!session.ok) return session.refused;
     const { principal, machine, container: row, access } = session;
-    if (!supportsFeature(machine, "editor")) return refuse(409, "runtime_outdated");
+    const isMoved = row.state === "moved";
+    if (isMoved && !(await isMoveOn(deps, machine))) return refuse(409, "state_mismatch");
+    if (!supportsFeature(machine, isMoved ? "carry_list" : "editor")) return refuse(409, "runtime_outdated");
     const nowMs = ctx.clock.epochMs();
     const editorId = newId("edt", ctx.clock);
     const browser = newEditorTicket(nowMs);
@@ -131,7 +134,7 @@ function openHandler(deps: LocalDeps): Handler {
     const writes: TransactItem[] = [
       putIfAbsent({ table: "local", item: rowToCreate(sessionEditorCodec, editor), onConflict: "fail" }),
       // 停止・削除の指示と並んで開かない
-      { table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", "running")), onConflict: "state_mismatch" },
+      { table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", row.state)), onConflict: "state_mismatch" },
     ];
     const owner = machine.user_id as Id<"usr">;
     return {
@@ -162,7 +165,8 @@ function closeHandler(deps: LocalDeps): Handler {
 
 /**
  * フロントがパネルを開いている間、結んだ接続の期限を今から 15 分へ延ばす（10 分ごとに呼ぶ）。表 local の行も、同じだけ長く残す。
- * もう閉じたか期限を過ぎたエディターは延ばさない（フロントは切れた知らせを受けて開き直す）
+ * もう閉じたか期限を過ぎたエディターは延ばさない（フロントは切れた知らせを受けて開き直す）。移動済みのセッションの一覧だけの接続も延ばさない。
+ * 席を外れたときに切る対象（動いているセッション）に入らないので、15 分で必ず終わらせる
  */
 function extendHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
@@ -176,6 +180,7 @@ function extendHandler(deps: LocalDeps): Handler {
     if (read?.ok === true && read.row.session_id !== item.session_id) return NOT_FOUND;
     const access = deps.editors;
     const nowMs = ctx.clock.epochMs();
+    if (read?.ok === true && (await readContainer(ctx.db, machine.machine_id, read.row.session_id))?.state === "moved") return refuse(409, "editor_closed");
     if (read?.ok !== true || access === undefined || !(await access.store.extend(editorId, nowMs))) return refuse(409, "editor_closed");
     const untilMs = nowMs + EDITOR_LINK_TTL_MS;
     const writes: TransactItem[] = [{ table: "local", op: "update", key, update: [{ kind: "set", path: "expire_at", value: Math.ceil(untilMs / 1000) + ROW_GRACE_SECONDS }], condition: cond.exists("pk"), onConflict: "fail" }];
@@ -199,19 +204,24 @@ export async function hasPendingEditors(db: Db, machineId: string, nowMs: number
   return (await readEditors(db, machineId)).some((row) => row.runtime_ticket === "pending" && fresh(row, nowMs));
 }
 
+/** 指示を受け取るマシンと、その nd ランタイムが使える機能 */
+export type EditorMachine = Pick<MachineRow, "machine_id" | "runtime_version" | "runtime_features">;
+
 // ブラウザーのチケットが切れた後は、nd ランタイムだけがつないでも結べない
 const fresh = (row: SessionEditorRow, nowMs: number): boolean => nowMs - Date.parse(row.created_at) < EDITOR_TICKET_TTL_MS;
 
 /**
  * まだ渡していないエディターへ、nd ランタイム用のチケットを作って 1 回だけ渡す。行を渡した印へ書き換えてから（並んだ受け取りの片方だけが通る）、
- * チケットの表へ要約値を置く。動いていないセッションと、ブラウザーのチケットが切れたエディターは閉じる
+ * チケットの表へ要約値を置く。動いていないセッションと、ブラウザーのチケットが切れたエディターは閉じる。
+ * 移動済みのセッションの分は、一覧だけに答えられる nd ランタイム（carry_list）にだけ、その印を付けて渡す
  */
-export async function editorInstructions(access: EditorAccess | undefined, db: Db, machine: Pick<MachineRow, "machine_id">, nowMs: number, log?: Logger): Promise<SessionEditorInstruction[]> {
+export async function editorInstructions(access: EditorAccess | undefined, db: Db, machine: EditorMachine, nowMs: number, log?: Logger): Promise<SessionEditorInstruction[]> {
   if (access === undefined) return [];
   const pending = (await readEditors(db, machine.machine_id)).filter((row) => row.runtime_ticket === "pending");
   if (pending.length === 0) return [];
   const sessions = new Map((await readContainers(db, machine.machine_id)).map((row) => [row.session_id, row]));
-  const usable = (row: SessionEditorRow): boolean => fresh(row, nowMs) && sessions.get(row.session_id)?.state === "running";
+  const states: readonly (SessionContainerRow["state"] | undefined)[] = supportsFeature(machine, "carry_list") ? ["running", "moved"] : ["running"];
+  const usable = (row: SessionEditorRow): boolean => fresh(row, nowMs) && states.includes(sessions.get(row.session_id)?.state);
   const stale = new Set(pending.filter((row) => !usable(row)).map((row) => row.editor_id));
   if (stale.size > 0) await closeEditors(access, db, machine.machine_id, (row) => stale.has(row.editor_id), log);
   const out: SessionEditorInstruction[] = [];
@@ -224,7 +234,7 @@ export async function editorInstructions(access: EditorAccess | undefined, db: D
     if (!(await access.store.issue({ editorId: row.editor_id as Id<"edt">, side: "runtime", hash: runtime.hash, expiresAtMs: runtime.expiresAtMs, nowMs }))) continue;
     const session = sessions.get(row.session_id);
     if (session === undefined) continue;
-    out.push({ session_id: row.session_id as Id<"ses">, editor_id: row.editor_id as Id<"edt">, repository: session.repository, relay_url: access.relayUrl, ticket: runtime.ticket });
+    out.push({ session_id: row.session_id as Id<"ses">, editor_id: row.editor_id as Id<"edt">, repository: session.repository, relay_url: access.relayUrl, ticket: runtime.ticket, ...(session.state === "moved" ? { carry_only: true as const } : {}) });
   }
   return out;
 }

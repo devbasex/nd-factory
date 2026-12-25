@@ -1,4 +1,4 @@
-import { lchown, lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
+import { lchown, lstat, mkdir, readdir, readFile, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { sessionMessage, type InputResult, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
@@ -75,6 +75,16 @@ export async function putMessage(relayDir: string, sessionId: string, message: S
     // 置く間に会話が終わっていたら引き取る。先に hook が受け取っていれば handed が残る
     if ((await messageStateOf(relayDir, sessionId)).phase === "closed") await rm(path("message"), { force: true });
   }
+  return await messageStateOf(relayDir, sessionId);
+}
+
+/**
+ * 置いてある文 `inputId` を、hook が受け取る前なら外し、外した後の状態を返す。外す（unlink）のと hook が受け取る（名前の変更）のは同じファイルを取り合い、片方だけが通る。
+ * 返した状態の `handed` がこの文なら会話に渡っていて、違えば渡っておらず、もう渡らない
+ */
+export async function cancelMessage(relayDir: string, sessionId: string, inputId: string): Promise<MessageState> {
+  const path = fileOf(relayDir, sessionId, "message");
+  if ((await readJsonFile(path, sessionMessage))?.input_id === inputId) await orMissing(unlink(path), undefined);
   return await messageStateOf(relayDir, sessionId);
 }
 

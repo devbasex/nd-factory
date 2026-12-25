@@ -510,7 +510,10 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
 
   it("nd-factory のラベルの有無・セッションごとの作業場所・/tmp・ビルドキャッシュ・nd-factory の外を内訳に残し、止まっているセッションは起こさない", async () => {
     const monitor = monitorOf();
+    expect(monitor.sessionBytes(SES_A)).toBeNull();
     await monitor.tick();
+    // 作業場所・サイドカーのデータ・書き込みの層の和。層に入っている /tmp と、サイドカーのデータに入っているビルドキャッシュは足さない
+    expect([SES_A, SES_B, "ses_x"].map(monitor.sessionBytes)).toEqual([54 * GB, 8 * GB, null]);
     const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
     const items = Object.fromEntries((rows.find((r) => r.type === "breakdown")?.items ?? []).map((item) => [item.name, item.bytes]));
     expect(items).toEqual({

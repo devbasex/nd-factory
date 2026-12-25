@@ -7,7 +7,7 @@ import { digestHours } from "../notices.ts";
 import { firstMessage } from "./conversation-ids.ts";
 import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
 import { ndfWrittenSetting } from "./ndf-setting-changes.ts";
-import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry } from "./secret-transfers.ts";
+import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry, secretTransferRequestTarget } from "./secret-transfers.ts";
 import { branchName, sessionName } from "./session-containers.ts";
 
 // 設定の案の行。ファイルの名前に plan を使わない（理由は operations/setting-proposals.ts の先頭と同じ）
@@ -102,6 +102,13 @@ export type ImportSettingChange = z.infer<typeof importSettingChange>;
 // 案の行が持つ変更の種類の全部
 export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange, ...IMPORT_ONLY_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
+
+// 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
+const appliedTransferChange = secretTransferChange.extend({
+  entries: z.array(secretTransferPlanEntry.partial({ note: true }).extend({ description: secretTransferRequestTarget.shape.description })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+export const appliedSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, appliedTransferChange, ...IMPORT_ONLY_CHANGES]);
+export type AppliedSettingChange = z.infer<typeof appliedSettingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
 const settingBeforeValue = z.union([z.string(), z.int(), z.null()]).optional();

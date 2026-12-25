@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType } from "react-router";
 import { routePath } from "../../routes/route-table.ts";
-import { type DetailPanelId, detailPanelId, type DockPanelId, type EditorPanelId, editorPanelId, isDetailPanelId, itemOfDetail, type SessionIds } from "../../ui/panels.ts";
+import { type DetailPanelId, detailPanelId, type DetailTabId, type DockPanelId, type EditorPanelId, editorPanelId, isDetailPanelId, isDetailTabId, isRunPanelId, itemOfDetail, type RunPanelId, runPanelId, type SessionIds } from "../../ui/panels.ts";
 import { PROGRESS_CLOSED_KEY } from "../local/progress-pane.ts";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
-import { type PanelKind, panelOf, withPanel } from "../local/side-panel.tsx";
+import { type PanelKind, panelOf, runSearchOf, runTarget, withPanel } from "../local/side-panel.tsx";
 import type { Place } from "../shared/place.tsx";
 import { approvalKey, waitingPath } from "./bell-items.ts";
 
-// 会話の横のパネル（進捗・承認待ちの詳細・エディター）が、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の
+// 会話の横のパネル（進捗・実行の詳細・承認待ちの詳細・エディター）が、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の
 // 「進捗と承認待ちの詳細」）。URL はフォーカスのあるパネルだけを指すので、ほかのパネルの場所をここで覚える
 
-/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターはセッションのコンテナごとの、承認待ちの詳細は行ごとのパネルに出す */
-const DOCK_OF = { queue: "progress", run: "progress", talk: "progress", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "waiting" | "editor">;
+/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターはセッションのコンテナごとの、承認待ちの詳細は行ごとの、実行の詳細と実行の会話は実行ごとのパネルに出す */
+const DOCK_OF = { queue: "progress", run: "run", talk: "run", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "run" | "waiting" | "editor">;
 
 /** 会話のページ（R17）のパスか */
 export const isSessionPath = (pathname: string): boolean => idsOfPath(pathname) !== null;
@@ -33,7 +33,29 @@ function dockPanelOf(at: Pick<Place, "pathname" | "search">): DockPanelId | null
   const ids = idsOfPath(at.pathname);
   const kind = ids === null ? null : panelOf(at.search);
   if (ids === null || kind === null) return null;
-  return DOCK_OF[kind] === "editor" ? editorPanelId(ids) : "progress";
+  const dock = DOCK_OF[kind];
+  return dock === "editor" ? editorPanelId(ids) : dock === "run" ? runIdOf(ids, at.search) : "progress";
+}
+
+/** 実行の詳細か実行の会話を指す後ろの値の、パネルの id。実行の会話も、その実行の詳細と同じ id にする。どの実行のものでもない会話（計画の判断の会話）は、会話ごとにする */
+function runIdOf(ids: SessionIds, search: string): RunPanelId {
+  const { repo, name } = runTarget(search);
+  const talk = name === null ? new URLSearchParams(search).get("talk") : null;
+  return runPanelId(ids, repo ?? "", name ?? (talk === null ? "" : `talk:${talk}`));
+}
+
+/** その場所が指す実行の詳細のパネルの id。ほかの場所では null */
+export function runPanelOf(at: Pick<Place, "pathname" | "search">): RunPanelId | null {
+  const id = dockPanelOf(at);
+  return id !== null && isRunPanelId(id) ? id : null;
+}
+
+/** 覚えた URL（パスと後ろの値）が指す、実行の詳細のパネルの id */
+export const runPanelOfUrl = (to: string): RunPanelId | null => runPanelOf(placeOfUrl(to));
+
+function placeOfUrl(to: string): Pick<Place, "pathname" | "search"> {
+  const [pathname, search] = to.split("?") as [string, string?];
+  return { pathname, search: search === undefined ? "" : `?${search}` };
 }
 
 /** URL が指す、承認待ちの一覧の行。R16 の ?item=・R6・会話の資料（R17 の ?panel=approval など）のどれで開いても、同じ依頼なら同じ値にする。ほかの URL では null */
@@ -52,6 +74,10 @@ export type DockPlaces = {
   readonly details: Readonly<Record<DetailPanelId, Place>>;
   // 最後に見た承認待ちの詳細。閉じたら null。サイドバーの一覧で、この行に印を付ける
   detail: DetailPanelId | null;
+  // 開いている実行の詳細ごとの場所。開いた実行のセッションの、会話の URL（R17 の ?panel=run・talk）
+  readonly runs: Readonly<Record<RunPanelId, Place>>;
+  // 最後に見た実行の詳細。閉じたら null。進捗の一覧で、この行に印を付ける
+  run: RunPanelId | null;
   // 開いているエディターごとの、開いた会話の場所
   readonly editors: Readonly<Record<EditorPanelId, Place>>;
   // 最後にフォーカスのあった会話のパス。進捗はこの会話に合わせる
@@ -63,23 +89,44 @@ export type DockPlaces = {
 };
 
 /** @internal */
-export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, details: {}, detail: null, editors: {} };
+export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, details: {}, detail: null, runs: {}, run: null, editors: {} };
 
 /** そのパネルが出している場所。開いていなければ null */
-export const dockPlace = (places: DockPlaces, id: DockPanelId): Place | null => (id === "progress" ? places.progress : ((isDetailPanelId(id) ? places.details[id] : places.editors[id]) ?? null));
+export function dockPlace(places: DockPlaces, id: DockPanelId): Place | null {
+  if (id === "progress") return places.progress;
+  return (isDetailPanelId(id) ? places.details[id] : isRunPanelId(id) ? places.runs[id] : places.editors[id]) ?? null;
+}
 
-/** 開いている承認待ちの詳細と、その場所。開いた順 */
+/** 開いている承認待ちの詳細と、その場所。開いた順 @internal */
 export const openDetails = ({ details }: DockPlaces): { id: DetailPanelId; place: Place }[] => (Object.keys(details) as DetailPanelId[]).map((id) => ({ id, place: details[id]! }));
 
 /** 最後に見た承認待ちの詳細。覚えていなければ、後から開いたもの。1 つも開いていなければ null */
 export const lastDetail = (places: DockPlaces): { id: DetailPanelId; place: Place } | null => openDetails(places).find(({ id }) => id === places.detail) ?? openDetails(places).at(-1) ?? null;
 
+/** 開いている実行の詳細と、その場所。開いた順 */
+const openRuns = ({ runs }: DockPlaces): { id: RunPanelId; place: Place }[] => (Object.keys(runs) as RunPanelId[]).map((id) => ({ id, place: runs[id]! }));
+
+/** 開いている詳細のタブ（承認待ちの詳細・実行の詳細）と、その場所 */
+export const openDetailTabs = (places: DockPlaces): { id: DetailTabId; place: Place }[] => [...openDetails(places), ...openRuns(places)];
+
+/** 最後に見た詳細のタブ。承認待ちの詳細を先にし、無ければ実行の詳細。1 つも開いていなければ null */
+export const lastDetailTab = (places: DockPlaces): { id: DetailTabId; place: Place } | null => lastDetail(places) ?? openRuns(places).find(({ id }) => id === places.run) ?? openRuns(places).at(-1) ?? null;
+
+/** 最後に見た実行の詳細の行を指す、後ろの値。containerId のセッションの実行でないか、閉じていれば空 */
+export function shownRun({ runs, run }: DockPlaces, containerId: string): string {
+  const place = run === null ? undefined : runs[run];
+  return place === undefined || idsOfPath(place.pathname)?.container_id !== containerId ? "" : runSearchOf(place.search);
+}
+
 /** 開いている横のパネルと、その場所 */
 export const openDocks = (places: DockPlaces): { id: DockPanelId; place: Place }[] =>
-  (["progress", ...openDetails(places).map(({ id }) => id), ...(Object.keys(places.editors) as EditorPanelId[])] as const).flatMap((id) => {
+  (["progress", ...openDetailTabs(places).map(({ id }) => id), ...(Object.keys(places.editors) as EditorPanelId[])] as const).flatMap((id) => {
     const place = dockPlace(places, id);
     return place === null ? [] : [{ id, place }];
   });
+
+/** 開いている横のパネルのうち、会話の部品が中身を描くもの（進捗・エディター） */
+export const talkDocks = (places: DockPlaces): { id: DockPanelId; place: Place }[] => openDocks(places).filter(({ id }) => !isDetailTabId(id));
 
 /** そのパネルの場所を替える。null で閉じる */
 function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): DockPlaces {
@@ -87,6 +134,10 @@ function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): Doc
   if (isDetailPanelId(id)) {
     const { [id]: _closed, ...others } = places.details;
     return place === null ? { ...places, details: others, detail: places.detail === id ? null : places.detail } : { ...places, details: { ...places.details, [id]: place } };
+  }
+  if (isRunPanelId(id)) {
+    const { [id]: _closed, ...others } = places.runs;
+    return place === null ? { ...places, runs: others, run: places.run === id ? null : places.run } : { ...places, runs: { ...places.runs, [id]: place } };
   }
   const { [id]: _closed, ...others } = places.editors;
   return { ...places, editors: place === null ? others : { ...places.editors, [id]: place } };
@@ -112,13 +163,18 @@ const queueAt = (pathname: string): Place => ({ pathname, search: withPanel("", 
 const following = (talk: string | null): Place | null => (talk === null ? null : queueAt(talk));
 
 /** URL が at に移った後の進捗（next）を、そのまま残すか。偽なら今の会話に合わせる */
-function keepsProgress(before: DockPlaces, { url, talk, pinned, progress }: DockPlaces, at: Place, byFocus: boolean): boolean {
+function keepsProgress({ url, talk, pinned, progress }: DockPlaces, at: Place, byFocus: boolean): boolean {
   // 固定を外した後に、前の進捗へのフォーカスの移動が届いたら、今の会話に合わせたままにする
   if (url === "progress") return !byFocus || pinned || talk === at.pathname;
-  if (pinned || progress === null) return true;
-  // 実行の詳細から「戻る」で会話へ戻ったら、進捗の一覧へ戻す
-  const left = !byFocus && before.url === "progress" && url === null && isSessionPath(at.pathname);
-  return progress.pathname === talk && !left;
+  return pinned || progress === null || progress.pathname === talk;
+}
+
+/**
+ * 実行の詳細を開いても、見ている会話を替えないか。開いている詳細の中を進むか選び直したときと、固定した進捗から開いたとき。
+ * 会話のタブを閉じた後に残った詳細を選んでも、会話を開き直さない
+ */
+function staysBesideTalk({ runs, progress }: DockPlaces, url: DockPanelId | null, at: Place, pinned: boolean): boolean {
+  return url !== null && isRunPanelId(url) && (runs[url] !== undefined || (pinned && progress?.pathname === at.pathname));
 }
 
 /**
@@ -130,12 +186,13 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   const byFocus = !traveled && isByFocus(at);
   const pinned = places.pinned && (url !== "progress" || places.progress?.pathname === at.pathname);
   // 固定した進捗の中を進むときと、フォーカスが資料へ移っただけのときは、見ている会話を替えない
-  const keepsTalk = places.talk !== null && (byFocus || (url === "progress" && pinned));
+  const keepsTalk = staysBesideTalk(places, url, at, pinned) || (places.talk !== null && (byFocus || (url === "progress" && pinned)));
   const talk = isSessionPath(at.pathname) && !keepsTalk ? at.pathname : places.talk;
   const detail = url !== null && isDetailPanelId(url) ? url : null;
   const opened = url === null ? places : withDock(places, url, detail === null ? at : detailPlace(at, itemOfDetail(detail)));
-  const next = { ...opened, detail: detail ?? opened.detail, url, talk, pinned };
-  return keepsProgress(places, next, at, byFocus) ? next : { ...next, progress: following(talk) };
+  const run = url !== null && isRunPanelId(url) ? url : null;
+  const next = { ...opened, detail: detail ?? opened.detail, run: run ?? opened.run, url, talk, pinned };
+  return keepsProgress(next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
 /** サイドバーの承認待ちの一覧が読む場所。最後に見た承認待ちの詳細を開いていれば、その行を選ぶ */
@@ -153,8 +210,8 @@ export function withoutSession(places: DockPlaces, pathname: string, next: strin
   };
 }
 
-/** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話のペインで選んでいた会話のパス、details は承認待ちの詳細 */
-type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null; details: readonly DetailPanelId[] };
+/** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話のペインで選んでいた会話のパス、details は承認待ちの詳細、runs は実行の詳細と、覚えた URL */
+type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null; details: readonly DetailPanelId[]; runs: readonly { id: RunPanelId; to: string }[] };
 
 /** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */
 type CarriedFocus = { focus: DockPanelId | null };
@@ -171,10 +228,12 @@ export function restored(before: DockPlaces, kept: KeptPlaces, carried: CarriedF
   const progress = places.progress ?? (kept.progress ? following(kept.pin ?? talk) : null);
   // 開いていた詳細は、id が指す行で開き直す。利用者が開いたのではないので、フォーカスを移さない
   const details = Object.fromEntries(kept.details.map((id) => [id, { pathname: waitingPath(), search: `?${new URLSearchParams({ item: itemOfDetail(id) })}`, state: BY_FOCUS, key: "" }]));
+  const runs = Object.fromEntries(kept.runs.map(({ id, to }) => [id, { ...placeOfUrl(to), state: BY_FOCUS, key: "" }]));
   return {
     ...places,
     talk,
     progress,
+    runs: { ...runs, ...places.runs },
     details: { ...details, ...places.details },
     pinned: carried !== null && places.progress !== null ? places.pinned : kept.pin !== null && progress?.pathname === kept.pin,
   };
@@ -186,7 +245,7 @@ export type DockPanels = {
   offer: (pathname: string) => void;
   // 利用者が閉じていても、最後にフォーカスのあった会話の進捗を開く
   reopen: () => void;
-  // パネルを閉じる。URL がそのパネルを指していれば、会話へ移る。会話が無ければ残った承認待ちの詳細へ、それも無ければ一覧へ移る
+  // パネルを閉じる。URL がそのパネルを指していれば、会話へ移る。会話が無ければ残った詳細のタブへ、それも無ければ一覧へ移る
   close: (id: DockPanelId) => void;
   // 進捗を今のセッションに固定するか、固定を外して今の会話に合わせる
   togglePin: () => void;
@@ -232,7 +291,7 @@ export function useDockPanels(enabled: boolean): DockPanels {
       setPlaces((p) => ({ ...withDock(p, id, null), ...(id === "progress" ? { pinned: false } : {}) }));
       if (id === "progress") setClosed(true);
       if (url !== id) return;
-      const left = lastDetail(withDock(now, id, null))?.place;
+      const left = lastDetailTab(withDock(now, id, null))?.place;
       if (talk !== null) void navigate(talk, { replace: true });
       else if (left !== undefined) void navigate({ pathname: left.pathname, search: left.search }, { replace: true, state: BY_FOCUS });
       else void navigate(routePath("R2"), { replace: true, state: { showList: true } });

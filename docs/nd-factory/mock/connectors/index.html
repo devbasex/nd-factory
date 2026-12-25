@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>コネクタのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --hover: light-dark(#efece3, #383733);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624); --soft: light-dark(#f6e6dd, #45312a);
+  --ok: light-dark(#166534, #4ade80); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul { margin: 0 } ul { padding: 0; list-style: none }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+code { font: 13px/1.6 ui-monospace, monospace }
+.mute { color: var(--mute); font-size: 13px } .err { color: var(--danger) } .done { color: var(--ok) }
+button, select, input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 4px 12px }
+button { cursor: pointer; white-space: nowrap } button:hover { background: var(--hover) }
+input, select { width: 100%; max-width: 32rem } input[type=checkbox], input[type=radio] { width: 20px; min-height: 20px; margin: 0; flex: none }
+.pri, .pri:hover { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger, .danger:hover { color: var(--danger); border-color: var(--danger) }
+.link { border: 0; background: none; padding: 0 4px; color: var(--pri); text-decoration: underline; text-underline-offset: 3px; text-align: start }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center } .tools select { width: auto; min-height: 30px; padding: 0 6px; color: var(--ink) } .tools output { font-family: ui-monospace, monospace }
+.app { max-width: 1280px; margin: 0 auto; min-height: 720px; background: var(--bg); border: 1px solid var(--line) }
+.app[data-view="390"] { max-width: 390px }
+.bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: #2b2a27; color: #f9fafb }
+.bar button { background: none; border-color: #55534d; color: inherit } .bar button:hover { background: #55534d } .bar .space { flex: 1 }
+.menu { position: absolute; z-index: 2; top: 100%; inset-inline-end: 8px; width: min(300px, calc(100% - 16px)); padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px #0003 }
+.menu button { width: 100%; border: 0; color: inherit; text-align: start } .menu button:hover { background: var(--hover) } .menu .sub { padding-inline-start: 32px }
+.page { padding: 16px; display: grid; gap: 12px; align-content: start }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .stack { display: grid; gap: 12px } .field { display: grid; gap: 4px }
+.cols { display: grid; gap: 12px } .tabs { display: flex; flex-wrap: wrap; gap: 0 14px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-radius: 0; background: none; padding: 0 2px } .tabs button[aria-current=page] { font-weight: 700; box-shadow: inset 0 -2px 0 var(--pri) }
+.app[data-view="1280"] .cols { grid-template-columns: 10rem 1fr; gap: 20px; align-items: start } .app[data-view="1280"] .tabs { display: grid; border: 0 }
+.app[data-view="1280"] .tabs button { text-align: start; padding: 0 8px } .app[data-view="1280"] .tabs button[aria-current=page] { box-shadow: inset 2px 0 0 var(--pri) }
+/* 外部サービスのまとまり。項目の行は、ほかの設定と同じ形 */
+.group { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px }
+.item { border-bottom: 1px solid var(--line) } .item[data-open=true] { border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
+.toggle, .toggle:hover { width: 100%; white-space: normal; display: grid; grid-template-columns: 1fr auto 12px; gap: 0 8px; align-items: center; min-height: 56px; padding: 4px 8px; border: 0; background: none; text-align: start }
+.item[data-open=true] > .toggle { background: var(--soft); border-radius: 8px 8px 0 0 }
+.toggle::after { content: ""; width: 8px; height: 8px; border: solid; border-width: 0 2px 2px 0; transform: rotate(-45deg) } .toggle[aria-expanded=true]::after { transform: rotate(45deg) }
+.body { padding: 12px 8px; border-top: 1px solid var(--line); display: grid; gap: 12px }
+.svc { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line) } .svc > .more { grid-column: 1 / -1; padding: 8px 0 8px 12px; border-inline-start: 2px solid var(--pri); display: grid; gap: 10px }
+.app[data-view="390"] .svc { grid-template-columns: 1fr } .app[data-view="390"] .toggle .state { display: none }
+.use { display: flex; gap: 8px; align-items: center; justify-content: space-between } .check { display: flex; gap: 10px; align-items: center; min-height: 44px }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>様子 <select id="scene"><option value="none">つなぐ前</option><option value="ready">つないだ後</option><option value="reauth">再認証が要る</option><option value="stopped">チームで止められている</option></select></label>
+<label>幅 <select id="view"><option value="1280">1280</option><option value="390">390</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+<label>立場 <select id="role"><option value="owner">オーナー</option><option value="member">メンバー</option></select></label>
+<span>アクション <output id="count">0</output></span><span>URL <output id="url"></output></span></div>
+<main class="app" id="app"></main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// 種類。type: oauth は相手の許可のページへ移る型、login は本人の Chrome のログインを預ける型。app はアプリの登録を要るか
+const KINDS = [
+  ["notion", "Notion", "ページの検索と読み書き", { type: "oauth", app: "auto", who: "Acme のワークスペース" }],
+  ["hubspot", "HubSpot", "顧客と商談の読み書き", { type: "oauth", app: "team", who: "Acme のアカウント" }],
+  ["slack", "Slack", "メッセージの検索と投稿", { type: "oauth", app: "team", who: "Acme のワークスペース" }],
+  ["google-workspace", "Google Workspace", "Gmail・ドライブ・ドキュメント・カレンダー", { type: "oauth", app: "team", who: "taro@example.com" }],
+  ["google-cloud", "Google Cloud", "BigQuery・ログなど。gcloud コマンドにも使える", { type: "oauth", app: "team", who: "taro@example.com" }],
+  ["figma", "Figma", "デザインとコメントの読み取り", { type: "oauth", app: "team", who: "taro@example.com" }],
+  ["kaonavi", "カオナビ", "本人の情報と勤怠を見る", { type: "login", app: "auto", who: "本人のログイン" }],
+  ["bakuraku", "バクラク", "申請と勤怠の一覧・下書き・提出", { type: "login", app: "auto", who: "本人のログイン" }],
+].map(([id, name, use, rest]) => ({ id, name, use, ...rest }));
+const kind = (id) => KINDS.find((k) => k.id === id);
+// 案内の 1 文。「コネクタ」と「シークレット」の両方に置く
+const GUIDE = {
+  connectors: "nd-factory がログインを保ち、AI が道具として使います。1 回つなげば、どの PC のどのセッションでも使えます。",
+  secrets: "値をセッションへ渡し、コマンドやスクリプトが直に使います。渡した値は AI からも読めます。",
+  "cloud-federation": "AWS と Google Cloud に、1 時間で切れる証明を渡します。プロジェクトの全員が同じロールを使います。",
+};
+// サービスの名前から探したときの、使える方法。先頭が勧める方
+const WAYS = {
+  slack: [["connectors", "AI がメッセージを探す・投稿する"], ["secrets", "自作のスクリプトが Bot の token で投稿する"]],
+  aws: [["secrets", "本人の権限で、SSO の設定ファイルを渡して aws コマンドを使う"], ["cloud-federation", "プロジェクトの全員が、同じロールで aws コマンドを使う"]],
+  "google cloud": [["connectors", "本人の権限で、AI と gcloud コマンドが使う"], ["cloud-federation", "プロジェクトの全員が、同じ権限で SDK を使う"], ["secrets", "上の 2 つを使えないとき、ログインのファイルを渡す"]],
+  openai: [["secrets", "API キーを、コマンドとスクリプトが使う"]],
+};
+const TITLES = { connectors: "コネクタ", secrets: "シークレット", "cloud-federation": "クラウドの連携" };
+const HOLDERS = {
+  me: { tab: "アカウント", url: "/me", before: ["プロフィール", "ログイン方法", "NDF の認証", "通知"], items: ["connectors", "secrets"] },
+  projects: { tab: "プロジェクト", url: "/p/acme-web/settings", before: ["リポジトリ", "共有文書の置き場", "セッションのイメージ"], items: ["connectors", "secrets", "cloud-federation"], after: ["名前", "所属チーム"] },
+  team: { tab: "チーム", url: "/t/acme", before: ["名前", "メンバー", "GitHub との接続", "プロジェクト"], items: ["connectors", "secrets"], after: ["監査ログ"] },
+};
+const query = new URLSearchParams(location.search);
+for (const id of ["scene", "view", "color", "role"]) if (query.has(id)) $(id).value = query.get(id);
+let S;
+function reset() {
+  const scene = $("scene").value;
+  const linked = scene === "none" ? {} : Object.fromEntries(["notion", "slack", "google-workspace", "bakuraku"].map((id) => [id, { state: "ready", write: "ask", off: false }]));
+  if (scene === "reauth") for (const id of ["slack", "bakuraku"]) linked[id].state = "reauth";
+  S = { linked, stopped: scene === "stopped" ? ["slack", "google-workspace"] : [], apps: scene === "none" ? [] : ["slack", "google-workspace"], refused: scene === "reauth" ? ["slack"] : [], cap: {}, page: "chat", item: null, open: null, step: null, find: "", note: null, menu: false, count: 0 };
+  go(query.get("url") ?? "/chat");
+}
+function go(url) {
+  const u = new URL(url, "http://mock");
+  const page = Object.keys(HOLDERS).find((id) => HOLDERS[id].url === u.pathname) ?? "chat";
+  Object.assign(S, { page, item: u.searchParams.get("item"), open: null, step: null, note: null, menu: false, find: "" });
+}
+const act = (name, arg, label, cls = "", more = "") => `<button type="button" class="${cls}" data-act="${name}" data-arg="${esc(arg)}" ${more}>${label}</button>`;
+const note = (at) => (S.note?.at === at ? `<p class="done" role="status">✓ ${S.note.text}</p>` : "");
+const stateOf = (k) => (S.stopped.includes(k.id) ? "stopped" : (S.linked[k.id]?.state ?? "none"));
+const needsApp = (k) => k.app === "team" && !S.apps.includes(k.id);
+
+// ---- アカウントのコネクタ ----
+function connecting(k) {
+  if (k.type === "login") return `<div class="more" data-part="login"><h3>${k.name}のログインを預ける</h3><p>この Chrome で${k.name}にログインしてから、下のボタンを押します。渡すのは${k.name}のログインだけです。Google のログインは渡しません。</p>
+    <p class="mute">AI にできるのは、決めた操作（${k.use}）だけです。ログインは AI から読めません。</p><div class="acts">${act("linked", k.id, "このログインを預ける", "pri")}${act("cancel", "", "キャンセル")}</div></div>`;
+  return `<div class="more" data-part="consent"><h3>${k.name}の許可のページ（モックの代わり）</h3><p>実際は、${k.name}のページへ移り、許可すると、ここへ戻ります。</p><div class="acts">${act("linked", k.id, "許可した", "pri")}${act("cancel", "", "許可しなかった")}</div></div>`;
+}
+function detail(k) {
+  const one = S.linked[k.id];
+  return `<div class="more" data-part="detail"><p class="mute">${k.who}</p>
+    <fieldset style="border:0;padding:0;margin:0"><legend><strong>書き込み</strong></legend>${[["ask", "1 回ごとに、自分が確認してから行う"], ["off", "使わない（読むだけ）"]].map(([v, l]) => `<label class="check"><input type="radio" name="w-${k.id}" data-act="write" data-arg="${k.id}:${v}" ${one.write === v ? "checked" : ""}>${l}</label>`).join("")}</fieldset>
+    <p class="mute">使うプロジェクトは、プロジェクトの設定の「コネクタ」で外せます。</p><div class="acts">${act("cut", k.id, "切断する", "danger")}</div></div>`;
+}
+function mine(k) {
+  const state = stateOf(k), linked = S.linked[k.id];
+  const [text, button] = {
+    stopped: [`<span class="err">チーム Acme が止めています</span>。Acme のプロジェクトでは使えません。`, ""],
+    none: needsApp(k) ? ["Acme のオーナーがアプリを登録すると、つなげます。", $("role").value === "owner" ? act("go", "/t/acme?item=connectors", "アプリを登録", "") : ""] : [k.use, act("link", k.id, "つなぐ", "pri", `aria-label="${k.name}をつなぐ"`)],
+    ready: [`<span class="done">✓ 接続済み</span> ・ 書き込みは${linked?.write === "off" ? "使わない" : "確認してから"}`, act("open", k.id, S.open === k.id ? "閉じる" : "変更", "", `aria-label="${k.name}の設定を変更" aria-expanded="${S.open === k.id}"`)],
+    reauth: [`<strong class="err">! ログインが切れました</strong>。つなぎ直すまで使えません。`, act("link", k.id, "つなぎ直す", "pri", `aria-label="${k.name}をつなぎ直す"`)],
+  }[state];
+  return `<li class="svc" data-svc="${k.id}" data-state="${state}"><span><strong>${k.name}</strong><br><span class="mute">${text}</span></span><span>${button}</span>${S.step === k.id ? connecting(k) : S.open === k.id ? detail(k) : ""}${S.note?.at === k.id ? `<div style="grid-column:1/-1">${note(k.id)}</div>` : ""}</li>`;
+}
+// ---- チームのコネクタ。オーナーが、使える種類と上限を決め、アプリを登録する ----
+function ours(k) {
+  const off = S.stopped.includes(k.id), owner = $("role").value === "owner", refused = S.refused.includes(k.id);
+  const app = k.app === "auto" ? "アプリの登録は要りません" : needsApp(k) ? "アプリが未登録です。登録するまで、メンバーはつなげません" : refused ? `<strong class="err">! ${k.name}がアプリの秘密を受け付けません</strong>。新しい秘密を入れてください` : "アプリは登録済み";
+  const cap = S.cap[k.id] ?? "ask";
+  return `<li class="svc" data-svc="${k.id}" data-state="${off ? "stopped" : refused ? "reauth" : needsApp(k) ? "none" : "ready"}"><span><strong>${k.name}</strong><br><span class="mute">${off ? '<span class="err">このチームでは止めています</span>' : `${app} ・ ${cap === "ask" ? "書き込みは確認してから" : "読むだけ"}`}</span></span>
+    <span class="acts">${!owner ? "" : off ? act("allow", k.id, "使えるようにする", "", `aria-label="${k.name}を使えるようにする"`) : `${k.app === "team" && (needsApp(k) || refused) ? act("app", k.id, refused ? "秘密を入れ直す" : "登録", "pri", `aria-label="${k.name}のアプリ: ${refused ? "秘密を入れ直す" : "登録"}"`) : ""}${act("cap", k.id, cap === "ask" ? "読むだけにする" : "書き込みも許す", "", `aria-label="${k.name}: ${cap === "ask" ? "読むだけにする" : "書き込みも許す"}"`)}${act("stop", k.id, "止める", "", `aria-label="${k.name}を止める"`)}`}</span>
+    ${S.step === k.id ? `<div class="more" data-part="app"><p>${k.name}の管理ページで社内用のアプリを作り、戻り先に <code>https://nd.example.com/connectors/return</code> を入れます。</p><div class="field"><label for="cid">クライアント ID</label><input id="cid" autocomplete="off"></div><div class="field"><label for="csec">クライアントの秘密</label><input id="csec" type="password" autocomplete="off"></div><div class="acts">${act("saveApp", k.id, "登録", "pri")}${act("cancel", "", "キャンセル")}</div></div>` : ""}${S.note?.at === k.id ? `<div style="grid-column:1/-1">${note(k.id)}</div>` : ""}</li>`;
+}
+// ---- プロジェクトのコネクタ。自分のコネクタを、このプロジェクトで使うか ----
+function here() {
+  const linked = KINDS.filter((k) => S.linked[k.id]);
+  if (linked.length === 0) return `<p>まだ何もつないでいません。</p><div class="acts">${act("go", "/me?item=connectors", "アカウントでつなぐ", "pri")}</div>`;
+  return `<p class="mute">自分のコネクタのうち、このプロジェクトのセッションで使うものです。ほかの人には見えません。</p><ul>${linked.map((k) => {
+    const state = stateOf(k);
+    return `<li class="use" data-svc="${k.id}" data-state="${state}"><label class="check"><input type="checkbox" data-act="use" data-arg="${k.id}" ${state === "stopped" ? "disabled" : S.linked[k.id].off ? "" : "checked"}><span>${k.name}${state === "stopped" ? ' <span class="err">チーム Acme が止めています</span>' : state === "reauth" ? ' <span class="err">ログインが切れました</span>' : ""}</span></label>${state === "reauth" ? act("go", "/me?item=connectors", "つなぎ直す", "", `aria-label="${k.name}をつなぎ直す"`) : ""}</li>`;
+  }).join("")}</ul>${note("use")}`;
+}
+const other = (id) => { const to = id === "connectors" ? "secrets" : "connectors"; return `<div data-part="guide"><p>${GUIDE[id]}</p><span class="mute">${id === "connectors" ? "コマンドやスクリプトに値を渡すなら" : "AI に Slack や Notion を使わせるなら"}</span>${act("go", `${HOLDERS[S.page].url}?item=${to}`, TITLES[to], "link")}</div>`; };
+const BODIES = {
+  connectors: () => other("connectors") + (S.page === "projects" ? here() : `<ul data-part="services">${KINDS.map(S.page === "team" ? ours : mine).join("")}</ul>`),
+  secrets: () => `${other("secrets")}<ul><li class="svc"><span><code>OPENAI_API_KEY</code><br><span class="mute">OpenAI API のモデルの呼び出し</span></span></li></ul><p class="mute">一覧と登録は「シークレットのページ」のモックのとおり（ここでは中身を省く）</p>`,
+  "cloud-federation": () => `<p data-part="guide">${GUIDE["cloud-federation"]}</p><p class="mute">中身は今のまま</p>`,
+};
+const VALUES = {
+  connectors: () => {
+    const all = Object.keys(S.linked), bad = KINDS.filter((k) => stateOf(k) === "reauth");
+    if (S.page === "team") return S.refused.length ? ["! 要対応", `${kind(S.refused[0]).name}のアプリの秘密が使えません`] : S.stopped.length ? ["", `${S.stopped.map((id) => kind(id).name).join("・")}を止めています`] : ["", `${KINDS.length} 種類を使えます`];
+    return bad.length ? ["! 要対応", `${bad.map((k) => k.name).join("・")}のログインが切れました`] : all.length ? ["✓ 設定済み", all.map((id) => kind(id).name).join("・")] : ["○ 未設定", "まだつないでいません"];
+  },
+  secrets: () => ["✓ 設定済み", "OPENAI_API_KEY"], "cloud-federation": () => ["○ 未設定", "連携していません"],
+};
+function row(id) {
+  const open = S.item === id, [state, value] = VALUES[id]();
+  return `<li class="item" data-item="${id}" data-open="${open}"><button type="button" class="toggle" data-act="toggle" data-arg="${id}" aria-expanded="${open}"><span><strong>${TITLES[id]}</strong><br><span class="mute">${{ connectors: "AI の道具として使う", secrets: "コマンドやスクリプトで使う", "cloud-federation": "プロジェクトのロールで使う" }[id]} ・ ${value}</span></span><span class="state mute">${state}</span></button>${open ? `<div class="body">${BODIES[id]()}</div>` : ""}</li>`;
+}
+function found() {
+  const word = S.find.trim().toLowerCase(); if (word === "") return "";
+  const key = Object.keys(WAYS).find((k) => k.includes(word) || word.includes(k)) ?? KINDS.find((k) => k.name.toLowerCase().includes(word))?.id;
+  if (key === undefined) return `<p role="status">「${esc(S.find)}」は一覧にありません。キーがあれば、シークレットに登録できます。 ${act("go", `${HOLDERS[S.page].url}?item=secrets`, "シークレットに登録", "link")}</p>`;
+  const ways = WAYS[key] ?? [["connectors", kind(key).use]];
+  return `<ul data-part="ways" role="status">${ways.map(([to, why], i) => `<li class="svc"><span><strong>${TITLES[to]}</strong>${i === 0 ? ' <span class="done">おすすめ</span>' : ""}<br><span class="mute">${why}</span></span>${act("go", `${to === "cloud-federation" ? HOLDERS.projects.url : HOLDERS[S.page].url}?item=${to}`, "開く", i === 0 ? "pri" : "", `aria-label="${TITLES[to]}を開く"`)}</li>`).join("")}</ul>`;
+}
+function settings() {
+  const h = HOLDERS[S.page]; const plain = (list = []) => list.map((name) => `<li class="item"><div style="padding:14px 8px"><strong>${name}</strong></div></li>`).join("");
+  return `<div class="page"><h1>設定</h1><div class="cols"><nav class="tabs" aria-label="設定">${Object.entries(HOLDERS).map(([id, one]) => act("go", one.url, one.tab, "", id === S.page ? 'aria-current="page"' : "")).join("")}</nav>
+    <div class="stack"><h2>${{ me: "アカウント", projects: "acme-web", team: "Acme" }[S.page]}</h2><ul>${plain(h.before)}</ul>
+    <section class="group" aria-labelledby="ext"><h3 id="ext">外部サービス</h3><input type="search" id="find" aria-label="サービスの名前で探す" placeholder="サービスの名前で探す（Slack・aws など）" value="${esc(S.find)}"><div id="found">${found()}</div><ul>${h.items.map(row).join("")}</ul></section><ul>${plain(h.after)}</ul></div></div></div>`;
+}
+function bar() {
+  const menu = [["設定", "/me", ""], ["コネクタ", "/me?item=connectors", "sub"], ["シークレット", "/me?item=secrets", "sub"], ["プロジェクト", "/p/acme-web/settings", ""], ["チーム", "/t/acme", ""]];
+  return `<header class="bar"><strong>nd-factory</strong><span class="space"></span>${act("menu", "", "OT", "", `aria-label="OT アカウントと設定" aria-expanded="${S.menu}"`)}${S.menu ? `<div class="menu">${menu.map(([l, u, c]) => act("go", u, l, c)).join("")}</div>` : ""}</header>`;
+}
+const chat = () => `<div class="page"><h1>在庫の一覧の表示を直す</h1><p class="mute">acme-web ・ dev-pc</p><p>右上の「OT」からメニューを開きます。</p></div>`;
+function draw() {
+  $("app").dataset.view = $("view").value; document.documentElement.dataset.color = $("color").value;
+  $("app").innerHTML = bar() + (S.page === "chat" ? chat() : settings());
+  $("count").value = S.count; $("url").value = S.page === "chat" ? "/chat" : HOLDERS[S.page].url + (S.item ? `?item=${S.item}` : "");
+}
+const ACTIONS = {
+  menu: () => { S.menu = !S.menu; }, go, cancel: () => { S.step = null; },
+  toggle: (id) => { Object.assign(S, { item: S.item === id ? null : id, open: null, step: null, note: null }); },
+  link: (id) => { Object.assign(S, { step: id, open: null, note: null }); }, open: (id) => { Object.assign(S, { open: S.open === id ? null : id, step: null, note: null }); },
+  linked: (id) => { S.linked[id] = { state: "ready", write: S.linked[id]?.write ?? "ask", off: S.linked[id]?.off ?? false }; S.step = null; S.note = { at: id, text: "つなぎました。動いているセッションでも、次の依頼から使えます。" }; },
+  write: (arg) => { const [id, v] = arg.split(":"); S.linked[id].write = v; S.note = { at: id, text: "保存しました" }; },
+  cut: (id) => { delete S.linked[id]; S.open = null; S.note = { at: id, text: "切断しました。預けたログインを消しました。もう一度つなげば戻ります。" }; },
+  use: (id) => { S.linked[id].off = !S.linked[id].off; S.note = { at: "use", text: "保存しました。次の呼び出しから効きます。" }; },
+  stop: (id) => { S.stopped.push(id); S.note = { at: id, text: "止めました。動いているセッションでも、次の呼び出しから使えません。" }; },
+  allow: (id) => { S.stopped = S.stopped.filter((x) => x !== id); S.note = { at: id, text: "使えるようにしました" }; },
+  cap: (id) => { S.cap[id] = S.cap[id] === "read" ? "ask" : "read"; S.note = { at: id, text: "保存しました" }; },
+  app: (id) => { S.step = id; S.note = null; }, saveApp: (id) => { S.apps.push(id); S.refused = S.refused.filter((x) => x !== id); S.step = null; S.note = { at: id, text: "登録しました。メンバーがつなげるようになりました。" }; },
+};
+$("app").addEventListener("click", (event) => { const el = event.target.closest("[data-act]"); if (el === null || el.disabled) return; S.count += 1; const { act: name, arg } = el.dataset; ACTIONS[name](arg); draw(); $("app").querySelector(`[data-act="${name}"][data-arg="${CSS.escape(arg)}"]`)?.focus(); });
+$("app").addEventListener("input", (event) => { if (event.target.id !== "find") return; if (S.find === "") S.count += 1; S.find = event.target.value; $("count").value = S.count; $("found").innerHTML = found(); });
+for (const id of ["scene", "view", "color", "role"]) $(id).addEventListener("change", () => { const url = $("url").value; reset(); go(url); draw(); });
+reset(); draw();
+</script>
+</body>
+</html>

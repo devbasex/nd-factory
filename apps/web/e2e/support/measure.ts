@@ -135,7 +135,8 @@ export async function smallTargets(page: Page): Promise<string[]> {
       // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、指で押す物でない
       .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
-      .filter(({ box }) => box.width < min || box.height < min)
+      // ブラウザーは大きさを 1/64 px の刻みで決める。刻みより小さい不足は、位置から大きさを引き算した小数の誤差（32 px が 31.99994 になる）なので数えない
+      .filter(({ box }) => Math.min(box.width, box.height) <= min - 1 / 64)
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
   });
 }

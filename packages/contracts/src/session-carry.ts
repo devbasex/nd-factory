@@ -132,8 +132,8 @@ export const carryManifest = z
 export type CarryManifest = z.infer<typeof carryManifest>;
 
 // 引き継がなかったものの一覧を、PC の nd ランタイムからブラウザーへ中継で届ける形（session-move.md の「上限」）。エディターの中継に項目の種類 carry で載せ、
-// 接続を開いたセッションの一覧だけを答える。まだ受け取っていない分は入らない
+// 接続を開いたセッションの一覧だけを答える。まだ受け取っていない分は入らない。left_bytes は、移動済みのセッションの元の PC だけが付ける、その PC に残る分の大きさ（バイト）。まだ測っていなければ付けない
 export const carryListRequest = z.strictObject({ op: z.literal("omitted") });
 export type CarryListRequest = z.infer<typeof carryListRequest>;
-export const carryListReply = z.discriminatedUnion("ok", [z.strictObject({ ok: z.literal(true), omitted: z.array(carryOmitted) }), z.strictObject({ ok: z.literal(false), error: z.enum(["not_found", "failed"]) })]);
+export const carryListReply = z.discriminatedUnion("ok", [z.strictObject({ ok: z.literal(true), omitted: z.array(carryOmitted), left_bytes: z.int().min(0).optional() }), z.strictObject({ ok: z.literal(false), error: z.enum(["not_found", "failed"]) })]);
 export type CarryListReply = z.infer<typeof carryListReply>;

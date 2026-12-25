@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
@@ -54,7 +55,7 @@ function Frame({ client }: { client: RouteClient<"R22"> }) {
   );
 }
 
-async function open(query: string, over: Record<string, (item: Row) => unknown> = {}) {
+async function open(query: string, over: Record<string, (item: Row) => unknown> = {}, flags: ReadonlyMap<string, boolean> = new Map()) {
   vi.stubGlobal("scrollTo", () => {});
   const calls: { name: string; item: Row }[] = [];
   const handlers: Record<string, (item: Row) => unknown> = {
@@ -71,7 +72,7 @@ async function open(query: string, over: Record<string, (item: Row) => unknown> 
       return { kind: "response", status: 200, result: { ok: true, results: [handlers[name]!(items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R22">;
-  const { host } = render(<Frame client={client} />, {}, docs(query));
+  const { host } = render(<FeatureFlagsContext value={flags}><Frame client={client} /></FeatureFlagsContext>, {}, docs(query));
   await settle();
   const version = () => [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === PAST));
   return { host, calls, side: host.querySelector("aside")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
@@ -123,6 +124,38 @@ describe("共有文書のページ", () => {
     const { host } = await open(`doc=${REPORT}`);
     expect(host.querySelector("iframe")).not.toBeNull();
     expect(button(host, "動かす")).toBeUndefined();
+  });
+
+  it.each([
+    ["オフ", new Map([["element_pick", false]])],
+    ["まだ読めていない", new Map()],
+  ])("トグル element_pick が%sの間は「要素を選ぶ」を出さず、動かす枠に選ぶ部品も入れない", async (_name, flags) => {
+    const script = () => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[REPORT], text: "<p onclick='go()'>切り替え</p>" } });
+    const { host, frame } = await open(`doc=${REPORT}`, { "documents.get": script }, flags);
+    expect(button(host, "要素を選ぶ")).toBeUndefined();
+    click(button(host, "動かす"));
+    expect(frame()).not.toContain("element-pick");
+  });
+
+  it("「要素を選ぶ」を押した間だけ選ぶ枠に替え、やめると読む枠へ戻す", async () => {
+    // jsdom に無い
+    Element.prototype.scrollIntoView ??= () => {};
+    const { host } = await open(`doc=${REPORT}`, {}, new Map([["element_pick", true]]));
+    const sandbox = () => host.querySelector("iframe")?.getAttribute("sandbox");
+    const reading = sandbox();
+    click(button(host, "要素を選ぶ"));
+    expect(sandbox()).toBe("allow-scripts");
+    expect(host.querySelector(".nd-docs-pick")?.textContent).toContain("直してほしい所を押してください");
+    click(button(host, "キャンセル"));
+    expect(sandbox()).toBe(reading);
+    expect(host.querySelector(".nd-docs-pick")).toBeNull();
+    expect(document.activeElement).toBe(button(host, "要素を選ぶ"));
+  });
+
+  it("前の版では「要素を選ぶ」を出さない", async () => {
+    const { host } = await open(`doc=${REPORT}&ref=commit:${PAST}`, {}, new Map([["element_pick", true]]));
+    expect(host.querySelector("iframe")).not.toBeNull();
+    expect(button(host, "要素を選ぶ")).toBeUndefined();
   });
 
   it("版を選ぶと ref の URL で前の版を開き、最新の版へ戻れる", async () => {

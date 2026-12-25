@@ -1,5 +1,5 @@
 import { createContext, useLayoutEffect, useRef, useState } from "react";
-import { type DockPanelId, dockKindOfPanel, type HostedKindId } from "../../ui/panels.ts";
+import { type DockKind, type DockPanelId, dockKindOfPanel, type HostedKindId } from "../../ui/panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 
 // パネルの中身の描き先（docs/nd-factory/detail/panel-layout.md の「入れた版と境目のキーボード」）。中身は React の portal でこの要素へ描き、
@@ -7,14 +7,14 @@ import type { DockPanels } from "./dock-places.ts";
 
 // チャットのタブと文書のパネルは、パネルの中に直に描くので描き先を持たない（screens/frame/panel-layout.tsx の ChatSlot・DocumentSlot）
 export type PanelHosts = Readonly<Record<HostedKindId, HTMLElement>> & {
-  // 会話の横のパネルの描き先。エディターと承認待ちの詳細はパネルごとに、初めて求めたときに作る
+  // 会話の横のパネルの描き先。エディターと承認待ちの詳細と実行の詳細はパネルごとに、初めて求めたときに作る
   dock: (id: DockPanelId) => HTMLElement;
 };
 
 /** パネルの種類ごとの描き先。枠が 1 度だけ作る */
 export function usePanelHosts(): PanelHosts {
   const [hosts] = useState(() => {
-    const hostOf = (kind: HostedKindId | "editor" | "waiting") => {
+    const hostOf = (kind: HostedKindId | DockKind) => {
       const host = document.createElement("div");
       // 描き先は並べ方に箱を足さない（ui/ui.css の .nd-slot）
       host.className = "nd-slot";

@@ -1,0 +1,6 @@
+{
+  "term": "コネクタの中継",
+  "context": "project",
+  "meaning": "セッションの AI の呼び出しを受け、チームの上限と本人の確認を見て、相手の token を付けて外部サービスへ送る、nd-factory のサーバーの関数。コネクタの token を復号できるのはこの関数だけである（#2381 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/connectors.md"
+}

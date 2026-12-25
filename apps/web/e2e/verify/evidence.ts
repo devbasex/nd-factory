@@ -22,9 +22,12 @@ export function verifyName(label: string, nowMs: number): string {
   return `${VERIFY_PREFIX}${label}-${new Date(nowMs).toISOString().replace(/[-:.TZ]/g, "")}`;
 }
 
+/** 確かめで作ったものの名前か */
+export const isVerifyName = (name: string): boolean => name.startsWith(VERIFY_PREFIX);
+
 /** 変える・消す前に呼ぶ。接頭辞が無ければ止める */
 export function assertVerifyName(name: string): void {
-  if (!name.startsWith(VERIFY_PREFIX)) throw new Error(`接頭辞 ${VERIFY_PREFIX} の無いものは変えない`);
+  if (!isVerifyName(name)) throw new Error(`接頭辞 ${VERIFY_PREFIX} の無いものは変えない`);
 }
 
 export class Evidence {

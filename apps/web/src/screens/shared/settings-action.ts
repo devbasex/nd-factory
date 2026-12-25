@@ -14,12 +14,15 @@ type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<st
 export type DoneNote = MessageKey | { key: MessageKey; params: Readonly<Record<string, string | number>> };
 const doneNote = (done: DoneNote): ActionNote => (typeof done === "string" ? { key: done, alert: false } : { ...done, alert: false });
 
+// 拒まれた理由を受け、代わりの操作で続けるなら真を返す。真なら、拒まれた文言を出さない
+type OnRejected = (reason: string) => boolean;
+
 // 照合できない間に、フロントが確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
-type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void };
+type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void; onRejected?: OnRejected };
 type Asked = { ask: PressAsk; pressed: Pressed };
 
 export type SettingsAction = {
-  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void): void;
+  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void, onRejected?: OnRejected): void;
   busy: boolean;
   note: ActionNote | null;
   // 拒まれた理由のコード。拒まれていなければ null
@@ -79,6 +82,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
         onConfirmed?.((outcome.item["item"] ?? {}) as Record<string, unknown>);
         return;
       case "rejected":
+        if (pressed?.onRejected?.(outcome.reason) === true) return;
         setRejected(outcome.reason);
         setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true });
         reload();
@@ -129,9 +133,9 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   };
 
   return {
-    run: (op, values, base, done, onConfirmed) => {
+    run: (op, values, base, done, onConfirmed, onRejected) => {
       const ctx: SubmitContext = { ...base, onChecking };
-      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }) };
+      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }), ...(onRejected === undefined ? {} : { onRejected }) };
       void send(() => writer.submit(op as never, values, ctx), done, onConfirmed, pressed);
     },
     busy,

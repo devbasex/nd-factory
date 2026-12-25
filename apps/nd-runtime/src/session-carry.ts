@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdCompress } from "node:zlib";
-import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
+import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, carryOmitted, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
 import { idOf } from "@nd-factory/contracts/ids";
 import { repoPath, utcDateTime } from "@nd-factory/contracts/values";
 import { isSecretFile } from "@nd-factory/core/editor-files";
@@ -58,8 +58,8 @@ export type CarryPackOptions = {
   readonly ndf?: string;
   readonly limits?: CarryLimits;
 };
-const packedPart = z.strictObject({ file: z.string(), bytes: z.int().min(1), omitted: z.int().min(0) });
-/** 分ごとの、暗号化の前の中身のファイル・その大きさ・外した数 */
+const packedPart = z.strictObject({ file: z.string(), bytes: z.int().min(1), omitted: z.array(carryOmitted) });
+/** 分ごとの、暗号化の前の中身のファイル・その大きさ・外したもの。外したものの名前は、nd ランタイムが PC に残すだけで、ログにも API への要求にも出さない */
 const carryPacked = z.strictObject({ first: packedPart, rest: packedPart });
 export type CarryPacked = z.infer<typeof carryPacked>;
 /** 一時のコンテナの中の `session-carry` の答え。まとめられなければ、理由の種類だけ */
@@ -379,7 +379,7 @@ async function pack(opts: CarryPackOptions, scratch: string): Promise<CarryPacke
     }
   };
 
-  const packFirst = async (): Promise<{ size: number; omitted: number }> => {
+  const packFirst = async (): Promise<{ size: number; omitted: CarryOmitted[] }> => {
     for (;;) {
       const { made, packed, bundles } = await bundle();
       const entries = [...bundles, ...kept.filter(({ kind }) => CARRY_KINDS[kind] === "first")];
@@ -388,7 +388,7 @@ async function pack(opts: CarryPackOptions, scratch: string): Promise<CarryPacke
       const size = await writePart(join(opts.out, PART_FILES.first), manifest, entries.map(({ source }) => source), scratch);
       await rm(made, { recursive: true });
       const over = size - limits.partBytes.first;
-      if (over <= 0) return { size, omitted: omitted.length };
+      if (over <= 0) return { size, omitted };
       const big = takeUntil(bigOf(packed), over, ({ bytes }) => bytes);
       if (big.length > 0) {
         cut(big, "part_limit");
@@ -405,7 +405,7 @@ async function pack(opts: CarryPackOptions, scratch: string): Promise<CarryPacke
   const rest = await packRest();
   return {
     first: { file: join(opts.out, PART_FILES.first), bytes: first.size, omitted: first.omitted },
-    rest: { file: join(opts.out, PART_FILES.rest), bytes: rest, omitted: found.omitted.rest.length },
+    rest: { file: join(opts.out, PART_FILES.rest), bytes: rest, omitted: found.omitted.rest },
   };
 }
 

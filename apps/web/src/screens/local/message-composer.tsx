@@ -86,6 +86,8 @@ export type MessageComposerProps = {
   sending?: { created: boolean; cancel(putBack: (text: string, images: readonly File[]) => void): void } | null;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
+  /** PC へ渡し始め、まだ会話に見えない最後の文の取り消し。無いか、nd ランタイムが受け取れなければ null */
+  cancelHanded?: (() => void) | null;
   /** 許可か承認を待っている間の、答えるページの行き先。待っていなければ null */
   approvalPath: string | null;
   /** 今の応答を止める。止められる応答が無ければ null */
@@ -118,7 +120,7 @@ const isFromSession = (input: LocalInput): boolean => input.origin === "session_
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, sending = null, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, sending = null, withdraw, cancelHanded = null, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -278,9 +280,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
       ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: cancelDisabled, press: cancelSending } as const)
       : waiting !== undefined
         ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: cancelDisabled, press: () => pullBack(waiting, "local.message.withdrawn") } as const)
-        : stop !== null || stopping
-          ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
-          : null;
+        : cancelHanded !== null
+          ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy || stopping, press: cancelHanded } as const)
+          : stop !== null || stopping
+            ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
+            : null;
   // Esc は、止めるボタンと同じことをする（#1163・#2374）。書きかけの文は残す。
   // window で受けるのは、document とフロントの中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
   // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
@@ -298,7 +302,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [escPress]);
-  const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
+  const progress: MessageKey | null = (busy && withdrawing) || (stopping && cancelHanded !== null) ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1));
   const failed = sent.find((input) => input.state === "failed");
   const reasonOf = (input: LocalInput): { part: string; key: MessageKey } | null => {

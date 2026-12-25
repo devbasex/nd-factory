@@ -306,7 +306,7 @@ type PaneProps = {
 };
 
 /** 名前が決まったツールの名前なら、そのツール。値を登録しないツールと、名前の当たらないものは null */
-const toolNamed = (name: string): RegisteredTool | null =>
+export const toolNamed = (name: string): RegisteredTool | null =>
   SECRET_TOOLS.find((tool): tool is RegisteredTool => "names" in tool && name.trim() !== "" && tool.names.includes(name.trim())) ?? null;
 
 type NewProps = PaneProps & { restore: Kept | null; onKeep: (kept: Kept) => void; onCreate: CreateSecrets; onReplace: (secret: Secret) => void };

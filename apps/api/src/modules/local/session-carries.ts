@@ -95,7 +95,7 @@ const isUsable = (carry: SessionCarryRow, source: SessionContainerRow, nowMs: nu
 /** 一覧に出す、別の PC で再開できるコピー（セッションの ID ごと）。rows は 1 台のマシンの行。停止中のセッションが無いか、フィーチャートグルが Off の間は読まない */
 export async function usableCarries(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, { readonly expires_at: string; readonly recipients: SessionCarryRow["recipients"]; readonly omitted: number }>> {
   const stopped = new Map<string, SessionContainerRow>(rows.filter((row) => row.state === "stopped").map((row) => [row.session_id, row]));
-  if (stopped.size === 0 || !(await isOn(deps, machine))) return new Map();
+  if (stopped.size === 0 || !(await isMoveOn(deps, machine))) return new Map();
   const carries = await carriesOf(db, machine.machine_id);
   return new Map(
     carries.flatMap((carry) => {
@@ -118,7 +118,7 @@ type Carried = NonNullable<SessionContainerRow["carried"]> & { readonly receivin
 /** 一覧に出す、移した先の行が受け取ったコピー（セッションの ID ごと）。コピーの行が残っている間は後の分を受け取っている途中で、数もその行のものにする */
 export async function carriedCopies(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, Carried>> {
   const arrived = rows.flatMap(({ session_id, moved_from, moved_to, carried }) => (moved_from === undefined || moved_to !== undefined || carried === undefined ? [] : [{ session_id, moved_from, carried }]));
-  if (arrived.length === 0 || !(await isOn(deps, machine))) return new Map();
+  if (arrived.length === 0 || !(await isMoveOn(deps, machine))) return new Map();
   return new Map(
     await Promise.all(
       arrived.map(async ({ session_id, moved_from, carried }) => {
@@ -159,7 +159,8 @@ async function partState(db: Db, machine: Owned, request: SessionCarryPartReques
   return isStopped && isNewer ? { state: "open", container, before } : { state: "closed" };
 }
 
-const isOn = async (deps: LocalDeps, machine: Owned): Promise<boolean> => (await deps.flags?.isOn("session_move", machine.user_id)) === true;
+/** 持ち主に、別の PC での再開（フィーチャートグル session_move）が On か */
+export const isMoveOn = async (deps: LocalDeps, machine: Pick<MachineRow, "user_id">): Promise<boolean> => (await deps.flags?.isOn("session_move", machine.user_id)) === true;
 
 const identOf = (machine: Owned, { session_id, generation, created_at }: SessionCarryPartRequest): CarryIdent => ({ machine_id: machine.machine_id, session_id, generation, created_at });
 
@@ -167,7 +168,7 @@ const expiresAt = (nowMs: number): string => new Date(nowMs + URL_SECONDS * 1000
 
 /** 送り先を渡す（session_carries/create）。フィーチャートグルが Off の間は渡さないので、コピーは作られない */
 export async function createCarry(deps: LocalDeps, db: Db, machine: Owned, request: SessionCarryPartRequest, nowMs: number): Promise<CarryAnswer> {
-  if (deps.carries === undefined || !(await isOn(deps, machine))) return { refused: "feature_disabled" };
+  if (deps.carries === undefined || !(await isMoveOn(deps, machine))) return { refused: "feature_disabled" };
   const { state } = await partState(db, machine, request, nowMs);
   if (state === "missing") return NOT_FOUND;
   if (state !== "open") return answer({ result: "closed" });
@@ -184,7 +185,7 @@ export async function completeCarry(deps: LocalDeps, db: Db, machine: Owned, req
   if (carries === undefined) return { refused: "feature_disabled" };
   const ident = identOf(machine, request);
   const drop = () => cleanUp(carries, request.session_id, () => carries.store.remove(objectKey(ident, request.part)));
-  if (!(await isOn(deps, machine))) {
+  if (!(await isMoveOn(deps, machine))) {
     await drop();
     return { refused: "feature_disabled" };
   }

@@ -926,12 +926,14 @@ function storedRowsOf(kind: SnapshotKind, ops: string[], found: FoundSnapshot): 
   };
 }
 
-// apply が退けた応答の後に、写しに残った値を出し直す。残った写しの形が違えば、新しい番号で読み直す
+// apply が退けた応答の後に、写しに残った値を出し直す。残った写しの形が違えば、新しい番号で読み直す。
+// プロジェクトに属さない一覧には「見つからない」が無いので、写しも無ければ読み直す。見られるプロジェクトの一覧より先に送った応答に、
+// 見られないプロジェクトの行があると全体が退けられ、次の読み直しまで一覧が出なくなるため。後に送る番号は、同じ理由では退けられない
 async function showStored<R extends RouteId, T>(spec: ReadSpec<R, T>, io: ScreenIo, ops: string[], set: Setter, again: () => void): Promise<void> {
   if (io.device === null || spec.snapshot === undefined) return;
   const found = await readStored(io.device, spec.snapshot, ops);
   if (found.kind === "value") set(storedRowsOf(spec.snapshot.kind, ops, found));
-  else if (found.kind === "mismatch") again();
+  else if (found.kind === "mismatch" || (found.kind === "none" && spec.projectId === undefined && ops.every((op) => verbOf(op) === "list"))) again();
   else if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
   else if (found.kind === "none") set({ ...LOADING, state: { kind: "notFound" } });
 }

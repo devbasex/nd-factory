@@ -170,15 +170,16 @@ test("切り替えはキーボードだけで操作でき、名前と選択の�
   await expect(projectField(dialog)).toBeVisible();
 });
 
-/** プロジェクトの一覧が届く前にダイアログを開く。返す関数を呼ぶと一覧が届く */
-async function openBeforeProjects(page: Page): Promise<{ dialog: Locator; arrive: () => void }> {
-  await serveLocal(page, world(true));
+/** プロジェクトの一覧が届く前にダイアログを開く。arrive を呼ぶと一覧が届く。passLater を呼ぶと、待たせた読み出しは止めたまま、後から送る読み出しだけを通す */
+async function openBeforeProjects(page: Page, w = world(true)): Promise<{ dialog: Locator; arrive: () => void; passLater: () => void }> {
+  await serveLocal(page, w);
   let arrive = () => {};
+  let holding = true;
   const arrived = new Promise<void>((resolve) => {
     arrive = resolve;
   });
   await page.route("**/v1/projects/list", async (route) => {
-    await arrived;
+    if (holding) await arrived;
     await route.fallback();
   });
   await signIn(page, "/");
@@ -186,8 +187,50 @@ async function openBeforeProjects(page: Page): Promise<{ dialog: Locator; arrive
   const dialog = page.getByRole("dialog", { name: "新しいセッション" });
   await expect(dialog.getByLabel("セッションの名前")).toBeFocused();
   await expect(projectField(dialog)).toHaveCount(0);
-  return { dialog, arrive };
+  return { dialog, arrive, passLater: () => void (holding = false) };
 }
+
+test("プロジェクトの一覧を読んでいる途中は「プロジェクト」のまま読んでいることを出し、ミッションモードの説明と ndf-home の案内を出さない（#2391）", async ({ page }) => {
+  // ndf-home が無いと、ミッションモードでは作る案内が出る
+  const { dialog, arrive } = await openBeforeProjects(page, world(false));
+  await expect(kindButton(dialog, DEVELOP)).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.locator('[data-part="projects-reading"]')).toBeVisible();
+  await expect(dialog.locator('[data-part="mission-note"], [data-part="mission-no-home"]')).toHaveCount(0);
+  await expect(dialog.getByText("ndf-home")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "開始" })).toBeDisabled();
+  arrive();
+  await expect(projectField(dialog)).toBeVisible();
+  await expect(dialog.locator('[data-part="projects-reading"]')).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "開始" })).toBeEnabled();
+});
+
+test("プロジェクトの一覧を待たずに、ミッションモードを選んで始められる（#2391）", async ({ page }) => {
+  const w = world(true);
+  w.replies["consultations.create"] = { ok: true, item: { session_id: FIRST, state: "preparing" } };
+  const { dialog, passLater } = await openBeforeProjects(page, w);
+  await kindButton(dialog, MISSION).click();
+  await expect(dialog.locator('[data-part="mission-note"]')).toBeVisible();
+  await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
+  // 送る直前に API の時刻を得るための projects.list（offline/resend-time.ts）は、枠の一覧とは別の読み出しなので通す
+  passLater();
+  // 枠の一覧はまだ届いていない
+  await kindButton(dialog, DEVELOP).click();
+  await expect(dialog.locator('[data-part="projects-reading"]')).toBeVisible();
+  await kindButton(dialog, MISSION).click();
+  await dialog.getByRole("button", { name: "開始" }).click();
+  await expect.poll(() => w.calls.filter((c) => c.name === "consultations.create").map((c) => c.item)).toEqual([expect.objectContaining({ project_id: WORK, machine_id: MACHINE })]);
+});
+
+test("プロジェクトの一覧を読めなければ「プロジェクト」のまま、読めないことを出す（#2391）", async ({ page }) => {
+  await serveLocal(page, world(false));
+  await page.route("**/v1/projects/list", (route) => route.abort());
+  await signIn(page, "/");
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  await expect(dialog.locator('[data-part="projects-unread"]')).toBeVisible({ timeout: 15_000 });
+  await expect(kindButton(dialog, DEVELOP)).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "開始" })).toBeDisabled();
+});
 
 test("プロジェクトの一覧が届く前に開いても、届いたらフォーカスがプロジェクトの欄へ移る（#2334）", async ({ page }) => {
   const { dialog, arrive } = await openBeforeProjects(page);

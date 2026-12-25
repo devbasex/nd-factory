@@ -12,6 +12,7 @@ import { ownerName, storedContainerId } from "./shared.ts";
 // 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。フロントから送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
 // 応答の停止は取り下げられず、pending から delivered（止めた）か failed（もう終わっていた）へ直に移る。
+// 会話の文は、渡し始めた後でも、会話に渡る前に手元で外せれば claimed から withdrawn に移る。
 // 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、フロントで消すと failed から withdrawn に移る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
 // 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
@@ -60,6 +61,8 @@ const localInputColumns = {
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 応答の停止にだけ付く、一緒に取り消す会話の文（同じコンテナの入力）の ID
+  message_id: idOf("inp").optional(),
   // 許す命令（session-commands.ts）の形で、会話の builtins に載っている文にだけ付く。nd ランタイムが端末へ打ち込む
   command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く
