@@ -464,6 +464,8 @@ describe("フラグの値を変える", () => {
       { name: "context_extension", kind: "release", remove_by: "2027-03-24", global: null, users: [] },
       { name: "element_pick", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
       { name: "mission_token", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
+      { name: "connectors", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
+      { name: "connectors.notion", kind: "ops", remove_by: null, global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

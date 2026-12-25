@@ -1,0 +1,22 @@
+[
+  {
+    "id": "notion",
+    "name": { "ja": "Notion", "en": "Notion" },
+    "use": { "ja": "ページの検索と読み書き", "en": "Search, read, and write pages" },
+    "type": "oauth",
+    "app": "auto",
+    "endpoints": [
+      { "use": "mcp", "url": "https://mcp.notion.com/mcp" },
+      { "use": "token", "url": "https://mcp.notion.com/token" },
+      { "use": "revoke", "url": "https://mcp.notion.com/token" }
+    ],
+    "scopes": { "read": ["default"], "write": ["default"] },
+    "tools": [
+      { "name": "notion-search", "access": "read" },
+      { "name": "notion-fetch", "access": "read" },
+      { "name": "notion-create-pages", "access": "write" },
+      { "name": "notion-update-page", "access": "write" }
+    ],
+    "flag": "connectors.notion"
+  }
+]
