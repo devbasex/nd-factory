@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { showDocumentList } from "./support/document-panel.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // 文書ビューア（docs/nd-factory/detail/documents.md）の HTML の描画・版・検索。枠の隔離は、本物のブラウザーでだけ確かめられる
 
@@ -167,7 +168,8 @@ test("設計の承認から Pull Request の版の文書を開き、戻ると承
   // 一覧の「共有文書」の節も documents.list を呼ぶので、リポジトリの文書の読み出しだけを見る
   expect(world.calls.find((call) => call.name === "documents.list" && call.item["repository"] !== "shared_documents")?.item).toMatchObject({ repository: "acme/web", ref: "pr:36" });
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`${approval}$`));
+  // 640 px 以上では、承認待ちの詳細の URL にそろう
+  await expect(page).toHaveURL(paneled(page.viewportSize()!) ? `/approvals?item=approval%3A${String(design["approval_id"])}` : approval);
   await expect(page.locator("[data-material]")).toBeVisible();
 });
 

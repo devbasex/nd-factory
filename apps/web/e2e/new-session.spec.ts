@@ -106,6 +106,36 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
+/** 会話ができたばかりのセッションを開く。mine は本人が担当者の Issue、unassigned は担当者のいない Issue の数 */
+async function openStarted(page: Page, mine: number, unassigned: number) {
+  const world = projectWorld();
+  const issues = (n: number) => listOf(Array.from({ length: n }, (_, k) => issue(101 + k)));
+  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, repository_facts: { ndf: true, branches: ["main"], github_login: "acme-dev" } })]);
+  world.replies["issue_candidates.list"] = (item: Record<string, unknown>) => issues(item["assignee"] === "acme-dev" ? mine : item["assignee"] === "(none)" ? unassigned : 9);
+  world.replies["local_inputs.list"] = listOf([]);
+  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
+  await serveLocal(page, world);
+  await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
+  return page.locator('[data-part="start"]');
+}
+
+test("開始のページは本人の担当の未着手の Issue を数え、担当者のいない Issue の数と棚卸しの入口を別に出す（#2235）", async ({ page }) => {
+  const start = await openStarted(page, 2, 3);
+  await expect(start.getByRole("heading", { level: 2 })).toHaveText("未着手の Issue があります（2 件）");
+  await expect(start.locator('[data-part="unassigned"]')).toContainText("担当者のいない Issue があります（3 件）");
+  await start.getByRole("button", { name: "棚卸しで自分に割り当てる" }).click();
+  await expect(page.locator(".nd-composer textarea")).toHaveValue(/担当者のいない Issue を棚卸しして/);
+});
+
+test("本人の担当が無く、担当者のいない Issue があるときは、棚卸しで自分に割り当てることを勧める（#2235）", async ({ page }) => {
+  const start = await openStarted(page, 0, 3);
+  await expect(start).toHaveAttribute("data-situation", "unassigned");
+  await expect(start.getByRole("heading", { level: 2 })).toContainText("担当者のいない Issue があります（3 件）");
+  await expect(start.locator("[data-suggestion]")).toContainText("開発の計画に入るのは、自分が担当者の Issue だけです");
+  await start.locator("[data-suggestion]").click();
+  await expect(page.locator(".nd-composer textarea")).toHaveValue(/自分を担当者に付けてください/);
+});
+
 test("前のセッションの引継ぎ文書を選んで始めると、前のセッションの停止を知らせ、準備で文書を置き、開始のページで続きから始める文を入力欄へ入れるだけで送らない（#1162）", async ({ page }) => {
   const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e409";
   const world = projectWorld();

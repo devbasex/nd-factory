@@ -26,6 +26,14 @@ describe("Issue の候補（#568・#255）", () => {
     expect((await all(w, { query: "#190" })).map((r) => r["number"])).toEqual([190]);
   });
 
+  it("担当者の名前か、担当者のいないことで絞れる。絞らなければ全部を返す（#2235）", async () => {
+    const w = world({ issues: { "acme/Web": [issue(1), issue(2), issue(3)] }, assignees: { 1: "acme-dev", 2: "acme-ops" } });
+    const numbers = async (item: object) => (await all(w, { repository: "acme/web", ...item })).map((r) => r["number"]);
+    expect(await numbers({ assignee: "acme-dev" })).toEqual([1]);
+    expect(await numbers({ assignee: "(none)" })).toEqual([3]);
+    expect(await numbers({})).toEqual([1, 2, 3]);
+  });
+
   it("番号で指した Issue を返し、指せないときは理由を分ける", async () => {
     const w = world({ issues: { "acme/Web": many, "acme/docs": "unreadable" } });
     const one = (ref: string) => w.read(human(OWNER), "issue_candidates.list", { project_id: PRJ, issue: ref });

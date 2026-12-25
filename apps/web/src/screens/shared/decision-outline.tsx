@@ -198,7 +198,10 @@ function relayDocuments(
     return {
       title: e.title ?? e.ref,
       note: e.note,
-      href: e.url ?? refHref(e.kind, e.ref, repo, redmine),
+      // 中身（content）を持つ資料は、nd ランタイムがリンクも決めている。url が null なら GitHub に無いもの（Redmine のチケット）なので、ref から補わない（#2358）
+      href:
+        e.url ??
+        (e.content === undefined ? refHref(e.kind, e.ref, repo, redmine) : null),
       to:
         mock === null ? null : documentsPath(mock.project_id, { doc: mock.doc }),
       content: e,

@@ -280,7 +280,7 @@ describe("動いているセッションへ後から渡す（session_secrets.giv
 describe("動いているセッションへ届ける（届ける道と会話への知らせ、#1440）", () => {
   const give = (w: ReturnType<typeof setup>, secret_ids: readonly string[]) => w.call(ME, "session_secrets.give", { machine_id: MCH, session_id: SES, secret_ids }, false);
   const row = (w: ReturnType<typeof setup>) => w.table.rows("local").find((r) => r["session_id"] === SES && r["generation"] !== undefined);
-  const wanted = (w: ReturnType<typeof setup>) => sessionSecretsWanted(w.db, { machineId: MCH, userId: OWNER });
+  const wanted = (w: ReturnType<typeof setup>) => sessionSecretsWanted(w.db, { row: w.machineRow() }, w.now.ms);
   const conversation = (w: ReturnType<typeof setup>, role: "organizer" | "butler") =>
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
   const audit = (w: ReturnType<typeof setup>) => (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
@@ -289,7 +289,7 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision, ...(missing === undefined ? {} : { missing_clis: missing }) }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
   const notices = async (w: ReturnType<typeof setup>) => (await readInputs(w.db, MCH, w.now.ms)).map(({ session_id, answers, origin }) => ({ session_id, text: answers[0] ?? "", origin }));
   // 始めた組を置いて動いている、読み込みの仕組みのあるセッション
-  const live = (w: ReturnType<typeof setup>, first: string) => w.session({ secret_ids: [first as never], live_secrets: true, secrets_placed: { revision: 0, secret_ids: [first as never] } });
+  const live = (w: ReturnType<typeof setup>, first: string) => w.session({ secret_ids: [first as never], live_secrets: true, resumed_at: new Date(w.now.ms).toISOString(), secrets_placed: { revision: 0, secret_ids: [first as never] } });
 
   it("足した組の版をハートビートで知らせ、動いているセッションへ今の組のすべてを版と包んで渡す", async () => {
     const w = setup();
@@ -437,6 +437,114 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     w.session({ state: "resuming", instruction: "start", generation: 2 });
     expect(await sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 2, kind: "running", live_secrets: true }], w.now.ms)).toEqual(["recorded"]);
     expect(await listed()).toMatchObject({ live_secrets: true });
+  });
+});
+
+describe("変えた値と消した値を、動いているセッションへ届ける（値の変更と削除、#2185）", () => {
+  const row = (w: ReturnType<typeof setup>) => w.table.rows("local").find((r) => r["session_id"] === SES && r["generation"] !== undefined);
+  const wanted = (w: ReturnType<typeof setup>) => sessionSecretsWanted(w.db, { row: w.machineRow() }, w.now.ms);
+  const place = { holder: "team", team_id: TEAM };
+  const kept = { kind: "env", delivery: "always", project_ids: [PRJ] };
+  const update = async (w: ReturnType<typeof setup>, secret_id: string, over: object, version = 1) => expect(await w.read(ME, "secrets.update", { ...place, secret_id, ...kept, version, ...over })).toMatchObject({ ok: true });
+  const remove = async (w: ReturnType<typeof setup>, secret_id: string) => expect(await w.read(ME, "secrets.delete", { ...place, secret_id, version: 1 })).toMatchObject({ ok: true });
+  const placed = (w: ReturnType<typeof setup>, revision: number) => sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 1, kind: "secrets_placed", revision }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: () => [] as never });
+  // 2 つを渡して動いている、読み込みの仕組みのあるセッション。登録と変更の間は時刻を進める
+  const running = async (over: object = {}) => {
+    const w = setup();
+    const ids = [await w.secret("team", "ACME_TOKEN", "old-value-123"), await w.secret("team", "ACME_URL", "url-value-123")] as const;
+    w.session({ secret_ids: [...ids] as never, live_secrets: true, resumed_at: new Date(w.now.ms).toISOString(), secrets_placed: { revision: 0, secret_ids: [...ids] as never }, ...over });
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
+    w.now.ms += 1000;
+    return { w, ids };
+  };
+
+  it("値を入れ直すと、次のハートビートで版を上げて今の組を届け、置けたら止まる。会話には知らせない", async () => {
+    const { w, ids } = await running();
+    expect(await wanted(w)).toEqual([]);
+    await update(w, ids[0], { value: "new-value-123" });
+    w.now.ms += 1000;
+    expect(await wanted(w)).toEqual([{ session_id: SES, generation: 1, revision: 1 }]);
+    // 置くまでは同じ版を待たせ、ハートビートのたびに版を上げない
+    w.now.ms += 1000;
+    expect(await wanted(w)).toEqual([{ session_id: SES, generation: 1, revision: 1 }]);
+    expect(await w.receive(SES)).toMatchObject({ revision: 1, secrets: [{ name: "ACME_TOKEN", value: "new-value-123" }, { name: "ACME_URL", value: "url-value-123" }] });
+    expect(await placed(w, 1)).toEqual(["recorded"]);
+    expect(await wanted(w)).toEqual([]);
+    expect(await readInputs(w.db, MCH, w.now.ms)).toEqual([]);
+    expect(JSON.stringify([w.table.rows("local"), w.table.rows("audit")])).not.toContain("new-value-123");
+  });
+
+  it("受け取った後、置けたと知らせる前にまた変えた値も、見落とさずに次の版で届ける", async () => {
+    const { w, ids } = await running();
+    await update(w, ids[0], { value: "new-value-123" });
+    w.now.ms += 1000;
+    await wanted(w);
+    await w.receive(SES);
+    w.now.ms += 1000;
+    await update(w, ids[0], { value: "newer-value-1" }, 2);
+    w.now.ms += 1000;
+    expect(await placed(w, 1)).toEqual(["recorded"]);
+    expect(await wanted(w)).toMatchObject([{ revision: 2 }]);
+    expect(await w.receive(SES)).toMatchObject({ revision: 2, secrets: [{ value: "newer-value-1" }, {}] });
+  });
+
+  it("消したものは組から先に外し、残りを届ける。すべて消えれば空の組を届ける", async () => {
+    const { w, ids } = await running();
+    await remove(w, ids[0]);
+    expect(await wanted(w)).toMatchObject([{ revision: 1 }]);
+    expect(row(w)).toMatchObject({ secret_ids: [ids[1]] });
+    expect(await w.receive(SES)).toMatchObject({ revision: 1, secrets: [{ name: "ACME_URL" }] });
+    await placed(w, 1);
+    await remove(w, ids[1]);
+    expect(await wanted(w)).toMatchObject([{ revision: 2 }]);
+    expect(await w.receive(SES)).toMatchObject({ revision: 2, secrets: [] });
+    expect(await placed(w, 2)).toEqual(["recorded"]);
+    expect(await wanted(w)).toEqual([]);
+    expect(await readInputs(w.db, MCH, w.now.ms)).toEqual([]);
+  });
+
+  it("渡すプロジェクトから外しただけでは、渡した組を変えない。ほかの値を届けるときは、外したものを組から先に外して残りを届ける", async () => {
+    const { w, ids } = await running();
+    await update(w, ids[0], { project_ids: [] });
+    expect(await wanted(w)).toEqual([]);
+    expect(row(w)).toMatchObject({ secret_ids: [...ids] });
+    await update(w, ids[1], { value: "new-url-value" });
+    expect(await wanted(w)).toMatchObject([{ revision: 1 }]);
+    expect(await w.receive(SES)).toMatchObject({ secretIds: [ids[1]], secrets: [{ name: "ACME_URL", value: "new-url-value" }] });
+
+    // 後から足したときも、外したものが残りの受け渡しを止めない
+    const other = await running();
+    await update(other.w, other.ids[0], { project_ids: [] });
+    const added = await other.w.secret("team", "ACME_ADDED", "added-value-1");
+    expect(await other.w.call(ME, "session_secrets.give", { machine_id: MCH, session_id: SES, secret_ids: [added] }, false)).toMatchObject({ ok: true });
+    expect(await wanted(other.w)).toMatchObject([{ revision: 2 }]);
+    expect(await other.w.receive(SES)).toMatchObject({ secretIds: [other.ids[1], added] });
+  });
+
+  it("値を入れ替えた日時のある行は、その日時だけを見て、値のほかの変更では届け直さない", async () => {
+    const { w, ids } = await running();
+    const seeded = w.table.rows("secrets").find((r) => r["sk"] === `SECRET#${ids[0]}`)!;
+    const at = (ms: number) => new Date(ms).toISOString();
+    w.table.seed("secrets", { ...seeded, value_updated_at: at(w.now.ms - 5000), updated_at: at(w.now.ms) });
+    expect(await wanted(w)).toEqual([]);
+    w.table.seed("secrets", { ...seeded, value_updated_at: at(w.now.ms), updated_at: at(w.now.ms) });
+    expect(await wanted(w)).toMatchObject([{ revision: 1 }]);
+  });
+
+  it("読み込みの仕組みの無いセッション・止まったセッション・席を外された人・移している途中のプロジェクトでは、組も版も変えない", async () => {
+    const untouched = async ({ w, ids }: Awaited<ReturnType<typeof running>>, before: () => unknown = () => undefined) => {
+      await remove(w, ids[0]);
+      await before();
+      expect(await wanted(w)).toEqual([]);
+      expect(row(w)).toMatchObject({ secret_ids: [...ids] });
+      expect(row(w)).not.toHaveProperty("secrets_revision");
+    };
+    await untouched(await running({ live_secrets: undefined }));
+    await untouched(await running({ state: "stopped" }));
+    const unseated = await running();
+    await untouched(unseated, () => unseated.w.unseat(TEAM, OWNER));
+    const moving = await running();
+    await untouched(moving, () => moving.w.project(PRJ, TEAM, { transfer_in_progress: `trf_${uuid(1)}` as never }));
   });
 });
 

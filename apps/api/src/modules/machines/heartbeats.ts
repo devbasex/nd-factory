@@ -149,7 +149,7 @@ async function activeReads(auth: MachineAuthOk, deps: MachineEndpointDeps, local
   const sessionNumbers = await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
   const sessionProjects = await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
   // 読めなければ載せない。次のハートビートで届ける
-  const secretsWanted = await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth));
+  const secretsWanted = await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth, deps.clock.epochMs()));
   return {
     ...given("shared_document_places", documentPlaces),
     ...given("dev_container_document_places", devDocumentPlaces),

@@ -1,8 +1,8 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import type { DetailPanelId, SessionIds, SideKindId } from "../../ui/panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
-import { type CurrentOf, tabOfTalk } from "./session-tabs.ts";
+import { type CurrentOf, pinTab, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠はパネルの配置で描かない幅でも作るので、Dockview のコードを読まない（型だけを使う）。
@@ -16,17 +16,20 @@ export type PanelDock = {
   focusSession: (ids: SessionIds) => boolean;
   // サイドバーが最大化したペインの後ろに隠れていれば、見せて真を返す
   revealSide: () => boolean;
+  // その承認待ちの詳細のタブを固定する。まだ開いていなければ、次に開いたときに固定する（一覧の行のダブルクリックは、開くのを待たずに届く）
+  pinDetail: (id: DetailPanelId) => void;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
 
 // carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口。
+// pinning は、開いたら固定する承認待ちの詳細。
 // focused は、1 つずつ出す幅（パネルの配置で描かない幅）との間を移るときに、前の並べ方の本文にあったフォーカス
-export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; layout: (api: DockviewApi) => void };
+export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; pinning: DetailPanelId | null; layout: (api: DockviewApi) => void };
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, carried: null, focused: null, currentOf: (ids) => ids, layout: () => {} };
+  const state: DockState = { api: null, carried: null, focused: null, currentOf: (ids) => ids, pinning: null, layout: () => {} };
   return {
     state,
     reset() {
@@ -45,6 +48,11 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
       panel.api.setActive();
       return true;
+    },
+    pinDetail(id) {
+      const panel = state.api?.getPanel(id);
+      if (panel === undefined) state.pinning = id;
+      else pinTab(panel);
     },
     bound: () => state.api !== null,
   };

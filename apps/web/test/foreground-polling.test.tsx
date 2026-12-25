@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PollingShownContext, useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
+import { useShownReload } from "../src/screens/shared/visible-reload.ts";
+import type { ScreenIo } from "../src/app/operations.ts";
+import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -179,5 +182,36 @@ describe("useForegroundPolling", () => {
     setVisibility("hidden");
     await advance(6000);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useShownReload", () => {
+  const Reloading = ({ reload }: { reload: () => void }) => {
+    useShownReload(reload, { online: () => true } as ScreenIo);
+    return null;
+  };
+
+  it("欄が見えていない間は読まず、見えるようになったらすぐ 1 回読んで、間隔ごとに続ける", async () => {
+    const reload = vi.fn();
+    const root = createRoot(document.createElement("div"));
+    unmount = () => act(() => root.unmount());
+    const render = (shown: boolean) =>
+      act(() =>
+        root.render(
+          <PollingShownContext value={shown}>
+            <Reloading reload={reload} />
+          </PollingShownContext>,
+        ),
+      );
+    render(true);
+    await advance(RELOAD_INTERVAL_MS);
+    expect(reload).toHaveBeenCalledTimes(1);
+    render(false);
+    await advance(RELOAD_INTERVAL_MS * 3);
+    expect(reload).toHaveBeenCalledTimes(1);
+    render(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+    await advance(RELOAD_INTERVAL_MS);
+    expect(reload).toHaveBeenCalledTimes(3);
   });
 });

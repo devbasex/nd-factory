@@ -2602,13 +2602,30 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   border-radius: var(--radius-base);
 }
 /* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
-.nd-setting-plans {
+.nd-setting-plans,
+.nd-browser-card {
   min-inline-size: 0;
   margin-block: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   overflow-wrap: anywhere;
+}
+.nd-browser-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 2px solid var(--color-tone-waiting-text);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+.nd-browser-bar p {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
 }
 .nd-setting-change {
   padding-block: var(--space-2);
@@ -4550,7 +4567,7 @@ li[data-step-state="done"] .nd-setup-no {
     --nd-bar-height: 0px;
     /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
     --nd-visible-height: 100cqb;
-    /* 進捗・問い合わせ・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
+    /* 進捗・承認待ちの詳細・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
     --nd-panel-space: var(--space-6);
   }
   .nd-panels .nd-slot,
@@ -4639,6 +4656,13 @@ li[data-step-state="done"] .nd-setup-no {
   /* プレビューのタブは題を斜体で出す。次に一覧で選んだ会話と入れ替わる（panel-layout.md の「セッションのタブ」） */
   .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
     font-style: italic;
+  }
+  /* 承認待ちの詳細の題は問いの 1 文で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
+  .nd-panels [data-layout-tab="waiting"] .dv-default-tab-content {
+    overflow: hidden;
+    max-inline-size: 9rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .nd-panels .dv-default-tab-action .nd-icon {
     inline-size: 0.875rem;

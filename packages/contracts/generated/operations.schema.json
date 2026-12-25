@@ -13219,6 +13219,10 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}#[1-9]\\d*$"
         },
+        "assignee": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9_-]{1,100}|\\(none\\))$"
+        },
         "project_id": {
           "type": "string",
           "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -31791,6 +31795,10 @@
                               "maxLength": 200,
                               "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
                             }
+                          },
+                          "github_login": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,100}$"
                           }
                         },
                         "required": [
@@ -33669,6 +33677,27 @@
                       "order": {
                         "type": "boolean",
                         "const": true
+                      },
+
+                      "outside_assignee": {
+                        "type": "object",
+                        "properties": {
+                          "none": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "others": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "none",
+                          "others"
+                        ],
+                        "additionalProperties": false
                       }
                     },
 

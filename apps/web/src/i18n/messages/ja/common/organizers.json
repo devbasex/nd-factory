@@ -99,6 +99,12 @@
         "label": "番号で追加（リポジトリ#番号）",
         "required": "Issue を acme/web#12 の形で入力してください",
         "invalid": "Issue を acme/web#12 の形で入力してください"
+      },
+      "assignee": {
+        "label": "絞り込み（担当者）",
+        "required": "担当者の GitHub の名前を入力してください",
+        "tooLong": "担当者の名前が長すぎます",
+        "invalid": "担当者の GitHub の名前を入力し直してください"
       }
     }
   }

@@ -334,7 +334,7 @@ await paneMenu("sub", "move-main");
 await page.click(".row[data-run='1589']");
 check("進捗を動かすと、一覧と実行の詳細を並べられる", (await visible(".row[data-run='1589']")) && (await tabsIn("sub")).join() === "#1589 パネルの配置");
 
-// 16. 前の配置（版 2 の木）は、近いペインへ移す。サイドバーの中身はサイドバーへ戻し、やめた問い合わせのパネルと、文書の一覧のタブは外す
+// 16. 前の配置（版 2 の木）は、近いペインへ移す。サイドバーの中身はサイドバーへ戻し、やめた 1 つだけの承認待ちのパネルと、文書の一覧のタブは外す
 await page.evaluate(() => {
   const g = (id, tabs, side) => ({ t: "g", id, tabs, a: tabs[0], side });
   const panels = {

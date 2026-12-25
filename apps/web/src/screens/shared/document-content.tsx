@@ -124,12 +124,12 @@ function Excerpt({ excerpt, markdown }: { excerpt: string; markdown: boolean }) 
 }
 
 /** 読む資料 1 件の中身 */
-export function DocumentContent({ evidence: { kind, ref, content, excerpt, clipped, redacted } }: { evidence: DocumentEvidence }) {
+export function DocumentContent({ evidence: { kind, ref, url, content, excerpt, clipped, redacted } }: { evidence: DocumentEvidence }) {
   const { t } = useI18n();
   if (content?.kind === "unavailable") {
     return (
       <p className="nd-note" data-content="unavailable">
-        {t("local.outline.content.unavailable")}
+        {t(url === null ? "local.outline.content.unavailableNoLink" : "local.outline.content.unavailable")}
       </p>
     );
   }

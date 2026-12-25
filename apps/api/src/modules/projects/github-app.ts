@@ -69,8 +69,9 @@ export type GithubApp = {
   installationsOfUser(userToken: string, only: number | undefined, max: number): Promise<readonly UserInstallation[] | "too_many">;
   // 導入の今の状態。消えていれば null
   installation(installationId: number): Promise<Installation | null>;
-  // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next
-  openIssues(installationId: number, repository: string, after: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
+  // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next。
+  // assignee は担当者の GitHub の名前で、null なら担当者のいない課題、省けば絞らない
+  openIssues(installationId: number, repository: string, after: string | null, assignee?: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
   // 開いている課題の 1 件。無い番号・閉じた課題・Pull Request の番号なら null
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
   // Pull Request の変更の量と検査の結果。無い番号なら null
@@ -136,7 +137,8 @@ function repositoriesOf(entries: readonly unknown[]): GithubRepository[] {
 
 // 課題の本文は要らないので、要る項目だけを GraphQL で読む（REST の一覧は本文と Pull Request を含む）
 const ISSUE_FIELDS = "number title url updatedAt state author { login } milestone { title }";
-const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
+// GitHub は、担当者の絞りに null を渡すと担当者のいない課題だけを返すので、絞らないときは項目ごと渡さない
+const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String, $filter: IssueFilters) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, filterBy: $filter, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
 const ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} } } }`;
 const PULL_REQUEST_QUERY =
   "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid changedFiles additions deletions commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }";
@@ -351,8 +353,8 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       return { account: login, state: "active", repositories: repositoriesOf(entries).map((r, k) => ({ ...r, private: fieldsOf(entries[k])["visibility"] === "private" })) };
     },
 
-    async openIssues(installationId, repository, after) {
-      const found = await repositoryField(installationId, repository, ISSUES_QUERY, { after }, "issues");
+    async openIssues(installationId, repository, after, assignee) {
+      const found = await repositoryField(installationId, repository, ISSUES_QUERY, { after, ...(assignee === undefined ? {} : { filter: { assignee } }) }, "issues");
       if (found === "unreadable") return found;
       const { nodes, pageInfo } = fieldsOf(found);
       const { hasNextPage, endCursor } = fieldsOf(pageInfo);

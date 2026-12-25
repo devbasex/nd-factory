@@ -1,5 +1,5 @@
 import type { SerializedDockview } from "dockview-react";
-import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, type SideKindId } from "../../ui/panels.ts";
+import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, RETIRED_PANEL_ID, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
 import type { PaneSizes } from "./panes.ts";
@@ -44,16 +44,52 @@ const inPanes = (node: unknown): boolean => {
   return type === "branch" ? Array.isArray(data) && data.every(inPanes) : isPaneId(String((data as { id?: unknown } | undefined)?.id));
 };
 
-/** 覚えた形か。ペインの並びを持ち、パネルがどれも今の種類（サイドバーの中身のほか）でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書・問い合わせ）を含む */
-function isLayout(value: unknown): value is SerializedDockview {
+/** ペインの並びとパネルを持つ値か */
+function hasPanes(value: unknown): value is SerializedDockview {
   if (typeof value !== "object" || value === null) return false;
   const { grid, panels } = value as Partial<SerializedDockview>;
-  if (typeof grid?.root !== "object" || grid.root === null || typeof panels !== "object" || panels === null || !inPanes(grid.root)) return false;
-  const kinds = Object.entries(panels).map(([id, panel]) => {
+  return typeof grid?.root === "object" && grid.root !== null && typeof panels === "object" && panels !== null && inPanes(grid.root);
+}
+
+/** 覚えた形か。ペインの並びを持ち、パネルがどれも今の種類（サイドバーの中身のほか）でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書・承認待ちの詳細）を含む */
+function isLayout(value: unknown): value is SerializedDockview {
+  if (!hasPanes(value)) return false;
+  const kinds = Object.entries(value.panels).map(([id, panel]) => {
     const { contentComponent: kind, params } = (panel ?? {}) as { contentComponent?: unknown; params?: { to?: unknown } };
     return typeof kind === "string" && isPanelKind(kind) && !isSideKind(kind) && isPanelOf(kind, id) && pointsRight(kind, id, params) ? kind : null;
   });
   return kinds.every((kind) => kind !== null) && kinds.some((kind) => kind !== null && isContentKind(kind));
+}
+
+type PaneNode = { type: "leaf"; size: number; data: { id: string; views: string[]; activeView?: string } } | { type: "branch"; size: number; data: PaneNode[] };
+
+/** ペインの並びから、パネル id を外す。空いたペインは無くし、その大きさは隣（サイドバーのほか）へ足す。何も残らなければ null */
+function withoutView(node: PaneNode, id: string): PaneNode | null {
+  if (node.type === "leaf") {
+    const views = (node.data.views ?? []).filter((view) => view !== id);
+    if (views.length === 0) return null;
+    return { ...node, data: { ...node.data, views, ...(node.data.activeView === id ? { activeView: views[0]! } : {}) } };
+  }
+  const left = node.data.flatMap((child): PaneNode[] => {
+    const rest = withoutView(child, id);
+    // 上下に並べたペインの片方だけが残ったら、並べた枠を外す
+    if (rest?.type === "branch" && rest.data.length === 1) return [{ ...rest.data[0]!, size: rest.size }];
+    return rest === null ? [] : [rest];
+  });
+  if (left.length === 0) return null;
+  const freed = node.data.reduce((sum, { size }) => sum + size, 0) - left.reduce((sum, { size }) => sum + size, 0);
+  const beside = left.findIndex((child) => child.type === "branch" || child.data.id !== "side");
+  return { ...node, data: left.map((child, i) => (i === beside ? { ...child, size: child.size + freed } : child)) };
+}
+
+/** 覚えた配置から、やめたパネル（承認待ちの材料を 1 つだけで出していたパネル）だけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」） */
+function withoutRetired(layout: SerializedDockview): SerializedDockview | null {
+  const { [RETIRED_PANEL_ID]: retired, ...panels } = layout.panels;
+  if (retired === undefined) return layout;
+  const root = withoutView(layout.grid.root as unknown as PaneNode, RETIRED_PANEL_ID);
+  // 選んでいたペインごと無くなることがあるので、選んでいたペインは持ち越さない
+  const { activeGroup: _active, ...rest } = layout;
+  return root === null ? null : { ...rest, panels, grid: { ...layout.grid, root: root as unknown as SerializedDockview["grid"]["root"] } };
 }
 
 /** 置いた値の object。無い・読めない・object でない値は空にする */
@@ -97,7 +133,8 @@ function write(storage: () => LayoutStorage, part: KeptParts): void {
 
 /** その形で覚えた配置。無い・読めない・版が違う値は null（初めの配置にする） */
 export function keptLayout(storage: () => LayoutStorage, form: LayoutForm): SerializedDockview | null {
-  const layout = layoutsOf(readObject(storage, PANEL_LAYOUT_KEY))[form];
+  const kept = layoutsOf(readObject(storage, PANEL_LAYOUT_KEY))[form];
+  const layout = hasPanes(kept) ? withoutRetired(kept) : null;
   return isLayout(layout) ? layout : null;
 }
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { utcDateTime } from "../../values.ts";
+import { githubLogin, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
@@ -64,9 +64,10 @@ export const SESSION_NAME_MAX = 64;
 export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 
 // マシンがクローンして確かめた、リポジトリの値。GitHub App には中身を読む権限が無いので、始めるたびに nd ランタイムが知らせる。
-// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）
+// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）、github_login はセッションに連携した GitHub の
+// アカウントの名前（本人が担当者の Issue を数えるのに使う。#2235）。読めなかったときと、前の nd ランタイムでは無い
 export const REPOSITORY_BRANCHES_MAX = 30;
-export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
+export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX), github_login: githubLogin.optional() });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
 // 1 つのセッションに渡せるシークレットの数
@@ -87,8 +88,10 @@ export const sessionContainerRow = overwriteRow(1, {
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
-  // 動いているセッションへ後から足した回数（渡す組の版）。足していなければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
+  // 渡す組の版。動いているセッションへ後から足すか、渡した値の変更か削除を見つけるたびに 1 上げる。どちらも無ければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
   secrets_revision: z.int().min(1).optional(),
+  // 渡す組の版を最後に上げた時刻。始めた時刻と再開した時刻も合わせた最も新しいものより後に変わった値を、届け直す。版を上げていなければ無い
+  secrets_revised_at: utcDateTime.optional(),
   // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
   // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
   secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
