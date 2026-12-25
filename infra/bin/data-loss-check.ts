@@ -54,7 +54,7 @@ export function reportOf(lost: ReadonlyArray<{ id: string; type: string }>): str
   return [
     "data-loss-check: データを持つ資源を、アプリのスタックから消すか置き換える",
     ...lost.map(({ id, type }) => `  ${id}（${type}）`),
-    "意図しないなら、置き換えない形に直す。意図どおりなら、マージの前に持ち主の承認（A7）を受け、承認の記録を足す",
+    "意図しないなら、置き換えない形に直す。意図どおりなら、マージの前に持ち主の承認（A7）を受け、承認の記録と、環境の設定の pipeline.approved_data_loss を足す",
     `  手順: ${PROCEDURE}`,
     `  記録: ${APPROVALS}`,
   ].join("\n");

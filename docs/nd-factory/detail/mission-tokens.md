@@ -29,4 +29,4 @@ nd ランタイムが、フィーチャートグル `mission_token` が On の�
 | `headers.json` | MCP の接続に付けるヘッダ。差し替えのたびに書き替える |
 | `mcp.json` | nd-factory の MCP の登録の形。ヘッダは `headersHelper` が `headers.json` を読むので、差し替えても変わらない |
 
-**MCP は、登録の形を置くだけで、まだ Claude Code に渡していない。** [端点 `/mcp`](api.md#これから作るもの) がまだ無く、ミッションの管理の設定も MCP を読み込ませない（[順 3](../mission-freedom.md#作りの-issue-の分け方)）ためである。両方ができたら、`session.sh` の `claude` の手順で `--mcp-config` に渡す。
+**MCP は、登録の形を置くだけで、まだ Claude Code に渡していない。** [端点 `/mcp`](api.md#これから作るもの) がまだ無いためである。端点ができたら、`session.sh` の `claude` の手順で `--mcp-config` に渡す。

@@ -1,0 +1,140 @@
+import { z } from "zod";
+import { idOf } from "../ids.ts";
+import { rowCodec } from "../row-codec.ts";
+import type { RowSpec } from "../tables.ts";
+import { utcDateTime } from "../values.ts";
+import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { envelopeCiphertext } from "./secrets.ts";
+
+// 表 connectors の行（docs/nd-factory/connectors.md の「保管と更新」「コネクタの証明」）。
+// 表はまだ無い。スタックに足す Issue（#2539）が、下の CONNECTOR_ROWS を tables.ts の TABLES に入れる
+
+// 種類の ID。行の読み手は宣言（connectors.ts）にあるかを見ない。宣言から外した種類の行も、読んで消せるままにする
+export const connectorId = identifier;
+// 道具の読む・書くの区別と、本人が選んだ範囲（write は読むことも含む）
+export const connectorAccess = z.enum(["read", "write"]);
+const toolName = z.string().min(1).max(128);
+
+// 相手の token とアプリの秘密を包むときの文脈（encryption context）。用途・持ち主・種類・行の ID を入れ、別の行へ写した暗号文を復号できなくする。
+// 文脈は CloudTrail に平文で載るので、秘密の値と名前は入れない
+export type ConnectorValueRef = Pick<ConnectorValueRow, "holder_id" | "target_id"> & { readonly connector: string };
+export const connectorContextOf = ({ holder_id, connector, target_id }: ConnectorValueRef): Record<string, string> => ({ purpose: "connector", holder_id, connector, target_id });
+
+// 道具の説明と引数の形。どちらも相手が書いた文で、AI が読む。大きさを限り、1 行の上限（400 KB）を超えさせない
+const toolText = {
+  description: z.string().max(16_384),
+  input_schema: z.record(z.string(), z.unknown()).refine((schema) => JSON.stringify(schema).length <= 32_768, { message: "引数の形が大きすぎる" }),
+};
+// 相手から読んだ道具のうち、宣言にあるもの。前と変わった説明は changed に置き、本人が見るまでその道具を止める
+export const connectorStoredTool = z.strictObject({ name: toolName, ...toolText, changed: z.strictObject(toolText).optional() });
+export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
+
+type HolderRef = { readonly holder_id: string };
+const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
+
+// 接続（HOLDER#<持ち主> / CONNECTION#<接続>）。一覧が読む行で、token を持たない。持ち主は、今は利用者だけ
+export const connectorConnectionRow = overwriteRow(1, {
+  connection_id: idOf("cnn"),
+  holder_id: idOf("usr"),
+  connector: connectorId,
+  // つないだアプリ。auto は相手が接続ごとに出したクライアントの ID を持ち、team はチームの登録を指す（登録を消すと、この接続も使えない）
+  app: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("auto"), client_id: z.string().min(1).max(2_048) }), z.strictObject({ kind: z.literal("team"), team_id: idOf("team"), app_id: idOf("cap") })]),
+  access: connectorAccess,
+  // reauth_required は「再認証が要る」
+  state: z.enum(["connected", "reauth_required"]),
+  // 相手から読んで保存した道具の一覧と、読んだ日時。まだ読めていない接続には無い
+  tools: z.array(connectorStoredTool).optional(),
+  tools_read_at: utcDateTime.optional(),
+  connected_at: utcDateTime,
+  updated_at: utcDateTime,
+});
+export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
+export const connectorConnectionKey = (row: Pick<ConnectorConnectionRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `CONNECTION#${row.connection_id}` });
+
+// 暗号文（HOLDER#<持ち主> / VALUE#<接続かアプリの登録>）。接続なら相手の token、アプリの登録ならアプリの秘密。一覧の読み出しが触れないように分ける
+export const connectorValueRow = overwriteRow(1, {
+  target_id: z.union([idOf("cnn"), idOf("cap")]),
+  holder_id: z.union([idOf("usr"), idOf("team")]),
+  ciphertext: envelopeCiphertext,
+  // access token の期限。復号せずに、更新するかを決める。相手が期限を返さないものとアプリの秘密には無い
+  token_expires_at: utcDateTime.optional(),
+  // 「更新中」の印。条件つきで書けた 1 つだけが token を更新し、終わるか諦めたら外す
+  refresh_started_at: utcDateTime.optional(),
+  // 途中で落ちた更新を、前の token で試し直している印。これがあれば、もう試さない
+  refresh_retried: z.literal(true).optional(),
+  updated_at: utcDateTime,
+});
+export type ConnectorValueRow = z.infer<typeof connectorValueRow>;
+export const connectorValueKey = (row: Pick<ConnectorValueRow, "holder_id" | "target_id">): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.target_id}` });
+
+// アプリの登録（HOLDER#<チーム> / APP#<種類>）。1 つのチームに種類ごとに 1 つ。アプリの秘密は暗号文の行に置く
+export const connectorAppRow = overwriteRow(1, {
+  app_id: idOf("cap"),
+  holder_id: idOf("team"),
+  connector: connectorId,
+  client_id: z.string().min(1).max(2_048),
+  updated_by: idOf("usr"),
+  updated_at: utcDateTime,
+});
+export type ConnectorAppRow = z.infer<typeof connectorAppRow>;
+export const connectorAppKey = (row: Pick<ConnectorAppRow, "holder_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `APP#${row.connector}` });
+
+// チームの上限（HOLDER#<チーム> / LIMIT#<種類>）。止めるか、読むだけにする。上限が無ければ行も無い
+export const connectorLimitRow = overwriteRow(1, {
+  holder_id: idOf("team"),
+  connector: connectorId,
+  limit: z.enum(["stopped", "read_only"]),
+  updated_by: idOf("usr"),
+  updated_at: utcDateTime,
+});
+export type ConnectorLimitRow = z.infer<typeof connectorLimitRow>;
+export const connectorLimitKey = (row: Pick<ConnectorLimitRow, "holder_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `LIMIT#${row.connector}` });
+
+// 書き込みの確認（HOLDER#<利用者> / CONFIRMATION#<確認>）。渡す値は暗号文で持ち、見せた値のまま 1 回だけ送る
+export const connectorConfirmationRow = overwriteRow(1, {
+  confirmation_id: idOf("cnf"),
+  holder_id: idOf("usr"),
+  connection_id: idOf("cnn"),
+  session_id: idOf("ses"),
+  tool: toolName,
+  arguments_ciphertext: envelopeCiphertext,
+  // 答えを待つ → 行う（approved）か行わない（declined）。sent は送る前に書き、同じ確認で 2 回送らせない
+  state: z.enum(["waiting", "approved", "declined", "sent"]),
+  created_at: utcDateTime,
+  // 答えられる期限。TTL の削除は遅れるので、読み手はこの列で照らす
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectorConfirmationRow = z.infer<typeof connectorConfirmationRow>;
+export const connectorConfirmationKey = (row: Pick<ConnectorConfirmationRow, "holder_id" | "confirmation_id">): RowKey => ({ pk: holderPk(row), sk: `CONFIRMATION#${row.confirmation_id}` });
+
+// コネクタの証明（PROOF#<証明の SHA-256> / PROOF）。証明の値は持たない。証明は意味の無い乱数で持ち主を読めないので、ハッシュを区切りの鍵にして引く。
+// 入れ替えは行を足すだけで、前の証明は期限で消える
+export const connectorProofRow = versionlessRow(1, {
+  proof_sha256: sha256Hex,
+  user_id: idOf("usr"),
+  session_id: idOf("ses"),
+  machine_id: idOf("mch"),
+  // 出したときの、セッションを始めたか再開した時刻（セッションの世代）。止めて再開した後は、前の証明を通さない
+  session_started_at: utcDateTime,
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectorProofRow = z.infer<typeof connectorProofRow>;
+export const connectorProofKey = (row: Pick<ConnectorProofRow, "proof_sha256">): RowKey => ({ pk: `PROOF#${row.proof_sha256}`, sk: "PROOF" });
+
+export const connectorConnectionCodec = rowCodec({ latest: { version: 1, schema: connectorConnectionRow }, writeVersion: 1, keyOf: connectorConnectionKey });
+export const connectorValueCodec = rowCodec({ latest: { version: 1, schema: connectorValueRow }, writeVersion: 1, keyOf: connectorValueKey });
+export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
+export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
+export const connectorConfirmationCodec = rowCodec({ latest: { version: 1, schema: connectorConfirmationRow }, writeVersion: 1, keyOf: connectorConfirmationKey });
+export const connectorProofCodec = rowCodec({ latest: { version: 1, schema: connectorProofRow }, writeVersion: 1, keyOf: connectorProofKey });
+
+export const CONNECTOR_ROWS: readonly RowSpec[] = [
+  { name: "connector_connection", skPattern: /^CONNECTION#[^#]+$/, codec: connectorConnectionCodec, writes: "overwrite" },
+  { name: "connector_value", skPattern: /^VALUE#[^#]+$/, codec: connectorValueCodec, writes: "overwrite" },
+  { name: "connector_app", skPattern: /^APP#[^#]+$/, codec: connectorAppCodec, writes: "overwrite" },
+  { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },
+  { name: "connector_confirmation", skPattern: /^CONFIRMATION#[^#]+$/, codec: connectorConfirmationCodec, writes: "overwrite" },
+  { name: "connector_proof", skPattern: /^PROOF$/, codec: connectorProofCodec, writes: "append" },
+];

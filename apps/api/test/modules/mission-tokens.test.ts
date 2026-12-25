@@ -72,13 +72,12 @@ describe("ミッションの証明の発行", () => {
     expect(JSON.stringify([t.audits(), t.e.table.rows("local"), t.lines])).not.toContain(secret);
   });
 
-  it("トグルを決めていないか切っていると 404 で、何も書かない", async () => {
-    for (const on of [null, false]) {
-      const t = await setup({ on });
-      const response = await t.ask();
-      expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([404, "feature_disabled"]);
-      expect([t.row(), t.audits()]).toEqual([undefined, []]);
-    }
+  it("トグルを決めていなければ発行し、切ると 404 で、何も書かない", async () => {
+    expect((await (await setup({ on: null })).issue()).token).toContain(SES);
+    const t = await setup({ on: false });
+    const response = await t.ask();
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([404, "feature_disabled"]);
+    expect([t.row(), t.audits()]).toEqual([undefined, []]);
   });
 
   it("受け取れると知らせない前の nd ランタイムには発行しない", async () => {

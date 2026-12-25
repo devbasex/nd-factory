@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { ListRow } from "../src/app/operations.ts";
 import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } from "../src/screens/settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
@@ -59,6 +60,21 @@ describe("設定の枠", () => {
     expect(count(host, "machines")).toBe("2");
     expect(count(host, "team")).toBe("1");
     expect(host.querySelector('[data-tab="machines"]')!.textContent).toContain("要対応 2 件");
+  });
+
+  it("トグル connectors が On と分かるまで、「コネクタ」の項目を出さない", () => {
+    const items: SettingsItem[] = [...ITEMS, { id: "connectors", title: "settings.me.profile", state: "unset", value: null, body: <p>コネクタの中身</p> }];
+    const shown = (flags: ReadonlyMap<string, boolean>) => {
+      const { host } = render(
+        <FeatureFlagsContext value={flags}>
+          <SettingsFrame tab="me" items={items} />
+        </FeatureFlagsContext>,
+      );
+      return [...host.querySelectorAll("[data-item]")].map((item) => item.getAttribute("data-item"));
+    };
+    expect(shown(new Map())).toEqual(["profile", "notifications"]);
+    expect(shown(new Map([["connectors", false]]))).toEqual(["profile", "notifications"]);
+    expect(shown(new Map([["connectors", true]]))).toEqual(["profile", "notifications", "connectors"]);
   });
 
   it("探す欄に書くと、当たる項目を区分をまたいで出し、出していた項目は隠すだけで残す。当たらなければその文を出す", () => {

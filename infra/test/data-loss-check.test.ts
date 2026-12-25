@@ -42,6 +42,7 @@ describe("data-loss-check", () => {
     expect(status).toBe(1);
     expect(stderr).toContain("Data（AWS::S3::Bucket）");
     expect(stderr).toContain("A7");
+    expect(stderr).toContain("pipeline.approved_data_loss");
     expect(stderr).toContain("docs/operations/pipeline-approval.md#データを持つ資源を置き換えるか消す反映");
   });
 
