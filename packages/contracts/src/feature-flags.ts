@@ -48,8 +48,12 @@ export const FEATURE_FLAGS = {
   context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: true, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
   // 共有文書の要素を選んで会話の指示に添える（docs/nd-factory/element-pick.md）。共有文書の「要素を選ぶ」
   element_pick: { descriptionKey: "feature_flag.element_pick", defaultValue: true, kind: "release", removeBy: "2027-03-25", issue: "#2362" },
-  // ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）。使えるようにする「ミッションの証明 6」で On にするまで、Off にしておく
-  mission_token: { descriptionKey: "feature_flag.mission_token", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2498" },
+  // ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）
+  mission_token: { descriptionKey: "feature_flag.mission_token", defaultValue: true, kind: "release", removeBy: "2027-03-25", issue: "#2498" },
+  // コネクタ（docs/nd-factory/connectors.md）の全体。証明・中継・フロントがそろうまで通して使えないので、Off にしておく
+  connectors: { descriptionKey: "feature_flag.connectors", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2412" },
+  // コネクタの種類ごとのトグル。相手のサービスが仕様か規約を変えたときに止めるので、片付けない。Notion は、つなぐページができるまで Off にしておく
+  "connectors.notion": { descriptionKey: "feature_flag.connectors_notion", defaultValue: false, kind: "ops", removeBy: null, issue: "#2412" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

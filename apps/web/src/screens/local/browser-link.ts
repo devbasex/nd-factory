@@ -5,7 +5,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useSyncExternalStore } from "react";
 import { askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
-import { holdSwitch, READING_LOCK } from "../../ui/draft.ts";
+import { holdLock, holdSwitch, READING_LOCK } from "../../ui/draft.ts";
 import { startEvery } from "../shared/poll.ts";
 import { announceWritten } from "../shared/stale-reads.ts";
 import { classifyDirect } from "../shared/write.ts";
@@ -14,6 +14,7 @@ import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-card.md）を、フロントのページに 1 つだけ持つ。
 // 中継の端の Worker と拡張機能の間で頼みと答えを運び、操作してよいかは決めない。ほかの会話へ移っても続け、ページを閉じるか読み直すと切れる。
 // 中継だけが途切れたら、拡張機能の接続を保ったまま、新しいチケットでつなぎ直す。
+// 1 回許した Chrome では、AI の頼みと途切れた接続に、本人が押すのを待たずにつなぐ（connectAutomatically）。
 // 命令・URL・ページの中身・チケット・署名は、ログにも端末にも残さない
 
 /** 接続を持てるページのルート。会話（R17）と、接続専用のページ（R29） */
@@ -29,8 +30,8 @@ export type BrowserLink = {
   readonly connection_id: BrowserConnection["connection_id"];
   /** 拡張機能が範囲を知らせるまでは null */
   readonly scope: { readonly origins: readonly string[]; readonly tabs: number } | null;
-  /** 拡張機能へ頼んだか、本人が見送ったオリジン */
-  readonly asked: readonly string[];
+  /** 本人が押さずにつないだか */
+  readonly isAutomatic: boolean;
 };
 
 /** つないでいる間、操作が無くても期限（15 分）を延ばす間隔。1 回か 2 回の失敗では切れない */
@@ -46,13 +47,27 @@ const LEAVE_MS = 1_000;
 /** 間を空けて試せば通り得る断り方。null は、通信の失敗か、結果の分からない応答 */
 const RETRYABLE: ReadonlySet<string | null> = new Set([null, "no_answer", "containers_unavailable", "browser_challenge_used"]);
 
+/** 接続を持つか、自動でつなごうとしているページが 1 つだけ持つロック。拡張機能が相手にする接続は同時に 1 つなので、同じ Chrome のページどうしで取り合わない */
+const LINK_LOCK = "nd-browser-link";
+/** 自動でつなげなかったときに、もう一度試すまでの間 */
+const AUTOMATIC_AGAIN_MS = 15_000;
+
+/** 本人が終わらせた切れ方。同じセッションの次の頼みには、本人が押すまでつながない */
+export const STOPPED_REASONS: ReadonlySet<BrowserEndReason | null> = new Set(["refused", "page", "icon", "banner"]);
+/** 途切れただけの切れ方。つないでいた Chrome が、押さずにつなぎ直せる */
+export const RESUMABLE_REASONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "unreachable"]);
+
 /** つなぐ先の接続 */
 export type ConnectionPlace = Pick<BrowserConnection, "machine_id" | "session_id" | "connection_id">;
 type EndReason = Extract<BrowserEndReason, Disconnected | "lost">;
-type Live = { link: BrowserLink; ask(origins: readonly string[]): void; end(reason: EndReason): void };
+type Live = { link: BrowserLink; tell(origins: readonly string[]): void; end(reason: EndReason): void };
 let live: Live | null = null;
 /** このページで切れた接続と、その理由。API の一覧に理由が載る前から、終わりにしたのか途中で切れたのかを見分ける */
-export type BrowserEnd = ConnectionPlace & { readonly reason: EndReason };
+export type BrowserEnd = ConnectionPlace & {
+  readonly reason: EndReason;
+  /** 途切れをまたげる nd ランタイムと、一度でもつながったか */
+  readonly wasLinked: boolean;
+};
 let lastEnd: BrowserEnd | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void): (() => void) => {
@@ -77,10 +92,10 @@ export const useLastEnd = (): BrowserEnd | null => useSyncExternalStore(subscrib
 /** 切る。確認は挟まない */
 export const disconnectBrowser = (reason: Disconnected): void => live?.end(reason);
 
-/** つないだ後に、AI が後から頼んだオリジンを足す。前に許した分より広ければ、拡張機能が窓で聞く */
-export const addOrigins = (origins: readonly string[]): void => live?.ask(origins);
-/** 後から頼まれたオリジンを足さない */
-export const skipOrigins = (origins: readonly string[]): void => void (live && update(live, { asked: [...live.link.asked, ...origins] }));
+/** つないだ後に AI の頼みに増えたオリジンを、帯に出すために拡張機能へ知らせる。開けるサイトは変わらない */
+export function followRequest({ connection_id, origins }: BrowserConnection): void {
+  if (live?.link.connection_id === connection_id && live.link.scope !== null) live.tell(origins);
+}
 
 /** 読む・書くを 1 件呼び、確定した結果を返す。断られたら ConnectError を投げる */
 async function call<T>(client: Client, name: ConnectionOp, item: object): Promise<T> {
@@ -107,37 +122,121 @@ const answered = async (asking: Promise<string | null>): Promise<string> => {
   return value;
 };
 
-/** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
-export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
+/** この Chrome の公開鍵と、その登録の ID。登録が無ければ undefined */
+async function findOwn(client: Client): Promise<{ public_key: string; registered: ListRow<"local_browsers.list">["local_browser_id"] | undefined }> {
   const public_key = await answered(askPublicKey());
   const { items } = await call<{ items: readonly ListRow<"local_browsers.list">[] }>(client, "local_browsers.list", {});
-  const own = items.find((browser) => browser.public_key === public_key);
-  if (own !== undefined) return own.local_browser_id;
+  return { public_key, registered: items.find((browser) => browser.public_key === public_key)?.local_browser_id };
+}
+
+/** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
+export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
+  const { public_key, registered } = await findOwn(client);
+  if (registered !== undefined) return registered;
   const { os, name } = thisOs();
   const { item } = await call<{ item: ListRow<"local_browsers.list"> }>(client, "local_browsers.create", { name: nameOf(name), os, public_key, idempotency_key: newIdempotencyKey(io.clock) });
   return item.local_browser_id;
 }
 
+/** セッションの接続。新しい順 */
+const connectionsOf = async (client: Client, { machine_id, session_id }: ConnectionPlace): Promise<readonly BrowserConnection[]> => (await call<{ items: readonly BrowserConnection[] }>(client, "browser_connections.list", { machine_id, session_id })).items;
+
 /** 1 回だけの値と、それへの署名。値はつなぐたびに替わるので、一覧から読み直す */
-async function signed(client: Client, { machine_id, session_id, connection_id }: ConnectionPlace): Promise<{ challenge: string; signature: string }> {
-  const { items } = await call<{ items: readonly BrowserConnection[] }>(client, "browser_connections.list", { machine_id, session_id });
-  const challenge = items.find((one) => one.connection_id === connection_id)?.challenge;
+async function signed(client: Client, place: ConnectionPlace): Promise<Proof> {
+  const challenge = (await connectionsOf(client, place)).find((one) => one.connection_id === place.connection_id)?.challenge;
   if (challenge === undefined) throw new ConnectError(null);
-  return { challenge, signature: await answered(askSignature(connection_id, challenge)) };
+  return await sign(place, challenge);
+}
+type Proof = { challenge: string; signature: string };
+const sign = async ({ connection_id }: ConnectionPlace, challenge: string): Promise<Proof> => ({ challenge, signature: await answered(askSignature(connection_id, challenge)) });
+
+/** API でつなぎ、このページの接続にする */
+async function open(client: Client, place: ConnectionPlace, local_browser_id: string, proof: Proof, how: { isAutomatic: boolean; resume?: true }): Promise<void> {
+  const resume = how.resume === true ? { resume: true } : {};
+  const { item } = await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...proof, ...resume });
+  // 途切れたら、同じ Chrome のまま、新しいチケットを受ける。登録はし直さない
+  const reopen = async (): Promise<Opened> => (await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...(await signed(client, place)), resume: true })).item;
+  start(client, place, item, reopen, how.isAutomatic);
+  announceWritten("browser_connections.open");
+}
+
+let turn: Promise<unknown> = Promise.resolve();
+/** つなぐ処理を 1 つずつ行う。本人が押したのと自動とが重なっても、同じ接続を 2 回開かない */
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const next = turn.then(run);
+  turn = next.catch(() => undefined);
+  return next;
 }
 
 /** 本人が押したときに、この Chrome とつなぐ。つなぎ終えるのは、拡張機能が範囲を知らせたとき（scope）。つなげなければ ConnectError を投げる */
-export async function connectBrowser(client: Client, io: ScreenIo, { machine_id, session_id, connection_id }: ConnectionPlace, nameOf: (os: string) => string): Promise<void> {
+export function connectBrowser(client: Client, io: ScreenIo, { machine_id, session_id, connection_id }: ConnectionPlace, nameOf: (os: string) => string): Promise<void> {
   const place = { machine_id, session_id, connection_id };
-  const local_browser_id = await ownBrowser(client, io, nameOf);
-  const proof = await signed(client, place);
-  // 拡張機能が相手にする接続は、同時に 1 つだけ
-  live?.end("page");
-  const { item } = await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...proof });
-  // 途切れたら、同じ Chrome のまま、新しいチケットを受ける。登録はし直さない
-  const reopen = async (): Promise<Opened> => (await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...(await signed(client, place)), resume: true })).item;
-  start(client, place, item, reopen);
-  announceWritten("browser_connections.open");
+  return inTurn(async () => {
+    // 押したときに、もう自動でつながり始めていた
+    if (live?.link.connection_id === connection_id) return;
+    notBefore.delete(connection_id);
+    const local_browser_id = await ownBrowser(client, io, nameOf);
+    const proof = await signed(client, place);
+    // 拡張機能が相手にする接続は、同時に 1 つだけ。前のセッションは、本人が「切断」を押したことにしない
+    live?.end("busy");
+    await open(client, place, local_browser_id, proof, { isAutomatic: false });
+  });
+}
+
+// ---- 本人が押すのを待たずにつなぐ ----
+
+/** 自動でつなげなかった接続を、次に試してよい時刻。待っても通らないものは Infinity */
+const notBefore = new Map<string, number>();
+const automatic = new Map<string, Promise<boolean>>();
+
+/** 押さずにつないでよい、新しい頼みか、途切れた接続。無ければ null。`rows` は新しい順、`end` はこのページで最後に切れた接続 */
+export function automaticOf([latest, before]: readonly BrowserConnection[], end: BrowserEnd | null): BrowserConnection | null {
+  // このページで終わらせた理由は、API の一覧に載る前から分かる。載る前の一覧は、途切れたと返すことがある
+  const reasonOf = (row: BrowserConnection) => (end?.connection_id === row.connection_id && (row.end_reason === null || RESUMABLE_REASONS.has(row.end_reason)) ? end.reason : row.end_reason);
+  if (latest === undefined) return null;
+  if (latest.state === "requested") return reasonOf(latest) !== null || (before !== undefined && STOPPED_REASONS.has(reasonOf(before))) ? null : latest;
+  return latest.state === "closed" && RESUMABLE_REASONS.has(reasonOf(latest)) ? latest : null;
+}
+
+/**
+ * 「すべてのサイト」を許し済みで、登録済みの Chrome なら、`wanted` に押さずにつなぐ。本人が押さないとつながらないと分かれば false。
+ * 同じ Chrome のページどうしはロックで、ほかの PC とは 1 回だけの値で、先に取った 1 つだけがつなぐ
+ */
+export function connectAutomatically(client: Client, io: ScreenIo, wanted: BrowserConnection): Promise<boolean> {
+  const { machine_id, session_id, connection_id } = wanted;
+  const running = automatic.get(connection_id);
+  if (running !== undefined) return running;
+  if ((notBefore.get(connection_id) ?? 0) > io.clock.epochMs()) return Promise.resolve(false);
+  const place = { machine_id, session_id, connection_id };
+  const attempt = async (): Promise<boolean> => {
+    const { registered } = await findOwn(client);
+    if (registered === undefined) throw new ConnectError(null);
+    const row = automaticOf(await connectionsOf(client, place), lastEnd);
+    // 待つ間に、ほかのページがつないだか、終わった。次の読み直しが今の状態を出す
+    if (row?.connection_id !== connection_id) return true;
+    // 途切れた接続をつなぎ直すのは、つないでいた Chrome だけ
+    if (row.state === "closed" && row.local_browser_id !== registered) return false;
+    await open(client, place, registered, await sign(place, row.challenge), { isAutomatic: true, ...(row.state === "closed" ? { resume: true } : {}) });
+    return true;
+  };
+  const trying = inTurn(() =>
+    navigator.locks.request(LINK_LOCK, { ifAvailable: true }, async (lock) => {
+      // この Chrome は、ほかのページか、ほかのセッションが使っている。頼みは本人が切り替えられるよう、カードで出す
+      if (lock === null) return wanted.state === "closed";
+      try {
+        return await attempt();
+      } catch (error) {
+        const reason = error instanceof ConnectError ? error.reason : null;
+        notBefore.set(connection_id, RETRYABLE.has(reason) ? io.clock.epochMs() + AUTOMATIC_AGAIN_MS : Infinity);
+        if (reason !== "browser_challenge_used") return false;
+        // ほかの PC が先につないだ。カードを出さずに、今の状態を読み直す
+        announceWritten("browser_connections.open");
+        return true;
+      }
+    }),
+  ).finally(() => automatic.delete(connection_id));
+  automatic.set(connection_id, trying);
+  return trying;
 }
 
 /** 中継の 1 本のつなぎ直しとつなぎ替え */
@@ -234,7 +333,7 @@ function createResuming({ relink, isBusy, canResume, giveUp }: ResumeUse): Resum
   };
 }
 
-function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: () => Promise<Opened>): void {
+function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: () => Promise<Opened>, isAutomatic: boolean): void {
   const { session_id, connection_id } = place;
   const worker = new Worker(new URL("./browser-relay.worker.ts", import.meta.url), { type: "module" });
   const toRelay = (message: RelayWorkerInput) => worker.postMessage(message);
@@ -256,6 +355,10 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
     inUse.timer = window.setTimeout(rest, BROWSER_IN_USE_MS);
   };
 
+  const releaseLink = holdLock(LINK_LOCK, "exclusive");
+  /** 拡張機能へ知らせたオリジン */
+  const told = new Set<string>();
+  let wasLinked = false;
   /** 終わらせた理由。つなぎ直しを頼んでいる間に終わらせたら、開いた接続も同じ理由で切る */
   let closingReason: Disconnected | null = null;
   const extend = async () => {
@@ -303,10 +406,12 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
     }
   });
   const mine: Live = {
-    link: { session_id, connection_id, scope: null, asked: [] },
-    ask(origins) {
-      update(mine, { asked: [...mine.link.asked, ...origins] });
-      extension.send({ type: "nd-extension:connect", origins: [...origins] });
+    link: { session_id, connection_id, scope: null, isAutomatic },
+    tell(origins) {
+      const added = origins.filter((origin) => !told.has(origin));
+      if (added.length === 0) return;
+      for (const origin of added) told.add(origin);
+      extension.send({ type: "nd-extension:connect", origins: added });
     },
     end(reason) {
       if (live !== mine) return;
@@ -317,7 +422,9 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
       rest();
-      lastEnd = { ...place, reason };
+      lastEnd = { ...place, reason, wasLinked };
+      // 続きを運べる相手と一度もつながらずに切れた。自動で繰り返すと、つながっては切れ続ける
+      if (reason === "lost" && !wasLinked) notBefore.set(connection_id, Infinity);
       show(null);
       if (!isLinked) return leave(reason);
       // 中継を切るだけだと、nd ランタイムは途切れたと見て、つなぎ直しを待つ。終わらせたと知らせ、相手が切るのを待ってから切る
@@ -335,10 +442,17 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
     // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
     const closing = reason === "lost" ? Promise.resolve() : call(client, "browser_connections.close", { ...place, reason });
     // 知らせが届かなくても、中継が切れたことを API が次のハートビートで片付ける
-    void closing.catch(() => undefined).then(() => announceWritten("browser_connections.close"));
+    void closing.catch(() => undefined).then(() => {
+      // API に終わりが載るまで持つ。先に放すと、ほかのページが途切れただけと見てつなぎ直す
+      releaseLink();
+      announceWritten("browser_connections.close");
+    });
   };
   worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {
-    if (data.type === "linked") return resuming.linked();
+    if (data.type === "linked") {
+      wasLinked = true;
+      return resuming.linked();
+    }
     if (data.type === "closed") return resuming.lost();
     // nd ランタイムかコンテナの中の口が替わり、続きを運べない
     if (data.type === "replaced") return mine.end("lost");
@@ -350,5 +464,7 @@ function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: (
   worker.onerror = () => mine.end("failed");
   show(mine);
   relay(opened);
-  mine.ask(opened.origins);
+  // 頼まれたオリジンが無くても、つなぐために送る
+  for (const origin of opened.origins) told.add(origin);
+  extension.send({ type: "nd-extension:connect", origins: [...opened.origins] });
 }

@@ -122,6 +122,7 @@ const boundaryRules = {
  */
 const SCREEN_INTERVAL_FILES = [
   "apps/web/src/screens/shared/poll.ts",
+  "apps/web/src/screens/shared/interval.worker.ts",
   "apps/web/src/screens/shared/foreground-polling.ts",
   "apps/web/src/screens/shared/read.ts",
 ];

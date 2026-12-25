@@ -1,4 +1,4 @@
-import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAnswer, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
+import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAllowed, extensionAnswer, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { version as latest } from "virtual:nd-browser-extension";
 
@@ -82,6 +82,15 @@ export const askPublicKey = (): Promise<string | null> => ask(REQUEST, (data) =>
 
 /** 書いたファイルで動き直すよう拡張機能に頼み、いつ読み込み直すかを受ける。この頼みを知らない古い拡張機能なら null */
 export const askReload = (): Promise<ExtensionReload["when"] | null> => ask({ type: "nd-extension:reload-request" }, (data) => extensionReload.safeParse(data).data?.when ?? null);
+
+/** 本人が「すべてのサイト」を許し済みで、つなぐときに窓が出ないか。この頼みを知らない古い拡張機能なら null */
+export const askAllowed = async (): Promise<boolean | null> => {
+  const answer = await ask({ type: "nd-extension:allowed-request" }, (data) => {
+    const all = extensionAllowed.safeParse(data).data?.all_sites;
+    return all === undefined ? null : all ? "yes" : "no";
+  });
+  return answer === null ? null : answer === "yes";
+};
 
 type ConnectionId = ConnectionRequest["connection_id"];
 

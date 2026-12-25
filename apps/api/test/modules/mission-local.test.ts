@@ -1,130 +1,21 @@
-import type { HeartbeatQueue } from "@nd-factory/contracts/machine-endpoint";
-import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localSessionCodec, type NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
-import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
-import { userCodec } from "@nd-factory/contracts/rows/users";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
-import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
-import { firstMessagesHeartbeat, queuesHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import { contextExtensionsHeartbeat } from "../../src/modules/local/context-extensions.ts";
-import { buildDevContainersWrite } from "../../src/modules/local/dev-containers.ts";
-import { type EditorAccess, readEditors } from "../../src/modules/local/editors.ts";
-import { readInputs } from "../../src/modules/local/inputs.ts";
+import { firstMessagesHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { readEditors } from "../../src/modules/local/editors.ts";
 import { closeLoginLinks } from "../../src/modules/local/relay-links.ts";
-import { authReportsCreate } from "../../src/modules/local/ndf-auths.ts";
-import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { fakeEditorStore } from "./editor-store-fake.ts";
-import { fakeConnections } from "./machine-harness.ts";
-import { human, id, INC, MCH, MEMBER, MEMBER_MCH, mission, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { MCH, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM } from "./world.ts";
+import { AI, DEV, FROM, ME, ORIGIN, QUESTION, setupSessions, THEIRS, WORKING } from "./mission-world.ts";
 
 // ミッションの証明で呼ぶ、セッションと手元のマシンの操作（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。
 // SES が証明を持つミッションのセッション、DEV が同じ持ち主の開発のセッション
 
-const DEV = `ses_${uuid(0x52)}` as const;
-const THEIRS = `ses_${uuid(0x53)}` as const;
-const WORK = id("prj", 0x20);
-const AI = mission(OWNER);
-const ME = human(OWNER);
-const AT = "2026-12-01T00:00:00.000Z";
-const ORIGIN = "https://app.example.com";
-const WAIT = "a1".repeat(32);
-const DOCKER = "a".repeat(64);
-const QUESTION = `${"b".repeat(32)}-1`;
-const MISSION_ROW = { theme_id: `thm_${uuid(1)}`, web: true, mission: true } as const;
-const WORKING = { changes: 0, commits: 1, stashes: 0, unknown: false };
-const FROM = { session_id: SES, short_id: 1, request_id: expect.any(String) };
-const DEFINITION: NdfSettingDefinition = { key: "sample.limit", description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "repo"], pending: false, settable: true, rule: { type: "integer", minimum: 1 } };
-const QUEUE: HeartbeatQueue["queue"] = {
-  status_version: "1",
-  state: "running",
-  concurrency: 2,
-  running: 0,
-  items: [
-    ...["#11", "#12"].map((name, k) => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: null, position: k + 1, waits: [{ kind: "slot", issues: [] }] })),
-    { kind: "release", repo: "web", name: "patch", result: "stuck", reason: "衝突した", title: null, position: null, waits: null },
-  ],
-  runs: [{ repo: "-", issue: 567, result: "lost", step: "merge", reason: null, pr: 9, usd: 1, started_at: null, updated_at: AT, steps: null }],
-  order: true,
-} as HeartbeatQueue["queue"];
-
-const setup = async () => {
-  const github = { contents: async () => ({ query: async () => ({ visibility: "PRIVATE" }) }) } as unknown as GithubApp;
-  const access: EditorAccess = { store: fakeEditorStore(), relay: fakeConnections(), relayUrl: "wss://relay.example.com/acme-test-ws" };
-  const w = world({ github, editors: access, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
-  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "context_extension", on: true, updated_at: AT }));
-  w.project(WORK, TEAM);
-  w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
-  w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: AT, work_project_id: WORK }));
-  for (const [machineId, userId] of [[MCH, OWNER], [MEMBER_MCH, MEMBER]] as const) w.machine(machineId, userId, { containers: "ready", runtime_version: "2026.1216.2230", runtime_features: ["editor", "repository_settings", "consultation", "consultation_diff", "mission", "account_secrets", "continue_run"] });
-  w.session({ project_id: WORK, repository: "acme/ndf-home", short_id: 1, consultation: MISSION_ROW });
-  w.session({ session_id: DEV, short_id: 2, live_secrets: true });
-  w.session({ machine_id: MEMBER_MCH, session_id: THEIRS, short_id: 1 });
-  const converse = (container_id: string, open_questions: string[] = []) =>
-    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id, session_id: "organizer-1", name: "", role: "organizer", started_at: AT, files: {}, next_seq: 1, open_questions, expire_at: Math.floor(w.now.ms / 1000) + 86_400 } as never));
-  converse(SES);
-  converse(DEV, [QUESTION]);
-  await queuesHeartbeat(w.db, MCH, [{ session_id: DEV as Id<"ses">, queue: QUEUE }], w.now.ms);
-  await contextExtensionsHeartbeat(w.db, MCH, [{ session_id: DEV as Id<"ses">, wait: { wait_id: WAIT, until: new Date(w.now.ms + 180_000).toISOString() } }], [], w.now.ms);
-  await writeAtomically(w.db, [buildDevContainersWrite(MCH, [{ docker_container_id: DOCKER, name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }], w.now.ms)]);
-  await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.4.2", definitions_digest: DOCKER, problem: null, values: [], unknown: [], read_at: AT }, definitions: [DEFINITION] }, w.now.ms);
-  const say = (item: object, who = AI) => w.call(who, "local_inputs.create", { machine_id: MCH, container_id: DEV, session_id: "organizer-1", question_id: null, answers: ["#12 を次に流してください"], ...item });
-  const inputs = () => readInputs(w.db, MCH, w.now.ms);
-  const secret = async (place: object) => String((await w.call(ME, "secrets.create", { ...place, name: "SAMPLE_TOKEN", kind: "env", value: "example-value", delivery: "always", description: "見本の用途" })).item["secret_id"]);
-  return { ...w, access, converse, say, inputs, secret };
-};
+const setup = setupSessions;
 type At = Awaited<ReturnType<typeof setup>>;
 const on = (session_id: string, over: object = {}) => ({ machine_id: MCH, session_id, ...over });
 
 describe("本人と同じに通る操作", () => {
-  const login = async (at: At) => String((await at.call(ME, "ndf_auth_logins.create", { machine_id: MCH, kind: "claude", name: "main" })).item["login_id"]);
-  const change = { machine_id: MCH, scope: "pc", key: DEFINITION.key, value: "3", expected: null };
-  const stop = (at: At) => at.session({ session_id: DEV, short_id: 2, state: "stopped" });
-  // 操作・要素の作り方・冪等の鍵を持つか
-  const CASES: [string, (at: At) => object | Promise<object>, boolean?][] = [
-    ["session_containers.create", () => ({ project_id: PRJ, machine_id: MCH, repository: "acme/web" }), true],
-    ["session_containers.stop", () => on(DEV)],
-    ["session_containers.resume", (at) => (stop(at), on(DEV))],
-    ["session_containers.restart", () => on(DEV)],
-    ["session_containers.rename", () => on(DEV, { name: "直し" })],
-    ["session_containers.delete", () => on(DEV)],
-    ["session_runs.continue", () => on(DEV, { issue: 567, updated_at: AT })],
-    ["session_runs.dismiss", () => on(DEV, { issue: 567, updated_at: AT })],
-    ["session_queue_items.dismiss", () => on(DEV, { repo: "web", name: "patch", reason: "衝突した" })],
-    ["session_queue_order.update", () => on(DEV, { repo: "web", names: ["#12", "#11"] })],
-    ["session_context_extensions.answer", () => on(DEV, { wait_id: WAIT, answer: "extend" })],
-    ["consultations.create", () => ({ project_id: WORK, machine_id: MCH, web: false }), true],
-    ["local_inputs.interrupt", () => on("organizer-1", { container_id: DEV }), true],
-    ["local_inputs.withdraw", async (at) => ({ machine_id: MCH, input_id: (await at.say({}, ME)).item["input_id"] })],
-    ["dev_containers.update", () => ({ machine_id: MCH, docker_container_id: DOCKER, show: true })],
-    ["ndf_auths.update", () => ({ machine_id: MCH, kind: "claude", name: "sub", unused: true })],
-    ["ndf_auths.delete", () => ({ machine_id: MCH, kind: "claude", name: "main" }), true],
-    ["ndf_auth_logins.create", () => ({ machine_id: MCH, kind: "claude", name: "main" }), true],
-    ["ndf_auth_logins.cancel", async (at) => ({ machine_id: MCH, login_id: await login(at) })],
-    [
-      "ndf_auth_logins.code",
-      async (at) => {
-        const login_id = await login(at);
-        const { publicKey } = await createOpeningKey();
-        await authReportsCreate(at.db, MCH, { reports: [{ login_id, kind: "waiting", url: "https://claude.example.com/oauth", user_code: null, public_key: publicKey }] }, at.now.ms);
-        return { machine_id: MCH, login_id, sealed: await sealCode(publicKey, "example-code") };
-      },
-    ],
-    ["ndf_setting_changes.create", () => change, true],
-    ["ndf_setting_changes.withdraw", async (at) => ({ machine_id: MCH, change_id: (await at.call(ME, "ndf_setting_changes.create", change)).item["change_id"] })],
-    ["ndf_setting_pulls.create", () => ({ project_id: PRJ, machine_id: MCH, place: DEV, changes: [{ key: DEFINITION.key, value: "3", expected: null }] }), true],
-    ["session_secrets.give", async (at) => on(DEV, { secret_ids: [await at.secret({ holder: "project", project_id: PRJ })] })],
-    ["session_editors.open", () => on(SES)],
-  ];
-  it.each(CASES)("%s", async (operation, itemOf, keyed = false) => {
-    const at = await setup();
-    expect(await at.call(AI, operation, await itemOf(at), keyed)).toMatchObject({ ok: true });
-  });
-
   it.each([
     ["session_containers.list", {}],
     ["session_queues.list", on(DEV)],

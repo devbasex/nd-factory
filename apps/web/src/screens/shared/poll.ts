@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 
 // 間隔ごとの読み直しと描き直しの共通の部品（web-data.md の「間隔ごとの読み直し」）。フロントのファイルは setInterval を使わず、ここを使う（lint が落とす）。
-// 読み直しはページが見えていて、つながっている間だけ行う。止める条件が成り立ったら、もう 1 回読んでから止める。
+// 読み直しはページが見えていて、つながっている間だけ行う（裏でも待つ usePollHidden を除く）。止める条件が成り立ったら、もう 1 回読んでから止める。
 // 完了の知らせが新しい状態より先に届くと、最後に読んだ値が古いまま残るためである
 
 type Online = Pick<ScreenIo, "online">;
@@ -48,6 +48,20 @@ export function usePollWhile(reload: () => void, active: boolean, intervalMs: nu
     readRef.current = reload;
   }, [reload]);
   usePollTargets(() => readRef.current(), active ? ONE : NONE, intervalMs, io);
+}
+
+/** active の間、ページが見えていないときだけ間隔ごとに reload を呼ぶ。裏に置いたまま、届くのを待つページが使う。見えている間の読み直しは usePollWhile が持つ */
+export function usePollHidden(reload: () => void, active: boolean, intervalMs: number, io: Online): void {
+  const read = useEffectEvent(() => {
+    if (!visible() && io.online()) reload();
+  });
+  useEffect(() => {
+    if (!active) return;
+    const worker = new Worker(new URL("./interval.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = () => read();
+    worker.postMessage(intervalMs);
+    return () => worker.terminate();
+  }, [active, intervalMs]);
 }
 
 /** active の間、見えているときだけ間隔ごとに描き直す。通信はしない。描き直しの回数を返す */

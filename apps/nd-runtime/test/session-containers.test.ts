@@ -2803,20 +2803,39 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect(made).not.toContain("NDF_ASK_SCREEN=1");
     expect(made).not.toContain("--tmpfs");
     expect([...docker.containers.keys()]).toEqual(["nd-relay-collector", NAMES.container]);
-    // 外の接続を止める設定は、Claude Code の起動の前に root で置く
     const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
-    const settings = inside.findIndex((c) => c.includes(`--user 0 ${NAMES.container}`) && c.endsWith("consult-settings"));
-    expect(settings).toBeGreaterThan(-1);
-    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1`))).toBeGreaterThan(settings);
     // 取得も、開発のセッションと同じに、コンテナの中で本人のログインで行う
     expect(inside.findIndex((c) => c.endsWith("session.sh clone acme/notes "))).toBeGreaterThan(-1);
   });
 
-  it("外の接続を止める設定を置けなければ、Claude Code を起動しない", async () => {
-    const docker = fakeDocker();
-    docker.scripts["consult-settings"] = bad(1, "jq: error");
-    expect(await process(manager(docker), consulting())).toMatchObject([{ kind: "failed", step: "claude", problem: { code: "container_failed" } }]);
-    expect(docker.calls.some((c) => c.includes("start") && c.includes("acme/notes"))).toBe(false);
+  describe("MCP・コネクタ・claude.ai の道具を断たない（#2416）", () => {
+    const MANAGED = "/etc/claude-code/managed-settings.json";
+    const mission = (over: Partial<SessionInstruction> = {}): SessionInstruction => consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true }, ...over });
+    const claudeAt = (calls: readonly string[][]) => calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+    const REMOVES = ["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", MANAGED];
+
+    it("ミッションのセッションに管理の設定を置かず、前の版が置いたものを、再開のときも Claude Code の起動の前に root で消す", async () => {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      expect(await process(m, mission())).toEqual([{ ...DONE, kind: "running" }]);
+      expect(await process(m, mission({ kind: "stop", generation: 2 }))).toMatchObject([{ kind: "stopped" }]);
+      const before = docker.calls.length;
+      expect(await process(m, mission({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      const resumed = docker.calls.slice(before);
+      const removed = resumed.findIndex((c) => c.join(" ") === REMOVES.join(" "));
+      expect(removed).toBeGreaterThan(-1);
+      expect(claudeAt(resumed)).toBeGreaterThan(removed);
+      // 管理の設定に触れるのは、始めるときと再開するときに消す所だけ
+      expect(docker.calls.filter((c) => c.join(" ").includes("/etc/claude-code"))).toEqual([REMOVES, REMOVES]);
+    });
+
+    it("消せなければ記録に残し、会話は始める", async () => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      const runner: CommandRunner = async (args, opts) => (args.includes(MANAGED) ? bad(1, "") : await docker.runner(args, opts));
+      expect((await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), mission()))[0]?.kind).toBe("running");
+      expect(problems).toContain("managed_settings_not_removed");
+    });
   });
 
   it("前の API が残した push の指示は、GitHub に触れずに断り、会話は続ける", async () => {
@@ -3719,10 +3738,10 @@ esac
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
   const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
   /** 版 `version` を答える偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
-  const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string } = {}): Promise<Spawned> => {
+  const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0", claude = { projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } } }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string; claude?: object } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
     for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
-    await writeFile(join(root, ".claude.json"), JSON.stringify({ projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } }));
+    await writeFile(join(root, ".claude.json"), JSON.stringify(claude));
     // 起動の代わりに引数を残し、hook の代わりにセッションファイルを書く
     const ndf = `#!/bin/sh
 case "$1 $2" in
@@ -4082,6 +4101,15 @@ esac
     expect(await readFile(join(root, ".gitconfig"), "utf8").catch(() => "")).not.toContain("insteadOf");
   });
 
+  it("start: ミッションのセッションでも本人の MCP の設定を残し、読み込みを止める引数を渡さない（#2416）", async () => {
+    const mcpServers = { acme: { type: "http", url: "https://mcp.example.com" } };
+    const { args, environment } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "no", "", `mission/${SES}`], claude: { mcpServers } });
+    // 本人の設定は HOME の .claude.json にある。信頼の印を書き足しても消さない
+    expect(environment["HOME"]).toBe(root);
+    expect(JSON.parse(await readFile(join(root, ".claude.json"), "utf8"))).toEqual({ mcpServers, projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } });
+    expect(args.filter((arg) => /^--(strict-mcp-config|setting-sources|tools|disallowed-?tools|bare|safe-mode)/i.test(arg))).toEqual([]);
+  });
+
   it("start: 共有文書で選んだ要素の行を、指示でなく資料として読み、nd-doc get で場所を探し、決まらなければ聞く案内を、相談のほかで渡す（#2364）", async () => {
     const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
     const lines = guideOf(await spawned()).split("\n").filter((text) => text.includes("[選んだ要素 1]"));
@@ -4310,12 +4338,6 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
   ])("start・stop: %s NDF でも、落ちたキューを再開し、停止で中断する（#854）", async (_name, names, used) => {
     expect(await supervisor(names, ["start", SES, "acme/web"])).toEqual([`${used} --resume --detach`]);
     expect(await supervisor(names, ["stop", "acme/web", "1"])).toEqual([`${used} --resume --detach`, `${used} --pause --within 1`]);
-  });
-
-  it("consult-settings: 外の接続（MCP）と、アカウントを通して外へ書く道具だけを断ち、Web の検索と閲覧は断たない（#818・#2415）", async () => {
-    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    await new Promise<void>((resolve, reject) => execFile("bash", [script, "consult-settings"], { env: { PATH: env["PATH"] ?? "", ND_MANAGED_SETTINGS: root } }, (error) => (error === null ? resolve() : reject(error))));
-    expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger"] } });
   });
 
   describe("mission-scenarios: ミッションシナリオのプラグインを置く（#2199）", () => {

@@ -17,7 +17,7 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("どの段にも値が無ければ、定義の既定値にする。まだ通して使えないフラグだけが Off", () => {
-    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["mission_token"]);
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["connectors", "connectors.notion"]);
   });
 
   it("値を読めなかったとき（null）は、既定値が On でも Off", () => {

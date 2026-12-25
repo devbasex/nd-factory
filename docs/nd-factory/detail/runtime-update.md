@@ -109,6 +109,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `account_secrets` | ミッションのセッションへの、[アカウントのシークレットの全部](secrets.md#ミッションのセッションへ渡す) の受け取り。知らせないマシンでは、渡さずに始める | なし |
 | `mission_token` | [ミッションの証明](mission-tokens.md) の受け取りと差し替え。知らせないマシンには発行しない | なし |
 | `approval_evidence` | 承認の答えに付けた、答えた時刻の受け取り。ミッションのセッションに置く [承認の証拠](ndf-contract.md#承認の証拠) に書く。知らせないマシンには付けない | なし |
+| `secret_check` | シークレットの [接続の確認](secrets.md#接続の確認) の依頼の受け取り。どの版もまだ知らせない。知らせないマシンには渡さない | 依頼を `runtime_outdated` で断る |
 | `browser_finished` | 手元の Chrome への接続が切れた [理由 `finished`](browser-connections.md#期限と切れた理由) の読み取り。知らせないマシンには、`page` にして返す | なし |
 | `direct_transfer` | ミッションのセッションで、[確定を待たずに始めた転送](../secret-transfer.md#相談しながら送る) の結果と断られた理由の読み取り。知らせないマシンからの依頼は、転送を始めずに案として残す | なし |
 

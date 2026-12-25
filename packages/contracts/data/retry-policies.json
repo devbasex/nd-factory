@@ -26,6 +26,14 @@
     "backoff_limit_ms": 1000,
     "max_retry_after_ms": 1000
   },
+  "http-connector-token": {
+    "kind": "http",
+    "limit": 1,
+    "timeout_ms": 10000,
+    "total_timeout_ms": 20000,
+    "backoff_limit_ms": 1000,
+    "max_retry_after_ms": 1000
+  },
   "runner-to-api": {
     "kind": "http",
     "limit": 5,
