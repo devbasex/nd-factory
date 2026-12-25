@@ -16,7 +16,7 @@ export function responseStopOf(inputs: readonly LocalInput[], now: number): "sto
   if (last?.interrupt !== true) return null;
   if (last.state === "pending" || last.state === "claimed") return "stopping";
   if (now - Date.parse(last.created_at) >= RESULT_SHOWN_MS) return null;
-  if (last.message_id !== undefined && last.state === "failed") return "local.message.nothingToStop";
+  if (last.message_id !== undefined && last.state === "failed") return "local.message.alreadyAnswered";
   return inputs.some((input) => input.input_id === last.message_id && input.state === "withdrawn") ? "local.message.withdrawn" : RESULTS[last.state];
 }
 
