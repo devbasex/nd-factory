@@ -633,8 +633,8 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     world.replies["repositories.add"] = { ok: true, item: { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a110", project_id: SECRETS_PROJECT } };
     const add = main(page).locator('[data-item="repositories"] [data-part="add"]');
     await user.press(main(page).getByRole("button", { name: "リポジトリを追加", exact: true }));
-    await user.select(add.getByLabel("追加するリポジトリ"), "acme/docs");
-    await expect(main(page).locator('[data-part="note"]:visible')).toHaveText("リポジトリを追加しました");
+    await user.press(add.getByRole("option", { name: "acme/docs", exact: true }));
+    await expect(main(page).locator("[data-save-result]").getByRole("status")).toHaveText("acme/docs: リポジトリを追加しました");
     expect(sentItems(world, "repositories.add")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, github_repo: "acme/docs" })]);
   },
   // まだ設定していないので、準備の手順は開いている。ロールの ARN は AWS のコンソールから写す（数えない）

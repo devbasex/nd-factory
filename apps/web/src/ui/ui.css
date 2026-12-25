@@ -1050,7 +1050,7 @@ textarea {
   font-weight: 700;
   color: var(--color-muted);
 }
-/* combobox の一覧の 1 行（検索・コマンドと、入力欄の命令の候補） */
+/* combobox の一覧の 1 行（検索・コマンドと、入力欄の命令の候補と、追加するリポジトリの候補） */
 .nd-combo-option {
   display: flex;
   flex-direction: column;
@@ -1064,6 +1064,10 @@ textarea {
   background: var(--color-selected);
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
+}
+.nd-combo-option[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: not-allowed;
 }
 
 /*
@@ -1741,6 +1745,81 @@ div.nd-settings-head::after {
   padding: var(--space-2);
   padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
   overflow-wrap: anywhere;
+}
+/* プロジェクトのリポジトリの行（#2318）。印・名前と文書の場所・「文書を読む」・「⋯」の列を、どの行もそろえる。狭いときは「文書を読む」を名前の下へ送る */
+.nd-repositories {
+  container: repositories / inline-size;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  list-style: none;
+}
+.nd-repository {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.nd-repository + .nd-repository {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-repository-kind {
+  justify-self: start;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  font-size: var(--font-size-note);
+  white-space: nowrap;
+}
+/* メインは塗り、サブは枠だけにする */
+.nd-repository-kind[data-primary="true"] {
+  border-color: var(--color-primary-bg);
+  background: var(--color-primary-soft);
+  font-weight: 700;
+}
+.nd-repository-name {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-repository-read {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-repository > .nd-menu > .nd-menu-button {
+  inline-size: var(--size-target-min);
+  padding-inline: 0;
+  text-align: center;
+}
+.nd-repository > :is(.nd-repository-below, [data-part="kept"]) {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+@container repositories (max-width: 480px) {
+  .nd-repository {
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  }
+  .nd-repository-read {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+  .nd-repository > .nd-menu {
+    grid-area: 1 / 3;
+  }
+}
+/* 追加するリポジトリの候補 */
+.nd-candidates {
+  max-block-size: 18rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-candidates:empty {
+  display: none;
 }
 /* プロジェクトの設定の見出し。名前の横に、チームと自分の役割を添える */
 .nd-project-heading {
