@@ -2906,6 +2906,46 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   border-radius: var(--radius-base);
   overflow-wrap: anywhere;
 }
+.nd-browser-card {
+  padding: var(--space-2) var(--space-3);
+}
+.nd-browser-card-head,
+.nd-browser-card-actions,
+.nd-browser-card-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+.nd-browser-card-head > h2 {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--font-size-body);
+}
+.nd-browser-card-actions > .nd-link-button {
+  min-inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+}
+.nd-browser-card-about > p {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-browser-card-about > details {
+  min-inline-size: 0;
+}
+/* 「詳細」を開いたら、切った目的も全部を読める */
+.nd-browser-card-about:has(> details[open]) > * {
+  flex-basis: 100%;
+  white-space: normal;
+}
+.nd-browser-card-about summary {
+  line-height: var(--size-target-min);
+}
 .nd-browser-bar {
   display: flex;
   flex-wrap: wrap;

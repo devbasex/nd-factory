@@ -12,6 +12,8 @@ export const RELAY_LIMITS = {
   compressOverBytes: 400,
   bundleMs: 8,
   retransmitMs: 1_500,
+  /** 中身の無い包みを流す間隔。API Gateway は無通信が 10 分続くと接続を閉じるので、1 回落ちても間に合う短さにする */
+  keepAliveMs: 4 * 60_000,
   /** 1 つの包みを開いた後の大きさの上限。縮めた通で大きなメモリを取らせない */
   maxPacketBytes: 64 * 1024 * 1024,
 } as const;
@@ -83,7 +85,12 @@ export type RelayEndpoint = {
   close(): void;
 };
 
-export type RelayEndpointOptions = { readonly bundleMs?: number; readonly retransmitMs?: number };
+export type RelayEndpointOptions = {
+  readonly bundleMs?: number;
+  readonly retransmitMs?: number;
+  /** この間隔で、中身の無い包みを流す。相手は項目の無い包みとして受け、受け取りを返すので、中継の両方の接続に通が流れる。省くと流さない */
+  readonly keepAliveMs?: number;
+};
 
 export class RelayProtocolError extends Error {
   override name = "RelayProtocolError";
@@ -292,6 +299,16 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }, bundleMs);
   };
 
+  // 送り待ちがあるときは、その通か送り直しが流れている
+  const keepAlive = (): void => {
+    if (keys === null || outbox.length > 0) return;
+    sending = sending.then(async () => {
+      await seal([]);
+      pump();
+    });
+  };
+  const keepAliveTimer = options.keepAliveMs === undefined ? null : setInterval(keepAlive, options.keepAliveMs);
+
   const open = async (text: string): Promise<void> => {
     if (keys === null) throw new RelayProtocolError("鍵を交わす前に中身が届いた");
     const sealed = fromBase64(text);
@@ -389,6 +406,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       closed = true;
       if (bundleTimer !== null) clearTimeout(bundleTimer);
       if (retransmitTimer !== null) clearTimeout(retransmitTimer);
+      if (keepAliveTimer !== null) clearInterval(keepAliveTimer);
       bundleTimer = null;
       retransmitTimer = null;
     },

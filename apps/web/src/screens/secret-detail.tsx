@@ -7,7 +7,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, tooLongValue, ValueField } from "./secret-parts.tsx";
+import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, tooLongValue, ValueField } from "./secret-parts.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type Change, type InstantSave, SaveField, SaveResult } from "./shared/instant-save.tsx";
@@ -16,8 +16,8 @@ import { errorsOf } from "./shared/settings-parts.tsx";
 // シークレットの一覧の 1 行と、行を押すと開く詳細（docs/nd-factory/secrets-page.md の「ページの形」）。詳細は 1 つずつ変え、全体の「保存」を持たない。
 // 値は書くだけで、書いた値は呼び手（secrets.tsx）のページの状態にだけ持つ
 
-/** 開いている文字の欄。値を含むので、ページの状態にだけ持つ。kind は、値と一緒に変える渡し方 */
-export type OpenField = { part: "value" | "use"; text: string; kind: Secret["kind"] };
+/** 開いている文字の欄。値を含むので、ページの状態にだけ持つ。kind は、値と一緒に変える渡し方。start_url と region は、AWS を 2 つの値で登録したものの欄 */
+export type OpenField = { part: "value" | "start_url" | "region" | "use"; text: string; kind: Secret["kind"] };
 
 const has = (secret: Secret, id: string) => secret.project_ids?.includes(id) === true;
 const sameProjects = (a: Secret, b: Secret) => [...(a.project_ids ?? [])].sort().join() === [...(b.project_ids ?? [])].sort().join();
@@ -171,6 +171,56 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
     </>
   );
 
+  // AWS を 2 つの値で登録したものは、開始 URL とリージョンを 1 つずつ直す。送らない方は変わらない
+  const saveSso = (of: "start_url" | "region", typed: string) => {
+    const text = typed.trim();
+    const found = ssoErrors({ [of]: text });
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    if (of === "start_url") {
+      press({
+        part: of,
+        next: (now) => now,
+        fields: () => ({ value: { start_url: text } }),
+        landed: (read, _after, base) => read.version === base.version + 1 && read.value_updated_at === read.updated_at && read.sso_region === base.sso_region,
+        done: "screens.secrets.sso.startUrlSaved",
+        field: true,
+        conflict: "screens.secrets.detail.conflictValue",
+        onSaved: () => onSaved(of),
+      });
+    } else {
+      press({
+        part: of,
+        next: (now) => ({ ...now, sso_region: text }),
+        fields: (after) => ({ value: { region: after.sso_region } }),
+        landed: (read, after) => read.sso_region === after.sso_region,
+        done: "screens.secrets.sso.regionSaved",
+        undo: { done: "screens.secrets.detail.undone" },
+        field: true,
+        onSaved: () => onSaved(of),
+      });
+    }
+  };
+  const ssoPart = (of: "start_url" | "region", title: MessageKey, shown: string, saved: string) => {
+    const busy = save.saving(target, of);
+    const effect = <p className="nd-note">{`${t("screens.secrets.detail.valueEffect")}${of === "start_url" ? ` ${t("screens.secrets.detail.noBack")}` : ""}`}</p>;
+    return part(
+      of,
+      title,
+      field?.part === of ? (
+        <SaveField label="screens.secrets.save" ready={field.text.trim() !== ""} busy={busy} online={online} onSave={() => saveSso(of, field.text)} onCancel={onCancel}>
+          <SsoField of={of} value={field.text} saved={saved} onChange={(text) => onField({ ...field, text })} errors={errors} busy={busy} />
+          {effect}
+        </SaveField>
+      ) : (
+        <>
+          <p>{shown}</p>
+          {editable ? editButton(of, of === "start_url" ? "screens.secrets.sso.editStartUrl" : "screens.secrets.sso.editRegion", saved) : null}
+        </>
+      ),
+    );
+  };
+
   const toggleProject = (id: string, on: boolean, origin: HTMLElement) =>
     press({
       part: "projects",
@@ -251,7 +301,14 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
 
   return (
     <div className="nd-secret-detail" data-part="secret-detail">
-      {part("value", "fields.secrets_create.value.label", field?.part === "value" ? valueField(field) : valueShown)}
+      {secret.sso_region === null ? (
+        part("value", "fields.secrets_create.value.label", field?.part === "value" ? valueField(field) : valueShown)
+      ) : (
+        <>
+          {ssoPart("start_url", "screens.secrets.sso.startUrl", t("screens.secrets.detail.registered"), "")}
+          {ssoPart("region", "screens.secrets.sso.region", secret.sso_region, secret.sso_region)}
+        </>
+      )}
       {part("projects", "screens.secrets.detail.passedTo", projects)}
       {part("use", "screens.secrets.detail.use", field?.part === "use" ? useField(field) : useShown)}
       {part(
@@ -270,7 +327,8 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
         "screens.secrets.detail.how",
         <>
           <p>{t(KIND_KEYS[secret.kind])}</p>
-          {editable ? <p className="nd-note">{t("screens.secrets.detail.kindNote")}</p> : null}
+          {/* 2 つの値で登録したものは、ファイルでだけ渡せる */}
+          {editable && secret.sso_region === null ? <p className="nd-note">{t("screens.secrets.detail.kindNote")}</p> : null}
         </>,
       )}
       <div className="nd-secret-part">

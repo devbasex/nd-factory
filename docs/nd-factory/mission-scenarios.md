@@ -38,7 +38,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#2116]
 | 「初期設定」の順 | 今の設定を読み、残りだけを一覧にし、選んだものを 1 つずつ案内する（[手順](#初期設定)） | どこまで済んだかを別に覚えない（Value 10） |
 | セットアップからのつなぎ | 終わりのページに「残りの設定を続ける」を置き、ミッションのセッションの開始のページを開く | 開始のページで 1 回選べば始まる。セットアップの必須のステップは増やさない |
 | 値の受け取り | 会話の末尾に [シークレットの入力のカード](#シークレットの入力のカード) を出し、フロントから直に登録する | 会話を離れず、値が会話と AI を通らない |
-| 接続の確認の場所 | 使うプロジェクトのセッションのコンテナで、nd ランタイムが決めた操作を打つ（[接続の確認](#接続の確認)） | ミッションのセッションにはシークレットを渡さない決まりを変えない |
+| 接続の確認の場所 | 使うプロジェクトのセッションのコンテナで、nd ランタイムが決めた操作を打つ（[接続の確認](#接続の確認)） | チームとプロジェクトのシークレットは、ミッションのセッションに渡さない。渡るのは [アカウントのもの](detail/secrets.md#ミッションのセッションへ渡す) だけである |
 | 一覧に無い種類 | 使うコマンドと環境変数の名前を会話で決めて登録し、「接続は未確認」で終える | 読むだけと確かめていないコマンドを、AI の判断で打たない |
 | 後から足す形 | Skill のフォルダを 1 つ足せば、一覧に出る。初めは 3 つだけ作る | フロントのコードを変えずに増やせる |
 | 利用者が自分で足す | 初めは作らない | 求められてから考える。先回りして作らない |
@@ -266,7 +266,7 @@ sequenceDiagram
 
 ### どこで、だれが打つか
 
-**使うプロジェクトのセッションのコンテナの中で、nd ランタイムが打つ。** ミッションのセッションは多くのリポジトリと Issue を読むので、シークレットを [渡さない決まり](detail/secrets.md#渡し方の決まり) を変えない。
+**使うプロジェクトのセッションのコンテナの中で、nd ランタイムが打つ。** チームとプロジェクトのシークレットは、ミッションのセッションに [渡さない](detail/secrets.md#ミッションのセッションへ渡す) ためである。アカウントのものは渡るので、ミッションのセッションで直に確かめられる。
 
 | 案 | 評価 |
 | --- | --- |
@@ -302,7 +302,7 @@ sequenceDiagram
 
 | 種類（ID） | 案内の要点 | 確認の操作 | 読むだけの根拠 | 成功 | 失敗の見分け方 |
 | --- | --- | --- | --- | --- | --- |
-| AWS の SSO（`aws_sso`） | PC の `aws configure sso` でできた設定ファイル。アクセスキーは入れない | `aws sts get-caller-identity --profile <名前>` | [使っている資格情報の持ち主を返す。権限も要らない](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) | 終了コード 0 | [253](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-returncodes.html) は設定か資格情報が無いので「ログインが必要」、254 は AWS が断ったので「権限不足」、文に接続の失敗があれば「届かない」 |
+| AWS の SSO（`aws_sso`） | AWS アクセスポータルに出る、SSO の開始 URL とリージョンの 2 つ（[AWS の登録](secrets-page.md#aws-の登録)）。アクセスキーは入れない | `aws sts get-caller-identity --profile <名前>` | [使っている資格情報の持ち主を返す。権限も要らない](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) | 終了コード 0 | [253](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-returncodes.html) は設定か資格情報が無いので「ログインが必要」、254 は AWS が断ったので「権限不足」、文に接続の失敗があれば「届かない」 |
 | Google Cloud の ADC（`gcp_adc`） | PC の `gcloud auth application-default login` でできたファイル | `gcloud projects list --limit=1` | [見えるプロジェクトを並べる](https://docs.cloud.google.com/sdk/gcloud/reference/projects/list) | 終了コード 0（0 件でもよい） | `invalid_grant` は「期限切れか取り消し」、`PERMISSION_DENIED` は「権限不足」 |
 | Google Cloud のプロジェクト（`gcp_project`） | 値は設定で、権限を持たない | `gcloud projects describe <プロジェクト ID>` | [プロジェクトの情報を出す](https://docs.cloud.google.com/sdk/gcloud/reference/projects/describe) | 終了コード 0 | 失敗は「ID が違うか、見る権限が無い」（公式の文書でも区別しない）。ADC が無ければ、先に ADC の登録を案内する |
 | OpenAI（`openai`） | Restricted のキー | `GET https://api.openai.com/v1/models` | [使えるモデルを並べる](https://developers.openai.com/api/reference/resources/models/methods/list) | 200 | [401](https://developers.openai.com/api/docs/guides/error-codes) は「値が違う」、403 は「権限不足」。Restricted のキーでモデルの一覧を許していないときも権限不足になるので、キーは正しいことがあると添える |
@@ -321,7 +321,7 @@ sequenceDiagram
 | データベース（`database`） | 開発用の DB の、読み取りだけの利用者 | PostgreSQL は `psql -X -w -c "SELECT 1"` を、[読み取りだけのトランザクション](https://www.postgresql.org/docs/current/sql-set-transaction.html) を既定にして打つ。URL は [`PG*` の環境変数](https://www.postgresql.org/docs/current/libpq-envars.html) に分けて渡す | `SELECT 1` は表を読まず、書く文も断られる | 終了コード 0 | 認証の失敗は「値が違う」、DB が無い・許可が無いは「権限不足か名前の違い」。PostgreSQL のほかは「未確認」 |
 
 - **CLI の無いとき**は「未確認（`kubectl` がこのセッションに無い）」とし、[プロジェクトのイメージ](detail/project-images.md) に足す方法を案内する。共通のイメージには `kubectl` と `psql` が入っていない。`aws` と `gcloud` は、値を渡すと [自分で入る](detail/secrets.md#aws-と-google-cloud)
-- **AWS だけは、ログインが要る。** 確認が「ログインが必要」を返したら、カードに「セッションを開いてログイン」を出す。開いたセッションの AI が、今の案内のとおり URL とコードを出し、済んだら `nd-secret-check aws_sso` を打つ。プロファイルが 2 つ以上なら、どれを使うかをそのセッションで聞く
+- **AWS だけは、ログインが要る。** 確認が「ログインが必要」を返したら、カードに「セッションを開いてログイン」を出す。開いたセッションの AI が、今の案内のとおり URL とコードを出し、済んだら `nd-secret-check aws_sso` を打つ。2 つの値の登録はプロファイルを持たないので、ログインの後に [アカウントとロールを選んで](detail/secrets.md#アカウントとロールを選ぶ) から確認する。設定ファイルを貼った登録でプロファイルが 2 つ以上なら、どれを使うかをそのセッションで聞く
 - `login` と `refused` の種類は値を登録しないので、接続も確認しない
 - ツールを足すときは、確認の操作か「無し」を必ず書く。書かなければ、形の検査が落とす
 

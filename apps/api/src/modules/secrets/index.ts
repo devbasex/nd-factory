@@ -191,6 +191,7 @@ const createSecret =
       ...(sent === null ? { has_value: false } : { has_value: true, value_updated_at: now }),
       ...(sent?.region === undefined ? {} : { sso_region: sent.region }),
       version: 1,
+      created_at: now,
       updated_by: personOf(ctx),
       updated_at: now,
     };

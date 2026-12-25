@@ -72,7 +72,8 @@ const SCENARIOS = [
 const TOOLS = {
   npm: { name: 'npm（トークン）', secret: 'NPM_TOKEN', kind: 'env', check: 'run', how: 'npm の Access Tokens のページで Granular Access Token を作成します。インストールだけなら Read-only にします', by: 'npm whoami' },
   slack: { name: 'Slack', secret: 'SLACK_BOT_TOKEN', kind: 'env', check: 'run', how: 'Slack App の OAuth & Permissions で Bot User OAuth Token を取得します', by: 'auth.test' },
-  aws_sso: { name: 'AWS（SSO の設定）', secret: 'AWS_CONFIG_FILE', kind: 'file', check: 'login', how: 'PC で aws configure sso を実行し、できた設定ファイルの中身を入れます。アクセスキーは登録できません', by: 'aws sts get-caller-identity' },
+  aws_sso: { name: 'AWS（SSO の設定）', secret: 'AWS_CONFIG_FILE', kind: 'sso', check: 'login', how: 'AWS アクセスポータルに表示される、SSO の開始 URL とリージョンの 2 つを入れます。アクセスキーは登録できません', by: 'aws sts get-caller-identity' },
+  kubernetes: { name: 'Kubernetes', secret: 'KUBECONFIG', kind: 'file', check: 'run', how: 'PC で kubectl config view --minify --flatten を実行し、出た中身を入れます', by: 'kubectl auth whoami' },
   pypi: { name: 'PyPI', secret: 'UV_PUBLISH_TOKEN', kind: 'env', check: 'none', how: 'PyPI の API token のページで、公開するプロジェクト 1 つに絞って作成します', by: '' },
   other: { name: '一覧に無いもの', secret: 'ACME_API_KEY', kind: 'env', check: 'none', how: '使うコマンドと、値を読む環境変数の名前を会話で決めました', by: '' },
 };
@@ -122,10 +123,11 @@ function secretSteps(ctx) {
       const canCheck = ctx.running && t.check !== 'none';
       box.innerHTML = `<section class="card" aria-label="シークレットの入力"><h2>${esc(t.name)}</h2>
         <label class="field">名前<input type="text" id="secretName" value="${t.secret}"></label>
-        <div class="field"><label for="secretValue">値</label>${t.kind === 'file'
+        <div class="field"><label for="secretValue">${t.kind === 'sso' ? '開始 URL（start URL）' : '値'}</label>${t.kind === 'file'
           ? '<textarea id="secretValue" rows="5" autocomplete="off" spellcheck="false"></textarea><input type="file" id="secretFile" aria-label="ファイルを選択">'
           : '<div class="secret"><input type="password" id="secretValue" autocomplete="new-password" spellcheck="false"><button id="eye" aria-pressed="false" aria-label="値を表示"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>'}
           <small>この欄の値は、会話・AI・この端末に残りません。ページを離れると消えます</small></div>
+        ${t.kind === 'sso' ? '<label class="field">SSO のリージョン<input type="text" id="secretRegion" autocomplete="off"></label>' : ''}
         <label class="field">登録先<select><option>自分</option><option>プロジェクト ${esc(ctx.project)}</option></select></label>
         <label class="field">渡すとき<select><option>いつも渡す</option><option>開始時に選んだ回だけ渡す</option></select></label>
         <small>${canCheck ? `登録すると、動いているセッション「${esc(ctx.project)} の開発」に渡し、接続を確認します` : t.check === 'none' ? '接続を確認する方法が無いので、登録だけを行います' : `いまは登録だけを行います。${esc(ctx.project)} のセッションを始めると、接続を確認します`}</small>
@@ -133,7 +135,9 @@ function secretSteps(ctx) {
         <small>PC にある認証情報は、<a href="#" data-act="transfer">PC から転送</a> できます</small></section>`;
       const value = $('#secretValue');
       const button = main.querySelector('[data-act=register]');
-      value.oninput = () => { button.disabled = value.value === ''; };
+      const region = $('#secretRegion');
+      value.oninput = () => { button.disabled = value.value === '' || region?.value === ''; };
+      if (region) region.oninput = value.oninput;
       if ($('#eye')) $('#eye').onclick = () => { const shown = value.type === 'password'; value.type = shown ? 'text' : 'password'; $('#eye').setAttribute('aria-pressed', shown); };
       if ($('#secretFile')) $('#secretFile').onchange = async () => { value.value = await $('#secretFile').files[0].text(); value.oninput(); };
       button.onclick = () => { ctx.name = $('#secretName').value; value.value = ''; registered(); };
@@ -149,7 +153,7 @@ function secretSteps(ctx) {
       const t = tool();
       if (t.check === 'none') return finish(`${ctx.name}: 登録済み（接続は未確認。最初に使うときに分かります）`);
       if (t.check === 'login' && !ctx.login) {
-        box.innerHTML = `<section class="card" aria-label="接続の確認"><h2>AWS へのログインが必要です</h2><p>設定ファイルは読めました。使うセッションで一度ログインすると、接続を確認できます</p><div class="acts"><button class="pri" data-act="login">セッションを開いてログイン</button><button data-act="skip">あとで</button></div></section>`;
+        box.innerHTML = `<section class="card" aria-label="接続の確認"><h2>AWS へのログインが必要です</h2><p>開始 URL とリージョンは登録できました。使うセッションで一度ログインすると、接続を確認できます</p><div class="acts"><button class="pri" data-act="login">セッションを開いてログイン</button><button data-act="skip">あとで</button></div></section>`;
         on('[data-act=login]', () => { ctx.login = true; mark('セッションで AWS にログインしました'); draw(); });
         on('[data-act=skip]', () => finish(`${ctx.name}: 登録済み（接続は未確認）`));
         return undefined;

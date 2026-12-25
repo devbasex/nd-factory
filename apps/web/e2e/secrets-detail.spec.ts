@@ -60,6 +60,55 @@ test("3 値の入れ替え: 一覧から直に開き、空では押せず、終�
   expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
+test("3 AWS の開始 URL とリージョン: 1 つずつ直し、直した方だけを送る。形が外れていれば送らず、開始 URL は残らない", async ({ page }) => {
+  const server = secretRowsWorld();
+  const name = "AWS_CONFIG_FILE";
+  const aws = server.rows.find((one) => one["name"] === name)!;
+  aws["sso_region"] = "us-east-1";
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
+  await serveLocal(page, server.world);
+  await signIn(page, "/me?item=secrets");
+  const ids = { holder: "user", secret_id: aws["secret_id"] };
+  const START_URL = "https://acme.awsapps.example/start";
+
+  // 一覧の「値を入れ替える」は、開始 URL の欄を開く
+  await button(page, `${name} の値を入れ替える`).click();
+  const url = area(page).getByLabel("開始 URL（start URL）", { exact: true }).and(page.locator("input"));
+  await expect(url).toBeFocused();
+  await expect(part(page, "region")).toContainText("us-east-1");
+  await url.fill("http://acme.awsapps.example/start");
+  await button(page, "保存").click();
+  await expect(part(page, "start_url").locator(".nd-error")).toContainText("https:// で始まる URL を入力してください");
+  expect(updates(server)).toEqual([]);
+  await url.fill(START_URL);
+  expect(await placesOf(page, START_URL)).toEqual([]);
+  await button(page, "保存").click();
+  await expect(part(page, "start_url").getByRole("status")).toHaveText("開始 URL を変更しました");
+  await expect(button(page, "元に戻す")).toHaveCount(0);
+  await expect(button(page, "開始 URL を直す")).toBeFocused();
+  expect(await placesOf(page, START_URL)).toEqual([]);
+
+  // リージョンは今の値から直し、元に戻せる
+  await button(page, "リージョンを直す").click();
+  const region = area(page).getByLabel("SSO のリージョン", { exact: true }).and(page.locator("input"));
+  await expect(region).toHaveValue("us-east-1");
+  await region.fill("Oregon");
+  await button(page, "保存").click();
+  await expect(part(page, "region").locator(".nd-error")).toHaveText("us-west-2 のような形で入力してください");
+  await region.fill("us-west-2");
+  await button(page, "保存").click();
+  await expect(part(page, "region").getByRole("status")).toHaveText("SSO のリージョンを変更しました");
+  await expect(part(page, "region")).toContainText("us-west-2");
+  await button(page, "元に戻す").click();
+  await expect(part(page, "region").getByRole("status")).toHaveText("元に戻しました");
+  await expect(part(page, "region")).toContainText("us-east-1");
+  expect(updates(server)).toEqual([
+    { ...ids, version: 1, value: { start_url: START_URL } },
+    { ...ids, version: 2, value: { region: "us-west-2" } },
+    { ...ids, version: 3, value: { region: "us-east-1" } },
+  ]);
+});
+
 test("4 渡すプロジェクト: 押すとすぐ保存し、「元に戻す」で戻る。続けて押した分は、遅い応答でも順に送って落とさない", async ({ page }) => {
   const server = await open(page);
   await head(page).click();

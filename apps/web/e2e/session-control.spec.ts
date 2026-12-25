@@ -535,7 +535,7 @@ for (const { why, reply, shown } of [
   });
 }
 
-test("止めたセッションと相談のセッションには、シークレットを渡す操作を出さない（#1440）", async ({ page }) => {
+test("止めたセッションと、アカウントのものがすべて渡るミッションのセッションには、シークレットを渡す操作を出さない（#1440）", async ({ page }) => {
   const world = await openTalk(page, (at) => become(at, { state: "stopped" }));
   const head = page.locator(".nd-local-head");
   await expect(head.locator(".nd-badge").first()).toContainText("停止中", { timeout: 10_000 });

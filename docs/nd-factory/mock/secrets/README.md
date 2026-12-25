@@ -10,7 +10,7 @@
 
 | 選ぶもの | 値（URL の末尾） |
 | --- | --- |
-| 場面 | `?scene=` の後に、`list`（一覧）・`detail`（詳細）・`replace`（値の入れ替え）・`projects`（プロジェクトの変更と元に戻す）・`pick`（ツールを選ぶ）・`form`（値を入れる）・`free`（自由入力）・`failed`（保存の失敗）・`conflict`（ほかの端末で先に変わった）・`unread`（読めない）・`offline`（オフラインで開いた）・`lost`（開いている間に切れた）・`member`（書けない人）・`empty`（まだ 1 件も無い） |
+| 場面 | `?scene=` の後に、`list`（一覧）・`detail`（詳細）・`replace`（値の入れ替え）・`projects`（プロジェクトの変更と元に戻す）・`pick`（ツールを選ぶ）・`form`（値を入れる）・`free`（自由入力）・`aws`（AWS の登録）・`aws-detail`（AWS を開始 URL とリージョンで登録したものの詳細）・`failed`（保存の失敗）・`conflict`（ほかの端末で先に変わった）・`unread`（読めない）・`offline`（オフラインで開いた）・`lost`（開いている間に切れた）・`member`（書けない人）・`empty`（まだ 1 件も無い） |
 | 置き場 | `&holder=` の後に、`user`・`team`・`project` |
 | 幅 | `&view=` の後に、`1280`・`800`・`390` |
 | 配色 | `&color=` の後に、`light`・`dark` |
