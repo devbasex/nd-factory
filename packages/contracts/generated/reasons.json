@@ -4580,6 +4580,14 @@
       {
         "code": "not_copyable",
         "status": 400
+      },
+      {
+        "code": "description_required",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
+        "status": 400
       }
     ],
 
@@ -4709,6 +4717,14 @@
       },
       {
         "code": "not_copyable",
+        "status": 400
+      },
+      {
+        "code": "description_required",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
         "status": 400
       }
     ],

@@ -4,7 +4,7 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { type ImportSettingChange, importSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type AppliedSettingChange, type ImportSettingChange, importSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
 import { importRefusal } from "@nd-factory/contracts/settings-backup";
@@ -64,6 +64,9 @@ const withState = (row: SettingPlanRow, index: number, state: SettingPlanChange[
   changes: row.changes.map((entry, i) => (i === index ? { ...entry, state, change: change ?? entry.change } : entry)),
 });
 
+/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書く */
+const storedChange = (change: AppliedSettingChange): SettingChange => (change.kind === "secret_transfer" ? { ...change, entries: change.entries.map(({ description: _, ...entry }) => entry) } : change);
+
 /** 作るものを番号で指していた変更 1 件を、作ったもの（made は確定した操作の結果）を直に指すように替える。指していなければそのまま返す */
 function pointingToMade(entry: SettingPlanChange, index: number, applied: SettingChange, made: Readonly<Record<string, unknown>>): SettingPlanChange {
   const { change, names } = entry;
@@ -111,7 +114,7 @@ export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | Impor
 
 // ---- 変更から、フロントがふだん呼ぶ操作へ ----
 
-type ChangeOf<Kind extends SettingChange["kind"]> = Extract<SettingChange, { kind: Kind }>;
+type ChangeOf<Kind extends SettingChange["kind"]> = Extract<AppliedSettingChange, { kind: Kind }>;
 
 /** 利用者の今の設定。選んでいない値は既定で補う */
 async function readProfile(db: Db, userId: string): Promise<{ readonly row: UserRow; readonly values: CurrentSettings["account"] } | null> {
@@ -174,7 +177,7 @@ async function sessionCall(db: Db, clock: Clock, userId: Id<"usr">, { kind: _, .
 }
 
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
-async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingChange): Promise<Call | null> {
+async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: AppliedSettingChange): Promise<Call | null> {
   switch (change.kind) {
     case "team_create":
       return { operation: "teams.create", item: { name: change.name, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
@@ -219,7 +222,7 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: SettingCh
 type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput };
 
 /** 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す */
-export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: SettingChange): Promise<Prepared> {
+export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: AppliedSettingChange): Promise<Prepared> {
   const isEmpty = (change.kind === "account" && Object.keys(change).length === 1) || isWaitingForMade(change);
   if (isEmpty) return { ok: false, output: failedWith("item_invalid") };
   const call = await callOf(ctx.db, ctx.clock, userId, change);
@@ -298,7 +301,7 @@ const applyHandler =
     if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
     const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
-    const applied = withState(read.row, item.index, "applied", item.change);
+    const applied = withState(read.row, item.index, "applied", storedChange(item.change));
     const next = { ...applied, changes: applied.changes.map((entry) => pointingToMade(entry, item.index, item.change, made)) };
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };

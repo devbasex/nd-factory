@@ -28,9 +28,8 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
-import { nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
-import { secretShapeIn } from "@nd-factory/contracts/secret-shapes";
-import { toolIdOf } from "@nd-factory/contracts/secret-tools";
+import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
+import { toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
 
 // シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始めるとき」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
@@ -134,9 +133,6 @@ function projectIdsOf(item: NewSecret | UpdateItem, selectable: ReadonlySet<stri
   return [...before.filter((id) => !selectable.has(id)), ...new Set(item.project_ids)];
 }
 
-// 用途は一覧と AI に平文で渡るので、値を貼った間違いを止める。当たった文字は返さない
-const descriptionRefusal = ({ description }: NewSecret | UpdateItem): string | null => (typeof description === "string" && secretShapeIn(description) !== null ? "description_looks_secret" : null);
-
 // 包んだ暗号文の行だけを版 2 で書く（contracts の secretEnvelopeValueCodec）
 const valueCodecOf = (sealed: SealedSecret) => (sealed.envelope === undefined ? secretValueCodec : secretEnvelopeValueCodec);
 const valueColumns = ({ ciphertext, envelope }: SealedSecret) => ({ ciphertext: new Uint8Array(ciphertext), ...(envelope === undefined ? {} : { envelope }) });
@@ -144,14 +140,14 @@ const valueColumns = ({ ciphertext, envelope }: SealedSecret) => ({ ciphertext: 
 const newValue = (ref: SecretRef, sealed: SealedSecret): TransactItem =>
   putIfAbsent({ table: "secrets", item: rowToCreate(valueCodecOf(sealed), { ...ref, version: 1, ...valueColumns(sealed) }), onConflict: "version_mismatch" });
 
-// 登録の本体。用途が要るかは見ない（PC から転送は、用途を送らずに呼ぶ）
+// 登録の本体。用途が要るかは見ない（PC から転送は、確定のときに見る）
 const createSecret =
   (deps: SecretModuleDeps) =>
   async (item: NewSecret, ctx: HandlerContext): Promise<HandlerOutput> => {
     const found = await writablePlace(ctx, item);
     if (!found.ok) return found.refused;
     const { place } = found;
-    const refusal = nameRefusal(item.name) ?? (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item);
+    const refusal = nameRefusal(item.name) ?? (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item.description);
     if (refusal !== null) return refuse(400, refusal);
     const selectable = await selectableProjects(deps, ctx, item);
     const projectIds = projectIdsOf(item, selectable);
@@ -203,7 +199,7 @@ const updateSecret =
     const found = await secretToChange(ctx, item);
     if (!found.ok) return found.refused;
     const { place, read } = found;
-    const refusal = (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item);
+    const refusal = (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item.description);
     if (refusal !== null) return refuse(400, refusal);
     // 渡し方だけを変えると、前の値が違う形で渡る
     if (read.row.has_value && item.value === undefined && item.kind !== undefined && item.kind !== read.row.kind) return refuse(400, "value_required");
@@ -319,8 +315,8 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
 
 // ---- PC から転送の登録（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」の「登録」） ----
 
-/** 転送で確定した候補 1 件の登録先と値。kind は探した結果の候補の種類 */
-type TransferredSecret = { readonly target: SecretTransferTarget; readonly kind: SecretRow["kind"]; readonly value: string };
+/** 転送で確定した候補 1 件の登録先・用途・値。kind は探した結果の候補の種類 */
+type TransferredSecret = { readonly target: SecretTransferTarget; readonly description: string | null; readonly kind: SecretRow["kind"]; readonly value: string };
 /** 確定した本人として、候補 1 件を登録するか置き換える。書き込みまで済ませ、結果を返す */
 export type TransferRegister = (db: Db, clock: Clock, userId: Id<"usr">, entry: TransferredSecret) => Promise<SecretTransferResult>;
 
@@ -337,17 +333,19 @@ const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ st
 
 /**
  * 受け取りの関数（secret-intake-fn）は人の要求を持たないので、確定した本人を主体とした文脈を組み、secrets.create と secrets.update と同じ処理を
- * 呼ぶ。転送はまだ用途を受けないので、用途が要るかだけは見ない（docs/nd-factory/secrets-page.md の「作りの分け方」の 5）。席・書ける人・断る名前と値・名前の重なりを、フロントからの登録と 2 つ持たない（T6）。組み直しはせず、書き込みが外れたら conflict を返す
+ * 呼ぶ。用途が要るかは確定のときに見たので、ここでは見ない（前の版が受けた確定には用途が無い）。名前がツールのものなら tool を付け、置き換えでは今の用途を残す。席・書ける人・断る名前と値・名前の重なりを、フロントからの登録と 2 つ持たない（T6）。組み直しはせず、書き込みが外れたら conflict を返す
  */
 export function createTransferRegister(deps: SecretModuleDeps): TransferRegister {
   const create = createSecret(deps);
   const update = updateSecret(deps);
-  return async (db, clock, userId, { target, kind, value }) => {
+  return async (db, clock, userId, { target, description, kind, value }) => {
     if ((target.holder === "team") !== (target.team_id !== null)) return refusedAs("not_found");
     const ctx = humanContextOf(db, clock, userId);
     const holder = target.team_id === null ? { holder: "user" as const } : { holder: "team" as const, team_id: target.team_id };
     const settings = { kind, delivery: target.delivery, project_ids: target.project_ids, value };
-    let output = await create({ ...holder, name: target.name, ...settings }, ctx);
+    const tool = toolOfName(target.name);
+    const purpose = { ...(tool === null ? {} : { tool }), ...(description === null ? {} : { description }) };
+    let output = await create({ ...holder, name: target.name, ...purpose, ...settings }, ctx);
     let status: "registered" | "replaced" = "registered";
     if (!output.result.ok && output.result["reason"] === "name_taken" && target.replace) {
       const place = holder.holder === "user" ? userId : holder.team_id;

@@ -152,6 +152,16 @@
       "ok": false,
       "status": 400,
       "reason": "not_copyable"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "description_required"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "description_looks_secret"
     }
   ],
   "byRole": null,

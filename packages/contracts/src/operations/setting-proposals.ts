@@ -3,7 +3,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingChange, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
+import { appliedSettingChange, importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
 import { commitSha } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -53,7 +53,7 @@ const IMPORTED: SettingPlanChange[] = [
 const DIRECT: SettingPlanChange = { change: { kind: "account", color_theme: "dark-modern" }, before: { color_theme: "standard" }, names: NO_NAMES, state: "applied" };
 
 // 確定する変更 1 件。フロントが出した中身（人が直した値を含む）を明示し、サーバーは案の同じ番号の変更と、種類と対象が同じことを照らす
-const applyItem = z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1), change: settingChange, idempotency_key: uuidValue });
+const applyItem = z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1), change: appliedSettingChange, idempotency_key: uuidValue });
 
 // 控えとの差分（settings_backups.get）の項目 1 つを指す値。値そのものは受けない
 const backupRef = z.strictObject({ file: settingsBackupFile, index: settingsBackupIndex });
@@ -86,6 +86,8 @@ export const SETTING_PLAN_OPERATIONS = [
     reasons: [
       ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "containers_unavailable", "machine_stopped", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "too_many_secrets", "session_containers_full", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
       { code: "not_copyable", status: 400, when: "always" },
+      { code: "description_required", status: 400, when: "always" },
+      { code: "description_looks_secret", status: 400, when: "always" },
     ],
     // team_id などは、作ったか変えた対象の ID（無ければ無い）
     result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: idOf("stf").optional(), destination_id: idOf("dst").optional() })),

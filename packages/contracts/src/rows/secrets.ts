@@ -43,7 +43,8 @@ const holderPk = (row: Pick<SecretRef, "holder_id">) => `HOLDER#${row.holder_id}
 export const secretKind = z.enum(["env", "file"]);
 // いつも渡すか、始めるときに選んだ回だけ渡すか
 export const secretDelivery = z.enum(["always", "ask"]);
-export const secretDescription = z.string().min(1).max(500);
+export const SECRET_DESCRIPTION_MAX = 500;
+export const secretDescription = z.string().min(1).max(SECRET_DESCRIPTION_MAX);
 // 登録で選んだツールの ID。行と応答の読み手は一覧（secret-tools.ts）にあるかを見ない。一覧から外したツールの行も読めるままにする
 export const secretToolId = z.string().regex(/^[a-z][a-z0-9_]*$/);
 

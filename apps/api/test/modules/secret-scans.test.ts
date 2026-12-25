@@ -139,12 +139,13 @@ describe("相談しながら送る転送の案", () => {
     // 案の付いた最新の探した結果と、その案の確定。人が確定した行は理由の文を持たない
     const latest = async () => (await at.list()).items[0] as { scan_id: string; plan: { plan_id: string | null } | null };
     const targetOf = ({ note: _, ...target }: ReturnType<typeof planEntry>) => target;
+    const confirmedOf = (entry: ReturnType<typeof planEntry>) => ({ ...targetOf(entry), description: "acme の API の読み取り" });
     const apply = async (entries: ReturnType<typeof planEntry>[], over: { principal?: ReturnType<typeof human>; plan_id?: string; change?: object } = {}) => {
       const { scan_id, plan: open } = await latest();
-      return at.call(over.principal ?? human(OWNER), "setting_plans.apply", { plan_id: over.plan_id ?? open?.plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id, entries: entries.map(targetOf), ...over.change } });
+      return at.call(over.principal ?? human(OWNER), "setting_plans.apply", { plan_id: over.plan_id ?? open?.plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id, entries: entries.map(confirmedOf), ...over.change } });
     };
     const transfers = async () => (await at.read(human(OWNER), "secret_transfers.list", { machine_id: MCH })).items;
-    return { ...at, plan, inputs, latest, targetOf, apply, transfers };
+    return { ...at, plan, inputs, latest, targetOf, confirmedOf, apply, transfers };
   };
 
   it("案を受けると、探した結果に案が付いてフロントに出て、会話へ「フロントで読んで確定する」1 行だけを送る。確定の行は作らない", async () => {
@@ -206,7 +207,7 @@ describe("相談しながら送る転送の案", () => {
     const scanId = `scn_${uuid(0x96)}` as const;
     at.table.seed("local", writeRow(secretScanCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, scan_id: scanId, state: "scanned", candidates: PLAN_CANDIDATES, scanned_at: now, plan: { session_id: SES, entries: [planEntry(0)], created_at: now }, created_at: now, updated_at: now, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     expect(await at.latest()).toMatchObject({ scan_id: scanId, plan: { plan_id: null, session_id: SES, entries: [planEntry(0)] } });
-    expect(await at.call(human(OWNER), "secret_transfers.create", { machine_id: MCH, scan_id: scanId, entries: [at.targetOf(planEntry(0))] })).toMatchObject({ ok: true });
+    expect(await at.call(human(OWNER), "secret_transfers.create", { machine_id: MCH, scan_id: scanId, entries: [at.confirmedOf(planEntry(0))] })).toMatchObject({ ok: true });
     expect(await at.transfers()).toHaveLength(1);
   });
 

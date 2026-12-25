@@ -12,6 +12,8 @@ import {
   secretTransferCodec,
   secretTransferKey,
 } from "@nd-factory/contracts/rows/local";
+import { descriptionRefusal } from "@nd-factory/contracts/secret-rules";
+import { toolOfName } from "@nd-factory/contracts/secret-tools";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -78,10 +80,16 @@ const createHandler =
     const scan = await readScan(ctx.db, machine.machine_id, item.scan_id);
     if (scan === null || scan.state !== "scanned" || isExpired(scan.expire_at, nowMs)) return refuse(409, "state_mismatch");
     const entries: SecretTransferEntry[] = [];
-    for (const target of item.entries) {
+    const descriptions: (string | null)[] = [];
+    for (const { description, ...target } of item.entries) {
       const candidate = scan.candidates[target.candidate];
       if (candidate === undefined || candidate.advice !== "copy" || candidate.name === null) return refuse(400, "not_copyable");
+      // ツールの分からないものは、用途が無いと AI がどれを使うかを決められない。置き換えは今の用途を残す
+      if (description === undefined && !target.replace && toolOfName(target.name) === null) return refuse(400, "description_required");
+      const refusal = descriptionRefusal(description);
+      if (refusal !== null) return refuse(400, refusal);
       entries.push({ target, kind: candidate.kind, location: candidate.location, source_name: candidate.name, result: null });
+      descriptions.push(description ?? null);
     }
     const now = ctx.clock.iso();
     const row: Omit<SecretTransferRow, "incarnation" | "schema_version"> = {
@@ -92,6 +100,7 @@ const createHandler =
       scan_id: scan.scan_id,
       state: "confirmed",
       entries,
+      descriptions,
       deliver_by: new Date(nowMs + SECRET_TRANSFER_DELIVER_SECONDS * 1000).toISOString(),
       delivered_at: null,
       created_at: now,
@@ -166,7 +175,7 @@ export async function secretTransfersDeliver(db: Db, clock: Clock, machine: Pick
     const sent = values.get(index);
     if (sent === undefined) results.push({ status: "refused", reason: "unreadable", secret_id: null });
     else if ("problem" in sent) results.push({ status: "refused", reason: sent.problem, secret_id: null });
-    else results.push(await register(db, clock, row.user_id as Id<"usr">, { target: entry.target, kind: entry.kind, value: sent.value }));
+    else results.push(await register(db, clock, row.user_id as Id<"usr">, { target: entry.target, description: row.descriptions?.[index] ?? null, kind: entry.kind, value: sent.value }));
   }
   const recorded: TransactItem = {
     table: "local",
